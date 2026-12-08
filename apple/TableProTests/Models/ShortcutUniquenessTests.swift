@@ -55,7 +55,7 @@ struct ShortcutUniquenessTests {
             .copyCellValue, .copyAsCsv, .copyAsCsvWithHeaders, .copyAsMarkdown, .copyAsInClause, .copyAsInsert, .copyAsUpdate,
             .clearSelection, .setValueEmpty, .setValueNull, .setValueDefault, .generateUUIDv4, .generateUUIDv7,
             .setCellsToValue, .restorePreviousValues,
-            .closeOtherTabs, .closeTabsForOtherDatabases, .closeAllTabs, .pinTab, .renameTab,
+            .closeOtherTabs, .closeTabsForOtherDatabases, .closeAllTabs, .pinTab, .renameTab, .keepTabOpen,
             .newAIConversation,
             .showPreviousWindowTab, .showNextWindowTab, .toggleTabBar,
             .toggleBreakpoint,
@@ -76,7 +76,7 @@ struct ShortcutUniquenessTests {
     @Test("Each newly rebindable command is listed under a category with a name", arguments: [
         ShortcutAction.showObjectsNavigator, .showQueriesNavigator, .showHistoryNavigator, .showSearchNavigator,
         .restorePreviousValues, .newAIConversation,
-        .copyPath, .copyRelativePath, .setCellsToValue, .pinTab, .renameTab,
+        .copyPath, .copyRelativePath, .setCellsToValue, .pinTab, .renameTab, .keepTabOpen,
         .showServerDashboard, .showQueryInsights, .exportResults,
         .fetchAllRows, .countRowsExactly, .toggleQueryParameters,
     ])

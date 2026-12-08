@@ -21,9 +21,16 @@ internal enum EditorTabStripLayout {
         return 8
     }
 
+    // A tab is [close or dot][symbol][title][spinner, outcome or pin], centered. Both end slots are always kept, so
+    // the symbol and title sit in the middle and the close button lands next to them.
     internal static let slotSize: CGFloat = 16
     internal static let slotSpacing: CGFloat = 4
     internal static let contentInset: CGFloat = 8
+    internal static let closeGlyphSize: CGFloat = 9
+    internal static let pendingDotSize: CGFloat = 7
+    internal static let statusGlyphSize: CGFloat = 11
+    internal static let pinGlyphSize: CGFloat = 10
+    internal static let newTabGlyphSize: CGFloat = 12
 
     internal static var titleFont: NSFont { NSFont.preferredFont(forTextStyle: .body) }
 

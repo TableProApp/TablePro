@@ -208,7 +208,7 @@ extension MainWindowToolbar {
             symbol: "plus.rectangle",
             action: #selector(performNewTab(_:)),
             shortcut: .newTab,
-            description: String(localized: "New Query Tab")
+            description: String(localized: "New Tab")
         )
     }
 

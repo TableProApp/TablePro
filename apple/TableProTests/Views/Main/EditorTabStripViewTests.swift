@@ -37,7 +37,7 @@ struct EditorTabStripViewTests {
         strip.items.compactMap { strip.itemView(for: $0.id) }
     }
 
-    @Test("Every item gets a view, laid out in order across the track")
+    @Test("Every item gets a view, laid out in order across the run")
     func viewsFollowTheItems() {
         let (strip, window) = makeStrip()
         defer { window.orderOut(nil) }
@@ -48,7 +48,7 @@ struct EditorTabStripViewTests {
         #expect(views(of: strip).allSatisfy { $0.frame.width == strip.run.tabWidth })
     }
 
-    @Test("A band too narrow for the track keeps finite geometry", arguments: [0, 1, 40] as [CGFloat])
+    @Test("A band too narrow for its run keeps finite geometry", arguments: [0, 1, 30] as [CGFloat])
     func narrowBandKeepsFiniteGeometry(width: CGFloat) {
         let (strip, window) = makeStrip(width: max(width, 1))
         defer { window.orderOut(nil) }

@@ -81,6 +81,7 @@ extension EditorTabItem {
         isSelected: Bool = false,
         isPinned: Bool = false,
         isPreview: Bool = false,
+        hasPendingChanges: Bool = false,
         status: EditorTabStatus = .idle,
         position: Int = 1,
         count: Int = 1
@@ -89,9 +90,11 @@ extension EditorTabItem {
             id: id,
             title: title,
             tooltip: title,
+            symbolName: "doc.text",
             isSelected: isSelected,
             isPinned: isPinned,
             isPreview: isPreview,
+            hasPendingChanges: hasPendingChanges,
             status: status,
             position: position,
             count: count

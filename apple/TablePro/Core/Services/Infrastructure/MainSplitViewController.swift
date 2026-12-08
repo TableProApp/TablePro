@@ -112,8 +112,9 @@ internal final class MainSplitViewController: NSSplitViewController {
     // Read when the strip shows or hides. Replaced under test, so both paths run on any Mac.
     var reducesMotion: () -> Bool = { MotionAccessibility.systemReduceMotion }
 
-    // A titlebar accessory rather than a split item, so it is owned here but installed on the window.
-    let tabStripAccessory = EditorTabStripAccessoryController()
+    // One bar per window, at the top of the content column, showing the selected connection's strip.
+    let tabBar = EditorTabBarController()
+    internal private(set) var tabBarHost: SplitItemTopBar!
 
     var hostsDetachedTab = false
 
@@ -269,7 +270,11 @@ internal final class MainSplitViewController: NSSplitViewController {
 
         detailPaneHost = WorkspacePaneHost()
         detailPaneHost.installBackdrop(DetailColumnBackdrop.makeView())
-        detailSplitItem = NSSplitViewItem(viewController: detailPaneHost)
+        tabBarHost = SplitItemTopBar(content: detailPaneHost, bar: tabBar, backdrop: Self.stackedTabBarBackdrop) {
+            NSSplitViewItem(viewController: $0)
+        }
+        tabBarHost.setHidden(true, animated: false)
+        detailSplitItem = tabBarHost.item
         detailSplitItem.minimumThickness = Self.resolveDetailMinimumThickness(for: payload?.tabType)
         detailSplitItem.holdingPriority = .defaultLow
         addSplitViewItem(detailSplitItem)

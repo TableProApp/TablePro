@@ -18,7 +18,7 @@ private func flatten(_ menu: NSMenu) -> [NSMenuItem] {
 }
 
 extension GlobalStateSuites {
-    @Suite(.appSettings { $0.tabs.showTabBar = true })
+    @Suite(.appSettings { $0.tabs.alwaysShowTabBar = false })
     @MainActor
     struct EditorTabBarToggleTests {
         private static let size = CGSize(width: 1_200, height: 800)
@@ -41,6 +41,7 @@ extension GlobalStateSuites {
                 tabManager.addTab(initialQuery: "SELECT 1")
             }
             try #require(fixture.split.currentPane == .content)
+            try #require(tabManager.visibleTabs.count == 1)
             return fixture
         }
 
@@ -49,60 +50,98 @@ extension GlobalStateSuites {
             fixture.tearDown()
         }
 
-        @Test("The strip shows over a connection holding a single tab")
-        func stripShowsWithOneTab() async throws {
-            let fixture = try await Self.mountedWindow("One tab strip")
+        @Test("One tab shows no tab bar, so content starts under the toolbar")
+        func oneTabHidesTheBar() async throws {
+            let fixture = try await Self.mountedWindow("One tab bar")
             defer { Self.close(fixture) }
-            try #require(fixture.workspace.sessionState?.tabManager.visibleTabs.count == 1)
 
-            #expect(!fixture.split.tabStripAccessory.isHidden)
+            #expect(!fixture.split.showsEditorTabStrip)
+            try await waitUntil { fixture.split.tabBarHost.isHidden }
+        }
+
+        @Test("A second tab shows the bar, and closing it hides the bar again")
+        func secondTabShowsTheBar() async throws {
+            let fixture = try await Self.mountedWindow("Two tab bar")
+            defer { Self.close(fixture) }
+            let tabManager = try #require(fixture.workspace.sessionState?.tabManager)
+
+            tabManager.addTab(initialQuery: "SELECT 2")
+
             #expect(fixture.split.showsEditorTabStrip)
+            try await waitUntil { !fixture.split.tabBarHost.isHidden }
+
+            let second = try #require(tabManager.visibleTabs.last?.id)
+            tabManager.closeTab(id: second)
+
+            try await waitUntil { fixture.split.tabBarHost.isHidden }
         }
 
-        @Test("Hide Tab Bar hides the strip and Show Tab Bar brings it back")
-        func toggleHidesAndShowsTheStrip() async throws {
-            let fixture = try await Self.mountedWindow("Tab bar toggle")
+        @Test("Always Show Tab Bar shows the bar over one tab, and turning it off hides it")
+        func alwaysShowKeepsTheBar() async throws {
+            let fixture = try await Self.mountedWindow("Always show bar")
             defer { Self.close(fixture) }
-            try #require(!fixture.split.tabStripAccessory.isHidden)
+            try await waitUntil { fixture.split.tabBarHost.isHidden }
 
             fixture.split.toggleTabBar(nil)
 
-            #expect(!AppSettingsManager.shared.tabs.showTabBar)
-            try await waitUntil { fixture.split.tabStripAccessory.isHidden }
+            #expect(AppSettingsManager.shared.tabs.alwaysShowTabBar)
+            try await waitUntil { !fixture.split.tabBarHost.isHidden }
 
             fixture.split.toggleTabBar(nil)
 
-            #expect(AppSettingsManager.shared.tabs.showTabBar)
-            try await waitUntil { !fixture.split.tabStripAccessory.isHidden }
+            #expect(!AppSettingsManager.shared.tabs.alwaysShowTabBar)
+            try await waitUntil { fixture.split.tabBarHost.isHidden }
         }
 
-        @Test("The View menu item names what the toggle will do")
-        func menuTitleFollowsTheSetting() async throws {
-            let fixture = try await Self.mountedWindow("Tab bar title")
+        @Test("The View menu item is Always Show Tab Bar, checked while the setting is on")
+        func menuItemIsACheckmark() async throws {
+            let fixture = try await Self.mountedWindow("Tab bar checkmark")
             defer { Self.close(fixture) }
-            let item = NSMenuItem(title: "", action: Self.toggle, keyEquivalent: "")
+            let item = NSMenuItem(title: "Show Tab Bar", action: Self.toggle, keyEquivalent: "")
 
             #expect(fixture.split.validateMenuItem(item))
-            #expect(item.title == String(localized: "Hide Tab Bar"))
+            #expect(item.title == String(localized: "Always Show Tab Bar"))
+            #expect(item.state == .off)
 
-            AppSettingsManager.shared.tabs.showTabBar = false
+            AppSettingsManager.shared.tabs.alwaysShowTabBar = true
 
             #expect(fixture.split.validateMenuItem(item))
-            #expect(item.title == String(localized: "Show Tab Bar"))
+            #expect(item.title == String(localized: "Always Show Tab Bar"))
+            #expect(item.state == .on)
         }
 
-        @Test("A hidden strip leaves Rename Tab with nowhere to type, so it dims")
-        func renameFollowsTheStrip() async throws {
+        @Test("A hidden bar leaves Rename Tab with nowhere to type, so it dims")
+        func renameFollowsTheBar() async throws {
             let fixture = try await Self.mountedWindow("Tab bar rename")
             defer { Self.close(fixture) }
             let rename = #selector(MainSplitViewController.renameEditorTab(_:))
             try #require(fixture.split.canRenameSelectedEditorTab)
 
-            #expect(MainSplitViewController.isEnabled(rename, context: fixture.split.menuValidationContext))
-
-            AppSettingsManager.shared.tabs.showTabBar = false
-
             #expect(!MainSplitViewController.isEnabled(rename, context: fixture.split.menuValidationContext))
+
+            AppSettingsManager.shared.tabs.alwaysShowTabBar = true
+
+            #expect(MainSplitViewController.isEnabled(rename, context: fixture.split.menuValidationContext))
+        }
+
+        @Test("Keep Tab Open keeps a lone preview tab while the bar is hidden")
+        func keepTabOpenWithTheBarHidden() async throws {
+            let fixture = try await Self.mountedWindow("Keep tab open")
+            defer { Self.close(fixture) }
+            let keep = #selector(MainSplitViewController.keepEditorTabOpen(_:))
+            let tabManager = try #require(fixture.workspace.sessionState?.tabManager)
+            let id = try #require(tabManager.selectedTab?.id)
+            #expect(!MainSplitViewController.isEnabled(keep, context: fixture.split.menuValidationContext))
+
+            let index = try #require(tabManager.tabs.firstIndex { $0.id == id })
+            tabManager.tabs[index].isPreview = true
+            try #require(!fixture.split.showsEditorTabStrip)
+            #expect(MainSplitViewController.isEnabled(keep, context: fixture.split.menuValidationContext))
+
+            fixture.split.keepEditorTabOpen(nil)
+
+            #expect(tabManager.tabs.first { $0.id == id }?.isPreview == false)
+            #expect(!MainSplitViewController.isEnabled(keep, context: fixture.split.menuValidationContext))
         }
 
         // AppKit adds its own Show Tab Bar to View unless the menu already owns `toggleTabBar:`.
@@ -110,9 +149,7 @@ extension GlobalStateSuites {
         func viewHoldsOneTabBarItem() throws {
             let items = flatten(MainMenuBuilder.build(keyboard: KeyboardSettings(), modules: []).bar)
             let tabBarItems = items.filter { $0.action == Self.toggle }
-            let titled = items.filter {
-                $0.title == String(localized: "Show Tab Bar") || $0.title == String(localized: "Hide Tab Bar")
-            }
+            let titled = items.filter { $0.title == String(localized: "Always Show Tab Bar") }
 
             #expect(tabBarItems.count == 1)
             #expect(titled.count == 1)

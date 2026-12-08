@@ -24,6 +24,11 @@ enum WindowMenuBuilder {
                 keyboard: keyboard
             ),
             MenuItemFactory.item(.renameTab, action: #selector(MainSplitViewController.renameEditorTab(_:)), keyboard: keyboard),
+            MenuItemFactory.item(
+                .keepTabOpen,
+                action: #selector(MainSplitViewController.keepEditorTabOpen(_:)),
+                keyboard: keyboard
+            ),
             MenuItemFactory.separator,
             MenuItemFactory.item(.showPreviousWindowTab, action: #selector(NSWindow.selectPreviousTab(_:)), keyboard: keyboard),
             MenuItemFactory.item(.showNextWindowTab, action: #selector(NSWindow.selectNextTab(_:)), keyboard: keyboard),

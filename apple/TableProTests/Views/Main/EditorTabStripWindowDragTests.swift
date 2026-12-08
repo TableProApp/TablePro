@@ -45,7 +45,7 @@ struct EditorTabStripWindowDragTests {
         let pane = fixture.workspace.panes.tabStrip
         pane.stripView.commands = .stub()
         pane.stripView.apply(EditorTabItem.samples(titles: ["Album", "Artist", "Customer"]))
-        fixture.split.tabStripAccessory.setBandVisible(true)
+        fixture.split.tabBarHost.setHidden(false, animated: false)
         fixture.window.layoutIfNeeded()
         pane.stripView.layoutSubtreeIfNeeded()
         return pane.stripView

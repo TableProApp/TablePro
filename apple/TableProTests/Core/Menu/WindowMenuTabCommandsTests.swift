@@ -124,6 +124,47 @@ struct WindowMenuTabCommandsTests {
         #expect(!MainSplitViewController.isEnabled(selector, context: offline))
     }
 
+    @Test("Keep Tab Open follows Rename Tab and ships unbound")
+    func keepTabOpenSitsAfterRenameTab() throws {
+        let items = try windowItems()
+        let keep = try #require(item(for: #selector(MainSplitViewController.keepEditorTabOpen(_:)), in: items))
+        let index = try #require(items.firstIndex(of: keep))
+
+        #expect(keep.title == String(localized: "Keep Tab Open"))
+        #expect(keep.keyEquivalent.isEmpty)
+        #expect(items[index - 1].action == #selector(MainSplitViewController.renameEditorTab(_:)))
+        #expect(KeyboardSettings.defaultShortcuts[.keepTabOpen] == nil)
+        #expect(ShortcutAction.keepTabOpen.category == .navigation)
+    }
+
+    // The bar is hidden with one tab, so the menu is the only place left to keep a preview tab.
+    @Test("Keep Tab Open needs a connected preview tab, whether or not the strip shows")
+    func keepTabOpenEnablement() {
+        let selector = #selector(MainSplitViewController.keepEditorTabOpen(_:))
+        var context = MenuValidationContext()
+        context.isConnected = true
+        #expect(!MainSplitViewController.isEnabled(selector, context: context))
+
+        context.canKeepEditorTabOpen = true
+        context.showsEditorTabStrip = false
+        #expect(MainSplitViewController.isEnabled(selector, context: context))
+
+        var offline = context
+        offline.isConnected = false
+        #expect(!MainSplitViewController.isEnabled(selector, context: offline))
+    }
+
+    @Test("File > New Tab keeps Command-T under the name Safari uses")
+    func newTabTitle() throws {
+        let file = try #require(FileMenuBuilder.build(keyboard: KeyboardSettings()).submenu)
+        let newTab = try #require(item(for: #selector(MainSplitViewController.newEditorTab(_:)), in: file.items))
+
+        #expect(newTab.title == String(localized: "New Tab"))
+        #expect(newTab.keyEquivalent == "t")
+        #expect(newTab.keyEquivalentModifierMask == .command)
+        #expect(ShortcutAction.newTab.displayName == String(localized: "New Tab"))
+    }
+
     @Test("Show Previous Tab and Show Next Tab keep the strip-order shortcuts")
     func stripOrderCommandsUnchanged() throws {
         let items = try navigateItems()

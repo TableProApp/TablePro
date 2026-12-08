@@ -101,6 +101,7 @@ enum ShortcutAction: String, Codable, CaseIterable, Identifiable {
     case reopenClosedTab
     case pinTab
     case renameTab
+    case keepTabOpen
     case quickSwitcher
     case toggleTableBrowser
     case showObjectsNavigator

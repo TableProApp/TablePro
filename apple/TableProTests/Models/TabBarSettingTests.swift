@@ -33,34 +33,36 @@ struct TabBarSettingTests {
         )
     }
 
-    @Test("The tab bar is shown by default")
-    func shownByDefault() {
-        #expect(TabSettings.default.showTabBar)
-        #expect(TabSettings().showTabBar)
+    @Test("Always Show Tab Bar is off by default, so one tab shows no bar")
+    func offByDefault() {
+        #expect(!TabSettings.default.alwaysShowTabBar)
+        #expect(!TabSettings().alwaysShowTabBar)
     }
 
-    @Test("Tab settings saved before the tab bar setting existed show the tab bar")
-    func missingKeyDecodesAsShown() throws {
-        let decoded = try JSONDecoder().decode(TabSettings.self, from: Data(#"{"enablePreviewTabs":false}"#.utf8))
+    // The old key meant the bar was on, which every install had; read as Always Show it would pin the bar for everyone.
+    @Test("Settings saved with the old Show Tab Bar key leave Always Show off")
+    func oldKeyIsNotRead() throws {
+        let json = #"{"enablePreviewTabs":false,"showTabBar":true}"#
+        let decoded = try JSONDecoder().decode(TabSettings.self, from: Data(json.utf8))
 
-        #expect(decoded.showTabBar)
+        #expect(!decoded.alwaysShowTabBar)
         #expect(!decoded.enablePreviewTabs)
     }
 
-    @Test("A hidden tab bar survives the settings store and a relaunch")
-    func hiddenTabBarPersists() throws {
+    @Test("Always Show Tab Bar survives the settings store and a relaunch")
+    func alwaysShowPersists() throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let defaults = try pool.make().defaults
         let manager = makeManager(defaults: defaults)
 
-        manager.tabs.showTabBar = false
+        manager.tabs.alwaysShowTabBar = true
 
-        #expect(AppSettingsStorage(userDefaults: defaults).loadTabs().showTabBar == false)
-        #expect(makeManager(defaults: defaults).tabs.showTabBar == false)
+        #expect(AppSettingsStorage(userDefaults: defaults).loadTabs().alwaysShowTabBar)
+        #expect(makeManager(defaults: defaults).tabs.alwaysShowTabBar)
         #expect(manager.tabs.enablePreviewTabs == TabSettings.default.enablePreviewTabs)
     }
 
-    @Test("Only a change of the tab bar setting tells the windows")
+    @Test("Only a change of Always Show Tab Bar tells the windows")
     func onlyTheTabBarSettingPostsTheChange() throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let events = AppEvents()
@@ -72,13 +74,13 @@ struct TabBarSettingTests {
         manager.tabs.enablePreviewTabs.toggle()
         #expect(posts == 0)
 
-        manager.tabs.showTabBar = false
+        manager.tabs.alwaysShowTabBar = true
         #expect(posts == 1)
 
-        manager.tabs.showTabBar = false
+        manager.tabs.alwaysShowTabBar = true
         #expect(posts == 1)
 
-        manager.tabs.showTabBar = true
+        manager.tabs.alwaysShowTabBar = false
         #expect(posts == 2)
     }
 }

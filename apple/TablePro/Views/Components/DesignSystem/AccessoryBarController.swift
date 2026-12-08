@@ -48,7 +48,7 @@ final class AccessoryBarController: NSViewController {
 
 // The one fallback for a bar over a split item's content. From macOS 26 it is the item's top accessory, where AppKit
 // draws the automatic scroll edge under it and insets the content; a SwiftUI `safeAreaBar` draws none under custom
-// controls on macOS 27. Earlier systems stack the bar above the content, on the same backdrop.
+// controls on macOS 27. Earlier systems stack the bar above the content, on the backdrop when one is given.
 @MainActor
 final class SplitItemTopBar {
     let item: NSSplitViewItem
@@ -62,15 +62,17 @@ final class SplitItemTopBar {
         makeItem: (NSViewController) -> NSSplitViewItem
     ) {
         self.bar = bar
-        let column = SplitItemTopBarColumn(content: content, backdrop: backdrop)
         if #available(macOS 26.0, *) {
             let accessory = NSSplitViewItemAccessoryViewController()
+            accessory.view = NSView()
             accessory.addChild(bar)
-            accessory.view = bar.view
-            item = makeItem(column)
+            SplitItemTopBarColumn.pin(bar.view, in: accessory.view, top: accessory.view.topAnchor)
+            // The content keeps its own item, so `splitViewItem(for:)` still finds it.
+            item = makeItem(backdrop.map { SplitItemTopBarColumn(content: content, backdrop: $0) } ?? content)
             item.addTopAlignedAccessoryViewController(accessory)
             self.accessory = accessory
         } else {
+            let column = SplitItemTopBarColumn(content: content, backdrop: backdrop)
             column.stack(bar)
             item = makeItem(column)
             accessory = nil
@@ -127,11 +129,11 @@ private final class SplitItemTopBarColumn: NSViewController {
     override func loadView() {
         let root = NSView()
         if let backdrop {
-            pin(backdrop, in: root, top: root.topAnchor)
+            Self.pin(backdrop, in: root, top: root.topAnchor)
         }
         addChild(content)
         guard let bar else {
-            pin(content.view, in: root, top: root.topAnchor)
+            Self.pin(content.view, in: root, top: root.topAnchor)
             view = root
             return
         }
@@ -145,11 +147,11 @@ private final class SplitItemTopBarColumn: NSViewController {
             content.view.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
         // Below the toolbar, where a split item's accessory sits from macOS 26.
-        pin(stack, in: root, top: root.safeAreaLayoutGuide.topAnchor)
+        Self.pin(stack, in: root, top: root.safeAreaLayoutGuide.topAnchor)
         view = root
     }
 
-    private func pin(_ child: NSView, in root: NSView, top: NSLayoutYAxisAnchor) {
+    static func pin(_ child: NSView, in root: NSView, top: NSLayoutYAxisAnchor) {
         child.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(child)
         NSLayoutConstraint.activate([

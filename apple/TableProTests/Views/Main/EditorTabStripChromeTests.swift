@@ -15,29 +15,31 @@ struct EditorTabStripChromeTests {
     private static let bandHeight = EditorTabStripLayout.bandHeight
     private static var totalHeight: CGFloat { bandHeight + margin * 2 }
 
-    private static var trackRow: CGFloat { margin + EditorTabStripLayout.trackHeight / 2 }
-    private static var contentRows: [CGFloat] { Array(stride(from: trackRow - 4, through: trackRow + 4, by: 1)) }
+    private static var tabRow: CGFloat { margin + bandHeight / 2 }
+    private static var contentRows: [CGFloat] { Array(stride(from: tabRow - 4, through: tabRow + 4, by: 1)) }
     private static var backdropRows: [CGFloat] { [margin / 2, totalHeight - margin / 2] }
 
     private static var viewportWidth: CGFloat {
-        width - EditorTabStripLayout.stripInset * 2 - EditorTabStripLayout.newTabButtonSize
-            - EditorTabStripLayout.trackSpacing - EditorTabStripLayout.trackPadding * 2
+        width - EditorTabStripLayout.horizontalInset * 2 - EditorTabStripLayout.newTabButtonSize
+            - EditorTabStripLayout.buttonSpacing
     }
 
     private static var tabWidth: CGFloat { viewportWidth / 3 }
 
     private static func tabOrigin(_ index: Int) -> CGFloat {
-        EditorTabStripLayout.stripInset + EditorTabStripLayout.trackPadding + tabWidth * CGFloat(index)
+        EditorTabStripLayout.horizontalInset + tabWidth * CGFloat(index)
     }
-
-    private static func surfaceColumn(ofTabAt index: Int) -> CGFloat { tabOrigin(index) + 14 }
 
     private static func titleColumns(ofTabAt index: Int) -> [CGFloat] {
         let centre = tabOrigin(index) + tabWidth / 2
         return Array(stride(from: centre - 30, through: centre + 30, by: 2))
     }
 
-    private func makeHost(appearance: NSAppearance.Name, isActive: Bool = false) -> (NSView, EditorTabStripView) {
+    private func makeHost(
+        appearance: NSAppearance.Name,
+        isActive: Bool = false,
+        items: [EditorTabItem] = EditorTabItem.samples(titles: ["Album", "Artist", "Customer"])
+    ) -> (NSView, EditorTabStripView) {
         let frame = NSRect(x: 0, y: 0, width: Self.width, height: Self.totalHeight)
         let host = NSView(frame: frame)
         let strip = EditorTabStripView(frame: NSRect(
@@ -54,7 +56,7 @@ struct EditorTabStripChromeTests {
         window.contentView = host
 
         strip.commands = .stub()
-        strip.apply(EditorTabItem.samples(titles: ["Album", "Artist", "Customer"]))
+        strip.apply(items)
         strip.items.forEach { strip.itemView(for: $0.id)?.isWindowActive = isActive }
         window.layoutIfNeeded()
         host.layoutSubtreeIfNeeded()
@@ -104,6 +106,53 @@ struct EditorTabStripChromeTests {
         #expect(selected.closeButton.isHidden)
     }
 
+    @Test("The close button sits on the leading side, next to the symbol and title")
+    func closeButtonLeadsTheTitle() throws {
+        let (_, strip) = makeHost(appearance: .aqua, isActive: true)
+        let tab = try #require(strip.itemView(for: strip.items[1].id))
+        tab.isHovered = true
+        tab.layoutSubtreeIfNeeded()
+
+        let gap = EditorTabStripLayout.slotSpacing
+        #expect(tab.closeButton.frame.maxX + gap <= tab.titleField.frame.minX)
+        #expect(tab.titleField.frame.minX - tab.closeButton.frame.maxX
+            == EditorTabStripLayout.slotSize + gap * 2)
+        #expect(tab.closeButton.frame.minX > EditorTabStripLayout.contentInset)
+    }
+
+    @Test("A tab with unsaved changes shows a dot where the close button goes, and the button under the pointer")
+    func pendingDotGivesWayToTheCloseButton() throws {
+        var items = EditorTabItem.samples(titles: ["Album", "Artist"])
+        items[1] = EditorTabItem.sample(id: items[1].id, title: "Artist", hasPendingChanges: true, position: 2, count: 2)
+        let (_, strip) = makeHost(appearance: .aqua, isActive: true, items: items)
+        let tab = try #require(strip.itemView(for: items[1].id))
+        let clean = try #require(strip.itemView(for: items[0].id))
+
+        #expect(!tab.pendingDot.isHidden)
+        #expect(tab.closeButton.isHidden)
+        #expect(clean.pendingDot.isHidden)
+        #expect(tab.pendingDot.frame == tab.closeButton.frame)
+
+        tab.isHovered = true
+        #expect(tab.pendingDot.isHidden)
+        #expect(!tab.closeButton.isHidden)
+
+        tab.isHovered = false
+        #expect(!tab.pendingDot.isHidden)
+    }
+
+    @Test("VoiceOver hears that a tab has unsaved changes")
+    func pendingChangesAreSpoken() throws {
+        let items = [EditorTabItem.sample(title: "Artist", hasPendingChanges: true)]
+        let (_, strip) = makeHost(appearance: .aqua, items: items)
+        let tab = try #require(strip.itemView(for: items[0].id))
+
+        let value = try #require(tab.accessibilityValueDescription())
+        #expect(value.contains(String(localized: "unsaved changes")))
+        #expect(EditorTabItem.sample(title: "Artist").accessibilityDescription
+            .contains(String(localized: "unsaved changes")) == false)
+    }
+
     @Test("The selected tab's title reads stronger than its neighbours", arguments: [NSAppearance.Name.aqua, .darkAqua])
     func selectedTitleOutreadsTheOthers(appearance: NSAppearance.Name) {
         let (host, _) = makeHost(appearance: appearance)
@@ -116,33 +165,37 @@ struct EditorTabStripChromeTests {
         #expect(selected > unselected)
     }
 
-    @Test(
-        "The selected tab's surface stands clear of the track in either window state",
-        arguments: [NSAppearance.Name.aqua, .darkAqua], [true, false]
-    )
-    func selectedSurfaceStandsClearOfTheTrack(appearance: NSAppearance.Name, isActive: Bool) throws {
-        let (host, _) = makeHost(appearance: appearance, isActive: isActive)
+    @Test("The selection is one system surface under the selected tab, and it follows the selection")
+    func selectionFollowsTheSelectedTab() throws {
+        let (_, strip) = makeHost(appearance: .aqua, isActive: true)
+        let first = try #require(strip.itemView(for: strip.items[0].id))
+        if #available(macOS 26.0, *) {
+            #expect(strip.selectionView is NSGlassEffectView)
+        }
+        #expect(!strip.selectionView.isHidden)
+        #expect(strip.selectionView.frame == first.frame)
 
-        let selected = brightness(of: host, rows: [Self.trackRow], columns: [Self.surfaceColumn(ofTabAt: 0)])
-        let plain = brightness(of: host, rows: [Self.trackRow], columns: [Self.surfaceColumn(ofTabAt: 2)])
+        let titles = ["Album", "Artist", "Customer"]
+        strip.apply(strip.items.enumerated().map { index, item in
+            EditorTabItem.sample(id: item.id, title: titles[index], isSelected: index == 2, position: index + 1, count: 3)
+        })
+        strip.layoutSubtreeIfNeeded()
 
-        let selectedTone = try #require(selected.first)
-        let plainTone = try #require(plain.first)
-        #expect(abs(selectedTone - plainTone) > 0.05)
+        let third = try #require(strip.itemView(for: strip.items[2].id))
+        #expect(strip.selectionView.frame == third.frame)
     }
 
-    @Test("The band leaves its bottom clearance to the window", arguments: [NSAppearance.Name.aqua, .darkAqua])
-    func clearanceBelowTrackIsUnpainted(appearance: NSAppearance.Name) throws {
+    // Nothing is drawn from shapes: an unselected tab is its symbol and title on whatever is behind the bar.
+    @Test("An unselected tab paints nothing around its title", arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func unselectedTabPaintsNothing(appearance: NSAppearance.Name) throws {
         let (host, _) = makeHost(appearance: appearance)
-        let clearanceRow = Self.margin + EditorTabStripLayout.trackHeight
-            + (EditorTabStripLayout.bandHeight - EditorTabStripLayout.trackHeight) / 2
-        let columns = Self.titleColumns(ofTabAt: 1)
+        let edgeColumns = [Self.tabOrigin(2) + 3, Self.tabOrigin(2) + Self.tabWidth - 3]
 
-        let backdrop = brightness(of: host, rows: Self.backdropRows, columns: columns)
-        let clearance = brightness(of: host, rows: [clearanceRow], columns: columns)
+        let backdrop = brightness(of: host, rows: Self.backdropRows, columns: edgeColumns)
+        let edges = brightness(of: host, rows: Self.contentRows, columns: edgeColumns)
 
         let reference = try #require(backdrop.first)
-        #expect(!clearance.isEmpty)
-        #expect(clearance.allSatisfy { abs($0 - reference) < 0.005 })
+        #expect(!edges.isEmpty)
+        #expect(edges.allSatisfy { abs($0 - reference) < 0.005 })
     }
 }
