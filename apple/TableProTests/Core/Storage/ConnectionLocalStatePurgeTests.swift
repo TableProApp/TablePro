@@ -299,9 +299,10 @@ struct ConnectionLocalStatePurgeTests {
                 .appendingPathComponent("ConnectionLocalStatePurgeTests-\(UUID().uuidString)", isDirectory: true)
         )
         let keptRecord = Self.agentRecord(connectionId: kept, conversationId: keptConversation.id)
+        // Launch keeps the later of two equally recent records, so the session left holds the conversation.
         store.save([
-            Self.agentRecord(connectionId: deleted, conversationId: deletedConversation.id),
             Self.agentRecord(connectionId: deleted, conversationId: nil),
+            Self.agentRecord(connectionId: deleted, conversationId: deletedConversation.id),
             keptRecord
         ])
         let registry = AgentSessionRegistry(store: store)
@@ -319,7 +320,6 @@ struct ConnectionLocalStatePurgeTests {
         let keptIds = registry.sessions(for: kept).map { $0.id }
         let storedOwners = store.load().map { $0.connectionId }
         let built = purged.filter { $0.viewModelIfLoaded != nil }
-        // A launch keeps one session per connection; the other record's conversation stays in history until the purge.
         #expect(purged.count == 1)
         #expect(registry.sessions(for: deleted).isEmpty)
         #expect(keptIds == [keptRecord.id])

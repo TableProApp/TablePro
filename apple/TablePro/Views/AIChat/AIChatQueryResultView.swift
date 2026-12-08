@@ -8,7 +8,6 @@ import TableProTheme
 
 // A run_query reply in the conversation: the first rows, and the statement one click from a query tab.
 struct AIChatQueryResultView: View {
-    @ObservedObject private var themeEngine = ThemeEngine.shared
     @Environment(\.commandActions) private var actions
 
     let result: ChatQueryResult
@@ -53,12 +52,7 @@ struct AIChatQueryResultView: View {
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                            Text(cell)
-                                .font(themeEngine.valueFontSwiftUI)
-                                .themeForeground(.gridText, native: .primary)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                .frame(maxWidth: 220, alignment: .leading)
+                            Cell(value: cell)
                         }
                     }
                 }
@@ -67,5 +61,21 @@ struct AIChatQueryResultView: View {
             .padding(8)
         }
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+
+    // Rows are records, so a cell takes the grid's font and text slot, not the editor's.
+    struct Cell: View {
+        @ObservedObject private var themeEngine = ThemeEngine.shared
+
+        let value: String
+
+        var body: some View {
+            Text(value)
+                .font(themeEngine.valueFontSwiftUI)
+                .themeForeground(.gridText, native: .primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: 220, alignment: .leading)
+        }
     }
 }
