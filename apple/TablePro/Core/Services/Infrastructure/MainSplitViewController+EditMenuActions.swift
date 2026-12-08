@@ -40,6 +40,10 @@ extension MainSplitViewController {
     }
 
     @objc func delete(_ sender: Any?) {
+        if let tree = focusedObjectTree {
+            tree.performKeyboardDrop()
+            return
+        }
         commandActions?.deleteSelectedRows()
     }
 

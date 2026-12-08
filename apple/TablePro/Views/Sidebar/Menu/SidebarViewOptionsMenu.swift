@@ -1,79 +1,95 @@
-//
-//  SidebarViewOptionsMenu.swift
-//  TablePro
-//
-
 import Foundation
+import TableProPluginKit
 
-/// How the object list draws itself: icons, comments, row height, and whether system databases and
-/// schemas are listed.
-///
-/// These settle the sidebar, not the clicked object, so they are not on an object row's contextual
-/// menu. The HIG asks a contextual menu to carry commands relevant to the item the pointer is over,
-/// and this was appended to every menu the object tree produced, including every table, view,
-/// routine, trigger and Redis key. It now has one home the pointer can always reach, the control in
-/// the sidebar's filter row, and one fallback on the empty-area menu.
-///
-/// Both read this, so the two can never list different options or report a different state.
+// The navigator's options menu, and its fallback on the empty-area menu, read this one list. Icons and row size
+// live in Settings > General only.
 internal enum SidebarViewOptionsMenu {
     internal static var title: String {
         String(localized: "View Options")
     }
 
+    // Nil when the engine has no databases or schemas to list beside the browsed one.
+    internal struct ContainerOption: Equatable {
+        let groupingStrategy: GroupingStrategy
+        let isOn: Bool
+
+        var title: String {
+            groupingStrategy == .hierarchicalSchema
+                ? String(localized: "Show All Schemas")
+                : String(localized: "Show All Databases")
+        }
+
+        @MainActor
+        static func resolve(
+            databaseType: DatabaseType,
+            sidebarState: SharedSidebarState
+        ) -> ContainerOption? {
+            let grouping = PluginManager.shared.databaseGroupingStrategy(for: databaseType)
+            guard grouping == .hierarchicalSchema || PluginManager.shared.supportsDatabaseTree(for: databaseType) else {
+                return nil
+            }
+            return ContainerOption(
+                groupingStrategy: grouping,
+                isOn: sidebarState.showsAllContainers(groupingStrategy: grouping)
+            )
+        }
+    }
+
     internal static func sections(_ context: DatabaseTreeMenuContext) -> [DatabaseTreeMenuSection] {
         sections(
-            showObjectIcons: context.showObjectIcons,
             showObjectComments: context.showObjectComments,
             showSystemContainers: context.showSystemContainers,
             showPartitions: context.showPartitions,
-            rowSize: context.rowSize
+            showRowCounts: context.showRowCounts,
+            containers: context.containerOption
         )
     }
 
     internal static func sections(
-        showObjectIcons: Bool,
         showObjectComments: Bool,
         showSystemContainers: Bool,
         showPartitions: Bool,
-        rowSize: SidebarRowSizePreference
+        showRowCounts: Bool,
+        containers: ContainerOption?
     ) -> [DatabaseTreeMenuSection] {
-        [
+        var sections = [
             DatabaseTreeMenuSection([
                 .command(SidebarMenuEntry(
-                    title: String(localized: "Icons"),
-                    command: .toggleObjectIcons,
-                    isOn: showObjectIcons
-                )),
-                .command(SidebarMenuEntry(
-                    title: String(localized: "Comments"),
+                    title: String(localized: "Show Comments"),
                     command: .toggleObjectComments,
                     isOn: showObjectComments
                 )),
                 .command(SidebarMenuEntry(
-                    title: String(localized: "System Databases and Schemas"),
+                    title: String(localized: "Show System Objects"),
                     command: .toggleSystemContainers,
                     isOn: showSystemContainers
                 )),
                 .command(SidebarMenuEntry(
-                    title: String(localized: "Partitions"),
+                    title: String(localized: "Show Partitions"),
                     command: .togglePartitions,
                     isOn: showPartitions
-                ))
-            ]),
-            DatabaseTreeMenuSection(SidebarRowSizePreference.allCases.map { size in
+                )),
                 .command(SidebarMenuEntry(
-                    title: size.title,
-                    command: .setRowSize(size),
-                    isOn: rowSize == size
+                    title: String(localized: "Show Row Counts"),
+                    command: .toggleRowCounts,
+                    isOn: showRowCounts
                 ))
-            })
+            ])
         ]
+        if let containers {
+            sections.append(DatabaseTreeMenuSection([
+                .command(SidebarMenuEntry(
+                    title: containers.title,
+                    command: .toggleShowAllContainers,
+                    isOn: containers.isOn
+                ))
+            ]))
+        }
+        return sections
     }
 
-    /// Applied here rather than by each menu that offers these, so a fourth option added above
-    /// cannot work from the empty-area menu and do nothing from the filter row's control.
-    /// Returns false for a command that is not one of these, which is what lets the object tree's
-    /// own dispatch hand every command to this first.
+    // Returns false for a command that is not an app-wide option, so the tree's dispatch can hand every command here
+    // first. Show All Databases is per connection, so its menu's owner applies it.
     @MainActor
     internal static func apply(_ command: SidebarMenuCommand) -> Bool {
         switch command {
@@ -85,6 +101,8 @@ internal enum SidebarViewOptionsMenu {
             AppSettingsManager.shared.general.showSystemContainers.toggle()
         case .togglePartitions:
             AppSettingsManager.shared.general.showPartitions.toggle()
+        case .toggleRowCounts:
+            AppSettingsManager.shared.general.showRowCounts.toggle()
         case .setRowSize(let size):
             AppSettingsManager.shared.general.sidebarRowSize = size
         default:
@@ -93,17 +111,31 @@ internal enum SidebarViewOptionsMenu {
         return true
     }
 
-    /// The control in the filter row is sidebar chrome that outlives a connection switch, so it
-    /// reads the settings directly rather than through whichever tree happens to be mounted.
     @MainActor
-    internal static func currentSections() -> [DatabaseTreeMenuSection] {
+    internal static func apply(
+        _ command: SidebarMenuCommand,
+        sidebarState: SharedSidebarState?,
+        databaseType: DatabaseType?
+    ) -> Bool {
+        guard case .toggleShowAllContainers = command else { return apply(command) }
+        guard let sidebarState, let databaseType else { return true }
+        let grouping = PluginManager.shared.databaseGroupingStrategy(for: databaseType)
+        sidebarState.setShowsAllContainers(
+            !sidebarState.showsAllContainers(groupingStrategy: grouping),
+            groupingStrategy: grouping
+        )
+        return true
+    }
+
+    @MainActor
+    internal static func currentSections(containers: ContainerOption?) -> [DatabaseTreeMenuSection] {
         let settings = AppSettingsManager.shared.general
         return sections(
-            showObjectIcons: settings.showObjectIcons,
             showObjectComments: settings.showObjectComments,
             showSystemContainers: settings.showSystemContainers,
             showPartitions: settings.showPartitions,
-            rowSize: settings.sidebarRowSize
+            showRowCounts: settings.showRowCounts,
+            containers: containers
         )
     }
 }

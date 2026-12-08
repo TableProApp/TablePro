@@ -8,9 +8,6 @@ import Foundation
 import TableProImport
 import TableProPluginKit
 
-/// Linked SQL folders are files on disk, so managing them is storage work rather than view work.
-/// It lived in `FavoritesTabView` alongside the rows it drew, which meant the view owned an
-/// `NSOpenPanel`, two storage classes and the folder watcher.
 extension FavoritesSidebarViewModel {
     internal enum AddFolderOutcome: Equatable {
         case added
@@ -52,6 +49,44 @@ extension FavoritesSidebarViewModel {
             return .reEnabled
         }
         return .alreadyLinked(folderId: existing.id)
+    }
+
+    // A folder already linked is selected instead of added twice.
+    internal func chooseLinkedFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.message = String(localized: "Choose a folder containing .sql files")
+
+        guard let window = AlertHelper.resolveWindow(nil) else { return }
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            MainActor.assumeIsolated {
+                guard let self, case .alreadyLinked(let folderId) = self.addLinkedFolder(at: url),
+                      let row = self.nodes.first(where: { $0.asLinkedFolder?.id == folderId })
+                else { return }
+                SharedSidebarState.forConnection(self.connectionId).selectedFavorite = .node(id: row.id)
+            }
+        }
+    }
+
+    // The navigator's Add menu and the list's own menus create through here.
+    @discardableResult
+    internal func performCreation(_ command: FavoritesMenuCommand, coordinator: MainContentCoordinator?) -> Bool {
+        switch command {
+        case .newQuery:
+            coordinator?.commandActions?.newTab()
+        case .newFavorite(let folderId):
+            createFavorite(folderId: folderId)
+        case .newFolder(let parentId):
+            createFolder(parentId: parentId)
+        case .addLinkedFolder:
+            chooseLinkedFolder()
+        default:
+            return false
+        }
+        return true
     }
 
     internal func revealLinkedFolder(_ folder: LinkedSQLFolder) {

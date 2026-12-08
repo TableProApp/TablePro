@@ -147,8 +147,6 @@ internal enum ToolbarContextResolver {
         case MainWindowToolbar.filter:
             // The View menu's rule for Show Filter Bar.
             return context.isConnected && context.tabKind == .table && context.resultsMode?.showsRowFilters == true
-        case MainWindowToolbar.history:
-            return context.isConnected
         case MainWindowToolbar.exportTables, MainWindowToolbar.newTab, MainWindowToolbar.quickSwitcher:
             return context.isConnected
         case MainWindowToolbar.importTables:

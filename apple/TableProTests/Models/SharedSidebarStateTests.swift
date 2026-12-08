@@ -50,14 +50,14 @@ struct SharedSidebarStateTests {
 
     // MARK: - Sidebar Tab Persistence
 
-    @Test("selectedSidebarTab persists across registry lookups for same connection")
+    @Test("selectedNavigator persists across registry lookups for same connection")
     @MainActor
-    func selectedSidebarTabPersists() {
+    func selectedNavigatorPersists() {
         let id = UUID()
         let a = SharedSidebarState.forConnection(id)
-        a.selectedSidebarTab = .favorites
+        a.selectedNavigator = .queries
         let b = SharedSidebarState.forConnection(id)
-        #expect(b.selectedSidebarTab == .favorites)
+        #expect(b.selectedNavigator == .queries)
         SharedSidebarState.removeConnection(id)
     }
 
@@ -74,15 +74,35 @@ struct SharedSidebarStateTests {
         SharedSidebarState.removeConnection(id)
     }
 
-    @Test("favoritesSearchText persists across registry lookups for same connection")
+    @Test("queriesSearchText persists across registry lookups for same connection")
     @MainActor
-    func favoritesSearchTextPersists() {
+    func queriesSearchTextPersists() {
         let id = UUID()
         let a = SharedSidebarState.forConnection(id)
-        a.favoritesSearchText = "daily"
+        a.queriesSearchText = "daily"
         let b = SharedSidebarState.forConnection(id)
-        #expect(b.favoritesSearchText == "daily")
+        #expect(b.queriesSearchText == "daily")
         SharedSidebarState.removeConnection(id)
+    }
+
+    @Test("Show All Schemas starts on and persists; Show All Databases is the tree layout")
+    @MainActor
+    func showsAllContainersFollowsTheGrouping() {
+        let id = UUID()
+        defer {
+            SharedSidebarState.removeConnection(id)
+            SidebarPersistenceKey.removeAll(connectionId: id)
+        }
+        let first = SharedSidebarState.forConnection(id)
+        #expect(first.showsAllContainers(groupingStrategy: .hierarchicalSchema))
+
+        first.setShowsAllContainers(false, groupingStrategy: .hierarchicalSchema)
+        first.setShowsAllContainers(true, groupingStrategy: .byDatabase)
+        #expect(first.sidebarLayout == .tree)
+        SharedSidebarState.removeConnection(id)
+
+        let restored = SharedSidebarState.forConnection(id)
+        #expect(!restored.showsAllContainers(groupingStrategy: .hierarchicalSchema))
     }
 
     @Test("favorite database environment filter persists for its connection")

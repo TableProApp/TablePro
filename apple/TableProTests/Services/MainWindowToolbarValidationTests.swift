@@ -32,7 +32,6 @@ struct MainWindowToolbarValidationTests {
         MainWindowToolbar.previewSQL,
         MainWindowToolbar.importTables,
         MainWindowToolbar.results,
-        MainWindowToolbar.history,
     ]
 
     private func makeContext(
@@ -143,14 +142,13 @@ struct MainWindowToolbarValidationTests {
         #expect(isEnabled(MainWindowToolbar.previewSQL, context) == false)
     }
 
-    // The activity area reports a failed connection and offers its Safe Mode menu, so it answers with no session. Query
-    // History once shared that arm and was live and inert over a window that had never connected.
-    @Test("The activity area answers without a session, and History does not")
+    // The activity area reports a failed connection and offers its Safe Mode menu, so it answers with no session.
+    @Test("The activity area answers without a session, and Refresh does not")
     func activityNeedsNoSession() {
         let disconnected = makeContext(connected: false)
         #expect(isEnabled(MainWindowToolbar.activity, disconnected))
-        #expect(isEnabled(MainWindowToolbar.history, disconnected) == false)
-        #expect(isEnabled(MainWindowToolbar.history, makeContext()))
+        #expect(isEnabled(MainWindowToolbar.refresh, disconnected) == false)
+        #expect(isEnabled(MainWindowToolbar.refresh, makeContext()))
     }
 
     @Test("The activity area needs a selected workspace, not a session")

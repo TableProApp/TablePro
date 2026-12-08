@@ -13,15 +13,14 @@ extension SettingsRow {
         keywords: [String(localized: "Sidebar")],
         aliases: ["sidebar", "strip", "rail"]
     )
-    static let showRecentTables = SettingsRow(
-        "general.show-recent-tables", .root(.general), String(localized: "Show recent tables"), aliases: ["recent tables"]
-    )
+    // The id and aliases outlive the old "Default layout" title, so saved searches and deep links still land here.
     static let sidebarLayout = SettingsRow(
         "general.sidebar-layout",
         .root(.general),
-        String(localized: "Default layout"),
-        detail: String(localized: "Used when a connection opens, unless you picked a layout for it from the View menu. For servers with a database tree."),
-        aliases: ["tree", "list"]
+        String(localized: "Show all databases"),
+        detail: String(localized: "Used when a connection opens, unless you changed it for that connection in the sidebar's View Options. For servers with a database tree."),
+        keywords: [String(localized: "Default layout")],
+        aliases: ["tree", "list", "layout", "all databases"]
     )
     static let showObjectIcons = SettingsRow(
         "general.show-object-icons", .root(.general), String(localized: "Show icons"), aliases: ["object icons", "view options"]
@@ -42,6 +41,13 @@ extension SettingsRow {
     )
     static let showPartitions = SettingsRow(
         "general.show-partitions", .root(.general), String(localized: "Show partitions"), aliases: ["partitions"]
+    )
+    static let showRowCounts = SettingsRow(
+        "general.show-row-counts",
+        .root(.general),
+        String(localized: "Show row counts"),
+        detail: String(localized: "Beside each table, when the server reports one. Most servers report an estimate."),
+        aliases: ["row counts"]
     )
     static let sidebarRowSize = SettingsRow(
         "general.sidebar-row-size",
@@ -104,8 +110,8 @@ extension SettingsRow {
     )
 
     static let generalRows: [SettingsRow] = [
-        language, startup, showConnections, showRecentTables, sidebarLayout, showObjectIcons, showObjectComments,
-        showSystemContainers, showPartitions, sidebarRowSize, previewTabs, shareUsageData, resetAll,
+        language, startup, showConnections, sidebarLayout, showObjectIcons, showObjectComments,
+        showSystemContainers, showPartitions, showRowCounts, sidebarRowSize, previewTabs, shareUsageData, resetAll,
         automaticUpdateChecks, automaticUpdateDownloads, updateChannel,
     ]
 }

@@ -6,10 +6,6 @@
 import AppKit
 import TableProPluginKit
 
-/// Runs what a contextual menu item describes.
-///
-/// Every command arrives with its targets already resolved by the spec, so nothing here re-reads a
-/// selection the user may have changed since the menu opened.
 extension DatabaseTreeOutlineCoordinator {
     internal func perform(_ command: SidebarMenuCommand) {
         switch command {
@@ -96,9 +92,9 @@ extension DatabaseTreeOutlineCoordinator {
                 guard let self, let windowState = self.windowState else { return }
                 self.viewModel?.batchToggleDelete(refs: targets, from: windowState)
             }
-        case .beginRenameTable(let ref, let isRecentRow):
+        case .beginRenameTable(let ref, let row):
             activateThen(ref) { [weak self] in
-                self?.beginRename(.table(ref), isRecentRow: isRecentRow)
+                self?.beginRename(.table(ref), row: row)
             }
         case .renameContainer(let ref):
             beginRename(.container(ref))
@@ -153,8 +149,8 @@ extension DatabaseTreeOutlineCoordinator {
         case .openRedisKey(let key, let keyType):
             mainCoordinator?.openRedisKey(key, keyType: keyType)
         case .toggleObjectIcons, .toggleObjectComments, .toggleSystemContainers, .togglePartitions,
-             .setRowSize:
-            _ = SidebarViewOptionsMenu.apply(command)
+             .toggleRowCounts, .toggleShowAllContainers, .setRowSize:
+            _ = SidebarViewOptionsMenu.apply(command, sidebarState: sidebarState, databaseType: databaseType)
         }
     }
 
@@ -227,9 +223,6 @@ extension DatabaseTreeOutlineCoordinator {
         )
     }
 
-    /// A command that opens or edits an object has to reach the database that object lives in
-    /// first, which is what a click on the row would have done. A failed or cancelled switch runs
-    /// nothing: the command would act on a same-named object where the session still is.
     internal func activateThen(_ ref: DatabaseTreeTableRef, _ body: @escaping @MainActor () -> Void) {
         Task { @MainActor in
             guard await activate(ref) else { return }

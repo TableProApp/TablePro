@@ -265,10 +265,6 @@ struct MainContentView: View {
                     coordinator.openCreatedUserType(definition, database: database ?? coordinator.browseDatabaseName)
                 }
             )
-        case .searchDatabase(let session):
-            DatabaseSearchSheet(session: session) { result in
-                coordinator.openDatabaseSearchResult(result, in: session)
-            }
         case .joinBuilder(let launch):
             JoinBuilderSheet(model: JoinBuilderViewModel(launch: launch, connection: connection)) { sql in
                 coordinator.openJoinQuery(sql, database: launch.database)
@@ -524,6 +520,7 @@ struct MainContentView: View {
                     Self.lifecycleLogger.debug("[switch] selectedTabId SKIPPED (nil→nil) windowId=\(windowId, privacy: .public)")
                     return
                 }
+                trailingPaneState.inspector.historyInspection = nil
                 let seq = MainContentCoordinator.nextSwitchSeq()
                 Self.lifecycleLogger.debug(
                     "[switch] selectedTabId changed seq=\(seq) from=\(oldTabId?.uuidString ?? "nil", privacy: .public) to=\(newTabId?.uuidString ?? "nil", privacy: .public) windowId=\(windowId, privacy: .public)"
@@ -566,6 +563,10 @@ struct MainContentView: View {
 
     // Any grid's selection counts, a query result's as much as a table's: the setting is "on row select", not on cursor moves.
     private func handleGridSelectionChange(rowsChanged: Bool) {
+        // A row picked in the grid takes the inspector back from the History navigator's selection.
+        if rowsChanged {
+            trailingPaneState.inspector.historyInspection = nil
+        }
         if rowsChanged,
            coordinator.activeGridModel?.selection.isEmpty == false,
            AppSettingsManager.shared.dataGrid.autoShowInspector {
@@ -605,7 +606,6 @@ struct MainContentView: View {
         MainEditorContentView(
             tabManager: tabManager,
             coordinator: coordinator,
-            historyState: HistoryPanelState.forConnection(connection.id),
             selectedEdits: selectedEdits,
             catalogSnapshot: catalogSnapshot,
             connection: connection,

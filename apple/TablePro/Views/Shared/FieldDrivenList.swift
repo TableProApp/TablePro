@@ -22,8 +22,7 @@ internal struct FieldDrivenMenuItem {
     internal let title: String
     internal let isSeparator: Bool
     internal let isEnabled: Bool
-    /// Drawn as a checkmark. A menu that reports the current value is how a picker-shaped command
-    /// says which option is already chosen.
+    // A checkmark: how a picker-shaped command says which option is already chosen.
     internal let isOn: Bool
     internal let submenu: [FieldDrivenMenuItem]
     internal let action: () -> Void
@@ -63,35 +62,24 @@ internal struct FieldDrivenMenuItem {
     internal static var separator: FieldDrivenMenuItem { FieldDrivenMenuItem() }
 }
 
-/// A list whose selection belongs to a search field rather than to the list itself.
-///
-/// Spotlight, Xcode's Open Quickly and AppKit's own completion window all keep the text field
-/// focused and still draw the highlighted row emphasized, because that highlight is the field's
-/// navigation state and not a second focus. A SwiftUI `List` cannot express this: it derives
-/// emphasis from its own first-responder status, so a list sitting behind a focused field is drawn
-/// permanently inactive, and the accent state is reachable only by clicking, which is not the path
-/// the design uses. `NSTableRowView.isEmphasized` is AppKit's supported way to declare it.
-///
-/// The rows stay SwiftUI. AppKit publishes `NSTableCellView.backgroundStyle` into the hosted view's
-/// environment as `backgroundProminence`, so `selectionAwareTint` and friends keep working with no
-/// emphasis plumbing of their own.
+// The field keeps focus while the list draws its highlight emphasized, as Open Quickly does; a SwiftUI List can't.
 internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresentable where Item.ID: Hashable {
     internal let sections: [FieldDrivenListSection<Item>]
     @Binding internal var selection: Set<Item.ID>
     internal var allowsMultipleSelection: Bool = false
     internal var rowHeight: CGFloat = 28
     internal var usesSourceListStyle: Bool = false
-    /// A chooser commits on the first click; a browser waits for a double-click. Both are set,
-    /// because which one a list uses is the list's decision, not this type's.
+    // A chooser commits on one click, a browser on a double-click; the list decides which.
     internal var onSingleClickAction: ((Item.ID) -> Void)?
     internal var onPrimaryAction: (Item.ID) -> Void = { _ in }
+    // Command-Return, for a list whose rows have a second action beside opening.
+    internal var onAlternateAction: ((Item.ID) -> Void)?
     internal var menuItems: ((Set<Item.ID>) -> [FieldDrivenMenuItem])?
-    /// A browser takes focus so it can be arrowed through; a chooser leaves focus in its field.
+    // A browser takes focus to be arrowed through; a chooser leaves focus in its field.
     internal var acceptsFocus = false
     internal var onDeleteCommand: (() -> Void)?
     internal var onCopyCommand: (() -> Void)?
-    /// Set on the table view itself, because an identifier applied to the SwiftUI wrapper does not
-    /// reach the AppKit view a test or a screen reader actually queries.
+    // On the table view, since an identifier on the SwiftUI wrapper never reaches it.
     internal var accessibilityIdentifier: String?
     @ViewBuilder internal let row: (Item) -> Row
 
@@ -152,12 +140,21 @@ internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresenta
             entries = FieldDrivenListEntry.flatten(owner.sections)
         }
 
-        /// The closures capture the coordinator rather than the owner, because the owner is a
-        /// struct that SwiftUI replaces on every update while the table view outlives all of them.
+        // The closures capture the coordinator: the owner is a struct SwiftUI replaces on every update.
         internal func bindKeyboardActions(to tableView: FieldDrivenTableView) {
             tableView.onActivate = { [weak self] in
                 guard let self, let id = owner.selection.first else { return }
                 owner.onPrimaryAction(id)
+            }
+            // A list with its own Command-Return keeps the key even with nothing selected, so it never runs the editor.
+            tableView.onAlternateActivate = { [weak self] in
+                guard let self, let action = owner.onAlternateAction else { return false }
+                if let id = owner.selection.first {
+                    action(id)
+                } else {
+                    NSSound.beep()
+                }
+                return true
             }
             tableView.onDelete = { [weak self] in self?.owner.onDeleteCommand?() }
             tableView.onCopy = { [weak self] in self?.owner.onCopyCommand?() }
@@ -184,8 +181,7 @@ internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresenta
             syncSelection(in: tableView)
         }
 
-        /// A refilter that keeps the same rows must not reload them, because reloading throws away
-        /// the hosted SwiftUI views and their animation state. Only the row contents are refreshed.
+        // A reload would throw away the hosted views and their animation state.
         private func reloadItemContents(in tableView: NSTableView) {
             for (index, entry) in entries.enumerated() {
                 guard case .item(let item) = entry,
@@ -229,9 +225,7 @@ internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresenta
             }
         }
 
-        /// The emphasis rule is pushed onto the row here rather than read back off the view
-        /// hierarchy, because AppKit installs a row's cell views before the row itself reaches the
-        /// table. See `FieldDrivenRowView`.
+        // Pushed onto the row here: AppKit installs a row's cell views before the row reaches the table.
         internal func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
             let rowView = tableView.makeView(withIdentifier: FieldDrivenRowView.reuseIdentifier, owner: self)
                 as? FieldDrivenRowView ?? FieldDrivenRowView.make()
@@ -280,8 +274,7 @@ internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresenta
 
         internal var offersMenus: Bool { owner.menuItems != nil }
 
-        /// Auto-enabling asks the target whether it responds to the item's selector, which it
-        /// always does, so a descriptor's own `isEnabled` would be overwritten on display.
+        // Auto-enabling would overwrite each descriptor's own isEnabled.
         internal func menu(forRow row: Int) -> NSMenu? {
             guard let build = owner.menuItems, row >= 0, row < entries.count,
                   let id = entries[row].itemId else { return nil }
@@ -323,13 +316,10 @@ internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresenta
     }
 }
 
-/// A chooser's highlight stands for the search field's selection, so it draws emphasized whenever
-/// the window is key: the field is the thing holding focus. A browser owns its own focus, so AppKit
-/// already emphasizes it exactly right and this row passes its value through.
+// A chooser's highlight stands for the field's selection, so it draws emphasized while the window is key.
 internal final class FieldDrivenRowView: NSTableRowView {
     internal static let reuseIdentifier = NSUserInterfaceItemIdentifier("FieldDrivenRow")
 
-    /// Set from `tableView(_:rowViewForRow:)`, which runs before AppKit installs any cell view.
     internal var followsWindowKeyState = false
 
     internal static func make() -> FieldDrivenRowView {
@@ -338,14 +328,7 @@ internal final class FieldDrivenRowView: NSTableRowView {
         return view
     }
 
-    /// The chooser rule sits in the setter, so the value AppKit stores is the value the row draws.
-    /// In a popover and in a source list the selection fill is a material view, and AppKit
-    /// configures it only when that stored value changes. A rule answered from the getter left
-    /// the fill at whatever it read while the row had no window: grey, under cells that had since
-    /// turned white. The table also rewrites the value on every key and first-responder change,
-    /// with false for a table that does not hold focus, and substituting here is what keeps that
-    /// write from switching the highlight off. A browser row forwards, because AppKit's value is
-    /// already the right one.
+    // In the setter: a material selection fill reconfigures only when the stored value changes.
     override internal var isEmphasized: Bool {
         get { super.isEmphasized }
         set { super.isEmphasized = followsWindowKeyState ? windowHoldsKeyboard : newValue }
@@ -353,12 +336,7 @@ internal final class FieldDrivenRowView: NSTableRowView {
 
     private var windowHoldsKeyboard: Bool { window?.isKeyWindow ?? false }
 
-    /// A row is selected and populated before it is added to the table, so its window is still nil
-    /// and this is the first point the rule can read true. The key notifications are observed for
-    /// every window, because a popover's window posts none of its own: it reports its parent's key
-    /// state, and the parent is the object of the notification. A popover that opens with its rows
-    /// already inside posts nothing at all, and there the table's own write is what reaches the
-    /// setter.
+    // Every window's key notifications, since a popover's window posts none of its own.
     override internal func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         let center = NotificationCenter.default
@@ -386,9 +364,7 @@ internal final class FieldDrivenRowView: NSTableRowView {
         syncEmphasisWithWindow()
     }
 
-    /// AppKit's setter repaints the fill, but it restyles only the cells the table registered, and
-    /// on one path not before the next layout. Copying the style here moves the fill and the
-    /// content in the same call.
+    // Moves the fill and the content in the same call; AppKit restyles only registered cells, sometimes a layout late.
     private func syncEmphasisWithWindow() {
         isEmphasized = windowHoldsKeyboard
         let style = interiorBackgroundStyle
@@ -402,11 +378,23 @@ internal final class FieldDrivenRowView: NSTableRowView {
 internal final class FieldDrivenTableView: NSTableView, RowMenuBuildingTableView, ContextMenuRowIdentifying {
     internal var acceptsFocus = false
     internal var onActivate: (() -> Void)?
+    internal var onAlternateActivate: (() -> Bool)?
     internal var onDelete: (() -> Void)?
     internal var onCopy: (() -> Void)?
     internal var rowIdentity: ((Int) -> AnyHashable?)?
 
     override internal var acceptsFirstResponder: Bool { acceptsFocus }
+
+    // The key window offers a key equivalent to its views before the menu bar, so a focused list claims Command-Return
+    // here; otherwise the Run menu item would run the editor's SQL instead of the selected row's.
+    override internal func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard acceptsFocus, window?.firstResponder === self, event.type == .keyDown,
+              event.keyCode == 36 || event.keyCode == 76,
+              event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+              let onAlternateActivate
+        else { return super.performKeyEquivalent(with: event) }
+        return onAlternateActivate() || super.performKeyEquivalent(with: event)
+    }
 
     override internal func keyDown(with event: NSEvent) {
         guard acceptsFocus else {
@@ -416,6 +404,10 @@ internal final class FieldDrivenTableView: NSTableView, RowMenuBuildingTableView
 
         switch event.keyCode {
         case 36, 76:
+            if event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command) {
+                if onAlternateActivate?() != true { super.keyDown(with: event) }
+                return
+            }
             onActivate?()
         case 51, 117:
             onDelete?()
@@ -468,8 +460,7 @@ internal protocol FieldDrivenMenuProviding: AnyObject {
 
 extension FieldDrivenList.Coordinator: FieldDrivenMenuProviding {}
 
-/// A row draws its content and nothing more. Left to itself the hosting view takes first responder
-/// on a click, which parks focus inside a cell and leaves the table unable to be arrowed through.
+// Otherwise a click parks first responder in a cell and the table can no longer be arrowed through.
 private final class FieldDrivenCellHostingView<Content: View>: NSHostingView<Content> {
     override var acceptsFirstResponder: Bool { false }
 

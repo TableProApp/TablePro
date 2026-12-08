@@ -38,8 +38,6 @@ private final class SessionTemporaryTables: TemporaryTableSessionReading {
     }
 }
 
-/// The flat sidebar of a SQLite connection lists each database it attached as its own row, below the
-/// opened file's own sections.
 @MainActor
 struct DatabaseTreeAttachedSchemaTests {
     private struct Fixture {
@@ -89,7 +87,6 @@ struct DatabaseTreeAttachedSchemaTests {
         coordinator.windowState = WindowSidebarState()
         coordinator.viewModel = viewModel
         coordinator.activeDatabase = database
-        coordinator.showRecentTables = false
         coordinator.searchText = searchText
         outlineView.dataSource = coordinator
         outlineView.delegate = coordinator

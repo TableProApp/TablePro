@@ -32,6 +32,9 @@ internal final class RowInspectorState: ObservableObject {
 
     @Published internal var valueReadFailure: InspectorValueReadFailure?
 
+    // The History navigator's selection, shown over the row until a row, a tab or another navigator is picked.
+    @Published internal var historyInspection: HistoryInspection?
+
     // A selection of several rows edits one field across all of them; each field says whether they disagree.
     internal let editState = MultiRowEditState()
 

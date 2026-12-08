@@ -98,13 +98,13 @@ struct ToolbarHiddenSetTests {
     @Test("A pass leaves an item the user added untouched")
     func paletteItemIsNeverWritten() throws {
         let (owner, toolbar) = makeOwner()
-        toolbar.insertItem(withItemIdentifier: MainWindowToolbar.history, at: 2)
-        let history = try #require(item(MainWindowToolbar.history, in: toolbar))
-        history.isHidden = true
+        toolbar.insertItem(withItemIdentifier: MainWindowToolbar.results, at: 2)
+        let results = try #require(item(MainWindowToolbar.results, in: toolbar))
+        results.isHidden = true
 
         owner.apply(ToolbarVisibility())
 
-        #expect(history.isHidden == true)
+        #expect(results.isHidden == true)
         #expect(item(MainWindowToolbar.activity, in: toolbar)?.isHidden == false)
     }
 

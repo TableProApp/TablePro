@@ -114,19 +114,10 @@ struct GeneralSettingsView: View {
             .accessibilityIdentifier("show-connections-toggle")
             .settingsRow(.showConnections)
 
-            Toggle(isOn: $settings.value.showRecentTables) {
-                SettingsRowLabel(.showRecentTables)
-            }
-            .accessibilityIdentifier("show-recent-tables-toggle")
-            .settingsRow(.showRecentTables)
-
-            Picker(selection: $defaultSidebarLayout) {
-                Text("List").tag(SidebarLayout.flat)
-                Text("Tree").tag(SidebarLayout.tree)
-            } label: {
+            Toggle(isOn: showsAllDatabasesByDefault) {
                 SettingsRowLabel(.sidebarLayout)
             }
-            .accessibilityIdentifier("sidebar-default-layout-picker")
+            .accessibilityIdentifier("show-all-databases-toggle")
             .settingsRow(.sidebarLayout)
 
             Toggle(isOn: $settings.value.showObjectIcons) {
@@ -153,6 +144,12 @@ struct GeneralSettingsView: View {
             .accessibilityIdentifier("show-partitions-toggle")
             .settingsRow(.showPartitions)
 
+            Toggle(isOn: $settings.value.showRowCounts) {
+                SettingsRowLabel(.showRowCounts)
+            }
+            .accessibilityIdentifier("show-row-counts-toggle")
+            .settingsRow(.showRowCounts)
+
             Picker(selection: $settings.value.sidebarRowSize) {
                 ForEach(SidebarRowSizePreference.allCases, id: \.self) { size in
                     Text(size.title).tag(size)
@@ -167,6 +164,13 @@ struct GeneralSettingsView: View {
 }
 
 extension GeneralSettingsView {
+    private var showsAllDatabasesByDefault: Binding<Bool> {
+        Binding(
+            get: { defaultSidebarLayout == .tree },
+            set: { defaultSidebarLayout = $0 ? .tree : .flat }
+        )
+    }
+
     // UsageDataAllowed=false shows the switch off and leaves the person's own choice as it was.
     private var shareUsageData: Binding<Bool> {
         guard policy.snapshot.allowsUsageData else { return .constant(false) }

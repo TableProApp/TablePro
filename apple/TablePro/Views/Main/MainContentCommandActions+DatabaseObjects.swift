@@ -201,8 +201,8 @@ extension MainContentCommandActions {
         isConnected && coordinator?.canSearchDatabase == true
     }
 
+    // The Search navigator, not a sheet, so an open sheet does not hold it back.
     func searchDatabase() {
-        guard coordinator?.admitsSheetCommand() == true else { return }
         coordinator?.openDatabaseSearch(database: nil, schema: nil)
     }
 }

@@ -44,7 +44,7 @@ struct SchemaFilterMenuTests {
         #expect(!MainSplitViewController.isEnabled(#selector(MainSplitViewController.filterSchemas(_:)), context: context))
     }
 
-    @Test("Show All Schemas needs a schema filter that is on")
+    @Test("Clear Schema Filter needs a schema filter that is on")
     func showAllSchemasNeedsAFilter() {
         var context = MenuValidationContext()
         context.isConnected = true

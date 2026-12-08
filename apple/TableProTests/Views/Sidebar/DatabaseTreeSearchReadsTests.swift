@@ -5,8 +5,6 @@ import TableProPluginKit
 import TableProTestSupport
 import Testing
 
-/// A real outline over the shared tree service, on a PGlite session so every read stays on the
-/// injected driver. The search finds `timesheet` in two schemas the tree never opened.
 @MainActor
 struct DatabaseTreeSearchReadsTests {
     private struct Fixture {
@@ -66,7 +64,6 @@ struct DatabaseTreeSearchReadsTests {
         coordinator.windowState = windowState
         coordinator.activeDatabase = "shop"
         coordinator.activeSchema = "public"
-        coordinator.showRecentTables = false
         coordinator.searchText = "timesheet"
         outlineView.dataSource = coordinator
         outlineView.delegate = coordinator

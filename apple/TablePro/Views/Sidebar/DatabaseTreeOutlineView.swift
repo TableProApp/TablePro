@@ -8,9 +8,6 @@ import SwiftUI
 import TableProPluginKit
 
 struct DatabaseTreeOutlineView: NSViewRepresentable {
-    /// The system's own sidebar row size, from System Settings > Appearance. Reading it here is
-    /// what makes a change to that setting reach the outline: SwiftUI re-runs `updateNSView` when
-    /// the environment value changes, so nothing has to be observed by hand.
     @Environment(\.sidebarRowSize) private var systemRowSize
 
     let connectionId: UUID
@@ -22,18 +19,15 @@ struct DatabaseTreeOutlineView: NSViewRepresentable {
     let pendingTruncates: Set<DatabaseTreeTableRef>
     let pendingDeletes: Set<DatabaseTreeTableRef>
     let searchText: String
-    /// Rebuilds the tree when the session comes back, which is the one thing outside the metadata
-    /// services that invalidates every node at once.
     let isConnected: Bool
     let activeDatabase: String?
     let activeSchema: String?
     let selectedTables: Set<DatabaseTreeTableRef>
-    let showRecentTables: Bool
+    let showsRowCounts: Bool
     let showSystemContainers: Bool
     let showsPartitions: Bool
     let rowSizePreference: SidebarRowSizePreference
 
-    /// The size the rows are actually drawn at, which is the system's unless the user overrode it.
     var resolvedRowSize: SidebarRowSize {
         SidebarRowSizeResolver.resolve(preference: rowSizePreference, system: systemRowSize)
     }
@@ -56,21 +50,14 @@ struct DatabaseTreeOutlineView: NSViewRepresentable {
         outlineView.dataSource = context.coordinator
         outlineView.delegate = context.coordinator
         outlineView.target = context.coordinator
-        /// No `action`: it arrives on mouse up, a whole gesture after the selection the user can
-        /// already see. Opening follows the selection instead, so `doubleAction` is free to mean
-        /// "keep this one" on a table row and to disclose on a container.
         outlineView.doubleAction = #selector(DatabaseTreeOutlineCoordinator.handleDoubleClick)
         outlineView.selectionClearing = context.coordinator
         outlineView.primaryActionTarget = context.coordinator
 
-        /// The menu hangs off the table, not off the row's hosted view, so `NSTableView`'s own
-        /// secondary-click handling runs: it sets `clickedRow`, draws the clicked-row highlight, and
-        /// answers a right-click in the empty area below the last row.
         let menu = NSMenu()
         menu.delegate = context.coordinator
         outlineView.menu = menu
 
-        /// Tables and views drag into folders inside this window only; nothing leaves the app.
         outlineView.registerForDraggedTypes([.tableProSidebarObject])
         outlineView.setDraggingSourceOperationMask(.move, forLocal: true)
         outlineView.setDraggingSourceOperationMask([], forLocal: false)
@@ -86,9 +73,6 @@ struct DatabaseTreeOutlineView: NSViewRepresentable {
     }
 }
 
-/// Escape clears the selection, the first step of the two-step Escape every TablePro list uses.
-/// `NSTableView` implements `cancelOperation(_:)` to interrupt type-select and leaves the selection
-/// alone, so without this the Table menu stays scoped to a row the user tried to deselect.
 final class DatabaseTreeNSOutlineView: SidebarOutlineView {
     weak var selectionClearing: (any DatabaseTreeSelectionClearing)?
     weak var primaryActionTarget: DatabaseTreeOutlineCoordinator?
@@ -108,6 +92,22 @@ final class DatabaseTreeNSOutlineView: SidebarOutlineView {
 
     override func insertNewline(_ sender: Any?) {
         primaryActionTarget?.performPrimaryAction()
+    }
+
+    override func deleteBackward(_ sender: Any?) {
+        removeFocusedRow(sender)
+    }
+
+    override func deleteForward(_ sender: Any?) {
+        removeFocusedRow(sender)
+    }
+
+    private func removeFocusedRow(_ sender: Any?) {
+        guard let target = primaryActionTarget, let command = target.keyboardRemoveCommand else {
+            NSSound.beep()
+            return
+        }
+        target.perform(command)
     }
 }
 

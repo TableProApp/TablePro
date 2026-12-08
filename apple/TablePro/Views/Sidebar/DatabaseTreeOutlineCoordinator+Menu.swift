@@ -6,32 +6,23 @@
 import AppKit
 import TableProPluginKit
 
-/// The object tree's contextual menu, owned by the outline view.
-///
-/// `NSTableView`'s own secondary-click handling is what sets `clickedRow` and draws the clicked-row
-/// highlight, so the menu has to hang off the table and be filled in `menuNeedsUpdate`. Overriding
-/// `menu(for:)` would lose both, and a SwiftUI `.contextMenu` on the hosted row, which is what this
-/// replaced, never let the table see the click at all.
 extension DatabaseTreeOutlineCoordinator: NSMenuDelegate {
     internal func menuNeedsUpdate(_ menu: NSMenu) {
         SidebarMenuBuilder.fill(
             menu,
-            with: DatabaseTreeMenuSpec.sections(for: menuContext()),
+            with: DatabaseTreeMenuSpec.sections(for: menuContext(for: clickedNode())),
             target: self,
             action: #selector(performMenuCommand(_:))
         )
     }
 
-    /// `clickedRow` is a display position, so the node is resolved through the outline view rather
-    /// than by indexing anything. A right-click below the last row reports -1, which is the empty
-    /// area and gets its own menu.
     private func clickedNode() -> DatabaseTreeNode? {
         guard let outlineView, outlineView.clickedRow >= 0 else { return nil }
         return outlineView.item(atRow: outlineView.clickedRow) as? DatabaseTreeNode
     }
 
-    private func menuContext() -> DatabaseTreeMenuContext {
-        let clicked = clickedNode()
+    // The keyboard asks with the row it acts on, the menu with the row it was opened on.
+    internal func menuContext(for clicked: DatabaseTreeNode?) -> DatabaseTreeMenuContext {
         let clickedRef = clicked.flatMap(DatabaseTreeSelection.tableRef)
         let settings = AppSettingsManager.shared.general
         let selected = Set(selectedRefs())
@@ -87,11 +78,13 @@ extension DatabaseTreeOutlineCoordinator: NSMenuDelegate {
             objectKindTitles: objectKindTitles(),
             isFavorite: clickedRef.map { isFavorite($0) } ?? false,
             favoriteDatabaseEnvironments: favoriteDatabaseEnvironments(),
-            showObjectIcons: settings.showObjectIcons,
             showObjectComments: settings.showObjectComments,
             showSystemContainers: settings.showSystemContainers,
             showPartitions: settings.showPartitions,
-            rowSize: settings.sidebarRowSize,
+            showRowCounts: settings.showRowCounts,
+            containerOption: sidebarState.flatMap {
+                SidebarViewOptionsMenu.ContainerOption.resolve(databaseType: databaseType, sidebarState: $0)
+            },
             canFilterDatabases: PluginManager.shared.supportsDatabaseTree(for: databaseType)
                 && sidebarState?.sidebarLayout == .tree,
             hasDatabaseFilter: DatabaseTreeVisibility.isFiltering(
@@ -101,8 +94,6 @@ extension DatabaseTreeOutlineCoordinator: NSMenuDelegate {
             ),
             canFilterSchemas: listsTablesPerSchema,
             hasSchemaFilter: SidebarSchemaFilter().keptSchemas(connectionId: connectionId, database: browsingDatabase ?? "") != nil,
-            /// Not gated on this connection's safe mode: a read-only connection is a valid source,
-            /// and the target picker is where a read-only target is refused.
             canCopyObjects: ObjectCopyEligibility.supportsCopying(
                 editorLanguage: PluginManager.shared.editorLanguage(for: databaseType)
             ),
@@ -129,9 +120,6 @@ extension DatabaseTreeOutlineCoordinator: NSMenuDelegate {
         )
     }
 
-    /// Only a table or view row in its own section or folder files anything. A Recent row stands
-    /// for a table somewhere else, and the targets are narrowed to the clicked row's database and
-    /// schema, because a folder belongs to one of them.
     private func tableFolderMenuOptions(
         clicked: DatabaseTreeNode?,
         selected: [DatabaseTreeTableRef]

@@ -67,7 +67,7 @@ struct SidebarDisplayPreferencesTests {
         let preferences = SidebarDisplayPreferences(general: slice)
         let counter = WillChangeCounter(preferences.objectWillChange)
 
-        slice.update { $0.showRecentTables.toggle() }
+        slice.update { $0.showRowCounts.toggle() }
         slice.update { $0.showSystemContainers.toggle() }
         slice.update { $0.showPartitions.toggle() }
 

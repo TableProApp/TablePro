@@ -286,17 +286,19 @@ struct MainWindowToolbarNativeContractTests {
         #expect(owner.managedToolbar.allowsUserCustomization)
     }
 
-    // HIG: "Make every toolbar item available as a command in the menu bar." A collapsed sidebar takes its scope control
-    // with it, so the menu bar keeps both lists reachable.
-    @Test("The sidebar lists the toolbar used to own are menu-bar commands")
+    // HIG: "Make every toolbar item available as a command in the menu bar." A collapsed sidebar takes its navigator bar
+    // with it, so the menu bar keeps every navigator reachable.
+    @Test("Every sidebar navigator is a menu-bar command")
     func relocatedCommandsReachTheMenuBar() {
         let menu = MainMenuBuilder.build(keyboard: KeyboardSettings()).bar
         var found: Set<Selector> = []
         collectSelectors(from: menu, into: &found)
 
         let relocated: [Selector] = [
-            #selector(MainSplitViewController.showTablesSidebarTab(_:)),
-            #selector(MainSplitViewController.showFavoritesSidebarTab(_:)),
+            #selector(MainSplitViewController.showObjectsNavigator(_:)),
+            #selector(MainSplitViewController.showQueriesNavigator(_:)),
+            #selector(MainSplitViewController.showHistoryNavigator(_:)),
+            #selector(MainSplitViewController.showSearchNavigator(_:)),
         ]
         for selector in relocated {
             #expect(found.contains(selector), "\(NSStringFromSelector(selector)) has no menu-bar command")

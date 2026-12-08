@@ -41,6 +41,9 @@ struct DataGridConfiguration: Equatable {
     // A grid that refuses every keystroke silently reads as broken.
     var editRefusalMessage: String?
 
+    // The table the rows were read from, so a value window never follows its record into another table's result.
+    var recordTable: String?
+
     var columnMinimumWidths: [String: CGFloat] = [:]
 
     var isEditable: Bool = false

@@ -69,7 +69,7 @@ struct AppSettingsStorageResetTests {
         let storage = AppSettingsStorage(userDefaults: try pool.make().defaults)
         var general = GeneralSettings.default
         general.shareAnalytics = false
-        general.showRecentTables.toggle()
+        general.showRowCounts.toggle()
         storage.saveGeneral(general)
 
         storage.resetToDefaults()

@@ -135,9 +135,10 @@ struct DatabaseSearchSessionTests {
         #expect(session.matchedResults.map(\.target.name) == ["users"])
     }
 
-    @Test("Edit Search returns to the form and a late read cannot finish the run behind it")
-    func editSearchFencesTheRun() async throws {
+    @Test("A new search replaces one still running and a late read of the old one lands nowhere")
+    func newSearchFencesTheRunningOne() async throws {
         let reader = ScriptedSearchReader(catalog: [Self.users])
+        reader.outcomes = ["users": Self.match("email")]
         let gate = AsyncGate()
         reader.gate = gate
         reader.gatedTable = "users"
@@ -145,12 +146,105 @@ struct DatabaseSearchSessionTests {
 
         session.start()
         try await waitUntil { reader.searched == ["users"] }
-        session.editSearch()
+        session.options.term = "grace"
+        session.start()
         await gate.open()
         await finish(session)
 
-        #expect(session.step == .configuring)
-        #expect(session.results.isEmpty)
+        #expect(reader.searched == ["users", "users"])
+        #expect(session.searchedOptions?.trimmedTerm == "grace")
+        #expect(session.results.count == 1)
+        #expect(session.completedCount == 1)
+        #expect(session.step == .finished)
+    }
+
+    @Test("Retry searches a failed table again and puts its answer in the failure's place")
+    func retryReplacesTheFailure() async {
+        let reader = ScriptedSearchReader(catalog: [Self.users, Self.orders])
+        reader.failures = ["orders": "lock timeout"]
+        let session = await makeSession(reader)
+        session.start()
+        await finish(session)
+        #expect(session.failedResults.map(\.target.name) == ["orders"])
+
+        reader.failures = [:]
+        reader.outcomes = ["orders": Self.match("note")]
+        session.retry(Self.orders.id)
+        #expect(session.isRetrying(Self.orders.id))
+        await session.retryTasks[Self.orders.id]?.value
+
+        #expect(reader.searched == ["users", "orders", "orders"])
+        #expect(session.failedResults.isEmpty)
+        #expect(session.matchedResults.map(\.target.name) == ["orders"])
+        #expect(session.results.map(\.target.name) == ["users", "orders"])
+        #expect(!session.isRetrying(Self.orders.id))
+    }
+
+    @Test("Retry under the summary searches every failed table again, one after another, each in its place")
+    func retryFailuresRunsInOrder() async {
+        let reader = ScriptedSearchReader(catalog: [Self.users, Self.orders, Self.audit])
+        reader.failures = ["users": "lock timeout", "audit": "permission denied"]
+        let session = await makeSession(reader)
+        session.start()
+        await finish(session)
+        #expect(session.failedResults.map(\.target.name) == ["users", "audit"])
+
+        reader.failures = ["audit": "permission denied"]
+        reader.outcomes = ["users": Self.match("email")]
+        session.retryFailures()
+        #expect(session.isRetrying(Self.users.id))
+        #expect(session.isRetrying(Self.audit.id))
+        await session.retryTasks[Self.audit.id]?.value
+
+        #expect(Array(reader.searched.suffix(2)) == ["users", "audit"])
+        #expect(session.matchedResults.map(\.target.name) == ["users"])
+        #expect(session.failedResults.map(\.target.name) == ["audit"])
+        #expect(session.results.map(\.target.name) == ["users", "orders", "audit"])
+        #expect(!session.isRetrying(Self.users.id))
+        #expect(!session.isRetrying(Self.audit.id))
+    }
+
+    @Test("Stop cancels a retry still answering and the failure stays listed")
+    func stopCancelsARetry() async throws {
+        let reader = ScriptedSearchReader(catalog: [Self.orders])
+        reader.failures = ["orders": "lock timeout"]
+        let session = await makeSession(reader)
+        session.start()
+        await finish(session)
+
+        reader.failures = [:]
+        reader.outcomes = ["orders": Self.match("note")]
+        let gate = AsyncGate()
+        reader.gate = gate
+        reader.gatedTable = "orders"
+        session.retry(Self.orders.id)
+        let retry = session.retryTasks[Self.orders.id]
+        try await waitUntil { reader.searched.count == 2 }
+        session.stop()
+        await gate.open()
+        await retry?.value
+
+        #expect(session.failedResults.map(\.target.name) == ["orders"])
+        #expect(!session.isRetrying(Self.orders.id))
+    }
+
+    @Test("The scope names every table, one schema, or the tables picked by hand")
+    func scopeFollowsTheTickedTables() async {
+        let reader = ScriptedSearchReader(catalog: [Self.users, Self.orders, Self.audit])
+        let session = await makeSession(reader)
+        #expect(session.scope == .allTables)
+        #expect(session.schemas == ["app", "log"])
+
+        session.applyScope(.schema("log"))
+        #expect(session.selectedTargetIds == [Self.audit.id])
+        #expect(session.scope == .schema("log"))
+        #expect(session.scopeTitle == "log")
+
+        session.setSelected(Self.users, true)
+        #expect(session.scope == .chosenTables)
+
+        session.applyScope(.allTables)
+        #expect(session.scope == .allTables)
     }
 
     @Test("Search is refused without a value or without a table")

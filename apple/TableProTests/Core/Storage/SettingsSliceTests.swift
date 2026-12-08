@@ -247,7 +247,7 @@ struct SettingsSliceTests {
         let fixture = try ManagerFixture()
         let manager = fixture.manager
         manager.general.shareAnalytics = false
-        manager.general.showRecentTables.toggle()
+        manager.general.showRowCounts.toggle()
         manager.notifications = NotificationSettings(isEnabled: false, thresholdSeconds: 120)
         manager.tabs.enablePreviewTabs.toggle()
         manager.editor.showLineNumbers.toggle()

@@ -8,7 +8,7 @@ final class SidebarAddMenuUITests: UITestCase {
 
         // Scoped to the button: the Database menu carries the same titles.
         let add = window.descendants(matching: .any).matching(identifier: "sidebar-add").firstMatch
-        XCTAssertTrue(waitUntilHittable(add, timeout: 30), "The Tables tab carries an add button at its foot")
+        XCTAssertTrue(waitUntilHittable(add, timeout: 30), "The Objects navigator carries an add button in its filter bar")
         add.click()
         let newTable = add.menuItems["New Table…"].firstMatch
         XCTAssertTrue(newTable.waitToExist(timeout: 10), "The add button offers New Table…")

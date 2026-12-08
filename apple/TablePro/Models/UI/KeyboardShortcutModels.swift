@@ -103,8 +103,10 @@ enum ShortcutAction: String, Codable, CaseIterable, Identifiable {
     case renameTab
     case quickSwitcher
     case toggleTableBrowser
-    case showTablesList
-    case showFavoritesList
+    case showObjectsNavigator
+    case showQueriesNavigator
+    case showHistoryNavigator
+    case showSearchNavigator
     case toggleInspector
     case toggleAssistant
     case newAIConversation

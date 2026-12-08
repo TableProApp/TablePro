@@ -13,9 +13,7 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct TableTabRenderCostTests {
-    private final class Flags {
-        var historyCollapsed = true
-    }
+    private final class Flags {}
 
     private let contentToken = TableTabContentToken(
         tabId: UUID(),
@@ -25,13 +23,7 @@ struct TableTabRenderCostTests {
     )
 
     private func input(_ content: EditorAreaContent, _ flags: Flags) -> EditorAreaInput {
-        EditorAreaInput(
-            content: content,
-            history: AnyView(EmptyView()),
-            isHistoryCollapsed: Binding(get: { flags.historyCollapsed }, set: { flags.historyCollapsed = $0 }),
-            historyAutosaveName: "TableTabRenderCostTests.history",
-            contentMinimumHeight: CollapsibleSplitController.combinedMinimumThickness
-        )
+        EditorAreaInput(content: content)
     }
 
     private func body() -> AnyView {
@@ -92,7 +84,7 @@ struct TableTabRenderCostTests {
     }
 
     private func selectionPassCost(_ make: (Int) -> EditorAreaContent, flags: Flags, area: EditorAreaController) -> Double {
-        let root = area.drawer.view
+        let root = area.root.view
         root.frame = NSRect(x: 0, y: 0, width: 1_200, height: 800)
         root.layoutSubtreeIfNeeded()
         var costs: [Double] = []

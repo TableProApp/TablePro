@@ -3,21 +3,18 @@ import TableProImport
 import TableProPluginKit
 import TableProUtilities
 
-internal struct FavoritesTabView: View {
+// Saved queries with their folders, linked folders and Team Library queries. Starred objects live in Objects and
+// favorite databases in the activity area's database menu.
+internal struct QueriesNavigatorView: View {
     @ObservedObject private var teamLibrary = TeamLibrary.shared
     @ObservedObject private var teamConflicts = TeamLibrary.shared.conflicts
     @ObservedObject private var featureAccess = FeatureAccess.shared
     @ObservedObject private var sidebarDisplay = SidebarDisplayPreferences.shared
     @ObservedObject private var gitStatusStore = LinkedFolderGitStatusStore.shared
     @ObservedObject private var gitActions = LinkedFolderGitActions.shared
-    @ObservedObject private var catalog: ConnectionSidebarCatalog
-    private var schemaService: SchemaService { .shared }
-    private var treeMetadata: DatabaseTreeMetadataService { .shared }
     @Environment(\.sidebarRowSize) private var systemRowSize
 
     @StateObject private var viewModel: FavoritesSidebarViewModel
-    @State private var favoriteTables: [FavoriteTablesStorage.FavoriteEntry] = []
-    @State private var favoriteDatabases: Set<FavoriteDatabaseEntry> = []
     @State private var folderToDelete: SQLFavoriteFolder?
     @State private var showDeleteFolderAlert = false
     @State private var linkedFileToTrash: LinkedSQLFavorite?
@@ -26,151 +23,54 @@ internal struct FavoritesTabView: View {
     @State private var linkedFolderToRemove: LinkedSQLFolder?
     @State private var showRemoveLinkedFolderAlert = false
     @State private var commitTarget: LinkedFolderCommitTarget?
-    @State private var tableOpenTask: Task<Void, Never>?
     @State private var showsTeamLibraryConflicts = false
     let connectionId: UUID
-    let databaseType: DatabaseType
     @ObservedObject private var sharedSidebarState: SharedSidebarState
     private var coordinator: MainContentCoordinator?
 
     // Trimmed once here, so the filters, the empty state and the database narrowing agree that a blank field is no search.
-    private var searchText: String { sharedSidebarState.favoritesSearchText.trimmingCharacters(in: .whitespaces) }
+    private var searchText: String { sharedSidebarState.queriesSearchText.trimmingCharacters(in: .whitespaces) }
     private var activeDatabase: String? {
         let name = coordinator?.browseDatabaseName ?? ""
         return name.isEmpty ? nil : name
     }
 
-    private var databaseGroups: [FavoriteDatabaseGroup] {
-        FavoriteDatabaseGrouping.groups(
-            entries: favoriteDatabases,
-            searchText: searchText,
-            filter: sharedSidebarState.favoriteDatabaseEnvironmentFilter
-        )
-    }
-
-    private var databaseEntityName: String {
-        PluginManager.shared.containerEntityName(for: databaseType)
-    }
-
-    private var databaseEntityNamePlural: String {
-        PluginManager.shared.containerEntityNamePlural(for: databaseType)
-    }
-
-    private var session: ConnectionSession? {
-        coordinator?.services.databaseManager.session(for: connectionId)
-    }
-
-    private var favoriteTableScope: FavoriteTableBrowseScope {
-        FavoriteTableBrowseScope(
-            database: activeDatabase,
-            schema: session?.browseSchema,
-            listsTablesPerSchema: DatabaseTreeMetadataService.listsTablesPerSchema(groupingStrategy)
-        )
-    }
-
-    private var groupingStrategy: GroupingStrategy {
-        PluginManager.shared.databaseGroupingStrategy(for: databaseType)
-    }
-
-    private var favoriteTableReader: FavoriteTableCatalogReader {
-        FavoriteTableCatalogReader(
-            connectionId: connectionId,
-            grouping: groupingStrategy,
-            isConnected: session?.reportedStatus.isConnected ?? false,
-            schemaService: schemaService,
-            treeService: treeMetadata,
-            keptSchemas: SidebarSchemaFilter().keptSchemas(connectionId: connectionId, database: activeDatabase ?? "")
-        )
-    }
-
     init(
         connectionId: UUID,
-        databaseType: DatabaseType,
         sharedSidebarState: SharedSidebarState,
-        coordinator: MainContentCoordinator?,
-        catalog: ConnectionSidebarCatalog
+        coordinator: MainContentCoordinator?
     ) {
         self.connectionId = connectionId
-        self.databaseType = databaseType
-        self.catalog = catalog
         self.sharedSidebarState = sharedSidebarState
         _viewModel = StateObject(wrappedValue: FavoritesSidebarViewModel(connectionId: connectionId))
         self.coordinator = coordinator
     }
 
     var body: some View {
-        let reader = favoriteTableReader
-        let tableRead = reader.read(
-            favoriteTables,
-            scope: favoriteTableScope,
-            search: SidebarSearch(searchText)
-        )
-        VStack(spacing: 0) {
-            if !favoriteDatabases.isEmpty {
-                FavoriteDatabaseFilterBar(selection: $sharedSidebarState.favoriteDatabaseEnvironmentFilter)
-                Divider()
+        Group {
+            let items = viewModel.filteredNodes(searchText: searchText)
+            switch FavoritesEmptyState.resolve(FavoritesEmptyState.Input(
+                isInitialLoadComplete: viewModel.isInitialLoadComplete,
+                hasAnyFavorite: !viewModel.nodes.isEmpty || !allTeamLibraryQueries.isEmpty,
+                hasVisibleContent: !items.isEmpty || !teamLibraryQueries.isEmpty,
+                searchText: searchText,
+                isEnvironmentFiltered: false
+            )) {
+            case .loading:
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Queries pass no environment filter and no starred tables, so the filter and table states never come back.
+            case .noFavorites, .noFilterMatch, .favoriteTablesInOtherDatabases, .favoriteTablesMissing:
+                emptyState
+            case .noSearchMatch(let term):
+                noSearchMatchState(term)
+            case .content:
+                favoritesList(items)
             }
-            Group {
-                let items = viewModel.filteredNodes(searchText: searchText)
-                let groups = databaseGroups
-                let filteredTables = tableRead.resolution.rows
-
-                switch FavoritesEmptyState.resolve(FavoritesEmptyState.Input(
-                    isInitialLoadComplete: viewModel.isInitialLoadComplete,
-                    hasAnyFavorite: FavoritesEmptyState.hasAnyFavorite(
-                        hasQueries: !viewModel.nodes.isEmpty,
-                        favoriteTableCount: favoriteTables.count,
-                        favoriteDatabaseCount: favoriteDatabases.count,
-                        teamLibraryQueryCount: allTeamLibraryQueries.count
-                    ),
-                    hasVisibleContent: !items.isEmpty
-                        || !groups.isEmpty
-                        || !filteredTables.isEmpty
-                        || !teamLibraryQueries.isEmpty,
-                    searchText: searchText,
-                    isEnvironmentFiltered: sharedSidebarState.favoriteDatabaseEnvironmentFilter != .all,
-                    favoriteTablesInOtherDatabases: tableRead.resolution.otherDatabaseCount,
-                    missingFavoriteTables: tableRead.resolution.missingCount
-                )) {
-                case .loading:
-                    ProgressView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                case .noFavorites:
-                    emptyState
-                case .favoriteTablesInOtherDatabases:
-                    favoriteTablesElsewhereState(description: String(
-                        format: String(localized: "Your favorite tables are in other %@. Switch to one to see them here."),
-                        databaseEntityNamePlural.lowercased()
-                    ))
-                case .favoriteTablesMissing:
-                    favoriteTablesElsewhereState(
-                        description: String(localized: "The tables you starred here no longer exist.")
-                    )
-                case .noFilterMatch:
-                    noFilterMatchState
-                case .noSearchMatch(let term):
-                    noSearchMatchState(term)
-                case .content:
-                    favoritesList(items, databaseGroups: groups, filteredTables: filteredTables)
-                }
-            }
-            SidebarFooterBar {
-                FavoritesAddButton(perform: { perform($0) })
-            }
-        }
-        .task(id: tableRead.loadRequest) {
-            reader.load(tableRead.loadRequest)
         }
         .onAppear {
             viewModel.startWatchingLinkedFolders()
-            favoriteTables = viewModel.favoriteTables(for: connectionId)
-            favoriteDatabases = FavoriteDatabasesStorage.shared.favorites(for: connectionId)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .favoriteTablesDidChange)) { _ in
-            favoriteTables = viewModel.favoriteTables(for: connectionId)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .favoriteDatabasesDidChange)) { _ in
-            favoriteDatabases = FavoriteDatabasesStorage.shared.favorites(for: connectionId)
+            coordinator?.queriesViewModel = viewModel
         }
         .sheet(item: $viewModel.editDialogItem) { item in
             FavoriteEditDialog(
@@ -288,21 +188,16 @@ internal struct FavoritesTabView: View {
         }
     }
 
-    private func favoritesList(
-        _ items: [FavoriteNode],
-        databaseGroups: [FavoriteDatabaseGroup],
-        filteredTables: [FavoriteTableRow]
-    ) -> some View {
+    private func favoritesList(_ items: [FavoriteNode]) -> some View {
         FavoritesOutlineView(
             input: FavoritesOutlineInput(
                 connectionId: connectionId,
                 activeDatabase: activeDatabase,
-                databaseGroups: databaseGroups,
-                databaseEntityName: databaseEntityName,
-                databaseEntityNamePlural: databaseEntityNamePlural,
-                isNarrowingDatabases: !searchText.isEmpty
-                    || sharedSidebarState.favoriteDatabaseEnvironmentFilter != .all,
-                tables: filteredTables,
+                databaseGroups: [],
+                databaseEntityName: "",
+                databaseEntityNamePlural: "",
+                isNarrowingDatabases: false,
+                tables: [],
                 queryNodes: items,
                 teamQueries: teamLibraryQueries.map(FavoritesOutlineTeamQuery.init),
                 renamingFolderId: viewModel.renamingFolderId,
@@ -354,43 +249,13 @@ internal struct FavoritesTabView: View {
             Text(title)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-        case .databaseEnvironment(let group):
-            databaseEnvironmentRow(group)
-        case .database(let entry):
-            favoriteDatabaseRow(entry)
-        case .table(let row):
-            favoriteTableRow(row)
+        case .databaseEnvironment, .database, .table:
+            EmptyView()
         case .query(let favoriteNode):
             favoriteQueryRow(favoriteNode)
         case .teamQuery(_, let name, let detail):
             teamQueryRow(name: name, detail: detail)
         }
-    }
-
-    private func databaseEnvironmentRow(_ group: FavoriteDatabaseGroup) -> some View {
-        Label {
-            HStack(spacing: 6) {
-                Text(group.environment.title)
-                    .lineLimit(1)
-                Text(group.entries.count, format: .number)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        } icon: {
-            Image(systemName: group.environment.iconName)
-        }
-        .sidebarRowIcon(visible: sidebarDisplay.options.showObjectIcons)
-    }
-
-    private func favoriteDatabaseRow(_ entry: FavoriteDatabaseEntry) -> some View {
-        Label(entry.database, systemImage: "cylinder")
-            .sidebarRowIcon(visible: sidebarDisplay.options.showObjectIcons)
-            .lineLimit(1)
-            .accessibilityLabel(String(
-                format: String(localized: "%@: %@"),
-                databaseEntityName,
-                entry.database
-            ))
     }
 
     @ViewBuilder
@@ -443,67 +308,11 @@ internal struct FavoritesTabView: View {
         }
     }
 
-    private func favoriteTableRow(_ row: FavoriteTableRow) -> some View {
-        Label {
-            HStack(spacing: 6) {
-                Text(row.entry.name)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                if let schema = row.otherSchema {
-                    Text(schema)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-        } icon: {
-            Image(systemName: TableRowLogic.iconName(for: row.table.type))
-                .selectionAwareTint(Color.accentColor)
-        }
-        .sidebarRowIcon(visible: sidebarDisplay.options.showObjectIcons)
-        .accessibilityLabel(
-            [
-                TableRowLogic.accessibilityLabel(table: row.table, isPendingDelete: false, isPendingTruncate: false),
-                row.otherSchema
-            ]
-            .compactMap { $0 }
-            .joined(separator: ", ")
-        )
-    }
-
-    private func openFavoriteTable(_ row: FavoriteTableRow) {
-        let reader = favoriteTableReader
-        let scope = favoriteTableScope
-        let host = coordinator
-        tableOpenTask?.cancel()
-        tableOpenTask = Task { [weak host] in
-            guard let resolved = await reader.rowForOpening(row.entry, scope: scope),
-                  !Task.isCancelled,
-                  let host,
-                  !host.isTearingDown else { return }
-            host.openTableTab(
-                resolved.entry.name,
-                schema: resolved.entry.schema,
-                database: resolved.entry.database,
-                isView: resolved.opensReadOnly,
-                objectType: resolved.verifiedType,
-                forceNonPreview: true,
-                activateGridFocus: true
-            )
-        }
-    }
-
     // Every open here is deliberate, so none may hand back a tab the next sidebar click throws away.
     private func handlePrimaryAction(_ kind: FavoritesOutlineNode.Kind) {
         switch kind {
-        case .header:
+        case .header, .databaseEnvironment, .database, .table:
             break
-        case .databaseEnvironment:
-            break
-        case .database(let entry):
-            useDatabase(entry)
-        case .table(let row):
-            openFavoriteTable(row)
         case .query(let node):
             switch node.content {
             case .favorite(let favorite):
@@ -516,21 +325,14 @@ internal struct FavoritesTabView: View {
         case .teamQuery(let id, _, _):
             guard let query = teamLibrary.content.queries.first(where: { $0.id == id })
             else { return }
-            coordinator?.runFavoriteInNewTab(teamFavorite(from: query))
+            coordinator?.openFavoriteInNewTab(teamFavorite(from: query))
         }
     }
 
     private func deleteNode(_ kind: FavoritesOutlineNode.Kind) {
         switch kind {
-        case .header, .databaseEnvironment, .teamQuery:
+        case .header, .databaseEnvironment, .database, .table, .teamQuery:
             break
-        case .database(let entry):
-            FavoriteDatabasesStorage.shared.removeFavorite(
-                database: entry.database,
-                connectionId: connectionId
-            )
-        case .table(let row):
-            viewModel.removeTableFavorite(row.entry)
         case .query(let node):
             switch node.content {
             case .favorite(let favorite):
@@ -547,25 +349,10 @@ internal struct FavoritesTabView: View {
     // Confirmations set state this view owns, so the alert stays with the rest of the presentation.
     private func perform(_ command: FavoritesMenuCommand) {
         switch command {
-        case .useDatabase(let entry):
-            useDatabase(entry)
-        case .setDatabaseEnvironment(let entry, let environment):
-            FavoriteDatabasesStorage.shared.setFavorite(
-                database: entry.database,
-                environment: environment,
-                connectionId: connectionId
-            )
-        case .removeDatabaseFavorite(let entry):
-            FavoriteDatabasesStorage.shared.removeFavorite(
-                database: entry.database,
-                connectionId: connectionId
-            )
-        case .openTable(let row):
-            openFavoriteTable(row)
+        case .useDatabase, .setDatabaseEnvironment, .removeDatabaseFavorite, .openTable, .removeTableFavorite:
+            break
         case .showERDiagram(let schema):
             coordinator?.showERDiagram(schema: schema)
-        case .removeTableFavorite(let entry):
-            viewModel.removeTableFavorite(entry)
         case .insertFavorite(let favorite):
             coordinator?.insertFavorite(favorite)
         case .runFavoriteInNewTab(let favorite):
@@ -625,7 +412,7 @@ internal struct FavoritesTabView: View {
         case .reloadLinkedFolders:
             viewModel.reloadLinkedFolders()
         case .addLinkedFolder:
-            addLinkedFolder()
+            viewModel.chooseLinkedFolder()
         case .removeLinkedFolder(let folder):
             linkedFolderToRemove = folder
             showRemoveLinkedFolderAlert = true
@@ -633,10 +420,8 @@ internal struct FavoritesTabView: View {
             viewModel.startRenameFolder(folder)
         case .setFolderGlobal(let folder, let isGlobal):
             viewModel.setFolderGlobal(folder, isGlobal)
-        case .newFavorite(let folderId):
-            viewModel.createFavorite(folderId: folderId)
-        case .newFolder(let parentId):
-            viewModel.createFolder(parentId: parentId)
+        case .newFavorite, .newFolder:
+            viewModel.performCreation(command, coordinator: coordinator)
         case .deleteFolder(let folder):
             folderToDelete = folder
             showDeleteFolderAlert = true
@@ -664,82 +449,27 @@ internal struct FavoritesTabView: View {
         }
     }
 
-    private func useDatabase(_ entry: FavoriteDatabaseEntry) {
-        guard entry.database != activeDatabase else { return }
-        Task { await coordinator?.switchDatabase(to: entry.database) }
-    }
-
-    // Stacked: on macOS 15 the default row of three buttons is wider than the sidebar and got cut off.
+    // Stacked: on macOS 15 the default row of buttons is wider than the sidebar and got cut off.
     private var emptyState: some View {
         UnavailableStateView {
-            Label(String(localized: "No Favorites"), systemImage: "star")
+            Label(String(localized: "No Saved Queries"), systemImage: SidebarNavigator.queries.availableSymbolName)
         } description: {
-            Text("Save frequently used queries, or link a folder of .sql files to share with your team.")
+            Text("Save a query from the editor to reuse it.")
         } actions: {
-            emptyStateActions
+            VStack(spacing: 8) {
+                Button(String(localized: "New Saved Query…")) {
+                    viewModel.createFavorite()
+                }
+                Button(String(localized: "Link a Folder…")) {
+                    viewModel.chooseLinkedFolder()
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func favoriteTablesElsewhereState(description: String) -> some View {
-        UnavailableStateView {
-            Label(
-                String(format: String(localized: "No Favorites in This %@"), databaseEntityName),
-                systemImage: "star"
-            )
-        } description: {
-            Text(description)
-        } actions: {
-            emptyStateActions
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var emptyStateActions: some View {
-        VStack(spacing: 8) {
-            Button(String(localized: "New Favorite…")) {
-                viewModel.createFavorite()
-            }
-            Button(String(localized: "New Folder")) {
-                viewModel.createFolder()
-            }
-            Button(String(localized: "Link a Folder…")) {
-                addLinkedFolder()
-            }
-        }
     }
 
     private func noSearchMatchState(_ term: String) -> some View {
         UnavailableStateView.search(text: term)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    // A filter miss is not a failed search, so no "check the spelling" advice; the filter control above is the reset.
-    private var noFilterMatchState: some View {
-        UnavailableStateView {
-            Label(String(localized: "No Matching Favorites"), systemImage: "line.3.horizontal.decrease.circle")
-        } description: {
-            Text("No favorites match the selected environment.")
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func addLinkedFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.message = String(localized: "Choose a folder containing .sql files")
-
-        guard let window = AlertHelper.resolveWindow(nil) else { return }
-        panel.beginSheetModal(for: window) { response in
-            guard response == .OK, let url = panel.url else { return }
-            MainActor.assumeIsolated {
-                guard case .alreadyLinked(let folderId) = viewModel.addLinkedFolder(at: url),
-                      let row = viewModel.nodes.first(where: { $0.asLinkedFolder?.id == folderId })
-                else { return }
-                sharedSidebarState.selectedFavorite = .node(id: row.id)
-            }
-        }
     }
 }

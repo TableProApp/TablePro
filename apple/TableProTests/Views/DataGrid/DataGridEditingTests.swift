@@ -568,7 +568,7 @@ struct DataGridEditingTests {
 
     // MARK: - Typed popovers
 
-    @Test("commitEditing and discardEditing close a typed editor and the detached JSON window")
+    @Test("commitEditing and discardEditing close a typed editor and leave the value window to follow its row")
     func commitClosesTypedEditors() throws {
         let grid = EditingGrid()
         defer { grid.tearDown() }
@@ -587,7 +587,7 @@ struct DataGridEditingTests {
         #expect(grid.model.commitEditing())
         #expect(popover.closeCount == 1)
         #expect(state.typedPopover == nil)
-        #expect(state.poppedOutEditor == nil)
+        #expect(state.poppedOutEditor === window)
         #expect(!grid.model.isEditing)
 
         let second = EditingCloseCountingPopover()
@@ -661,24 +661,133 @@ struct DataGridEditingTests {
         #expect(popover.closeCount == 1)
     }
 
-    @Test("The detached JSON window stays while its record does and closes once it is gone")
-    func poppedOutWindowFollowsItsRecord() throws {
-        let grid = EditingGrid()
+    @Test("value window follows its row: a reload that moves the record retargets it, one without it says it is gone")
+    func valueWindowFollowsItsRow() throws {
+        var configuration = EditingGrid.editable
+        configuration.primaryKeyColumns = ["id"]
+        let grid = EditingGrid(configuration: configuration)
         defer { grid.tearDown() }
         let state = grid.controller.editingState
         let cell = try #require(grid.controller.editCell(at: GridCoord(row: 2, displayColumn: 1)))
         let window = JSONViewerWindowController()
-        state.poppedOutEditor = window
-        state.poppedOutRow = grid.controller.heldRow(cell)
+        let session = ValueEditSession(value: "cid", format: .json, stage: grid.controller.poppedOutStager(for: cell.target))
+        grid.controller.adoptPoppedOutEditor(window, session: session, row: grid.controller.heldRow(cell))
 
         var filter = GridValueFilterState()
         filter.set(ColumnValueFilter(selectedValues: ["ann"], includesNull: false), columnName: "name", forColumn: 1)
         grid.model.setValueFilter(filter)
-        #expect(state.poppedOutEditor === window)
+        #expect(state.poppedOutRow?.target.rowID == .existing(2))
 
-        _ = grid.owner.tableRows.remove(at: IndexSet(integer: 2))
-        grid.model.apply(.rowsRemoved(IndexSet(integer: 2)))
+        // A reload hands out ids by position, so the record comes back under another id.
+        grid.owner.tableRows = TableRows.from(
+            queryRows: [[.text("2"), .text("cid")], [.text("0"), .text("ann")]],
+            columns: ["id", "name"],
+            columnTypes: [.text(rawType: "TEXT"), .text(rawType: "TEXT")]
+        )
+        grid.model.reloadRows()
+        #expect(state.poppedOutEditor === window)
+        #expect(state.poppedOutRow?.target.rowID == .existing(0))
+        #expect(!session.isRowGone)
+
+        session.draft = "cyd"
+        #expect(session.commit() == .staged)
+        #expect(grid.owner.tableRows.row(withID: .existing(0))?[1] == .text("cyd"))
+        #expect(!session.isEdited)
+
+        grid.owner.tableRows = TableRows.from(
+            queryRows: [[.text("0"), .text("ann")]],
+            columns: ["id", "name"],
+            columnTypes: [.text(rawType: "TEXT"), .text(rawType: "TEXT")]
+        )
+        grid.model.reloadRows()
+        #expect(state.poppedOutEditor === window)
+        #expect(state.poppedOutRow == nil)
+        #expect(session.isRowGone)
+        session.draft = "dee"
+        #expect(session.commit() == .rowGone)
+        #expect(grid.owner.tableRows.row(withID: .existing(0))?[1] == .text("ann"))
+    }
+
+    @Test("A value window never follows its record into another table's result, or into its columns in another order")
+    func valueWindowStaysOnItsOrigin() throws {
+        var configuration = EditingGrid.editable
+        configuration.primaryKeyColumns = ["id"]
+        configuration.recordTable = "users"
+        let grid = EditingGrid(configuration: configuration)
+        defer { grid.tearDown() }
+        let cell = try #require(grid.controller.editCell(at: GridCoord(row: 1, displayColumn: 1)))
+        let window = JSONViewerWindowController()
+        let session = ValueEditSession(value: "bob", format: .text, stage: grid.controller.poppedOutStager(for: cell.target))
+        grid.controller.adoptPoppedOutEditor(window, session: session, row: grid.controller.heldRow(cell))
+
+        // The same ids and columns, read from another table by a rerun.
+        configuration.recordTable = "customers"
+        grid.model.configuration = configuration
+        grid.model.reloadRows()
+        #expect(session.isRowGone)
+        #expect(grid.controller.editingState.poppedOutRow == nil)
+
+        var keyed = EditingGrid.editable
+        keyed.primaryKeyColumns = ["id"]
+        let other = EditingGrid(configuration: keyed)
+        defer { other.tearDown() }
+        let otherCell = try #require(other.controller.editCell(at: GridCoord(row: 1, displayColumn: 1)))
+        let otherWindow = JSONViewerWindowController()
+        let otherSession = ValueEditSession(
+            value: "bob", format: .text, stage: other.controller.poppedOutStager(for: otherCell.target)
+        )
+        other.controller.adoptPoppedOutEditor(otherWindow, session: otherSession, row: other.controller.heldRow(otherCell))
+        other.owner.tableRows = TableRows.from(
+            queryRows: [[.text("ann"), .text("0")], [.text("bob"), .text("1")]],
+            columns: ["name", "id"],
+            columnTypes: [.text(rawType: "TEXT"), .text(rawType: "TEXT")]
+        )
+        other.model.reloadRows()
+        #expect(otherSession.isRowGone)
+        withExtendedLifetime((window, otherWindow)) {}
+    }
+
+    @Test("Ending the grid's editing stages the value window's edit and keeps the window")
+    func commitEditingStagesTheValueWindow() throws {
+        let grid = EditingGrid()
+        defer { grid.tearDown() }
+        let state = grid.controller.editingState
+        let cell = try #require(grid.controller.editCell(at: GridCoord(row: 1, displayColumn: 1)))
+        // Text, so the staged value is exactly the draft; a JSON draft stages through the same path.
+        let session = ValueEditSession(value: "bob", format: .text, stage: grid.controller.poppedOutStager(for: cell.target))
+        let window = JSONViewerWindowController()
+        grid.controller.adoptPoppedOutEditor(window, session: session, row: grid.controller.heldRow(cell))
+        session.draft = "bea"
+
+        #expect(grid.model.commitEditing())
+
+        #expect(grid.owner.tableRows.row(withID: .existing(1))?[1] == .text("bea"))
+        #expect(!session.isEdited)
+        #expect(state.poppedOutEditor === window)
+    }
+
+    @Test("Leaving a value window keeps a draft that does not parse: the window stays open, detached, with the text")
+    func releasingTheValueWindowKeepsABrokenDraft() throws {
+        let grid = EditingGrid()
+        defer { grid.tearDown() }
+        let state = grid.controller.editingState
+        let cell = try #require(grid.controller.editCell(at: GridCoord(row: 1, displayColumn: 1)))
+        let session = ValueEditSession(value: "bob", format: .json, stage: grid.controller.poppedOutStager(for: cell.target))
+        let window = JSONViewerWindowController()
+        grid.controller.adoptPoppedOutEditor(window, session: session, row: grid.controller.heldRow(cell))
+        session.draft = #"{"name": "#
+
+        #expect(grid.model.commitEditing())
+        #expect(session.isEdited)
+
+        grid.controller.releasePoppedOutEditor()
+
+        #expect(session.isRowGone)
+        #expect(session.draft == #"{"name": "#)
+        #expect(state.poppedOutSession == nil)
         #expect(state.poppedOutEditor == nil)
+        #expect(grid.owner.tableRows.row(withID: .existing(1))?[1] == .text("bob"))
+        withExtendedLifetime(window) {}
     }
 
     // MARK: - SET picker (interaction 1)

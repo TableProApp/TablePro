@@ -96,7 +96,6 @@ struct DatabaseTreeReconcileTests {
         coordinator.windowState = WindowSidebarState()
         coordinator.viewModel = viewModel
         coordinator.activeDatabase = "shop"
-        coordinator.showRecentTables = true
         outlineView.dataSource = coordinator
         outlineView.delegate = coordinator
         coordinator.attach(outlineView: outlineView)
@@ -428,9 +427,13 @@ struct DatabaseTreeReconcileTests {
         await tearDown(fixture)
     }
 
-    @Test("A recent table recorded for this connection adds its section without a reload")
+    @Test("Under the Recent filter, a recent table recorded for this connection adds its section without a reload")
     func recentTableAddsItsSection() async throws {
         let fixture = try await makeFixture()
+        fixture.sidebarState.showsOnlyRecentTables = true
+        fixture.coordinator.reconcile()
+        // Reading the rows lays the outline out, as a window does before the next table opens.
+        #expect(fixture.outlineView.numberOfRows == 0)
         let reloads = fixture.outlineView.reloads
 
         fixture.sidebarState.recentTables = [RecentTableEntry(
@@ -439,11 +442,87 @@ struct DatabaseTreeReconcileTests {
         fixture.coordinator.reconcile()
 
         #expect(fixture.outlineView.reloads == reloads)
-        let section = try #require(fixture.coordinator.resolvedChildren(of: nil).first { node in
+        let roots = fixture.coordinator.resolvedChildren(of: nil)
+        #expect(roots.count == 1)
+        let section = try #require(roots.first { node in
             guard case .recentSection = node.kind else { return false }
             return true
         })
         #expect(fixture.outlineView.row(forItem: section) == 0)
+        await tearDown(fixture)
+    }
+
+    @Test("Without the Recent filter, recent tables add no section of their own")
+    func recentTablesStayOutOfTheList() async throws {
+        let fixture = try await makeFixture()
+
+        fixture.sidebarState.recentTables = [RecentTableEntry(
+            database: "shop", schema: nil, name: "orders", isView: false, objectType: nil, openedAt: Date()
+        )]
+        fixture.coordinator.reconcile()
+
+        let hasRecent = fixture.coordinator.resolvedChildren(of: nil).contains { node in
+            guard case .recentSection = node.kind else { return false }
+            return true
+        }
+        #expect(!hasRecent)
+        await tearDown(fixture)
+    }
+
+    @Test("Plain Delete on a recent row removes it from Recent; on an object row it removes nothing")
+    func deleteKeyRemovesRecentRows() async throws {
+        let fixture = try await makeFixture()
+        fixture.sidebarState.showsOnlyRecentTables = true
+        fixture.sidebarState.recentTables = [RecentTableEntry(
+            database: "shop", schema: nil, name: "orders", isView: false, objectType: nil, openedAt: Date()
+        )]
+        fixture.coordinator.reconcile()
+        let section = try #require(fixture.coordinator.resolvedChildren(of: nil).first)
+        fixture.outlineView.expandItem(section)
+        let recent = try #require(fixture.coordinator.resolvedChildren(of: section).first)
+        let ref = try #require(recent.recentTableRef)
+        fixture.outlineView.selectRowIndexes([fixture.outlineView.row(forItem: recent)], byExtendingSelection: false)
+        try await waitUntil { fixture.coordinator.windowState?.selectedTables == [ref] }
+
+        #expect(fixture.coordinator.keyboardRemoveCommand == .removeRecent(ref))
+
+        fixture.sidebarState.showsOnlyRecentTables = false
+        fixture.coordinator.reconcile()
+        _ = try select(fixture, named: "orders")
+        #expect(fixture.coordinator.keyboardRemoveCommand == nil)
+        await tearDown(fixture)
+    }
+
+    @Test("Turning the Recent filter off keeps the selected table selected, now on its object row")
+    func recentFilterOffKeepsTheSelection() async throws {
+        let fixture = try await makeFixture()
+        fixture.sidebarState.showsOnlyRecentTables = true
+        fixture.sidebarState.recentTables = [RecentTableEntry(
+            database: "shop", schema: nil, name: "orders", isView: false, objectType: nil, openedAt: Date()
+        )]
+        fixture.coordinator.reconcile()
+        let section = try #require(fixture.coordinator.resolvedChildren(of: nil).first)
+        fixture.outlineView.expandItem(section)
+        let recent = try #require(fixture.coordinator.resolvedChildren(of: section).first)
+        let ref = try #require(recent.recentTableRef)
+        fixture.outlineView.selectRowIndexes([fixture.outlineView.row(forItem: recent)], byExtendingSelection: false)
+        try await waitUntil { fixture.coordinator.windowState?.selectedTables == [ref] }
+
+        fixture.sidebarState.showsOnlyRecentTables = false
+        fixture.coordinator.reconcile()
+
+        let row = fixture.outlineView.row(forItem: try tableRow(fixture, named: "orders"))
+        #expect(row >= 0)
+        #expect(fixture.outlineView.selectedRow == row)
+        await tearDown(fixture)
+    }
+
+    @Test("Command-Delete finds no Drop on a row the engine has no drop statement for")
+    func dropKeyFollowsTheRowMenu() async throws {
+        let fixture = try await makeFixture()
+        _ = try select(fixture, named: "orders")
+
+        #expect(fixture.coordinator.keyboardDropCommand == nil)
         await tearDown(fixture)
     }
 

@@ -45,8 +45,6 @@ struct DatabaseTreeTableRows {
     }
 }
 
-/// Turning the connection's metadata into the rows the outline draws. The three sidebar shapes
-/// differ only in what this builds at the root; everything below the root is shared.
 extension DatabaseTreeOutlineCoordinator {
     internal func node(id: String, kind: DatabaseTreeNode.Kind) -> DatabaseTreeNode {
         if let existing = nodeCache[id] {
@@ -75,6 +73,10 @@ extension DatabaseTreeOutlineCoordinator {
     private func buildChildren(of node: DatabaseTreeNode?) -> [DatabaseTreeNode] {
         guard let node else { return rootNodes() }
         switch node.kind {
+        case .favoritesSection:
+            return favoriteTableRefs().map {
+                self.node(id: DatabaseTreeNode.favoriteTableId($0), kind: .favoriteTable($0))
+            }
         case .recentSection:
             return recentTableRefs().map {
                 self.node(id: DatabaseTreeNode.recentTableId($0), kind: .recentTable($0))
@@ -109,13 +111,11 @@ extension DatabaseTreeOutlineCoordinator {
             return redisChildren(of: nil)
         case .redisNode(let redisNode):
             return redisChildren(of: redisNode)
-        case .recentTable, .temporaryTable, .routine, .trigger, .userType, .serverObject, .status:
+        case .favoriteTable, .recentTable, .temporaryTable, .routine, .trigger, .userType, .serverObject, .status:
             return []
         }
     }
 
-    /// Only the top-level partitions. A subpartition names the partition it subdivides and is
-    /// nested under that row instead, because an engine that has them reports both in one list.
     private func partitionNodes(of ref: DatabaseTreeTableRef) -> [DatabaseTreeNode] {
         let parentId = DatabaseTreeNode.tableId(ref)
         let state = service.partitionsLoadState(
@@ -133,10 +133,6 @@ extension DatabaseTreeOutlineCoordinator {
         }
     }
 
-    /// Where a subpartitioned partition's children come from differs by engine. A PostgreSQL
-    /// partition is a relation, so its own partitions are a fetch against it, the same one its
-    /// parent ran. A MySQL or Oracle partition is not, so its subpartitions arrived in the parent's
-    /// own list carrying its name.
     private func subpartitionNodes(of ref: DatabaseTreePartitionRef) -> [DatabaseTreeNode] {
         if let relation = ref.tableRef {
             return partitionNodes(of: relation)
@@ -159,17 +155,21 @@ extension DatabaseTreeOutlineCoordinator {
         return node(id: DatabaseTreeNode.partitionId(ref), kind: .partition(ref))
     }
 
-    /// Which shape the root takes. The three sidebar modes used to be three views; they are one
-    /// outline now and this is the only thing that still differs between them.
     internal var rootShape: SidebarRootShape {
-        SidebarRootShapeResolver.resolve(
-            groupingStrategy: PluginManager.shared.databaseGroupingStrategy(for: databaseType),
-            sidebarLayout: sidebarState?.sidebarLayout ?? .flat,
+        let grouping = PluginManager.shared.databaseGroupingStrategy(for: databaseType)
+        return SidebarRootShapeResolver.resolve(
+            groupingStrategy: grouping,
+            showsAllContainers: sidebarState?.showsAllContainers(groupingStrategy: grouping)
+                ?? (grouping == .hierarchicalSchema),
             supportsDatabaseTree: PluginManager.shared.supportsDatabaseTree(for: databaseType)
         )
     }
 
     private func rootNodes() -> [DatabaseTreeNode] {
+        // The Recent filter narrows every shape to the tables opened lately, as Xcode's recent-files filter does.
+        if showsOnlyRecentTables {
+            return recentTableRefs().isEmpty ? [] : [node(id: DatabaseTreeNode.recentSectionId, kind: .recentSection)]
+        }
         switch rootShape {
         case .databaseTree: return databaseTreeRootNodes()
         case .flat: return flatRootNodes()
@@ -253,8 +253,6 @@ extension DatabaseTreeOutlineCoordinator {
         )
     }
 
-    /// The browsed schema answers for itself the way a tree container does once it lists no section:
-    /// still loading, or holding nothing. A search that matches nothing has its own pane-wide state.
     private func flatEmptyRootStatus() -> DatabaseTreeNode.Status? {
         guard viewModel != nil, searchText.isEmpty else { return nil }
         return .emptyContainer(sideStates: flatSidePhases.all)
@@ -305,8 +303,6 @@ extension DatabaseTreeOutlineCoordinator {
         }
     }
 
-    /// A section listed without rows says why: its fetch failed. The other sections without rows,
-    /// a table kind whose objects are all in folders, have nothing to add.
     private func flatObjectNodes(for kind: SidebarObjectKind) -> [DatabaseTreeNode] {
         let rows = flatObjectRows(for: kind)
         guard rows.isEmpty, viewModel != nil, let placeholder = flatSidePhases.placeholder(for: kind) else {
@@ -317,14 +313,11 @@ extension DatabaseTreeOutlineCoordinator {
 
     // Declared kinds only, as `sideLoadStates`, so a fetch the engine never runs cannot hold the root on a spinner.
     private var flatSidePhases: DatabaseTreeSidePhases {
-        let declared = declaredObjectKinds
-        return DatabaseTreeSidePhases(
-            routines: schemaService.routinesLoadState(for: connectionId).erased,
-            triggers: declared.contains(.trigger) ? schemaService.triggersLoadState(for: connectionId).erased : nil,
-            types: declared.contains(.type) ? schemaService.userDefinedTypesLoadState(for: connectionId).erased : nil,
-            serverObjects: Dictionary(uniqueKeysWithValues: flatServerKinds.map { kind in
-                (kind.id, schemaService.serverObjectsLoadState(for: connectionId, kindId: kind.id).erased)
-            })
+        DatabaseTreeSidePhases.flatRoot(
+            connectionId: connectionId,
+            declared: declaredObjectKinds,
+            serverKinds: flatServerKinds,
+            schemaService: schemaService
         )
     }
 
@@ -401,8 +394,6 @@ extension DatabaseTreeOutlineCoordinator {
         )
     }
 
-    /// A schema lists its objects in the same kind groups a tree container uses, so a schema that
-    /// holds only procedures shows a Procedures group instead of reading as empty.
     private func hierarchicalSchemaNodes(schema: String) -> [DatabaseTreeNode] {
         let parentId = DatabaseTreeNode.hierarchicalSchemaSectionId(schema)
         let database = hierarchicalGroupDatabase
@@ -430,8 +421,6 @@ extension DatabaseTreeOutlineCoordinator {
         }
     }
 
-    /// The tree's rule for a schema the search opened: the all-schema listing answers for it, so a
-    /// search over a hundred schemas reads only those it matched by something other than a table.
     private func hierarchicalContentSource(schema: String) -> DatabaseTreeFilter.SchemaContentSource {
         let tables: MetadataLoadPhase
         switch schemaService.schemaState(for: connectionId, schema: schema) {
@@ -465,8 +454,6 @@ extension DatabaseTreeOutlineCoordinator {
         return matches
     }
 
-    /// An engine grouped by hierarchical schema browses no database, so its groups are keyed by
-    /// the browsed one when there is one and by nothing otherwise.
     private var hierarchicalGroupDatabase: String {
         browsingDatabase ?? ""
     }
@@ -530,8 +517,8 @@ extension DatabaseTreeOutlineCoordinator {
 
     private func sessionSectionNodes() -> [DatabaseTreeNode] {
         var nodes: [DatabaseTreeNode] = []
-        if !recentTableRefs().isEmpty {
-            nodes.append(node(id: DatabaseTreeNode.recentSectionId, kind: .recentSection))
+        if !favoriteTableRefs().isEmpty {
+            nodes.append(node(id: DatabaseTreeNode.favoritesSectionId, kind: .favoritesSection))
         }
         if !temporaryTableRefs().isEmpty {
             nodes.append(node(id: DatabaseTreeNode.temporarySectionId, kind: .temporarySection))
@@ -555,8 +542,29 @@ extension DatabaseTreeOutlineCoordinator {
         }
     }
 
-    private func recentTableRefs() -> [DatabaseTreeTableRef] {
-        guard let sidebarState, showRecentTables else { return [] }
+    internal var showsOnlyRecentTables: Bool {
+        sidebarState?.showsOnlyRecentTables ?? false
+    }
+
+    // The browsed scope only, in the order the list shows them: another schema's favorite opens from there.
+    internal func favoriteTableRefs() -> [DatabaseTreeTableRef] {
+        guard viewModel != nil, hasFavoriteTables else { return [] }
+        let database = browsingDatabase
+        let search = SidebarSearch(searchText)
+        return schemaService.tables(for: connectionId).compactMap { table in
+            let ref = DatabaseTreeTableRef(database: database, schema: table.schema, table: table)
+            guard isFavorite(ref) else { return nil }
+            if !search.isEmpty {
+                guard search.matchesObject(named: table.name, comment: table.comment, database: database, schema: table.schema) else {
+                    return nil
+                }
+            }
+            return ref
+        }
+    }
+
+    internal func recentTableRefs() -> [DatabaseTreeTableRef] {
+        guard let sidebarState else { return [] }
         let database = browsingDatabase
         return DatabaseTreeFilter.filteredRecentEntries(
             sidebarState.recentEntries(inDatabase: database),
@@ -567,9 +575,6 @@ extension DatabaseTreeOutlineCoordinator {
         }
     }
 
-    /// The flat list shows the browsed schema's objects only, so a search also names the other
-    /// schemas it found objects in. Each is the tree's own schema row, which expands, loads and
-    /// offers its menus exactly as it does in the tree.
     private func flatOtherSchemaMatches(database: String) -> [String] {
         guard !searchText.isEmpty, listsTablesPerSchema else { return [] }
         return DatabaseTreeFilter.otherSchemaMatches(
@@ -583,8 +588,6 @@ extension DatabaseTreeOutlineCoordinator {
         )
     }
 
-    /// What the schema filter keeps of a database, nil for no filter, with every schema holding a
-    /// staged drop or truncate kept as well.
     internal func keptSchemas(database: String) -> Set<String>? {
         guard let kept = SidebarSchemaFilter().keptSchemas(connectionId: connectionId, database: database) else {
             return nil
@@ -592,8 +595,6 @@ extension DatabaseTreeOutlineCoordinator {
         return kept.union(schemasWithPendingOperations(database: database))
     }
 
-    /// A staged drop or truncate runs on Save whether or not its schema is on screen, so the filter
-    /// never hides the row it was staged from.
     internal func schemasWithPendingOperations(database: String?) -> Set<String> {
         let browsed = browsingDatabase
         return Set(pendingTableOperations.compactMap { ref -> String? in
@@ -686,8 +687,6 @@ extension DatabaseTreeOutlineCoordinator {
         )
     }
 
-    /// A schema's rows in the database's all-schema listing, while a search is on and the listing can
-    /// answer for it. Nil otherwise, so the schema shows what its own reads hold.
     private func listingRows(database: String, schema: String?) -> [TableInfo]? {
         guard !searchText.isEmpty, let schema, listsTablesPerSchema, rootShape != .hierarchicalSchema,
               !systemSchemas.contains(schema),
@@ -696,8 +695,6 @@ extension DatabaseTreeOutlineCoordinator {
         return matches.rowsBySchema[CatalogName(schema)] ?? []
     }
 
-    /// The schema-grouped shape reads its objects from the connection's own schema service and the
-    /// tree reads them per database, so the one shared bucket cache asks the source that shape owns.
     internal func objectBuckets(database: String, schema: String?) -> DatabaseTreeObjectBuckets {
         let key = DatabaseTreeContainerKey(database: database, schema: schema, searchText: searchText)
         if let cached = objectBucketsCache[key] { return cached }
@@ -760,8 +757,6 @@ extension DatabaseTreeOutlineCoordinator {
         return containerPlan(database: group.database, schema: group.schema, buckets: buckets).looseCount(of: group.kind)
     }
 
-    /// Nil until the tree has loaded this schema's tables, so a search can tell a schema that holds
-    /// no match from one nobody has listed yet.
     private func loadedObjectBuckets(database: String, schema: String?) -> DatabaseTreeObjectBuckets? {
         guard case .loaded = service.tablesLoadState(connectionId: connectionId, database: database, schema: schema) else {
             return nil
@@ -927,8 +922,6 @@ extension DatabaseTreeOutlineCoordinator {
         return nodes
     }
 
-    /// The labels are decided over the whole section at once, because "is this name ambiguous"
-    /// is a question about the section and not about the routine.
     private func routineNodes(
         _ routines: [RoutineInfo],
         database: String?,
@@ -948,9 +941,6 @@ extension DatabaseTreeOutlineCoordinator {
 
     // MARK: - Search
 
-    /// A database is kept when its name answers a plain search, when a schema of it is kept, or when
-    /// objects it holds outside any schema match. Only schemas the tree would show are asked, so a
-    /// hidden system schema cannot keep a database on screen that shows nothing matching.
     internal func databaseMatchesSearch(_ metadata: DatabaseMetadata) -> Bool {
         let search = SidebarSearch(searchText)
         if search.qualified == nil, DatabaseTreeFilter.matches(searchText, metadata.name) { return true }
@@ -1006,8 +996,6 @@ extension DatabaseTreeOutlineCoordinator {
         return matches
     }
 
-    /// The objects a database holds outside any schema, which is every object on an engine with no
-    /// schema level. `shop.` asks for all of them, and a schema engine has none to give.
     private func databaseContentMatchesSearch(database: String) -> Bool {
         let search = SidebarSearch(searchText)
         if search.qualified != nil, search.nameQuery.isEmpty {

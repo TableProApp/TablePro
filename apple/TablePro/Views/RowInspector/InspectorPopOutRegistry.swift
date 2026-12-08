@@ -31,12 +31,12 @@ internal enum InspectorPopOutRegistry {
     }
 }
 
-// An editable pop-out's writes, held to the tab and records it opened on. It closes rather than write elsewhere.
+// An editable pop-out's writes, held to the tab and records it opened on. Once those are gone it reports so, and the
+// window keeps the text to copy rather than write it elsewhere.
 @MainActor
 internal final class InspectorPopOutSession {
     private weak var editState: MultiRowEditState?
-    private weak var window: ValueViewerWindowController?
-    private let target: InspectorDetachedTarget
+    private var target: InspectorDetachedTarget
 
     internal init?(editState: MultiRowEditState, columnIndex: Int) {
         guard let target = editState.holdDetachedField(columnIndex: columnIndex) else { return nil }
@@ -45,14 +45,25 @@ internal final class InspectorPopOutSession {
     }
 
     internal func attach(_ window: ValueViewerWindowController, openedFrom owner: TrailingPaneState) {
-        self.window = window
         InspectorPopOutRegistry.record(window, openedFrom: owner)
     }
 
-    internal func commit(_ value: String) {
-        guard editState?.commitDetachedField(value, to: target) != true else { return }
-        NSSound.beep()
-        window?.close()
-        window = nil
+    // A failed hold is a reload that moved the records or took them away; the records are looked for once before the
+    // window is told they are gone.
+    internal func commit(_ value: String) -> ValueStageResult {
+        guard let editState, let stager = editState.detachedStager else { return .rowGone }
+        switch stager.inspectorStagingAvailability(tabId: target.tabId) {
+        case .gone:
+            return .rowGone
+        case .busy:
+            NSSound.beep()
+            return .refused
+        case .open:
+            break
+        }
+        if editState.commitDetachedField(value, to: target) { return .staged }
+        guard let moved = stager.relocateInspectorRows(target) else { return .rowGone }
+        target = moved
+        return editState.commitDetachedField(value, to: target) ? .staged : .rowGone
     }
 }

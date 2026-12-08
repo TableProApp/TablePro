@@ -7,7 +7,6 @@ import AppKit
 import TableProPluginKit
 import TableProUtilities
 
-/// Which rows are disclosed, where that is remembered, and the loads a disclosure triggers.
 extension DatabaseTreeOutlineCoordinator {
     internal func applyDesiredExpansion() {
         guard let outlineView = self.outlineView else { return }
@@ -17,8 +16,11 @@ extension DatabaseTreeOutlineCoordinator {
         let searching = !searchText.isEmpty
         for rootNode in resolvedChildren(of: nil) {
             switch rootNode.kind {
+            case .favoritesSection:
+                setExpanded(rootNode, searching || (viewModel?.isFavoritesExpanded ?? true))
+            // The filter's only section, so collapsing it would leave the list blank.
             case .recentSection:
-                setExpanded(rootNode, searching || (viewModel?.isRecentsExpanded ?? true))
+                setExpanded(rootNode, true)
             case .temporarySection:
                 setExpanded(rootNode, searching || (viewModel?.isTemporaryExpanded ?? true))
             default:
@@ -91,23 +93,17 @@ extension DatabaseTreeOutlineCoordinator {
         }
     }
 
-    /// A schema matched by its own name alone stays closed, since opened it shows an empty container.
-    /// One already open stays open, so a row opened by hand does not snap shut when its read lands.
     private func searchOpens(_ node: DatabaseTreeNode, database: String, schema: String) -> Bool {
         guard schemaSearchVerdict(database: database, schema: schema) == .match else { return false }
         if outlineView?.isItemExpanded(node) == true { return true }
         return !objectBuckets(database: database, schema: schema).isEmpty
     }
 
-    /// The flag is down for a click, so a schema opened by hand mid-search reads like any other.
     private var disclosureOrigin: DatabaseTreeFilter.DisclosureOrigin {
         guard isApplyingExpansion else { return .user }
         return searchText.isEmpty ? .restore : .search
     }
 
-    /// A connection knows where it is browsing from the moment it connects, so the tree can
-    /// open there instead of showing every container closed. Runs once per connection; after
-    /// that the user's own expansion state is the only input.
     private func seedExpansionFromSession() {
         guard let windowState, !windowState.didSeedExpansion else { return }
         let session = DatabaseManager.shared.session(for: connectionId)
@@ -117,9 +113,6 @@ extension DatabaseTreeOutlineCoordinator {
         )
     }
 
-    /// Both a partitioned table and a subpartitioned partition of one are restored here. On
-    /// PostgreSQL a subpartitioned partition is a relation of its own and loads its own children, so
-    /// it is recorded and re-expanded under the same key a table uses.
     private func restorePartitionExpansion(under parent: DatabaseTreeNode) {
         guard showsPartitions, searchText.isEmpty, let outlineView = self.outlineView, let windowState
         else { return }
@@ -154,8 +147,6 @@ extension DatabaseTreeOutlineCoordinator {
         }
     }
 
-    /// A folder is open unless the user closed it, and every folder is open while a search runs, so
-    /// a match inside one is on screen rather than behind a closed triangle.
     private func restoreFolderExpansion(under parent: DatabaseTreeNode) {
         guard let outlineView = self.outlineView else { return }
         let searching = !searchText.isEmpty
@@ -196,8 +187,8 @@ extension DatabaseTreeOutlineCoordinator {
             restoreFolderExpansion(under: node)
         case .objectKindSection, .containerObjectKindSection, .tableFolder, .table, .partition:
             restorePartitionExpansion(under: node)
-        case .recentSection, .recentTable, .temporarySection, .temporaryTable, .routine, .trigger,
-             .userType, .serverObject, .status, .redisKeysSection, .redisNode:
+        case .favoritesSection, .favoriteTable, .recentSection, .recentTable, .temporarySection, .temporaryTable,
+             .routine, .trigger, .userType, .serverObject, .status, .redisKeysSection, .redisNode:
             break
         }
     }
@@ -213,6 +204,8 @@ extension DatabaseTreeOutlineCoordinator {
 
     internal func recordExpansion(_ node: DatabaseTreeNode, expanded: Bool) {
         switch node.kind {
+        case .favoritesSection:
+            viewModel?.isFavoritesExpanded = expanded
         case .recentSection:
             viewModel?.isRecentsExpanded = expanded
         case .temporarySection:
@@ -255,7 +248,8 @@ extension DatabaseTreeOutlineCoordinator {
         case .partition(let ref):
             guard let tableRef = ref.tableRef else { break }
             recordTableExpansion(tableRef, expanded: expanded)
-        case .recentTable, .temporaryTable, .routine, .trigger, .userType, .serverObject, .status, .redisNode:
+        case .favoriteTable, .recentTable, .temporaryTable, .routine, .trigger, .userType, .serverObject, .status,
+             .redisNode:
             break
         }
     }
@@ -286,9 +280,9 @@ extension DatabaseTreeOutlineCoordinator {
                 || !hierarchicalSearchSkipsRead(schema)
             else { return }
             loadHierarchicalSchemaObjects(schema)
-        case .recentSection, .recentTable, .temporarySection, .temporaryTable, .foldersSection, .tableFolder,
-             .routine, .trigger, .userType, .serverObject, .status, .objectKindSection, .containerObjectKindSection,
-             .redisKeysSection, .redisNode:
+        case .favoritesSection, .favoriteTable, .recentSection, .recentTable, .temporarySection, .temporaryTable,
+             .foldersSection, .tableFolder, .routine, .trigger, .userType, .serverObject, .status, .objectKindSection,
+             .containerObjectKindSection, .redisKeysSection, .redisNode:
             break
         }
     }
@@ -299,17 +293,11 @@ extension DatabaseTreeOutlineCoordinator {
         Task { await service.loadServerObjects(connectionId: connectionId, database: database, schema: nil) }
     }
 
-    /// A schema the user has open keeps reading the lists a change overtook while a search runs; one
-    /// the search opened shows the listing's tables instead.
     internal func isOpenedByUser(database: String, schema: String) -> Bool {
         let key = DatabaseSchemaKey(database: database, schema: schema)
         return windowState?.expandedTreeDatabaseSchemas.contains(key) == true || schemasOpenedDuringSearch.contains(key)
     }
 
-    /// The listing holds tables alone, so a search skips reading only a schema never read before, which
-    /// it found a matching table in and the user did not open or name. Until the listing lands it reads
-    /// none: both share one metadata connection, and the reads queued ahead of it held back the search's
-    /// first answer by seconds.
     internal func hierarchicalSearchSkipsRead(_ schema: String) -> Bool {
         guard !searchText.isEmpty,
               !schemaService.hasLoadedContent(for: connectionId, schema: schema),
@@ -319,7 +307,6 @@ extension DatabaseTreeOutlineCoordinator {
         return !searchNamesSchema(schema) && hierarchicalListingMatchesTable(in: schema)
     }
 
-    /// The databases a search reads the all-schema listing of, the ones `SidebarViewModel` asks for.
     internal var searchListingDatabases: Set<String> {
         SidebarViewModel.databasesListedForSearch(
             grouping: PluginManager.shared.databaseGroupingStrategy(for: databaseType),
@@ -354,13 +341,10 @@ extension DatabaseTreeOutlineCoordinator {
             || schemasOpenedDuringSearch.contains(Self.hierarchicalSearchKey(schema))
     }
 
-    /// A tree with one row per schema names no database, so its schemas share one key space here.
     internal static func hierarchicalSearchKey(_ schema: String) -> DatabaseSchemaKey {
         DatabaseSchemaKey(database: "", schema: schema)
     }
 
-    /// An expanded schema is the reader a catalog change waits for: it reads a schema never read,
-    /// and one a change has overtaken, once per change.
     private func loadHierarchicalSchemaObjects(_ schema: String) {
         guard schemaService.schemaObjectsNeedFetch(for: connectionId, schema: schema) else { return }
         let connectionId = connectionId
@@ -398,8 +382,6 @@ extension DatabaseTreeOutlineCoordinator {
         }
     }
 
-    /// An expanded container whose lists a change overtook reads them again on the next pass; a
-    /// collapsed one waits until it is opened.
     private func loadObjects(database: String, schema: String?) {
         guard service.objectsNeedFetch(connectionId: connectionId, database: database, schema: schema) else { return }
         let connectionId = connectionId

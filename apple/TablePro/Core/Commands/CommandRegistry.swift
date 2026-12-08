@@ -178,7 +178,7 @@ enum CommandRegistry {
         (.character("d", option: true, control: true), String(localized: "Set DEFAULT")),
     ]
 
-    // Held for the sidebar navigators (Objects, Queries, History, Search): no default may take them.
+    // The sidebar navigators' keys, Objects to Search, as Xcode gives its navigators Command-1 to 9.
     static let navigatorKeys: [BoundKey.Spec] = (1...4).map { number in
         .character(Character(String(number)), command: true, control: true)
     }
@@ -536,10 +536,14 @@ enum CommandRegistry {
             )
         case .toggleTableBrowser:
             Command(action, String(localized: "Show Sidebar"), .navigation, key: .character("0", command: true))
-        case .showTablesList:
-            Command(action, String(localized: "Show Tables"), .navigation)
-        case .showFavoritesList:
-            Command(action, String(localized: "Show Favorites"), .navigation)
+        case .showObjectsNavigator:
+            navigator(action, String(localized: "Objects Navigator"), .objects)
+        case .showQueriesNavigator:
+            navigator(action, String(localized: "Queries Navigator"), .queries)
+        case .showHistoryNavigator:
+            navigator(action, String(localized: "History Navigator"), .history)
+        case .showSearchNavigator:
+            navigator(action, String(localized: "Search Navigator"), .search)
         case .toggleInspector:
             Command(
                 action, String(localized: "Show Inspector"), .navigation,
@@ -658,6 +662,11 @@ enum CommandRegistry {
         case .toggleBreakpoint:
             debug(action, String(localized: "Toggle Breakpoint"), key: nil)
         }
+    }
+
+    private static func navigator(_ action: ShortcutAction, _ title: String, _ navigator: SidebarNavigator) -> Command {
+        let index = SidebarNavigator.allCases.firstIndex(of: navigator) ?? 0
+        return Command(action, title, .navigation, key: navigatorKeys[index], menuTitle: navigator.title)
     }
 
     private static func viewAs(

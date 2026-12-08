@@ -341,10 +341,8 @@ struct MainMenuShortcutCoverageTests {
         #expect(item?.keyEquivalentModifierMask == [.command, .shift])
     }
 
-    // Each was pointer-only before: two toolbar segments, an Edit item with no action id, an assistant button.
+    // Each was pointer-only before: an Edit item with no action id, an assistant button.
     private static let displacedCommands: [(action: ShortcutAction, title: String)] = [
-        (.showTablesList, String(localized: "Show Tables")),
-        (.showFavoritesList, String(localized: "Show Favorites")),
         (.restorePreviousValues, String(localized: "Restore Previous Values…")),
         (.newAIConversation, String(localized: "New Conversation")),
     ]

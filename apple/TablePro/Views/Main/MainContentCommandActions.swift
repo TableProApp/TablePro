@@ -336,10 +336,6 @@ final class MainContentCommandActions: ObservableObject {
         )
     }
 
-    var canSwitchSidebarLayout: Bool {
-        PluginManager.shared.supportsDatabaseTree(for: connection.type)
-    }
-
     // Reads what loadSessionContexts fetched: Snowflake (the only one today) pays two round trips for the list.
     var hasSessionContexts: Bool {
         !(coordinator?.sessionContexts.isEmpty ?? true)
@@ -378,12 +374,8 @@ final class MainContentCommandActions: ObservableObject {
         SidebarSchemaFilter().keptSchemas(connectionId: connection.id, database: browseDatabaseName) != nil
     }
 
-    var sidebarLayout: SidebarLayout {
+    private var sidebarLayout: SidebarLayout {
         SharedSidebarState.forConnection(connection.id).sidebarLayout
-    }
-
-    func setSidebarLayout(_ layout: SidebarLayout) {
-        SharedSidebarState.forConnection(connection.id).sidebarLayout = layout
     }
 
     // Not the data tab's state in Structure: Add Row there used to light from the rows' editability.
@@ -1129,12 +1121,6 @@ final class MainContentCommandActions: ObservableObject {
 
     // MARK: - UI Operations (Group A: Called Directly)
 
-    func toggleHistoryPanel() {
-        guard let connectionId = coordinator?.connectionId else { return }
-        let state = HistoryPanelState.forConnection(connectionId)
-        state.isVisible.toggle()
-    }
-
     func goToPreviousPage() {
         coordinator?.goToPreviousPage()
     }
@@ -1153,10 +1139,6 @@ final class MainContentCommandActions: ObservableObject {
 
     func focusSidebarSearch() {
         coordinator?.splitViewController?.focusSidebarSearch()
-    }
-
-    func showSidebarTab(_ tab: SidebarTab) {
-        coordinator?.splitViewController?.setSidebarTab(tab)
     }
 
     func toggleResults() {

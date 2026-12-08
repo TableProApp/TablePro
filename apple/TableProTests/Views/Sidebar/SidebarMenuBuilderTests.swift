@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import TableProPluginKit
 import Testing
 
 @testable import TablePro
@@ -22,8 +23,6 @@ struct SidebarMenuBuilderTests {
         return menu
     }
 
-    /// The separator is the builder's to place now, so this is where the shape is guaranteed. The
-    /// spec used to emit separators itself and a helper swept up the strays that made possible.
     @Test("A separator falls between groups and never opens, closes or doubles")
     func separatorsFallBetweenGroups() {
         let menu = build([
@@ -52,9 +51,6 @@ struct SidebarMenuBuilderTests {
         #expect(build([DatabaseTreeMenuSection([]), DatabaseTreeMenuSection([])]).items.isEmpty)
     }
 
-    /// Resolved through `MenuItemFactory` from the same `KeyboardSettings` the menu bar reads, so a
-    /// rebind moves both. Spelling a key equivalent here instead would be a second copy of the
-    /// binding that nothing forces to agree with the first.
     @Test("A command shares the key equivalent its menu-bar twin resolves to")
     func shortcutsMatchTheMenuBar() {
         let keyboard = KeyboardSettings.default
@@ -72,8 +68,6 @@ struct SidebarMenuBuilderTests {
         #expect(menu.items[0].keyEquivalentModifierMask == (expected?.modifiers ?? []))
     }
 
-    /// A shortcut names one command, so it is shown once. Import's format items all carry
-    /// `.importTables`, and stamping the binding on each showed one shortcut four times over.
     @Test("A submenu's items show no shortcut, even when the command has one")
     func submenuItemsShowNoShortcut() {
         let ref = DatabaseTreeTableRef(
@@ -92,7 +86,6 @@ struct SidebarMenuBuilderTests {
         #expect(nested?.items.allSatisfy { $0.keyEquivalent.isEmpty } == true)
     }
 
-    /// A command the menu bar never bound shows no shortcut, rather than one invented here.
     @Test("A command with no menu-bar binding shows no shortcut")
     func unboundCommandsShowNothing() {
         let menu = build([DatabaseTreeMenuSection([.command("Copy Name", .copyText("orders"))])])
@@ -100,8 +93,6 @@ struct SidebarMenuBuilderTests {
         #expect(menu.items[0].keyEquivalent.isEmpty)
     }
 
-    /// The spec decides what exists rather than what is dimmed, which is the HIG's hide-don't-dim
-    /// rule, so nothing here is left for a validator to answer for.
     @Test("Every built item is enabled and the menu does not autoenable")
     func itemsAreEnabledAndNotAutoenabled() {
         let menu = build([DatabaseTreeMenuSection([.command("A", .createTable)])])
@@ -123,18 +114,17 @@ struct SidebarMenuBuilderTests {
         #expect(submenu?.items.map(\.isSeparatorItem) == [false, true, false])
     }
 
-    /// One source, so the control in the filter row and the empty-area menu can never list
-    /// different options or report a different state.
     @Test("The filter row's control and the empty-area menu show the same options")
     func viewOptionsHaveOneSource() {
-        let fromSettings = SidebarViewOptionsMenu.currentSections()
+        let containers = SidebarViewOptionsMenu.ContainerOption(groupingStrategy: .byDatabase, isOn: true)
+        let fromSettings = SidebarViewOptionsMenu.currentSections(containers: containers)
         let settings = AppSettingsManager.shared.general
         let fromContext = SidebarViewOptionsMenu.sections(
-            showObjectIcons: settings.showObjectIcons,
             showObjectComments: settings.showObjectComments,
             showSystemContainers: settings.showSystemContainers,
             showPartitions: settings.showPartitions,
-            rowSize: settings.sidebarRowSize
+            showRowCounts: settings.showRowCounts,
+            containers: containers
         )
 
         #expect(fromSettings == fromContext)

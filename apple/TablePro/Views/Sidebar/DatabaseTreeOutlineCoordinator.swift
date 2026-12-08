@@ -31,9 +31,9 @@ final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
     internal var activeSchema: String?
     private var pendingTruncates: Set<DatabaseTreeTableRef> = []
     private var pendingDeletes: Set<DatabaseTreeTableRef> = []
-    internal var showRecentTables = true
     internal var showSystemContainers = false
     internal var showsPartitions = true
+    internal var showsRowCounts = false
     private var rowSize: SidebarRowSize = .medium
 
     internal var nodeCache: DatabaseTreeNodeCache = [:]
@@ -124,7 +124,8 @@ final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.reloadFavorites()
-                self.refreshVisibleRows()
+                // A star adds or removes a row of the Favorites section, not only the star on the row.
+                self.scheduleReconcile(forcing: true)
             }
         }
         favoritesObservers.withLockUnchecked { $0.append(tableObserver) }
@@ -200,9 +201,9 @@ final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
             || activeChanged
             || pendingTruncates != view.pendingTruncates
             || pendingDeletes != view.pendingDeletes
-            || showRecentTables != view.showRecentTables
             || showSystemContainers != view.showSystemContainers
             || showsPartitions != view.showsPartitions
+            || showsRowCounts != view.showsRowCounts
             || rowSize != view.resolvedRowSize
 
         searchText = view.searchText
@@ -211,9 +212,9 @@ final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
         activeSchema = view.activeSchema
         pendingTruncates = view.pendingTruncates
         pendingDeletes = view.pendingDeletes
-        showRecentTables = view.showRecentTables
         showSystemContainers = view.showSystemContainers
         showsPartitions = view.showsPartitions
+        showsRowCounts = view.showsRowCounts
         rowSize = view.resolvedRowSize
 
         if !hasRenderedOnce || activeChanged {
@@ -281,7 +282,13 @@ final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
             renderedInputs = inputs
             return
         }
-        let keepsShape = renderedInputs.map { $0.sidebar?.layout == inputs.sidebar?.layout } ?? false
+        let keepsShape = renderedInputs.map {
+            $0.sidebar?.layout == inputs.sidebar?.layout
+                && $0.sidebar?.showsAllSchemas == inputs.sidebar?.showsAllSchemas
+                && $0.sidebar?.showsOnlyRecentTables == inputs.sidebar?.showsOnlyRecentTables
+        } ?? false
+        // Another shape draws the selected table in another row, so the window's selection is looked up again.
+        if !keepsShape { isModelSelectionAdoptionPending = true }
         rebuild(inputs: inputs, changingRowsOnly: !forced && keepsShape)
     }
 
@@ -394,6 +401,10 @@ final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
 
     internal func isFavorite(_ ref: DatabaseTreeTableRef) -> Bool {
         favoriteTables.contains(favoriteEntry(for: ref))
+    }
+
+    internal var hasFavoriteTables: Bool {
+        !favoriteTables.isEmpty
     }
 
     private func favoriteState(for node: DatabaseTreeNode) -> Bool {
@@ -605,10 +616,14 @@ final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
             objectKindTitle: { [databaseType] kind in
                 kind.title(tableEntityName: PluginManager.shared.tableEntityName(for: databaseType))
             },
+            objectKindCount: { [weak self] kind in
+                self?.flatItemCount(for: kind)
+            },
             routineDisplayLabel: { [weak self] ref in
                 self?.routineDisplayLabels[ref.id] ?? ref.routine.name
             },
             showsPartitions: showsPartitions,
+            showsRowCounts: showsRowCounts,
             listsAttachedSchemas: listsAttachedSchemas,
             showsObjectIcons: observedAppearance.showsIcons,
             showsObjectComments: observedAppearance.showsComments

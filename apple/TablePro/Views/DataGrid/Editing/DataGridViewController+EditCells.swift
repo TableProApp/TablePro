@@ -111,6 +111,23 @@ extension DataGridViewController {
         return true
     }
 
+    // A value window keeps its draft when the model refuses it (a row marked for deletion, a tab that is saving).
+    static func stageEnteredText(_ text: String?, to target: DataGridEditTarget, in model: DataGridModel?) -> DataGridCommitOutcome {
+        guard let model else { return .refused }
+        if refusesEntry(text, for: target, in: model) {
+            NSSound.beep()
+            return .refused
+        }
+        let outcome = model.commitOutcome(
+            [DataGridCellEdit(rowID: target.rowID, columnID: target.columnID, value: .enteredText(text))],
+            actionName: String(localized: "Edit Cell")
+        )
+        if outcome == .refused {
+            NSSound.beep()
+        }
+        return outcome
+    }
+
     @discardableResult
     static func commitValue(_ value: PluginCellValue, to target: DataGridEditTarget, in model: DataGridModel?) -> Bool {
         guard let model else { return false }

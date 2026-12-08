@@ -38,7 +38,9 @@ internal struct RowInspectorView: View {
             ) { section in
                 menuSection(section)
             }
-            if let structure = context.structure {
+            if let history = state.historyInspection {
+                HistoryInspectorView(inspection: history)
+            } else if let structure = context.structure {
                 StructureInspectorView(source: structure, tableMetadata: context.tableMetadata, server: server)
             } else if let queryPlan = context.queryPlan {
                 QueryPlanInspectorView(source: queryPlan)
@@ -93,7 +95,8 @@ internal struct RowInspectorView: View {
 
     // Only a data row can be drawn both ways; a structure definition or a pane with no row offers no choice.
     private var offeredRendering: InspectorViewMode? {
-        guard context.structure == nil, context.queryPlan == nil, context.hasRow, context.jsonRow != nil else { return nil }
+        guard state.historyInspection == nil, context.structure == nil, context.queryPlan == nil,
+              context.hasRow, context.jsonRow != nil else { return nil }
         return showsFields ? .fields : .json
     }
 
@@ -174,15 +177,16 @@ internal struct RowInspectorView: View {
         let isEditable = context.isEditable && !context.isRowDeleted && !field.isServerOwned
         // Held when it opens, not looked up per keystroke: the window outlives the selection and the tab it opened on.
         let session = isEditable ? InspectorPopOutSession(editState: state.editState, columnIndex: field.columnIndex) : nil
-        let commit: ((String) -> Void)? = session.map { session in { session.commit($0) } }
 
         switch InspectorPopOutWindow.resolve(for: kind) {
         case .json:
+            let stage: ((String) -> ValueStageResult)? = session.map { session in
+                // The session compares the draft with what it staged last; this keeps the layout the value opened with.
+                { draft in session.commit(JsonReindenter.staged(draft, keepingLayoutOf: text)) }
+            }
             let window = JSONViewerWindowController.open(
-                text: text,
-                columnName: field.columnName,
-                isEditable: commit != nil,
-                onCommit: commit
+                session: ValueEditSession(value: text, format: .json, stage: stage),
+                columnName: field.columnName
             )
             session?.attach(window, openedFrom: paneState)
         case .php:
@@ -195,11 +199,10 @@ internal struct RowInspectorView: View {
                 columnName: field.columnName
             )
         case .text:
+            let stage: ((String) -> ValueStageResult)? = session.map { session in { session.commit($0) } }
             let window = TextViewerWindowController.open(
-                text: text,
-                columnName: field.columnName,
-                isEditable: commit != nil,
-                onCommit: commit
+                session: ValueEditSession(value: text, format: .text, stage: stage),
+                columnName: field.columnName
             )
             session?.attach(window, openedFrom: paneState)
         }

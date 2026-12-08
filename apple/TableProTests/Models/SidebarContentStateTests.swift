@@ -3,7 +3,7 @@ import Foundation
 import TableProPluginKit
 import Testing
 
-struct SidebarObjectListPresentationTests {
+struct SidebarContentStateTests {
     private func table(_ name: String) -> TableInfo {
         TableInfo(name: name, type: .table, rowCount: nil, schema: nil)
     }
@@ -14,15 +14,17 @@ struct SidebarObjectListPresentationTests {
         hasAnyMatch: Bool = true,
         hasOutlastedGrace: Bool = true,
         needsDatabaseSelection: Bool = false,
-        awaitsSearchListing: Bool = false
-    ) -> SidebarObjectListPresentation {
-        SidebarObjectListPresentation.resolve(
+        awaitsSearchListing: Bool = false,
+        holdsNoObjects: Bool = false
+    ) -> SidebarContentState {
+        SidebarContentState.resolve(
             state: state,
             hasActiveFilter: hasActiveFilter,
             hasAnyMatch: hasAnyMatch,
             hasOutlastedGrace: hasOutlastedGrace,
             needsDatabaseSelection: needsDatabaseSelection,
-            awaitsSearchListing: awaitsSearchListing
+            awaitsSearchListing: awaitsSearchListing,
+            holdsNoObjects: holdsNoObjects
         )
     }
 
@@ -32,14 +34,12 @@ struct SidebarObjectListPresentationTests {
         #expect(resolve(
             .loaded([table("users")]), hasActiveFilter: true, hasAnyMatch: false, hasOutlastedGrace: false, awaitsSearchListing: true
         ) == .preparing)
-        #expect(resolve(.loaded([table("users")]), hasActiveFilter: true, hasAnyMatch: false) == .noMatch)
+        #expect(resolve(.loaded([table("users")]), hasActiveFilter: true, hasAnyMatch: false) == .filteredEmpty)
         #expect(resolve(.loaded([table("users")]), hasActiveFilter: true, hasAnyMatch: true, awaitsSearchListing: true) == .list)
     }
 
     // MARK: - No database selected
 
-    /// A MySQL connection with no database named lists nothing, and a bare "No items" under Tables
-    /// read as an empty database rather than as a connection waiting for one to be chosen.
     @Test("A loaded list with no database selected asks for one")
     func loadedWithoutDatabaseAsksForOne() {
         #expect(resolve(.loaded([]), needsDatabaseSelection: true) == .noDatabaseSelected)
@@ -70,12 +70,24 @@ struct SidebarObjectListPresentationTests {
         #expect(resolve(.loading) == .loading)
     }
 
-    /// The full-pane empty state took the whole outline with it: the Procedures, Functions and
-    /// Triggers of a database with no tables. The outline lists what the database holds instead, and
-    /// says so in a row of its own when that is nothing.
     @Test("A loaded database with no tables still renders the list")
     func loadedWithoutTablesRendersList() {
         #expect(resolve(.loaded([])) == .list)
+    }
+
+    @Test("A database holding no objects of any kind says it is empty")
+    func loadedWithNothingIsEmpty() {
+        #expect(resolve(.loaded([]), holdsNoObjects: true) == .empty)
+    }
+
+    @Test("A filter over an empty database reports no match, not an empty database")
+    func filterOverEmptyDatabaseSaysNoMatch() {
+        #expect(resolve(.loaded([]), hasActiveFilter: true, hasAnyMatch: false, holdsNoObjects: true) == .filteredEmpty)
+    }
+
+    @Test("No database selected outranks an empty database")
+    func noDatabaseOutranksEmpty() {
+        #expect(resolve(.loaded([]), needsDatabaseSelection: true, holdsNoObjects: true) == .noDatabaseSelected)
     }
 
     @Test("Loaded objects render the list")
@@ -90,7 +102,7 @@ struct SidebarObjectListPresentationTests {
             hasActiveFilter: true,
             hasAnyMatch: false
         )
-        #expect(presentation == .noMatch)
+        #expect(presentation == .filteredEmpty)
     }
 
     @Test("A filter that matches keeps rendering the list")
@@ -110,23 +122,18 @@ struct SidebarObjectListPresentationTests {
 
     // MARK: - The grace
 
-    /// The schema of a local database arrives in about 110ms, so the column stays blank rather
-    /// than spinning for a tenth of a second.
     @Test("A schema read too young to report leaves the column blank")
     func loadingInsideTheGracePrepares() {
         #expect(resolve(.idle, hasOutlastedGrace: false) == .preparing)
         #expect(resolve(.loading, hasOutlastedGrace: false) == .preparing)
     }
 
-    /// A read that has taken long enough for the user to wonder is exactly what a spinner is for.
     @Test("A schema read that outlasts the grace gets its spinner")
     func loadingPastTheGraceShowsTheSpinner() {
         #expect(resolve(.idle, hasOutlastedGrace: false) != resolve(.idle))
         #expect(resolve(.loading) == .loading)
     }
 
-    /// The grace holds back a wait, never an answer. A refused read has to say so at once, or the
-    /// user is left looking at a blank column that gives no reason and offers no Retry.
     @Test("The grace never delays a failure or a finished list")
     func settledStatesIgnoreTheGrace() {
         #expect(resolve(.failed("boom"), hasOutlastedGrace: false) == .failed("boom"))
@@ -136,33 +143,30 @@ struct SidebarObjectListPresentationTests {
 
     // MARK: - The schema tree
 
-    /// The tree used to read the state enum directly and map it straight onto a spinner, on no
-    /// gate at all, so every engine that groups by schema flashed one while the two flat shapes
-    /// beside it held theirs back. Oracle, Snowflake, BigQuery, Trino and Dameng are the five.
     @Test("The schema tree holds its spinner back on the same grace as the flat list")
     func treeHonoursTheSameGrace() {
-        #expect(SidebarObjectListPresentation.resolveDeferringEmptyStates(
+        #expect(SidebarContentState.resolveDeferringEmptyStates(
             state: .idle,
             hasOutlastedGrace: false
         ) == .preparing)
-        #expect(SidebarObjectListPresentation.resolveDeferringEmptyStates(
+        #expect(SidebarContentState.resolveDeferringEmptyStates(
             state: .loading,
             hasOutlastedGrace: false
         ) == .preparing)
-        #expect(SidebarObjectListPresentation.resolveDeferringEmptyStates(state: .loading) == .loading)
+        #expect(SidebarContentState.resolveDeferringEmptyStates(state: .loading) == .loading)
     }
 
     @Test("A loaded schema is always a list to the tree, empty or not")
     func treeDefersItsOwnEmptyStates() {
-        #expect(SidebarObjectListPresentation.resolveDeferringEmptyStates(state: .loaded([])) == .list)
+        #expect(SidebarContentState.resolveDeferringEmptyStates(state: .loaded([])) == .list)
         #expect(
-            SidebarObjectListPresentation.resolveDeferringEmptyStates(state: .loaded([table("users")])) == .list
+            SidebarContentState.resolveDeferringEmptyStates(state: .loaded([table("users")])) == .list
         )
     }
 
     @Test("A refused schema read reaches the tree at once")
     func treeReportsFailureImmediately() {
-        #expect(SidebarObjectListPresentation.resolveDeferringEmptyStates(
+        #expect(SidebarContentState.resolveDeferringEmptyStates(
             state: .failed("boom"),
             hasOutlastedGrace: false
         ) == .failed("boom"))
@@ -170,9 +174,9 @@ struct SidebarObjectListPresentationTests {
     @Test("A loaded catalog waiting for its turn still reads as loading, and every other state passes through")
     func heldCatalogReadsAsLoading() {
         let loaded = SchemaState.loaded([table("users")])
-        #expect(SidebarObjectListPresentation.presentedState(loaded, showsLoaded: false) == .loading)
-        #expect(SidebarObjectListPresentation.presentedState(loaded, showsLoaded: true) == loaded)
-        #expect(SidebarObjectListPresentation.presentedState(.failed("boom"), showsLoaded: false) == .failed("boom"))
-        #expect(SidebarObjectListPresentation.presentedState(.idle, showsLoaded: true) == .idle)
+        #expect(SidebarContentState.presentedState(loaded, showsLoaded: false) == .loading)
+        #expect(SidebarContentState.presentedState(loaded, showsLoaded: true) == loaded)
+        #expect(SidebarContentState.presentedState(.failed("boom"), showsLoaded: false) == .failed("boom"))
+        #expect(SidebarContentState.presentedState(.idle, showsLoaded: true) == .idle)
     }
 }
