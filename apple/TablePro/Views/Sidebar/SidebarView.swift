@@ -1,4 +1,5 @@
 import SwiftUI
+import TableProFFI
 import TableProPluginKit
 import TableProUtilities
 

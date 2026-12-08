@@ -37335,6 +37335,9 @@
         }
       }
     },
+    "Beside each table, when the server reports one. Most servers report an estimate." : {
+
+    },
     "Beside the keyword" : {
       "localizations" : {
         "fr" : {
@@ -44780,6 +44783,12 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Choose a database to browse its objects." : {
+
+    },
+    "Choose a Database…" : {
+
+    },
     "Choose a Device…" : {
 
     },
@@ -46989,6 +46998,9 @@
         }
       }
     },
+    "Clear Database Filter" : {
+
+    },
     "Clear Filter" : {
 
     },
@@ -47564,6 +47576,9 @@
           }
         }
       }
+    },
+    "Clear Schema Filter" : {
+
     },
     "Clear Selection" : {
       "localizations" : {
@@ -64229,6 +64244,9 @@
           }
         }
       }
+    },
+    "Couldn't Load Objects" : {
+
     },
     "Couldn't Load Table Info" : {
 
@@ -93895,6 +93913,9 @@
         }
       }
     },
+    "Favorites: %@" : {
+
+    },
     "Features" : {
       "localizations" : {
         "fr" : {
@@ -95403,6 +95424,9 @@
           }
         }
       }
+    },
+    "Filter Queries" : {
+
     },
     "Filter regions" : {
       "localizations" : {
@@ -103564,6 +103588,9 @@
           }
         }
       }
+    },
+    "History Navigator" : {
+
     },
     "History Unavailable" : {
       "localizations" : {
@@ -122131,6 +122158,9 @@
         }
       }
     },
+    "Loading objects" : {
+
+    },
     "Loading one sets the source, the target, the mode and these options. The Comparisons button in the toolbar lists them too." : {
       "localizations" : {
         "fr" : {
@@ -131539,6 +131569,9 @@
         }
       }
     },
+    "Navigators" : {
+
+    },
     "Nearest" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -132929,6 +132962,9 @@
       }
     },
     "New Rows" : {
+
+    },
+    "New Saved Query…" : {
 
     },
     "New Seed" : {
@@ -137438,6 +137474,9 @@
         }
       }
     },
+    "No Objects Match “%@”" : {
+
+    },
     "No one on %@ holds the current team key, so it can't be passed on. Starting over makes a new key and shares it with the members you include. Passwords saved under the old key stay readable only where a device still has that key." : {
 
     },
@@ -138403,6 +138442,9 @@
     "No Realtime Database instance named %@." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "No Recent Tables" : {
+
     },
     "No referenced row for (%@) agrees with the values its other foreign keys picked." : {
 
@@ -144959,6 +145001,9 @@
       }
     },
     "Objects already copied stay." : {
+
+    },
+    "Objects Navigator" : {
 
     },
     "Objects that depend on them will be dropped too." : {
@@ -161966,6 +162011,9 @@
           }
         }
       }
+    },
+    "Queries Navigator" : {
+
     },
     "Queries recently run against a connection, newest first. limit is 1 to 500 and defaults to 50, search matches the query text, and date_filter is today, thisWeek or thisMonth." : {
       "extractionState" : "manual",
@@ -181093,6 +181141,9 @@
     "Save 1 Change" : {
 
     },
+    "Save a query from the editor to reuse it." : {
+
+    },
     "Save Anyway" : {
       "localizations" : {
         "fr" : {
@@ -184817,6 +184868,9 @@
           }
         }
       }
+    },
+    "Search Navigator" : {
+
     },
     "Search or type a field path…" : {
       "localizations" : {
@@ -191072,6 +191126,9 @@
         }
       }
     },
+    "Show all databases" : {
+
+    },
     "Show All Databases" : {
       "localizations" : {
         "fr" : {
@@ -191295,6 +191352,9 @@
           }
         }
       }
+    },
+    "Show Comments" : {
+
     },
     "Show Completions" : {
       "localizations" : {
@@ -192270,6 +192330,9 @@
         }
       }
     },
+    "Show Only Recent Tables" : {
+
+    },
     "Show only the objects whose name contains this text" : {
       "localizations" : {
         "fr" : {
@@ -192355,6 +192418,9 @@
           }
         }
       }
+    },
+    "Show Partitions" : {
+
     },
     "Show passphrase" : {
       "localizations" : {
@@ -192741,6 +192807,12 @@
         }
       }
     },
+    "Show row counts" : {
+
+    },
+    "Show Row Counts" : {
+
+    },
     "Show row numbers" : {
       "localizations" : {
         "fr" : {
@@ -192992,6 +193064,9 @@
           }
         }
       }
+    },
+    "Show System Objects" : {
+
     },
     "Show Tab Bar" : {
 
@@ -216591,6 +216666,9 @@
         }
       }
     },
+    "The database %@ has no tables." : {
+
+    },
     "The database and collection names together must be %ld bytes or fewer." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -228728,6 +228806,9 @@
           }
         }
       }
+    },
+    "This database has no tables." : {
+
     },
     "This database keeps names beginning with %@ for itself." : {
       "localizations" : {
@@ -244472,6 +244553,9 @@
           }
         }
       }
+    },
+    "Used when a connection opens, unless you changed it for that connection in the sidebar's View Options. For servers with a database tree." : {
+
     },
     "Used when a connection opens, unless you picked a layout for it from the View menu. For servers with a database tree." : {
       "localizations" : {

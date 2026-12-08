@@ -53,12 +53,14 @@ internal struct QueriesNavigatorView: View {
                 isInitialLoadComplete: viewModel.isInitialLoadComplete,
                 hasAnyFavorite: !viewModel.nodes.isEmpty || !allTeamLibraryQueries.isEmpty,
                 hasVisibleContent: !items.isEmpty || !teamLibraryQueries.isEmpty,
-                searchText: searchText
+                searchText: searchText,
+                isEnvironmentFiltered: false
             )) {
             case .loading:
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .noFavorites:
+            // Queries pass no environment filter and no starred tables, so the filter and table states never come back.
+            case .noFavorites, .noFilterMatch, .favoriteTablesInOtherDatabases, .favoriteTablesMissing:
                 emptyState
             case .noSearchMatch(let term):
                 noSearchMatchState(term)
