@@ -5,6 +5,7 @@
 
 import Foundation
 import TableProMCP
+import TableProTestSupport
 import Testing
 
 @testable import TablePro
@@ -109,11 +110,11 @@ struct MCPStoredTokensTests {
         let stored = [token("Cursor"), token("Raycast")]
         let model = MCPSettingsModel(manager: manager, readStoredTokens: { stored })
 
+        // Activating loads the list itself, and a newer load supersedes an older one.
         model.activate()
-        await model.reloadTokens()
+        try await waitUntil { model.hasLoadedTokens }
 
         #expect(manager.tokenStore == nil)
-        #expect(model.hasLoadedTokens)
         #expect(model.tokens.map(\.name) == ["Cursor", "Raycast"])
         #expect(model.tokensUnreadable == false)
         #expect(model.canManageTokens == false)

@@ -319,7 +319,8 @@ struct ConnectionLocalStatePurgeTests {
         let keptIds = registry.sessions(for: kept).map { $0.id }
         let storedOwners = store.load().map { $0.connectionId }
         let built = purged.filter { $0.viewModelIfLoaded != nil }
-        #expect(purged.count == 2)
+        // A launch keeps one session per connection; the other record's conversation stays in history until the purge.
+        #expect(purged.count == 1)
         #expect(registry.sessions(for: deleted).isEmpty)
         #expect(keptIds == [keptRecord.id])
         #expect(storedOwners == [kept])

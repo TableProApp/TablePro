@@ -39,9 +39,10 @@ struct AIChatCodeThemeTests {
         #expect(ThemeTestFixture.sameBytes(former, result))
     }
 
-    @Test("A result preview wears the editor's text while the theme sets it")
-    func resultPreviewFollowsTheEditorText() throws {
-        let pair = try ThemeTestFixture.pair([.editorText: "#FF00FF"])
+    // Rows are records, so the preview takes the grid's text slot, not the editor's.
+    @Test("A result preview wears the grid's text while the theme sets it")
+    func resultPreviewFollowsTheGridText() throws {
+        let pair = try ThemeTestFixture.pair([.gridText: "#FF00FF"])
         let preview = AIChatQueryResultView(result: Self.result, statement: nil).frame(width: 320)
         try ThemeTestFixture.adopting(pair, appearance: .dark) {
             let row = try ThemeTestFixture.bitmap(of: preview, colorScheme: .dark)
