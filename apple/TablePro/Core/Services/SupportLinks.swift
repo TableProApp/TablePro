@@ -40,7 +40,27 @@ internal enum LicensePurchase {
         String(localized: "Buy a License")
     }
 
-    static func url(_ referrer: SupportReferrerArg) -> URL {
-        SupportLinks.pricing(referrer)
+    // The pricing page checks out a guest, whose order goes to the account of the email that paid, so a signed-in
+    // account buys through the portal's checkout, which buys for the account signed in there.
+    static func url(_ referrer: SupportReferrerArg, state: AccountState) -> URL {
+        guard buysForAccount(state) else { return SupportLinks.pricing(referrer) }
+        return AccountPortal(server: state.server).portalBuy(plan: plan(for: referrer, state: state), source: SupportLinks.code(referrer))
+    }
+
+    static func hint(state: AccountState) -> String {
+        buysForAccount(state)
+            ? String(localized: "Opens checkout for your account in your browser.")
+            : String(localized: "Opens the pricing page in your browser.")
+    }
+
+    // A company server's portal sells nothing.
+    private static func buysForAccount(_ state: AccountState) -> Bool {
+        state.isSignedIn && state.server.isProduction
+    }
+
+    // A gate sells the plan the server's catalog says unlocks its feature; anywhere else the portal opens Get Pro.
+    private static func plan(for referrer: SupportReferrerArg, state: AccountState) -> String? {
+        guard case .gate(let code) = referrer, let feature = ProFeature(rawValue: code) else { return nil }
+        return state.plans[feature]
     }
 }

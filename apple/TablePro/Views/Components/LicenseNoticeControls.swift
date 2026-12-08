@@ -46,10 +46,12 @@ struct LicenseNoticeActionButton: View {
 struct LicensePurchaseLink: View {
     let referrer: SupportReferrerArg
 
+    @ObservedObject private var featureAccess = FeatureAccess.shared
+
     var body: some View {
-        Link(LicensePurchase.title, destination: LicensePurchase.url(referrer))
+        Link(LicensePurchase.title, destination: LicensePurchase.url(referrer, state: featureAccess.state))
             .countsUpgradeClicks(from: referrer)
-            .accessibilityHint(Text("Opens the pricing page in your browser."))
+            .accessibilityHint(Text(LicensePurchase.hint(state: featureAccess.state)))
     }
 }
 
@@ -178,7 +180,7 @@ extension LicenseNoticeAction {
             Task { await AccountSignInRenewal.run() }
         case .purchase:
             Telemetry.shared.upgradeClicked(from: referrer)
-            WebPageOpener.open(LicensePurchase.url(referrer), scope: .https)
+            WebPageOpener.open(LicensePurchase.url(referrer, state: FeatureAccess.shared.state), scope: .https)
         case .openAccountSettings(let page):
             WindowOpener.shared.openSettings(page.map { SettingsLocation(page: $0) } ?? .root(.account))
         case .retryValidation:

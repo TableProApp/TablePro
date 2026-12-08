@@ -19,15 +19,13 @@ import TableProFFI
 @MainActor
 internal final class SupportAskCoordinator {
     struct Environment {
-        var hasPaid: () -> Bool
-        // Until the core has read the last run's sign-in, a customer reads as signed out with no license.
-        var isRestored: () -> Bool
-        var isSignedIn: () -> Bool
+        // Until the core has read the last run's sign-in (isRestored), a customer reads as signed out with no license.
+        var account: () -> AccountState
         var isQueryRunning: () -> Bool
         var secondsSinceInput: () -> TimeInterval
         var keyWindow: () -> NSWindow?
         var isModalSessionRunning: () -> Bool
-        var openPricing: (URL) -> Void
+        var openPurchase: (URL) -> Void
         var signIn: () -> Void
         var reportShown: () -> Void
         var reportAnswer: (SupportAskAnswerTag) -> Void
@@ -114,9 +112,9 @@ internal final class SupportAskCoordinator {
 
     /// Each check is cheap, and the first that fails ends the look.
     private func lookNow() -> Look {
-        guard let launchedAt, !presenter.isPresenting, environment.isRestored() else { return .done }
+        guard let launchedAt, !presenter.isPresenting, environment.account().isRestored else { return .done }
         let now = environment.now()
-        guard store.isDue(hasPaid: environment.hasPaid(), at: now) else { return .done }
+        guard store.isDue(hasPaid: environment.account().hasPaid, at: now) else { return .done }
         guard supportAskIsQuiet(
             secondsSinceLaunch: now.timeIntervalSince(launchedAt),
             secondsSinceInput: environment.secondsSinceInput(),
@@ -130,7 +128,7 @@ internal final class SupportAskCoordinator {
 
         let presented = presenter.present(
             usageDays: store.usageDays,
-            offersSignIn: !environment.isSignedIn(),
+            offersSignIn: !environment.account().isSignedIn,
             on: window
         ) { [weak self] answer in
             self?.record(answer)
@@ -166,7 +164,7 @@ internal final class SupportAskCoordinator {
         environment.reportAnswer(answer)
         switch answer {
         case .buy:
-            environment.openPricing(LicensePurchase.url(.ask))
+            environment.openPurchase(LicensePurchase.url(.ask, state: environment.account()))
         case .signIn:
             environment.signIn()
         case .notNow:
@@ -176,7 +174,7 @@ internal final class SupportAskCoordinator {
 
     // A sign-in from Settings while the ask shows can name a license: nobody who paid is left looking at it.
     private func accountChanged() {
-        guard presenter.isPresenting, environment.hasPaid() else { return }
+        guard presenter.isPresenting, environment.account().hasPaid else { return }
         presenter.withdraw()
     }
 
@@ -197,14 +195,12 @@ extension SupportAskCoordinator {
 extension SupportAskCoordinator.Environment {
     @MainActor static var live: SupportAskCoordinator.Environment {
         SupportAskCoordinator.Environment(
-            hasPaid: { FeatureAccess.shared.state.hasPaid },
-            isRestored: { FeatureAccess.shared.state.isRestored },
-            isSignedIn: { FeatureAccess.shared.state.isSignedIn },
+            account: { FeatureAccess.shared.state },
             isQueryRunning: { MainContentCoordinator.isAnyQueryRunning },
             secondsSinceInput: { SupportAskCoordinator.secondsSinceLastInput() },
             keyWindow: { NSApp.keyWindow },
             isModalSessionRunning: { NSApp.modalWindow != nil },
-            openPricing: { url in
+            openPurchase: { url in
                 Telemetry.shared.upgradeClicked(from: .ask)
                 NSWorkspace.shared.open(url)
             },

@@ -17,6 +17,13 @@ internal struct AccountPortal: Equatable, Sendable {
         accountURL.appendingPathComponent("billing")
     }
 
+    // The checkout dialog over Billing, for the account signed in to the portal, as the server's own sign-in links
+    // open it. No plan opens Get Pro; utm_source keeps the place on the order as the pricing page's ref does.
+    func portalBuy(plan: String?, source: String) -> URL {
+        let query = [plan.map { URLQueryItem(name: "plan", value: $0) }, URLQueryItem(name: "utm_source", value: source)]
+        return accountURL.appendingPathComponent("buy").appending(queryItems: query.compactMap { $0 })
+    }
+
     var portalDevices: URL {
         accountURL.appendingPathComponent("devices")
     }

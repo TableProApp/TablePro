@@ -104,14 +104,12 @@ struct SupportAskCoordinatorTests {
                 store: store,
                 presenter: presenter ?? self.presenter,
                 environment: .init(
-                    hasPaid: { [unowned self] in hasPaid },
-                    isRestored: { [unowned self] in isRestored },
-                    isSignedIn: { [unowned self] in isSignedIn },
+                    account: { [unowned self] in AccountState(isSignedIn: isSignedIn, isRestored: isRestored, hasPaid: hasPaid) },
                     isQueryRunning: { [unowned self] in isQueryRunning },
                     secondsSinceInput: { [unowned self] in secondsSinceInput },
                     keyWindow: { [unowned self] in keyIsQueryWindow ? window : nil },
                     isModalSessionRunning: { false },
-                    openPricing: { [unowned self] in openedURLs.append($0) },
+                    openPurchase: { [unowned self] in openedURLs.append($0) },
                     signIn: { [unowned self] in signIns += 1 },
                     reportShown: { [unowned self] in shownReports += 1 },
                     reportAnswer: { [unowned self] in reportedAnswers.append($0) },
@@ -379,7 +377,7 @@ struct SupportAskCoordinatorTests {
         #expect(harness.presenter.shownDays == [41])
     }
 
-    @Test("Buying opens the pricing page tagged app-ask")
+    @Test("Signed out, buying opens the pricing page tagged app-ask")
     func buyOpensPricing() async throws {
         let harness = try Harness.ready()
         defer { harness.tearDown() }
@@ -390,6 +388,21 @@ struct SupportAskCoordinatorTests {
         let opened = try #require(harness.openedURLs.first)
         let query = URLComponents(url: opened, resolvingAgainstBaseURL: false)?.queryItems
         #expect(query == [URLQueryItem(name: "ref", value: "app-ask")])
+        #expect(harness.reportedAnswers == [.buy])
+    }
+
+    @Test("Signed in, buying opens the portal's checkout for the account, tagged app-ask")
+    func signedInBuyOpensTheAccountCheckout() async throws {
+        let harness = try Harness.ready()
+        defer { harness.tearDown() }
+        harness.isSignedIn = true
+        await harness.finishQuery()
+
+        let checkout = try #require(URL(string: "https://account.tablepro.app/buy?utm_source=app-ask"))
+
+        harness.presenter.choose(.buy)
+
+        #expect(harness.openedURLs == [checkout])
         #expect(harness.reportedAnswers == [.buy])
     }
 

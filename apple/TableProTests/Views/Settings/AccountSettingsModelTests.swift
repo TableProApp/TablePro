@@ -773,7 +773,8 @@ struct AccountSettingsModelTests {
         #expect(loads.profile == 2)
     }
 
-    @Test("Buy a License on Free opens the pricing page, and the account is checked again on the way back")
+    // The pricing page checks out a guest, whose order goes to the account of the email that paid.
+    @Test("Buy a License on Free opens the portal's checkout for this account, and the account is checked again on the way back")
     func buyingChecksTheAccountOnReturn() async throws {
         let fixture = try AccountFixture()
         try await fixture.signIn()
@@ -781,9 +782,11 @@ struct AccountSettingsModelTests {
         let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle(), openURL: { opened.urls.append($0) })
         await model.refreshOnVisit()
         let checks = fixture.backend.refreshCount
+        let checkout = fixture.services.portal.portalBuy(plan: nil, source: "app-settings")
 
         model.buyLicense()
-        #expect(opened.urls == [LicensePurchase.url(.settings)])
+        #expect(opened.urls == [checkout])
+        #expect(checkout.absoluteString == "https://account.tablepro.app/buy?utm_source=app-settings")
         await model.refreshOnVisit()
 
         #expect(fixture.backend.refreshCount == checks + 1)
