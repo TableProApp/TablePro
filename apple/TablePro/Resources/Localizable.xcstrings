@@ -5402,6 +5402,9 @@
     "%@ names the same key twice, so TablePro left it unchanged." : {
 
     },
+    "%@ need the Pro plan." : {
+
+    },
     "%@ needs %@." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -5465,6 +5468,9 @@
           }
         }
       }
+    },
+    "%@ needs the Pro plan." : {
+
     },
     "%@ no longer exists" : {
       "extractionState" : "manual",
@@ -238793,6 +238799,9 @@
       }
     },
     "Turned off" : {
+
+    },
+    "Turning this off needs the Pro plan." : {
 
     },
     "Turns on Hide SQL for this link." : {
