@@ -24,7 +24,7 @@ final class SetupGuideUITests: UITestCase {
         )
 
         XCTAssertTrue(app.menuBars.firstMatch.waitToExist(timeout: 10), "The app must publish its menu bar")
-        menuItem("Setup Guide", under: "Help", in: app).click()
-        XCTAssertTrue(guide.waitToExist(timeout: 10), "Help > Setup Guide must open the guide again after it was seen")
+        menuItem("Welcome Tour", under: "Help", in: app).click()
+        XCTAssertTrue(guide.waitToExist(timeout: 10), "Help > Welcome Tour must open the guide again after it was seen")
     }
 }

@@ -76,12 +76,12 @@ internal struct FileConflictDiffSheet: View {
                 dismiss()
             }
 
+            // Both choices drop one version, so Return picks neither (HIG Buttons).
             Button(String(localized: "Keep My Changes")) {
                 onKeepMine()
                 dismiss()
             }
-            .keyboardShortcut(.defaultAction)
-            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("file-conflict-keep-mine")
         }
         .padding(20)
     }

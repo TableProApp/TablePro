@@ -566,7 +566,7 @@ internal final class ShareSheetModel: ObservableObject {
         guard let limits else { return nil }
         if let teamID = target.teamID, let team = limits.team(teamID) {
             return String(
-                format: String(localized: "%1$@ · %2$lld of %3$lld links"),
+                format: String(localized: "%1$@: %2$lld of %3$lld links"),
                 locale: .current,
                 team.name,
                 Int64(team.live),
@@ -576,14 +576,14 @@ internal final class ShareSheetModel: ObservableObject {
         switch limits.plan {
         case .free:
             return String(
-                format: String(localized: "Free · %1$lld of %2$lld links · first %3$lld rows"),
+                format: String(localized: "Free: %1$lld of %2$lld links, first %3$lld rows"),
                 locale: .current,
                 Int64(limits.live),
                 Int64(limits.liveLimit),
                 Int64(limits.maxRows)
             )
         case .pro:
-            return String(format: String(localized: "Pro · %lld links"), locale: .current, Int64(limits.live))
+            return String(format: String(localized: "Pro: %lld links"), locale: .current, Int64(limits.live))
         }
     }
 

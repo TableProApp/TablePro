@@ -45,6 +45,9 @@ internal final class LaunchIntentRouter {
             case .openSettings(let location):
                 WindowOpener.shared.openSettings(location)
 
+            case .showAcknowledgements:
+                AcknowledgementsWindowController.present()
+
             case .installPlugin(let url):
                 try await installPlugin(url)
             }
@@ -166,7 +169,8 @@ internal final class LaunchIntentRouter {
             title = String(localized: "Connection Failed")
         case .openSQLFile, .openDataFile:
             title = String(localized: "Could Not Open File")
-        case .importConnection, .openConnectionShare, .openSharedLink, .startMCPServer, .openSettings:
+        case .importConnection, .openConnectionShare, .openSharedLink, .startMCPServer, .openSettings,
+             .showAcknowledgements:
             title = String(localized: "Action Failed")
         }
         if presentRecoverableError(error, for: intent, title: title) { return }

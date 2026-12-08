@@ -273,7 +273,11 @@ internal struct CompareResultsView: View {
     /// to do.
     private var noReportState: some View {
         UnavailableStateView {
-            Label("No Comparison Yet", systemImage: "arrow.left.arrow.right.circle")
+            if session.source == nil || session.target == nil {
+                Label("Choose Two Databases to Compare", systemImage: "arrow.left.arrow.right.circle")
+            } else {
+                Label("No Comparison Yet", systemImage: "arrow.left.arrow.right.circle")
+            }
         } description: {
             Text(noReportDescription)
         } actions: {

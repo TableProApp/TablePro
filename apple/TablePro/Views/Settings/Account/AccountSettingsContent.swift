@@ -332,7 +332,7 @@ extension AccountSettingsContent.Notice {
     var message: String {
         switch self {
         case .deviceLimit:
-            return String(localized: "Your plan is in use on 3 other devices. Remove one to use it on this Mac. Until then, TablePro works on the Free plan here.")
+            return String(localized: "Every device your plan allows is in use. Remove one to use it on this Mac. Until then, TablePro works on the Free plan here.")
         case .paymentProblem(let plan):
             if plan.billing == nil {
                 return String(format: String(localized: "The last payment for %@ (%@) failed. The team's owner can update the payment method."), plan.title, plan.owner)

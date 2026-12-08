@@ -3,6 +3,7 @@
 //  TableProTests
 //
 
+import AppKit
 import Combine
 import Foundation
 @testable import TablePro
@@ -276,6 +277,23 @@ struct ResetKeysModelTests {
         proposal.continueToTypeBack()
         #expect(proposal.phase == .typeBack)
         #expect(!proposal.canSubmit)
+    }
+
+    @Test("The reset's new key shows in the recovery key grid with Copy and Print, as Set Up does")
+    func resetKeyOffersCopyAndPrint() async throws {
+        let proposal = proposal(.keepScopeKeys)
+        await proposal.begin()
+        #expect(proposal.phase == .showKey)
+
+        let window = try await HostedAccessibility.host(
+            ResetProposalSheet(proposal: proposal, onFinish: {}),
+            showing: "account-recovery-key-grid",
+            size: NSSize(width: 520, height: 560)
+        )
+        defer { window.orderOut(nil) }
+
+        #expect(HostedAccessibility.element("account-recovery-key-copy", in: window) != nil)
+        #expect(HostedAccessibility.element("account-recovery-key-print", in: window) != nil)
     }
 
     @Test("Typing back sends the groups with the draft, and the proposal ends pending")

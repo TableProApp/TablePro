@@ -64,7 +64,7 @@ struct SignInModelTests {
         #expect(model.phase == .signedIn(email: "ada@m16.example", plan: "Pro, Lifetime"))
     }
 
-    @Test("Past the device limit the window opens the device limit sheet once, and Not Now keeps it closed")
+    @Test("Past the device limit the window shows the device list once, and Back returns to the summary")
     func deviceLimit() async throws {
         let fixture = try AccountFixture()
         await fixture.server.set { $0.deviceLimitReached = true }
@@ -73,15 +73,16 @@ struct SignInModelTests {
         await model.signIn(using: FakeAuthenticator(server: fixture.server))
 
         #expect(model.phase == .deviceLimit)
-        #expect(model.presentsDeviceLimit)
+        #expect(model.showsDevices)
+        #expect(model.otherDevices > 0)
 
-        model.presentsDeviceLimit = false
-        model.settle(presentsSheet: false)
+        model.showsDevices = false
+        model.settle(showsDevices: false)
         #expect(model.phase == .deviceLimit)
-        #expect(!model.presentsDeviceLimit)
+        #expect(!model.showsDevices)
     }
 
-    @Test("Removing a device in the sheet leaves the window signed in with the plan")
+    @Test("Removing a device in the list leaves the window signed in with the plan")
     func deviceLimitResolved() async throws {
         let fixture = try AccountFixture()
         await fixture.server.set { $0.deviceLimitReached = true }
@@ -89,9 +90,10 @@ struct SignInModelTests {
         await model.signIn(using: FakeAuthenticator(server: fixture.server))
 
         try await fixture.services.removeDevice("dev_other")
-        model.settle(presentsSheet: false)
+        model.settle(showsDevices: false)
 
         #expect(model.phase == .signedIn(email: "ada@m16.example", plan: "Pro, Lifetime"))
+        #expect(!model.showsDevices)
     }
 
     // MARK: - Use a Company Server

@@ -58,9 +58,9 @@ internal enum LicensePresentation {
                 alternative: sellsPlans ? .purchase : nil
             )
         case .notIncluded:
-            if case .deviceLimitReached = state.refresh {
+            if case .deviceLimitReached(let holders) = state.refresh {
                 return LicenseNotice(
-                    title: String(localized: "Your plan is in use on 3 other devices"),
+                    title: AccountDeviceText.inUseElsewhere(count: holders.count),
                     message: String(localized: "Remove one in Settings to use your plan on this Mac."),
                     action: .openAccountSettings(page: .accountDevices)
                 )

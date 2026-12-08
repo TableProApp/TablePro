@@ -2,8 +2,6 @@
 //  BackupResultSheet.swift
 //  TablePro
 //
-//  Shared result sheet for the backup and restore flows.
-//
 
 import SwiftUI
 
@@ -16,8 +14,7 @@ struct BackupResultSheet: View {
     enum Outcome {
         case backupSuccess(database: String, destination: URL, bytes: Int64)
         case restoreSuccess(database: String, source: URL, skippedSettings: [String])
-        /// A run over several databases, where one failing does not stop the rest, so the sheet
-        /// reports every database rather than one verdict for the batch.
+        // One failing database does not stop the rest, so the sheet reports each one.
         case batch(outcomes: [NativeDumpBatchOutcome], directory: URL)
         case failure(message: String, targetMayBeModified: Bool)
         case cancelled
@@ -28,35 +25,48 @@ struct BackupResultSheet: View {
     let onClose: () -> Void
     let onShowInFinder: (() -> Void)?
 
+    // The shared transfer result, so backup and restore end the way export and import do.
     var body: some View {
-        VStack(spacing: 16) {
-            icon
-                .font(.system(size: 36))
-                .foregroundStyle(tintColor)
-
-            Text(title)
-                .font(.title3.weight(.semibold))
-                .multilineTextAlignment(.center)
-
-            detailView
-
-            HStack(spacing: 12) {
-                if showsFinderButton, let onShowInFinder {
-                    Button(String(localized: "Show in Finder")) {
-                        onShowInFinder()
-                        onClose()
-                    }
-                }
-                Button(String(localized: "Done")) {
+        TransferResultView(result, onDone: onClose) {
+            accessory
+        } actions: {
+            if showsFinderButton, let onShowInFinder {
+                Button(String(localized: "Show in Finder")) {
+                    onShowInFinder()
                     onClose()
                 }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(24)
-        .frame(minWidth: 420)
-        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    var result: TransferResult {
+        switch outcome {
+        case .backupSuccess, .restoreSuccess:
+            return TransferResult(outcome: .succeeded, title: title, message: message)
+        case .batch(let outcomes, _):
+            let succeeded = outcomes.filter(\.succeeded).count
+            let verdict: TransferResult.Outcome = succeeded == outcomes.count && succeeded > 0
+                ? .succeeded
+                : (succeeded == 0 ? .failed : .succeededWithIssues)
+            return TransferResult(outcome: verdict, title: title)
+        case .failure(let report, let targetMayBeModified):
+            return TransferResult(
+                outcome: .failed,
+                title: title,
+                message: targetMayBeModified ? Self.partialStateWarning : "",
+                details: TransferResult.Details(shown: report, copied: report)
+            )
+        case .cancelled:
+            return TransferResult(outcome: .stopped, title: title, message: message)
+        }
+    }
+
+    private var message: String {
+        guard case .restoreSuccess(_, _, let skippedSettings) = outcome,
+              let note = Self.skippedSettingsNote(skippedSettings) else {
+            return detail ?? ""
+        }
+        return [detail, note].compactMap { $0 }.joined(separator: "\n\n")
     }
 
     private var showsFinderButton: Bool {
@@ -71,50 +81,13 @@ struct BackupResultSheet: View {
         localized: "The target database may be in a partial state. Review it and clean up as needed.")
 
     @ViewBuilder
-    private var detailView: some View {
-        switch outcome {
-        case .failure(let message, let targetMayBeModified):
-            if targetMayBeModified {
-                Text(Self.partialStateWarning)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            scrollingDetail(message)
-        case .batch(let outcomes, let directory):
+    private var accessory: some View {
+        if case .batch(let outcomes, let directory) = outcome {
             batchDetailView(outcomes, directory: directory)
-        case .restoreSuccess(_, _, let skippedSettings):
-            summaryDetail
-            if let note = Self.skippedSettingsNote(skippedSettings) {
-                Text(note)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .textSelection(.enabled)
-            }
-        default:
-            summaryDetail
         }
     }
 
-    @ViewBuilder
-    private var summaryDetail: some View {
-        if let detail {
-            Text(detail)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .lineLimit(6)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .textSelection(.enabled)
-        }
-    }
-
-    /// The folder is a labelled row and each database is its own row, because one text block made
-    /// the folder and the first database read as a single path (#3046).
+    // The folder is a labelled row and each database its own row: one text block read as a single path (#3046).
     private func batchDetailView(_ outcomes: [NativeDumpBatchOutcome], directory: URL) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             LabeledContent {
@@ -196,8 +169,7 @@ struct BackupResultSheet: View {
         }
     }
 
-    /// A successful row's trailing text is its size, so without this the state reaches VoiceOver
-    /// through the symbol's colour alone.
+    // A successful row's trailing text is its size, so without this VoiceOver hears the state only as a color.
     private static func stateAccessibilityLabel(for state: BackupOutcomeRow.State) -> String {
         switch state {
         case .succeeded: return String(localized: "Backed up")
@@ -214,75 +186,27 @@ struct BackupResultSheet: View {
         }
     }
 
-    private func scrollingDetail(_ text: String) -> some View {
-        ScrollView {
-            Text(text)
-                .font(.system(.callout, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
-                .padding(8)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(maxHeight: 160)
-        .background(Color(nsColor: .textBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay(
-            RoundedRectangle(cornerRadius: 6)
-                .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
-        )
-    }
-
-    @ViewBuilder
-    private var icon: some View {
-        switch outcome {
-        case .backupSuccess, .restoreSuccess:
-            Image(systemName: "checkmark.circle.fill")
-        case .failure:
-            Image(systemName: "exclamationmark.triangle.fill")
-        case .cancelled:
-            Image(systemName: "xmark.circle.fill")
-        case .batch(let outcomes, _):
-            Image(systemName: Self.batchAllSucceeded(outcomes)
-                ? "checkmark.circle.fill"
-                : "exclamationmark.triangle.fill")
-        }
-    }
-
-    private static func batchAllSucceeded(_ outcomes: [NativeDumpBatchOutcome]) -> Bool {
-        !outcomes.isEmpty && outcomes.allSatisfy(\.succeeded)
-    }
-
-    private var tintColor: Color {
-        switch outcome {
-        case .backupSuccess, .restoreSuccess: return .green
-        case .failure: return .orange
-        case .cancelled: return .gray
-        case .batch(let outcomes, _): return Self.batchAllSucceeded(outcomes) ? .green : .orange
-        }
-    }
-
     private var title: String {
         switch outcome {
         case .backupSuccess:
-            return String(localized: "Backup Dump Complete")
+            return String(localized: "Backup Complete")
         case .restoreSuccess:
-            return String(localized: "Restore Dump Complete")
+            return String(localized: "Restore Complete")
         case .failure:
             switch kind {
-            case .backup: return String(localized: "Backup Dump Failed")
-            case .restore: return String(localized: "Restore Dump Failed")
+            case .backup: return String(localized: "Backup Failed")
+            case .restore: return String(localized: "Restore Failed")
             }
         case .cancelled:
             switch kind {
-            case .backup: return String(localized: "Backup Dump Cancelled")
-            case .restore: return String(localized: "Restore Dump Cancelled")
+            case .backup: return String(localized: "Backup Cancelled")
+            case .restore: return String(localized: "Restore Cancelled")
             }
         case .batch(let outcomes, _):
-            guard !Self.batchAllSucceeded(outcomes) else {
-                return String(localized: "Backup Dump Complete")
+            guard !outcomes.isEmpty, outcomes.allSatisfy(\.succeeded) else {
+                return String(localized: "Backup Finished With Problems")
             }
-            return String(localized: "Backup Dump Finished With Problems")
+            return String(localized: "Backup Complete")
         }
     }
 
@@ -302,8 +226,8 @@ struct BackupResultSheet: View {
                 database,
                 source.path
             )
-        case .failure(let message, _):
-            return message
+        case .failure:
+            return nil
         case .cancelled:
             switch kind {
             case .backup: return nil

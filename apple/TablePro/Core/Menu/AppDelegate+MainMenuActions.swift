@@ -10,16 +10,16 @@ extension AppDelegate: NSMenuItemValidation {
         NSApplication.shared.orderFrontStandardAboutPanel(options: [.credits: AboutPanelCredits.attributedString()])
     }
 
-    @objc func showAcknowledgements(_ sender: Any?) {
-        AcknowledgementsWindowController.present()
-    }
-
     @objc func showSupport(_ sender: Any?) {
         SupportWindowController.present(from: .support)
     }
 
     @objc func showSetupGuide(_ sender: Any?) {
         SetupGuidePresenter.shared.presentFromMenu()
+    }
+
+    @objc func showKeyboardShortcuts(_ sender: Any?) {
+        WindowOpener.shared.openSettings(tab: .keyboard)
     }
 
     @objc func checkForUpdates(_ sender: Any?) {
@@ -116,28 +116,12 @@ extension AppDelegate: NSMenuItemValidation {
         SampleDatabaseLauncher.open()
     }
 
-    @objc func resetSampleDatabase(_ sender: Any?) {
-        SampleDatabaseLauncher.reset()
-    }
-
-    @objc func openWebsite(_ sender: Any?) {
-        open(MainMenuLink.website)
-    }
-
     @objc func openDocumentation(_ sender: Any?) {
         open(MainMenuLink.documentation)
     }
 
-    @objc func openIntegrationsDirectory(_ sender: Any?) {
-        open(MainMenuLink.integrations)
-    }
-
     @objc func openChangelog(_ sender: Any?) {
         WhatsNewWindowController.present()
-    }
-
-    @objc func openGitHubRepository(_ sender: Any?) {
-        open(MainMenuLink.repository)
     }
 
     @objc func reportAnIssue(_ sender: Any?) {
@@ -182,13 +166,12 @@ enum MainMenuLink {
     static let changelog = "https://docs.tablepro.app/changelog"
     static let website = "https://tablepro.app"
     static let documentation = "https://docs.tablepro.app"
-    static let integrations = "https://tablepro.app/integrations"
     static let repository = "https://github.com/TableProApp/TablePro"
     static let issues = "https://github.com/TableProApp/TablePro/issues"
+    // The About panel opens its links through NSWorkspace, so the in-app window is reached through the URL scheme.
+    static let acknowledgements = "tablepro://acknowledgements"
 }
 
-/// The About panel's credits line, kept out of the delegate so the menu action stays
-/// a single call.
 enum AboutPanelCredits {
     static func attributedString() -> NSAttributedString {
         let style: [NSAttributedString.Key: Any] = [
@@ -200,7 +183,8 @@ enum AboutPanelCredits {
             (String(localized: "Website"), MainMenuLink.website),
             ("GitHub", MainMenuLink.repository),
             (String(localized: "Documentation"), MainMenuLink.documentation),
-            (String(localized: "Sponsor"), SupportLinks.sponsors(.about).absoluteString)
+            (String(localized: "Sponsor"), SupportLinks.sponsors(.about).absoluteString),
+            (String(localized: "Acknowledgements"), MainMenuLink.acknowledgements)
         ]
         for (index, link) in links.enumerated() {
             if index > 0 {

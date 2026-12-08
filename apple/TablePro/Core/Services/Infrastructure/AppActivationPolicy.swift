@@ -62,7 +62,8 @@ internal extension LaunchIntent {
              .openDatabaseURL,
              .installPlugin,
              .reopenClosedTab,
-             .openSettings:
+             .openSettings,
+             .showAcknowledgements:
             return true
         }
     }

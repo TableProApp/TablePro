@@ -87,11 +87,11 @@ enum FileMenuBuilder {
             shareSubmenu(),
             MenuItemFactory.separator,
             MenuItemFactory.item(
-                String(localized: "Backup Dump…"),
+                String(localized: "Back Up Database…"),
                 action: #selector(MainSplitViewController.backupDatabase(_:))
             ),
             MenuItemFactory.item(
-                String(localized: "Restore Dump…"),
+                String(localized: "Restore Database…"),
                 action: #selector(MainSplitViewController.restoreDatabase(_:))
             )
         ])

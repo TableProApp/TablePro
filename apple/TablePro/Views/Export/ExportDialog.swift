@@ -20,6 +20,7 @@ struct ExportDialog: View {
     @State private var config = ExportConfiguration()
     @State private var databaseItems: [ExportDatabaseItem] = []
     @State private var isLoading = true
+    @State private var loadFailure: String?
     @State private var phase: Phase = .form
     @State private var suppressesSuccess = false
     @State private var exportStartedAt: ContinuousClock.Instant?
@@ -347,8 +348,6 @@ struct ExportDialog: View {
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
 
-                profileMenu
-
                 Spacer()
             }
             .padding(.horizontal, 12)
@@ -368,6 +367,17 @@ struct ExportDialog: View {
                         .padding(.top, 8)
                     Spacer()
                 }
+            } else if let loadFailure, databaseItems.isEmpty {
+                UnavailableStateView {
+                    Label(String(localized: "Couldn't Load Tables"), systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(verbatim: loadFailure)
+                } actions: {
+                    Button(String(localized: "Try Again")) {
+                        retryLoad()
+                    }
+                }
+                .frame(minHeight: 300, maxHeight: .infinity)
             } else if databaseItems.isEmpty {
                 VStack(spacing: 8) {
                     Spacer()
@@ -381,6 +391,21 @@ struct ExportDialog: View {
                 }
                 .frame(minHeight: 300, maxHeight: .infinity)
             } else {
+                // A failed reload keeps the tree it had and says so above it.
+                if let loadFailure {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        NoticeLabel(String(format: String(localized: "Couldn't load tables: %@"), loadFailure))
+                            .font(.subheadline)
+                        Spacer(minLength: 0)
+                        Button(String(localized: "Try Again")) {
+                            retryLoad()
+                        }
+                        .controlSize(.small)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    Divider()
+                }
                 ExportObjectTreeView(
                     databaseItems: $databaseItems,
                     formatId: config.formatId,
@@ -396,9 +421,7 @@ struct ExportDialog: View {
         }
     }
 
-    /// Saves and reapplies a selection. A profile that names objects the database no longer holds
-    /// says how many it still matches rather than quietly selecting fewer rows than its name
-    /// implies.
+    // A profile naming objects the database no longer holds says how many it still matches.
     private var profileMenu: some View {
         Menu {
             if profiles.isEmpty {
@@ -424,14 +447,11 @@ struct ExportDialog: View {
                 }
             }
         } label: {
-            Image(systemName: "bookmark")
-                .accessibilityLabel(String(localized: "Saved selections"))
+            Text("Saved Selections")
         }
-        .menuStyle(.button)
-        .buttonStyle(.borderless)
         .fixedSize()
-        .help(String(localized: "Saved selections"))
-        .popover(isPresented: $isNamingProfile, arrowEdge: .bottom) {
+        .accessibilityIdentifier("export-saved-selections")
+        .popover(isPresented: $isNamingProfile, arrowEdge: .top) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Name this selection")
                     .font(.headline)
@@ -624,6 +644,10 @@ struct ExportDialog: View {
 
     private var footerView: some View {
         DialogFooter {
+            if !exportsSingleResult {
+                profileMenu
+            }
+        } actions: {
             Button("Cancel") {
                 isPresented = false
             }
@@ -806,6 +830,7 @@ struct ExportDialog: View {
         let kinds = supportedObjectKinds
         do {
             let items = try await treeBuilder(for: connection).build(priorRows: priorRows)
+            loadFailure = nil
             loadedObjectKinds = kinds
             treeGeneration += 1
             databaseItems = normalizedForCurrentFormat(items.adoptingIdentities(of: databaseItems))
@@ -818,19 +843,21 @@ struct ExportDialog: View {
         } catch is CancellationError {
             isLoading = false
         } catch {
-            /// A dismissed dialog cancels this task, and a driver may report that as its own error
-            /// type rather than as `CancellationError`, so a closed dialog must not raise an alert.
+            // A dismissed dialog cancels this task, and a driver may report that as its own error type.
             guard !Task.isCancelled else {
                 isLoading = false
                 return
             }
             isLoading = false
-            AlertHelper.showErrorSheet(
-                title: String(localized: "Export Error"),
-                message: String(format: String(localized: "Failed to load databases: %@"), error.localizedDescription),
-                window: hostWindow
-            )
+            loadFailure = error.localizedDescription
         }
+    }
+
+    private func retryLoad() {
+        guard case .tables(let connection, _) = mode else { return }
+        loadFailure = nil
+        isLoading = databaseItems.isEmpty
+        Task { await loadDatabaseItems(of: connection) }
     }
 
     private var metadataReader: ExportDriverMetadataReader {

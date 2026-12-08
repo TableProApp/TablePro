@@ -27,15 +27,22 @@ internal struct CopyObjectsSheet: View {
         ))
     }
 
+    // A ZStack, not a Group, so the load runs once and not again when the result replaces the steps.
     internal var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            Divider()
-            content
-            Divider()
-            footer
+        ZStack {
+            if session.step == .finished, let result = session.result {
+                CopyObjectsResultView(result: result, onDone: { dismiss() })
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    header
+                    Divider()
+                    content
+                    Divider()
+                    footer
+                }
+                .frame(width: 760, height: 560)
+            }
         }
-        .frame(width: 760, height: 560)
         .task {
             await session.loadObjects()
             await session.loadCreateDatabaseForm()
@@ -85,7 +92,7 @@ internal struct CopyObjectsSheet: View {
         case .copying:
             CopyObjectsProgressView(session: session)
         case .finished:
-            CopyObjectsResultView(session: session)
+            Color.clear
         }
     }
 

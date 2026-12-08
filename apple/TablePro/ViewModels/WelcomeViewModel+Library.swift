@@ -514,6 +514,8 @@ extension WelcomeViewModel {
             removeFromRecent(ids)
         case .clearRecent:
             clearRecent()
+        case .resetSampleDatabase:
+            SampleDatabaseLauncher.reset()
         case .showInFinder(let id):
             guard let linked = linkedConnections.first(where: { $0.id == id }) else { return }
             NSWorkspace.shared.activateFileViewerSelecting([linked.sourceFileURL])

@@ -3,8 +3,10 @@
 //  TableProTests
 //
 
+import AppKit
 import Foundation
 @testable import TablePro
+import TableProTestSupport
 import Testing
 
 struct FileConflictPresentationTests {
@@ -94,5 +96,27 @@ struct FileConflictPresentationTests {
         #expect(loaded.mineRows.count == lineCount)
         #expect(loaded.diskRows.count == lineCount)
         #expect(loaded.mineRows.allSatisfy { $0.highlight == .plain })
+    }
+}
+
+@MainActor
+struct FileConflictDiffSheetKeyboardTests {
+    @Test("Return keeps neither version, and Escape cancels")
+    func returnKeepsNeither() async throws {
+        var calls: [String] = []
+        let sheet = FileConflictDiffSheet(
+            fileName: "orders.sql",
+            mineContent: "select 1",
+            diskContent: "select 2",
+            onKeepMine: { calls.append("mine") },
+            onReload: { calls.append("reload") },
+            onCancel: { calls.append("cancel") }
+        )
+        let window = try await HostedAccessibility.host(sheet, showing: "file-conflict-keep-mine")
+        defer { window.orderOut(nil) }
+
+        #expect(!HostedAccessibility.performKeyEquivalent("\r", keyCode: 36, in: window))
+        #expect(HostedAccessibility.performKeyEquivalent("\u{1B}", keyCode: 53, in: window))
+        try await waitUntil { calls == ["cancel"] }
     }
 }

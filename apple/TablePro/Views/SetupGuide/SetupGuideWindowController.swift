@@ -32,7 +32,7 @@ internal final class SetupGuideWindowController: NSWindowController, NSWindowDel
             // A hosted import view's title or toolbar must not reach the guide's window.
             hosting.sceneBridgingOptions = []
         }
-        let window = NSWindow.titled(String(localized: "Setup Guide"), contentViewController: hosting)
+        let window = NSWindow.titled(String(localized: "Welcome Tour"), contentViewController: hosting)
         window.identifier = NSUserInterfaceItemIdentifier(WindowIdentifier.setupGuide)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         // The title stays set: the Window menu and VoiceOver read it.

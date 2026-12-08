@@ -19,7 +19,8 @@ internal final class SignInModel: ObservableObject {
     }
 
     @Published private(set) var phase: Phase = .ready
-    @Published var presentsDeviceLimit = false
+    // The device list, a step of the window rather than a sheet on it.
+    @Published var showsDevices = false
     @Published var entersCompanyServer: Bool
     @Published var companyServerAddress = ""
     @Published private(set) var server: AccountServer
@@ -62,7 +63,7 @@ internal final class SignInModel: ObservableObject {
             phase = error.friendlyDescription.map(Phase.failed) ?? .ready
             return
         }
-        settle(presentsSheet: true)
+        settle(showsDevices: true)
     }
 
     // Continue on Use a Company Server: discovery and the license check run first, then the browser sign-in.
@@ -112,19 +113,25 @@ internal final class SignInModel: ObservableObject {
         entersCompanyServer = false
     }
 
-    // After sign-in, and again once the device limit sheet closes, whether or not a device was removed there.
-    func settle(presentsSheet: Bool) {
+    // After sign-in, and again once the device list frees a slot or goes Back.
+    func settle(showsDevices: Bool) {
         let state = services.access.state
         if case .deviceLimitReached = state.refresh {
             phase = .deviceLimit
-            presentsDeviceLimit = presentsSheet
+            self.showsDevices = showsDevices
             return
         }
+        self.showsDevices = false
         let entitlement = state.entitlement
         phase = .signedIn(
             email: entitlement?.email,
             plan: state.server.isProduction ? entitlement.map(Self.planSummary) : nil
         )
+    }
+
+    var otherDevices: Int {
+        guard case .deviceLimitReached(let holders) = services.access.state.refresh else { return 0 }
+        return holders.count
     }
 
     static func planSummary(_ entitlement: Entitlement) -> String {

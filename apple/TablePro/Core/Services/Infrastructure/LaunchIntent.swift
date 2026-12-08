@@ -23,6 +23,7 @@ internal enum LaunchIntent: @unchecked Sendable {
     case startMCPServer
     // nil opens the last-used pane.
     case openSettings(SettingsLocation?)
+    case showAcknowledgements
     case openDatabaseURL(URL)
     case installPlugin(URL)
     case reopenClosedTab(RecentlyClosedTabEntry)
@@ -46,6 +47,7 @@ internal enum LaunchIntent: @unchecked Sendable {
              .pairIntegration,
              .startMCPServer,
              .openSettings,
+             .showAcknowledgements,
              .installPlugin:
             return nil
         }

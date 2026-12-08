@@ -9,6 +9,7 @@ import TableProFFI
 internal struct ResetProposalSheet: View {
     @StateObject private var proposal: ResetProposalModel
     private let onFinish: () -> Void
+    private let copySecret: (String) -> Void = { ClipboardService.shared.writeSecretText($0) }
 
     @Environment(\.dismiss) private var dismiss
 
@@ -29,7 +30,7 @@ internal struct ResetProposalSheet: View {
                 case .explain, .preparing:
                     ResetExplainStep(kind: proposal.kind, teamsWarning: proposal.teamsWarning)
                 case .showKey:
-                    ResetRecoveryKeyStep(groups: proposal.groups)
+                    ResetRecoveryKeyStep(groups: proposal.groups, copySecret: copySecret)
                 case .typeBack, .submitting:
                     ResetTypeBackStep(proposal: proposal)
                 case .done:
@@ -71,10 +72,6 @@ internal struct ResetProposalSheet: View {
             }
         case .showKey:
             DialogFooter {
-                Button(String(localized: "Copy")) {
-                    ClipboardService.shared.writeSecretText(proposal.groups.joined(separator: "-"))
-                }
-            } actions: {
                 Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button(String(localized: "I Saved It")) { proposal.continueToTypeBack() }
@@ -140,11 +137,10 @@ private struct ResetExplainStep: View {
     }
 }
 
-// R' is shown once (core ADR 0056, The recovery key), in its 14 groups so it reads like the printed key.
+// R' is shown once (core ADR 0056, The recovery key), in the grid the recovery key sheet shows, with Copy and Print.
 private struct ResetRecoveryKeyStep: View {
     let groups: [String]
-
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 7)
+    let copySecret: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -153,19 +149,7 @@ private struct ResetRecoveryKeyStep: View {
             Text("Write it down or save it in your password manager. TablePro shows it only this once, and without it a lost device means another reset.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            GroupBox {
-                LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
-                        // Not selectable: an ordinary Copy would skip the concealed type the Copy button writes.
-                        Text(verbatim: group)
-                            .font(.title3.monospaced())
-                    }
-                }
-                .padding(8)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text("New recovery key"))
-            .accessibilityValue(Text(verbatim: groups.joined(separator: " ")))
+            AccountRecoveryKeyPanel(groups: groups, copySecret: copySecret)
         }
     }
 }

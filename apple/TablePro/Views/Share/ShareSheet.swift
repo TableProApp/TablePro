@@ -266,10 +266,10 @@ internal struct ShareSheet: View {
     }
 
     private func proLabel(_ title: String, showsTag: Bool) -> some View {
-        HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(title)
             if showsTag {
-                ProTag()
+                ProPlanNote(String(localized: "Needs the Pro plan."))
             }
         }
     }
@@ -340,11 +340,7 @@ internal struct ShareSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if model.showsProUpsell {
-                    HStack(spacing: 6) {
-                        Text("Pro allows up to 1,000.")
-                            .foregroundStyle(.secondary)
-                        ProTag()
-                    }
+                    ProPlanNote(String(localized: "Pro allows up to 1,000."))
                 }
             }
 
@@ -475,21 +471,24 @@ private struct TeamChoice: View {
     }
 }
 
-// Opens the plan details in the browser rather than a sheet over a sheet.
-private struct ProTag: View {
+// Footnote text with a link to the plans in the browser, rather than a badge or a sheet over this sheet.
+private struct ProPlanNote: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
     var body: some View {
-        Link(destination: SupportLinks.pricing(.share)) {
-            Text("Pro")
-                .font(.caption2.weight(.semibold))
+        HStack(spacing: 4) {
+            Text(verbatim: text)
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1)
-                .background(Capsule().fill(.quaternary))
+            Link(String(localized: "See Plans"), destination: SupportLinks.pricing(.share))
+                .countsUpgradeClicks(from: .share)
+                .accessibilityHint(Text("Opens the plans in your browser."))
         }
-        .buttonStyle(.plain)
+        .font(.footnote)
         .fixedSize()
-        .countsUpgradeClicks(from: .share)
-        .accessibilityHint(Text("Opens the Pro plan details in your browser."))
     }
 }
 
@@ -529,7 +528,7 @@ private struct LiveLinkRow: View {
         let created = link.createdAt.formatted(date: .abbreviated, time: .omitted)
         guard let expires = link.expiresAt else { return created }
         return String(
-            format: String(localized: "%1$@ · Expires %2$@"),
+            format: String(localized: "%1$@, expires %2$@"),
             created,
             expires.formatted(date: .abbreviated, time: .omitted)
         )

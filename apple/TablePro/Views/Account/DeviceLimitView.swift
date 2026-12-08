@@ -1,12 +1,21 @@
 import SwiftUI
 
-internal struct DeviceLimitSheet: View {
+// A sheet over Settings > Account, or a step of the sign-in window with Back (HIG Sheets: one sheet at a time).
+internal struct DeviceLimitView: View {
+    struct Step {
+        let back: () -> Void
+        let resolved: () -> Void
+        let leave: () -> Void
+    }
+
     @StateObject private var model: DeviceLimitModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    private let step: Step?
 
-    init(model: @autoclosure @escaping () -> DeviceLimitModel) {
+    init(model: @autoclosure @escaping () -> DeviceLimitModel, step: Step? = nil) {
         _model = StateObject(wrappedValue: model())
+        self.step = step
     }
 
     var body: some View {
@@ -18,8 +27,8 @@ internal struct DeviceLimitSheet: View {
             Form {
                 Section {
                     ForEach(model.rows) { row in
-                        DeviceLimitRow(
-                            row: row,
+                        AccountDeviceRow(
+                            device: row,
                             isRemoving: model.removing == row.id || model.keys.removingRow == row.id,
                             isDisabled: model.isBusy
                         ) {
@@ -46,7 +55,11 @@ internal struct DeviceLimitSheet: View {
                     Task { await manageDevices() }
                 }
             } actions: {
-                Button(String(localized: "Not Now")) { dismiss() }
+                if let step {
+                    Button(String(localized: "Back"), action: step.back)
+                        .accessibilityIdentifier("device-limit-back")
+                }
+                Button(String(localized: "Not Now"), action: leave)
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("device-limit-not-now")
             }
@@ -54,7 +67,8 @@ internal struct DeviceLimitSheet: View {
         }
         .frame(width: 480)
         .onChange(of: model.closes) { closes in
-            if closes { dismiss() }
+            guard closes else { return }
+            if let step { step.resolved() } else { dismiss() }
         }
         .modifier(AccountKeysPresentations(model: model.keys))
         .alert(
@@ -73,12 +87,16 @@ internal struct DeviceLimitSheet: View {
         .accessibilityIdentifier("device-limit-sheet")
     }
 
+    private func leave() {
+        if let step { step.leave() } else { dismiss() }
+    }
+
     private func manageDevices() async {
         switch await model.devicesPlace() {
         case .portal(let url):
             openURL(url)
         case .accountDevices:
-            dismiss()
+            leave()
             WindowOpener.shared.openSettings(SettingsLocation(page: .accountDevices))
         }
     }
@@ -91,7 +109,7 @@ internal struct DeviceLimitSheet: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Your plan is in use on 3 other devices")
+                Text(verbatim: AccountDeviceText.inUseElsewhere(count: model.rows.count))
                     .font(.headline)
 
                 Text("Remove one to use your plan on this Mac. Until then, TablePro works on the Free plan here.")
@@ -105,59 +123,27 @@ internal struct DeviceLimitSheet: View {
     }
 }
 
-private struct DeviceLimitRow: View {
-    let row: DeviceLimitModel.Row
-    let isRemoving: Bool
-    let isDisabled: Bool
-    let onRemove: () -> Void
-
-    var body: some View {
-        SettingsRecordRow(
-            title: row.name,
-            subtitle: AccountDeviceText.detail(system: row.system, lastSeenAt: row.lastSeenAt)
-        ) {
-            if let offlineUntil = row.offlineUntil {
-                Text(AccountDeviceText.offlineFile(until: offlineUntil))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-            } else if isRemoving {
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel(Text("Removing"))
-            } else {
-                Button(String(localized: "Remove…"), action: onRemove)
-                    .disabled(isDisabled)
-                    .fixedSize()
-                    .accessibilityLabel(Text(String(format: String(localized: "Remove %@"), row.name)))
-            }
-        }
-        .contextMenu {
-            if row.offlineUntil == nil {
-                Button(String(localized: "Remove…"), action: onRemove)
-                    .disabled(isDisabled)
-            }
-        }
-    }
-}
-
 internal enum AccountDeviceText {
     static func detail(system: String, lastSeenAt: Date) -> String {
-        let lastSeen = String(
-            format: String(localized: "Last seen %@"),
-            lastSeenAt.formatted(.relative(presentation: .named))
-        )
-        guard !system.isEmpty else { return lastSeen }
-        return String(format: String(localized: "%@ · %@"), system, lastSeen)
+        let seen = lastSeenAt.formatted(.relative(presentation: .named))
+        guard !system.isEmpty else { return String(format: String(localized: "Last seen %@"), seen) }
+        return String(format: String(localized: "%1$@, last seen %2$@"), system, seen)
     }
 
     // This Mac is the one showing the list, so it is seen now whatever the server last recorded.
     static func detail(system: String, lastSeenAt: Date, isThisDevice: Bool) -> String {
         guard isThisDevice else { return detail(system: system, lastSeenAt: lastSeenAt) }
-        return String(format: String(localized: "%@ · %@"), String(localized: "This Mac"), detail(system: system, lastSeenAt: Date()))
+        let thisMac = String(localized: "This Mac")
+        let place = system.isEmpty ? thisMac : String(format: String(localized: "%1$@, %2$@"), thisMac, system)
+        return detail(system: place, lastSeenAt: Date())
     }
 
     static func offlineFile(until date: Date) -> String {
         String(format: String(localized: "Offline file until %@"), date.formatted(date: .abbreviated, time: .omitted))
+    }
+
+    // The count is the devices the server named as holding the plan's slots.
+    static func inUseElsewhere(count: Int) -> String {
+        String(AttributedString(localized: "Your plan is in use on ^[\(count) other device](inflect: true)").characters)
     }
 }
