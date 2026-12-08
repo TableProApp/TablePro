@@ -13,10 +13,15 @@ final class RowImportSourceNameUITests: UITestCase {
         XCTAssertTrue(dataWindow.waitToExist(timeout: 30), "\(fileName) produced no data file window")
         let sheet = openRowImportSheet(from: dataWindow, titled: fileName, into: launch.window, in: app)
 
-        // The title is a heading, which publishes its text as the label rather than the value.
-        let title = sheet.staticTexts.matching(NSPredicate(format: "label == %@ OR value == %@", fileName, fileName))
-            .firstMatch
-        XCTAssertTrue(title.waitToExist(timeout: 10), "The sheet must be titled after \(fileName)")
+        // The title is a heading. The runner's tree prints it as static text labelled with the file, yet no static text
+        // query matches it (runs 48005366340 and 48048895754), so it is found by identifier and its label read.
+        let title = sheet.descendants(matching: .any).matching(identifier: "dialog-title").firstMatch
+        XCTAssertTrue(
+            waitForPredicate(timeout: 10) {
+                title.exists && (title.label == fileName || (title.value as? String) == fileName)
+            },
+            "The sheet must be titled after \(fileName), got \(title.exists ? title.label : "no title")"
+        )
 
         let newTable = sheet.radioButtons["New table"].firstMatch
         XCTAssertTrue(waitUntilHittable(newTable, timeout: 10), "The sheet must offer a new table")
