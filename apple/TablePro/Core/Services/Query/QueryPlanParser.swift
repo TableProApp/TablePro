@@ -22,7 +22,25 @@ struct CorePlanParser: QueryPlanParser {
     let format: ExplainPlanFormat
 
     func parse(rawText: String) -> QueryPlan? {
-        parseQueryPlan(format: format.rawValue, rawText: rawText).map(QueryPlan.init(core:))
+        let format = format.rawValue
+        return Self.onDeepStack {
+            parseQueryPlan(format: format, rawText: rawText).map(QueryPlan.init(core:))
+        }
+    }
+
+    // A plan crosses the FFI as nested records, read one call per level, and the core reads a plan 255 levels deep.
+    // A 512 KiB worker stack runs out about 240 levels down in a Debug build.
+    private static func onDeepStack(_ body: @escaping @Sendable () -> QueryPlan?) -> QueryPlan? {
+        nonisolated(unsafe) var value: QueryPlan?
+        let finished = DispatchSemaphore(value: 0)
+        let thread = Thread {
+            value = body()
+            finished.signal()
+        }
+        thread.stackSize = 8 << 20
+        thread.start()
+        finished.wait()
+        return value
     }
 }
 
