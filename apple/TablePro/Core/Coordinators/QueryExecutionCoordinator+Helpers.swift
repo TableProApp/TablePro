@@ -181,6 +181,9 @@ extension QueryExecutionCoordinator {
             let kept = sameRelation ? tab.tableContext.viewRowEditing : nil
             tab.tableContext.adoptViewAnswer(viewRowEditing ?? kept, tabType: tab.tabType)
         }
+        if parent.tabManager.tabs.indices.contains(index) {
+            parent.releaseStructureSessionBuiltForAnotherKind(ofTab: parent.tabManager.tabs[index].id)
+        }
     }
 
     // Read before and inside `applyPhase1Result`, so rows built off the main actor install as built. A Reveal stays only on its table.
@@ -633,6 +636,7 @@ extension QueryExecutionCoordinator {
             tab.display.activeResultSet?.origin?.objectType = tab.tableContext.objectType
             tab.metadataVersion += 1
         }
+        parent.releaseStructureSessionBuiltForAnotherKind(ofTab: tabId)
 
         let changeManager = parent.changeManager(forTab: tabId)
         if !parsed.primaryKeyColumns.isEmpty {

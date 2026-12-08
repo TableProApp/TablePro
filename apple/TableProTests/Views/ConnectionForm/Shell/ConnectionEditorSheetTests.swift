@@ -744,6 +744,36 @@ struct ConnectionEditorSheetTests {
         #expect(file.headerSubtitle == file.traits.displayName)
     }
 
+    @Test("A test result too long for one line beside Test and Back wraps, and the footer grows to hold it")
+    func longTestResultWrapsInTheFooter() async throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let controller = newConnection(fixture)
+        defer { controller.close() }
+        controller.engineChosen(.postgresql)
+        let form = try #require(controller.form)
+        let store = try #require(controller.store)
+        let footer = try #require(form.footer)
+        #expect(footer.rootView.actions.back != nil)
+        form.view.layoutSubtreeIfNeeded()
+        let resting = footer.view.frame.height
+        let width = form.view.bounds.width
+        #expect(width >= ConnectionEditorSheetSize.minimum.width)
+
+        store.testState = .succeeded(ConnectionTestSuccess(serverName: "PostgreSQL 17.6", elapsedMilliseconds: 12, warning: nil))
+        try await waitUntil {
+            form.view.layoutSubtreeIfNeeded()
+            return footer.view.frame.height > resting
+        }
+        let wrapped = footer.view.frame.height
+        #expect(wrapped == footer.sizeThatFits(in: NSSize(width: width, height: .greatestFiniteMagnitude)).height.rounded(.up))
+
+        store.testState = .idle
+        try await waitUntil {
+            form.view.layoutSubtreeIfNeeded()
+            return footer.view.frame.height == resting
+        }
+    }
+
     @Test("Connect and Save stay on while a field blocks them; pressing one goes to the field")
     func primaryJumpsToTheIssue() throws {
         let fixture = try ConnectionEditorStoreFixture()

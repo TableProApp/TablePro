@@ -140,7 +140,7 @@ struct ConnectionEditorFooter: View {
     }
 }
 
-// One line beside Test, truncating, the whole text in the tooltip.
+// Beside Test, wrapping to a second line rather than cutting a result short; the whole text is in the tooltip.
 struct ConnectionEditorCommitStatus: View {
     @ObservedObject var store: ConnectionEditorStore
 
@@ -148,7 +148,7 @@ struct ConnectionEditorCommitStatus: View {
         if store.isLibraryUnreadable {
             let message = ConnectionEditorSaveError.libraryUnreadable.errorDescription ?? ""
             NoticeLabel(message, severity: .error)
-                .lineLimit(1)
+                .lineLimit(2)
                 .help(message)
         } else if store.testState != .idle {
             // A test result outranks a blocking issue: Test needs no name, and its result would never show otherwise.
@@ -160,11 +160,11 @@ struct ConnectionEditorCommitStatus: View {
             } label: {
                 if store.isRevealed(issue) {
                     NoticeLabel(issue.message, severity: .error)
-                        .lineLimit(1)
+                        .lineLimit(2)
                 } else {
                     Text(verbatim: issue.message)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
                 }
             }
             .buttonStyle(.plain)
@@ -185,14 +185,14 @@ struct ConnectionEditorCommitStatus: View {
                     .controlSize(.small)
                 Text(String(localized: "Testing…"))
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("connection-form-test-status")
         case .succeeded(let success):
             HStack(spacing: 6) {
                 NoticeLabel(success.summary, severity: success.warning == nil ? .success : .warning)
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .help([success.summary, success.warning].compactMap { $0 }.joined(separator: "\n"))
                     .accessibilityIdentifier("connection-form-test-status")
                 if let warning = success.warning {
@@ -205,7 +205,7 @@ struct ConnectionEditorCommitStatus: View {
         case .failed(let failure):
             HStack(spacing: 6) {
                 NoticeLabel(failure.summary, severity: .error)
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .help([failure.summary, failure.message].joined(separator: "\n"))
                     .accessibilityIdentifier("connection-form-test-status")
                 ConnectionTestDetailsButton {

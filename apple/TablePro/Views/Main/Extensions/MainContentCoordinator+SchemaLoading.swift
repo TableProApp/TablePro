@@ -224,8 +224,19 @@ extension MainContentCoordinator {
     }
 
     // The live catalog only: a restored tab's kind is last session's, and the relation may have become a view since.
-    // A catalog being refreshed or changed still shows the old list. Names compare by bytes, as the server keeps them.
+    // Names compare by bytes, as the server keeps them.
     func catalogListsAsTable(_ tableName: String, in scope: DatabaseScope) -> Bool {
+        guard let tables = liveCatalogTables(in: scope) else { return false }
+        let name = CatalogName(tableName)
+        let schema = scope.schema.map { CatalogName($0) }
+        return tables.contains { table in
+            CatalogName(table.name) == name && table.type != .view && table.type != .materializedView
+                && (table.schema == nil || schema == nil || table.schema.map { CatalogName($0) } == schema)
+        }
+    }
+
+    // Nil while the catalog shows another scope, or one being refreshed or changed, which still lists the old objects.
+    private func liveCatalogTables(in scope: DatabaseScope) -> [TableInfo]? {
         let schemaService = services.schemaService
         guard !scope.isSessionBound,
               let loaded = schemaService.loadedScope(for: connectionId),
@@ -234,13 +245,35 @@ extension MainContentCoordinator {
               schemaService.isCatalogCurrent(for: connectionId),
               !schemaService.isRefreshing(connectionId: connectionId),
               !services.catalogChangeService.isApplyingChange(for: connectionId)
-        else { return false }
-        let name = CatalogName(tableName)
-        let schema = scope.schema.map { CatalogName($0) }
-        return schemaService.tables(for: connectionId).contains { table in
-            CatalogName(table.name) == name && table.type != .view && table.type != .materializedView
-                && (table.schema == nil || schema == nil || table.schema.map { CatalogName($0) } == schema)
+        else { return nil }
+        return schemaService.tables(for: connectionId)
+    }
+
+    // A link or a script opens a table by name before the catalog says what it is; the sidebar hands the kind over.
+    func adoptCatalogKinds() {
+        for tab in tabManager.tabs where tab.tabType == .table && tab.tableContext.objectType == nil {
+            adoptCatalogKind(tabId: tab.id)
         }
+    }
+
+    @discardableResult
+    func adoptCatalogKind(tabId: UUID) -> Bool {
+        guard let index = tabManager.tabs.firstIndex(where: { $0.id == tabId }) else { return false }
+        let tab = tabManager.tabs[index]
+        guard tab.tabType == .table, tab.tableContext.objectType == nil,
+              let scope = scope(for: tab), let tables = liveCatalogTables(in: scope) else { return false }
+        var context = tab.tableContext
+        guard context.adoptCatalogKind(from: tables, schema: scope.schema, tabType: tab.tabType) else { return false }
+        tabManager.mutate(at: index) { tab in
+            tab.tableContext.objectType = context.objectType
+            tab.tableContext.isView = context.isView
+            // The rows on screen were read as a table's, and their origin decides whether a cell takes an edit.
+            tab.display.activeResultSet?.origin?.isView = context.isView
+            tab.display.activeResultSet?.origin?.objectType = context.objectType
+            tab.metadataVersion += 1
+        }
+        releaseStructureSessionBuiltForAnotherKind(ofTab: tabId)
+        return true
     }
 
     // The task key, the load and the read all ask this, so they agree on which tabs have Table Info.

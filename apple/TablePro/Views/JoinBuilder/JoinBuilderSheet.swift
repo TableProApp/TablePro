@@ -126,12 +126,12 @@ private struct JoinBuilderTableList: View {
             .padding(.vertical, 8)
             Divider()
             List {
-                ForEach(model.filteredTables, id: \.self) { table in
-                    tableRow(table)
-                    if model.isIncluded(table) {
-                        ForEach(model.graph.columns(of: table), id: \.self) { column in
-                            columnRow(JoinColumnRef(table: table, column: column))
-                        }
+                ForEach(model.tableListRows, id: \.self) { row in
+                    switch row {
+                    case .table(let table):
+                        tableRow(table)
+                    case .column(let column):
+                        columnRow(column)
                     }
                 }
             }

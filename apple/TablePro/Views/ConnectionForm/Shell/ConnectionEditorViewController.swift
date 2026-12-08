@@ -19,7 +19,8 @@ final class ConnectionEditorViewController: NSViewController {
     // dark mode.
     private let tabStrip: NSView
     private(set) var header: NSHostingView<ConnectionEditorHeader>?
-    private(set) var footer: NSHostingView<ConnectionEditorFooter>?
+    private(set) var footer: NSHostingController<ConnectionEditorFooter>?
+    private var footerHeight: NSLayoutConstraint?
     private let onBack: (() -> Void)?
     // A close question answered by staying, so whatever waited on the editor closing is dropped.
     var onCloseDeclined: (() -> Void)?
@@ -61,18 +62,23 @@ final class ConnectionEditorViewController: NSViewController {
         )
 
         let header = NSHostingView(rootView: ConnectionEditorHeader(store: store))
-        let footer = NSHostingView(rootView: ConnectionEditorFooter(store: store, actions: actions))
+        let footerController = NSHostingController(rootView: ConnectionEditorFooter(store: store, actions: actions))
+        // Measured for the editor's width: a hosting view's intrinsic height is the one-line ideal and cut a wrapped status.
+        footerController.sizingOptions = []
+        addChild(footerController)
+        let footer = footerController.view
         self.header = header
-        self.footer = footer
+        self.footer = footerController
         // Header and footer take their content's height, and their width never pins the editor's.
         header.sizingOptions = [.intrinsicContentSize]
-        footer.sizingOptions = [.intrinsicContentSize]
         for bar in [header, footer] as [NSView] {
             bar.setContentHuggingPriority(.required, for: .vertical)
             bar.setContentCompressionResistancePriority(.required, for: .vertical)
             bar.setContentHuggingPriority(.defaultLow, for: .horizontal)
             bar.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
+        let footerHeight = footer.heightAnchor.constraint(equalToConstant: 0)
+        self.footerHeight = footerHeight
         addChild(detail)
         let pane = detail.view
         pane.setContentHuggingPriority(.defaultLow, for: .vertical)
@@ -100,8 +106,23 @@ final class ConnectionEditorViewController: NSViewController {
             tabStrip.widthAnchor.constraint(equalTo: stack.widthAnchor),
             pane.widthAnchor.constraint(equalTo: stack.widthAnchor),
             footer.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            footerHeight,
         ])
         view = root
+        fitFooterHeight()
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        fitFooterHeight()
+    }
+
+    private func fitFooterHeight() {
+        guard let footer, let footerHeight, view.bounds.width > 0 else { return }
+        let fitted = footer.sizeThatFits(in: NSSize(width: view.bounds.width, height: .greatestFiniteMagnitude))
+        let height = fitted.height.rounded(.up)
+        guard footerHeight.constant != height else { return }
+        footerHeight.constant = height
     }
 
     private static func tabStrip(holding control: NSSegmentedControl) -> NSView {
@@ -159,6 +180,8 @@ final class ConnectionEditorViewController: NSViewController {
         tabStrip.isHidden = isRecordMissing
         tabBar.show(ConnectionEditorPaneTab.tabs(for: store), selecting: isRecordMissing ? nil : store.selectedPane)
         detail.show(isRecordMissing ? .recordMissing : .pane(store.selectedPane))
+        // Measured in the next layout pass: SwiftUI has not drawn this change yet, and measured now it reads the old status.
+        view.needsLayout = true
     }
 
     // Reaps what a running test staged; the editor is done after this.

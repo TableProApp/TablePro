@@ -662,6 +662,22 @@ struct TabTableContext: Equatable {
         isView = true
     }
 
+    // A table tab opened by name alone (a link, a script) takes the kind its catalog entry has, as a sidebar open is
+    // handed it. Names compare by bytes, as the server keeps them; a name listed with two kinds stays unknown.
+    mutating func adoptCatalogKind(from tables: [TableInfo], schema: String?, tabType: TabType) -> Bool {
+        guard tabType == .table, objectType == nil, let tableName else { return false }
+        let name = CatalogName(tableName)
+        let wantedSchema = schema.map { CatalogName($0) }
+        let kinds = Set(tables.lazy.filter { table in
+            CatalogName(table.name) == name
+                && (table.schema == nil || wantedSchema == nil || table.schema.map { CatalogName($0) } == wantedSchema)
+        }.map { $0.type })
+        guard kinds.count == 1, let kind = kinds.first else { return false }
+        objectType = kind
+        isView = !kind.allowsRowEditing
+        return true
+    }
+
     var primaryKeyColumn: String? { primaryKeyColumns.first }
 
     // An empty name means the tab follows the window's browse cursor.
