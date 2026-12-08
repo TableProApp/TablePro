@@ -26,9 +26,10 @@ pub enum AppLink {
         connection: Uuid,
         sql: String,
     },
-    // A pane the app does not know still opens Settings.
+    // A pane or page the app does not know still opens Settings.
     OpenSettings {
         pane: Option<String>,
+        page: Option<String>,
     },
     // Starts the MCP server where Settings has it on, as macOS's MCP bridge launches the app with it.
     StartMcpServer,
@@ -76,10 +77,15 @@ pub fn parse(link: &str) -> Result<AppLink, AppLinkError> {
     let host = url.host_str().unwrap_or_default();
     let segments = segments(&url)?;
     match host {
+        "connect" | "integrations" if has_dot_segment(link.trim()) => Err(AppLinkError::MalformedPath),
         "connect" => connect(&url, &segments),
-        "settings" => Ok(AppLink::OpenSettings {
-            pane: segments.into_iter().next(),
-        }),
+        "settings" => {
+            let mut segments = segments.into_iter();
+            Ok(AppLink::OpenSettings {
+                pane: segments.next(),
+                page: segments.next(),
+            })
+        }
         "integrations" => integrations(&segments),
         _ => Err(AppLinkError::UnknownHost { host: host.to_owned() }),
     }
@@ -141,6 +147,19 @@ fn integrations(segments: &[String]) -> Result<AppLink, AppLinkError> {
         Some("start-mcp") => Ok(AppLink::StartMcpServer),
         _ => Err(AppLinkError::MalformedPath),
     }
+}
+
+// The URL standard resolves `.` and `..`, so `table/..` would open the connection alone: a link opens only what its text
+// names. Read from the raw text, since a parsed URL has already resolved them, less the tabs and line breaks the
+// standard drops first.
+fn has_dot_segment(link: &str) -> bool {
+    let link: String = link.chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
+    let path = link.split(['?', '#']).next().unwrap_or_default();
+    let after_scheme = path.split_once("://").map_or(path, |(_, rest)| rest);
+    after_scheme
+        .split('/')
+        .skip(1)
+        .any(|segment| matches!(decoded(segment).as_deref(), Some("." | "..")))
 }
 
 fn decoded(text: &str) -> Option<String> {
@@ -233,13 +252,27 @@ mod tests {
     }
 
     #[test]
-    fn a_settings_link_names_its_pane_or_none() {
-        assert_eq!(parse("tablepro://settings"), Ok(AppLink::OpenSettings { pane: None }));
-        assert_eq!(
-            parse("tablepro://settings/notifications/extra?x=1"),
+    fn a_settings_link_names_its_pane_and_page_or_none() {
+        let settings = |pane: Option<&str>, page: Option<&str>| {
             Ok(AppLink::OpenSettings {
-                pane: Some("notifications".to_owned())
+                pane: pane.map(str::to_owned),
+                page: page.map(str::to_owned),
             })
+        };
+
+        assert_eq!(parse("tablepro://settings"), settings(None, None));
+        assert_eq!(parse("tablepro://settings/"), settings(None, None));
+        assert_eq!(
+            parse("tablepro://settings/notifications?x=1"),
+            settings(Some("notifications"), None)
+        );
+        assert_eq!(
+            parse("tablepro://settings/editor/keyboard/extra"),
+            settings(Some("editor"), Some("keyboard"))
+        );
+        assert_eq!(
+            parse("tablepro://settings/plugins/com.example.my%20plugin"),
+            settings(Some("plugins"), Some("com.example.my plugin"))
         );
     }
 
@@ -284,6 +317,24 @@ mod tests {
                 "link.malformed_path",
             ),
             (format!("tablepro://connect/{ID}/table/%FF"), "link.malformed_path"),
+            (format!("tablepro://connect/{ID}/table/.."), "link.malformed_path"),
+            (format!("tablepro://connect/{ID}/./table/users"), "link.malformed_path"),
+            (
+                format!("tablepro://connect/{ID}/table/x/%2E%2e/../query?sql=SELECT%201"),
+                "link.malformed_path",
+            ),
+            (
+                "tablepro://integrations/pair/../start-mcp".to_owned(),
+                "link.malformed_path",
+            ),
+            (
+                "tablepro://integrations/pair/.\n./start-mcp".to_owned(),
+                "link.malformed_path",
+            ),
+            (
+                "tablepro://integrations/x/\t../start-mcp".to_owned(),
+                "link.malformed_path",
+            ),
             (
                 "tablepro://connect/production/table/users".to_owned(),
                 "link.invalid_id",

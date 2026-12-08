@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-use super::json::{Object, object, str_field, value_to_string};
+use super::json::{Object, object, read, str_field, value_to_string, whole_number};
 use crate::plan::{QueryPlan, QueryPlanNode};
 
 /// Keys read into named fields, so they do not repeat in `properties`.
@@ -24,7 +24,7 @@ const KNOWN_KEYS: &[&str] = &[
 
 /// Parse PostgreSQL `EXPLAIN (FORMAT JSON)` and `EXPLAIN (ANALYZE, FORMAT JSON)`.
 pub(super) fn parse(raw_text: &str) -> Option<QueryPlan> {
-    let roots: Vec<Object> = serde_json::from_str(raw_text).ok()?;
+    let roots: Vec<Object> = read(raw_text)?;
     let root = roots.into_iter().next()?;
     let plan = object(root.get("Plan")?)?;
 
@@ -65,12 +65,12 @@ fn parse_node(dict: Object) -> QueryPlanNode {
         alias: str_field(&dict, "Alias"),
         estimated_startup_cost: dict.get("Startup Cost").and_then(Value::as_f64),
         estimated_total_cost: dict.get("Total Cost").and_then(Value::as_f64),
-        estimated_rows: dict.get("Plan Rows").and_then(Value::as_i64),
-        estimated_width: dict.get("Plan Width").and_then(Value::as_i64),
+        estimated_rows: dict.get("Plan Rows").and_then(whole_number),
+        estimated_width: dict.get("Plan Width").and_then(whole_number),
         actual_startup_time: dict.get("Actual Startup Time").and_then(Value::as_f64),
         actual_total_time: dict.get("Actual Total Time").and_then(Value::as_f64),
-        actual_rows: dict.get("Actual Rows").and_then(Value::as_i64),
-        actual_loops: dict.get("Actual Loops").and_then(Value::as_i64),
+        actual_rows: dict.get("Actual Rows").and_then(whole_number),
+        actual_loops: dict.get("Actual Loops").and_then(whole_number),
         properties,
         children,
         ..Default::default()
@@ -133,6 +133,20 @@ mod tests {
         assert_eq!(scan.relation.as_deref(), Some("t"));
         assert_eq!(scan.schema.as_deref(), Some("public"));
         assert_eq!(scan.estimated_total_cost, Some(5.0));
+    }
+
+    #[test]
+    fn a_whole_row_count_written_as_a_decimal_still_counts() {
+        let plan = parse(
+            r#"[{"Plan": {"Node Type": "Seq Scan", "Plan Rows": 10, "Actual Rows": 3.00, "Actual Loops": 1,
+                "Plans": [{"Node Type": "Index Scan", "Actual Rows": 0.33, "Actual Loops": 3}]}}]"#,
+        )
+        .expect("parses");
+
+        assert_eq!(plan.root.estimated_rows, Some(10));
+        assert_eq!(plan.root.actual_rows, Some(3));
+        assert_eq!(plan.root.children[0].actual_rows, None);
+        assert_eq!(plan.root.children[0].actual_loops, Some(3));
     }
 
     #[test]

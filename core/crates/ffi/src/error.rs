@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use tablepro_account::AccountError;
 use tablepro_ai::AiError;
-use tablepro_core::{DriverError, ServerDiagnostics, SshFailure, TlsFailure, TransportError};
+use tablepro_core::{DriverError, ErrorCategory, Recovery, ServerDiagnostics, SshFailure, TlsFailure, TransportError};
 use tablepro_session::{ConnectError, OperationError};
 
 use crate::ai::AiFailureInfo;
@@ -45,6 +45,65 @@ pub struct ErrorInfo {
     // The challenge `account.step_up_required` carries, which `AccountService::step_up` takes.
     #[uniffi(default = None)]
     pub step_up: Option<crate::account::StepUpChallengeInfo>,
+    // Set for a driver's error. `recovery` is the category's steps, the main one first; an app adds its own ahead.
+    #[uniffi(default = None)]
+    pub category: Option<ErrorCategoryTag>,
+    #[uniffi(default = [])]
+    pub recovery: Vec<RecoveryTag>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ErrorCategoryTag {
+    Configuration,
+    Network,
+    Tls,
+    Authentication,
+    ReadOnly,
+    Server,
+    Interrupted,
+    Timeout,
+    ConnectionLost,
+    WriteOutcome,
+    File,
+    Busy,
+    Internal,
+}
+
+impl From<ErrorCategory> for ErrorCategoryTag {
+    fn from(category: ErrorCategory) -> Self {
+        match category {
+            ErrorCategory::Configuration => Self::Configuration,
+            ErrorCategory::Network => Self::Network,
+            ErrorCategory::Tls => Self::Tls,
+            ErrorCategory::Authentication => Self::Authentication,
+            ErrorCategory::ReadOnly => Self::ReadOnly,
+            ErrorCategory::Server => Self::Server,
+            ErrorCategory::Interrupted => Self::Interrupted,
+            ErrorCategory::Timeout => Self::Timeout,
+            ErrorCategory::ConnectionLost => Self::ConnectionLost,
+            ErrorCategory::WriteOutcome => Self::WriteOutcome,
+            ErrorCategory::File => Self::File,
+            ErrorCategory::Busy => Self::Busy,
+            ErrorCategory::Internal => Self::Internal,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RecoveryTag {
+    Retry,
+    EditConnection,
+    ShowDetails,
+}
+
+impl From<Recovery> for RecoveryTag {
+    fn from(recovery: Recovery) -> Self {
+        match recovery {
+            Recovery::Retry => Self::Retry,
+            Recovery::EditConnection => Self::EditConnection,
+            Recovery::ShowDetails => Self::ShowDetails,
+        }
+    }
 }
 
 // Error details stay off the stack while bindings keep the same record values.
@@ -128,6 +187,8 @@ impl CoreError {
                 ai: None,
                 sync: None,
                 step_up: None,
+                category: None,
+                recovery: Vec::new(),
             }),
         }
     }
@@ -157,6 +218,7 @@ impl ErrorInfo {
         let mut codes: Vec<String> = outer.iter().map(|code| (*code).to_owned()).collect();
         driver_codes(error, &mut codes);
         let cause = error.cause();
+        let category = error.category();
         Self {
             code: codes.last().cloned().unwrap_or_default(),
             codes,
@@ -172,6 +234,8 @@ impl ErrorInfo {
             ai: None,
             sync: None,
             step_up: None,
+            category: Some(category.into()),
+            recovery: category.recovery().iter().copied().map(RecoveryTag::from).collect(),
         }
     }
 
@@ -188,6 +252,8 @@ impl ErrorInfo {
             ai: None,
             sync: None,
             step_up: None,
+            category: None,
+            recovery: Vec::new(),
         }
     }
 }
@@ -600,6 +666,33 @@ mod tests {
         assert_eq!(tablepro_account::StepUpChallenge::from(carried), challenge);
         assert_eq!(other.code, "account.step_up_other_account");
         assert_eq!(other.step_up, None);
+    }
+
+    #[test]
+    fn a_driver_error_carries_its_category_and_the_steps_past_it() {
+        let lost = info(
+            OperationError::Driver(DriverError::ConnectionLost {
+                during: tablepro_core::LossPhase::Statement,
+            })
+            .into(),
+        );
+        let refused = info(ConnectError::Driver(DriverError::Auth { diagnostics: None }).into());
+
+        assert_eq!(lost.category, Some(ErrorCategoryTag::ConnectionLost));
+        assert_eq!(lost.recovery, [RecoveryTag::Retry, RecoveryTag::ShowDetails]);
+        assert_eq!(refused.category, Some(ErrorCategoryTag::Authentication));
+        assert_eq!(
+            refused.recovery,
+            [RecoveryTag::EditConnection, RecoveryTag::ShowDetails]
+        );
+    }
+
+    #[test]
+    fn an_error_outside_the_driver_has_no_category() {
+        let info = info(AccountError::DeviceLimitReached { devices: Vec::new() }.into());
+
+        assert_eq!(info.category, None);
+        assert!(info.recovery.is_empty());
     }
 
     #[test]

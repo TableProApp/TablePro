@@ -6,9 +6,8 @@
 //
 
 import Foundation
-import os
-
-private let logger = Logger(subsystem: "com.TablePro", category: "QueryPlanParser")
+import TableProFFI
+import TableProPluginKit
 
 // MARK: - Parser Protocol
 
@@ -16,522 +15,96 @@ protocol QueryPlanParser {
     func parse(rawText: String) -> QueryPlan?
 }
 
-// MARK: - PostgreSQL JSON Parser
+// MARK: - Parsers in the core
 
-/// Parses PostgreSQL `EXPLAIN (FORMAT JSON)` and `EXPLAIN (ANALYZE, FORMAT JSON)` output.
-struct PostgreSQLPlanParser: QueryPlanParser {
-    func parse(rawText: String) -> QueryPlan? {
-        guard let data = rawText.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
-              let planDict = json.first,
-              let plan = planDict["Plan"] as? [String: Any]
-        else {
-            logger.debug("Failed to parse PostgreSQL EXPLAIN JSON")
-            return nil
-        }
-
-        let planningTime = planDict["Planning Time"] as? Double
-        let executionTime = (planDict["Execution Time"] ?? planDict["Total Runtime"]) as? Double
-        let rootNode = parseNode(plan)
-
-        var queryPlan = QueryPlan(
-            rootNode: rootNode,
-            planningTime: planningTime,
-            executionTime: executionTime,
-            rawText: rawText
-        )
-        queryPlan.computeCostFractions()
-        return queryPlan
-    }
-
-    private func parseNode(_ dict: [String: Any]) -> QueryPlanNode {
-        let children: [QueryPlanNode]
-        if let plans = dict["Plans"] as? [[String: Any]] {
-            children = plans.map { parseNode($0) }
-        } else {
-            children = []
-        }
-
-        // Collect all properties except the ones we extract explicitly
-        let knownKeys: Set<String> = [
-            "Node Type", "Relation Name", "Schema", "Alias",
-            "Startup Cost", "Total Cost", "Plan Rows", "Plan Width",
-            "Actual Startup Time", "Actual Total Time", "Actual Rows", "Actual Loops",
-            "Plans",
-        ]
-        var properties: [String: String] = [:]
-        for (key, value) in dict where !knownKeys.contains(key) {
-            properties[key] = "\(value)"
-        }
-
-        return QueryPlanNode(
-            operation: dict["Node Type"] as? String ?? "Unknown",
-            relation: dict["Relation Name"] as? String,
-            schema: dict["Schema"] as? String,
-            alias: dict["Alias"] as? String,
-            estimatedStartupCost: dict["Startup Cost"] as? Double,
-            estimatedTotalCost: dict["Total Cost"] as? Double,
-            estimatedRows: dict["Plan Rows"] as? Int,
-            estimatedWidth: dict["Plan Width"] as? Int,
-            actualStartupTime: dict["Actual Startup Time"] as? Double,
-            actualTotalTime: dict["Actual Total Time"] as? Double,
-            actualRows: dict["Actual Rows"] as? Int,
-            actualLoops: dict["Actual Loops"] as? Int,
-            properties: properties,
-            children: children
-        )
-    }
-}
-
-// MARK: - MySQL Parsers
-
-struct MySQLPlanParser: QueryPlanParser {
-    static let maximumInputBytes = 2_000_000
+// PostgreSQL's, MySQL's and SQLite's plans are read by the core's parsers (core ADR 0122).
+struct CorePlanParser: QueryPlanParser {
+    let format: ExplainPlanFormat
 
     func parse(rawText: String) -> QueryPlan? {
-        guard rawText.utf8.count <= Self.maximumInputBytes else {
-            logger.debug("MySQL EXPLAIN plan exceeds parser input limit")
-            return nil
+        let format = format.rawValue
+        return Self.onDeepStack {
+            parseQueryPlan(format: format, rawText: rawText).map(QueryPlan.init(core:))
         }
-        return MySQLJsonPlanParser().parse(rawText: rawText)
-            ?? MySQLTreePlanParser().parse(rawText: rawText)
-    }
-}
-
-/// Parses MySQL and MariaDB `EXPLAIN FORMAT=JSON` output.
-/// Handles both MySQL's flat structure and MariaDB's nested structure
-/// (query_block → filesort → temporary_table → nested_loop).
-struct MySQLJsonPlanParser: QueryPlanParser {
-    func parse(rawText: String) -> QueryPlan? {
-        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.first == "{" else { return nil }
-
-        guard let data = trimmed.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let queryBlock = json["query_block"] as? [String: Any]
-        else {
-            logger.debug("Failed to parse MySQL EXPLAIN JSON")
-            return nil
-        }
-
-        let cost = queryBlock["cost"] as? Double
-            ?? (queryBlock["cost_info"] as? [String: Any])?["query_cost"].flatMap { Double("\($0)") }
-        let rootNode = parseBlock(queryBlock, operation: "Query Block", cost: cost)
-
-        var queryPlan = QueryPlan(
-            rootNode: rootNode,
-            planningTime: nil,
-            executionTime: nil,
-            rawText: rawText
-        )
-        queryPlan.computeCostFractions()
-        return queryPlan
     }
 
-    /// Recursively parse a JSON dict, looking for known operation keys.
-    private func parseBlock(_ dict: [String: Any], operation: String, cost: Double?) -> QueryPlanNode {
-        var children: [QueryPlanNode] = []
-
-        // Direct table access
-        if let table = dict["table"] as? [String: Any] {
-            children.append(parseTable(table))
+    // A plan crosses the FFI as nested records, read one call per level, and the core reads a plan 255 levels deep.
+    // A 512 KiB worker stack runs out about 240 levels down in a Debug build.
+    private static func onDeepStack(_ body: @escaping @Sendable () -> QueryPlan?) -> QueryPlan? {
+        nonisolated(unsafe) var value: QueryPlan?
+        let finished = DispatchSemaphore(value: 0)
+        let thread = Thread {
+            value = body()
+            finished.signal()
         }
-
-        // Nested loop (array of table entries)
-        if let nestedLoop = dict["nested_loop"] as? [[String: Any]] {
-            for item in nestedLoop {
-                if let table = item["table"] as? [String: Any] {
-                    children.append(parseTable(table))
-                }
-            }
-        }
-
-        // MariaDB: filesort wraps the inner plan
-        if let filesort = dict["filesort"] as? [String: Any] {
-            let sortKey = filesort["sort_key"] as? String
-            let sortOp = sortKey.map { "Sort (\($0))" } ?? "Sort"
-            let inner = parseBlock(filesort, operation: sortOp, cost: nil)
-            if !inner.children.isEmpty {
-                children = [inner]
-            }
-        }
-
-        // MariaDB: temporary_table wraps nested_loop
-        if let tempTable = dict["temporary_table"] as? [String: Any] {
-            let inner = parseBlock(tempTable, operation: "Temporary Table", cost: nil)
-            if !inner.children.isEmpty {
-                children = inner.children
-            }
-        }
-
-        // MySQL: ordering_operation
-        if let orderingOp = dict["ordering_operation"] as? [String: Any] {
-            let inner = parseBlock(orderingOp, operation: "Sort", cost: nil)
-            children.append(inner)
-        }
-
-        // MySQL: grouping_operation
-        if let groupingOp = dict["grouping_operation"] as? [String: Any] {
-            let inner = parseBlock(groupingOp, operation: "Group", cost: nil)
-            children.append(inner)
-        }
-
-        return QueryPlanNode(
-            operation: operation,
-            relation: nil, schema: nil, alias: nil,
-            estimatedStartupCost: nil,
-            estimatedTotalCost: cost,
-            estimatedRows: nil, estimatedWidth: nil,
-            actualStartupTime: nil, actualTotalTime: nil,
-            actualRows: nil, actualLoops: nil,
-            properties: [:],
-            children: children
-        )
-    }
-
-    /// MariaDB reports one `cost` per table, and those sum to the block's own `cost` (measured on
-    /// MariaDB 12.3: 0.0923548 + 0.9166336 against a block cost of 1.0089884). MySQL splits the
-    /// same quantity into `read_cost`, for fetching the rows, and `eval_cost`, for testing the
-    /// conditions on them. Taking `read_cost` alone left every table short by its `eval_cost`, and
-    /// the wrapper `Query Block` node absorbed the whole difference as exclusive cost, which made
-    /// the one node that does no work the reddest in the plan.
-    ///
-    /// `eval_cost` is only added when the plan reports it, so a plan without it is read exactly as
-    /// before. Not measured against a real MySQL server, which was not available: MySQL publishes
-    /// no `cost_info` example either, so this follows its documented cost model.
-    private static func tableCost(_ table: [String: Any]) -> Double? {
-        if let mariaDBCost = table["cost"] as? Double { return mariaDBCost }
-        guard let costInfo = table["cost_info"] as? [String: Any] else { return nil }
-        guard let readCost = costInfo["read_cost"].flatMap({ Double("\($0)") }) else { return nil }
-        let evalCost = costInfo["eval_cost"].flatMap { Double("\($0)") } ?? 0
-        return readCost + evalCost
-    }
-
-    private func parseTable(_ table: [String: Any]) -> QueryPlanNode {
-        let cost = Self.tableCost(table)
-        let rows = table["rows"] as? Int
-            ?? table["rows_examined_per_scan"] as? Int
-            ?? table["rows_produced_per_join"] as? Int
-
-        var properties: [String: String] = [:]
-        if let key = table["key"] as? String { properties["Key"] = key }
-        if let ref = table["ref"] as? [String] { properties["Ref"] = ref.joined(separator: ", ") }
-        if let cond = table["attached_condition"] as? String { properties["Filter"] = cond }
-        if let filtered = table["filtered"] as? Double, filtered < 100 {
-            properties["Filtered"] = String(format: "%.0f%%", filtered)
-        }
-
-        return QueryPlanNode(
-            operation: table["access_type"] as? String ?? "ALL",
-            relation: table["table_name"] as? String,
-            schema: nil, alias: nil,
-            estimatedStartupCost: nil,
-            estimatedTotalCost: cost,
-            estimatedRows: rows,
-            estimatedWidth: nil,
-            actualStartupTime: nil, actualTotalTime: nil,
-            actualRows: nil, actualLoops: nil,
-            properties: properties,
-            children: []
-        )
-    }
-}
-
-struct MySQLTreePlanParser: QueryPlanParser {
-    private struct RawNode {
-        let depth: Int
-        let text: String
-    }
-
-    private struct ParsedMetrics {
-        var estimatedCost: Double?
-        var estimatedRows: Int?
-        var actualStartupTime: Double?
-        var actualTotalTime: Double?
-        var actualRows: Int?
-        var actualLoops: Int?
-        var wasExecuted = true
-    }
-
-    private struct ParsedNodeText {
-        let operation: String
-        let relation: String?
-        let properties: [String: String]
-        let metrics: ParsedMetrics
-    }
-
-    private static let maximumNodes = 10_000
-    private static let maximumDepth = 128
-    private static let numberPattern = "[-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][-+]?\\d+)?"
-    private static let actualMetricsRegex = try? NSRegularExpression(
-        pattern: "\\s+\\(actual time=(\(numberPattern))\\.\\.(\(numberPattern))"
-            + "\\s+rows=(\(numberPattern))\\s+loops=(\(numberPattern))\\)\\s*$"
-    )
-    private static let costMetricsRegex = try? NSRegularExpression(
-        pattern: "\\s+\\(cost=(\(numberPattern))\\s+rows=(\(numberPattern))\\)\\s*$"
-    )
-    private static let neverExecutedRegex = try? NSRegularExpression(
-        pattern: "\\s+\\(never executed\\)\\s*$",
-        options: [.caseInsensitive]
-    )
-
-    func parse(rawText: String) -> QueryPlan? {
-        guard let rawNodes = parseRawNodes(rawText), !rawNodes.isEmpty else { return nil }
-
-        let roots = QueryPlanTreeBuilder.forest(from: rawNodes, depth: \.depth) { rawNode, children in
-            Self.makeNode(rawNode, children: children)
-        }
-        guard let rootNode = QueryPlanTreeBuilder.root(from: roots) else { return nil }
-
-        let executionTime = roots.compactMap(Self.totalExecutionTime).max()
-        var plan = QueryPlan(
-            rootNode: rootNode,
-            planningTime: nil,
-            executionTime: executionTime,
-            rawText: rawText
-        )
-        plan.computeCostFractions()
-        return plan
-    }
-
-    private static func makeNode(_ rawNode: RawNode, children: [QueryPlanNode]) -> QueryPlanNode {
-        let parsed = parseNodeText(rawNode.text)
-        return QueryPlanNode(
-            operation: parsed.operation,
-            relation: parsed.relation,
-            schema: nil,
-            alias: nil,
-            estimatedStartupCost: nil,
-            estimatedTotalCost: parsed.metrics.estimatedCost,
-            estimatedRows: parsed.metrics.estimatedRows,
-            estimatedWidth: nil,
-            actualStartupTime: parsed.metrics.actualStartupTime,
-            actualTotalTime: parsed.metrics.actualTotalTime,
-            actualRows: parsed.metrics.actualRows,
-            actualLoops: parsed.metrics.actualLoops,
-            properties: parsed.properties,
-            children: children
-        )
-    }
-
-    /// A TREE plan starts a node at every `->` line, so every line in between belongs to the
-    /// node above it: MySQL wraps the metrics group, and node text keeps any newline the
-    /// query's own literals contain.
-    private func parseRawNodes(_ rawText: String) -> [RawNode]? {
-        var nodes: [RawNode] = []
-        var indentationStack: [Int] = []
-        var pending: (indent: Int, text: String)?
-
-        func appendPending() -> Bool {
-            guard let pending else { return true }
-            while let lastIndent = indentationStack.last, pending.indent <= lastIndent {
-                indentationStack.removeLast()
-            }
-            guard indentationStack.count < Self.maximumDepth,
-                  nodes.count < Self.maximumNodes else { return false }
-            indentationStack.append(pending.indent)
-            nodes.append(RawNode(depth: indentationStack.count - 1, text: pending.text))
-            return true
-        }
-
-        for line in rawText.components(separatedBy: .newlines) {
-            if let nodeLine = Self.nodeLine(from: line) {
-                guard appendPending() else { return nil }
-                pending = nodeLine
-                continue
-            }
-
-            let continuation = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            if var current = pending, !continuation.isEmpty {
-                current.text += " \(continuation)"
-                pending = current
-            }
-        }
-
-        guard appendPending() else { return nil }
-        return nodes
-    }
-
-    private static func nodeLine(from line: String) -> (indent: Int, text: String)? {
-        let leadingWhitespace = line.prefix { $0 == " " || $0 == "\t" }
-        let remainder = line.dropFirst(leadingWhitespace.count)
-        guard remainder.hasPrefix("->") else { return nil }
-
-        let text = remainder.dropFirst(2).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return nil }
-
-        let indent = leadingWhitespace.reduce(into: 0) { width, character in
-            width += character == "\t" ? 4 : 1
-        }
-        return (indent, text)
-    }
-
-    private static func parseNodeText(_ rawText: String) -> ParsedNodeText {
-        var text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        var metrics = ParsedMetrics()
-
-        if let match = match(Self.actualMetricsRegex, in: text), match.numberOfRanges == 5 {
-            metrics.actualStartupTime = nonnegativeDouble(capture(1, from: match, in: text))
-            metrics.actualTotalTime = nonnegativeDouble(capture(2, from: match, in: text))
-            metrics.actualRows = roundedInt(capture(3, from: match, in: text))
-            metrics.actualLoops = wholeInt(capture(4, from: match, in: text))
-            text = removing(match, from: text)
-        } else if let match = match(Self.neverExecutedRegex, in: text) {
-            metrics.wasExecuted = false
-            text = removing(match, from: text)
-        }
-
-        if let match = match(Self.costMetricsRegex, in: text), match.numberOfRanges == 3 {
-            metrics.estimatedCost = nonnegativeDouble(capture(1, from: match, in: text))
-            metrics.estimatedRows = roundedInt(capture(2, from: match, in: text))
-            text = removing(match, from: text)
-        }
-
-        let presentation = accessPresentation(from: text)
-        var properties = presentation.properties
-        if !metrics.wasExecuted {
-            properties["Execution"] = String(localized: "Never executed")
-        }
-        return ParsedNodeText(
-            operation: presentation.operation,
-            relation: presentation.relation,
-            properties: properties,
-            metrics: metrics
-        )
-    }
-
-    private static func accessPresentation(
-        from text: String
-    ) -> (operation: String, relation: String?, properties: [String: String]) {
-        guard let onRange = text.range(of: " on ", options: [.caseInsensitive]),
-              isAccessOperation(String(text[..<onRange.lowerBound])) else {
-            return (text, nil, [:])
-        }
-
-        let operation = text[..<onRange.lowerBound].trimmingCharacters(in: .whitespaces)
-        let remainder = String(text[onRange.upperBound...]).trimmingCharacters(in: .whitespaces)
-        guard let relation = leadingIdentifier(in: remainder) else { return (text, nil, [:]) }
-
-        var properties = ["Details": text]
-        let suffix = remainder.dropFirst(relation.count)
-        if let usingRange = suffix.range(of: "using ", options: [.caseInsensitive]),
-           let indexName = leadingIdentifier(in: String(suffix[usingRange.upperBound...])) {
-            properties["Index Name"] = indexName
-        }
-        return (operation, relation, properties)
-    }
-
-    private static func isAccessOperation(_ operation: String) -> Bool {
-        let lowercased = operation.lowercased()
-        return lowercased.contains("scan") || lowercased.contains("lookup") || lowercased.contains("search")
-    }
-
-    private static func leadingIdentifier(in text: String) -> String? {
-        let trimmed = text.trimmingCharacters(in: .whitespaces)
-        guard let first = trimmed.first else { return nil }
-
-        let closingCharacter: Character?
-        switch first {
-        case "`": closingCharacter = "`"
-        case "<": closingCharacter = ">"
-        default: closingCharacter = nil
-        }
-
-        if let closingCharacter,
-           let end = trimmed.dropFirst().firstIndex(of: closingCharacter) {
-            return String(trimmed[...end])
-        }
-        let identifier = String(trimmed.prefix { !$0.isWhitespace && $0 != "(" })
-        return identifier.isEmpty ? nil : identifier
-    }
-
-    private static func match(_ regex: NSRegularExpression?, in text: String) -> NSTextCheckingResult? {
-        guard let regex else { return nil }
-        return regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text))
-    }
-
-    private static func capture(_ index: Int, from match: NSTextCheckingResult, in text: String) -> String? {
-        guard let range = Range(match.range(at: index), in: text) else { return nil }
-        return String(text[range])
-    }
-
-    private static func removing(_ match: NSTextCheckingResult, from text: String) -> String {
-        guard let range = Range(match.range, in: text) else { return text }
-        var result = text
-        result.removeSubrange(range)
-        return result.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func nonnegativeDouble(_ text: String?) -> Double? {
-        guard let text, let value = Double(text), value.isFinite, value >= 0 else { return nil }
+        thread.stackSize = 8 << 20
+        thread.start()
+        finished.wait()
         return value
     }
+}
 
-    private static func roundedInt(_ text: String?) -> Int? {
-        guard let value = nonnegativeDouble(text), value < Double(Int.max) else { return nil }
-        return Int(value.rounded())
-    }
-
-    private static func wholeInt(_ text: String?) -> Int? {
-        guard let value = nonnegativeDouble(text), value.rounded() == value,
-              value < Double(Int.max) else { return nil }
-        return Int(value)
-    }
-
-    private static func totalExecutionTime(_ node: QueryPlanNode) -> Double? {
-        guard let time = node.actualTotalTime else { return nil }
-        let total = time * Double(node.actualLoops ?? 1)
-        return total.isFinite ? total : nil
+struct PostgreSQLPlanParser: QueryPlanParser {
+    func parse(rawText: String) -> QueryPlan? {
+        CorePlanParser(format: .postgresJson).parse(rawText: rawText)
     }
 }
 
-// MARK: - SQLite Parser
+struct MySQLPlanParser: QueryPlanParser {
+    func parse(rawText: String) -> QueryPlan? {
+        CorePlanParser(format: .mysqlComposite).parse(rawText: rawText)
+    }
+}
 
-/// Parses SQLite `EXPLAIN QUERY PLAN` output (id/parent/notused/detail columns).
 struct SQLitePlanParser: QueryPlanParser {
     func parse(rawText: String) -> QueryPlan? {
-        let lines = rawText.components(separatedBy: "\n").filter { !$0.isEmpty }
-        guard !lines.isEmpty else { return nil }
+        CorePlanParser(format: .sqliteQueryPlan).parse(rawText: rawText)
+    }
+}
 
-        // SQLite EXPLAIN QUERY PLAN returns: id | parent | notused | detail
-        // Parse tab-separated or pipe-separated rows
-        var nodes: [(id: Int, parent: Int, detail: String)] = []
-        for line in lines {
-            let parts = line.components(separatedBy: "\t")
-            if parts.count >= 4,
-               let id = Int(parts[0].trimmingCharacters(in: .whitespaces)),
-               let parent = Int(parts[1].trimmingCharacters(in: .whitespaces)) {
-                nodes.append((id: id, parent: parent, detail: parts[3].trimmingCharacters(in: .whitespaces)))
-            } else {
-                // Fallback: treat entire line as a detail node
-                nodes.append((id: nodes.count, parent: -1, detail: line))
+extension QueryPlan {
+    init(core plan: QueryPlanInfo) {
+        self.init(
+            rootNode: QueryPlanNode(core: plan.root),
+            planningTime: plan.planningTime,
+            executionTime: plan.executionTime,
+            rawText: plan.rawText
+        )
+    }
+}
+
+extension QueryPlanNode {
+    init(core node: QueryPlanNodeInfo) {
+        self.init(
+            operation: node.operation,
+            relation: node.relation,
+            schema: node.schema,
+            alias: node.alias,
+            estimatedStartupCost: node.estimatedStartupCost,
+            estimatedTotalCost: node.estimatedTotalCost,
+            estimatedRows: node.estimatedRows.map(Int.init),
+            estimatedWidth: node.estimatedWidth.map(Int.init),
+            actualStartupTime: node.actualStartupTime,
+            actualTotalTime: node.actualTotalTime,
+            actualRows: node.actualRows.map(Int.init),
+            actualLoops: node.actualLoops.map(Int.init),
+            properties: Self.worded(node.properties),
+            children: node.children.map(QueryPlanNode.init(core:)),
+            costFraction: node.costFraction,
+            warnings: node.warnings,
+            reportedTotalActualRows: node.reportedTotalActualRows.map(Int.init),
+            missingIndexes: node.missingIndexes.map {
+                QueryPlanMissingIndex(impact: $0.impact, createStatement: $0.createStatement)
             }
-        }
+        )
+    }
 
-        guard !nodes.isEmpty else { return nil }
-
-        func buildChildren(parentId: Int) -> [QueryPlanNode] {
-            nodes.filter { $0.parent == parentId }.map { node in
-                QueryPlanNode(
-                    operation: node.detail,
-                    relation: nil, schema: nil, alias: nil,
-                    estimatedStartupCost: nil, estimatedTotalCost: nil,
-                    estimatedRows: nil, estimatedWidth: nil,
-                    actualStartupTime: nil, actualTotalTime: nil,
-                    actualRows: nil, actualLoops: nil,
-                    properties: [:],
-                    children: buildChildren(parentId: node.id)
-                )
-            }
-        }
-
-        // Find the minimum parent ID to use as the virtual root parent
-        let minParent = nodes.map(\.parent).min() ?? 0
-        guard let rootNode = QueryPlanTreeBuilder.root(from: buildChildren(parentId: minParent)) else {
-            return nil
-        }
-
-        return QueryPlan(rootNode: rootNode, planningTime: nil, executionTime: nil, rawText: rawText)
+    // The core marks a MySQL node that never ran with an English value; the app words it.
+    private static func worded(_ properties: [String: String]) -> [String: String] {
+        guard properties["Execution"] == "Never executed" else { return properties }
+        var worded = properties
+        worded["Execution"] = String(localized: "Never executed")
+        return worded
     }
 }
 

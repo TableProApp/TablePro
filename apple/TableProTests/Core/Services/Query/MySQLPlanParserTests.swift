@@ -83,7 +83,7 @@ struct MySQLPlanParserTests {
         }
         """
 
-        let plan = try #require(MySQLJsonPlanParser().parse(rawText: output))
+        let plan = try #require(parser.parse(rawText: output))
         let table = try #require(plan.rootNode.children.first)
 
         #expect(table.estimatedTotalCost == 3.50)
@@ -108,7 +108,7 @@ struct MySQLPlanParserTests {
         }
         """
 
-        let plan = try #require(MySQLJsonPlanParser().parse(rawText: output))
+        let plan = try #require(parser.parse(rawText: output))
         #expect(plan.rootNode.children.first?.estimatedTotalCost == 4.00)
     }
 
