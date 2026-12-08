@@ -305,6 +305,25 @@ struct DashboardTileBoardTests {
         #expect(fixture.executed == [Self.queued, saved.query])
     }
 
+    @Test("A catalog read that brings an edited saved query makes its tile due on the next cycle")
+    func reloadedEditIsDue() async throws {
+        var saved = favorite()
+        let fixture = try Fixture(favorites: [saved])
+        let board = fixture.makeBoard()
+        board.add(favoriteId: saved.id)
+        let tile = try #require(board.tiles.first)
+        try await waitUntil { board.state(for: tile.id).display != nil }
+        board.setInterval(.oneHour, for: tile.id)
+
+        saved.query = "SELECT count(*) FROM jobs WHERE state = 'failed'"
+        fixture.catalog = DashboardSavedQueryCatalog(favorites: [saved], folders: [])
+        #expect(await board.reloadCatalog() == [tile.id])
+        #expect(board.state(for: tile.id).lastRun == nil)
+
+        await board.refresh(force: false)
+        #expect(fixture.executed == [Self.queued, saved.query])
+    }
+
     @Test("Pause, Off and leaving the dashboard all stop edit reruns")
     func dashboardStateDrivesTileActivity() {
         let viewModel = ServerDashboardViewModel(connectionId: UUID(), databaseType: .mysql, services: .live)

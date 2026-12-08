@@ -93,10 +93,12 @@ struct SchemaRefreshServiceTests {
         let service = makeService(schemaService: schemaService, provider: provider)
         let connection = TestFixtures.makeConnection()
 
-        async let first: Void = service.refresh(connection: connection)
-        async let second: Void = service.refresh(connection: connection)
-        async let third: Void = service.refresh(connection: connection)
-        _ = await (first, second, third)
+        // An async let child starts off the main actor and can reach it after the first load finished. Tasks made here
+        // are queued on the main actor in order, ahead of the load the first one starts, as two windows' calls are.
+        let first = Task { await service.refresh(connection: connection) }
+        let second = Task { await service.refresh(connection: connection) }
+        let third = Task { await service.refresh(connection: connection) }
+        _ = await (first.value, second.value, third.value)
 
         #expect(driver.fetchTablesCallCount == 1)
         #expect(provider.requestedWorkloads.filter { $0 == .bulk }.count == 1)

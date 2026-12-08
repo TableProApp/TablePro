@@ -85,7 +85,7 @@ final class DashboardTileBoard: ObservableObject {
     private let environment: Environment
     private let execute: Execute
     private var hasLoadedCatalog = false
-    private var catalogLoad: Task<Void, Never>?
+    private var catalogLoad: Task<[UUID], Never>?
     private struct GateDecision {
         let sql: String
         let safeModeLevel: SafeModeLevel
@@ -211,38 +211,44 @@ final class DashboardTileBoard: ObservableObject {
     func loadCatalogIfNeeded() async {
         guard !hasLoadedCatalog else { return }
         if let catalogLoad {
-            await catalogLoad.value
+            _ = await catalogLoad.value
             return
         }
         await reloadCatalog()
     }
 
-    /// Loads run one after another, so a read started before an edit cannot land after the one
-    /// started by it.
-    func reloadCatalog() async {
+    // Loads run one after another, so a read started before an edit cannot land after the one started by it.
+    @discardableResult
+    func reloadCatalog() async -> [UUID] {
         let previous = catalogLoad
-        let load = Task { [weak self] in
-            await previous?.value
-            guard let self else { return }
+        let load = Task { [weak self] () -> [UUID] in
+            _ = await previous?.value
+            guard let self else { return [] }
             let loaded = await self.environment.loadCatalog(self.connectionId)
-            self.catalog = loaded
-            self.hasLoadedCatalog = true
+            return self.adopt(loaded)
         }
         catalogLoad = load
-        await load.value
+        return await load.value
+    }
+
+    // An edited tile is due again in the same step its new text is published, so a cycle that reads the new
+    // catalog never skips it as already run.
+    private func adopt(_ loaded: DashboardSavedQueryCatalog) -> [UUID] {
+        let edited = hasLoadedCatalog
+            ? tiles.filter { loaded.favorite(id: $0.favoriteId)?.query != savedQuery(for: $0)?.query }.map(\.id)
+            : []
+        catalog = loaded
+        hasLoadedCatalog = true
+        for tileId in edited {
+            gateDecisions[tileId] = nil
+            states[tileId]?.lastRun = nil
+        }
+        return edited
     }
 
     private func savedQueriesDidChange() async {
-        let before = Dictionary(tiles.map { ($0.id, savedQuery(for: $0)?.query) }, uniquingKeysWith: { first, _ in first })
-        let wasLoaded = hasLoadedCatalog
-        await reloadCatalog()
-        guard wasLoaded else { return }
-        for tile in tiles where savedQuery(for: tile)?.query != (before[tile.id] ?? nil) {
-            gateDecisions[tile.id] = nil
-            states[tile.id]?.lastRun = nil
-            if isActive {
-                await run(tile.id)
-            }
+        for tileId in await reloadCatalog() where isActive {
+            await run(tileId)
         }
     }
 
