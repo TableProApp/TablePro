@@ -42,7 +42,7 @@ public sealed record AccountPanel(
 {
     public static AccountPanel Unavailable { get; } = new(AccountStage.Unavailable, null, null, null, []);
 
-    // Signed in with a plan read and nothing paid, as the macOS app's "You're on Free": Settings offers Upgrade...
+    // Signed in with a plan read and nothing paid, as the macOS app's "You're on Free": Settings offers Buy a license.
     public bool IsFree { get; init; }
 
     public static AccountPanel For(AccountStatus status, bool signingIn)

@@ -17,7 +17,7 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use tablepro_account::support::{Referrer, SupportPage, page_url};
+use tablepro_account::support::{Purchase, Referrer};
 use tablepro_account::{Account, AccountError, CreatedShare, Share, ShareLimits};
 use tablepro_core::export::SnapshotRefusal;
 use tablepro_session::runtime::{TaskFailure, Tasks};
@@ -560,10 +560,14 @@ impl ShareDialog {
 
     // Counted as every other purchase link is, so the orders it brings have their clicks.
     pub(super) fn show_pro_plan(&self) {
-        if let Some(deps) = self.imp().deps.get() {
-            deps.telemetry.upgrade_clicked(&Referrer::Share.code());
-        }
-        self.open_uri(&page_url(SupportPage::Pricing, &Referrer::Share));
+        let purchase = match self.imp().deps.get() {
+            Some(deps) => {
+                deps.telemetry.upgrade_clicked(&Referrer::Share.code());
+                deps.account.purchase(&Referrer::Share)
+            }
+            None => Purchase::signed_out(&Referrer::Share),
+        };
+        self.open_uri(&purchase.url);
     }
 
     pub(super) fn open_uri(&self, uri: &str) {

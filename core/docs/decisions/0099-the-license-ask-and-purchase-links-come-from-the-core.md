@@ -1,6 +1,6 @@
 # 0099: The license ask and every purchase link come from the core
 
-- **Status**: Accepted; amends 0016; the plan a gate names amended by [0113](0113-a-gate-names-the-plan-the-server-s-catalog-says-unlocks-its-feature.md)
+- **Status**: Accepted; amends 0016; the plan a gate names amended by [0113](0113-a-gate-names-the-plan-the-server-s-catalog-says-unlocks-its-feature.md); where a purchase link opens amended by [0124](0124-buy-a-license-opens-the-account-s-checkout-signed-in.md)
 - **Date**: 2026-11-29
 
 ## Context

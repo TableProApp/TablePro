@@ -15,6 +15,14 @@ public sealed class SupportTests
     }
 
     [Fact]
+    public void WithoutAnAccountBuyingOpensThePricingPage()
+    {
+        Assert.Equal(
+            new SupportPurchase(PurchasePage.Pricing, new Uri("https://tablepro.app/?ref=app-settings#pricing")),
+            Support.SignedOutPurchase(SupportReferrer.Settings));
+    }
+
+    [Fact]
     public void TheSponsorsPageNamesWhereTheClickCameFrom()
     {
         var sponsors = Support.Page(SupportPage.Sponsors, SupportReferrer.Support);

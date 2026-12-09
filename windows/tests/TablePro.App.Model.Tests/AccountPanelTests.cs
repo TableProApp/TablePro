@@ -107,7 +107,7 @@ public sealed class AccountPanelTests
         }
     }
 
-    // Upgrade... is for an account the core says has not paid, once its plan is read.
+    // Signed in, Buy a license is for an account the core says has not paid, once its plan is read.
     [Fact]
     public void OnlyASignedInAccountThatHasNotPaidIsFree()
     {

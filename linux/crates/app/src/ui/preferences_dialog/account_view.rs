@@ -1,6 +1,7 @@
 use std::cmp::Reverse;
 
 use chrono::{DateTime, TimeDelta, Utc};
+use tablepro_account::support::PurchasePage;
 use tablepro_account::{
     AccountError, AccountStatus, Device, Entitlement, EntitlementProblem, LicenseClaim, Profile, SignedIn,
 };
@@ -335,6 +336,14 @@ pub(crate) fn verification(facts: &Facts<'_>) -> Option<Verification> {
                 subtitle,
             })
         }
+    }
+}
+
+// What Buy a License's tooltip says, so the person knows which page opens before they click.
+pub(crate) fn purchase_hint(page: PurchasePage) -> String {
+    match page {
+        PurchasePage::Checkout => gettext("Opens checkout for your account in your browser."),
+        PurchasePage::Pricing => gettext("Opens the pricing page in your browser."),
     }
 }
 

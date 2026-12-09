@@ -123,6 +123,36 @@ struct SupportLinksTests {
         }
     }
 
+    // The portal compares it with the browser's own account and offers to switch when they differ.
+    @Test("Signed in, the checkout names the account the app is signed in as, and nothing else about it")
+    func checkoutNamesTheAccount() throws {
+        let entitlement = Entitlement(
+            accountID: "acct_01k8d6wk00f8xsr79e7x052rkk",
+            features: [],
+            licenses: [],
+            email: "ada@example.com",
+            name: "Ada",
+            expiresAt: Date().addingTimeInterval(86_400),
+            isOffline: false
+        )
+        let state = AccountState(isSignedIn: true, entitlement: entitlement, plans: [.teamLibrary: "team"])
+        let settings = try #require(Self.components(LicensePurchase.url(.settings, state: state)))
+        let gate = try #require(Self.components(LicensePurchase.url(.gate(feature: ProFeature.teamLibrary.rawValue), state: state)))
+        let signedOut = LicensePurchase.url(.settings, state: AccountState(entitlement: entitlement))
+
+        #expect(settings.queryItems == [
+            URLQueryItem(name: "utm_source", value: "app-settings"),
+            URLQueryItem(name: "account", value: "acct_01k8d6wk00f8xsr79e7x052rkk"),
+        ])
+        #expect(gate.queryItems == [
+            URLQueryItem(name: "plan", value: "team"),
+            URLQueryItem(name: "utm_source", value: "app-gate-team-library"),
+            URLQueryItem(name: "account", value: "acct_01k8d6wk00f8xsr79e7x052rkk"),
+        ])
+        #expect(signedOut == SupportLinks.pricing(.settings))
+        #expect(settings.string?.contains("ada") == false)
+    }
+
     @Test("Signed in, a gate buys the plan the server's catalog says unlocks its feature")
     func gateBuysTheCatalogPlan() throws {
         let state = AccountState(isSignedIn: true, plans: [.teamLibrary: "team", .queryInsights: "starter"])

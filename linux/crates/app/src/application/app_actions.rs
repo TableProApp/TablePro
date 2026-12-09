@@ -2,7 +2,7 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use libadwaita::prelude::*;
-use tablepro_account::support::{AskAnswer, Referrer, SupportPage, page_url};
+use tablepro_account::support::{AskAnswer, Purchase, Referrer};
 use uuid::Uuid;
 
 use super::TableProApplication;
@@ -29,7 +29,7 @@ pub fn install_app_actions(app: &TableProApplication) {
         .build();
     // The license ask's Buy a License.
     let buy_license = gio::ActionEntry::builder("buy-license")
-        .activate(|app: &TableProApplication, _, _| open_pricing(app))
+        .activate(|app: &TableProApplication, _, _| open_purchase(app))
         .build();
     // The primary menu's Support TablePro, the ask a person can find whenever they look for it.
     let support = gio::ActionEntry::builder("support")
@@ -99,13 +99,17 @@ fn present_preferences(app: &TableProApplication) {
     .present(app.active_window().as_ref());
 }
 
-fn open_pricing(app: &TableProApplication) {
-    if let Some(services) = app.services() {
-        let telemetry = services.telemetry();
-        telemetry.support_ask_answered(AskAnswer::Buy);
-        telemetry.upgrade_clicked(&Referrer::Ask.code());
-    }
-    open_page(app, &page_url(SupportPage::Pricing, &Referrer::Ask));
+fn open_purchase(app: &TableProApplication) {
+    let purchase = match app.services() {
+        Some(services) => {
+            let telemetry = services.telemetry();
+            telemetry.support_ask_answered(AskAnswer::Buy);
+            telemetry.upgrade_clicked(&Referrer::Ask.code());
+            services.account().purchase(&Referrer::Ask)
+        }
+        None => Purchase::signed_out(&Referrer::Ask),
+    };
+    open_page(app, &purchase.url);
 }
 
 pub(super) fn open_page(app: &TableProApplication, uri: &str) {

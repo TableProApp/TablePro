@@ -9,7 +9,7 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use tablepro_account::support::{self, Referrer, SupportPage};
+use tablepro_account::support::{self, Purchase, Referrer};
 use tablepro_account::{AccountError, AccountStatus, Device, ManagedPolicy, Profile, read_offline_file_blocking};
 use tablepro_session::runtime::Tasks;
 use tokio_util::sync::CancellationToken;
@@ -518,14 +518,14 @@ impl AccountPage {
         }
         self.render_features(&account_view::features(&facts));
         if mode == Mode::SignedOut {
-            let buy = self.web_row(
-                &gettext("Buy a License"),
-                support::page_url(SupportPage::Pricing, &Referrer::Settings),
-            );
+            let buy = plain_row(&gettext("Buy a License"), None);
+            buy.set_activatable(true);
+            buy.add_suffix(&decoration(icons::WEB_BROWSER));
+            buy.set_tooltip_text(Some(&account_view::purchase_hint(self.purchase().page)));
             let page = self.downgrade();
             buy.connect_activated(move |_| {
                 if let Some(page) = page.upgrade() {
-                    page.upgrade_clicked();
+                    page.buy_license();
                 }
             });
             self.add(&imp.license_group, &buy);
@@ -769,18 +769,18 @@ impl AccountPage {
                         "Pro or a seat in a team gives you a license for 3 devices at a time.",
                     ))
                     .build();
-                let upgrade = gtk4::Button::builder()
-                    .label(gettext("Upgrade…"))
+                let buy = gtk4::Button::builder()
+                    .label(gettext("Buy a License"))
+                    .tooltip_text(account_view::purchase_hint(self.purchase().page))
                     .valign(gtk4::Align::Center)
                     .build();
                 let page = self.downgrade();
-                upgrade.connect_clicked(move |_| {
+                buy.connect_clicked(move |_| {
                     if let Some(page) = page.upgrade() {
-                        page.upgrade_clicked();
-                        page.open_portal("/billing");
+                        page.buy_license();
                     }
                 });
-                row.add_suffix(&upgrade);
+                row.add_suffix(&buy);
                 self.add(&group, &row);
             }
             Ok(Plan::Licenses(rows)) => {
@@ -1102,10 +1102,19 @@ impl AccountPage {
         });
     }
 
-    fn upgrade_clicked(&self) {
+    fn purchase(&self) -> Purchase {
+        self.imp().deps.get().map_or_else(
+            || Purchase::signed_out(&Referrer::Settings),
+            |deps| deps.handle.purchase(&Referrer::Settings),
+        )
+    }
+
+    // Read at the click, since a sign-in or a refresh can change the page it opens while this page shows.
+    fn buy_license(&self) {
         if let Some(deps) = self.imp().deps.get() {
             deps.telemetry.upgrade_clicked(&Referrer::Settings.code());
         }
+        self.open_uri(self.purchase().url);
     }
 
     fn toast(&self, message: &str) {
@@ -1565,6 +1574,14 @@ mod tests {
             harness.titles(&imp.license_group),
             ["Buy a License", "Learn More About Licensing"]
         );
+        assert_eq!(
+            harness.row("Buy a License").tooltip_text().as_deref(),
+            Some("Opens the pricing page in your browser.")
+        );
+        assert_eq!(
+            harness.page.purchase().url,
+            "https://tablepro.app/?ref=app-settings#pricing"
+        );
         assert!(
             descendants(&harness.page)
                 .iter()
@@ -1669,7 +1686,7 @@ mod tests {
     }
 
     #[gtk4::test]
-    fn a_free_account_says_what_pro_or_a_team_seat_gives_and_offers_upgrade() {
+    fn a_free_account_says_what_pro_or_a_team_seat_gives_and_offers_its_checkout() {
         let harness = Harness::new(None);
         harness.ready();
         let imp = harness.page.imp();
@@ -1685,7 +1702,16 @@ mod tests {
             harness.row("Free").subtitle().as_deref(),
             Some("Pro or a seat in a team gives you a license for 3 devices at a time.")
         );
-        harness.button(&harness.row("Free"), "Upgrade…");
+        let buy = harness.button(&harness.row("Free"), "Buy a License");
+        assert_eq!(
+            buy.tooltip_text().as_deref(),
+            Some("Opens checkout for your account in your browser.")
+        );
+        // The harness's development stack sells through its own portal, as tablepro.app does.
+        assert_eq!(
+            harness.page.purchase().url,
+            "http://127.0.0.1:1/buy?utm_source=app-settings&account=acct_01k8d6wk00f8xsr79e7x052rkk"
+        );
         assert_eq!(harness.titles(&imp.license_group), ["Learn More About Licensing"]);
         harness.audit();
     }

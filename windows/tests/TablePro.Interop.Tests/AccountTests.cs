@@ -36,6 +36,7 @@ public sealed class AccountTests : IAsyncDisposable
         Assert.Null(account.Status.Email);
         Assert.False(account.Status.HasPaid);
         Assert.Equal(FeatureAccess.SignedOut, account.Access("shared_links"));
+        Assert.Equal(Support.SignedOutPurchase(SupportReferrer.Ask), account.Purchase(SupportReferrer.Ask));
         Assert.Equal("account.signed_out", limits.Code);
         Assert.Equal("account.signed_out", profile.Code);
         Assert.Null(_secrets.LoadItem(SecretItem.AccountRefreshToken));

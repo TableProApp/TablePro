@@ -44,7 +44,11 @@ internal enum LicensePurchase {
     // account buys through the portal's checkout, which buys for the account signed in there.
     static func url(_ referrer: SupportReferrerArg, state: AccountState) -> URL {
         guard buysForAccount(state) else { return SupportLinks.pricing(referrer) }
-        return AccountPortal(server: state.server).portalBuy(plan: plan(for: referrer, state: state), source: SupportLinks.code(referrer))
+        return AccountPortal(server: state.server).portalBuy(
+            plan: plan(for: referrer, state: state),
+            source: SupportLinks.code(referrer),
+            account: state.entitlement?.accountID
+        )
     }
 
     static func hint(state: AccountState) -> String {

@@ -54,7 +54,8 @@ pub(super) fn present_support(app: &TableProApplication) {
     };
     // Until the account has restored, the person reads as not having paid: here that only offers Buy a License,
     // which they can pass over, where the ask would interrupt them.
-    let dialog = support_dialog(services.account().has_paid().unwrap_or(false));
+    let account = services.account();
+    let dialog = support_dialog(account.has_paid().unwrap_or(false));
     let telemetry = services.telemetry();
     let app_ref = app.downgrade();
     dialog.connect_response(None, move |_, response| {
@@ -64,7 +65,7 @@ pub(super) fn present_support(app: &TableProApplication) {
         match response {
             BUY => {
                 telemetry.upgrade_clicked(&Referrer::Support.code());
-                open_page(&app, &page_url(SupportPage::Pricing, &Referrer::Support));
+                open_page(&app, &account.purchase(&Referrer::Support).url);
             }
             SPONSOR => open_page(&app, &page_url(SupportPage::Sponsors, &Referrer::Support)),
             _ => {}

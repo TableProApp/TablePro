@@ -1,6 +1,6 @@
 # 0113: A gate names the plan the server's catalog says unlocks its feature
 
-- **Status**: Accepted; amends 0016 and 0099
+- **Status**: Accepted; amends 0016 and 0099; the action a gate offers amended by [0124](0124-buy-a-license-opens-the-account-s-checkout-signed-in.md)
 - **Date**: 2026-12-01
 
 ## Context

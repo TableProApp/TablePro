@@ -316,6 +316,11 @@ public sealed partial class SettingsView
 
         var action = new Button { Content = LicenseText.Action(notice, notice.Action) };
         AutomationProperties.SetAutomationId(action, "SyncGateAction");
+        if (notice.Action == LicenseAction.Purchase)
+        {
+            ShowPurchaseHint(action, _workbench.Purchase(SupportReferrer.Gate(PlanFeatures.ServiceSync)).Page);
+        }
+
         action.Click += async (_, _) => await PerformGateActionAsync(notice.Action).ConfigureAwait(true);
         SyncGateBar.Title = LicenseText.Title(notice, PlanFeatures.ServiceSync);
         SyncGateBar.Message = LicenseText.Message(notice, PlanFeatures.ServiceSync);
@@ -335,9 +340,8 @@ public sealed partial class SettingsView
             case LicenseAction.TryAgain:
                 await RefreshAccountAsync().ConfigureAwait(true);
                 break;
-            case LicenseAction.Purchase or LicenseAction.Upgrade:
-                var pricing = Support.Page(SupportPage.Pricing, SupportReferrer.Gate(PlanFeatures.ServiceSync));
-                await Launcher.LaunchUriAsync(pricing);
+            case LicenseAction.Purchase:
+                await Launcher.LaunchUriAsync(_workbench.Purchase(SupportReferrer.Gate(PlanFeatures.ServiceSync)).Url);
                 break;
             default:
                 ShowAccountSection();

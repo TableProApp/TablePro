@@ -190,7 +190,7 @@ public sealed partial class MainWindow
     private async void OnLicenseAskBuy(TeachingTip sender, object args)
     {
         LicenseAskTip.IsOpen = false;
-        await Launcher.LaunchUriAsync(Support.Page(SupportPage.Pricing, SupportReferrer.Ask));
+        await Launcher.LaunchUriAsync(_workbench.Purchase(SupportReferrer.Ask).Url);
     }
 
     private async void OnLicenseAskSignIn(object sender, RoutedEventArgs e)
@@ -228,15 +228,15 @@ public sealed partial class MainWindow
             DefaultButton = paid ? ContentDialogButton.None : ContentDialogButton.Primary,
         };
         AutomationProperties.SetAutomationId(dialog, "SupportDialog");
-        SupportPage? page = await WindowDialogs.ShowAsync(dialog, Root) switch
+        Uri? page = await WindowDialogs.ShowAsync(dialog, Root) switch
         {
-            ContentDialogResult.Primary => SupportPage.Pricing,
-            ContentDialogResult.Secondary => SupportPage.Sponsors,
+            ContentDialogResult.Primary => _workbench.Purchase(SupportReferrer.Support).Url,
+            ContentDialogResult.Secondary => Support.Page(SupportPage.Sponsors, SupportReferrer.Support),
             _ => null,
         };
-        if (page is { } chosen)
+        if (page is not null)
         {
-            await Launcher.LaunchUriAsync(Support.Page(chosen, SupportReferrer.Support));
+            await Launcher.LaunchUriAsync(page);
         }
     }
 
@@ -280,9 +280,9 @@ public sealed partial class MainWindow
     // As the macOS app's notice actions: the account's own steps run in Settings, where their outcome shows.
     private async Task PerformLicenseActionAsync(LicenseAction action, SupportReferrer referrer)
     {
-        if (action is LicenseAction.Purchase or LicenseAction.Upgrade)
+        if (action is LicenseAction.Purchase)
         {
-            await Launcher.LaunchUriAsync(Support.Page(SupportPage.Pricing, referrer));
+            await Launcher.LaunchUriAsync(_workbench.Purchase(referrer).Url);
             return;
         }
 
