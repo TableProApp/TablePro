@@ -42,6 +42,16 @@ internal enum FeatureTipShortcut {
 }
 
 internal extension View {
+    // On the pending bar's Save, which sits under the rows, so it opens upward.
+    @ViewBuilder
+    func unsavedEditsTipAnchor(isEnabled: Bool) -> some View {
+        if #available(macOS 14.0, *) {
+            modifier(FeatureTipPopoverAnchor(tip: UnsavedEditsTip(), isEnabled: isEnabled, arrowEdge: .bottom))
+        } else {
+            self
+        }
+    }
+
     // TipKit is macOS 14; older systems get the view unchanged. Anchored on the results' bottom bar, so it opens upward.
     @ViewBuilder
     func historyTipAnchor(isEnabled: Bool) -> some View {

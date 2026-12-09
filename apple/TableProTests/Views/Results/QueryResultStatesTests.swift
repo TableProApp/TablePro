@@ -14,7 +14,7 @@ struct QueryResultStatesTests {
         var value = 0
     }
 
-    @Test("Before the first run the pane says how to get results and offers Run")
+    @Test("Before the first run the pane offers Run and says tables open from the sidebar without a query")
     func beforeFirstRunOffersRun() {
         let runs = RunCount()
         let content = StatePaneContent(QueryResultStates.beforeFirstRun(
@@ -23,7 +23,7 @@ struct QueryResultStatesTests {
 
         #expect(content.kind == .empty)
         #expect(content.title == "Run a Query to See Results")
-        #expect(content.message == "Results show here.")
+        #expect(content.message == "To browse a table without writing a query, click it in the sidebar.")
         content.primary?.perform()
         #expect(runs.value == 1)
     }

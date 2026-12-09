@@ -11,7 +11,8 @@ enum QueryResultStates {
     static func beforeFirstRun(run: PaneAction?) -> PaneState {
         .empty(PaneState.Empty(
             title: String(localized: "Run a Query to See Results"),
-            message: String(localized: "Results show here."),
+            // A new tab is always this editor, so it is where someone who doesn't write SQL learns they need none.
+            message: String(localized: "To browse a table without writing a query, click it in the sidebar."),
             systemImage: "play",
             primary: run
         ))

@@ -76,10 +76,11 @@ struct MainWindowToolbarNativeContractTests {
     }
 
     // Counts what a pointer can hit, groups expanded: counting identifiers once let a two-segment control into a full
-    // titlebar. Counted per tab, since Filter stands only on a table tab and Run and Stop only on a query tab. Nine is
-    // the query tab (sidebar, Back, Forward, activity, views, Save, Stop, Run, inspector); Finder ships 8 and Xcode 13.
+    // titlebar. Counted per tab, since Filter and Add Row stand only on a table tab and Run and Stop only on a query tab.
+    // Ten is the query tab (sidebar, Back, Forward, activity, New Tab, views, Save, Stop, Run, inspector) and the table
+    // tab (New Tab, Filter and Add Row for Stop and Run); Finder ships 8 and Xcode 13.
     @available(macOS 14.0, *)
-    @Test("No tab shows more than nine things to click", arguments: [TabType.query, .table])
+    @Test("No tab shows more than ten things to click", arguments: [TabType.query, .table])
     func defaultSetIsNotCrowded(tabKind: TabType) {
         let owner = MainWindowToolbar()
         let spaces: Set<NSToolbarItem.Identifier> = [
@@ -87,7 +88,8 @@ struct MainWindowToolbarNativeContractTests {
         ]
         // With a change staged, the most this tab ever shows.
         let hidden = ToolbarContextResolver.visibility(
-            for: ToolbarContext(tabKind: tabKind, resultsMode: .data, pendingChange: .data).visibilityKey
+            for: ToolbarContext(tabKind: tabKind, resultsMode: .data, pendingChange: .data, acceptsNewRows: true)
+                .visibilityKey
         ).hidden
         let targets = MainWindowToolbar.defaultItemIdentifiers
             .filter { !spaces.contains($0) && !hidden.contains($0) }
@@ -100,7 +102,7 @@ struct MainWindowToolbarNativeContractTests {
                 return (item as? NSToolbarItemGroup).map { max($0.subitems.count, 1) } ?? 1
             }
             .reduce(0, +)
-        #expect(targets <= 9, "a \(tabKind) tab shows \(targets) hit targets")
+        #expect(targets <= 10, "a \(tabKind) tab shows \(targets) hit targets")
     }
 
     // Xcode's shape: the activity area is the one principal item, a top-level item so a popover can anchor on it.

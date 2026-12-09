@@ -58,6 +58,8 @@ struct PendingChangesBar: View {
     var canCommit = true
     var onReview: (() -> Void)?
     var onDiscard: (() -> Void)?
+    // Only the grid's bar: the row edits there are what a beginner takes for already written.
+    var explainsUnsavedEdits = false
     let onCommit: () -> Void
 
     var body: some View {
@@ -81,6 +83,7 @@ struct PendingChangesBar: View {
             Button(verb.title, action: onCommit)
                 .disabled(isCommitting || !canCommit || (message == nil && summary.total == 0))
                 .accessibilityIdentifier("pending-changes-commit")
+                .unsavedEditsTipAnchor(isEnabled: explainsUnsavedEdits)
         }
         .controlSize(.small)
         .padding(.horizontal, 12)

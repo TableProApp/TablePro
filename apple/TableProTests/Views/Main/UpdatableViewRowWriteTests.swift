@@ -53,6 +53,7 @@ extension GlobalStateSuites {
             #expect(!coordinator.canEditActiveResult)
             #expect(coordinator.activeResultEditRefusal == .view(nil))
             #expect(try configuration(coordinator).editRefusalMessage == ResultEditRefusal.view(nil).message)
+            #expect(!coordinator.selectedTableAcceptsNewRows)
         }
 
         @Test("A read-only view's reason reaches the grid of the table tab")
@@ -71,6 +72,7 @@ extension GlobalStateSuites {
 
             #expect(coordinator.canEditActiveResult)
             #expect(!coordinator.canAddRow)
+            #expect(!coordinator.selectedTableAcceptsNewRows)
             let configuration = try configuration(coordinator)
             #expect(configuration.editRefusalMessage == nil)
             #expect(!configuration.commands.contains(.addRow))
@@ -84,10 +86,60 @@ extension GlobalStateSuites {
             defer { coordinator.teardown() }
 
             #expect(coordinator.canAddRow)
+            #expect(coordinator.selectedTableAcceptsNewRows)
             let configuration = try configuration(coordinator)
             #expect(configuration.commands.contains(.addRow))
             #expect(!configuration.commands.contains(.deleteRows))
             #expect(!configuration.commands.contains(.undoDelete))
+        }
+
+        // The toolbar's Add Row reads only what stays put while the tab is open, so a load or a save dims it in place.
+        @Test("A table tab takes new rows until Safe Mode is Read-Only, and a temporary table never does")
+        func tableTabAcceptsNewRows() throws {
+            let coordinator = MainContentCoordinator(
+                connection: TestFixtures.makeConnection(database: "shop", type: .postgresql),
+                tabManager: QueryTabManager(),
+                toolbarState: ConnectionToolbarState()
+            )
+            defer { coordinator.teardown() }
+            coordinator.openTableTab(TableInfo(name: "orders", type: .table, rowCount: nil, schema: "public"))
+            let index = try #require(coordinator.tabManager.selectedTabIndex)
+
+            #expect(coordinator.selectedTableAcceptsNewRows)
+            coordinator.tabManager.tabs[index].display.resultsViewMode = .structure
+            #expect(coordinator.selectedTableAcceptsNewRows)
+            coordinator.toolbarState.safeModeLevel = .readOnly
+            #expect(!coordinator.selectedTableAcceptsNewRows)
+            coordinator.toolbarState.safeModeLevel = .silent
+            coordinator.tabManager.tabs[index].tableContext.isTemporary = true
+            #expect(!coordinator.selectedTableAcceptsNewRows)
+        }
+
+        @Test("A table whose rows land masked takes no new row")
+        func maskedTableTakesNoNewRow() throws {
+            let coordinator = MainContentCoordinator(
+                connection: TestFixtures.makeConnection(database: "shop", type: .postgresql),
+                tabManager: QueryTabManager(),
+                toolbarState: ConnectionToolbarState()
+            )
+            defer { coordinator.teardown() }
+            coordinator.openTableTab(TableInfo(name: "customers", type: .table, rowCount: nil, schema: "public"))
+            let tabId = try #require(coordinator.tabManager.selectedTab?.id)
+            #expect(coordinator.selectedTableAcceptsNewRows)
+
+            coordinator.setActiveTableRows(
+                TableRows.from(
+                    queryRows: [[.text("1"), .text("ana@example.com")]],
+                    columns: ["id", "email"],
+                    columnTypes: [.text(rawType: nil), .text(rawType: nil)],
+                    hasAuthoritativeSchema: true,
+                    masks: ColumnMasks(styles: [1: .full])
+                ),
+                for: tabId
+            )
+
+            #expect(coordinator.activeResultEditRefusal == .masked)
+            #expect(!coordinator.selectedTableAcceptsNewRows)
         }
 
         @Test("An answer keyed on other columns than the tab holds refuses, as a stale one would")
