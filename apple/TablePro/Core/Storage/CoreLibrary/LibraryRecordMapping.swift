@@ -796,6 +796,8 @@ nonisolated enum LibraryRecordMapping {
         (.kubectl, .kubectl), (.awsSSM, .awsSsm), (.custom, .custom)
     ]
 
+    private static let ssmTargetKinds: [(SSMTargetKind, AwsTargetKindTag)] = [(.instance, .instance), (.tag, .tag)]
+
     private static func tunnelCommand(_ record: TunnelCommandRecord) -> TunnelCommandConfiguration {
         TunnelCommandConfiguration(
             method: tunnelMethods.first { $0.1 == record.method }?.0 ?? .custom,
@@ -804,7 +806,10 @@ nonisolated enum LibraryRecordMapping {
             kubernetesNamespace: record.kubernetesNamespace,
             kubernetesResource: record.kubernetesResource,
             kubernetesContext: record.kubernetesContext,
+            awsTargetKind: ssmTargetKinds.first { $0.1 == record.awsTargetKind }?.0 ?? .instance,
             awsTarget: record.awsTarget,
+            awsTagKey: record.awsTagKey,
+            awsTagValue: record.awsTagValue,
             awsProfile: record.awsProfile,
             awsRegion: record.awsRegion
         )
@@ -819,7 +824,10 @@ nonisolated enum LibraryRecordMapping {
             kubernetesNamespace: config.kubernetesNamespace,
             kubernetesResource: config.kubernetesResource,
             kubernetesContext: config.kubernetesContext,
+            awsTargetKind: ssmTargetKinds.first { $0.0 == config.awsTargetKind }?.1 ?? .instance,
             awsTarget: config.awsTarget,
+            awsTagKey: config.awsTagKey,
+            awsTagValue: config.awsTagValue,
             awsProfile: config.awsProfile,
             awsRegion: config.awsRegion
         )

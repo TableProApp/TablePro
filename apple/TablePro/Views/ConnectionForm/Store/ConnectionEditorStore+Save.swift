@@ -83,7 +83,7 @@ extension ConnectionEditorStore {
             return .failure(.recordMissing)
         }
 
-        let saving = ConnectionEditorEngine.normalized(draft, traits)
+        let saving = ConnectionEditorEngine.normalized(draft, traits, context)
         let edits = ConnectionEditorEngine.edits(saving, traits, originalTraits: originalTraits, context)
         var record: DatabaseConnection
         let reviewed: DatabaseConnection

@@ -128,9 +128,15 @@ private struct SSHAndProxiesSectionView: View {
         case "tunnelKubernetes":
             return String(localized: "The port comes from this connection's own port, forwarded from the resource you name here.")
         case "tunnelAWS":
-            return String(
+            var paragraphs = [String(
                 localized: "The session forwards to this connection's host and port from the target instance, so the target is the bastion rather than the database."
-            )
+            )]
+            if draft.tunnelCommand.config.awsTargetKind == .tag {
+                paragraphs.append(String(
+                    localized: "Each connect uses an instance with this tag that Systems Manager reports online. Your AWS identity needs ssm:DescribeInstanceInformation."
+                ))
+            }
+            return paragraphs.joined(separator: "\n\n")
         case "tunnelCustom":
             return String(
                 format: String(localized: """
@@ -242,8 +248,9 @@ private struct SSHAndProxiesRowView: View {
                 TransportCloudSQLRow(row: builtIn, store: store)
             case .socksHost, .socksPort, .socksUsername, .socksPassword:
                 TransportSOCKSRow(row: builtIn, store: store)
-            case .tunnelCommandMethod, .kubernetesResource, .kubernetesNamespace, .kubernetesContext, .awsTarget,
-                 .awsProfile, .awsRegion, .tunnelCommand, .tunnelCommandExecutable, .tunnelCommandPreview:
+            case .tunnelCommandMethod, .kubernetesResource, .kubernetesNamespace, .kubernetesContext, .awsTargetKind,
+                 .awsTarget, .awsTagKey, .awsTagValue, .awsProfile, .awsRegion, .tunnelCommand, .tunnelCommandExecutable,
+                 .tunnelCommandPreview:
                 TransportCommandRow(row: builtIn, store: store)
             default:
                 EmptyView()

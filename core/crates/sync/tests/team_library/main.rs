@@ -18,4 +18,5 @@ mod import;
 mod publish;
 mod pull;
 mod support;
+mod tunnels;
 mod unsent;

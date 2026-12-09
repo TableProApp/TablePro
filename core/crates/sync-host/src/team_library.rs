@@ -13,8 +13,8 @@ use tablepro_records::Kind;
 use tablepro_records::envelope::{SecretKind, destination};
 use tablepro_session::runtime::Tasks;
 use tablepro_storage::{
-    ChangeJournal, ConnectionListState, SavedConnection, SshProfile, StoragePaths, TeamLibraryKind, TeamLibraryOwner,
-    TeamLibraryStore,
+    AwsTargetKind, ChangeJournal, ConnectionListState, SavedConnection, SshProfile, StoragePaths, TeamLibraryKind,
+    TeamLibraryOwner, TeamLibraryStore, TunnelCommandMethod,
 };
 use tablepro_sync::SyncError;
 use tablepro_sync::adapters::library::{DriverNames, LocalUse, shared_row_local_uses, team_bundle, team_connection};
@@ -97,14 +97,79 @@ fn refused_destination(saved: &SavedConnection) -> bool {
         .any(|(host, port, user)| tablepro_ssh::SshDestination::new(host, port, user).is_err())
 }
 
+// As `refused_destination` for `ssh` (0126); the CLI reads `--target=file://…` as a file and sends what it holds.
+fn refused_tunnel(saved: &SavedConnection, bundle: &Value) -> bool {
+    let Some(tunnel) = saved.device.tunnel_command.as_ref() else {
+        let preset = bundle
+            .get("tunnelCommand")
+            .and_then(|tunnel| tunnel.get("method"))
+            .and_then(Value::as_str);
+        return matches!(preset, Some("kubectl" | "awsSSM"));
+    };
+    let flag_like = |value: &str| {
+        let value = value.trim();
+        value.starts_with('-') || value.chars().any(char::is_whitespace)
+    };
+    match (tunnel.method, tunnel.aws_target_kind) {
+        (TunnelCommandMethod::Kubectl, _) => [
+            &tunnel.kubernetes_resource,
+            &tunnel.kubernetes_namespace,
+            &tunnel.kubernetes_context,
+        ]
+        .into_iter()
+        .any(|value| flag_like(value)),
+        (TunnelCommandMethod::AwsSsm, kind) => {
+            let target = match kind {
+                AwsTargetKind::Instance => !documented_ssm_target(tunnel.aws_target.trim()),
+                AwsTargetKind::Tag => {
+                    let (key, value) = (tunnel.aws_tag_key.trim(), tunnel.aws_tag_value.trim());
+                    key.is_empty()
+                        || value.is_empty()
+                        || tunnel.aws_tag_key.chars().count() > MAX_TAG_KEY
+                        || tunnel.aws_tag_value.chars().count() > MAX_TAG_VALUE
+                }
+            };
+            target || flag_like(&tunnel.aws_profile) || flag_like(&tunnel.aws_region)
+        }
+        (TunnelCommandMethod::Custom, _) => true,
+    }
+}
+
+// EC2's limits, in characters.
+const MAX_TAG_KEY: usize = 128;
+const MAX_TAG_VALUE: usize = 256;
+
+// The Session Manager target forms AWS documents: EC2 instance, hybrid node, ECS task and SageMaker HyperPod node.
+fn documented_ssm_target(target: &str) -> bool {
+    let hex = |id: &str, lengths: &[usize]| {
+        lengths.contains(&id.len()) && id.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    };
+    let named = |name: &str| {
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+    };
+    if let Some(id) = target.strip_prefix("mi-") {
+        return hex(id, &[17]);
+    }
+    if let Some(id) = target.strip_prefix("i-") {
+        return hex(id, &[8, 17]);
+    }
+    target
+        .strip_prefix("ecs:")
+        .or_else(|| target.strip_prefix("sagemaker-cluster:"))
+        .is_some_and(named)
+}
+
 // A team's connection as the app shows it: the bundle read the way every platform reads it. None for a folder or a
-// query, and for one whose tunnel names a destination `ssh` would misread.
+// query, and for one whose tunnel names a destination `ssh`, kubectl or aws would misread.
 pub fn item_connection(item: &TeamItem, names: DriverNames) -> Option<SavedConnection> {
     (item.item.kind == TeamLibraryKind::Connection)
         .then(|| Uuid::parse_str(&item.item.id).ok())
         .flatten()
         .map(|id| team_connection(id, &item.item.fields, names))
-        .filter(|saved| !refused_destination(saved))
+        .filter(|saved| !refused_destination(saved) && !refused_tunnel(saved, &item.item.fields))
 }
 
 // What `saved`, a Team Library or shared folder row, would use of this device when it connects. `file_based` is

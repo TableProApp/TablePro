@@ -202,11 +202,30 @@ internal enum SyncApprovalPresentation {
             case "client_key_path": return String(localized: "Client Key")
             default: return String(localized: "SSL/TLS")
             }
+        case "tunnel_command":
+            return tunnelLabel(sub) ?? verbatim(path)
         case "additional_fields":
             guard let id = sub else { return verbatim(path) }
             return driverLabel(id, traits: context.traits)
         default:
             return verbatim(path)
+        }
+    }
+
+    private static func tunnelLabel(_ member: String?) -> String? {
+        switch member {
+        case nil: String(localized: "Tunnel Command")
+        case "method": String(localized: "Tunnel Method")
+        case "kubernetes_resource": String(localized: "Kubernetes Resource")
+        case "kubernetes_namespace": String(localized: "Kubernetes Namespace")
+        case "kubernetes_context": String(localized: "Kubernetes Context")
+        case "aws_target_kind": String(localized: "Target Kind")
+        case "aws_target": String(localized: "SSM Target")
+        case "aws_tag_key": String(localized: "Target Tag Key")
+        case "aws_tag_value": String(localized: "Target Tag Value")
+        case "aws_profile": String(localized: "AWS Profile")
+        case "aws_region": String(localized: "AWS Region")
+        default: nil
         }
     }
 
@@ -231,14 +250,22 @@ internal enum SyncApprovalPresentation {
         visible(path.joined(separator: "."))
     }
 
-    // Destination first, then how it signs in, then what AI may do, as the connection form orders them.
+    // Destination first, then how it signs in, then what AI may do, as the connection form orders them. The tunnel
+    // command's members follow its method, in the form's order.
     private static func order(_ rows: [SyncApprovalItem.Row]) -> [SyncApprovalItem.Row] {
         let known = [
             "type", "host", "port", "database", "username", "redis_database", "additional_fields", "ssh_profile_id",
-            "ssh_config", "ssl_config", "safe_mode_level", "ai_policy"
+            "ssh_config", "tunnel_command", "ssl_config", "safe_mode_level", "ai_policy"
         ]
-        func rank(_ row: SyncApprovalItem.Row) -> Int {
-            path(of: row.id).first.flatMap { known.firstIndex(of: $0) } ?? known.count
+        let tunnelMembers = [
+            "method", "kubernetes_resource", "kubernetes_namespace", "kubernetes_context", "aws_target_kind",
+            "aws_target", "aws_tag_key", "aws_tag_value", "aws_profile", "aws_region"
+        ]
+        func rank(_ row: SyncApprovalItem.Row) -> (Int, Int) {
+            let parts = path(of: row.id)
+            let head = parts.first.flatMap { known.firstIndex(of: $0) } ?? known.count
+            guard parts.first == "tunnel_command" else { return (head, 0) }
+            return (head, parts.count > 1 ? tunnelMembers.firstIndex(of: parts[1]) ?? tunnelMembers.count : -1)
         }
         return rows.enumerated().sorted { left, right in
             let (leftRank, rightRank) = (rank(left.element), rank(right.element))
@@ -334,10 +361,13 @@ internal enum SyncApprovalPresentation {
         }
     }
 
-    // A value that names a server or a URL, which a team member may have typed with a password or token in it.
+    // A value that names a server or a URL, which a team member may have typed with a password or token in it, or that
+    // picks where a tunnel command's session goes and whose credentials it runs with.
     static func namesDestination(_ path: [String]) -> Bool {
         switch path.joined(separator: "/") {
         case "host", "database", "ssh_config/host", "ssh_config/jump_hosts", "network_options/more_hosts":
+            return true
+        case _ where path.count == 2 && path[0] == "tunnel_command":
             return true
         default:
             // Attached databases are a JSON list of files, not one destination.
@@ -378,8 +408,27 @@ internal enum SyncApprovalPresentation {
             return .text(visible(ConnectionDestinationText.shownFile(text)))
         case "database":
             return .text(visible(ConnectionDestinationText.shown(text)))
+        case "tunnel_command/method":
+            return .text(tunnelMethod(text))
+        case "tunnel_command/aws_target_kind":
+            switch text {
+            case SSMTargetKind.instance.rawValue: return .text(String(localized: "Instance ID"))
+            case SSMTargetKind.tag.rawValue: return .text(String(localized: "Tag"))
+            default: return .text(visible(text))
+            }
         default:
             return .text(visible(text))
+        }
+    }
+
+    // The core reads only a kubectl or AWS SSM preset from a team, so any other method runs nothing on this Mac.
+    private static func tunnelMethod(_ wire: String) -> String {
+        guard let method = TunnelCommandMethod(rawValue: wire) else {
+            return String(format: String(localized: "%@ (not used from a team)"), visible(wire))
+        }
+        switch method {
+        case .kubectl, .awsSSM: return method.displayName
+        case .custom: return String(localized: "Custom Command (not used from a team)")
         }
     }
 

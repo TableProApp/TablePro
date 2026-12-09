@@ -33,6 +33,8 @@ enum ConnectionRecordInvariants {
         var record = record
         let plaintext = removeSecureValues(from: &record, traits, originalTraits)
         removeFieldsOfTypeLeft(from: &record, traits, originalTraits)
+        removeWhatATeamRecordDrops(from: &record, context)
+        keepOnlyTheTunnelMethodsFields(&record)
         keepOneOfferedTransport(&record, traits)
         alignSSHLink(&record)
         removeTransportLeftovers(from: &record, traits)
@@ -63,6 +65,34 @@ enum ConnectionRecordInvariants {
         for field in originalTraits.fields where traits.field(field.id) == nil {
             record.additionalFields[field.id] = nil
         }
+    }
+
+    // The core's `team_bundle` publishes none of these, so the record the person reviewed holds none either, and a
+    // teammate's copy runs nothing but a kubectl or AWS SSM preset with each Mac's own tool.
+    private static func removeWhatATeamRecordDrops(from record: inout DatabaseConnection, _ context: EditorContext) {
+        guard context.isTeamCopy else { return }
+        record.cloudflareTunnelMode = .disabled
+        record.cloudSQLProxyMode = .disabled
+        record.socksProxyMode = .disabled
+        if case .inline(var config) = record.tunnelCommandMode {
+            if ConnectionEditorEngine.offeredTunnelMethods(context).contains(config.method) {
+                config.executablePath = ""
+                record.tunnelCommandMode = .inline(config)
+            } else {
+                record.tunnelCommandMode = .disabled
+            }
+        }
+        record.startupCommands = nil
+        record.additionalFields["preConnectScript"] = nil
+        record.additionalFields[DatabaseConnection.postDisconnectScriptKey] = nil
+        record.localOnly = false
+    }
+
+    // The form writes only the chosen method's and target kind's fields, and a stored config another writer kept may
+    // still hold another method's, such as a custom command with a token in it, which an export or a team would carry.
+    private static func keepOnlyTheTunnelMethodsFields(_ record: inout DatabaseConnection) {
+        guard case .inline(let config) = record.tunnelCommandMode else { return }
+        record.tunnelCommandMode = .inline(config.normalized)
     }
 
     // The first switched-on transport is the one the editor loads, and it stays only where this type can dial it.

@@ -6,13 +6,13 @@ import Testing
 import TableProProcess
 import TableProTestSupport
 
-/// Stands in for the forwarding process. `.ready` opens a real loopback listener on the port the
-/// manager put in the arguments, which is what the readiness probe is looking for.
+// `.ready` opens a real loopback listener on the port the arguments name, which is what the readiness probe looks for.
 final class FakeTunnelCommandRunner: SupervisedProcessRunner, @unchecked Sendable {
     enum Behavior {
         case ready
         case exitsDuringStartup(String)
         case neverReady
+        case printsAndStalls(String)
     }
 
     let behavior: Behavior
@@ -68,6 +68,8 @@ final class FakeTunnelCommandRunner: SupervisedProcessRunner, @unchecked Sendabl
             finish(exitCode: 1)
         case .neverReady:
             break
+        case .printsAndStalls(let message):
+            stderrContinuation.yield(message)
         }
     }
 
@@ -113,9 +115,14 @@ final class FakeTunnelCommandRunner: SupervisedProcessRunner, @unchecked Sendabl
         pending?.resume(returning: result)
     }
 
+    // `--listen <port>` for a custom command, `localPortNumber=<port>` inside an SSM preset's `--parameters=`.
     private static func parsePort(_ arguments: [String]) -> Int? {
-        guard let index = arguments.firstIndex(of: "--listen"), index + 1 < arguments.count else { return nil }
-        return Int(arguments[index + 1])
+        if let index = arguments.firstIndex(of: "--listen"), index + 1 < arguments.count {
+            return Int(arguments[index + 1])
+        }
+        let parameters = arguments.first { $0.hasPrefix("--parameters=") }?.dropFirst("--parameters=".count) ?? ""
+        let local = parameters.split(separator: ",").first { $0.hasPrefix("localPortNumber=") }
+        return local.flatMap { Int($0.dropFirst("localPortNumber=".count)) }
     }
 
     private static func openListener(port: Int) -> Int32? {
@@ -140,10 +147,67 @@ final class FakeTunnelCommandRunner: SupervisedProcessRunner, @unchecked Sendabl
     }
 }
 
+// Hands out one runner per start, each with the next behavior, so a port retry gets a fresh one.
+final class FakeTunnelCommandRunnerQueue: @unchecked Sendable {
+    private let lock = NSLock()
+    private var behaviors: [FakeTunnelCommandRunner.Behavior]
+    private var made: [FakeTunnelCommandRunner] = []
+
+    init(_ behaviors: [FakeTunnelCommandRunner.Behavior]) {
+        self.behaviors = behaviors
+    }
+
+    var runners: [FakeTunnelCommandRunner] {
+        lock.withLock { made }
+    }
+
+    func next() -> FakeTunnelCommandRunner {
+        lock.withLock {
+            let runner = FakeTunnelCommandRunner(behavior: behaviors.isEmpty ? .ready : behaviors.removeFirst())
+            made.append(runner)
+            return runner
+        }
+    }
+}
+
+final class SSMTargetResolverStub: @unchecked Sendable {
+    private let lock = NSLock()
+    private let answer: Result<String, any Error>
+    private var received: [SSMTargetLookup] = []
+
+    init(_ answer: Result<String, any Error>) {
+        self.answer = answer
+    }
+
+    var lookups: [SSMTargetLookup] {
+        lock.withLock { received }
+    }
+
+    func resolve(_ lookup: SSMTargetLookup) throws -> String {
+        lock.withLock { received.append(lookup) }
+        return try answer.get()
+    }
+}
+
 @Suite("Tunnel command manager", .serialized)
 struct TunnelCommandManagerTests {
     private func customConfig(command: String = "/bin/echo --listen {port}") -> TunnelCommandConfiguration {
         TunnelCommandConfiguration(method: .custom, command: command)
+    }
+
+    private func tagConfig() -> TunnelCommandConfiguration {
+        TunnelCommandConfiguration(
+            method: .awsSSM,
+            awsTargetKind: .tag,
+            awsTagKey: "Name",
+            awsTagValue: "db-bastion",
+            awsProfile: "prod",
+            awsRegion: "eu-west-1"
+        )
+    }
+
+    private static func toolLookup(_ name: String) -> String? {
+        "/usr/local/bin/\(name)"
     }
 
     @Test("createTunnel returns the port the command was told to listen on")
@@ -338,11 +402,176 @@ struct TunnelCommandManagerTests {
             Issue.record("Expected tunnel command readiness to reach the connection deadline")
             return
         }
-        #expect((error as? ConnectionTimeoutError) == ConnectionTimeoutError(
-            endpoint: .tunnel("db.internal:5432"),
-            configuredSeconds: 30
+        #expect((error as? TunnelCommandError) == .readinessTimeout(stderrTail: ""))
+        #expect(fake.stopCallCount >= 1)
+        #expect(!(await manager.hasTunnel(connectionId: id)))
+    }
+
+    @Test("a command that never opens its port reports what it printed when the deadline passes")
+    func deadlineCarriesTheStderrTail() async throws {
+        let fake = FakeTunnelCommandRunner(behavior: .printsAndStalls("TargetNotConnected: i-0123 is not connected."))
+        let manager = TunnelCommandManager(runnerFactory: { fake })
+        let creation = Task {
+            try await manager.createTunnel(
+                connectionId: UUID(),
+                config: self.customConfig(),
+                remoteHost: "db.internal",
+                remotePort: 5_432,
+                deadline: ConnectionDeadline(configuredSeconds: 30, instant: ContinuousClock.now.advanced(by: .milliseconds(500)))
+            )
+        }
+        defer {
+            creation.cancel()
+            fake.stop()
+        }
+
+        let result = try #require(await BoundedCall.result(within: .seconds(2)) {
+            await creation.result
+        })
+        guard case .failure(let error) = result else {
+            Issue.record("Expected tunnel command readiness to reach the connection deadline")
+            return
+        }
+        #expect((error as? TunnelCommandError) == .readinessTimeout(
+            stderrTail: "TargetNotConnected: i-0123 is not connected.\n"
         ))
         #expect(fake.stopCallCount >= 1)
+    }
+
+    @Test("a tag target is looked up once and its instance survives a port retry")
+    func tagTargetResolvedOnceAcrossPortRetries() async throws {
+        let queue = FakeTunnelCommandRunnerQueue([.exitsDuringStartup("bind: address already in use"), .ready])
+        let resolver = SSMTargetResolverStub(.success("i-0123456789abcdef0"))
+        let manager = TunnelCommandManager(
+            runnerFactory: { queue.next() },
+            executableLookup: Self.toolLookup,
+            targetResolver: { lookup, _, _ in try resolver.resolve(lookup) }
+        )
+
+        _ = try await manager.createTunnel(
+            connectionId: UUID(), config: tagConfig(), remoteHost: "db.internal", remotePort: 5_432
+        )
+
+        let lookup = try #require(resolver.lookups.first)
+        #expect(resolver.lookups.count == 1)
+        #expect(lookup.command.executable.path == "/usr/local/bin/aws")
+        #expect(lookup.command.arguments == [
+            "ssm",
+            "describe-instance-information",
+            #"--filters=[{"Key":"tag:Name","Values":["db-bastion"]}]"#,
+            "--output=json",
+            "--profile=prod",
+            "--region=eu-west-1"
+        ])
+        #expect(lookup.tagKey == "Name")
+        #expect(lookup.tagValue == "db-bastion")
+        #expect(lookup.region == "eu-west-1")
+        #expect(lookup.command.environment["AWS_PAGER"] == "")
+        for toolPath in ProcessEnvironment.toolSearchPaths {
+            #expect((lookup.command.environment["PATH"] ?? "").contains(toolPath))
+        }
+
+        let runners = queue.runners
+        #expect(runners.count == 2)
+        for runner in runners {
+            #expect(runner.startedBinaryPath == "/usr/local/bin/aws")
+            #expect(runner.startedArguments.contains("--target=i-0123456789abcdef0"))
+            #expect(runner.startedArguments.contains("start-session"))
+        }
+        await manager.closeAllTunnels()
+    }
+
+    @Test("an instance target is never looked up")
+    func instanceTargetIsNotLookedUp() async throws {
+        let fake = FakeTunnelCommandRunner(behavior: .ready)
+        let resolver = SSMTargetResolverStub(.success("i-ffffffffffffffff0"))
+        let manager = TunnelCommandManager(
+            runnerFactory: { fake },
+            executableLookup: Self.toolLookup,
+            targetResolver: { lookup, _, _ in try resolver.resolve(lookup) }
+        )
+
+        _ = try await manager.createTunnel(
+            connectionId: UUID(),
+            config: TunnelCommandConfiguration(method: .awsSSM, awsTarget: "i-0123456789abcdef0"),
+            remoteHost: "db.internal",
+            remotePort: 5_432
+        )
+
+        #expect(resolver.lookups.isEmpty)
+        #expect(fake.startedArguments.contains("--target=i-0123456789abcdef0"))
+        await manager.closeAllTunnels()
+    }
+
+    @Test("a failed lookup is the connect's error and nothing starts")
+    func lookupFailureSurfaces() async {
+        let fake = FakeTunnelCommandRunner(behavior: .ready)
+        let notFound = TunnelCommandError.ssmTargetNotFound(tagKey: "Name", tagValue: "db-bastion", region: "eu-west-1")
+        let resolver = SSMTargetResolverStub(.failure(notFound))
+        let manager = TunnelCommandManager(
+            runnerFactory: { fake },
+            executableLookup: Self.toolLookup,
+            targetResolver: { lookup, _, _ in try resolver.resolve(lookup) }
+        )
+
+        await #expect(throws: notFound) {
+            _ = try await manager.createTunnel(
+                connectionId: UUID(), config: self.tagConfig(), remoteHost: "db.internal", remotePort: 5_432
+            )
+        }
+        #expect(fake.startCallCount == 0)
+    }
+
+    @Test("a missing aws is reported before the lookup runs")
+    func lookupNeedsTheExecutable() async {
+        let resolver = SSMTargetResolverStub(.success("i-0123456789abcdef0"))
+        let manager = TunnelCommandManager(
+            runnerFactory: { FakeTunnelCommandRunner(behavior: .ready) },
+            executableLookup: { _ in nil },
+            targetResolver: { lookup, _, _ in try resolver.resolve(lookup) }
+        )
+
+        await #expect(throws: TunnelCommandError.executableNotFound("aws")) {
+            _ = try await manager.createTunnel(
+                connectionId: UUID(), config: self.tagConfig(), remoteHost: "db.internal", remotePort: 5_432
+            )
+        }
+        #expect(resolver.lookups.isEmpty)
+    }
+
+    @Test("a close that lands during the lookup keeps the session from starting")
+    func closeDuringLookupIsNotAdopted() async throws {
+        let fake = FakeTunnelCommandRunner(behavior: .ready)
+        let gate = AsyncGate()
+        let manager = TunnelCommandManager(
+            runnerFactory: { fake },
+            executableLookup: Self.toolLookup,
+            targetResolver: { _, _, _ in
+                await gate.wait()
+                return "i-0123456789abcdef0"
+            }
+        )
+        let id = UUID()
+        let creation = Task {
+            try await manager.createTunnel(
+                connectionId: id, config: self.tagConfig(), remoteHost: "db.internal", remotePort: 5_432
+            )
+        }
+        defer { creation.cancel() }
+
+        await gate.arrived(1)
+        try await manager.closeTunnel(connectionId: id)
+        await gate.open()
+
+        let result = try #require(await BoundedCall.result(within: .seconds(2)) {
+            await creation.result
+        })
+        guard case .failure(let error) = result else {
+            Issue.record("Expected the closed attempt not to adopt a tunnel")
+            return
+        }
+        #expect(error is CancellationError)
+        #expect(fake.startCallCount == 0)
         #expect(!(await manager.hasTunnel(connectionId: id)))
     }
 

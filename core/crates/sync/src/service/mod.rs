@@ -974,6 +974,7 @@ impl ServiceSync {
         self.owe_account_choice().await?;
         self.queue().settle_personal(Earlier::Drop).await?;
         self.queue().finish_decided().await?;
+        self.ask_kept_tunnels().await?;
         let body = self.poll_scopes(session).await?;
         if self.retrying.swap(false, Ordering::SeqCst) {
             self.set_phase(SyncPhase::Syncing);

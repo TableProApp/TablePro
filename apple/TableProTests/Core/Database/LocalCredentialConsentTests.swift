@@ -699,6 +699,151 @@ struct LocalCredentialConsentTests {
         #expect(LocalCredentialPrompt.message(for: socketQuestion).contains("a teammate chose the server and how it signs in"))
     }
 
+    // A teammate's copy whose tunnel command runs this Mac's `aws` or `kubectl` against a node another account picked.
+    private static let presetRowID = UUID()
+
+    private func presetRow(_ configure: (inout TunnelCommandConfiguration) -> Void) -> DatabaseConnection {
+        var config = TunnelCommandConfiguration()
+        configure(&config)
+        var connection = DatabaseConnection(
+            id: Self.presetRowID,
+            name: "Orders",
+            host: "db.team.example",
+            port: 5_432,
+            type: .postgresql
+        )
+        connection.tunnelCommandMode = .inline(config)
+        connection.origin = .teamLibrary
+        return connection
+    }
+
+    private func ssmInstanceRow(profile: String = "", target: String = "i-0123456789abcdef0") -> DatabaseConnection {
+        presetRow { config in
+            config.method = .awsSSM
+            config.awsTargetKind = .instance
+            config.awsTarget = target
+            config.awsProfile = profile
+            config.awsRegion = "us-east-1"
+        }
+    }
+
+    private func ssmTagRow(profile: String = "prod", value: String = "db-bastion") -> DatabaseConnection {
+        presetRow { config in
+            config.method = .awsSSM
+            config.awsTargetKind = .tag
+            config.awsTarget = "i-0123456789abcdef0"
+            config.awsTagKey = "Name"
+            config.awsTagValue = value
+            config.awsProfile = profile
+        }
+    }
+
+    private func kubectlRow(context: String = "", namespace: String = "data") -> DatabaseConnection {
+        presetRow { config in
+            config.method = .kubectl
+            config.kubernetesResource = "service/postgres"
+            config.kubernetesNamespace = namespace
+            config.kubernetesContext = context
+        }
+    }
+
+    @Test("An AWS SSM preset uses this Mac's AWS profile, the default chain when none is named, tied to its target")
+    func ssmPresetUsesTheAWSProfile() {
+        let unnamed = ssmInstanceRow()
+        let named = ssmTagRow()
+
+        #expect(unnamed.sharedRowLocalUses(sshUses: []) == [
+            .awsProfile(name: "", target: .instance("i-0123456789abcdef0"), region: "us-east-1")
+        ])
+        #expect(named.sharedRowLocalUses(sshUses: []) == [
+            .awsProfile(name: "prod", target: .tag(key: "Name", value: "db-bastion"), region: "")
+        ])
+        #expect(LocalCredentialConsent.question(for: unnamed, uses: unnamed.sharedRowLocalUses(sshUses: [])).uses == [
+            "AWS Profile: the default credential chain, instance i-0123456789abcdef0 in us-east-1"
+        ])
+        #expect(LocalCredentialConsent.question(for: named, uses: named.sharedRowLocalUses(sshUses: [])).uses == [
+            "AWS Profile: prod, the instance tagged Name=db-bastion"
+        ])
+    }
+
+    @Test("A kubectl preset uses this Mac's kube context, the current one when none is named, tied to its resource")
+    func kubectlPresetUsesTheKubeContext() {
+        let current = kubectlRow()
+        var linked = kubectlRow(context: "staging", namespace: "")
+        linked.origin = .linkedFolder
+
+        #expect(current.sharedRowLocalUses(sshUses: []) == [
+            .kubeContext(name: "", resource: "service/postgres", namespace: "data")
+        ])
+        #expect(LocalCredentialConsent.question(for: current, uses: current.sharedRowLocalUses(sshUses: [])).uses == [
+            "Kubernetes Context: the current context, service/postgres in namespace data"
+        ])
+        let question = LocalCredentialConsent.question(for: linked, uses: linked.sharedRowLocalUses(sshUses: []))
+        #expect(question.uses == ["Kubernetes Context: staging, service/postgres"])
+        #expect(question.signsIn)
+    }
+
+    @Test("A preset's profile or context is a use of its own, so a named one and the default never share an approval")
+    func presetApprovalItemsDiffer() {
+        let items = [
+            SharedRowLocalUse.awsProfile(name: "", target: .instance("i-0123456789abcdef0"), region: "us-east-1"),
+            .awsProfile(name: "prod", target: .instance("i-0123456789abcdef0"), region: "us-east-1"),
+            .awsProfile(name: "", target: .tag(key: "Name", value: "db"), region: "us-east-1"),
+            .kubeContext(name: "", resource: "service/postgres", namespace: "data"),
+            .kubeContext(name: "staging", resource: "service/postgres", namespace: "data"),
+        ].map(\.approvalItem)
+
+        #expect(Set(items).count == items.count)
+    }
+
+    @Test("A team row with an AWS SSM preset and no SSH asks before it runs aws, and a moved target asks again")
+    func ssmTeamRowAsksAndAMovedTargetAsksAgain() async throws {
+        spy.answer = .approved
+        let connection = ssmInstanceRow(profile: "prod")
+        #expect(makeConsent().requiresApproval(connection))
+
+        await #expect(throws: LocalCredentialConsentError.needsPerson) {
+            try await makeConsent().check(connection, trigger: .background)
+        }
+        try await makeConsent().check(connection, trigger: .request)
+        try await makeConsent().check(connection, trigger: .background)
+        #expect(spy.questions.map(\.uses) == [["AWS Profile: prod, instance i-0123456789abcdef0 in us-east-1"]])
+
+        let moved = ssmInstanceRow(profile: "prod", target: "i-0fedcba9876543210")
+        #expect(moved.id == connection.id)
+        #expect(makeConsent().requiresApproval(moved))
+        await #expect(throws: LocalCredentialConsentError.needsPerson) {
+            try await makeConsent().check(moved, trigger: .background)
+        }
+    }
+
+    @Test("A tag that moves to another value asks again, though the instance it resolved to may be the same")
+    func movedTagAsksAgain() async throws {
+        spy.answer = .approved
+        let connection = ssmTagRow()
+        try await makeConsent().check(connection, trigger: .request)
+        #expect(!makeConsent().requiresApproval(connection))
+
+        let moved = ssmTagRow(value: "db-other")
+
+        #expect(moved.id == connection.id)
+        #expect(makeConsent().requiresApproval(moved))
+    }
+
+    @Test("The same preset on a row of this Mac's own, or a custom command on a team row, asks nothing")
+    func presetOnOwnRowOrCustomAsksNothing() {
+        var own = ssmInstanceRow()
+        own.origin = .thisMac
+        let custom = presetRow { config in
+            config.method = .custom
+            config.command = "nc db.team.example 5432 ${LOCAL_PORT}"
+        }
+
+        #expect(own.sharedRowLocalUses(sshUses: []).isEmpty)
+        #expect(!makeConsent().requiresApproval(own))
+        #expect(custom.sharedRowLocalUses(sshUses: []).isEmpty)
+    }
+
     @Test("The same tunnel and file on a row of this Mac's own asks nothing")
     func ownRowDoesNotAsk() {
         var own = teamRow(.privateKey)

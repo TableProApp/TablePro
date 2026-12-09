@@ -20,7 +20,7 @@ struct TransportCommandRow: View {
                 row: editorRow,
                 store: store
             ) {
-                ForEach(TunnelCommandMethod.allCases) { method in
+                ForEach(store.offeredTunnelMethods) { method in
                     Text(method.displayName).tag(method)
                 }
             }
@@ -30,8 +30,24 @@ struct TransportCommandRow: View {
             text(String(localized: "Namespace"), \.tunnelCommand.config.kubernetesNamespace, prompt: "production")
         case .kubernetesContext:
             text(String(localized: "Context"), \.tunnelCommand.config.kubernetesContext, prompt: String(localized: "Optional"))
+        case .awsTargetKind:
+            SSHAndProxiesPicker(
+                String(localized: "Target"),
+                selection: store.binding(\.tunnelCommand.config.awsTargetKind),
+                row: editorRow,
+                store: store
+            ) {
+                ForEach(SSMTargetKind.allCases) { kind in
+                    Text(kind.displayName).tag(kind)
+                }
+            }
+            .pickerStyle(.segmented)
         case .awsTarget:
-            text(String(localized: "Target"), \.tunnelCommand.config.awsTarget, prompt: "i-0123456789abcdef0")
+            text(String(localized: "Target ID"), \.tunnelCommand.config.awsTarget, prompt: "i-0123456789abcdef0")
+        case .awsTagKey:
+            text(String(localized: "Tag Key"), \.tunnelCommand.config.awsTagKey, prompt: "Name")
+        case .awsTagValue:
+            text(String(localized: "Tag Value"), \.tunnelCommand.config.awsTagValue, prompt: "db-bastion")
         case .awsProfile:
             text(String(localized: "Profile"), \.tunnelCommand.config.awsProfile, prompt: String(localized: "Optional"))
         case .awsRegion:

@@ -162,10 +162,10 @@ pub use library_contents::{
     LibraryConnectionRecord, LibraryContents, LibraryWriteRecord, library_icon_for_symbol, library_icon_symbol,
 };
 pub use library_details::{
-    CloudSqlAuthTag, CloudSqlProxyRecord, CloudflareAuthTag, CloudflareTunnelRecord, ConnectionDetailsRecord,
-    CredentialPasswordRecord, CredentialProfileRecord, CredentialReferenceRecord, DeviceSettingsRecord,
-    LocalPasswordSourceRecord, SocksProxyRecord, SshProfileRecord, SshRouteHopRecord, SshRouteRecord,
-    SshRouteTargetRecord, TunnelCommandMethodTag, TunnelCommandRecord, VaultAuthRecord,
+    AwsTargetKindTag, CloudSqlAuthTag, CloudSqlProxyRecord, CloudflareAuthTag, CloudflareTunnelRecord,
+    ConnectionDetailsRecord, CredentialPasswordRecord, CredentialProfileRecord, CredentialReferenceRecord,
+    DeviceSettingsRecord, LocalPasswordSourceRecord, SocksProxyRecord, SshProfileRecord, SshRouteHopRecord,
+    SshRouteRecord, SshRouteTargetRecord, TunnelCommandMethodTag, TunnelCommandRecord, VaultAuthRecord,
 };
 pub use library_writes::LibraryWriteReport;
 pub use masking::{

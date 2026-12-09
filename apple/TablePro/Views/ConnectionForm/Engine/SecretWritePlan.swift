@@ -71,7 +71,7 @@ extension ConnectionEditorEngine {
         originalTraits: ConnectionTypeTraits?,
         _ context: EditorContext
     ) -> SecretWritePlan {
-        let draft = normalized(draft, traits)
+        let draft = normalized(draft, traits, context)
         var plan = SecretWritePlan()
         func write(_ item: SecretWritePlan.Item, _ value: String) {
             plan.writes.append(SecretWritePlan.Write(item: item, value: value))
@@ -149,7 +149,7 @@ extension ConnectionEditorEngine {
         let mine = secretPlan(draft, traits, originalTraits: originalTraits, context)
         let baselineTraits = baseline.type == traits.type ? traits : originalTraits ?? traits
         let before = secretPlan(baseline, baselineTraits, originalTraits: originalTraits, context)
-        let draft = normalized(draft, traits)
+        let draft = normalized(draft, traits, context)
         // A plugin field the saved type no longer declares has no place in the record either.
         func keepsPlace(_ item: SecretWritePlan.Item) -> Bool {
             guard record(merged, uses: item) else { return false }

@@ -22,6 +22,9 @@ struct EditorContext: Equatable, Sendable {
     var sshProfiles: [SSHProfile] = []
     var sshProfilesLoadFailed = false
     var sshConfigEntries: [SSHConfigEntry] = []
+    // A Team Library copy. The team record has no place for some settings (core `team_bundle`), so the form never
+    // offers them.
+    var isTeamCopy = false
     // Read secrets the store took out of the form once they stopped going where the connection points (core ADR
     // 0116), until the person types a value.
     var clearedSecrets: Set<SecretWritePlan.Item> = []
@@ -161,8 +164,15 @@ enum ConnectionEditorEngine {
 
     // MARK: - Transports
 
+    // A team record carries an SSH server and a kubectl or AWS SSM preset, and no other transport.
+    private static let teamCopyTransports: Set<ConnectionTunnelKind?> = [nil, .ssh, .remoteFile, .tunnelCommand]
+
     // `.ssh` and `.remoteFile` share one SSH server, so only one of them is ever offered.
-    static func availableTransports(_ draft: ConnectionDraft, _ traits: ConnectionTypeTraits) -> [ConnectionTunnelKind?] {
+    static func availableTransports(
+        _ draft: ConnectionDraft,
+        _ traits: ConnectionTypeTraits,
+        _ context: EditorContext
+    ) -> [ConnectionTunnelKind?] {
         guard !usesLocalSocket(draft, traits) else { return [nil] }
         var transports: [ConnectionTunnelKind?] = [nil]
         let forwards = dialsForwardedEndpoint(draft, traits)
@@ -171,18 +181,31 @@ enum ConnectionEditorEngine {
         } else if forwards, traits.supportsSSH {
             transports.append(.ssh)
         }
-        guard forwards else { return transports }
-        if traits.supportsCloudflareTunnel { transports.append(.cloudflare) }
-        if traits.supportsCloudSQLProxy { transports.append(.cloudSQLProxy) }
-        if traits.supportsSOCKSProxy { transports.append(.socksProxy) }
-        if traits.supportsTunnelCommand { transports.append(.tunnelCommand) }
-        return transports
+        if forwards {
+            if traits.supportsCloudflareTunnel { transports.append(.cloudflare) }
+            if traits.supportsCloudSQLProxy { transports.append(.cloudSQLProxy) }
+            if traits.supportsSOCKSProxy { transports.append(.socksProxy) }
+            if traits.supportsTunnelCommand { transports.append(.tunnelCommand) }
+        }
+        guard context.isTeamCopy else { return transports }
+        return transports.filter { teamCopyTransports.contains($0) }
     }
 
-    static func normalized(_ draft: ConnectionDraft, _ traits: ConnectionTypeTraits) -> ConnectionDraft {
-        guard !availableTransports(draft, traits).contains(draft.transport) else { return draft }
+    // A team record never carries a command a person wrote.
+    static func offeredTunnelMethods(_ context: EditorContext) -> [TunnelCommandMethod] {
+        guard context.isTeamCopy else { return TunnelCommandMethod.allCases }
+        return TunnelCommandMethod.allCases.filter { $0 != .custom }
+    }
+
+    static func normalized(_ draft: ConnectionDraft, _ traits: ConnectionTypeTraits, _ context: EditorContext) -> ConnectionDraft {
         var normalized = draft
-        normalized.selectTransport(nil)
+        if !availableTransports(draft, traits, context).contains(draft.transport) {
+            normalized.selectTransport(nil)
+        }
+        let methods = offeredTunnelMethods(context)
+        if !methods.contains(normalized.tunnelCommand.config.method), let first = methods.first {
+            normalized.tunnelCommand.config.method = first
+        }
         return normalized
     }
 

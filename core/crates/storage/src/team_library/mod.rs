@@ -120,7 +120,8 @@ pub struct TeamLibraryWriter {
 // this device put there (so a later publish removes only those), the copies a publish wrote that the team has not
 // taken yet, the copies Keep Theirs turned down, 0.88's edits still to apply, who last wrote each item, and the team's
 // envelopes of a connection kept against a teammate's deletion, sealed as the team held them, for Keep Mine (core
-// ADR 0085).
+// ADR 0085), and whether sync already asked about the tunnel commands a build before core ADR 0126 kept out of the
+// store.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeamLibraryLocal {
     pub team_id: String,
@@ -140,6 +141,8 @@ pub struct TeamLibraryLocal {
     pub writers: Vec<TeamLibraryWriter>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept_envelopes: Vec<TeamLibraryEnvelope>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tunnels_asked: bool,
 }
 
 impl TeamLibraryLocal {

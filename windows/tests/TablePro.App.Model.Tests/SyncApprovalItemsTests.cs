@@ -424,6 +424,131 @@ public sealed class SyncApprovalItemsTests
     }
 
     [Fact]
+    public void ATunnelPresetReadsInTheFormsWordsAndOrder()
+    {
+        var item = Item(Record(
+            "ssm",
+            newRecord: true,
+            Field("/type", null, "\"PostgreSQL\""),
+            Field("/tunnelCommand/awsProfile", null, "\"prod\""),
+            Field("/tunnelCommand/awsRegion", null, "\"eu-west-1\""),
+            Field("/tunnelCommand/awsTagKey", null, "\"Role\""),
+            Field("/tunnelCommand/awsTagValue", null, "\"bastion\""),
+            Field("/tunnelCommand/awsTargetKind", null, "\"tag\""),
+            Field("/tunnelCommand/method", null, "\"awsSSM\"")));
+
+        Assert.Equal(
+            [
+                ApprovalLabel.Type, ApprovalLabel.TunnelMethod, ApprovalLabel.SsmTargetKind, ApprovalLabel.SsmTagKey,
+                ApprovalLabel.SsmTagValue, ApprovalLabel.AwsProfile, ApprovalLabel.AwsRegion,
+            ],
+            item.Rows.Select(row => row.Label));
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TunnelAwsSsm), Row(item, ApprovalLabel.TunnelMethod).To);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.SsmTargetTag), Row(item, ApprovalLabel.SsmTargetKind).To);
+        Assert.Equal(new ApprovalValue.Text("bastion"), Row(item, ApprovalLabel.SsmTagValue).To);
+    }
+
+    [Fact]
+    public void OnlyTheMembersOfThePresetsMethodShow()
+    {
+        var item = Item(Record(
+            "k8s",
+            newRecord: false,
+            StillPostgres,
+            Field("/tunnelCommand/awsTarget", "\"i-0123456789abcdef0\"", null),
+            Field("/tunnelCommand/awsRegion", "\"eu-west-1\"", null),
+            Field("/tunnelCommand/kubernetesContext", null, "\"prod\""),
+            Field("/tunnelCommand/kubernetesNamespace", null, "\"db\""),
+            Field("/tunnelCommand/kubernetesResource", null, "\"service/postgres\""),
+            Field("/tunnelCommand/method", "\"awsSSM\"", "\"kubectl\"")));
+
+        Assert.Equal(
+            [
+                ApprovalLabel.TunnelMethod, ApprovalLabel.KubernetesResource, ApprovalLabel.KubernetesNamespace,
+                ApprovalLabel.KubernetesContext,
+            ],
+            item.Rows.Select(row => row.Label));
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TunnelAwsSsm), Row(item, ApprovalLabel.TunnelMethod).From);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TunnelKubectl), Row(item, ApprovalLabel.TunnelMethod).To);
+    }
+
+    [Fact]
+    public void OnlyTheRowsOfTheSsmTargetKindShow()
+    {
+        var byTag = Item(Record(
+            "ssm",
+            newRecord: false,
+            StillPostgres,
+            Field("/tunnelCommand/awsTagKey", null, "\"Role\""),
+            Field("/tunnelCommand/awsTagValue", null, "\"bastion\""),
+            Field("/tunnelCommand/awsTarget", "\"i-0123456789abcdef0\"", null),
+            Field("/tunnelCommand/awsTargetKind", "\"instance\"", "\"tag\"")));
+        var byId = Item(Record(
+            "ssm",
+            newRecord: false,
+            StillPostgres,
+            Field("/tunnelCommand/awsTagKey", "\"Role\"", null),
+            Field("/tunnelCommand/awsTarget", null, "\"mi-0123456789abcdef0\""),
+            Field("/tunnelCommand/awsTargetKind", "\"tag\"", "\"instance\"")));
+
+        Assert.Equal(
+            [ApprovalLabel.SsmTargetKind, ApprovalLabel.SsmTagKey, ApprovalLabel.SsmTagValue],
+            byTag.Rows.Select(row => row.Label));
+        Assert.Equal(
+            new ApprovalValue.Word(ApprovalWord.SsmTargetInstance),
+            Row(byTag, ApprovalLabel.SsmTargetKind).From);
+        Assert.Equal([ApprovalLabel.SsmTargetKind, ApprovalLabel.SsmTarget], byId.Rows.Select(row => row.Label));
+        Assert.Equal(new ApprovalValue.Text("mi-0123456789abcdef0"), Row(byId, ApprovalLabel.SsmTarget).To);
+    }
+
+    [Fact]
+    public void APulledCustomCommandReadsAsNotUsedFromATeamAndShowsNoMembers()
+    {
+        var item = Item(Record(
+            "legacy",
+            newRecord: false,
+            StillPostgres,
+            Field("/tunnelCommand/kubernetesResource", "\"service/postgres\"", "\"service/other\""),
+            Field("/tunnelCommand/awsTarget", null, "\"i-0123456789abcdef0\""),
+            Field("/tunnelCommand/method", "\"kubectl\"", "\"custom\"")));
+
+        var row = Assert.Single(item.Rows);
+        Assert.Equal(ApprovalLabel.TunnelMethod, row.Label);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TunnelKubectl), row.From);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TunnelCustomNotFromTeam), row.To);
+    }
+
+    [Fact]
+    public void AMethodTheCoreDoesNotReadShowsAsSentAndNotUsedFromATeam()
+    {
+        var item = Item(Record(
+            "newer",
+            newRecord: false,
+            StillPostgres,
+            Field("/tunnelCommand/gcpInstance", null, "\"db-proxy\""),
+            Field("/tunnelCommand/kubernetesResource", null, "\"service/postgres\""),
+            Field("/tunnelCommand/method", "\"awsSSM\"", "\"kube\\u202Ectl\"")));
+
+        var row = Assert.Single(item.Rows);
+        Assert.Equal(ApprovalLabel.TunnelMethod, row.Label);
+        Assert.Equal(new ApprovalValue.NotFromTeam("kube<U+202E>ctl"), row.To);
+    }
+
+    [Fact]
+    public void AMemberThisBuildCannotNameShowsByItsKeyUnderTheTunnel()
+    {
+        var item = Item(Record(
+            "newer",
+            newRecord: false,
+            StillPostgres,
+            Field("/tunnelCommand/kubernetesPort", null, "5432"),
+            Field("/tunnelCommand/method", "\"awsSSM\"", "\"kubectl\"")));
+
+        Assert.Equal([ApprovalLabel.TunnelMethod, ApprovalLabel.TunnelCommand], item.Rows.Select(row => row.Label));
+        Assert.Equal("tunnel_command.kubernetes_port", item.Rows[1].Key);
+    }
+
+    [Fact]
     public void ANameIsCutAtEightyCharactersAndAnEmptyOneHasNone()
     {
         var item = Item(Record("long", newRecord: false, name: new string('x', 100)));

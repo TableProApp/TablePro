@@ -43,8 +43,8 @@ pub use connection_tag::ConnectionTag;
 pub use connection_tag_name::ConnectionTagName;
 pub use connections::field_trust;
 pub use connections::{
-    CloudSqlAuth, CloudSqlProxy, CloudflareAuth, CloudflareTunnel, CommittedWrite, ConnectionDetails, ConnectionList,
-    ConnectionListSnapshot, ConnectionListState, ConnectionOrigin, ConnectionStore, CredentialPassword,
+    AwsTargetKind, CloudSqlAuth, CloudSqlProxy, CloudflareAuth, CloudflareTunnel, CommittedWrite, ConnectionDetails,
+    ConnectionList, ConnectionListSnapshot, ConnectionListState, ConnectionOrigin, ConnectionStore, CredentialPassword,
     CredentialProfile, CredentialReference, DeviceOnly, HandedProfile, ImportChange, ImportEntry, ImportPreview,
     ImportReport, ImportedConnection, KnownOrigin, LibraryChange, LibraryRead, LibraryWrite, LocalPasswordSource,
     ProfileHandoverPlan, ProjectMembership, PulledProfileDeletion, Rebuilt, RemoteFileAccess, RemoveOutcome,

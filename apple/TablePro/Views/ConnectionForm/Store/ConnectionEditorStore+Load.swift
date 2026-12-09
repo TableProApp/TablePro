@@ -28,7 +28,7 @@ extension ConnectionEditorStore {
             if let parsedURL {
                 var imported = draft
                 imported.apply(parsedURL, traits: traits, policy: .newConnection)
-                draft = ConnectionEditorEngine.normalized(imported, traits)
+                draft = ConnectionEditorEngine.normalized(imported, traits, context)
             }
         case .edit(let id):
             isLibraryUnreadable = storage.isLibraryUnreadable
@@ -185,6 +185,7 @@ extension ConnectionEditorStore {
     func makeContext() -> EditorContext {
         var context = EditorContext()
         context.isNew = isNew
+        context.isTeamCopy = teamCopy != nil
         context.originalType = self.context.originalType
         context.savedName = self.context.savedName
         context.participatesInSync = self.context.participatesInSync

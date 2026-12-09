@@ -1131,6 +1131,9 @@
   <data name="Error_transport_ssh" xml:space="preserve">
     <value>The SSH tunnel couldn't be opened.</value>
   </data>
+  <data name="Error_transport_tunnel_command_unsupported" xml:space="preserve">
+    <value>TablePro for Windows can't run tunnel commands such as kubectl port-forward or AWS SSM yet, and this connection opens through one. Open it in TablePro on a Mac, or ask your team to share it with an SSH tunnel.</value>
+  </data>
   <data name="Error_ssh_open_ssh_client_missing" xml:space="preserve">
     <value>SSH tunnels aren't available in this build of TablePro for Windows yet.</value>
   </data>
@@ -7266,6 +7269,44 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalLabel_RemoteFile" xml:space="preserve">
     <value>Remote file</value>
   </data>
+  <data name="SyncApprovalLabel_TunnelCommand" xml:space="preserve">
+    <value>Tunnel command</value>
+  </data>
+  <data name="SyncApprovalLabel_TunnelMethod" xml:space="preserve">
+    <value>Tunnel method</value>
+    <comment>Which tunnel command a connection opens through, such as kubectl port-forward or an AWS SSM session.</comment>
+  </data>
+  <data name="SyncApprovalLabel_KubernetesResource" xml:space="preserve">
+    <value>Kubernetes resource</value>
+  </data>
+  <data name="SyncApprovalLabel_KubernetesNamespace" xml:space="preserve">
+    <value>Kubernetes namespace</value>
+  </data>
+  <data name="SyncApprovalLabel_KubernetesContext" xml:space="preserve">
+    <value>Kubernetes context</value>
+  </data>
+  <data name="SyncApprovalLabel_SsmTargetKind" xml:space="preserve">
+    <value>Target kind</value>
+    <comment>How an AWS SSM tunnel picks the server it opens through: by instance ID or by tag.</comment>
+  </data>
+  <data name="SyncApprovalLabel_SsmTarget" xml:space="preserve">
+    <value>SSM target</value>
+    <comment>The AWS SSM managed node an SSM tunnel opens through, such as i-0123456789abcdef0.</comment>
+  </data>
+  <data name="SyncApprovalLabel_SsmTagKey" xml:space="preserve">
+    <value>Target tag key</value>
+    <comment>The AWS tag key an SSM tunnel looks up its server by.</comment>
+  </data>
+  <data name="SyncApprovalLabel_SsmTagValue" xml:space="preserve">
+    <value>Target tag value</value>
+    <comment>The AWS tag value an SSM tunnel looks up its server by.</comment>
+  </data>
+  <data name="SyncApprovalLabel_AwsProfile" xml:space="preserve">
+    <value>AWS profile</value>
+  </data>
+  <data name="SyncApprovalLabel_AwsRegion" xml:space="preserve">
+    <value>AWS region</value>
+  </data>
   <data name="SyncApprovalLabel_Encryption" xml:space="preserve">
     <value>Encryption</value>
   </data>
@@ -7379,6 +7420,28 @@ New fingerprint: {2}</value>
   </data>
   <data name="SyncApprovalWord_AuthWindows" xml:space="preserve">
     <value>Windows authentication</value>
+  </data>
+  <data name="SyncApprovalWord_TunnelKubectl" xml:space="preserve">
+    <value>kubectl port-forward</value>
+    <comment>A tunnel command's method. kubectl port-forward is the command's name; keep it as is.</comment>
+  </data>
+  <data name="SyncApprovalWord_TunnelAwsSsm" xml:space="preserve">
+    <value>AWS SSM Session</value>
+    <comment>A tunnel command's method: an AWS Systems Manager session.</comment>
+  </data>
+  <data name="SyncApprovalWord_TunnelCustomNotFromTeam" xml:space="preserve">
+    <value>Custom command (not used from a team)</value>
+    <comment>A tunnel command's method. TablePro never runs a custom command that came from Team Library.</comment>
+  </data>
+  <data name="SyncApprovalWord_SsmTargetInstance" xml:space="preserve">
+    <value>Instance ID</value>
+  </data>
+  <data name="SyncApprovalWord_SsmTargetTag" xml:space="preserve">
+    <value>Tag</value>
+  </data>
+  <data name="SyncApprovalNotFromTeam" xml:space="preserve">
+    <value>{0} (not used from a team)</value>
+    <comment>{0} is a tunnel command's method as another device sent it, one this version of TablePro never runs from Team Library.</comment>
   </data>
   <data name="SyncStatusNeedsRecoveryKey" xml:space="preserve">
     <value>Recovery key needed</value>

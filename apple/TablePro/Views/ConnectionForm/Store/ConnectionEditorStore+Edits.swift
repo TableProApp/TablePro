@@ -266,7 +266,11 @@ extension ConnectionEditorStore {
     // MARK: - Derived values for rows
 
     var availableTransports: [ConnectionTunnelKind?] {
-        ConnectionEditorEngine.availableTransports(draft, traits)
+        ConnectionEditorEngine.availableTransports(draft, traits, context)
+    }
+
+    var offeredTunnelMethods: [TunnelCommandMethod] {
+        ConnectionEditorEngine.offeredTunnelMethods(context)
     }
 
     var offeredSSLModes: [SSLMode] {

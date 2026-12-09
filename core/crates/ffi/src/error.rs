@@ -193,6 +193,14 @@ impl CoreError {
         }
     }
 
+    // No core transport runs a tunnel command (core ADR 0126).
+    pub(crate) fn tunnel_command_unsupported() -> Self {
+        Self::failed(
+            "transport.tunnel_command_unsupported",
+            "this app does not run tunnel commands",
+        )
+    }
+
     pub fn code(&self) -> &str {
         match self {
             Self::Cancelled => "cancelled",

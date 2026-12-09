@@ -24,6 +24,17 @@ struct TunnelCommandBuilderTests {
         return config
     }
 
+    private func awsTagConfig(key: String = "Name", value: String = "db-bastion") -> TunnelCommandConfiguration {
+        TunnelCommandConfiguration(
+            method: .awsSSM,
+            awsTargetKind: .tag,
+            awsTagKey: key,
+            awsTagValue: value,
+            awsProfile: "prod",
+            awsRegion: "eu-west-1"
+        )
+    }
+
     @Test("kubectl forwards the local port to the connection's own port")
     func kubectlArguments() throws {
         let invocation = try TunnelCommandBuilder.invocation(
@@ -75,8 +86,6 @@ struct TunnelCommandBuilderTests {
         ])
     }
 
-    /// Every preset flag is written `--flag=value`, so a value is a value even when it looks like
-    /// a flag. The two positional arguments a preset still needs are validated instead.
     @Test("a preset value that looks like a flag stays a value")
     func presetValuesCannotBecomeFlags() throws {
         var config = awsConfig()
@@ -285,5 +294,161 @@ struct TunnelCommandBuilderTests {
                 for: awsConfig(), localPort: 1, remoteHost: "db,localPortNumber=22", remotePort: 2
             )
         }
+    }
+
+    // The AWS CLI reads a parameter starting with file:// from that file and would send its contents as the target.
+    @Test("an SSM target the CLI would read as a file is refused in the form and at launch", arguments: [
+        "file://~/.aws/credentials", "fileb:///tmp/key", "FILE://x", "FileB://x",
+    ])
+    func awsFileTargetIsRefused(target: String) {
+        var config = awsConfig()
+        config.awsTarget = target
+        #expect(TunnelCommandBuilder.validationIssues(for: config).map { $0.field } == [.awsTarget])
+        #expect(throws: TunnelCommandRefusal.fileTarget(target)) {
+            _ = try TunnelCommandBuilder.invocation(for: config, localPort: 1, remoteHost: "h", remotePort: 2)
+        }
+    }
+
+    @Test("an empty SSM instance target keeps its message")
+    func awsEmptyTargetMessage() {
+        var config = awsConfig()
+        config.awsTarget = " "
+        #expect(TunnelCommandBuilder.validationIssues(for: config) == [TunnelCommandIssue(
+            field: .awsTarget,
+            message: String(localized: "An SSM target is required, such as i-0123456789abcdef0")
+        )])
+    }
+
+    @Test("each issue names the field it is about")
+    func issuesNameTheirField() {
+        var aws = awsConfig()
+        aws.awsProfile = "-p"
+        aws.awsRegion = "us east 1"
+        #expect(TunnelCommandBuilder.validationIssues(for: aws).map { $0.field } == [.awsProfile, .awsRegion])
+
+        var kubectl = kubectlConfig()
+        kubectl.kubernetesNamespace = "-n"
+        kubectl.kubernetesContext = "a b"
+        #expect(TunnelCommandBuilder.validationIssues(for: kubectl).map { $0.field } == [.kubernetesNamespace, .kubernetesContext])
+
+        kubectl.kubernetesResource = ""
+        #expect(TunnelCommandBuilder.validationIssues(for: kubectl).first?.field == .kubernetesResource)
+
+        let custom = TunnelCommandConfiguration(method: .custom, command: "forward 'open")
+        #expect(TunnelCommandBuilder.validationIssues(for: custom).map { $0.field } == [.command, .command])
+    }
+
+    @Test("a tag target needs a key and a value, and only the tag's own rows report")
+    func awsTagNeedsKeyAndValue() {
+        var config = awsTagConfig(key: " ", value: "")
+        config.awsTarget = ""
+        #expect(TunnelCommandBuilder.validationIssues(for: config).map { $0.field } == [.awsTagKey, .awsTagValue])
+
+        config.awsTagKey = String(repeating: "k", count: 129)
+        config.awsTagValue = String(repeating: "v", count: 257)
+        #expect(TunnelCommandBuilder.validationIssues(for: config).map { $0.field } == [.awsTagKey, .awsTagValue])
+
+        config.awsTagKey = String(repeating: "k", count: 128)
+        config.awsTagValue = String(repeating: "v", count: 256)
+        #expect(TunnelCommandBuilder.validationIssues(for: config).isEmpty)
+    }
+
+    @Test("a tag key and value may hold any text, since they reach the CLI only inside JSON")
+    func awsTagTakesAnyText() {
+        let config = awsTagConfig(key: "aws:autoscaling:groupName", value: "-blue green, file://x")
+        #expect(TunnelCommandBuilder.validationIssues(for: config).isEmpty)
+    }
+
+    @Test("a tag target is looked up with the preset's own CLI, profile and region")
+    func awsTagLookupArguments() throws {
+        let lookup = try #require(TunnelCommandBuilder.ssmTagLookup(for: awsTagConfig()))
+        #expect(lookup.executable == "aws")
+        #expect(lookup.arguments == [
+            "ssm",
+            "describe-instance-information",
+            #"--filters=[{"Key":"tag:Name","Values":["db-bastion"]}]"#,
+            "--output=json",
+            "--profile=prod",
+            "--region=eu-west-1"
+        ])
+    }
+
+    @Test("a comma, a quote or a file:// prefix in a tag value stays one value inside the JSON filter")
+    func awsTagValueStaysOneValue() throws {
+        let lookup = try #require(TunnelCommandBuilder.ssmTagLookup(for: awsTagConfig(value: #"a,b "c" file:///etc/hosts"#)))
+        let filters = try #require(lookup.arguments.first { $0.hasPrefix("--filters=") })
+        let json = Data(filters.dropFirst("--filters=".count).utf8)
+        let decoded = try #require(try JSONSerialization.jsonObject(with: json) as? [[String: Any]])
+        #expect(decoded.count == 1)
+        #expect(decoded.first?["Key"] as? String == "tag:Name")
+        #expect(decoded.first?["Values"] as? [String] == [#"a,b "c" file:///etc/hosts"#])
+    }
+
+    // Process hands an argument over decomposed, which would no longer match a precomposed tag.
+    @Test("a non-ASCII tag reaches the CLI as JSON escapes of its own code points")
+    func awsTagNonASCIIIsEscaped() throws {
+        let lookup = try #require(TunnelCommandBuilder.ssmTagLookup(for: awsTagConfig(value: "caf\u{E9}")))
+        let filters = try #require(lookup.arguments.first { $0.hasPrefix("--filters=") })
+        #expect(filters.unicodeScalars.allSatisfy { $0.isASCII })
+        #expect(filters.contains(#"caf\u00e9"#))
+        let json = Data(filters.dropFirst("--filters=".count).utf8)
+        let decoded = try #require(try JSONSerialization.jsonObject(with: json) as? [[String: Any]])
+        #expect(decoded.first?["Values"] as? [String] == ["caf\u{E9}"])
+    }
+
+    @Test("only a tag target has a lookup")
+    func lookupOnlyForTagTargets() {
+        #expect(TunnelCommandBuilder.ssmTagLookup(for: awsConfig()) == nil)
+        var kubectl = kubectlConfig()
+        kubectl.awsTargetKind = .tag
+        #expect(TunnelCommandBuilder.ssmTagLookup(for: kubectl) == nil)
+    }
+
+    @Test("the preview of a tag target shows the lookup, then the session to the instance it finds")
+    func awsTagPreviewShowsBothCommands() throws {
+        let preview = try #require(TunnelCommandBuilder.previewCommand(
+            for: awsTagConfig(), remoteHost: "db.internal", remotePort: 5_432
+        ))
+        let lines = preview.components(separatedBy: "\n")
+        #expect(lines.count == 2)
+        #expect(lines.first?.hasPrefix("aws ssm describe-instance-information ") == true)
+        #expect(lines.first?.contains(#"tag:Name"#) == true)
+        let placeholder = String(format: String(localized: "<instance tagged %1$@ = %2$@>"), "Name", "db-bastion")
+        #expect(lines.last?.hasPrefix("aws ssm start-session ") == true)
+        #expect(lines.last?.contains("--target=\(placeholder)") == true)
+        #expect(lines.last?.contains("localPortNumber={port}") == true)
+    }
+
+    @Test("an instance target's preview is the one session command")
+    func awsInstancePreviewIsOneLine() throws {
+        let preview = try #require(TunnelCommandBuilder.previewCommand(
+            for: awsConfig(), remoteHost: "db.internal", remotePort: 5_432
+        ))
+        #expect(!preview.contains("\n"))
+        #expect(preview.hasPrefix("aws ssm start-session --target=i-0123456789abcdef0"))
+    }
+
+    // Every member's core hides a team copy whose target is in no documented form, so the form asks before a publish.
+    @Test("a team copy takes only a documented SSM target", arguments: [
+        ("i-0123abcd", true), ("i-0123456789abcdef0", true), ("mi-0123456789abcdef0", true),
+        ("ecs:prod_0123abcd_0123abcd-1", true), ("sagemaker-cluster:abc_group-i-1", true),
+        ("i-0123", false), ("i-0123456789ABCDEF0", false), ("mi-0123", false), ("ecs:", false),
+        ("bastion", false), ("i-０１２３４５６７", false)
+    ])
+    func teamTargetForms(target: String, accepted: Bool) {
+        var config = awsConfig()
+        config.awsTarget = target
+
+        let issues = TunnelCommandBuilder.teamValidationIssues(for: config)
+
+        #expect(TunnelCommandBuilder.isDocumentedSSMTarget(target) == accepted)
+        #expect(issues.contains { $0.field == .awsTarget } == !accepted)
+        #expect(TunnelCommandBuilder.validationIssues(for: config).isEmpty)
+    }
+
+    @Test("a team copy's tag target and kubectl preset ask nothing more than any connection")
+    func teamRulesLeaveTagsAndKubectlAlone() {
+        #expect(TunnelCommandBuilder.teamValidationIssues(for: awsTagConfig()).isEmpty)
+        #expect(TunnelCommandBuilder.teamValidationIssues(for: kubectlConfig()).isEmpty)
     }
 }

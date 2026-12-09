@@ -166,7 +166,7 @@ struct ConnectionEditorEngineLocalSocketTests {
         draft.selectSSLMode(.required)
         draft.ssl.clientCertPath = "/tmp/client.crt"
 
-        #expect(ConnectionEditorEngine.availableTransports(draft, postgres) == [nil])
+        #expect(ConnectionEditorEngine.availableTransports(draft, postgres, EditorContext()) == [nil])
         #expect(postgres.supportsSSL)
         #expect(!ConnectionEditorEngine.showsSSL(draft, postgres))
         let layout = ConnectionEditorEngine.layout(draft, postgres, EditorContext())

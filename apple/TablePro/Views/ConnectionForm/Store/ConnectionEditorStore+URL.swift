@@ -128,7 +128,7 @@ extension ConnectionEditorStore {
             cancelTest()
             traits = ConnectionTypeTraits.live(for: state.draft.type, pluginManager: services.pluginManager)
         }
-        draft = ConnectionEditorEngine.normalized(state.draft, traits)
+        draft = ConnectionEditorEngine.normalized(state.draft, traits, context)
         secretReadings = state.secretReadings
         context.clearedSecrets = state.clearedSecrets
         refreshDerivedState()

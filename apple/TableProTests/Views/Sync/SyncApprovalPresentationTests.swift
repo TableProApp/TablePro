@@ -441,6 +441,159 @@ struct SyncApprovalPresentationTests {
         #expect(!pulled[0].contains("j1"))
     }
 
+    // MARK: - Tunnel command
+
+    @Test("An AWS SSM instance preset reads in the form's words, after SSH and before TLS, with only its own members")
+    func ssmInstancePreset() {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.newID),
+            name: "Orders",
+            isNew: true,
+            fields: [
+                ("/type", nil, "\"PostgreSQL\""),
+                ("/sslConfig/mode", nil, "\"Required\""),
+                ("/tunnelCommand/awsRegion", nil, "\"us-east-1\""),
+                ("/tunnelCommand/awsProfile", nil, "\"prod\""),
+                ("/tunnelCommand/awsTarget", nil, "\"i-0123456789abcdef0\""),
+                ("/tunnelCommand/awsTagKey", nil, "\"Name\""),
+                ("/tunnelCommand/kubernetesResource", nil, "\"service/postgres\""),
+                ("/tunnelCommand/command", nil, "\"nc db.internal 5432\""),
+                ("/tunnelCommand/executablePath", nil, "\"/tmp/aws\""),
+                ("/tunnelCommand/awsTargetKind", nil, "\"instance\""),
+                ("/tunnelCommand/method", nil, "\"awsSSM\""),
+                ("/host", nil, "\"db.internal\"")
+            ]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
+
+        #expect(item.rows.map(\.id) == [
+            "/type", "/host", "/tunnelCommand/method", "/tunnelCommand/awsTargetKind", "/tunnelCommand/awsTarget",
+            "/tunnelCommand/awsProfile", "/tunnelCommand/awsRegion", "/sslConfig/mode"
+        ])
+        #expect(item.rows.map(\.label) == [
+            String(localized: "Type"), String(localized: "Host"), String(localized: "Tunnel Method"),
+            String(localized: "Target Kind"), String(localized: "SSM Target"), String(localized: "AWS Profile"),
+            String(localized: "AWS Region"), String(localized: "SSL Mode")
+        ])
+        #expect(Self.row(item, "/tunnelCommand/method")?.to == .text(TunnelCommandMethod.awsSSM.displayName))
+        #expect(Self.row(item, "/tunnelCommand/awsTargetKind")?.to == .text(String(localized: "Instance ID")))
+        #expect(Self.row(item, "/tunnelCommand/awsTarget")?.to == .text("i-0123456789abcdef0"))
+        #expect(Self.row(item, "/tunnelCommand/awsProfile")?.to == .text("prod"))
+    }
+
+    @Test("An AWS SSM tag preset shows its tag as typed and hides the instance it no longer uses")
+    func ssmTagPreset() {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.newID),
+            name: "Orders",
+            isNew: true,
+            fields: [
+                ("/type", nil, "\"PostgreSQL\""),
+                ("/tunnelCommand/method", nil, "\"awsSSM\""),
+                ("/tunnelCommand/awsTargetKind", nil, "\"tag\""),
+                ("/tunnelCommand/awsTarget", nil, "\"i-0123456789abcdef0\""),
+                ("/tunnelCommand/awsTagValue", nil, "\"ops:pw@db-bastion?x\""),
+                ("/tunnelCommand/awsTagKey", nil, "\"Name\""),
+                ("/tunnelCommand/awsRegion", nil, "\"eu-west-1\"")
+            ]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
+
+        #expect(item.rows.map(\.id) == [
+            "/type", "/tunnelCommand/method", "/tunnelCommand/awsTargetKind", "/tunnelCommand/awsTagKey",
+            "/tunnelCommand/awsTagValue", "/tunnelCommand/awsRegion"
+        ])
+        #expect(Self.row(item, "/tunnelCommand/awsTargetKind")?.to == .text(String(localized: "Tag")))
+        #expect(Self.row(item, "/tunnelCommand/awsTagKey")?.label == String(localized: "Target Tag Key"))
+        #expect(Self.row(item, "/tunnelCommand/awsTagValue")?.label == String(localized: "Target Tag Value"))
+        #expect(Self.row(item, "/tunnelCommand/awsTagValue")?.to == .text("ops:pw@db-bastion?x"))
+    }
+
+    @Test("A kubectl preset shows its resource, namespace and context in order, whatever the driver")
+    func kubectlPreset() {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.newID),
+            name: "Orders",
+            isNew: true,
+            fields: [
+                ("/tunnelCommand/kubernetesContext", nil, "\"staging\""),
+                ("/tunnelCommand/awsTarget", nil, "\"i-0123456789abcdef0\""),
+                ("/tunnelCommand/awsProfile", nil, "\"prod\""),
+                ("/tunnelCommand/kubernetesNamespace", nil, "\"data\""),
+                ("/tunnelCommand/method", nil, "\"kubectl\""),
+                ("/tunnelCommand/kubernetesResource", nil, "\"service/postgres\"")
+            ]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: .none)
+
+        #expect(item.rows.map(\.id) == [
+            "/tunnelCommand/method", "/tunnelCommand/kubernetesResource", "/tunnelCommand/kubernetesNamespace",
+            "/tunnelCommand/kubernetesContext"
+        ])
+        #expect(item.rows.map(\.label) == [
+            String(localized: "Tunnel Method"), String(localized: "Kubernetes Resource"),
+            String(localized: "Kubernetes Namespace"), String(localized: "Kubernetes Context")
+        ])
+        #expect(Self.row(item, "/tunnelCommand/method")?.to == .text(TunnelCommandMethod.kubectl.displayName))
+        for member in ["method", "kubernetes_resource", "aws_target", "aws_tag_value", "aws_profile"] {
+            #expect(SyncApprovalPresentation.namesDestination(["tunnel_command", member]), "\(member)")
+        }
+    }
+
+    @Test("A custom, unknown or removed method reads as running nothing from a team, and its members hide")
+    func methodsATeamDoesNotRun() {
+        func changed(to method: String?) -> SyncApprovalItem {
+            let record = SyncApprovalFixture.approval(
+                SyncApprovalFixture.record(SyncApprovalFixture.changedID),
+                name: "Orders",
+                isNew: false,
+                fields: [
+                    ("/tunnelCommand/method", "\"kubectl\"", method.map(SyncApprovalFixture.json)),
+                    ("/tunnelCommand/kubernetesResource", "\"service/postgres\"", nil),
+                    ("/tunnelCommand/command", nil, "\"nc db.internal 5432\"")
+                ]
+            )
+            return SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
+        }
+
+        let custom = changed(to: "custom")
+        #expect(custom.rows.map(\.id) == ["/tunnelCommand/method"])
+        #expect(Self.row(custom, "/tunnelCommand/method")?.from == .text(TunnelCommandMethod.kubectl.displayName))
+        #expect(Self.row(custom, "/tunnelCommand/method")?.to == .text(String(localized: "Custom Command (not used from a team)")))
+
+        let unknown = changed(to: "gcloudIAP")
+        #expect(unknown.rows.map(\.id) == ["/tunnelCommand/method"])
+        #expect(Self.row(unknown, "/tunnelCommand/method")?.to == .text(
+            String(format: String(localized: "%@ (not used from a team)"), "gcloudIAP")
+        ))
+
+        let removed = changed(to: nil)
+        #expect(removed.rows.map(\.id) == ["/tunnelCommand/method"])
+        #expect(Self.row(removed, "/tunnelCommand/method")?.to == .notSet)
+    }
+
+    @Test("A tunnel member whose method the pull does not name shows, since nothing settles it")
+    func memberWithoutItsMethodShows() {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.changedID),
+            name: "Orders",
+            isNew: false,
+            fields: [
+                ("/tunnelCommand/awsTagValue", "\"db-a\"", "\"db-b\""),
+                ("/tunnelCommand/kubernetesContext", "\"staging\"", "\"prod\"")
+            ]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
+
+        #expect(item.rows.map(\.id) == ["/tunnelCommand/kubernetesContext", "/tunnelCommand/awsTagValue"])
+        #expect(Self.row(item, "/tunnelCommand/awsTagValue")?.from == .text("db-a"))
+        #expect(Self.row(item, "/tunnelCommand/awsTagValue")?.to == .text("db-b"))
+    }
+
     @Test("A key the Mac has no words for shows its hidden characters, in the label as in VoiceOver")
     func hostileLabelsVisible() {
         let record = SyncApprovalFixture.approval(

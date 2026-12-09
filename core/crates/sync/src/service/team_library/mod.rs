@@ -9,6 +9,7 @@ mod pass;
 mod plan;
 mod publish;
 mod secrets;
+mod tunnels;
 mod unsent;
 
 use std::collections::{BTreeSet, HashMap};

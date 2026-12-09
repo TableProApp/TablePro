@@ -70,7 +70,7 @@ internal extension DatabaseConnection {
                 .flatMap { UUID(uuidString: $0) }
                 .flatMap { resolvesSSHProfile($0) ? $0 : nil },
             credentialMode: credentialProfileId.map { CredentialMode.profile(id: $0) } ?? .inline,
-            tunnelCommandMode: settings.tunnelCommand.map { .inline(TunnelCommandConfiguration($0)) } ?? .disabled,
+            tunnelCommandMode: settings.tunnelCommand.flatMap { TunnelCommandConfiguration($0) }.map { .inline($0) } ?? .disabled,
             safeModeLevel: SafeModeLevel(wireValue: settings.safeModeLevel, isReadOnly: false),
             aiPolicy: settings.aiPolicy.flatMap { AIConnectionPolicy(rawValue: $0) },
             redisDatabase: settings.redisDatabase,

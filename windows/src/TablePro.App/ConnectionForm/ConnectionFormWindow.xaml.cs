@@ -828,7 +828,17 @@ public sealed partial class ConnectionFormWindow : Window
             {
                 try
                 {
-                    await _workbench.Core.TestConnectionAsync(record, draft.Secrets(), prompter, testing.Token).ConfigureAwait(true);
+                    if (_teamCopy is { } team)
+                    {
+                        await _workbench.Core.TestSharedRowAsync(team.Copy, record, draft.Secrets(), prompter, testing.Token)
+                            .ConfigureAwait(true);
+                    }
+                    else
+                    {
+                        await _workbench.Core.TestConnectionAsync(record, draft.Secrets(), prompter, testing.Token)
+                            .ConfigureAwait(true);
+                    }
+
                     break;
                 }
                 catch (TableProException exception) when (exception.Error.HostKey is { TrustAllowed: true } key && replaced.Add(key.Host))

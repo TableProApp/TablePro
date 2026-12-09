@@ -270,6 +270,26 @@ public sealed class TableProCore : IDisposable
         return [.. CoreCall.Run(() => _core.SharedRowLocalUses(row.Record, null)).Select(Mapping.LocalUse)];
     }
 
+    // A team's copy with the form's fields over it, tested as ConnectSharedRowAsync opens it: this computer's store
+    // never holds the copy, so TestConnectionAsync would test it without the team's settings.
+    public async Task TestSharedRowAsync(
+        TeamConnectionCopy row,
+        SavedConnection edited,
+        ConnectionSecrets secrets,
+        ICredentialPrompter? prompter = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        ArgumentNullException.ThrowIfNull(edited);
+        ArgumentNullException.ThrowIfNull(secrets);
+        var record = Mapping.Edited(row.Record, edited);
+        var typed = Mapping.Secrets(secrets);
+        using var adapter = prompter is null ? null : new CredentialPrompterAdapter(prompter);
+        using var registration = cancellationToken.Register(() => adapter?.Cancel());
+        await CoreCall.RunAsync(token => _core.TestSharedRow(record, typed, adapter, token), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     // Logs in with what a form holds, then closes the connection again.
     public async Task TestConnectionAsync(
         SavedConnection connection,

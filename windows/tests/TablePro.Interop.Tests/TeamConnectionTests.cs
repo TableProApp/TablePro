@@ -65,6 +65,30 @@ public sealed class TeamConnectionTests : IDisposable
         Assert.Equal("transport.refused", typed.Code);
     }
 
+    // A kubectl copy names localhost, so a test that dropped its tunnel would send the team's password to whatever
+    // listens there.
+    [Fact]
+    public async Task ATestOfACopyThroughATunnelCommandIsRefusedBeforeItDials()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var connection = new SavedConnection(Guid.NewGuid(), "cluster", "postgres", "localhost", 1, "shop", "app", TlsSettings.Disabled);
+        var plain = Copy(connection);
+        var tunnel = new Native.TunnelCommandRecord(
+            Native.TunnelCommandMethodTag.Kubectl, string.Empty, string.Empty, "data", "service/postgres", string.Empty,
+            Native.AwsTargetKindTag.Instance, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
+        var copy = new TeamConnectionCopy(
+            plain.Record with { Device = plain.Record.Device with { TunnelCommand = tunnel } }, "{}");
+
+        var refused = await Assert.ThrowsAsync<TableProException>(() => _core.TestSharedRowAsync(
+            copy, connection, new ConnectionSecrets(DatabasePassword: "the team's"), cancellationToken: cancellationToken));
+        var direct = await Assert.ThrowsAsync<TableProException>(() => _core.TestSharedRowAsync(
+            plain, connection, new ConnectionSecrets(DatabasePassword: "the team's"), cancellationToken: cancellationToken));
+
+        Assert.Equal("transport.tunnel_command_unsupported", refused.Code);
+        // Nothing listens on port 1, so the copy without a tunnel ends at the dial.
+        Assert.Equal("transport.refused", direct.Code);
+    }
+
     [Fact]
     public void TwoCopiesShareADestinationOnlyWhereTheirSecretsAreSealedForTheSamePlace()
     {

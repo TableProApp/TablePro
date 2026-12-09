@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 use tablepro_storage::{
-    CloudSqlAuth, CloudSqlProxy, CloudflareAuth, CloudflareTunnel, ConnectionDetails, ConnectionOrigin,
+    AwsTargetKind, CloudSqlAuth, CloudSqlProxy, CloudflareAuth, CloudflareTunnel, ConnectionDetails, ConnectionOrigin,
     CredentialPassword, CredentialProfile, CredentialReference, DeviceOnly, KnownOrigin, LocalPasswordSource,
     SocksProxy, SshProfile, SshRoute, SshRouteHop, SshRouteTarget, StorageError, TunnelCommand, TunnelCommandMethod,
     VaultAuth, VaultDatabaseRole,
@@ -162,6 +162,12 @@ pub enum TunnelCommandMethodTag {
     Custom,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AwsTargetKindTag {
+    Instance,
+    Tag,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct TunnelCommandRecord {
     pub method: TunnelCommandMethodTag,
@@ -170,7 +176,10 @@ pub struct TunnelCommandRecord {
     pub kubernetes_namespace: String,
     pub kubernetes_resource: String,
     pub kubernetes_context: String,
+    pub aws_target_kind: AwsTargetKindTag,
     pub aws_target: String,
+    pub aws_tag_key: String,
+    pub aws_tag_value: String,
     pub aws_profile: String,
     pub aws_region: String,
 }
@@ -238,15 +247,25 @@ impl ConnectionLibrary {
 
     pub async fn set_device_settings(&self, id: String, settings: DeviceSettingsRecord) -> Result<(), CoreError> {
         let id = parse_id(&id)?;
-        let device = DeviceOnly::from(settings);
+        let mut device = DeviceOnly::from(settings);
         let _held = self.hold_writes().await;
         self.blocking(move |store| {
-            let updated = store.update_blocking(id, |saved| saved.device = device)?;
+            let updated = store.update_blocking(id, |saved| {
+                keep_unknown_tunnel_members(&mut device, &saved.device);
+                saved.device = device;
+            })?;
             updated
                 .map(|_| ())
                 .ok_or(StorageError::ConnectionNotFound { id }.into())
         })
         .await
+    }
+}
+
+// A tunnel command keeps the members a newer build wrote, as a route does.
+fn keep_unknown_tunnel_members(next: &mut DeviceOnly, before: &DeviceOnly) {
+    if let (Some(next), Some(before)) = (next.tunnel_command.as_mut(), before.tunnel_command.as_ref()) {
+        next.unknown.clone_from(&before.unknown);
     }
 }
 
@@ -521,7 +540,13 @@ impl From<&DeviceOnly> for DeviceSettingsRecord {
                 kubernetes_namespace: command.kubernetes_namespace.clone(),
                 kubernetes_resource: command.kubernetes_resource.clone(),
                 kubernetes_context: command.kubernetes_context.clone(),
+                aws_target_kind: match command.aws_target_kind {
+                    AwsTargetKind::Instance => AwsTargetKindTag::Instance,
+                    AwsTargetKind::Tag => AwsTargetKindTag::Tag,
+                },
                 aws_target: command.aws_target.clone(),
+                aws_tag_key: command.aws_tag_key.clone(),
+                aws_tag_value: command.aws_tag_value.clone(),
                 aws_profile: command.aws_profile.clone(),
                 aws_region: command.aws_region.clone(),
             }),
@@ -575,9 +600,16 @@ impl From<DeviceSettingsRecord> for DeviceOnly {
                 kubernetes_namespace: command.kubernetes_namespace,
                 kubernetes_resource: command.kubernetes_resource,
                 kubernetes_context: command.kubernetes_context,
+                aws_target_kind: match command.aws_target_kind {
+                    AwsTargetKindTag::Instance => AwsTargetKind::Instance,
+                    AwsTargetKindTag::Tag => AwsTargetKind::Tag,
+                },
                 aws_target: command.aws_target,
+                aws_tag_key: command.aws_tag_key,
+                aws_tag_value: command.aws_tag_value,
                 aws_profile: command.aws_profile,
                 aws_region: command.aws_region,
+                unknown: BTreeMap::new(),
             }),
             tls_mode_unsettled: record.tls_mode_unsettled,
             ssh_profile_unlinked: record.ssh_profile_unlinked,

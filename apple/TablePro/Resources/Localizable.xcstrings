@@ -2815,6 +2815,9 @@
     "%@ (not sent: changed on the team since)" : {
 
     },
+    "%@ (not used from a team)" : {
+
+    },
     "%@ (reader)" : {
       "localizations" : {
         "fr" : {
@@ -9006,6 +9009,9 @@
           }
         }
       }
+    },
+    "%1$@ in namespace %2$@" : {
+
     },
     "%1$@ in SRID %2$d." : {
 
@@ -16424,6 +16430,9 @@
         }
       }
     },
+    "<instance tagged %1$@ = %2$@>" : {
+
+    },
     "=" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -22027,6 +22036,9 @@
         }
       }
     },
+    "A shared SSM target must be an instance ID such as i-0123456789abcdef0, or start with mi-, ecs: or sagemaker-cluster:" : {
+
+    },
     "A single cell still copies its value. Edit > Copy Special offers every format." : {
       "localizations" : {
         "fr" : {
@@ -22493,6 +22505,12 @@
         }
       }
     },
+    "A tag key can be at most 128 characters" : {
+
+    },
+    "A tag key is required, such as Name" : {
+
+    },
     "A tag named “%@” already exists." : {
       "localizations" : {
         "fr" : {
@@ -22532,6 +22550,15 @@
           }
         }
       }
+    },
+    "A tag value can be at most 256 characters" : {
+
+    },
+    "A tag value is required" : {
+
+    },
+    "A target cannot start with file:// or fileb://, which the AWS CLI reads as a file" : {
+
     },
     "A team" : {
 
@@ -36338,6 +36365,9 @@
     "Ask for the password every time" : {
 
     },
+    "Ask for the ssm:DescribeInstanceInformation permission, or use the instance ID." : {
+
+    },
     "Ask Once for Each Connection" : {
       "localizations" : {
         "fr" : {
@@ -43517,6 +43547,9 @@
         }
       }
     },
+    "Can't Publish to Team Library" : {
+
+    },
     "Can't reach a PGlite socket server at %@:%d. Start it with 'npx @electric-sql/pglite-socket', then try again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -48446,6 +48479,9 @@
       }
     },
     "Check the SSL mode and certificates in SSL/TLS." : {
+
+    },
+    "Check the tag, the AWS profile and the region. A new instance shows up once its SSM Agent has registered." : {
 
     },
     "Check the tunnel host and your network, then try again." : {
@@ -74081,6 +74117,9 @@
         }
       }
     },
+    "Custom Command (not used from a team)" : {
+
+    },
     "Custom Endpoint" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -88120,6 +88159,9 @@
         }
       }
     },
+    "Each connect uses an instance with this tag that Systems Manager reports online. Your AWS identity needs ssm:DescribeInstanceInformation." : {
+
+    },
     "Each connection signs in as a new database user. TablePro renews the lease while connected, revokes it on disconnect, and never saves the generated password." : {
 
     },
@@ -89348,6 +89390,9 @@
           }
         }
       }
+    },
+    "Edit the connection and use an instance ID such as i-0123456789abcdef0, or a tag, then publish again." : {
+
     },
     "Edit the import of %@" : {
 
@@ -94819,6 +94864,12 @@
           }
         }
       }
+    },
+    "Everyone on your team will see the host, port, user, database, SSH and tunnel settings, and can use the passwords, which are encrypted so only the team's members can read them. Publishing again updates the team's copy." : {
+
+    },
+    "Everyone on your team will see the host, port, user, database, SSH and tunnel settings. Publishing again updates the team's copy. Your team doesn't sync passwords, so they are not included." : {
+
     },
     "Everything" : {
       "localizations" : {
@@ -119807,6 +119858,9 @@
         }
       }
     },
+    "instance %@" : {
+
+    },
     "Instance connection name" : {
       "localizations" : {
         "fr" : {
@@ -125172,6 +125226,15 @@
           }
         }
       }
+    },
+    "Kubernetes Context" : {
+
+    },
+    "Kubernetes Namespace" : {
+
+    },
+    "Kubernetes Resource" : {
+
     },
     "Label" : {
       "localizations" : {
@@ -146577,6 +146640,9 @@
         }
       }
     },
+    "No EC2 instance tagged %1$@ = %2$@ is online in Systems Manager, which lists %3$@." : {
+
+    },
     "No Element Selected" : {
       "localizations" : {
         "fr" : {
@@ -147122,6 +147188,12 @@
           }
         }
       }
+    },
+    "No instance tagged %1$@ = %2$@ is registered with Systems Manager in %3$@." : {
+
+    },
+    "No instance tagged %1$@ = %2$@ is registered with Systems Manager." : {
+
     },
     "No integer type holds larger values." : {
 
@@ -217026,6 +217098,9 @@
     "SSL/TLS settings" : {
 
     },
+    "SSM Target" : {
+
+    },
     "SSO portal returned HTTP %lld for profile \"%@\"." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -217437,6 +217512,9 @@
           }
         }
       }
+    },
+    "Start the instance or wait for its SSM Agent to reconnect." : {
+
     },
     "Start the Team Key Over" : {
 
@@ -226901,6 +226979,9 @@
     "TablePro is turned off in %1$@. Turn it on in %1$@'s MCP settings to use it." : {
 
     },
+    "TablePro looks for it on its own PATH and in %@. A shared connection cannot name its path, so install it in one of these folders." : {
+
+    },
     "TablePro masked columns that look sensitive. Check them before sharing." : {
       "localizations" : {
         "fr" : {
@@ -228310,6 +228391,9 @@
         }
       }
     },
+    "Tag Key" : {
+
+    },
     "Tag name" : {
       "localizations" : {
         "fr" : {
@@ -228389,6 +228473,9 @@
           }
         }
       }
+    },
+    "Tag Value" : {
+
     },
     "Tags" : {
       "localizations" : {
@@ -228643,6 +228730,12 @@
         }
       }
     },
+    "Target ID" : {
+
+    },
+    "Target Kind" : {
+
+    },
     "Target table for SQL output when exporting a query" : {
       "localizations" : {
         "fr" : {
@@ -228682,6 +228775,12 @@
           }
         }
       }
+    },
+    "Target Tag Key" : {
+
+    },
+    "Target Tag Value" : {
+
     },
     "target value, differs" : {
       "localizations" : {
@@ -231481,6 +231580,9 @@
         }
       }
     },
+    "The AWS CLI printed output TablePro could not read." : {
+
+    },
     "The AWS credentials for this profile have expired. Sign in again and retry." : {
       "localizations" : {
         "fr" : {
@@ -233884,6 +233986,9 @@
     "The CSV data has no header row." : {
 
     },
+    "the current context" : {
+
+    },
     "The Dameng connection is closed." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -234342,6 +234447,9 @@
           }
         }
       }
+    },
+    "the default credential chain" : {
+
     },
     "The default of column %@ cannot be written as SQL." : {
       "extractionState" : "manual",
@@ -236134,6 +236242,15 @@
           }
         }
       }
+    },
+    "The instance tagged %1$@ = %2$@ could not be looked up:\n\n%3$@" : {
+
+    },
+    "The instance tagged %1$@ = %2$@ could not be looked up." : {
+
+    },
+    "the instance tagged %1$@=%2$@" : {
+
     },
     "The integer at byte %lld is out of range." : {
 
@@ -243988,6 +244105,9 @@
         }
       }
     },
+    "The tunnel command of %@ has a value your teammates' Macs would refuse." : {
+
+    },
     "The tunnel command stopped." : {
 
     },
@@ -244000,6 +244120,9 @@
           }
         }
       }
+    },
+    "The tunnel was not started: the AWS CLI would read the SSM target %@ from a file." : {
+
     },
     "The tunnel was not started: the host %@ is not a DNS name or an IP address." : {
 
@@ -257387,6 +257510,9 @@
           }
         }
       }
+    },
+    "Tunnel Method" : {
+
     },
     "Turn a described schema change into migration statements plus the rollback, for this engine" : {
       "localizations" : {
@@ -272765,6 +272891,9 @@
           }
         }
       }
+    },
+    "Your AWS identity cannot list Systems Manager instances." : {
+
     },
     "Your browser opens to sign in once per launch. The role must allow http://localhost:8250/oidc/callback." : {
       "localizations" : {
