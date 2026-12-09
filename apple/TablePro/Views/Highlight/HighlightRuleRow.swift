@@ -132,14 +132,7 @@ struct HighlightRuleRow: View {
 
     private var operatorMenu: some View {
         Menu {
-            Picker(String(localized: "Rule operator"), selection: operatorSelection) {
-                ForEach(FilterOperator.allCases) { filterOperator in
-                    Text(filterOperator.displayName)
-                        .tag(filterOperator)
-                }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
+            FilterOperatorChoices(selection: operatorSelection)
 
             if rule.filterOperator.supportsCaseSensitivity {
                 Divider()

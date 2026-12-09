@@ -68,7 +68,7 @@ enum FilterOperator: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    // Words, not SQL: the bar's SQL mode is where the clause itself is written.
+    // Words lead, so a reader who knows no SQL can pick one; menus show `symbol` under it.
     var displayName: String {
         switch self {
         case .equal: return String(localized: "equals")
@@ -92,7 +92,8 @@ enum FilterOperator: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    /// SQL operator symbol for visual recognition in menus
+    // The generic form of the SQL the filter writes. An engine can spell it its own way: ILIKE when PostgreSQL
+    // ignores case, ~ or REGEXP_LIKE for a pattern, LENGTH(c) = 0 for empty on Oracle.
     var symbol: String {
         switch self {
         case .equal: return "="
@@ -101,15 +102,18 @@ enum FilterOperator: String, CaseIterable, Identifiable, Codable {
         case .greaterOrEqual: return ">="
         case .lessThan: return "<"
         case .lessOrEqual: return "<="
-        case .contains: return "LIKE %..%"
-        case .notContains: return "NOT LIKE %..%"
-        case .startsWith: return "LIKE ..%"
-        case .endsWith: return "LIKE %.."
-        case .inList: return "IN (..)"
-        case .notInList: return "NOT IN (..)"
-        case .between: return "BETWEEN"
-        case .regex: return "~"
-        case .isNull, .isNotNull, .isEmpty, .isNotEmpty: return ""
+        case .contains: return "LIKE %…%"
+        case .notContains: return "NOT LIKE %…%"
+        case .startsWith: return "LIKE …%"
+        case .endsWith: return "LIKE %…"
+        case .isNull: return "IS NULL"
+        case .isNotNull: return "IS NOT NULL"
+        case .isEmpty: return "IS NULL OR = ''"
+        case .isNotEmpty: return "IS NOT NULL AND != ''"
+        case .inList: return "IN (…)"
+        case .notInList: return "NOT IN (…)"
+        case .between: return "BETWEEN … AND …"
+        case .regex: return "REGEXP"
         }
     }
 }

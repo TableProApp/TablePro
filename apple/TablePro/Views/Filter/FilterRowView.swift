@@ -323,13 +323,7 @@ struct FilterRowView: View {
 
     private var operatorMenu: some View {
         Menu {
-            Picker(String(localized: "Filter operator"), selection: operatorSelection) {
-                ForEach(FilterOperator.allCases) { op in
-                    Text(op.displayName).tag(op)
-                }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
+            FilterOperatorChoices(selection: operatorSelection)
 
             if casePresentation.showsControl {
                 Divider()

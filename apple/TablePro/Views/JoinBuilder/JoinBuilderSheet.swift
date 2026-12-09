@@ -240,16 +240,18 @@ private struct JoinBuilderDetails: View {
                 }
             }
             .labelsHidden()
-            Picker(String(localized: "Filter operator"), selection: Binding(
-                get: { filter.filterOperator },
-                set: { op in model.updateFilter(filter.id) { $0.filterOperator = op } }
-            )) {
-                ForEach(FilterOperator.allCases) { op in
-                    Text(op.displayName).tag(op)
-                }
+            Menu {
+                FilterOperatorChoices(selection: Binding(
+                    get: { filter.filterOperator },
+                    set: { op in model.updateFilter(filter.id) { $0.filterOperator = op } }
+                ))
+            } label: {
+                Text(filter.filterOperator.displayName)
+                    .accessibilityLabel(String(localized: "Filter operator"))
             }
-            .labelsHidden()
+            .menuStyle(.button)
             .fixedSize()
+            .accessibilityValue(filter.filterOperator.displayName)
             if filter.filterOperator.requiresValue {
                 TextField(String(localized: "Value"), text: Binding(
                     get: { filter.value },
