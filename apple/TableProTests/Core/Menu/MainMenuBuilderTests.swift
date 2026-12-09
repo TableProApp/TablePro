@@ -1422,14 +1422,17 @@ struct DataSetValueMenuTests {
         try #require(data.items.first { $0.title == String(localized: "Set Value") })
     }
 
-    @Test("Set Value sits between Duplicate Row and Edit Value, outside the data file section")
+    // The row commands come first, Add, Duplicate and Delete, then the value commands.
+    @Test("Set Value sits between Delete Rows and Edit Value, outside the data file section")
     func placement() throws {
         let data = try dataMenu()
         let titles = data.items.map(\.title)
         let duplicate = try #require(titles.firstIndex(of: String(localized: "Duplicate Row")))
+        let delete = try #require(titles.firstIndex(of: String(localized: "Delete Rows")))
         let setValue = try #require(titles.firstIndex(of: String(localized: "Set Value")))
         let editValue = try #require(titles.firstIndex(of: String(localized: "Edit Value")))
-        #expect(duplicate + 1 == setValue)
+        #expect(duplicate + 1 == delete)
+        #expect(delete + 1 == setValue)
         #expect(setValue + 1 == editValue)
 
         let item = data.items[setValue]
