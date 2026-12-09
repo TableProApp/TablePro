@@ -207,8 +207,8 @@ struct WindowOpenerTests {
 
     @Test("Get Started's Sign In… opens the sign-in sheet, and its theme item Settings > Appearance")
     func getStartedSignsIn() {
-        WelcomeGetStartedItem.Kind.signIn.perform()
-        WelcomeGetStartedItem.Kind.theme.perform()
+        WelcomeGetStartedItem.Kind.signIn.perform(openSample: {})
+        WelcomeGetStartedItem.Kind.theme.perform(openSample: {})
 
         #expect(opened.settings == [.signIn(entersCompanyServer: false), .open(.root(.appearance))])
     }

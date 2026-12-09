@@ -22,6 +22,14 @@ struct WelcomeGetStartedTests {
         #expect(sample.actionTitle == String(localized: "Open Sample"))
     }
 
+    @Test("The sample row's button opens the sample and nothing else")
+    @MainActor
+    func sampleRowOpensTheSample() {
+        var opened = 0
+        WelcomeGetStartedItem.Kind.sample.perform(openSample: { opened += 1 })
+        #expect(opened == 1)
+    }
+
     @Test("The first-run pane leads with New Connection, then the sample, then another app's connections when found")
     func firstRunActions() {
         #expect(WelcomeFirstRunAction.primary == .newConnection)

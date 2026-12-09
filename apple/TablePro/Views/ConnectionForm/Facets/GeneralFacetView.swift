@@ -99,7 +99,7 @@ struct GeneralFacetView: View {
                 String(localized: "Host"),
                 text: store.hostBinding(undoManager: undoManager),
                 prompt: store.traits.defaultHost ?? "localhost",
-                subtitle: ConnectionFieldHelp.host(store.traits),
+                subtitle: ConnectionFieldHelp.host(store.traits, transport: store.draft.transport),
                 row: .builtIn(.host),
                 store: store
             )

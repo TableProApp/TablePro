@@ -19,12 +19,18 @@ struct ConnectionFieldHelpTests {
         (nil, true), ("localhost", true), ("127.0.0.1", true), ("::1", true), ("db.example.com", false),
     ])
     func hostHelp(defaultHost: String?, isThisMac: Bool) {
-        let help = ConnectionFieldHelp.host(Self.traits(defaultHost: defaultHost))
+        let help = ConnectionFieldHelp.host(Self.traits(defaultHost: defaultHost), transport: nil)
         if isThisMac {
             #expect(help == String(localized: "The server's address. Leave empty for this Mac."))
         } else {
             #expect(help == String(localized: "The server's address."))
         }
+    }
+
+    @Test("Through a tunnel an empty host is the far end's, never this Mac", arguments: ConnectionTunnelKind.allCases)
+    func hostHelpThroughATunnel(transport: ConnectionTunnelKind) {
+        #expect(ConnectionFieldHelp.host(Self.traits(defaultHost: "localhost"), transport: transport)
+            == String(localized: "The server's address."))
     }
 
     @Test("Port names the engine's usual port, and says nothing when there is none")

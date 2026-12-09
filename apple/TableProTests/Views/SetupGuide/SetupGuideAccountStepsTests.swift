@@ -3,6 +3,7 @@
 //  TableProTests
 //
 
+import Combine
 import Foundation
 @testable import TablePro
 import Testing
@@ -19,7 +20,10 @@ struct SetupGuideAccountStepsTests {
         var endings: [SetupGuideEnding] = []
     }
 
-    private static func model(_ account: Account) -> SetupGuideModel {
+    private static func model(
+        _ account: Account,
+        outsideChanges: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher()
+    ) -> SetupGuideModel {
         let model = SetupGuideModel(dependencies: SetupGuideModel.Dependencies(
             probe: { [] },
             scan: { [] },
@@ -32,7 +36,8 @@ struct SetupGuideAccountStepsTests {
             isSignedIn: { account.signedIn },
             offersUsageData: { account.usageAllowed },
             sharesUsageData: { account.shares },
-            setSharesUsageData: { account.writes.append($0) }
+            setSharesUsageData: { account.writes.append($0) },
+            outsideChanges: outsideChanges
         ))
         model.onEnd = { account.endings.append($0) }
         model.choose(.newConnection)
@@ -218,5 +223,24 @@ struct SetupGuideAccountStepsTests {
         #expect(model.step == .options)
         #expect(model.stepCount == 3, "Back went past Sign In, so the page no longer counts")
         #expect(model.position(of: .options) == 2)
+    }
+
+    @Test("A policy or sign-in change made outside the guide redraws its count")
+    func outsideChangeRedrawsTheCount() {
+        let account = Account()
+        account.signedIn = true
+        let changes = PassthroughSubject<Void, Never>()
+        let model = Self.model(account, outsideChanges: changes.eraseToAnyPublisher())
+        #expect(model.stepCount == 3)
+        var redraws = 0
+        let watch = model.objectWillChange.sink { redraws += 1 }
+        defer { watch.cancel() }
+
+        account.usageAllowed = false
+        changes.send()
+
+        #expect(redraws == 1)
+        #expect(model.stepCount == 2)
+        #expect(model.primaryTitle == String(localized: "Add Connection"))
     }
 }

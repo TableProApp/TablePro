@@ -9,10 +9,11 @@ import Foundation
 enum ConnectionFieldHelp {
     private static let thisMac: Set<String> = ["localhost", "127.0.0.1", "::1"]
 
-    // An empty host connects to the engine's default host, so "this Mac" holds only when that default is a loopback.
-    static func host(_ traits: ConnectionTypeTraits) -> String {
+    // An empty host is the engine's default host, as seen from the tunnel's far end when there is one, so "this Mac"
+    // holds only for a direct connection whose default is a loopback.
+    static func host(_ traits: ConnectionTypeTraits, transport: ConnectionTunnelKind?) -> String {
         let fallback = (traits.defaultHost ?? "localhost").lowercased()
-        return thisMac.contains(fallback)
+        return transport == nil && thisMac.contains(fallback)
             ? String(localized: "The server's address. Leave empty for this Mac.")
             : String(localized: "The server's address.")
     }

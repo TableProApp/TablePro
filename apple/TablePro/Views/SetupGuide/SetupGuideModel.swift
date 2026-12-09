@@ -87,6 +87,8 @@ internal final class SetupGuideModel: ObservableObject {
         var offersUsageData: @MainActor () -> Bool = { false }
         var sharesUsageData: @MainActor () -> Bool = { false }
         var setSharesUsageData: @MainActor (Bool) -> Void = { _ in }
+        // A sign-in or a policy change made outside the guide changes its path, so the count it shows is redrawn.
+        var outsideChanges: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher()
 
         @MainActor internal static var live: Dependencies {
             Dependencies(
@@ -101,7 +103,10 @@ internal final class SetupGuideModel: ObservableObject {
                 isSignedIn: { AccountServices.shared.isSignedIn || AccountServices.shared.hasLicenseKeyToExchange },
                 offersUsageData: { ManagedPolicyCenter.shared.snapshot.allowsUsageData },
                 sharesUsageData: { AppSettingsManager.shared.general.shareAnalytics },
-                setSharesUsageData: { AppSettingsManager.shared.general.shareAnalytics = $0 }
+                setSharesUsageData: { AppSettingsManager.shared.general.shareAnalytics = $0 },
+                outsideChanges: ManagedPolicyCenter.shared.$snapshot.dropFirst().map { _ in }
+                    .merge(with: FeatureAccess.shared.$state.dropFirst().map { _ in })
+                    .eraseToAnyPublisher()
             )
         }
     }
@@ -143,6 +148,7 @@ internal final class SetupGuideModel: ObservableObject {
     private let dependencies: Dependencies
     private var hasEnded = false
     private var probeTask: Task<Void, Never>?
+    private var outsideChangesForwarding: AnyCancellable?
     private var probeDeadline: Task<Void, Never>?
     private var scanTask: Task<Void, Never>?
     private var readTask: Task<Void, Never>?
@@ -151,6 +157,8 @@ internal final class SetupGuideModel: ObservableObject {
 
     internal init(dependencies: Dependencies = .live) {
         self.dependencies = dependencies
+        outsideChangesForwarding = dependencies.outsideChanges
+            .sink { [weak self] in self?.objectWillChange.send() }
     }
 
     // MARK: - Navigation
