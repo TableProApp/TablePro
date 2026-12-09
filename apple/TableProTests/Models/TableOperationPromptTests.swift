@@ -39,7 +39,7 @@ struct TableOperationPromptTests {
 
     @Test("Truncate single table names the table")
     func truncateSingleTableMessage() {
-        #expect(prompt(.truncate, tableName: "orders").messageText == "Delete all rows from 'orders'?")
+        #expect(prompt(.truncate, tableName: "orders").messageText == "Delete all rows from \u{201C}orders\u{201D}?")
     }
 
     @Test("Truncate multiple tables counts them")

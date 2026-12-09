@@ -65,12 +65,12 @@ struct CSVImportOptionsView: View {
                 }
 
                 GridRow {
-                    Text("Text for no value (NULL):")
+                    Text(String(localized: "Text for no value (NULL):", bundle: .main))
                     TextField(String(localized: "Text for no value (NULL)", bundle: .main), text: $plugin.settings.nullString, prompt: Text(verbatim: "\\N"))
                         .textFieldStyle(.roundedBorder)
                         .labelsHidden()
                         .frame(width: 170)
-                        .help("A value in the file that means no value (NULL), for example \\N.")
+                        .help(String(localized: "A value in the file that means no value (NULL), for example \\N.", bundle: .main))
                 }
             }
 
@@ -80,10 +80,10 @@ struct CSVImportOptionsView: View {
 
                 Toggle("Trim leading and trailing spaces", isOn: $plugin.settings.trimWhitespace)
 
-                Toggle("Import empty fields as no value (NULL)", isOn: $plugin.settings.emptyAsNull)
-                    .help("Turn off to import an empty field as empty text.")
+                Toggle(String(localized: "Import empty fields as no value (NULL)", bundle: .main), isOn: $plugin.settings.emptyAsNull)
+                    .help(String(localized: "Turn off to import an empty field as empty text.", bundle: .main))
 
-                Toggle("Wrap in transaction", isOn: $plugin.settings.wrapInTransaction)
+                Toggle(String(localized: "Wrap in transaction", bundle: .main), isOn: $plugin.settings.wrapInTransaction)
                     .disabled(plugin.settings.errorHandling == .skipAndContinue)
                     .help(plugin.settings.errorHandling == .skipAndContinue
                         ? String(localized: "Not available in skip-and-continue mode")

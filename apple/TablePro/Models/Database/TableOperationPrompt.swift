@@ -21,7 +21,7 @@ internal struct TableOperationPrompt: Equatable {
         case .truncate:
             return tableCount > 1
                 ? String(format: String(localized: "Delete all rows from %d tables?"), tableCount)
-                : String(format: String(localized: "Delete all rows from '%@'?"), tableName)
+                : String(format: String(localized: "Delete all rows from \u{201C}%@\u{201D}?"), tableName)
         }
     }
 

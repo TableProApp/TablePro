@@ -12,13 +12,13 @@ struct CSVExportOptionsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 8) {
-                Toggle("Write an empty field for no value (NULL)", isOn: $plugin.settings.convertNullToEmpty)
+                Toggle(String(localized: "Write an empty field for no value (NULL)", bundle: .main), isOn: $plugin.settings.convertNullToEmpty)
                     .toggleStyle(.checkbox)
 
-                Toggle("Replace line breaks with spaces", isOn: $plugin.settings.convertLineBreakToSpace)
+                Toggle(String(localized: "Replace line breaks with spaces", bundle: .main), isOn: $plugin.settings.convertLineBreakToSpace)
                     .toggleStyle(.checkbox)
 
-                Toggle("Put column names in the first row", isOn: $plugin.settings.includeFieldNames)
+                Toggle(String(localized: "Put column names in the first row", bundle: .main), isOn: $plugin.settings.includeFieldNames)
                     .toggleStyle(.checkbox)
 
                 Toggle("Sanitize formula-like values", isOn: $plugin.settings.sanitizeFormulas)
@@ -45,7 +45,7 @@ struct CSVExportOptionsView: View {
                     .frame(width: 140, alignment: .trailing)
                 }
 
-                Toggle("Add a byte order mark for Excel on Windows", isOn: $plugin.settings.writesByteOrderMark)
+                Toggle(String(localized: "Add a byte order mark for Excel on Windows", bundle: .main), isOn: $plugin.settings.writesByteOrderMark)
                     .toggleStyle(.checkbox)
                     .disabled(!plugin.settings.encoding.supportsByteOrderMark)
                     .padding(.leading, 20)
