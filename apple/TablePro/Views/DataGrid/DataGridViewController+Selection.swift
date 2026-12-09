@@ -120,6 +120,16 @@ extension DataGridViewController {
         return true
     }
 
+    // A grid sized to its rows scrolls none of them, so the page it sits in moves instead.
+    func scrollPage(up: Bool) {
+        let scrollView = model.configuration.fitsRows ? container.enclosingScrollView : main.scrollView
+        if up {
+            scrollView?.pageUp(nil)
+        } else {
+            scrollView?.pageDown(nil)
+        }
+    }
+
     func widenSelectionToRows() {
         applyKeyboardSelection(GridSelectionReducer.widenToRows(model.selection, in: selectionContext))
     }

@@ -67,8 +67,17 @@ internal final class WorkspaceRailOutlineView: NSOutlineView, ContextMenuRowIden
     }
 
     override internal func keyDown(with event: NSEvent) {
-        guard !interpretCommandKey(event) else { return }
+        guard !interpretCommandKey(event), !interpretPageKey(event) else { return }
         super.keyDown(with: event)
+    }
+
+    // NSResponder implements neither, so neither calls super.
+    override internal func scrollPageUp(_ sender: Any?) {
+        enclosingScrollView?.pageUp(sender)
+    }
+
+    override internal func scrollPageDown(_ sender: Any?) {
+        enclosingScrollView?.pageDown(sender)
     }
 
     override internal func accessibilityPerformShowMenu() -> Bool {
