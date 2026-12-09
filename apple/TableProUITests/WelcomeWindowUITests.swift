@@ -39,7 +39,7 @@ final class WelcomeWindowUITests: UITestCase {
         XCTAssertTrue(waitForClickableRows(in: dataGrid(in: window)), "The sample must open Track with its rows")
         // The accessibility title joins the subtitle, which names the connection.
         XCTAssertTrue(
-            waitForPredicate(timeout: 10) { window.title.hasPrefix("Track – Chinook (Sample)") },
+            waitForPredicate(timeout: 10) { window.title.hasPrefix("Track – Music Store (Sample)") },
             "The window must name the open table, then the sample connection, it reads '\(window.title)'"
         )
         XCTAssertFalse(welcome.exists, "Opening the sample takes the place of the welcome window")

@@ -35,7 +35,7 @@ internal final class SettingsWindowController: NSWindowController, NSWindowDeleg
         controller.showAndActivate()
     }
 
-    // Every sign-in outside the Welcome Tour lands here: Settings > Account with its sign-in sheet.
+    // Every sign-in outside the setup guide lands here: Settings > Account with its sign-in sheet.
     internal static func presentSignIn(entersCompanyServer: Bool) {
         let controller = sharedController(opening: .root(.account))
         controller.requestSignIn(entersCompanyServer: entersCompanyServer)

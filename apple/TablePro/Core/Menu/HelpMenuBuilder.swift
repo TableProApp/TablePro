@@ -12,6 +12,10 @@ enum HelpMenuBuilder {
     static func build() -> NSMenuItem {
         MenuItemFactory.menu(String(localized: "Help"), items: [
             MenuItemFactory.item(
+                String(localized: "Getting Started"),
+                action: #selector(AppDelegate.openGettingStarted(_:))
+            ),
+            MenuItemFactory.item(
                 String(localized: "Documentation"),
                 action: #selector(AppDelegate.openDocumentation(_:))
             ),
@@ -21,7 +25,7 @@ enum HelpMenuBuilder {
             ),
             MenuItemFactory.separator,
             MenuItemFactory.item(
-                String(localized: "Welcome Tour"),
+                String(localized: "Set Up TablePro…"),
                 action: #selector(AppDelegate.showSetupGuide(_:))
             ),
             MenuItemFactory.item(
@@ -37,10 +41,18 @@ enum HelpMenuBuilder {
                 String(localized: "Report an Issue"),
                 action: #selector(AppDelegate.reportAnIssue(_:))
             ),
+            // Validation retitles it for someone who has paid, whose window offers no license.
             MenuItemFactory.item(
-                String(localized: "Support TablePro"),
+                String(localized: "Buy a License…"),
                 action: #selector(AppDelegate.showSupport(_:))
             )
         ])
+    }
+
+    static func supportTitle(for audience: SupportAudience) -> String {
+        switch audience {
+        case .prospect: String(localized: "Buy a License…")
+        case .supporter: String(localized: "Support TablePro")
+        }
     }
 }

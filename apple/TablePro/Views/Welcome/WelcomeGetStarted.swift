@@ -7,13 +7,15 @@ import SwiftUI
 
 internal struct WelcomeGetStartedItem: Identifiable, Equatable {
     internal enum Kind: String {
+        case sample
         case connection
         case theme
         case signIn
 
         @MainActor
-        internal func perform(opener: WindowOpener = .shared) {
+        internal func perform(opener: WindowOpener = .shared, openSample: @MainActor () -> Void) {
             switch self {
+            case .sample: openSample()
             case .connection: opener.openConnectionForm()
             case .theme: opener.openSettings(tab: .appearance)
             case .signIn: opener.openAccountSignIn()
@@ -30,8 +32,16 @@ internal struct WelcomeGetStartedItem: Identifiable, Equatable {
     internal var id: String { kind.rawValue }
 
     // Only what a first launch can still do from an empty library; an item a person finished says so by its symbol.
+    // The sample leads, since it needs nothing set up.
     internal static func items(isSignedIn: Bool) -> [WelcomeGetStartedItem] {
         [
+            WelcomeGetStartedItem(
+                kind: .sample,
+                title: String(localized: "Explore the sample database"),
+                actionTitle: String(localized: "Open Sample"),
+                symbolName: "music.note.list",
+                isDone: false
+            ),
             WelcomeGetStartedItem(
                 kind: .connection,
                 title: String(localized: "Add your first connection"),
@@ -60,6 +70,7 @@ internal struct WelcomeGetStartedItem: Identifiable, Equatable {
 // Sits under the empty library's own state and replaces none of its actions.
 internal struct WelcomeGetStarted: View {
     @ObservedObject var access: FeatureAccess
+    let openSample: @MainActor () -> Void
 
     var body: some View {
         GroupBox {
@@ -88,7 +99,7 @@ internal struct WelcomeGetStarted: View {
                 .symbolRenderingMode(.hierarchical)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !item.isDone {
-                Button(item.actionTitle) { item.kind.perform() }
+                Button(item.actionTitle) { item.kind.perform(openSample: openSample) }
                     .controlSize(.small)
                     .accessibilityIdentifier("welcome-get-started-\(item.kind.rawValue)")
             }

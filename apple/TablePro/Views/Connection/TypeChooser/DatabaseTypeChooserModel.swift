@@ -41,7 +41,9 @@ final class DatabaseTypeChooserModel: ObservableObject {
 
     convenience init(types: [DatabaseType]? = nil) {
         let types = types ?? PluginManager.shared.allAvailableDatabaseTypes
-        self.init(catalog: ConnectionEngineCatalog(engines: types.map(ConnectionEngine.init(type:))))
+        self.init(catalog: ConnectionEngineCatalog(engines: types.map { type in
+            ConnectionEngine(type: type, needsInstall: DatabaseTypeInstallCheck.requirement(for: type) == .install)
+        }))
     }
 
     func preselect(_ type: DatabaseType?) {

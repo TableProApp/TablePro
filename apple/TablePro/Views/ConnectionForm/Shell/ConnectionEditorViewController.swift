@@ -315,12 +315,14 @@ final class ConnectionEditorViewController: NSViewController {
         }
     }
 
-    // The Cancel button answers Escape as a key equivalent before a text view sees the key, so the edit is ended here
-    // instead; an Escape with no field being edited reaches Cancel and its close guard.
+    // Cancel answers Escape before a text view sees it, so a field's edit ends here first. With nothing changed the
+    // same press goes on to Cancel; a code editor and text an input method is composing keep it.
     func consumesKeyDown(_ event: NSEvent) -> Bool {
         guard let window = view.window, ConnectionEditorEscape.endsEditing(event, in: window) else { return false }
-        _ = endEditing()
-        return true
+        let editor = window.firstResponder as? NSTextView
+        let keepsThePress = editor?.isFieldEditor != true || editor?.hasMarkedText() == true
+        guard endEditing() else { return true }
+        return keepsThePress || store.hasUnsavedChanges
     }
 
     // File > Save, Cmd+S: saves without connecting, also for a new connection.

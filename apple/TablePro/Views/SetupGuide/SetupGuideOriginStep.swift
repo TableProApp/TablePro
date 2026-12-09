@@ -5,7 +5,8 @@ internal struct SetupGuideOriginStep: View {
 
     @FocusState private var focused: SetupGuideOrigin?
 
-    private static let main: [SetupGuideOrigin] = [.command(.otherApp), .newConnection, .sample]
+    // The sample leads: it is selected while the probe finds nothing to import (core ADR 0125).
+    static let tiles: [SetupGuideOrigin] = [.sample, .newConnection, .command(.otherApp)]
     private static let compact: [SetupGuideOrigin] = [
         .command(.connectionsFile), .command(.url), .command(.aws), .command(.projectFolder),
     ]
@@ -13,7 +14,7 @@ internal struct SetupGuideOriginStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(spacing: 8) {
-                ForEach(Self.main, id: \.self) { origin in
+                ForEach(Self.tiles, id: \.self) { origin in
                     tile(origin)
                 }
             }
@@ -69,8 +70,8 @@ internal struct SetupGuideOriginStep: View {
     private func move(_ direction: SetupGuideArrowKeys.Direction) -> Bool {
         guard direction == .up || direction == .down else { return false }
         let current = focused ?? model.origin
-        guard let index = Self.main.firstIndex(of: current) else { return false }
-        let next = Self.main[min(max(index + (direction == .up ? -1 : 1), 0), Self.main.count - 1)]
+        guard let index = Self.tiles.firstIndex(of: current) else { return false }
+        let next = Self.tiles[min(max(index + (direction == .up ? -1 : 1), 0), Self.tiles.count - 1)]
         select(next)
         focused = next
         return true
@@ -98,7 +99,7 @@ internal struct SetupGuideOriginStep: View {
         case .command(.aws): String(localized: "Databases in your AWS account")
         case .command(.projectFolder): String(localized: "Settings found in a project's files")
         case .newConnection: String(localized: "Enter the details of your own database")
-        case .sample: String(localized: "A small music store database in SQLite")
+        case .sample: String(localized: "A small music store to explore. Nothing to set up.")
         }
     }
 

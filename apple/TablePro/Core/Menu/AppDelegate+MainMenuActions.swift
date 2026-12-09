@@ -116,6 +116,10 @@ extension AppDelegate: NSMenuItemValidation {
         SampleDatabaseLauncher.open()
     }
 
+    @objc func openGettingStarted(_ sender: Any?) {
+        open(MainMenuLink.gettingStarted)
+    }
+
     @objc func openDocumentation(_ sender: Any?) {
         open(MainMenuLink.documentation)
     }
@@ -156,6 +160,9 @@ extension AppDelegate: NSMenuItemValidation {
             return !RecentlyClosedTabStore.shared.entries.isEmpty
         case #selector(manageSharedLinks(_:)):
             return ShareAvailability.isAvailable
+        case #selector(showSupport(_:)):
+            menuItem.title = HelpMenuBuilder.supportTitle(for: FeatureAccess.shared.supportAudience)
+            return true
         default:
             return true
         }
@@ -166,6 +173,7 @@ enum MainMenuLink {
     static let changelog = "https://docs.tablepro.app/changelog"
     static let website = "https://tablepro.app"
     static let documentation = "https://docs.tablepro.app"
+    static let gettingStarted = "https://docs.tablepro.app/quickstart"
     static let repository = "https://github.com/TableProApp/TablePro"
     static let issues = "https://github.com/TableProApp/TablePro/issues"
     // The About panel opens its links through NSWorkspace, so the in-app window is reached through the URL scheme.

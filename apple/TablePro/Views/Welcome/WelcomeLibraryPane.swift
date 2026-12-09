@@ -38,16 +38,16 @@ internal struct WelcomeLibraryPane: View {
                     viewModel.showLibraryInFinder()
                 }]
             )))
-        // New Connection and Open Sample Database sit beside the list, as Xcode leaves its empty recents list bare.
         case .firstRun:
             VStack(spacing: 0) {
                 StatePane(.empty(PaneState.Empty(
                     title: String(localized: "Connect to a Database"),
                     message: String(localized: "Add a server or open a database file. You can also try the sample database."),
                     systemImage: "cylinder.split.1x2",
-                    secondary: importFromAppAction
+                    primary: firstRunAction(WelcomeFirstRunAction.primary),
+                    secondary: WelcomeFirstRunAction.secondary(hasImportableApp: viewModel.hasImportableApp).map(firstRunAction)
                 )))
-                WelcomeGetStarted(access: AccountServices.shared.access)
+                WelcomeGetStarted(access: AccountServices.shared.access) { viewModel.openSampleDatabase() }
                     .padding([.horizontal, .bottom], 24)
             }
         case .emptyProject(let project):
@@ -76,11 +76,20 @@ internal struct WelcomeLibraryPane: View {
         }
     }
 
-    // The one first-run action the pane beside the list does not offer as a button.
-    private var importFromAppAction: [PaneAction] {
-        guard viewModel.hasImportableApp else { return [] }
-        return [PaneAction(String(localized: "Import from Other App…"), identifier: "welcome-empty-import-app") {
-            viewModel.importConnectionsFromApp()
-        }]
+    private func firstRunAction(_ action: WelcomeFirstRunAction) -> PaneAction {
+        switch action {
+        case .newConnection:
+            PaneAction(String(localized: "New Connection…"), identifier: action.identifier) {
+                WindowOpener.shared.openConnectionForm()
+            }
+        case .openSample:
+            PaneAction(String(localized: "Open Sample Database"), identifier: action.identifier) {
+                viewModel.openSampleDatabase()
+            }
+        case .importFromApp:
+            PaneAction(String(localized: "Import from Other App…"), identifier: action.identifier) {
+                viewModel.importConnectionsFromApp()
+            }
+        }
     }
 }
