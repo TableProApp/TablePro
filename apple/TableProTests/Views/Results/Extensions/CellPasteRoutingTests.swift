@@ -83,6 +83,48 @@ extension GlobalStateSuites {
             #expect(grid.owner.staged(2, 1)?.value == .text("hello"))
         }
 
+        @Test("Text from another app reads the word NULL as a typed cell does: NULL in a number, text in a text column")
+        func pastedNullWordFollowsTheColumn() throws {
+            try #require(RecordingClipboard.current).text = "null "
+            let grid = CommandGrid(
+                TableRows.from(
+                    queryRows: [[.text("1"), .text("a"), .text("b")]],
+                    columns: ["n", "s", "t"],
+                    columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT"), .text(rawType: "TEXT")]
+                ),
+                configuration: CommandGrid.editable()
+            )
+
+            paste(into: grid, row: 0, column: 0)
+            paste(into: grid, row: 0, column: 1)
+
+            #expect(grid.owner.staged(0, 0)?.value == .null)
+            #expect(grid.owner.staged(0, 1)?.value == .text("null "))
+        }
+
+        @Test("A grid-copied NULL stays NULL, and a copied text NULL is NULL only where the column cannot hold the word")
+        func gridCopiedNullWordFollowsTheColumn() throws {
+            try #require(RecordingClipboard.current).writeCells(
+                GridCellsClipboardPayload(text: "NULL\tNULL\tNULL", fields: [["NULL", "NULL", nil]])
+            )
+            let grid = CommandGrid(
+                TableRows.from(
+                    queryRows: [[.text("1"), .text("a"), .text("b"), .text("c")]],
+                    columns: ["n", "s", "t", "u"],
+                    columnTypes: [
+                        .integer(rawType: "INT"), .text(rawType: "TEXT"), .text(rawType: "TEXT"), .text(rawType: "TEXT"),
+                    ]
+                ),
+                configuration: CommandGrid.editable()
+            )
+
+            paste(into: grid, row: 0, column: 0)
+
+            #expect(grid.owner.staged(0, 0)?.value == .null)
+            #expect(grid.owner.staged(0, 1)?.value == .text("NULL"))
+            #expect(grid.owner.staged(0, 2)?.value == .null)
+        }
+
         @Test("A single value still defers to row paste when the clipboard carries the row tag")
         func singleValueDefersOnGridRowsTag() throws {
             let clipboard = try #require(RecordingClipboard.current)
