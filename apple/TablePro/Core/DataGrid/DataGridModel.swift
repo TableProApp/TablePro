@@ -13,6 +13,7 @@ protocol DataGridMountedView: AnyObject {
     func sortDidChange()
     func summaryRulesDidChange()
     func viewportSample() -> (row: Int, offset: CGFloat)?
+    func emptyStateDidChange()
     @discardableResult func beginEditing(row: Int, displayColumn: Int) -> Bool
     var isEditing: Bool { get }
     // A viewer, the value filter or the foreign key preview: a reload closes or repoints each of them.
@@ -29,6 +30,7 @@ protocol DataGridMountedView: AnyObject {
 extension DataGridMountedView {
     var holdsTransientUI: Bool { false }
     var isTrackingInteraction: Bool { false }
+    func emptyStateDidChange() {}
 }
 
 // The two revisions the status bar reads: the selected-row count rides `selection`, the displayed-row count `display`.
@@ -57,6 +59,14 @@ final class DataGridModel: ObservableObject {
 
     var themeScope: ThemeScope {
         didSet { mountedView?.configurationDidChange() }
+    }
+
+    // Shown only while the grid holds no rows, so an added row replaces it at once.
+    var emptyState: DataGridEmptyState? {
+        didSet {
+            guard emptyState != oldValue else { return }
+            mountedView?.emptyStateDidChange()
+        }
     }
 
     private(set) var columns: DataGridColumnSet = .empty

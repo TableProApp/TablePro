@@ -28,6 +28,8 @@ struct RowImportSheet: View {
     @State private var fileChoice = 0
 
     let edit: RowImportSheetEdit?
+    // The finished import offers to open the table its rows went to, when the window can open one.
+    var onOpenTable: ((DatabaseObjectChange) -> Void)?
 
     private typealias Destination = RowImportDestination
 
@@ -100,7 +102,9 @@ struct RowImportSheet: View {
         fileURL: URL,
         sourceName: String,
         formatId: String,
-        edit: RowImportSheetEdit? = nil
+        edit: RowImportSheetEdit? = nil,
+        targetTable: String? = nil,
+        onOpenTable: ((DatabaseObjectChange) -> Void)? = nil
     ) {
         _isPresented = isPresented
         self.connection = connection
@@ -108,8 +112,10 @@ struct RowImportSheet: View {
         _sourceName = State(initialValue: sourceName)
         _formatId = State(initialValue: formatId)
         self.edit = edit
+        self.onOpenTable = onOpenTable
         guard let edit else {
             _scope = State(initialValue: DatabaseManager.shared.browseScope(for: connection.id))
+            _selectedTargetTable = State(initialValue: targetTable)
             return
         }
         let target = edit.target
@@ -179,6 +185,13 @@ struct RowImportSheet: View {
                     onBack: result.returnsToForm ? { phase = .form } : nil,
                     onDone: { closeAfterRun() }
                 ) {
+                    if let importedRows, let onOpenTable {
+                        Button(String(localized: "Open Table")) {
+                            closeAfterRun()
+                            onOpenTable(importedRows)
+                        }
+                        .accessibilityIdentifier("import-open-table")
+                    }
                     if let report = result.errorReport {
                         Button("Save Report…") {
                             TransferResults.saveErrorReport(

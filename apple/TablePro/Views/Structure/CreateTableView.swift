@@ -26,6 +26,8 @@ struct CreateTableView: View {
                 Divider()
                 paneContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Under the grid, so the list growing and shrinking as the draft changes never moves a row under the pointer.
+                CreateTableIssueList(draft: draft)
                 Divider()
                 createBar
             } else {
@@ -140,49 +142,26 @@ struct CreateTableView: View {
     }
 }
 
-// The table's name and what still stands between the draft and Create Table. An issue that names a row reveals it.
+// The table's name and where it goes.
 struct CreateTableNameHeader: View {
     @ObservedObject var draft: CreateTableDraft
     @FocusState private var isNameFocused: Bool
 
-    private struct Row: Identifiable {
-        let id: String
-        let message: String
-        let reveal: (() -> Void)?
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text("Table Name:")
-                TextField(String(localized: "Table Name"), text: $draft.tableName, prompt: Text("Required"))
-                    .textFieldStyle(.roundedBorder)
-                    .autocorrectionDisabled(true)
-                    .frame(maxWidth: 300)
-                    .focused($isNameFocused)
-                    .accessibilityIdentifier("create-table-name")
-                if let destination {
-                    Text(destination)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .accessibilityIdentifier("create-table-destination")
-                }
-            }
-            let issueRows = rows
-            if !issueRows.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(issueRows.prefix(Self.shownIssueCount)) { row in
-                        issueRow(row)
-                    }
-                    if issueRows.count > Self.shownIssueCount {
-                        Text(Self.moreIssuesText(issueRows.count - Self.shownIssueCount))
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("create-table-validation")
+        HStack(spacing: 8) {
+            Text("Table Name:")
+            TextField(String(localized: "Table Name"), text: $draft.tableName, prompt: Text("Required"))
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled(true)
+                .frame(maxWidth: 300)
+                .focused($isNameFocused)
+                .accessibilityIdentifier("create-table-name")
+            if let destination {
+                Text(destination)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .accessibilityIdentifier("create-table-destination")
             }
         }
         .padding(.horizontal, 10)
@@ -195,16 +174,6 @@ struct CreateTableNameHeader: View {
         }
     }
 
-    // The header sits above the grid, so a long list would push the grid off the window; fixing one brings up the next.
-    static let shownIssueCount = 3
-
-    // Explicit keys: `String(localized:)` ignores inflection markup in a string built in code.
-    static func moreIssuesText(_ count: Int) -> String {
-        count == 1
-            ? String(localized: "1 more issue")
-            : String(format: String(localized: "%lld more issues"), Int64(count))
-    }
-
     // Where the table goes: the tab's schema, or its database where the engine has no schemas.
     private var destination: String? {
         if let schema = draft.scope?.schema, !schema.isEmpty {
@@ -212,6 +181,50 @@ struct CreateTableNameHeader: View {
         }
         let database = draft.scope?.database ?? draft.connection.database
         return database.isEmpty ? nil : String(format: String(localized: "Database: %@"), database)
+    }
+}
+
+// What still stands between the draft and Create Table, above the bar that creates it. An issue that names a row
+// reveals it.
+struct CreateTableIssueList: View {
+    @ObservedObject var draft: CreateTableDraft
+
+    private struct Row: Identifiable {
+        let id: String
+        let message: String
+        let reveal: (() -> Void)?
+    }
+
+    var body: some View {
+        let issueRows = rows
+        if !issueRows.isEmpty {
+            Divider()
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(issueRows.prefix(Self.shownIssueCount)) { row in
+                    issueRow(row)
+                }
+                if issueRows.count > Self.shownIssueCount {
+                    Text(Self.moreIssuesText(issueRows.count - Self.shownIssueCount))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("create-table-validation")
+        }
+    }
+
+    // A long list would push the grid off the window; fixing one brings up the next.
+    static let shownIssueCount = 3
+
+    // Explicit keys: `String(localized:)` ignores inflection markup in a string built in code.
+    static func moreIssuesText(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "1 more issue")
+            : String(format: String(localized: "%lld more issues"), Int64(count))
     }
 
     private func issueRow(_ row: Row) -> some View {

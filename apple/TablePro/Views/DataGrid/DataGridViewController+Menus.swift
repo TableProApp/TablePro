@@ -120,6 +120,14 @@ extension DataGridViewController {
             return appliesRowFormat && commands.canCopyAsUpdate(scope)
         case #selector(SetValueCommandResponding.setCellsToValue(_:)):
             return commands.isSetCellsToValueOffered(for: commands.cells(scope))
+        case #selector(GridSortCommandResponding.sortAscendingByActiveColumn(_:)):
+            (item as? NSMenuItem)?.state = sortMenuState(for: .ascending)
+            return activeSortColumn != nil
+        case #selector(GridSortCommandResponding.sortDescendingByActiveColumn(_:)):
+            (item as? NSMenuItem)?.state = sortMenuState(for: .descending)
+            return activeSortColumn != nil
+        case #selector(GridSortCommandResponding.clearSortFromDataMenu(_:)):
+            return model.configuration.supportsColumnSort && model.store.sortState.isSorting
         // A grid that does not offer it dims the View menu's item instead of leaving it lit and doing nothing.
         case #selector(toggleWrapText(_:)):
             let state: NSControl.StateValue = model.wrapsText ? .on : .off

@@ -16,6 +16,7 @@ final class DataGridCellPresenter {
         let findMatch: GridFindState.Match?
         let isEditable: Bool
         let checkboxColumns: Set<Int>
+        let requiredColumns: Set<Int>
         let marksEmptyText: Bool
         let palette: DataGridCellPalette
         let scope: ThemeScope
@@ -61,6 +62,7 @@ final class DataGridCellPresenter {
             findMatch: model.find.currentMatch,
             isEditable: configuration.isEditable,
             checkboxColumns: configuration.checkboxColumns,
+            requiredColumns: configuration.requiredColumns,
             marksEmptyText: configuration.marksEmptyText,
             palette: registry.palette,
             scope: model.themeScope,
@@ -429,7 +431,8 @@ final class DataGridCellPresenter {
                     isAbsent: pass.rows.isAbsent(row.id, column: dataIndex),
                     isExpression: visualState.isExpression(columnIndex: dataIndex),
                     unloadedByteCount: pass.rows.unloadedByteCount(row.id, column: dataIndex),
-                    marksEmptyText: pass.marksEmptyText
+                    marksEmptyText: pass.marksEmptyText,
+                    isRequired: visualState.isInserted && pass.requiredColumns.contains(dataIndex)
                 )
             ),
             state: DataGridCellState(
@@ -478,9 +481,11 @@ final class DataGridCellPresenter {
             isAbsent: rows.isAbsent(row.id, column: dataIndex),
             isExpression: model.changeState?.isExpression(rowID: row.id, columnIndex: dataIndex) ?? false,
             unloadedByteCount: rows.unloadedByteCount(row.id, column: dataIndex),
-            marksEmptyText: model.configuration.marksEmptyText
+            marksEmptyText: model.configuration.marksEmptyText,
+            isRequired: row.id.isInserted && model.configuration.requiredColumns.contains(dataIndex)
         ) {
         case .null: return String(localized: "NULL")
+        case .required: return DataGridCellContent.requiredText
         case .empty: return String(localized: "Empty")
         case .defaultMarker: return String(localized: "DEFAULT")
         case .absent: return DataGridCellContent.absentFieldText

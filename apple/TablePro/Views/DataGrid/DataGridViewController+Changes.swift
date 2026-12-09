@@ -40,6 +40,7 @@ extension DataGridViewController {
         selectionDidMove()
         selectionSummaryTracker.dataDidChange()
         wrapDidApply(change)
+        updateEmptyStateView()
     }
 
     func configurationDidChange() {
@@ -56,6 +57,32 @@ extension DataGridViewController {
         redrawVisibleRows()
         updateFittingHeight()
         syncWrapGeometry()
+        updateEmptyStateView()
+    }
+
+    // MARK: - Empty state
+
+    func emptyStateDidChange() {
+        updateEmptyStateView()
+    }
+
+    // An added row is a row, so the state goes as soon as the grid holds one, whatever the owner said.
+    func updateEmptyStateView() {
+        guard let state = model.emptyState, model.rows.isEmpty else {
+            container.showEmptyState(nil, menu: { nil })
+            return
+        }
+        let commands = gridCommands
+        let canAdd = model.configuration.isEditable && commands.offers(.addRow)
+        let actions = DataGridEmptyStatePane.Actions(
+            addRow: canAdd ? { [weak self] in self?.model.actions?.gridAddRow() } : nil,
+            importData: { [weak self] in self?.model.actions?.gridImportData() },
+            clearFilter: { [weak self] in self?.model.actions?.gridClearFilter() },
+            editFilter: { [weak self] in self?.model.actions?.gridEditFilter() }
+        )
+        container.showEmptyState(DataGridEmptyStatePane.paneState(for: state, actions: actions)) { [weak self] in
+            self?.emptySpaceMenu()
+        }
     }
 
     // MARK: - Structural changes

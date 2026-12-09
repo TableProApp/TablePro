@@ -29,6 +29,7 @@ struct DataTabGridPresentation: Equatable {
     let tabId: UUID
     let configuration: DataGridConfiguration
     let highlightRules: [HighlightRule]
+    var emptyState: DataGridEmptyState?
 }
 
 // What decided a model's formatted text, which nothing invalidates while the grid is unmounted.
@@ -53,6 +54,7 @@ extension MainContentCoordinator {
         let tab = tabManager.tabs.first { $0.id == tabId }
         let configuration = tab.map(gridConfiguration(for:)) ?? DataGridConfiguration()
         let model = DataGridModel(store: store, configuration: configuration, selectionSummary: selectionSummary)
+        model.emptyState = tab.flatMap(gridEmptyState(for:))
         let adapter = DataTabGridAdapter(tabId: tabId, coordinator: self)
         adapter.attach(model)
         model.dataSource = adapter
@@ -196,16 +198,41 @@ extension MainContentCoordinator {
             connectionScope: scope(for: tab)
         )
         configuration.commands = gridCommands(for: tab, isSelected: isSelected, isEditable: isEditable)
+        if configuration.commands.contains(.addRow), let rows = tabSessionRegistry.existingTableRows(for: tab.id) {
+            configuration.requiredColumns = rows.requiredColumnIndexes(
+                primaryKeyColumns: tab.tableContext.primaryKeyColumns,
+                family: SQLTypeFamily.of(connection.type)
+            )
+        }
         return configuration
     }
 
     func gridPresentation(for tab: QueryTab) -> DataTabGridPresentation {
-        DataTabGridPresentation(tabId: tab.id, configuration: gridConfiguration(for: tab), highlightRules: highlightRules(for: tab))
+        DataTabGridPresentation(
+            tabId: tab.id,
+            configuration: gridConfiguration(for: tab),
+            highlightRules: highlightRules(for: tab),
+            emptyState: gridEmptyState(for: tab)
+        )
+    }
+
+    // A table that loaded no rows says so, and what to do next; a filter that matched nothing says that instead.
+    // Nothing while a load runs, after one failed, or on a page past the first, where the table has rows elsewhere.
+    func gridEmptyState(for tab: QueryTab) -> DataGridEmptyState? {
+        guard tab.tabType == .table, tab.display.resultsViewMode == .data,
+              let table = tab.tableContext.tableName,
+              tab.execution.lastExecutedAt != nil, tab.execution.errorMessage == nil,
+              !tabExecution.isExecuting(tab.id), tab.pagination.currentOffset == 0 else { return nil }
+        if tab.filterState.narrowsRows(browseSearchIsSupported: filterCoordinator.usesBrowseSearch) {
+            return DataGridEmptyState(kind: .noMatchingRows, subject: table, offersEditFilter: !tab.filterState.isVisible)
+        }
+        return DataGridEmptyState(kind: .noRows, subject: table, offersImport: canImportData)
     }
 
     func applyGridPresentation(_ presentation: DataTabGridPresentation) {
         guard let entry = dataGridEntries[presentation.tabId] else { return }
         entry.model.configuration = presentation.configuration
+        entry.model.emptyState = presentation.emptyState
         guard entry.appliedHighlightRules != presentation.highlightRules else { return }
         dataGridEntries[presentation.tabId]?.appliedHighlightRules = presentation.highlightRules
         entry.model.display.cache.clearHighlights()

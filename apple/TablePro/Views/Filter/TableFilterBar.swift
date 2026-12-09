@@ -19,6 +19,7 @@ internal struct TableFilterBar: View {
     @ObservedObject var tabManager: QueryTabManager
     let columns: [String]
     let primaryKeyColumn: String?
+    let textColumns: Set<String>
     let databaseType: DatabaseType
     let enumValuesByColumn: [String: [String]]
 
@@ -68,6 +69,7 @@ internal struct TableFilterBar: View {
         return FilterBarConfiguration(
             columns: columns,
             primaryKeyColumn: primaryKeyColumn,
+            textColumns: textColumns,
             enumValuesByColumn: enumValuesByColumn,
             fieldPaths: fieldPaths,
             valueCompletionKeywords: isSQLDialect ? Self.sqlKeywords : [],

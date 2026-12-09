@@ -328,9 +328,10 @@ extension RowEditingCoordinator {
                     error: error
                 )
 
-                let diagnosis = DatabaseWriteRejectionDiagnosis.classify(error)
-                let writeError = error as? DataWriteError
-
+                let failure = SaveFailureText(error)
+                // The tab's notice bar carries a failed save in place, with Save still there to retry (HIG Alerts:
+                // an alert that only informs belongs in context). Some changes having committed is rarer and
+                // can't be undone, so that one still interrupts, as does a failure with no tab to show it.
                 if let partial {
                     AlertHelper.showErrorSheet(
                         title: String(localized: "Save Incomplete"),
@@ -339,12 +340,11 @@ extension RowEditingCoordinator {
                         recoverySuggestion: partial.recoverySuggestion,
                         window: parent.contentWindow
                     )
-                } else {
+                } else if !hasTab(savingTabId) {
                     AlertHelper.showErrorSheet(
                         title: String(localized: "Save Failed"),
-                        message: writeError?.errorDescription ?? diagnosis?.errorDescription
-                            ?? error.localizedDescription,
-                        recoverySuggestion: writeError?.recoverySuggestion ?? diagnosis?.recoverySuggestion,
+                        message: failure.message,
+                        recoverySuggestion: failure.recoverySuggestion,
                         window: parent.contentWindow
                     )
                 }
@@ -366,10 +366,7 @@ extension RowEditingCoordinator {
                 }
 
                 failSave(
-                    message: String(
-                        format: String(localized: "Save failed: %@"),
-                        DatabaseWriteRejectionDiagnosis.formatted(error)
-                    ),
+                    message: String(format: String(localized: "Save failed: %@"), failure.noticeText),
                     tabId: savingTabId,
                     waiter: waiter
                 )
@@ -698,6 +695,11 @@ extension RowEditingCoordinator {
     }
 
     // Written to the tab that started the save: the one in front may be another by the time it fails.
+    private func hasTab(_ tabId: UUID?) -> Bool {
+        guard let tabId else { return false }
+        return parent.tabManager.tabs.contains { $0.id == tabId }
+    }
+
     private func failSave(message: String, tabId: UUID?, waiter: CheckedContinuation<Bool, Never>?) {
         endSaveInFlight()
         if let tabId {
@@ -742,5 +744,22 @@ extension MainContentCoordinator {
     func takeSaveCompletion() -> CheckedContinuation<Bool, Never>? {
         defer { saveCompletionContinuation = nil }
         return saveCompletionContinuation
+    }
+}
+
+// What a failed save says: the database's own words, then what to do where the app knows.
+struct SaveFailureText {
+    let message: String
+    let recoverySuggestion: String?
+
+    init(_ error: any Error) {
+        let writeError = error as? DataWriteError
+        let diagnosis = DatabaseWriteRejectionDiagnosis.classify(error)
+        message = writeError?.errorDescription ?? diagnosis?.errorDescription ?? error.localizedDescription
+        recoverySuggestion = writeError?.recoverySuggestion ?? diagnosis?.recoverySuggestion
+    }
+
+    var noticeText: String {
+        [message, recoverySuggestion].compactMap { $0 }.joined(separator: "\n\n")
     }
 }

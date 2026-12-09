@@ -114,6 +114,15 @@ struct TableRows: Sendable {
         return names
     }
 
+    // The columns a filter condition matches as text.
+    var textColumnNames: Set<String> {
+        var names: Set<String> = []
+        for (index, column) in columns.enumerated() where columnTypes.indices.contains(index) {
+            if case .text = columnTypes[index] { names.insert(column) }
+        }
+        return names
+    }
+
     /// Whether leaving the column out of an INSERT makes the server supply the value.
     ///
     /// A default expression is only one of the two ways that happens. An identity column has no
@@ -156,6 +165,26 @@ struct TableRows: Sendable {
 
     func refusesNull(columnAt index: Int) -> Bool {
         columns.indices.contains(index) && columnNullable[columns[index]] == false
+    }
+
+    // The columns a new row needs a value typed into before Save: NOT NULL, and nothing the server fills in, a
+    // generated column, an identity, a default or SQLite's rowid behind an INTEGER key.
+    func requiredColumnIndexes(primaryKeyColumns: [String], family: SQLTypeFamily) -> Set<Int> {
+        guard hasAuthoritativeSchema else { return [] }
+        var required: Set<Int> = []
+        for (index, column) in columns.enumerated() where refusesNull(columnAt: index) {
+            guard !generatedColumns.contains(column), !serverAssignsValue(forColumn: column) else { continue }
+            if SQLiteRowidAlias.isAlias(
+                column: column,
+                declaredType: columnDeclaredTypes[column],
+                primaryKey: primaryKeyColumns,
+                family: family
+            ) {
+                continue
+            }
+            required.insert(index)
+        }
+        return required
     }
 
     func value(at row: Int, column: Int) -> PluginCellValue {

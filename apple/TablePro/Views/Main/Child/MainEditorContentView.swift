@@ -773,6 +773,7 @@ struct MainEditorContentView: View {
                 // Hidden columns leave the SELECT, not the table, so a row can still filter on one.
                 columns: coordinator.columnsForVisibilityPicker(for: tab, resultColumns: rows.columns),
                 primaryKeyColumn: changeManager.primaryKeyColumn,
+                textColumns: rows.textColumnNames,
                 databaseType: connection.type,
                 enumValuesByColumn: rows.filterPickerValues
             )

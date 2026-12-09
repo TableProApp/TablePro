@@ -211,6 +211,23 @@ final class DataTabGridAdapter: DataGridDataSource, DataGridActions {
         coordinator?.clearActiveQueryResults()
     }
 
+    // The sheet imports into the browsed database, so the empty table is named only when it lives there.
+    func gridImportData() {
+        guard ownsWindowState, let coordinator, coordinator.admitsSheetCommand(), let tab else { return }
+        let inBrowsedScope = coordinator.scope(for: tab) == DatabaseManager.shared.browseScope(for: coordinator.connectionId)
+        coordinator.openImportPanel(targetTable: inBrowsedScope ? tab.tableContext.tableName : nil)
+    }
+
+    func gridClearFilter() {
+        guard ownsWindowState else { return }
+        coordinator?.filterCoordinator.clearFilters()
+    }
+
+    func gridEditFilter() {
+        guard ownsWindowState else { return }
+        coordinator?.filterCoordinator.showFilterPanel()
+    }
+
     func gridSearchAllRows(term: String) {
         coordinator?.findCoordinator.searchAllRows(term: term, tabID: tabId)
     }

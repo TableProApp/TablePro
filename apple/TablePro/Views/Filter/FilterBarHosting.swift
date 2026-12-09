@@ -50,6 +50,8 @@ internal struct FilterBarPattern {
 internal struct FilterBarConfiguration {
     var columns: [String]
     var primaryKeyColumn: String?
+    // Columns that hold text, which a new condition starts on contains for.
+    var textColumns: Set<String> = []
     var enumValuesByColumn: [String: [String]] = [:]
     var fieldPaths: [PluginFieldPath] = []
     var valueCompletionKeywords: [String] = []

@@ -16,6 +16,9 @@ struct DataGridConfiguration: Equatable {
     // Keyed by index: the column is the grid's own and has no name a table column could share.
     var checkboxColumns: Set<Int> = []
 
+    // By data index: a new row's empty cell in one of these reads Required until it gets a value.
+    var requiredColumns: Set<Int> = []
+
     var supportsValueFilter: Bool = true
 
     // PostgreSQL renames a view's column and sets its default but refuses its NOT NULL and type (#2726).

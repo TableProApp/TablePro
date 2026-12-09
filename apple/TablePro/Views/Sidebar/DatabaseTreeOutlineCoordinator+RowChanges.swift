@@ -93,6 +93,10 @@ extension DatabaseTreeOutlineCoordinator {
         case .rows(let removed, let inserted):
             if !removed.isEmpty { outlineView.removeItems(at: removed, inParent: parent, withAnimation: []) }
             if !inserted.isEmpty { outlineView.insertItems(at: inserted, inParent: parent, withAnimation: []) }
+            // A section or folder row counts what it holds, and row operations leave the parent's own view as drawn.
+            if let parent, case let row = outlineView.row(forItem: parent), row >= 0 {
+                outlineView.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integer: 0))
+            }
         case .reload:
             outlineView.reloadItem(parent, reloadChildren: true)
         }

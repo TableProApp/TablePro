@@ -12,10 +12,10 @@ struct PendingChangeSummary: Equatable {
 
     var total: Int { added + edited + deleted }
 
-    // "3 changes: 2 edited, 1 deleted", with the parts left out that are zero.
+    // "3 unsaved changes: 2 edited, 1 deleted", with the parts left out that are zero.
     func text(locale: Locale = .current) -> String {
         let count = String(AttributedString(
-            localized: "^[\(total) change](inflect: true)",
+            localized: "^[\(total) unsaved change](inflect: true)",
             locale: locale
         ).characters)
         let parts = [

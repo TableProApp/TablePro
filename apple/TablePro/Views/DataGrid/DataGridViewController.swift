@@ -44,6 +44,7 @@ final class DataGridViewController: NSViewController, DataGridMountedView {
     var reorderToolTipOwner: NSString?
     var isFittingHeightScheduled = false
     var pendingPageReveal: NSRect?
+    var lastViewportHeight: CGFloat?
     var isRevealingInGrid = false
     var isLiveScrolling = false
     var isTrackingSelectionDrag = false
@@ -109,6 +110,7 @@ final class DataGridViewController: NSViewController, DataGridMountedView {
         applyTableSettings()
         applyWrapMode()
         reloadAll()
+        updateEmptyStateView()
         needsViewportRestore = model.store.viewportAnchor != nil
         // Attaching publishes the summary state, which SwiftUI refuses inside the update that made this view.
         DispatchQueue.main.async { [weak self] in
@@ -138,6 +140,7 @@ final class DataGridViewController: NSViewController, DataGridMountedView {
         knownWidthsSawRows = false
         savedWidthIDs = []
         pendingPageReveal = nil
+        lastViewportHeight = nil
         wrapState.geometry = nil
         mount()
         // The summary state is shared across the tab models, so attach() no-ops on the swap; recompute for the new selection.
@@ -186,6 +189,7 @@ final class DataGridViewController: NSViewController, DataGridMountedView {
             redrawVisibleRows()
         }
         updateReorderToolTip()
+        keepActiveRowInView()
         if needsViewportRestore, main.scrollView.contentView.bounds.height > 0 {
             needsViewportRestore = false
             applyStagedViewport()

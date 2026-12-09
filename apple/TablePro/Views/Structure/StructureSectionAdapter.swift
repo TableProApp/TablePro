@@ -184,6 +184,8 @@ final class StructureSectionAdapter {
         configuration.lockedColumns = lockedColumns(provider: provider)
         configuration.editRefusalMessage = editRefusal
         configuration.isEditable = canEdit
+        // A new table's rows are its columns in the order they will be created, so a header click must not reorder them.
+        configuration.supportsColumnSort = !context.isCreatingTable
         configuration.traits = DataGridEngineTraits(
             databaseType: context.databaseType,
             connectionScope: DatabaseScope(

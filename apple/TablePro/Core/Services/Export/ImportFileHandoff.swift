@@ -14,11 +14,14 @@ internal struct ImportFileHandoff: Equatable, Sendable {
     /// The name the user knows the file by. A file the app wrote for the handoff has a generated
     /// name of its own, which must never reach the sheet, a proposed table name or history.
     internal let sourceName: String
+    // The table the rows go to unless the user picks another, from an empty table's Import Data.
+    internal let targetTable: String?
 
-    internal init(url: URL, ownsFile: Bool, sourceName: String? = nil) {
+    internal init(url: URL, ownsFile: Bool, sourceName: String? = nil, targetTable: String? = nil) {
         self.url = url
         self.ownsFile = ownsFile
         self.sourceName = sourceName ?? url.lastPathComponent
+        self.targetTable = targetTable
     }
 
     internal func discard() {

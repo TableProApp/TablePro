@@ -68,27 +68,27 @@ enum FilterOperator: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    /// Display name for UI
+    // Words, not SQL: the bar's SQL mode is where the clause itself is written.
     var displayName: String {
         switch self {
         case .equal: return String(localized: "equals")
-        case .notEqual: return String(localized: "not equals")
+        case .notEqual: return String(localized: "does not equal")
         case .contains: return String(localized: "contains")
-        case .notContains: return String(localized: "not contains")
+        case .notContains: return String(localized: "does not contain")
         case .startsWith: return String(localized: "starts with")
         case .endsWith: return String(localized: "ends with")
         case .greaterThan: return String(localized: "greater than")
         case .greaterOrEqual: return String(localized: "greater or equal")
         case .lessThan: return String(localized: "less than")
         case .lessOrEqual: return String(localized: "less or equal")
-        case .isNull: return String(localized: "is NULL")
-        case .isNotNull: return String(localized: "is not NULL")
+        case .isNull: return String(localized: "has no value (NULL)")
+        case .isNotNull: return String(localized: "has a value")
         case .isEmpty: return String(localized: "is empty")
         case .isNotEmpty: return String(localized: "is not empty")
         case .inList: return String(localized: "in list")
         case .notInList: return String(localized: "not in list")
         case .between: return String(localized: "between")
-        case .regex: return String(localized: "matches regex")
+        case .regex: return String(localized: "matches pattern (regex)")
         }
     }
 

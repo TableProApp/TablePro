@@ -99,6 +99,9 @@ protocol DataGridActions: AnyObject {
     func gridExportResults()
     func gridShareResult()
     func gridClearResults()
+    func gridImportData()
+    func gridClearFilter()
+    func gridEditFilter()
     func gridSearchAllRows(term: String)
     func gridValueConditionTarget(for column: DataGridColumn) -> GridValueConditionTarget?
     func gridSetCheckbox(_ isOn: Bool, rowIDs: [RowID], column: DataGridColumn)
@@ -133,6 +136,9 @@ extension DataGridActions {
     func gridExportResults() {}
     func gridShareResult() {}
     func gridClearResults() {}
+    func gridImportData() {}
+    func gridClearFilter() {}
+    func gridEditFilter() {}
     func gridSearchAllRows(term: String) {}
     func gridValueConditionTarget(for column: DataGridColumn) -> GridValueConditionTarget? { nil }
     func gridSetCheckbox(_ isOn: Bool, rowIDs: [RowID], column: DataGridColumn) {}
