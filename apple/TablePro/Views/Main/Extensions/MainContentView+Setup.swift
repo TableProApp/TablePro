@@ -111,6 +111,13 @@ extension MainContentView {
         )
         // Compared before writing: this runs on every selection and edit, and three unconditional
         // `@Published` writes woke the toolbar even when the pending state had not moved.
+        if PendingChangeKind.startsUnsavedRowEdits(
+            from: toolbarState.pendingChange,
+            to: kind,
+            tabType: selectedTab?.tabType
+        ), #available(macOS 14.0, *) {
+            FeatureTipSignals.editStaged()
+        }
         if toolbarState.pendingChange != kind { toolbarState.pendingChange = kind }
         if toolbarState.pendingChangeCount != count { toolbarState.pendingChangeCount = count }
         if toolbarState.hasPendingChanges != hasPending { toolbarState.hasPendingChanges = hasPending }

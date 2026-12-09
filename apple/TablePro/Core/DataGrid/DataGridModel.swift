@@ -681,22 +681,33 @@ final class DataGridModel: ObservableObject {
     // Tells an edit that changes nothing from one the model or its owner refused, for a value window that closes on
     // the first and keeps its draft on the second.
     func commitOutcome(_ edits: [DataGridCellEdit], actionName: String) -> DataGridCommitOutcome {
-        guard let actions else { return .refused }
+        commitEach(edits, actionName: actionName).outcome
+    }
+
+    // Which edits were written and how many were refused, for a command that reports per cell, as Replace All does.
+    func commitEach(
+        _ edits: [DataGridCellEdit],
+        actionName: String
+    ) -> (outcome: DataGridCommitOutcome, written: IndexSet, refused: Int) {
+        guard let actions else { return (.refused, [], edits.count) }
         let current = rows
         var resolved: [DataGridResolvedEdit] = []
-        var isRefused = false
-        for edit in edits {
+        var written = IndexSet()
+        var refused = 0
+        for (index, edit) in edits.enumerated() {
             switch resolve(edit, in: current) {
             case .edit(let edit):
                 resolved.append(edit)
+                written.insert(index)
             case .unchanged:
                 break
             case .refused:
-                isRefused = true
+                refused += 1
             }
         }
-        guard !resolved.isEmpty else { return isRefused ? .refused : .unchanged }
-        return actions.gridCommit(resolved, actionName: actionName) ? .committed : .refused
+        guard !resolved.isEmpty else { return (refused > 0 ? .refused : .unchanged, [], refused) }
+        guard actions.gridCommit(resolved, actionName: actionName) else { return (.refused, [], edits.count) }
+        return (.committed, written, refused)
     }
 
     private enum Resolution {

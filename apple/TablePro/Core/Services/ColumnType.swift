@@ -155,7 +155,7 @@ enum ColumnType: Equatable, Sendable {
     var hasEmptyValue: Bool {
         switch self {
         case .text(let rawType):
-            return !Self.nonCharacterTextTypes.contains(Self.baseTypeName(rawType))
+            return Self.isCharacterText(rawType)
         case .set, .blob:
             return true
         case .enumType(_, let values):
@@ -163,6 +163,35 @@ enum ColumnType: Equatable, Sendable {
         case .date, .timestamp, .datetime, .integer, .decimal, .boolean, .json, .spatial, .vector, .array:
             return false
         }
+    }
+
+    // Servers refuse the letters NULL in a typed column, coerce them or keep them as text, so typed there they mean NULL.
+    func readsAsNull(_ text: String) -> Bool {
+        guard !text.isEmpty else { return !hasEmptyValue }
+        let word = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard word.caseInsensitiveCompare("NULL") == .orderedSame else { return false }
+        return !holdsNullWord(text)
+    }
+
+    private func holdsNullWord(_ text: String) -> Bool {
+        switch self {
+        case .text(let rawType):
+            return Self.isCharacterText(rawType)
+        case .blob:
+            return true
+        // Labels not loaded yet cannot show that one spells NULL.
+        case .enumType(_, let values), .set(_, let values):
+            return values?.contains { $0 == text || $0.caseInsensitiveCompare("NULL") == .orderedSame } ?? false
+        // JSON's own `null` is a value, apart from SQL NULL; no other spelling parses as JSON.
+        case .json:
+            return text.trimmingCharacters(in: .whitespacesAndNewlines) == "null"
+        case .date, .timestamp, .datetime, .integer, .decimal, .boolean, .spatial, .vector, .array:
+            return false
+        }
+    }
+
+    private static func isCharacterText(_ rawType: String?) -> Bool {
+        !nonCharacterTextTypes.contains(baseTypeName(rawType))
     }
 
     // Filed under .text by the classifier, by name or as the fallback, yet none of them holds an empty string.

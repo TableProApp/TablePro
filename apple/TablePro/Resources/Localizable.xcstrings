@@ -22030,6 +22030,46 @@
     "A small music store database in SQLite" : {
 
     },
+    "A small music store to explore. Nothing to set up." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un petit magasin de musique à explorer. Rien à configurer."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "둘러볼 수 있는 작은 음악 상점입니다. 설정할 것이 없습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keşfedilecek küçük bir müzik mağazası. Kurulacak bir şey yok."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Một cửa hàng nhạc nhỏ để khám phá. Không cần thiết lập gì."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一个可供探索的小型音乐商店。无需设置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一個可供探索的小型音樂商店。無需設定。"
+          }
+        }
+      }
+    },
     "A small query on each open connection catches a drop early. For a database that sleeps when idle or bills per query, pick Only when used: it checks when you next use the connection." : {
       "localizations" : {
         "fr" : {
@@ -42681,6 +42721,46 @@
         }
       }
     },
+    "Buy a License…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acheter une licence…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "라이선스 구매…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lisans Satın Al…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mua giấy phép…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "购买许可证…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "購買授權…"
+          }
+        }
+      }
+    },
     "Byte %lld does not start a valid field." : {
 
     },
@@ -50425,6 +50505,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選擇資料夾"
+          }
+        }
+      }
+    },
+    "Choose Navigate > Open Quickly… and type part of a name to open a table, database, or saved query." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez Navigation > Ouverture rapide… et saisissez une partie d’un nom pour ouvrir une table, une base de données ou une requête enregistrée."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탐색 > 빠르게 열기…를 선택하고 이름의 일부를 입력하여 테이블, 데이터베이스 또는 저장된 쿼리를 여세요."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir tabloyu, veritabanını veya kayıtlı sorguyu açmak için Gezinme > Hızlı Aç… öğesini seçin ve adının bir kısmını yazın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chọn Điều hướng > Mở nhanh… và gõ một phần tên để mở bảng, cơ sở dữ liệu hoặc truy vấn đã lưu."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择“导航 > 快速打开…”并输入名称的一部分，即可打开表格、数据库或已保存的查询。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇「導覽 > 快速打開…」並輸入名稱的一部分，即可開啟表格、資料庫或已儲存的查詢。"
           }
         }
       }
@@ -75676,6 +75796,46 @@
         }
       }
     },
+    "Database in one file, no server needed" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Base de données dans un seul fichier, sans serveur"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버 없이 파일 하나에 담긴 데이터베이스"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tek dosyada veritabanı, sunucu gerekmez"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cơ sở dữ liệu trong một tệp, không cần máy chủ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "单个文件中的数据库，无需服务器"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "單一檔案中的資料庫，無需伺服器"
+          }
+        }
+      }
+    },
     "Database Index" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -96991,6 +97151,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "對 %2$@ 上 %1$@ 的講解"
+          }
+        }
+      }
+    },
+    "Explore the sample database" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Explorer la base de données d’exemple"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "샘플 데이터베이스 둘러보기"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Örnek veritabanını keşfedin"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khám phá cơ sở dữ liệu mẫu"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "探索示例数据库"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "探索範例資料庫"
           }
         }
       }
@@ -122666,6 +122866,46 @@
         }
       }
     },
+    "Keep %@ unless the server uses another port." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gardez %@, sauf si le serveur utilise un autre port."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버가 다른 포트를 사용하지 않으면 %@을(를) 그대로 두십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sunucu başka bir port kullanmıyorsa %@ değerini koruyun."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giữ %@ trừ khi máy chủ dùng cổng khác."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "除非服务器使用其他端口，否则保留 %@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "除非伺服器使用其他連接埠，否則保留 %@。"
+          }
+        }
+      }
+    },
     "Keep a Table Open" : {
       "localizations" : {
         "fr" : {
@@ -140322,6 +140562,46 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Music Store (Sample)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Magasin de musique (exemple)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음악 상점(샘플)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Müzik Mağazası (Örnek)"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cửa hàng nhạc (Mẫu)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音乐商店（示例）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音樂商店（範例）"
+          }
+        }
+      }
+    },
     "Must be exactly: I understand this is irreversible" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -150818,6 +151098,46 @@
         }
       }
     },
+    "No Tabs Open" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun onglet ouvert"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "열려 있는 탭 없음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Açık Sekme Yok"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không có tab nào mở"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有打开的标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有開啟的分頁"
+          }
+        }
+      }
+    },
     "No Tags" : {
       "localizations" : {
         "fr" : {
@@ -158614,6 +158934,46 @@
         }
       }
     },
+    "Open a table from the sidebar or start a query." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez une table depuis la barre latérale ou commencez une requête."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이드바에서 테이블을 열거나 쿼리를 시작하세요."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kenar çubuğundan bir tablo açın veya bir sorgu başlatın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở một bảng từ thanh bên hoặc bắt đầu một truy vấn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从侧边栏打开一个表，或开始一个查询。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從側邊欄開啟一個資料表，或開始一個查詢。"
+          }
+        }
+      }
+    },
     "Open a table in TablePro and bring it forward. Returns once the tab exists, with the same tab id and window id that list_recent_tabs reports. Connects the connection if it is not open yet." : {
       "localizations" : {
         "fr" : {
@@ -159945,7 +160305,44 @@
       }
     },
     "Open Sample" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir l’exemple"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "샘플 열기"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Örneği Aç"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở mẫu"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开示例"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟範例"
+          }
+        }
+      }
     },
     "Open Sample Database" : {
       "localizations" : {
@@ -160334,6 +160731,46 @@
         }
       }
     },
+    "Open Table…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir une table…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "테이블 열기…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tablo Aç…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở bảng…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开表…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟資料表…"
+          }
+        }
+      }
+    },
     "Open tabs, ordered by connection then title" : {
       "localizations" : {
         "fr" : {
@@ -160593,6 +161030,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MySQL 的開源分支"
+          }
+        }
+      }
+    },
+    "Open-source SQL database server" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serveur de base de données SQL open source"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오픈 소스 SQL 데이터베이스 서버"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Açık kaynaklı SQL veritabanı sunucusu"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máy chủ cơ sở dữ liệu SQL mã nguồn mở"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开源 SQL 数据库服务器"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開放原始碼 SQL 資料庫伺服器"
           }
         }
       }
@@ -160912,6 +161389,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟來自終端機的資料庫 URL，例如 DDEV 專案的資料庫。"
+          }
+        }
+      }
+    },
+    "Opens first when you connect." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "S’ouvre en premier à la connexion."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결하면 가장 먼저 열립니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlandığınızda ilk bu açılır."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở đầu tiên khi bạn kết nối."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接时首先打开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連線時首先開啟。"
           }
         }
       }
@@ -204096,6 +204613,86 @@
     "Set Up Recovery Key…" : {
 
     },
+    "Set Up TablePro" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configurer TablePro"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro 설정"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro'yu Ayarla"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thiết lập TablePro"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置 TablePro"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定 TablePro"
+          }
+        }
+      }
+    },
+    "Set Up TablePro…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configurer TablePro…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro 설정…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro'yu Ayarla…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thiết lập TablePro…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置 TablePro…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定 TablePro…"
+          }
+        }
+      }
+    },
     "Set up with a token" : {
 
     },
@@ -218242,7 +218839,44 @@
       }
     },
     "Step %1$lld of %2$lld, %3$@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Étape %1$lld sur %2$lld, %3$@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld/%2$lld단계, %3$@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adım %1$lld/%2$lld, %3$@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bước %1$lld/%2$lld, %3$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %1$lld 步，共 %2$lld 步，%3$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %1$lld 步，共 %2$lld 步，%3$@"
+          }
+        }
+      }
     },
     "Step %lld of %lld" : {
       "localizations" : {
@@ -218250,6 +218884,42 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Step %1$lld of %2$lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Étape %1$lld sur %2$lld"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld/%2$lld단계"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adım %1$lld/%2$lld"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bước %1$lld/%2$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %1$lld 步，共 %2$lld 步"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %1$lld 步，共 %2$lld 步"
           }
         }
       }
@@ -240145,6 +240815,86 @@
         }
       }
     },
+    "The server's address." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’adresse du serveur."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버 주소입니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sunucunun adresi."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Địa chỉ của máy chủ."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器的地址。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "伺服器的位址。"
+          }
+        }
+      }
+    },
+    "The server's address. Leave empty for this Mac." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’adresse du serveur. Laissez vide pour ce Mac."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버 주소입니다. 이 Mac을 사용하려면 비워 두십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sunucunun adresi. Bu Mac için boş bırakın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Địa chỉ của máy chủ. Để trống nếu dùng máy Mac này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器的地址。留空则使用这台 Mac。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "伺服器的位址。留空則使用這台 Mac。"
+          }
+        }
+      }
+    },
     "The server's answer could not be read." : {
       "localizations" : {
         "fr" : {
@@ -246465,6 +247215,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這會放棄你對 Chinook 範例的編輯，並還原成原始副本。"
+          }
+        }
+      }
+    },
+    "This discards your edits to the sample database and restores the original copy." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos modifications de la base de données d’exemple seront abandonnées et la copie d’origine sera restaurée."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "샘플 데이터베이스의 편집 내용을 취소하고 원본을 복원합니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu, örnek veritabanındaki düzenlemelerinizi atar ve özgün kopyayı geri yükler."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thao tác này bỏ các chỉnh sửa của bạn trên cơ sở dữ liệu mẫu và khôi phục bản gốc."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这将放弃你对示例数据库的编辑并恢复原始副本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這會放棄你對範例資料庫的編輯，並還原成原始副本。"
           }
         }
       }
@@ -252929,6 +253719,46 @@
         }
       }
     },
+    "To browse a table without writing a query, click it in the sidebar." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour parcourir une table sans écrire de requête, cliquez dessus dans la barre latérale."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿼리를 작성하지 않고 테이블을 살펴보려면 사이드바에서 테이블을 클릭하세요."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgu yazmadan bir tabloya göz atmak için kenar çubuğunda tabloya tıklayın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Để duyệt một bảng mà không cần viết truy vấn, hãy nhấn vào bảng đó trong thanh bên."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无需编写查询即可浏览表：在侧边栏中点击该表。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無需撰寫查詢即可瀏覽資料表：在側邊欄中點按該資料表。"
+          }
+        }
+      }
+    },
     "To remove it, run this in Terminal:" : {
       "localizations" : {
         "fr" : {
@@ -256214,6 +257044,46 @@
         }
       }
     },
+    "Try the sample database, add a connection, or import from another app." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essayez la base de données d’exemple, ajoutez une connexion ou importez depuis une autre app."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "샘플 데이터베이스를 사용해 보거나, 연결을 추가하거나, 다른 앱에서 가져오십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Örnek veritabanını deneyin, bir bağlantı ekleyin veya başka bir uygulamadan içe aktarın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dùng thử cơ sở dữ liệu mẫu, thêm kết nối hoặc nhập từ ứng dụng khác."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "试用示例数据库、添加连接，或从其他应用导入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "試用範例資料庫、新增連線，或從其他 App 匯入。"
+          }
+        }
+      }
+    },
     "TSV with Headers" : {
 
     },
@@ -259285,6 +260155,46 @@
     },
     "Unsaved changes" : {
 
+    },
+    "Unsaved Changes" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifications non enregistrées"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장하지 않은 변경 사항"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydedilmemiş Değişiklikler"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thay đổi chưa lưu"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未保存的更改"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未儲存的變更"
+          }
+        }
+      }
     },
     "Unsaved changes will be lost." : {
       "localizations" : {
@@ -271840,6 +272750,46 @@
     },
     "Your Devices" : {
 
+    },
+    "Your edits aren't in the database until you click Save." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos modifications n’arrivent dans la base de données qu’une fois que vous cliquez sur Enregistrer."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장을 클릭하기 전까지는 편집한 내용이 데이터베이스에 반영되지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydet’e tıklayana kadar düzenlemeleriniz veritabanına yazılmaz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Các chỉnh sửa của bạn chưa được ghi vào cơ sở dữ liệu cho đến khi bạn nhấn Lưu."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在点击“保存”之前，你的编辑不会写入数据库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在點按「儲存」之前，你的編輯不會寫入資料庫。"
+          }
+        }
+      }
     },
     "Your favorite tables are in other %@. Switch to one to see them here." : {
       "localizations" : {

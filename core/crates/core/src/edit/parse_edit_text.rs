@@ -10,6 +10,13 @@ pub fn parse_edit_text(
     context: EditContext,
     read: Option<&Value>,
 ) -> Result<CellInput, EditParseError> {
+    if input.trim().eq_ignore_ascii_case("null") && column.column_type.kind.reads_null_word(input) {
+        return if column.nullable {
+            Ok(CellInput::Value(Value::Null))
+        } else {
+            Err(EditParseError::Required)
+        };
+    }
     let accepts_empty = column.column_type.kind.accepts_empty_string();
     let empty = input.is_empty() || (!accepts_empty && input.trim().is_empty());
     if !empty {
@@ -85,6 +92,91 @@ mod tests {
             Ok(CellInput::Value(Value::Text("  ".to_owned()))),
             "spaces in a text column were thrown away"
         );
+    }
+
+    #[test]
+    fn the_null_word_is_null_where_the_type_cannot_hold_it() {
+        let inet = column(ColumnKind::Network(crate::column::NetworkFamily::Inet), true);
+        let json = column(ColumnKind::Json { binary: true }, true);
+        let set = column(
+            ColumnKind::Enum {
+                labels: vec!["a".to_owned(), "b".to_owned()],
+                multiple: true,
+            },
+            true,
+        );
+
+        for input in ["NULL", "null", " Null "] {
+            assert_eq!(
+                parse_edit_text(input, &integer(true), EditContext::UpdateRow, None),
+                Ok(CellInput::Value(Value::Null)),
+                "{input:?} in a number column"
+            );
+        }
+        assert_eq!(
+            parse_edit_text("NULL", &inet, EditContext::UpdateRow, None),
+            Ok(CellInput::Value(Value::Null))
+        );
+        assert_eq!(
+            parse_edit_text("NULL", &set, EditContext::UpdateRow, None),
+            Ok(CellInput::Value(Value::Null))
+        );
+        assert_eq!(
+            parse_edit_text("NULL", &json, EditContext::UpdateRow, None),
+            Ok(CellInput::Value(Value::Null))
+        );
+        assert_eq!(
+            parse_edit_text("NULL", &integer(false), EditContext::UpdateRow, None),
+            Err(EditParseError::Required),
+            "a NOT NULL column took NULL"
+        );
+    }
+
+    #[test]
+    fn the_null_word_stays_a_value_where_the_type_holds_it() {
+        let text = column(
+            ColumnKind::Text {
+                length: TextLength::Unbounded,
+            },
+            false,
+        );
+        let enumeration = column(
+            ColumnKind::Enum {
+                labels: vec!["NULL".to_owned(), "a".to_owned()],
+                multiple: false,
+            },
+            true,
+        );
+        let padded = column(
+            ColumnKind::Enum {
+                labels: vec![" NULL ".to_owned(), "a".to_owned()],
+                multiple: false,
+            },
+            true,
+        );
+        let json = column(ColumnKind::Json { binary: true }, true);
+
+        assert_eq!(
+            parse_edit_text("NULL", &text, EditContext::UpdateRow, None),
+            Ok(CellInput::Value(Value::Text("NULL".to_owned())))
+        );
+        assert_eq!(
+            parse_edit_text("null", &enumeration, EditContext::UpdateRow, None),
+            Ok(CellInput::Value(Value::Text("null".to_owned())))
+        );
+        assert_eq!(
+            parse_edit_text(" NULL ", &padded, EditContext::UpdateRow, None),
+            Ok(CellInput::Value(Value::Text(" NULL ".to_owned()))),
+            "a label with spaces round it became NULL"
+        );
+        assert!(
+            matches!(
+                parse_edit_text("null", &json, EditContext::UpdateRow, None),
+                Ok(CellInput::Value(Value::Json(_)))
+            ),
+            "JSON's own null became SQL NULL"
+        );
+        assert!(parse_edit_text("NULLS", &integer(true), EditContext::UpdateRow, None).is_err());
     }
 
     #[test]

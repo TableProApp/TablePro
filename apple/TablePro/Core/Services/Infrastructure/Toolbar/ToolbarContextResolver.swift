@@ -82,6 +82,10 @@ internal enum ToolbarContextResolver {
         if key.tabKind != .table {
             hidden.insert(MainWindowToolbar.filter)
         }
+        // A table the session can't insert into never offers a row; a load or a save in flight only dims it.
+        if key.tabKind != .table || !key.acceptsNewRows {
+            hidden.insert(MainWindowToolbar.addRow)
+        }
         // With nothing to save there is no primary action. Create Table keeps it: its change comes and goes per keystroke.
         if !key.hasPendingChange, key.tabKind != .createTable {
             hidden.insert(MainWindowToolbar.saveChanges)
@@ -132,7 +136,8 @@ internal enum ToolbarContextResolver {
             // A disconnected window must still let the user close its inspector.
             return context.canToggleTrailingPane
         case MainWindowToolbar.addRow:
-            return context.isConnected && context.canAddRow
+            // Below macOS 15 nothing hides, so the tab kind dims it where it would leave.
+            return context.isConnected && context.canAddRow && context.tabKind == .table
         case MainWindowToolbar.restorePreviousValues:
             return context.isConnected && context.canRestorePreviousValues
         case MainWindowToolbar.navigateBack:

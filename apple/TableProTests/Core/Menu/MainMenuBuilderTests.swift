@@ -36,20 +36,22 @@ struct MainMenuStructureTests {
         #expect(MainMenuLink.changelog == "https://docs.tablepro.app/changelog")
     }
 
-    @Test("Help holds the documentation, the tour, the sample, shortcuts, the issue tracker and support, and nothing else")
+    @Test("Help holds getting started, the documentation, setup, the sample, shortcuts, the issue tracker and a license, and nothing else")
     func helpMenuContents() throws {
         let help = try #require(buildMenu().items.first { $0.title == String(localized: "Help") }?.submenu)
         let entries = help.items.filter { !$0.isSeparatorItem }
         #expect(entries.map(\.title) == [
+            String(localized: "Getting Started"),
             String(localized: "Documentation"),
             String(localized: "What's New"),
-            String(localized: "Welcome Tour"),
+            String(localized: "Set Up TablePro…"),
             String(localized: "Open Sample Database"),
             String(localized: "Keyboard Shortcuts"),
             String(localized: "Report an Issue"),
-            String(localized: "Support TablePro")
+            String(localized: "Buy a License…")
         ])
         #expect(entries.map(\.action) == [
+            #selector(AppDelegate.openGettingStarted(_:)),
             #selector(AppDelegate.openDocumentation(_:)),
             #selector(AppDelegate.openChangelog(_:)),
             #selector(AppDelegate.showSetupGuide(_:)),
@@ -59,6 +61,21 @@ struct MainMenuStructureTests {
             #selector(AppDelegate.showSupport(_:))
         ])
         #expect(entries.allSatisfy { $0.target == nil && $0.keyEquivalent.isEmpty })
+    }
+
+    @Test("Getting Started opens the Quickstart page of the docs")
+    func gettingStartedOpensQuickstart() throws {
+        let help = try #require(buildMenu().items.first { $0.title == String(localized: "Help") }?.submenu)
+        let item = try #require(help.items.first { $0.action == #selector(AppDelegate.openGettingStarted(_:)) })
+        #expect(help.items.first == item)
+        #expect(AppDelegate().validateMenuItem(item))
+        #expect(MainMenuLink.gettingStarted == "https://docs.tablepro.app/quickstart")
+    }
+
+    @Test("The license item offers a license to someone who has not paid and keeps the thanks for someone who has")
+    func supportItemFollowsTheAudience() {
+        #expect(HelpMenuBuilder.supportTitle(for: .prospect) == String(localized: "Buy a License…"))
+        #expect(HelpMenuBuilder.supportTitle(for: .supporter) == String(localized: "Support TablePro"))
     }
 
     @Test("The About panel's credits link Website, GitHub, Documentation, Sponsor and Acknowledgements")

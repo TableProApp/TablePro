@@ -8,6 +8,23 @@ import Foundation
 import Testing
 
 struct PendingChangeKindTests {
+    @Test("A first row edit on a table or query tab is when the unsaved edits tip shows", arguments: [TabType.table, .query])
+    func firstRowEditStartsUnsavedEdits(tabType: TabType) {
+        #expect(PendingChangeKind.startsUnsavedRowEdits(from: nil, to: .data, tabType: tabType))
+        #expect(PendingChangeKind.startsUnsavedRowEdits(from: .file, to: .data, tabType: tabType))
+        #expect(!PendingChangeKind.startsUnsavedRowEdits(from: .data, to: .data, tabType: tabType))
+        #expect(!PendingChangeKind.startsUnsavedRowEdits(from: .data, to: nil, tabType: tabType))
+        #expect(!PendingChangeKind.startsUnsavedRowEdits(from: nil, to: .structure, tabType: tabType))
+        #expect(!PendingChangeKind.startsUnsavedRowEdits(from: nil, to: .file, tabType: tabType))
+    }
+
+    @Test("Other tabs keep their own commit bars", arguments: [
+        TabType.createTable, .usersRoles, .erDiagram, .objectSource,
+    ])
+    func otherTabsNeverStartUnsavedRowEdits(tabType: TabType) {
+        #expect(!PendingChangeKind.startsUnsavedRowEdits(from: nil, to: .data, tabType: tabType))
+    }
+
     private static let contentKinds: [TabType] = [
         .query, .table, .erDiagram, .serverDashboard, .insights, .objectSource,
     ]

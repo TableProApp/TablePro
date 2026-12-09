@@ -42,7 +42,12 @@ internal struct SetupGuideView: View {
             ZStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
-                        SetupGuideHero(step: shownStep, stepCount: model.stepCount, headingFocused: $headingFocused)
+                        SetupGuideHero(
+                            step: shownStep,
+                            position: model.position(of: shownStep),
+                            stepCount: model.stepCount,
+                            headingFocused: $headingFocused
+                        )
                         stepContent
                     }
                     .padding(.horizontal, 40)
@@ -121,14 +126,18 @@ internal struct SetupGuideView: View {
 
     // The outgoing step leaves with the transition it last rendered, so the direction lands one turn before the step.
     private func stepDidChange(from old: SetupGuideStep, to new: SetupGuideStep) {
-        movesForward = SetupGuideHero.index(of: new) > SetupGuideHero.index(of: old)
+        movesForward = new.rank > old.rank
         Task { @MainActor in
             withTransaction(Transaction(animation: stepAnimation)) {
                 shownStep = model.step
             }
             headingFocused = true
             if #unavailable(macOS 14) {
-                AccessibilityAnnouncement.post(SetupGuideHero.announcement(of: model.step, count: model.stepCount))
+                AccessibilityAnnouncement.post(SetupGuideHero.announcement(
+                    of: model.step,
+                    position: model.position(of: model.step),
+                    count: model.stepCount
+                ))
             }
         }
     }

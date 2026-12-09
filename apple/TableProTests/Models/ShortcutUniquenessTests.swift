@@ -53,7 +53,7 @@ struct ShortcutUniquenessTests {
             .manageConnections,
             .copyRelativePath, .removeInvisibleCharacters, .toggleQueryParameters,
             .copyCellValue, .copyAsCsv, .copyAsCsvWithHeaders, .copyAsMarkdown, .copyAsInClause, .copyAsInsert, .copyAsUpdate,
-            .clearSelection, .setValueEmpty, .setValueNull, .setValueDefault, .generateUUIDv4, .generateUUIDv7,
+            .clearSelection, .setValueEmpty, .setValueDefault, .generateUUIDv4, .generateUUIDv7,
             .setCellsToValue, .restorePreviousValues,
             .closeOtherTabs, .closeTabsForOtherDatabases, .closeAllTabs, .pinTab, .renameTab, .keepTabOpen,
             .newAIConversation,

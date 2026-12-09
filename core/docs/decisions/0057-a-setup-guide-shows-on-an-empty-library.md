@@ -1,6 +1,6 @@
 # 0057: A setup guide shows on an empty library
 
-- **Status**: Accepted; amends 0008
+- **Status**: Accepted; amends 0008; step numbers and the first page's order and default amended by 0125
 - **Date**: 2026-11-24
 
 ## Context

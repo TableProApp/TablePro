@@ -202,16 +202,18 @@ extension DataGridModel {
 
     // MARK: - Replacing
 
-    func replaceCurrentMatch() {
-        guard canReplaceInFind else { return }
+    // False when the grid refused the new text, so the bar can beep as a refused edit does.
+    @discardableResult
+    func replaceCurrentMatch() -> Bool {
+        guard canReplaceInFind else { return true }
         // Replace acts on the match the bar is about to show.
         if find.isAwaitingLoadedRows {
             searchLoadedRowsNow()
         }
-        guard find.problem == nil, let match = find.currentMatch, commitEditing() else { return }
+        guard find.problem == nil, let match = find.currentMatch, commitEditing() else { return true }
         if let finder = datasetFinder {
             replaceDatasetMatch(match, finder: finder)
-            return
+            return true
         }
         let source = findSource
         let replacement = GridFindEngine.replacements(
@@ -224,18 +226,20 @@ extension DataGridModel {
         )
         guard !replacement.edits.isEmpty else {
             findNext()
-            return
+            return true
         }
         let replaced = GridFindEngine.position(of: match, in: source)
-        guard commit(replacement.edits, actionName: String(localized: "Replace")) else { return }
+        let outcome = commitOutcome(replacement.edits, actionName: String(localized: "Replace"))
+        guard outcome == .committed else { return outcome != .refused }
         refreshFind(writtenCells: writtenCells(of: replacement.edits))
-        guard !find.matches.isEmpty else { return }
+        guard !find.matches.isEmpty else { return true }
         let positions = GridFindEngine.positions(of: find.matches, in: findSource)
         find.setCurrentIndex(replaced.flatMap { GridFindEngine.index(after: $0, in: positions) } ?? 0)
         revealCurrentFindMatch()
+        return true
     }
 
-    // Nil when nothing was committed here: a dataset finder commits and reports the outcome itself.
+    // Nil when a dataset finder commits and reports the outcome itself.
     // An empty replacement when every match sits where Replace cannot write.
     @discardableResult
     func replaceAllMatches() -> GridFindEngine.Replacement? {
@@ -258,9 +262,13 @@ extension DataGridModel {
             isWritable: { isColumnWritable($0) }
         )
         guard !replacement.edits.isEmpty else { return replacement }
-        guard commit(replacement.edits, actionName: String(localized: "Replace All")) else { return nil }
-        refreshFind(writtenCells: writtenCells(of: replacement.edits))
-        return replacement
+        let committed = commitEach(replacement.edits, actionName: String(localized: "Replace All"))
+        var written = replacement.keeping(committed.written)
+        written.refusedCells = committed.refused
+        if !written.edits.isEmpty {
+            refreshFind(writtenCells: writtenCells(of: written.edits))
+        }
+        return written
     }
 
     // MARK: - Private

@@ -109,7 +109,19 @@ extension DataGridViewController: SetValueCommandResponding {
     private func applySetValue(_ command: SetValueCommand, sender: Any?) {
         let commands = gridCommands
         let cells = commands.cells(commandScope(for: sender))
-        guard !cells.isEmpty, commitCellEditing() else { return }
+        guard !cells.isEmpty else { return }
+        // The command replaces the inline draft of a cell it writes: no extra undo step, and a refused draft cannot block it.
+        if let session = editingState.session,
+           let target = cells.first(where: { $0.rowID == session.target.rowID && $0.column.id == session.target.columnID }),
+           commands.isSetValueOffered(command, for: [target]) {
+            switch session.editor {
+            case .field:
+                finishFieldEditing(commit: false)
+            case .textPopover:
+                finishTextPopover(.cancel)
+            }
+        }
+        guard commitCellEditing() else { return }
         commands.applySetValue(command, to: cells)
     }
 

@@ -598,11 +598,12 @@ struct DataGridModelFindTests {
     }
 
     private func mount(
+        rows: TableRows = Self.companies,
         _ configure: (inout DataGridConfiguration) -> Void = { _ in }
     ) -> (DataGridModel, FindGridOwner) {
         var configuration = DataGridConfiguration()
         configure(&configuration)
-        let owner = FindGridOwner(Self.companies)
+        let owner = FindGridOwner(rows)
         let model = DataGridModel(configuration: configuration)
         model.dataSource = owner
         model.actions = owner
@@ -714,6 +715,54 @@ struct DataGridModelFindTests {
         #expect(owner.commits.first?.actionName == String(localized: "Replace All"))
         #expect(owner.commits.first?.edits.map { $0.newValue } == [.text("Umbrella"), .text("Umbrella Corp")])
         #expect(model.find.matches.count == 2)
+    }
+
+    private static let quantities = TableRows.from(
+        queryRows: [["5", "5"]],
+        columns: ["qty", "spare"],
+        columnTypes: [.integer(rawType: "INT"), .integer(rawType: "INT")],
+        columnNullable: ["qty": false, "spare": true]
+    )
+
+    @Test("Replace All counts only the cells it wrote, and the ones that refused the new text apart")
+    func replaceAllCountsWrittenCells() async throws {
+        let (model, owner) = mount(rows: Self.quantities) { $0.isEditable = true }
+        await search(model, "5")
+        model.find.replacement = "NULL"
+
+        let outcome = try #require(model.replaceAllMatches())
+
+        #expect(outcome.cells == 1)
+        #expect(outcome.replacements == 1)
+        #expect(outcome.refusedCells == 1)
+        #expect(owner.commits.count == 1)
+        #expect(owner.commits.first?.edits.map { $0.newValue } == [.null])
+    }
+
+    @Test("Replace All that every cell refuses writes nothing and counts no cell")
+    func replaceAllEveryCellRefuses() async throws {
+        let (model, owner) = mount(rows: Self.quantities) {
+            $0.isEditable = true
+            $0.lockedColumns = ["spare"]
+        }
+        await search(model, "5")
+        model.find.replacement = "NULL"
+
+        let outcome = try #require(model.replaceAllMatches())
+
+        #expect(outcome.cells == 0)
+        #expect(outcome.refusedCells == 1)
+        #expect(owner.commits.isEmpty)
+    }
+
+    @Test("Replace says when the cell refused the new text")
+    func replaceReportsARefusal() async {
+        let (model, owner) = mount(rows: Self.quantities) { $0.isEditable = true }
+        await search(model, "5")
+        model.find.replacement = "NULL"
+
+        #expect(model.replaceCurrentMatch() == false)
+        #expect(owner.commits.isEmpty)
     }
 
     @Test("A read-only grid offers no replace")

@@ -19,6 +19,8 @@ struct ToolbarHiddenSetTests {
     // The spaces and tracking separators need a window's split view to mean anything, so they are left out.
     private static let placed: [NSToolbarItem.Identifier] = [
         MainWindowToolbar.activity,
+        MainWindowToolbar.newTab,
+        MainWindowToolbar.addRow,
         MainWindowToolbar.viewSwitcher,
         MainWindowToolbar.saveChanges,
         MainWindowToolbar.stop,
@@ -62,7 +64,7 @@ struct ToolbarHiddenSetTests {
         let visibility = ToolbarContextResolver.visibility(for: context.visibilityKey)
         #expect(visibility.hidden == [
             MainWindowToolbar.viewSwitcher, MainWindowToolbar.saveChanges, MainWindowToolbar.run, MainWindowToolbar.stop,
-            MainWindowToolbar.filter,
+            MainWindowToolbar.filter, MainWindowToolbar.addRow,
         ])
 
         let baseline = toolbar.validationCount

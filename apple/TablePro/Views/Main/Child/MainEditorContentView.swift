@@ -614,6 +614,7 @@ struct MainEditorContentView: View {
             isCommitting: coordinator.isSavingSelectedTab,
             onReview: { coordinator.commandActions?.previewSQL() },
             onDiscard: { coordinator.commandActions?.discardChanges() },
+            explainsUnsavedEdits: true,
             onCommit: { coordinator.commandActions?.saveChanges() }
         )
     }
@@ -935,54 +936,10 @@ struct MainEditorContentView: View {
     }
 
     private var emptyStateView: some View {
-        VStack(spacing: 20) {
-            Image(systemName: "tablecells")
-                .font(.largeTitle)
-                .imageScale(.large)
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.quaternary)
-
-            Text("No tabs open")
-                .font(.title3.weight(.medium))
-                .foregroundStyle(.secondary)
-
-            VStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    Text("⌘T")
-                        .font(.callout.monospaced())
-                        .foregroundStyle(.tertiary)
-                    Text(
-                        "Open \(PluginManager.shared.queryLanguageName(for: connection.type)) Editor"
-                    )
-                    .font(.callout)
-                    .foregroundStyle(.tertiary)
-                }
-
-                HStack(spacing: 6) {
-                    Text("Click a table")
-                        .font(.callout)
-                        .foregroundStyle(.tertiary)
-                    Text("to view data")
-                        .font(.callout)
-                        .foregroundStyle(.quaternary)
-                }
-
-                if PluginManager.shared.supportsContainerSwitching(for: connection.type) {
-                    HStack(spacing: 6) {
-                        Text("⌘K")
-                            .font(.callout.monospaced())
-                            .foregroundStyle(.tertiary)
-                        Text(String(
-                            format: String(localized: "Switch %@"),
-                            PluginManager.shared.containerEntityName(for: connection.type)
-                        ))
-                        .font(.callout)
-                        .foregroundStyle(.tertiary)
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        NoTabsOpenView(
+            newQueryTab: { coordinator.commandActions?.newTab() },
+            openTable: { coordinator.commandActions?.openQuickSwitcher() }
+        )
     }
 }
 

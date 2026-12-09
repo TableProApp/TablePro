@@ -19,7 +19,9 @@ struct ToolbarContextResolverTests {
         .toggleSidebar,
         MainWindowToolbar.backForwardGroup,
         MainWindowToolbar.activity,
+        MainWindowToolbar.newTab,
         MainWindowToolbar.filter,
+        MainWindowToolbar.addRow,
         MainWindowToolbar.viewSwitcher,
         MainWindowToolbar.saveChanges,
         MainWindowToolbar.stop,
@@ -34,7 +36,8 @@ struct ToolbarContextResolverTests {
         pendingChange: PendingChangeKind? = nil,
         hasQueryText: Bool = false,
         isQueryExecuting: Bool = false,
-        isQueryStoppable: Bool = false
+        isQueryStoppable: Bool = false,
+        acceptsNewRows: Bool = false
     ) -> ToolbarContext {
         ToolbarContext(
             tabKind: tabKind,
@@ -45,7 +48,8 @@ struct ToolbarContextResolverTests {
             pendingChange: pendingChange,
             hasQueryText: hasQueryText,
             isQueryExecuting: isQueryExecuting,
-            isQueryStoppable: isQueryStoppable
+            isQueryStoppable: isQueryStoppable,
+            acceptsNewRows: acceptsNewRows
         )
     }
 
@@ -74,7 +78,8 @@ struct ToolbarContextResolverTests {
 
     // MARK: - The item set
 
-    // Sidebar, Back and Forward, the activity area, Filter, the view switcher, Save, Stop, Run and the inspector.
+    // Sidebar, Back and Forward, the activity area, New Tab, Filter, Add Row, the view switcher, Save, Stop, Run and the
+    // inspector.
     @Test("The default set is the IA's, in order, with no Actions pull-down")
     func defaultSetIsTheIAs() {
         var unclickable: Set<NSToolbarItem.Identifier> = [.flexibleSpace, .space, .sidebarTrackingSeparator]
@@ -85,18 +90,55 @@ struct ToolbarContextResolverTests {
         #expect(clickable == Self.defaultItems)
     }
 
-    @Test("A query tab shows the whole set but Filter, and Save only with something to save")
+    @Test("A query tab shows the whole set but Filter and Add Row, and Save only with something to save")
     func queryTabShowsEverything() {
-        #expect(Self.visibleCount(Self.context(tabKind: .query)) == 7)
-        #expect(Self.visibleCount(Self.context(tabKind: .query, pendingChange: .file)) == 8)
+        #expect(Self.visibleCount(Self.context(tabKind: .query)) == 8)
+        #expect(Self.visibleCount(Self.context(tabKind: .query, pendingChange: .file)) == 9)
         #expect(Self.hidden(Self.context(tabKind: .query)).contains(MainWindowToolbar.filter))
+        #expect(Self.hidden(Self.context(tabKind: .query, acceptsNewRows: true)).contains(MainWindowToolbar.addRow))
     }
 
-    @Test("A table tab has Filter and no Run and Stop, and Save only with something to save")
-    func tableTabShowsSeven() {
-        #expect(Self.visibleCount(Self.context(tabKind: .table)) == 6)
-        #expect(Self.visibleCount(Self.context(tabKind: .table, pendingChange: .data)) == 7)
+    @Test("A table tab has Filter and no Run and Stop, Add Row when it takes rows, and Save only with something to save")
+    func tableTabShowsItsSet() {
+        #expect(Self.visibleCount(Self.context(tabKind: .table)) == 7)
+        #expect(Self.visibleCount(Self.context(tabKind: .table, acceptsNewRows: true)) == 8)
+        #expect(Self.visibleCount(Self.context(tabKind: .table, pendingChange: .data, acceptsNewRows: true)) == 9)
         #expect(!Self.hidden(Self.context(tabKind: .table)).contains(MainWindowToolbar.filter))
+    }
+
+    @Test("Add Row stands on a table tab that takes new rows and nowhere else", arguments: tabKinds + [nil])
+    func addRowFollowsTheEditableTable(tabKind: TabType?) {
+        for accepts in [true, false] {
+            let hidden = Self.hidden(Self.context(tabKind: tabKind, acceptsNewRows: accepts))
+            #expect(hidden.contains(MainWindowToolbar.addRow) == !(tabKind == .table && accepts))
+        }
+    }
+
+    // The tab bar shows only from a second tab, so with none or one this is the one control on screen that opens a tab.
+    @Test("New Tab stands with no tab, one tab, and every kind of tab")
+    func newTabIsAlwaysOnScreen() {
+        for context in Self.everyContext {
+            #expect(!Self.hidden(context).contains(MainWindowToolbar.newTab))
+        }
+        #expect(Self.enabled(MainWindowToolbar.newTab, Self.context(tabKind: nil)))
+        #expect(!Self.enabled(MainWindowToolbar.newTab, Self.context(tabKind: nil, isConnected: false)))
+    }
+
+    // A load, a save or a switch to Structure only dims it, so the toolbar never moves under the pointer.
+    @Test("Add Row dims for what comes and goes and keeps its place")
+    func addRowDimsForTransientState() {
+        let ready = ToolbarContext(
+            tabKind: .table, resultsMode: .data, isConnected: true, hasSelectedWorkspace: true, canAddRow: true,
+            acceptsNewRows: true
+        )
+        let busy = ToolbarContext(
+            tabKind: .table, resultsMode: .data, isConnected: true, hasSelectedWorkspace: true, canAddRow: false,
+            acceptsNewRows: true
+        )
+        #expect(Self.hidden(ready) == Self.hidden(busy))
+        #expect(!Self.hidden(busy).contains(MainWindowToolbar.addRow))
+        #expect(Self.enabled(MainWindowToolbar.addRow, ready))
+        #expect(!Self.enabled(MainWindowToolbar.addRow, busy))
     }
 
     @Test("Filter stands on a table tab and nowhere else", arguments: tabKinds + [nil])
@@ -152,6 +194,7 @@ struct ToolbarContextResolverTests {
             .toggleSidebar,
             MainWindowToolbar.backForwardGroup,
             MainWindowToolbar.activity,
+            MainWindowToolbar.newTab,
             MainWindowToolbar.inspector,
         ]
         for context in Self.everyContext {
@@ -223,6 +266,7 @@ struct ToolbarContextResolverTests {
             tabKind: .createTable,
             resultsMode: .structure,
             supportsImport: true,
+            acceptsNewRows: true,
             hasPendingChange: true
         )
         let context = ToolbarContext(
@@ -341,7 +385,7 @@ struct ToolbarContextResolverTests {
         #expect(
             Self.hidden(Self.context(tabKind: nil)) == [
                 MainWindowToolbar.viewSwitcher, MainWindowToolbar.run, MainWindowToolbar.stop, MainWindowToolbar.filter,
-                MainWindowToolbar.saveChanges,
+                MainWindowToolbar.addRow, MainWindowToolbar.saveChanges,
             ]
         )
     }

@@ -303,6 +303,23 @@ struct MainWindowToolbarValidationTests {
         #expect(cleanSnapshot.hasDataPendingChanges == false)
     }
 
+    // Add Row waits for the schema, which a table load fetches after its rows, with no event to revalidate on.
+    @Test("Each schema landing on the selected tab revalidates the items")
+    func schemaArrivalRevalidates() async throws {
+        let coordinatorFixture = makeFixture()
+        let (owner, toolbar) = makeRecordingOwner()
+        defer { owner.invalidate() }
+        coordinatorFixture.tabManager.addTab()
+        owner.repoint(to: coordinatorFixture.coordinator)
+        let index = try #require(coordinatorFixture.tabManager.selectedTabIndex)
+
+        for _ in 0 ..< 2 {
+            let baseline = toolbar.validationCount
+            coordinatorFixture.tabManager.mutate(at: index) { $0.metadataVersion += 1 }
+            try await waitUntil { toolbar.validationCount > baseline }
+        }
+    }
+
     @Test("Overflow Save and Preview use the pending-change predicates")
     func overflowPendingActionsValidateAgainstCurrentState() throws {
         let coordinatorFixture = makeFixture()
@@ -579,6 +596,15 @@ struct MainWindowToolbarAddRowValidationTests {
             MainWindowToolbar.addRow,
             context: context(connected: false, canAddRow: true)
         ))
+    }
+
+    // An editable query result can take a row from the Data menu; the toolbar item belongs to table tabs.
+    @Test("Add Row stays dim on a query tab whose result takes rows")
+    func addRowDimsOnAQueryTab() {
+        let context = ToolbarContext(
+            tabKind: .query, resultsMode: .data, isConnected: true, hasSelectedWorkspace: true, canAddRow: true
+        )
+        #expect(!ToolbarContextResolver.isEnabled(MainWindowToolbar.addRow, context: context))
     }
 
     @Test("Restore Previous Values follows the tab, not the licence")
