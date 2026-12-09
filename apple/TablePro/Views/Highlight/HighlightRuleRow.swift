@@ -134,8 +134,7 @@ struct HighlightRuleRow: View {
         Menu {
             Picker("", selection: operatorSelection) {
                 ForEach(FilterOperator.allCases) { filterOperator in
-                    Text(Self.operatorLabel(filterOperator))
-                        .accessibilityLabel(filterOperator.displayName)
+                    Text(filterOperator.displayName)
                         .tag(filterOperator)
                 }
             }
@@ -232,11 +231,5 @@ struct HighlightRuleRow: View {
             .labelStyle(.iconOnly)
             .buttonStyle(.bordered)
             .help(String(localized: "Remove this rule"))
-    }
-
-    private static func operatorLabel(_ filterOperator: FilterOperator) -> String {
-        filterOperator.symbol.isEmpty
-            ? filterOperator.displayName
-            : "\(filterOperator.symbol)  \(filterOperator.displayName)"
     }
 }

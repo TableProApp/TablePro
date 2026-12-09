@@ -325,7 +325,7 @@ struct FilterRowView: View {
         Menu {
             Picker(String(localized: "Filter operator"), selection: operatorSelection) {
                 ForEach(FilterOperator.allCases) { op in
-                    OperatorMenuLabel(op: op).tag(op)
+                    Text(op.displayName).tag(op)
                 }
             }
             .pickerStyle(.inline)
@@ -545,13 +545,5 @@ struct FilterRowView: View {
         }
         .pickerStyle(.menu)
         .labelsHidden()
-    }
-
-    private struct OperatorMenuLabel: View {
-        let op: FilterOperator
-
-        var body: some View {
-            Text(op.displayName)
-        }
     }
 }

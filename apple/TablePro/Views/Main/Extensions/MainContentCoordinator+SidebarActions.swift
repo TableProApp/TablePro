@@ -323,6 +323,16 @@ extension MainContentCoordinator {
             && !importFormatLookup.offeredFormats(connection.type).isEmpty
     }
 
+    // In a tab of its own: the import sheet's Open Table is a deliberate open, not a preview.
+    func openImportedTable(_ imported: DatabaseObjectChange) {
+        openTableTab(
+            imported.name,
+            schema: imported.scope.schema,
+            database: imported.scope.database.nilIfEmpty,
+            forceNonPreview: true
+        )
+    }
+
     // The file decides the format: resolving one first made the command a permanent alias for SQL (#3047).
     // A target table, from an empty table's Import Data, is where a file of rows lands unless the user picks another.
     func openImportPanel(targetTable: String? = nil) {

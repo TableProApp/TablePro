@@ -329,9 +329,9 @@ extension RowEditingCoordinator {
                 )
 
                 let failure = SaveFailureText(error)
-                // The tab's notice bar carries a failed save in place, with Save still there to retry (HIG Alerts:
-                // an alert that only informs belongs in context). Some changes having committed is rarer and
-                // can't be undone, so that one still interrupts, as does a failure with no tab to show it.
+                // The tab's notice bar carries a failed save, with Save still there to retry (HIG Alerts: "Avoid using an
+                // alert merely to provide information"). A partial commit can't be undone, so it still interrupts, as does
+                // a failure whose tab is gone.
                 if let partial {
                     AlertHelper.showErrorSheet(
                         title: String(localized: "Save Incomplete"),
@@ -694,12 +694,12 @@ extension RowEditingCoordinator {
         )
     }
 
-    // Written to the tab that started the save: the one in front may be another by the time it fails.
     private func hasTab(_ tabId: UUID?) -> Bool {
         guard let tabId else { return false }
         return parent.tabManager.tabs.contains { $0.id == tabId }
     }
 
+    // Written to the tab that started the save: the one in front may be another by the time it fails.
     private func failSave(message: String, tabId: UUID?, waiter: CheckedContinuation<Bool, Never>?) {
         endSaveInFlight()
         if let tabId {

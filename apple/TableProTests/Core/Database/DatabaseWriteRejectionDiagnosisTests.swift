@@ -105,3 +105,44 @@ struct DatabaseWriteRejectionDiagnosisTests {
         #expect(DatabaseWriteRejectionDiagnosis.formatted(PlainError()) == "Something else went wrong")
     }
 }
+
+// A failed save shows in the tab's notice bar, so the text carries what the alert used to: the database's words first.
+struct SaveFailureTextTests {
+    @Test("A driver error keeps the database's own text and adds nothing")
+    func driverErrorKeepsTheServerText() {
+        let error = FakeDriverError(
+            pluginErrorMessage: "NOT NULL constraint failed: Customer.Email",
+            pluginErrorCode: 19,
+            pluginSqlState: nil
+        )
+        let failure = SaveFailureText(error)
+
+        #expect(failure.message == error.localizedDescription)
+        #expect(failure.recoverySuggestion == nil)
+        #expect(failure.noticeText == error.localizedDescription)
+    }
+
+    @Test("A read-only rejection carries its explanation and the server's text into the notice")
+    func readOnlyRejectionCarriesItsSuggestion() throws {
+        let error = FakeDriverError(
+            pluginErrorMessage: "Cannot execute statement in a READ ONLY transaction.",
+            pluginErrorCode: 1_792,
+            pluginSqlState: "25006"
+        )
+        let failure = SaveFailureText(error)
+        let suggestion = try #require(failure.recoverySuggestion)
+
+        #expect(failure.noticeText == "\(failure.message)\n\n\(suggestion)")
+        #expect(failure.noticeText.contains("Cannot execute statement in a READ ONLY transaction."))
+    }
+
+    @Test("A write the app refused before sending keeps its suggestion, which only the alert showed before")
+    func dataWriteErrorKeepsItsSuggestion() {
+        let error = DataWriteError.statementGenerationFailed("orders")
+        let failure = SaveFailureText(error)
+
+        #expect(failure.message == error.errorDescription)
+        #expect(failure.recoverySuggestion == error.recoverySuggestion)
+        #expect(failure.noticeText.hasPrefix(failure.message))
+    }
+}

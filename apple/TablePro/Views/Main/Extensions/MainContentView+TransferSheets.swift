@@ -74,14 +74,7 @@ extension MainContentView {
                     sourceName: handoff.sourceName,
                     formatId: formatId,
                     targetTable: handoff.targetTable,
-                    onOpenTable: { [coordinator] imported in
-                        coordinator.openTableTab(
-                            imported.name,
-                            schema: imported.scope.schema,
-                            database: imported.scope.database.nilIfEmpty,
-                            forceNonPreview: true
-                        )
-                    }
+                    onOpenTable: { [coordinator] imported in coordinator.openImportedTable(imported) }
                 )
             }
         case .rowImportBatch:
