@@ -72,7 +72,9 @@ extension MainContentView {
                     connection: connection,
                     fileURL: handoff.url,
                     sourceName: handoff.sourceName,
-                    formatId: formatId
+                    formatId: formatId,
+                    target: handoff.target,
+                    onOpenTable: { [coordinator] imported in coordinator.openImportedTable(imported) }
                 )
             }
         case .rowImportBatch:

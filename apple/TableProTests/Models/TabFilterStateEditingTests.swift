@@ -116,16 +116,104 @@ struct TabFilterStateEditingTests {
         }
     }
 
-    @Test("A new row takes the default operator and that operator's usual case setting")
+    @Test("A new row on a text column takes contains, which ignores case")
     func newFilterOperator() {
         let filter = TabFilterState.newFilter(
-            settings: settings(.anyColumn, .contains), columns: ["name"], primaryKeyColumn: nil
+            settings: settings(.anyColumn, .contains), columns: ["name"], primaryKeyColumn: nil, textColumns: ["name"]
         )
 
         #expect(filter.filterOperator == .contains)
         #expect(!filter.isCaseSensitive)
         #expect(filter.value.isEmpty)
         #expect(filter.isEnabled)
+    }
+
+    // Contains on a number is a text match the engine may refuse, and equals is what a beginner means there.
+    @Test("Contains stays on text columns: a new row on any other column takes equals")
+    func containsDefaultFollowsTheColumnType() {
+        let onKey = TabFilterState.newFilter(
+            settings: settings(.primaryKey, .contains), columns: ["id", "country"], primaryKeyColumn: "id",
+            textColumns: ["country"]
+        )
+        let exact = TabFilterState.newFilter(
+            settings: settings(.anyColumn, .equal), columns: ["country"], primaryKeyColumn: nil, textColumns: ["country"]
+        )
+
+        #expect(onKey.columnName == "id")
+        #expect(onKey.filterOperator == .equal)
+        #expect(exact.filterOperator == .equal)
+    }
+
+    @Test("A fresh install opens the bar on Conditions, on the key column, with contains for text")
+    func defaultsOpenOnConditions() {
+        let defaults = FilterSettings()
+        let modes = FilterBarModes(offersRawClause: true, usesKeyPattern: false)
+
+        #expect(defaults.defaultColumn == .primaryKey)
+        #expect(defaults.defaultOperator == .contains)
+        #expect(TabFilterState.openingMode(settings: defaults, modes: modes) == .conditions)
+        var state = TabFilterState(isVisible: true)
+        state.prepareForEditing(
+            settings: defaults, modes: modes, columns: ["id", "country"], primaryKeyColumn: "id",
+            textColumns: ["country"], keepingMode: false
+        )
+        #expect(state.mode == .conditions)
+        #expect(state.conditionRows.map { $0.columnName } == ["id"])
+    }
+
+    @Test("Picking a text column for a row still on its first operator moves it to contains, and back to equals")
+    func columnChangeFollowsTheDefault() {
+        let defaults = FilterSettings()
+        let onKey = TabFilterState.newFilter(
+            settings: defaults, columns: ["id", "country"], primaryKeyColumn: "id", textColumns: ["country"]
+        )
+
+        let onCountry = TabFilterState.followingColumnChange(
+            from: onKey, to: onKey.selectingColumn("country"), settings: defaults, textColumns: ["country"]
+        )
+        let backOnKey = TabFilterState.followingColumnChange(
+            from: onCountry, to: onCountry.selectingColumn("id"), settings: defaults, textColumns: ["country"]
+        )
+
+        #expect(onCountry.filterOperator == .contains)
+        #expect(!onCountry.isCaseSensitive)
+        #expect(backOnKey.filterOperator == .equal)
+    }
+
+    @Test("An operator or Match Case the user picked stays when the column changes")
+    func columnChangeKeepsAChosenOperator() {
+        let defaults = FilterSettings()
+        let chosen = TableFilter(columnName: "id", filterOperator: .greaterThan, value: "5")
+        var matchCase = TableFilter(columnName: "id", filterOperator: .equal)
+        matchCase.isCaseSensitive = false
+
+        let movedChosen = TabFilterState.followingColumnChange(
+            from: chosen, to: chosen.selectingColumn("country"), settings: defaults, textColumns: ["country"]
+        )
+        let movedMatchCase = TabFilterState.followingColumnChange(
+            from: matchCase, to: matchCase.selectingColumn("country"), settings: defaults, textColumns: ["country"]
+        )
+        let sameColumn = TabFilterState.followingColumnChange(
+            from: chosen, to: chosen.selectingOperator(.lessThan), settings: defaults, textColumns: []
+        )
+
+        #expect(movedChosen.filterOperator == .greaterThan)
+        #expect(movedMatchCase.filterOperator == .equal)
+        #expect(sameColumn.filterOperator == .lessThan)
+    }
+
+    @Test("With equals as the default, a column change leaves the operator alone")
+    func equalsDefaultNeverRetargets() {
+        let exact = settings(.primaryKey, .equal)
+        let onKey = TabFilterState.newFilter(
+            settings: exact, columns: ["id", "country"], primaryKeyColumn: "id", textColumns: ["country"]
+        )
+
+        let moved = TabFilterState.followingColumnChange(
+            from: onKey, to: onKey.selectingColumn("country"), settings: exact, textColumns: ["country"]
+        )
+
+        #expect(moved.filterOperator == .equal)
     }
 
     @Test("Adding a row appends it and hands back its id")
@@ -159,7 +247,7 @@ struct TabFilterStateEditingTests {
     func addFilterForColumn() {
         var state = TabFilterState()
 
-        state.addFilter(forColumn: "email", settings: settings(.rawSQL, .contains))
+        state.addFilter(forColumn: "email", settings: settings(.rawSQL, .contains), isTextColumn: true)
 
         #expect(state.filters.map(\.columnName) == ["email"])
         #expect(state.filters.first?.filterOperator == .contains)

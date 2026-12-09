@@ -68,6 +68,31 @@ struct DataFileMenuGroupTests {
         #expect(others.allSatisfy { !$0.isHidden })
     }
 
+    @Test("Delete Rows and the sort commands sit in the part every window shows, once each")
+    func rowCommandsLiveOutsideTheDataFileSection() throws {
+        let menu = try dataMenu()
+        let shownActions = others(in: menu).compactMap { $0.action }
+        let commands = [
+            #selector(RowDeleteCommandResponding.deleteSelectedRows(_:)),
+            #selector(GridSortCommandResponding.sortAscendingByActiveColumn(_:)),
+            #selector(GridSortCommandResponding.sortDescendingByActiveColumn(_:)),
+            #selector(GridSortCommandResponding.clearSortFromDataMenu(_:)),
+        ]
+        let everyAction = flatten(menu.items).compactMap { $0.action }
+        for command in commands {
+            #expect(shownActions.contains(command), "\(command)")
+            #expect(everyAction.filter { $0 == command }.count == 1, "\(command)")
+        }
+    }
+
+    @Test("A connection window and a data file window both answer Delete Rows")
+    func bothWindowsAnswerDeleteRows() {
+        let delete = #selector(RowDeleteCommandResponding.deleteSelectedRows(_:))
+        #expect(MainSplitViewController.instancesRespond(to: delete))
+        #expect(DataFileSplitViewController.instancesRespond(to: delete))
+        #expect(DataGridViewController.instancesRespond(to: #selector(GridSortCommandResponding.sortAscendingByActiveColumn(_:))))
+    }
+
     @Test("Only a data file window's controller shows the section")
     func onlyADataFileReceiverShowsTheGroup() {
         #expect(DataFileMenuGroup.isShown(forReceiver: DataFileSplitViewController(document: DataFileDocument())))

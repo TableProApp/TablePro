@@ -52,6 +52,7 @@ struct DatabaseTreeRowView: View {
     let isFavorite: Bool
     let context: DatabaseTreeRowContext
     let actions: DatabaseTreeRowActions
+    var sectionCount: Int?
 
     @State private var isHovered = false
 
@@ -126,7 +127,7 @@ struct DatabaseTreeRowView: View {
         case .status(let status):
             statusRow(status)
         case .objectKindSection(let kind):
-            sectionHeader(context.objectKindTitle(kind), count: context.objectKindCount(kind))
+            sectionHeader(context.objectKindTitle(kind), count: sectionCount)
         case .containerObjectKindSection(let group):
             objectGroupRow(group.kind)
         case .hierarchicalSchemaSection(let schema):

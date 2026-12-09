@@ -44,6 +44,7 @@ final class DataGridViewController: NSViewController, DataGridMountedView {
     var reorderToolTipOwner: NSString?
     var isFittingHeightScheduled = false
     var pendingPageReveal: NSRect?
+    var lastViewportHeight: CGFloat?
     var isRevealingInGrid = false
     var isLiveScrolling = false
     var isTrackingSelectionDrag = false
@@ -109,6 +110,7 @@ final class DataGridViewController: NSViewController, DataGridMountedView {
         applyTableSettings()
         applyWrapMode()
         reloadAll()
+        updateEmptyStateView()
         needsViewportRestore = model.store.viewportAnchor != nil
         // Attaching publishes the summary state, which SwiftUI refuses inside the update that made this view.
         DispatchQueue.main.async { [weak self] in

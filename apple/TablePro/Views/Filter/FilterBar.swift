@@ -531,9 +531,16 @@ struct FilterBar: View {
 
     private func filterBinding(for filter: TableFilter) -> Binding<TableFilter> {
         let stateBinding = $state
+        let settings = filterSettings.settings
+        let textColumns = configuration.textColumns
         return Binding(
             get: { stateBinding.wrappedValue.filters.first { $0.id == filter.id } ?? filter },
-            set: { stateBinding.wrappedValue.updateFilter($0) }
+            set: { updated in
+                let current = stateBinding.wrappedValue.filters.first { $0.id == filter.id } ?? filter
+                stateBinding.wrappedValue.updateFilter(TabFilterState.followingColumnChange(
+                    from: current, to: updated, settings: settings, textColumns: textColumns
+                ))
+            }
         )
     }
 
@@ -553,6 +560,7 @@ struct FilterBar: View {
             modes: configuration.modes,
             columns: configuration.columns,
             primaryKeyColumn: configuration.primaryKeyColumn,
+            textColumns: configuration.textColumns,
             keepingMode: keepingMode
         )
         if next != state {
@@ -566,6 +574,7 @@ struct FilterBar: View {
             settings: filterSettings.settings,
             columns: configuration.columns,
             primaryKeyColumn: configuration.primaryKeyColumn,
+            textColumns: configuration.textColumns,
             after: anchorID
         )
     }

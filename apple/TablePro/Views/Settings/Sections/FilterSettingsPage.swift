@@ -30,7 +30,8 @@ struct FilterSettingsPage: View {
                         Text(option.displayName).tag(option)
                     }
                 } label: {
-                    SettingsRowLabel(.filterDefaultOperator)
+                    Text(verbatim: SettingsRow.filterDefaultOperator.title)
+                    Text(storage.settings.defaultOperator.settingsFooter)
                 }
                 .settingsRow(.filterDefaultOperator)
             } header: {

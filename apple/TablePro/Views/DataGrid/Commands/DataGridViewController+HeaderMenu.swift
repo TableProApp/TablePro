@@ -216,7 +216,7 @@ extension DataGridViewController {
     }
 
     // Replaces the whole sort, stamped as the user's so the app default never writes over it.
-    private func sort(_ column: DataGridColumn?, direction: SortDirection) {
+    func sort(_ column: DataGridColumn?, direction: SortDirection) {
         guard let column, model.configuration.supportsColumnSort else { return }
         model.setSort(SortState(
             columns: [SortColumn(columnIndex: column.dataIndex, direction: direction, columnName: column.name)],

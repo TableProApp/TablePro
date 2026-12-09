@@ -40,11 +40,11 @@ struct CreateTableDraftCommandTests {
         #expect(draft.commandSection == .indexes)
     }
 
-    @Test("The header lists three issues and counts the rest")
-    func headerCountsTheIssuesItHides() {
-        #expect(CreateTableNameHeader.shownIssueCount == 3)
-        #expect(CreateTableNameHeader.moreIssuesText(1) == "1 more issue")
-        #expect(CreateTableNameHeader.moreIssuesText(4) == "4 more issues")
+    @Test("The issue list shows three issues and counts the rest")
+    func issueListCountsTheIssuesItHides() {
+        #expect(CreateTableIssueList.shownIssueCount == 3)
+        #expect(CreateTableIssueList.moreIssuesText(1) == "1 more issue")
+        #expect(CreateTableIssueList.moreIssuesText(4) == "4 more issues")
     }
 
     @Test("The Create Table bar says what the new table will hold")

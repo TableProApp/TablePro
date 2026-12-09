@@ -219,6 +219,13 @@ final class MainContentCommandActions: ObservableObject {
         }
     }
 
+    func deleteSelectedDataGridRows() {
+        guard coordinator?.admitsSheetCommand() == true else { return }
+        let rowIDs = selectedDataRowIDs
+        guard !rowIDs.isEmpty else { return }
+        coordinator?.deleteRows(rowIDs)
+    }
+
     func duplicateRow() {
         if selectionOwner == .schemaGrid {
             duplicateSchemaRows()

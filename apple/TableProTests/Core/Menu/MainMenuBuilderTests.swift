@@ -1422,14 +1422,17 @@ struct DataSetValueMenuTests {
         try #require(data.items.first { $0.title == String(localized: "Set Value") })
     }
 
-    @Test("Set Value sits between Duplicate Row and Edit Value, outside the data file section")
+    // The row commands come first, Add, Duplicate and Delete, then the value commands.
+    @Test("Set Value sits between Delete Rows and Edit Value, outside the data file section")
     func placement() throws {
         let data = try dataMenu()
         let titles = data.items.map(\.title)
         let duplicate = try #require(titles.firstIndex(of: String(localized: "Duplicate Row")))
+        let delete = try #require(titles.firstIndex(of: String(localized: "Delete Rows")))
         let setValue = try #require(titles.firstIndex(of: String(localized: "Set Value")))
         let editValue = try #require(titles.firstIndex(of: String(localized: "Edit Value")))
-        #expect(duplicate + 1 == setValue)
+        #expect(duplicate + 1 == delete)
+        #expect(delete + 1 == setValue)
         #expect(setValue + 1 == editValue)
 
         let item = data.items[setValue]
@@ -1456,9 +1459,13 @@ struct DataSetValueMenuTests {
         #expect(titles == expectedTitles)
         #expect(actions == expectedActions)
         #expect(identifiers == expectedIdentifiers)
-        for item in commands {
+        // Set Value to NULL ships with a key (#4944); the others ship unbound.
+        for (item, leaf) in zip(commands, Self.leaves) {
             #expect(item.target == nil, "\(item.title) bypasses the responder chain")
-            #expect(item.keyEquivalent.isEmpty, "\(item.title) ships with a key")
+            #expect(
+                item.keyEquivalent.isEmpty == (KeyboardSettings.default.shortcut(for: leaf.shortcut) == nil),
+                "\(item.title) has the key its default shortcut gives it"
+            )
         }
     }
 
@@ -1487,16 +1494,18 @@ struct DataSetValueMenuTests {
         }
     }
 
-    @Test("Each Set Value command is a Data Grid row in Settings with no default key")
+    @Test("Each Set Value command is a Data Grid row in Settings, and only Set Value to NULL has a default key")
     func shortcutRowsShipUnbound() {
         for leaf in Self.leaves {
             let action = leaf.shortcut
             #expect(action.category == .dataGrid, "\(action.rawValue)")
             #expect(action.context == .dataGrid, "\(action.rawValue)")
+            #expect(!action.displayName.isEmpty, "\(action.rawValue)")
+            guard action != .setValueNull else { continue }
             #expect(KeyboardSettings.defaultShortcuts[action] == nil, "\(action.rawValue)")
             #expect(KeyboardSettings.default.shortcut(for: action) == nil, "\(action.rawValue)")
-            #expect(!action.displayName.isEmpty, "\(action.rawValue)")
         }
+        #expect(KeyboardSettings.default.shortcut(for: .setValueNull) != nil)
         #expect(ShortcutAction.generateUUIDv4.displayName == SetValueOptions.title(for: .uuid(.v4)))
         #expect(ShortcutAction.generateUUIDv7.displayName == SetValueOptions.title(for: .uuid(.v7)))
         #expect(ShortcutAction.setCellsToValue.displayName == String(localized: "Set Cells to Value…"))

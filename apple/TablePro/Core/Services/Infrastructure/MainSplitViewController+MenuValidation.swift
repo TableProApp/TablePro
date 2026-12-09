@@ -272,6 +272,8 @@ extension MainSplitViewController: NSMenuItemValidation {
         case #selector(toggleResults(_:)):
             return context.isConnected && context.isQueryTab
 
+        case #selector(deleteSelectedRows(_:)):
+            return context.isConnected && context.canDeleteRows && context.hasDataGridRowSelection && !context.isReadOnly
         case #selector(addRow(_:)), #selector(duplicateRow(_:)):
             return context.isConnected && context.canInsertRows && !context.isReadOnly
                 && context.isCurrentTabSchemaResolved
@@ -576,6 +578,7 @@ extension MainSplitViewController: NSMenuItemValidation {
         #selector(releaseFileLock(_:)),
         #selector(truncateTable(_:)),
         #selector(delete(_:)),
+        #selector(deleteSelectedRows(_:)),
         #selector(closeConnection(_:)),
         #selector(requestDisconnect),
         #selector(closeOtherTabs(_:)),

@@ -282,6 +282,34 @@ struct DatabaseTreeReconcileTests {
         await tearDown(fixture)
     }
 
+    @Test("A section's count follows the rows the change added")
+    func sectionCountFollowsAddedRows() async throws {
+        let fixture = try await makeFixture()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 280, height: 800), styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = fixture.scrollView
+        fixture.outlineView.layoutSubtreeIfNeeded()
+        let section = try #require(fixture.coordinator.resolvedChildren(of: nil).first { node in
+            guard case .objectKindSection(.table) = node.kind else { return false }
+            return true
+        })
+        let row = fixture.outlineView.row(forItem: section)
+        let cell = try #require(fixture.outlineView.view(atColumn: 0, row: row, makeIfNecessary: true) as? DatabaseTreeCellView)
+        let hosting = try #require(cell.hostedView as? NSHostingView<DatabaseTreeRowView>)
+        #expect(hosting.rootView.sectionCount == 2)
+
+        await reload(fixture, tables: [
+            TestFixtures.makeTableInfo(name: "orders"),
+            TestFixtures.makeTableInfo(name: "customers"),
+            TestFixtures.makeTableInfo(name: "invoices")
+        ])
+
+        #expect(try tableNames(fixture).count == 3)
+        #expect(hosting.rootView.sectionCount == 3)
+        window.orderOut(nil)
+        await tearDown(fixture)
+    }
+
     @Test("A section closed during a change lists the new rows when it opens")
     func closedSectionOpensOnNewRows() async throws {
         let fixture = try await makeFixture()

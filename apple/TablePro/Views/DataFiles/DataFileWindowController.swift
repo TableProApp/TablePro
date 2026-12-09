@@ -118,7 +118,7 @@ final class DataFileWindowController: NSWindowController, NSWindowDelegate, NSTo
                             action: #selector(DataFileSplitViewController.addRow(_:)))
         case .dataFileDeleteRows:
             return makeItem(itemIdentifier, label: String(localized: "Delete"), symbol: "minus",
-                            action: #selector(DataFileSplitViewController.dataFileDeleteSelectedRows(_:)))
+                            action: #selector(DataFileSplitViewController.deleteSelectedRows(_:)))
         case .dataFileFilters:
             return makeItem(itemIdentifier, label: String(localized: "Filters"), symbol: ToolbarSymbols.filter(),
                             action: #selector(DataFileSplitViewController.toggleFilterBar(_:)))

@@ -208,3 +208,31 @@ extension DataGridViewController {
         commands.applyFillColumn(current, content: content)
     }
 }
+
+extension DataGridViewController: GridSortCommandResponding {
+    func sortAscendingByActiveColumn(_ sender: Any?) {
+        sort(activeSortColumn, direction: .ascending)
+    }
+
+    func sortDescendingByActiveColumn(_ sender: Any?) {
+        sort(activeSortColumn, direction: .descending)
+    }
+
+    func clearSortFromDataMenu(_ sender: Any?) {
+        clearSortFromMenu(sender)
+    }
+
+    // A row selection names no column, so the menu bar's sort needs a cell or a column picked.
+    var activeSortColumn: DataGridColumn? {
+        guard model.configuration.supportsColumnSort, !model.selection.picksRows,
+              let position = model.selection.activeCell?.displayColumn else { return nil }
+        return model.columns.column(at: position)
+    }
+
+    // On for the direction the active column already sorts in, as the header's arrow shows.
+    func sortMenuState(for direction: SortDirection) -> NSControl.StateValue {
+        guard let column = activeSortColumn, let primary = model.store.sortState.columns.first,
+              primary.columnIndex == column.dataIndex, primary.direction == direction else { return .off }
+        return .on
+    }
+}

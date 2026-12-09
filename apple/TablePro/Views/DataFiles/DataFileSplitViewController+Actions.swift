@@ -13,7 +13,7 @@ struct DataFileMenuValidation {
     var state: NSControl.StateValue?
 }
 
-extension DataFileSplitViewController {
+extension DataFileSplitViewController: RowDeleteCommandResponding {
     @objc func addRow(_ sender: Any?) {
         controller.appendRow()
     }
@@ -26,7 +26,7 @@ extension DataFileSplitViewController {
         controller.insertRow(anchoredAtPageRow: anchorRow(from: sender, below: true), below: true)
     }
 
-    @objc func dataFileDeleteSelectedRows(_ sender: Any?) {
+    @objc func deleteSelectedRows(_ sender: Any?) {
         deleteRows(controller.selectedRowIndices)
     }
 
@@ -260,7 +260,7 @@ extension DataFileSplitViewController {
         case #selector(addRow(_:)), #selector(dataFileInsertRowAbove(_:)), #selector(dataFileInsertRowBelow(_:)),
              #selector(dataFileInsertColumnLeft(_:)), #selector(dataFileInsertColumnRight(_:)):
             return DataFileMenuValidation(isEnabled: editable && !controller.columnNames.ids.isEmpty)
-        case #selector(dataFileDeleteSelectedRows(_:)):
+        case #selector(deleteSelectedRows(_:)):
             return DataFileMenuValidation(isEnabled: editable && !controller.selectedRowIndices.isEmpty)
         case #selector(dataFileRenameColumn(_:)), #selector(dataFileDeleteColumn(_:)), #selector(dataFileSplitColumn(_:)),
              #selector(dataFileReplaceInColumn(_:)):

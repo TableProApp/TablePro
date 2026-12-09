@@ -121,6 +121,27 @@ struct ResultCommandHomesTests {
         #expect(enabled(#selector(MainSplitViewController.countRowsExactly(_:)), context))
     }
 
+    // Edit > Delete also drops the tables selected in the sidebar; Data > Delete Rows only ever deletes rows.
+    @Test("Data > Delete Rows needs selected data grid rows the table lets the user delete")
+    func deleteRowsNeedsDeletableGridRows() {
+        let delete = #selector(MainSplitViewController.deleteSelectedRows(_:))
+        var context = MenuValidationContext()
+        context.isConnected = true
+        context.canDeleteRows = true
+        context.hasTableSelection = true
+        context.canDropSelectedTables = true
+        #expect(!enabled(delete, context))
+
+        context.hasDataGridRowSelection = true
+        #expect(enabled(delete, context))
+
+        context.isReadOnly = true
+        #expect(!enabled(delete, context))
+        context.isReadOnly = false
+        context.canDeleteRows = false
+        #expect(!enabled(delete, context))
+    }
+
     @Test("The column commands need a result whose grid lists columns")
     func columnCommandsFollowTheGrid() {
         var context = MenuValidationContext()

@@ -8,6 +8,8 @@ import AppKit
 // The main window answers Copy Rows, Copy with Headers and Copy as JSON for a grid that does not have focus.
 extension MainSplitViewController: GridRowCopyCommandResponding {}
 
+extension MainSplitViewController: RowDeleteCommandResponding {}
+
 // Fallback responders; paste: must be here, or AppKit disables Paste and the disabled item swallows Cmd+V window-wide.
 extension MainSplitViewController {
     @objc func undo(_ sender: Any?) {
@@ -116,6 +118,11 @@ extension MainSplitViewController {
 
     @objc func duplicateRow(_ sender: Any?) {
         commandActions?.duplicateRow()
+    }
+
+    // Rows only: Edit > Delete also drops the tables selected in the sidebar, which a Data menu item never should.
+    @objc func deleteSelectedRows(_ sender: Any?) {
+        commandActions?.deleteSelectedDataGridRows()
     }
 
     @objc func editDocument(_ sender: Any?) {

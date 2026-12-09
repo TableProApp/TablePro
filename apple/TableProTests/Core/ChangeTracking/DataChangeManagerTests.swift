@@ -521,6 +521,37 @@ struct DataChangeManagerTests {
         #expect(!manager.canRedo)
     }
 
+    // The app's tab history groups by event, so a save landing in the pass of its last edit finds that group still open.
+    @Test("Clearing the history while the edit's event group is open leaves no Undo behind")
+    func clearingInTheEditsEventLeavesNoUndo() {
+        let manager = DataChangeManager()
+        let undoManager = UndoManager()
+        manager.undoManagerProvider = { undoManager }
+        manager.configureForTable(
+            tableName: "users",
+            columns: ["id", "name"],
+            primaryKeyColumns: ["id"],
+            databaseType: .mysql,
+            generatedColumns: []
+        )
+        manager.recordTypedCellChange(
+            rowID: .existing(0),
+            columnIndex: 1,
+            columnName: "name",
+            oldValue: "Alice",
+            newValue: "Bob"
+        )
+        manager.endCoalescedUndoRun()
+        #expect(undoManager.groupingLevel > 0)
+        #expect(manager.canUndo)
+
+        manager.clearChangesAndUndoHistory()
+
+        #expect(!manager.canUndo)
+        #expect(undoManager.undoActionName.isEmpty)
+        #expect(!manager.canRedo)
+    }
+
     @Test("Initial state has canUndo false and canRedo false")
     func initialUndoRedoState() async {
         let manager = DataChangeManager()

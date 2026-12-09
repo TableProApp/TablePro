@@ -73,7 +73,7 @@ struct DiscardDecisionTests {
         let rows = PendingChangeSummary(added: 0, edited: 2, deleted: 0)
         let objects = StagedObjectNames(truncated: ["logs"], dropped: ["old"], objectChanges: ["drop sales", "comment on v"])
         let text = try #require(PendingChangesDescription.message(rows: rows, objects: objects, locale: locale))
-        #expect(text.hasPrefix("6 changes: 2 edited"))
+        #expect(text.hasPrefix("6 unsaved changes: 2 edited"))
         #expect(text.contains("truncate logs"))
         #expect(text.contains("drop old"))
         #expect(text.contains("drop sales"))

@@ -317,9 +317,30 @@ extension MainContentCoordinator {
         activeSheet = .exportQueryResults
     }
 
+    // Whether Import Data has anywhere to go, asked without the refusal alert the panel itself raises.
+    var canImportData: Bool {
+        !safeModeLevel.blocksAllWrites && importFormatLookup.supportsImport(connection.type)
+            && !importFormatLookup.offeredFormats(connection.type).isEmpty
+    }
+
+    // In a tab of its own: the import sheet's Open Table is a deliberate open, not a preview.
+    func openImportedTable(_ imported: DatabaseObjectChange) {
+        openTableTab(
+            imported.name,
+            schema: imported.scope.schema,
+            database: imported.scope.database.nilIfEmpty,
+            forceNonPreview: true
+        )
+    }
+
     // The file decides the format: resolving one first made the command a permanent alias for SQL (#3047).
-    func openImportPanel() {
+    // A target table, from an empty table's Import Data, is where a file of rows lands unless the user picks another.
+    func openImportPanel(target: ImportTableTarget? = nil) {
         guard let options = offeredImportFormats() else { return }
+        if let target {
+            openImportPanel(into: target, options: options)
+            return
+        }
         let lookup = importFormatLookup
         let readsRows: (String) -> Bool = { lookup.requiresTargetTable($0) == true }
         Task { @MainActor [weak self] in
@@ -332,11 +353,25 @@ extension MainContentCoordinator {
             )
             if urls.count == 1, let url = urls.first, !ImportBatchFiles.isDirectory(url) {
                 guard case .format(let formatId) = ImportFileFormatResolver.match(url, among: options) else { return }
-                self.presentImportSheet(fileURL: url, formatId: formatId)
+                self.presentImportSheet(fileURL: url, formatId: formatId, target: target)
                 return
             }
             guard !urls.isEmpty else { return }
             self.presentRowImportBatch(ImportBatchFiles.resolve(urls, among: options, readsRows: readsRows))
+        }
+    }
+
+    // One file for one table: several files or a folder would each make a table of their own.
+    private func openImportPanel(into target: ImportTableTarget, options: [ImportFormatOption]) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let url = await ImportFilePanel.present(
+                matching: options,
+                message: String(format: String(localized: "Select a file to import into %@"), target.name),
+                in: self.contentWindow
+            )
+            guard let url, case .format(let formatId) = ImportFileFormatResolver.match(url, among: options) else { return }
+            self.presentImportSheet(fileURL: url, formatId: formatId, target: target)
         }
     }
 
@@ -369,9 +404,9 @@ extension MainContentCoordinator {
         return options.isEmpty ? nil : options
     }
 
-    private func presentImportSheet(fileURL: URL, formatId: String) {
+    private func presentImportSheet(fileURL: URL, formatId: String, target: ImportTableTarget? = nil) {
         guard let requiresTargetTable = importFormatLookup.requiresTargetTable(formatId) else { return }
-        importFile = ImportFileHandoff(url: fileURL, ownsFile: false)
+        importFile = ImportFileHandoff(url: fileURL, ownsFile: false, target: target)
         switch ImportRouting.route(formatId: formatId, requiresTargetTable: requiresTargetTable) {
         case .statement(let id): activeSheet = .importDialog(formatId: id)
         case .rowMapping(let id): activeSheet = .rowImport(formatId: id)

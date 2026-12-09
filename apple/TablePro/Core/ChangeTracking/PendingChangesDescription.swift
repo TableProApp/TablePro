@@ -28,7 +28,7 @@ enum PendingChangesDescription {
         guard !objects.isEmpty else { return nil }
         let total = rows.total + objects.count
         let count = String(AttributedString(
-            localized: "^[\(total) change](inflect: true)",
+            localized: "^[\(total) unsaved change](inflect: true)",
             locale: locale
         ).characters)
         var parts: [String] = []

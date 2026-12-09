@@ -15,6 +15,8 @@ struct DataFileFilterBar: View {
             configuration: FilterBarConfiguration(
                 columns: controller.columnNames.displayNames,
                 primaryKeyColumn: nil,
+                // A data file's cells are the text read from it.
+                textColumns: Set(controller.columnNames.displayNames),
                 modes: FilterBarModes(offersRawClause: false, usesKeyPattern: false),
                 caseMatching: .inMemory,
                 offersAnyColumn: true,
@@ -41,6 +43,6 @@ extension DataFileController: FilterBarActions {
     }
 
     func addBlankFilter(columnName: String) {
-        filterState.addFilter(forColumn: columnName, settings: FilterSettingsStorage.shared.settings)
+        filterState.addFilter(forColumn: columnName, settings: FilterSettingsStorage.shared.settings, isTextColumn: true)
     }
 }

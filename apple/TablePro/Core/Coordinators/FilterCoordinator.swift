@@ -439,8 +439,9 @@ final class FilterCoordinator: ObservableObject {
 
     func addFilterForColumn(_ columnName: String) {
         let settings = FilterSettingsStorage.shared.settings
+        let isText = parent.tabManager.selectedTab.map { parent.textColumnNames(for: $0).contains(columnName) } ?? false
         mutateSelectedTabFilterState { state in
-            state.addFilter(forColumn: columnName, settings: settings)
+            state.addFilter(forColumn: columnName, settings: settings, isTextColumn: isText)
         }
     }
 

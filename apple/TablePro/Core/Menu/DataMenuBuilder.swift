@@ -24,6 +24,10 @@ enum DataMenuBuilder {
                 action: #selector(MainSplitViewController.duplicateRow(_:)),
                 keyboard: keyboard
             ),
+            MenuItemFactory.item(
+                String(localized: "Delete Rows"),
+                action: #selector(RowDeleteCommandResponding.deleteSelectedRows(_:))
+            ),
             setValueSubmenu(keyboard: keyboard),
             MenuItemFactory.item(
                 .openValueEditor,
@@ -37,6 +41,19 @@ enum DataMenuBuilder {
             MenuItemFactory.item(
                 String(localized: "Insert Document…"),
                 action: #selector(MainSplitViewController.insertDocument(_:))
+            ),
+            MenuItemFactory.separator,
+            MenuItemFactory.item(
+                String(localized: "Sort Ascending"),
+                action: #selector(GridSortCommandResponding.sortAscendingByActiveColumn(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Sort Descending"),
+                action: #selector(GridSortCommandResponding.sortDescendingByActiveColumn(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Don't Sort"),
+                action: #selector(GridSortCommandResponding.clearSortFromDataMenu(_:))
             ),
             MenuItemFactory.separator,
             MenuItemFactory.item(
@@ -146,10 +163,6 @@ enum DataMenuBuilder {
             MenuItemFactory.item(
                 String(localized: "Insert Row Below"),
                 action: #selector(DataFileSplitViewController.dataFileInsertRowBelow(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "Delete Rows"),
-                action: #selector(DataFileSplitViewController.dataFileDeleteSelectedRows(_:))
             ),
             MenuItemFactory.separator,
             MenuItemFactory.item(

@@ -22,12 +22,31 @@ internal extension TabFilterState {
     static func newFilter(
         settings: FilterSettings,
         columns: [String],
-        primaryKeyColumn: String?
+        primaryKeyColumn: String?,
+        textColumns: Set<String> = []
     ) -> TableFilter {
-        TableFilter(
-            columnName: settings.defaultColumn.columnName(columns: columns, primaryKeyColumn: primaryKeyColumn),
-            filterOperator: settings.defaultOperator.toFilterOperator()
+        let columnName = settings.defaultColumn.columnName(columns: columns, primaryKeyColumn: primaryKeyColumn)
+        return TableFilter(
+            columnName: columnName,
+            filterOperator: settings.defaultOperator.filterOperator(isTextColumn: textColumns.contains(columnName))
         )
+    }
+
+    // A row still on the operator its old column started with takes the one the new column starts with, so
+    // picking a text column after the key column gives contains, not an exact match.
+    static func followingColumnChange(
+        from old: TableFilter,
+        to new: TableFilter,
+        settings: FilterSettings,
+        textColumns: Set<String>
+    ) -> TableFilter {
+        guard old.columnName != new.columnName, !new.isRawSQL, !new.matchesAnyColumn,
+              new.filterOperator == old.filterOperator else { return new }
+        let operatorBefore = settings.defaultOperator.filterOperator(isTextColumn: textColumns.contains(old.columnName))
+        guard old.isRawSQL || old.matchesAnyColumn || old.filterOperator == operatorBefore,
+              old.isCaseSensitive == old.filterOperator.defaultIsCaseSensitive else { return new }
+        let operatorAfter = settings.defaultOperator.filterOperator(isTextColumn: textColumns.contains(new.columnName))
+        return new.selectingOperator(operatorAfter)
     }
 
     // The mode an empty bar opens in: Default Column set to the clause opens it on the clause.
@@ -42,6 +61,7 @@ internal extension TabFilterState {
         modes: FilterBarModes,
         columns: [String],
         primaryKeyColumn: String?,
+        textColumns: Set<String> = [],
         keepingMode: Bool
     ) {
         if !keepingMode, filters.isEmpty, applied == nil, revertPoint == nil {
@@ -50,7 +70,7 @@ internal extension TabFilterState {
             resolveMode(modes)
         }
         guard mode == .conditions, conditionRows.isEmpty, !columns.isEmpty else { return }
-        addFilter(settings: settings, columns: columns, primaryKeyColumn: primaryKeyColumn)
+        addFilter(settings: settings, columns: columns, primaryKeyColumn: primaryKeyColumn, textColumns: textColumns)
     }
 
     // A row's add button puts the new row right under it, as NSRuleEditor does; without one it goes last.
@@ -59,12 +79,14 @@ internal extension TabFilterState {
         settings: FilterSettings,
         columns: [String],
         primaryKeyColumn: String?,
+        textColumns: Set<String> = [],
         after anchorID: UUID? = nil
     ) -> UUID {
         let filter = Self.newFilter(
             settings: settings,
             columns: columns,
-            primaryKeyColumn: primaryKeyColumn
+            primaryKeyColumn: primaryKeyColumn,
+            textColumns: textColumns
         )
         if let anchorID, let index = filters.firstIndex(where: { $0.id == anchorID }) {
             filters.insert(filter, at: index + 1)
@@ -74,10 +96,10 @@ internal extension TabFilterState {
         return filter.id
     }
 
-    mutating func addFilter(forColumn columnName: String, settings: FilterSettings) {
+    mutating func addFilter(forColumn columnName: String, settings: FilterSettings, isTextColumn: Bool) {
         appendCondition(TableFilter(
             columnName: columnName,
-            filterOperator: settings.defaultOperator.toFilterOperator()
+            filterOperator: settings.defaultOperator.filterOperator(isTextColumn: isTextColumn)
         ))
         mode = .conditions
         isVisible = true

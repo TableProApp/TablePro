@@ -211,6 +211,27 @@ final class DataTabGridAdapter: DataGridDataSource, DataGridActions {
         coordinator?.clearActiveQueryResults()
     }
 
+    func gridImportData() {
+        guard ownsWindowState, let coordinator, coordinator.admitsSheetCommand(), let tab else { return }
+        let target = tab.tableContext.tableName.map { ImportTableTarget(name: $0, scope: coordinator.scope(for: tab)) }
+        coordinator.openImportPanel(target: target)
+    }
+
+    // A key pattern search narrows the list the way a filter does, so Clear Filter lifts whichever of the two ran.
+    func gridClearFilter() {
+        guard ownsWindowState, let coordinator, let tab else { return }
+        if tab.filterState.activeBrowseSearch(isSupported: coordinator.filterCoordinator.usesBrowseSearch) != nil {
+            coordinator.clearBrowseSearchAndReload()
+        } else {
+            coordinator.filterCoordinator.clearFilters()
+        }
+    }
+
+    func gridEditFilter() {
+        guard ownsWindowState else { return }
+        coordinator?.filterCoordinator.showFilterPanel()
+    }
+
     func gridSearchAllRows(term: String) {
         coordinator?.findCoordinator.searchAllRows(term: term, tabID: tabId)
     }

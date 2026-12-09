@@ -11,8 +11,11 @@ final class FilterBarReturnUITests: UITestCase {
         let status = window.staticTexts.matching(identifier: "filter-status").firstMatch
 
         app.typeShortcut(.toggleFilters)
-        // The bar opens on its SQL mode, Default Column's default. The clause field wraps its text, so it is
-        // not assumed to be a single-line text field.
+        // The bar opens on Conditions, Default Column's default, with its SQL mode one click away. The clause
+        // field wraps its text, so it is not assumed to be a single-line text field.
+        let sqlMode = window.radioGroups["filter-mode"].radioButtons["SQL"].firstMatch
+        XCTAssertTrue(waitUntilHittable(sqlMode, timeout: 15), "The filter bar offers its SQL mode beside Conditions")
+        sqlMode.click()
         let whereField = window.descendants(matching: .any)
             .matching(NSPredicate(
                 format: "label == %@ AND (elementType == %lu OR elementType == %lu)",
@@ -23,7 +26,7 @@ final class FilterBarReturnUITests: UITestCase {
             .firstMatch
         XCTAssertTrue(
             waitForPredicate(timeout: 15) { self.holdsKeyboardFocus(whereField) },
-            "The filter bar must open on its SQL field with the keyboard in it"
+            "Picking SQL must put the keyboard in the WHERE field"
         )
         let filter = "artist_id > 2 AND title IS NOT NULL"
         app.typeText(filter)
