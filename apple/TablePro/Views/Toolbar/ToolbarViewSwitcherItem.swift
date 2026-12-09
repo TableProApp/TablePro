@@ -48,7 +48,7 @@ internal final class ToolbarViewSwitcherItem: NSToolbarItem {
     internal func refreshShortcutHints() {
         let keyboard = AppSettingsManager.shared.keyboard
         for (index, mode) in modes.enumerated() {
-            control.setToolTip(keyboard.shortcutHint(mode.displayName, for: mode.shortcutAction), forSegment: index)
+            control.setToolTip(keyboard.shortcutHint(mode.helpTag, for: mode.shortcutAction), forSegment: index)
         }
         for item in overflowMenu.items {
             guard let mode = Self.mode(of: item) else { continue }

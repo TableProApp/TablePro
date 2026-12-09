@@ -338,8 +338,8 @@ final class MainContentCommandActions: ObservableObject {
 
     var openContainerSwitcherTitle: String {
         containerSwitchTitle(
-            schema: String(localized: "Open Schema…"),
-            database: String(localized: "Open Database…")
+            schema: String(localized: "Switch Schema…"),
+            database: String(localized: "Switch Database…")
         )
     }
 

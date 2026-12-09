@@ -50,7 +50,7 @@ struct DatabaseTreeOutlineView: NSViewRepresentable {
         outlineView.dataSource = context.coordinator
         outlineView.delegate = context.coordinator
         outlineView.target = context.coordinator
-        outlineView.setAccessibilityLabel(String(localized: "Objects"))
+        outlineView.setAccessibilityLabel(String(localized: "Tables and Views"))
         outlineView.doubleAction = #selector(DatabaseTreeOutlineCoordinator.handleDoubleClick)
         outlineView.selectionClearing = context.coordinator
         outlineView.primaryActionTarget = context.coordinator

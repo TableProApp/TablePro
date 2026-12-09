@@ -403,7 +403,7 @@ struct SidebarView: View {
     private var loadingState: some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
-            Text("Loading objects")
+            Text("Loading tables")
                 .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 12)
@@ -413,11 +413,11 @@ struct SidebarView: View {
 
     private func errorState(message: String) -> some View {
         UnavailableStateView {
-            Label(String(localized: "Couldn't Load Objects"), systemImage: "exclamationmark.triangle")
+            Label(String(localized: "Couldn't Load Tables"), systemImage: "exclamationmark.triangle")
         } description: {
             RevealedTextView(message)
         } actions: {
-            Button(String(localized: "Retry")) {
+            Button(String(localized: "Try Again")) {
                 Task { await schemaService.refresh(connectionId: connectionId) }
             }
         }
@@ -476,7 +476,7 @@ struct SidebarView: View {
     private var filteredEmptyTitle: String {
         let text = viewModel.filterQuery
         guard !text.isEmpty else { return String(localized: "No Recent Tables") }
-        return String(format: String(localized: "No Objects Match \u{201C}%@\u{201D}"), text)
+        return String(format: String(localized: "No Tables Match \u{201C}%@\u{201D}"), text)
     }
 
     private var activeDatabase: String? {

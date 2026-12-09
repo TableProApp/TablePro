@@ -19,7 +19,7 @@ struct JSONImportOptionsView: View {
             .pickerStyle(.menu)
             .font(.system(size: 13))
 
-            Toggle("Wrap in transaction (BEGIN/COMMIT)", isOn: $plugin.settings.wrapInTransaction)
+            Toggle("Wrap in transaction", isOn: $plugin.settings.wrapInTransaction)
                 .font(.system(size: 13))
                 .disabled(plugin.settings.errorHandling == .skipAndContinue)
                 .help(plugin.settings.errorHandling == .skipAndContinue

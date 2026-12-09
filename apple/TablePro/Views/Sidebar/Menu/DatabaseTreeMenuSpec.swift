@@ -245,11 +245,11 @@ internal enum DatabaseTreeMenuSpec {
         if SidebarContextMenuLogic.truncateVisible(
             targets: targets, context: context.tableOperationEligibility
         ) {
-            items.append(.command(String(localized: "Truncate"), .truncateTables(targets: targets, ref: ref)))
+            items.append(.command(String(localized: "Delete All Rows…"), .truncateTables(targets: targets, ref: ref)))
         }
         if TableOperationEligibility.canDrop(targets, context: context.tableOperationEligibility) {
             items.append(.command(
-                SidebarContextMenuLogic.deleteLabel(for: ref.table.type),
+                SidebarContextMenuLogic.deleteLabel(for: ref.table.type, count: targets.count),
                 .dropTables(targets: targets, ref: ref)
             ))
         }

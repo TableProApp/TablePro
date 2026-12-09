@@ -138,7 +138,7 @@ internal struct QueriesNavigatorView: View {
         } message: { file in
             Text(String(format: String(localized: "\"%@\" will be moved to Trash. You can recover it from there."), file.name))
         }
-        .alert(String(localized: "Delete Favorite?"), isPresented: $viewModel.showDeleteConfirmation) {
+        .alert(String(localized: "Delete Saved Query?"), isPresented: $viewModel.showDeleteConfirmation) {
             Button(String(localized: "Cancel"), role: .cancel) {
                 viewModel.favoritesToDelete = []
             }
@@ -150,7 +150,7 @@ internal struct QueriesNavigatorView: View {
             if count == 1 {
                 Text(String(format: String(localized: "\"%@\" will be permanently deleted."), viewModel.favoritesToDelete.first?.name ?? ""))
             } else {
-                Text(String(format: String(localized: "%d favorites will be permanently deleted."), count))
+                Text(String(format: String(localized: "%d saved queries will be permanently deleted."), count))
             }
         }
     }

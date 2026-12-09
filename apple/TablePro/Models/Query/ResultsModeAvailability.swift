@@ -51,6 +51,24 @@ extension ResultsViewMode {
         }
     }
 
+    // The view switcher's segments are symbols, so their help tag says what each shows, verb first.
+    var helpTag: String {
+        switch self {
+        case .data:
+            return String(localized: "Show the rows")
+        case .structure:
+            return String(localized: "Show the columns, indexes and keys")
+        case .json:
+            return String(localized: "Show the rows as JSON")
+        case .chart:
+            return String(localized: "Show the rows as a chart")
+        case .map:
+            return String(localized: "Show the rows on a map")
+        case .output:
+            return String(localized: "Show what the server printed")
+        }
+    }
+
     var symbolName: String {
         switch self {
         case .data:

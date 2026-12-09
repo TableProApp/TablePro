@@ -142,7 +142,7 @@ extension MainWindowToolbar {
             symbol: "play.fill",
             action: #selector(performRun(_:)),
             shortcut: .executeQuery,
-            description: String(localized: "Run Query")
+            description: String(localized: "Run the query")
         )
         (item as? StatefulToolbarItem)?.titlesWhenProminent = false
         (item as? StatefulToolbarItem)?.prominenceProvider = prominence(of: Self.run)
@@ -166,7 +166,7 @@ extension MainWindowToolbar {
             symbol: "stop.fill",
             action: #selector(performStop(_:)),
             shortcut: .cancelQuery,
-            description: String(localized: "Stop Query")
+            description: String(localized: "Stop the running query")
         )
         (item as? StatefulToolbarItem)?.toolTipProvider = { [weak self] in
             guard let self else { return "" }
@@ -208,7 +208,7 @@ extension MainWindowToolbar {
             symbol: "plus.rectangle",
             action: #selector(performNewTab(_:)),
             shortcut: .newTab,
-            description: String(localized: "New Tab")
+            description: String(localized: "Open a new query tab")
         )
     }
 
@@ -218,7 +218,8 @@ extension MainWindowToolbar {
             label: String(localized: "Open Quickly"),
             symbol: "magnifyingglass",
             action: #selector(performOpenQuickSwitcher(_:)),
-            shortcut: .quickSwitcher
+            shortcut: .quickSwitcher,
+            description: String(localized: "Open a table or query by name")
         )
     }
 
@@ -228,7 +229,8 @@ extension MainWindowToolbar {
             label: String(localized: "Refresh"),
             symbol: "arrow.clockwise",
             action: #selector(performRefresh(_:)),
-            shortcut: .refresh
+            shortcut: .refresh,
+            description: String(localized: "Reload this tab from the database")
         )
     }
 
@@ -239,7 +241,8 @@ extension MainWindowToolbar {
             label: String(localized: "Back"),
             symbol: "chevron.backward",
             action: #selector(performNavigateBack(_:)),
-            shortcut: .navigateBack
+            shortcut: .navigateBack,
+            description: String(localized: "Show the previous table")
         )
     }
 
@@ -249,7 +252,8 @@ extension MainWindowToolbar {
             label: String(localized: "Forward"),
             symbol: "chevron.forward",
             action: #selector(performNavigateForward(_:)),
-            shortcut: .navigateForward
+            shortcut: .navigateForward,
+            description: String(localized: "Show the next table")
         )
     }
 
@@ -279,7 +283,8 @@ extension MainWindowToolbar {
             label: String(localized: "Add Row"),
             symbol: "plus",
             action: #selector(performAddRow(_:)),
-            shortcut: .addRow
+            shortcut: .addRow,
+            description: String(localized: "Add a row to this table")
         )
     }
 
@@ -302,7 +307,7 @@ extension MainWindowToolbar {
             symbol: "square.and.arrow.up",
             action: #selector(performExport(_:)),
             shortcut: .export,
-            description: String(localized: "Export Data")
+            description: String(localized: "Export data to a file")
         )
     }
 
@@ -316,7 +321,7 @@ extension MainWindowToolbar {
         item.image = NSImage(systemSymbolName: "square.and.arrow.down", accessibilityDescription: label)
         item.isEnabledProvider = enablement(of: Self.importTables)
         item.menu = menu(delegate: importFormatMenuDelegate)
-        bindShortcut(.importData, description: String(localized: "Import Data"), to: item)
+        bindShortcut(.importData, description: String(localized: "Import data from a file"), to: item)
         return item
     }
 
@@ -368,6 +373,16 @@ extension MainWindowToolbar {
     }
 
     // MARK: - Helpers
+
+    // Safari's and Mail's show and hide items name what a click does now, as the View menu's title does.
+    func showHideToolTip(
+        shortcut: ShortcutAction,
+        show: String,
+        hide: String,
+        isShown: @escaping @MainActor () -> Bool
+    ) -> @MainActor () -> String {
+        { AppSettingsManager.shared.keyboard.shortcutHint(isShown() ? hide : show, for: shortcut) }
+    }
 
     // The label is what the palette and the overflow menu show, so it stays short; the tooltip says what the item does
     // and which key runs it.

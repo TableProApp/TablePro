@@ -20,8 +20,8 @@ internal struct TableOperationPrompt: Equatable {
                 : String(format: String(localized: "Drop table '%@'"), tableName)
         case .truncate:
             return tableCount > 1
-                ? String(format: String(localized: "Truncate %d tables"), tableCount)
-                : String(format: String(localized: "Truncate table '%@'"), tableName)
+                ? String(format: String(localized: "Delete all rows from %d tables?"), tableCount)
+                : String(format: String(localized: "Delete all rows from '%@'?"), tableName)
         }
     }
 
@@ -35,7 +35,7 @@ internal struct TableOperationPrompt: Equatable {
         case .drop:
             return String(localized: "Drop")
         case .truncate:
-            return String(localized: "Truncate")
+            return String(localized: "Delete All Rows")
         }
     }
 
@@ -74,7 +74,7 @@ internal struct TableOperationPrompt: Equatable {
             guard cascadeSupported else {
                 return String(localized: "Not supported for TRUNCATE with this database")
             }
-            return String(localized: "Truncate all tables linked by foreign keys")
+            return String(localized: "Also delete all rows from tables linked by foreign keys")
         }
     }
 

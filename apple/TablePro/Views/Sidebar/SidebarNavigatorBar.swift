@@ -1,6 +1,6 @@
 import AppKit
 
-// Xcode's navigator bar: one symbol per navigator, named by its image description for VoiceOver and by help.
+// Xcode's navigator bar: one symbol per navigator, named by its image description for VoiceOver, with a verb-first help tag.
 // macOS 27 draws the tabs role at small size; small without the role fills the thumb with the accent color.
 @MainActor
 internal final class SidebarNavigatorBar: NSSegmentedControl {
@@ -18,7 +18,7 @@ internal final class SidebarNavigatorBar: NSSegmentedControl {
                 NSImage(systemSymbolName: navigator.availableSymbolName, accessibilityDescription: title),
                 forSegment: index
             )
-            setToolTip(title, forSegment: index)
+            setToolTip(navigator.helpTag, forSegment: index)
         }
         setCellAccessibilityLabel(String(localized: "Navigators"))
         setAccessibilityIdentifier("sidebar-navigator-bar")
@@ -45,10 +45,19 @@ internal final class SidebarNavigatorBar: NSSegmentedControl {
 internal extension SidebarNavigator {
     var title: String {
         switch self {
-        case .objects: String(localized: "Objects")
+        case .objects: String(localized: "Tables and Views")
         case .queries: String(localized: "Queries")
         case .history: String(localized: "History")
         case .search: String(localized: "Search")
+        }
+    }
+
+    var helpTag: String {
+        switch self {
+        case .objects: String(localized: "Show tables and views")
+        case .queries: String(localized: "Show saved queries and favorites")
+        case .history: String(localized: "Show query history")
+        case .search: String(localized: "Find a value in every table")
         }
     }
 

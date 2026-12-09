@@ -60,7 +60,7 @@ struct SidebarMenuBuilderTests {
             table: TableInfo(name: "orders", type: .table, rowCount: nil, schema: "public")
         )
         let menu = build([DatabaseTreeMenuSection([
-            .command("Truncate", .truncateTables(targets: [ref], ref: ref))
+            .command("Delete All Rows…", .truncateTables(targets: [ref], ref: ref))
         ])])
 
         let expected = keyboard.menuKeyEquivalent(for: .truncateTable)

@@ -12,13 +12,13 @@ struct CSVExportOptionsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 8) {
-                Toggle("Convert NULL to EMPTY", isOn: $plugin.settings.convertNullToEmpty)
+                Toggle("Write an empty field for no value (NULL)", isOn: $plugin.settings.convertNullToEmpty)
                     .toggleStyle(.checkbox)
 
-                Toggle("Convert line break to space", isOn: $plugin.settings.convertLineBreakToSpace)
+                Toggle("Replace line breaks with spaces", isOn: $plugin.settings.convertLineBreakToSpace)
                     .toggleStyle(.checkbox)
 
-                Toggle("Put field names in the first row", isOn: $plugin.settings.includeFieldNames)
+                Toggle("Put column names in the first row", isOn: $plugin.settings.includeFieldNames)
                     .toggleStyle(.checkbox)
 
                 Toggle("Sanitize formula-like values", isOn: $plugin.settings.sanitizeFormulas)
@@ -45,7 +45,7 @@ struct CSVExportOptionsView: View {
                     .frame(width: 140, alignment: .trailing)
                 }
 
-                Toggle("Include byte order mark", isOn: $plugin.settings.writesByteOrderMark)
+                Toggle("Add a byte order mark for Excel on Windows", isOn: $plugin.settings.writesByteOrderMark)
                     .toggleStyle(.checkbox)
                     .disabled(!plugin.settings.encoding.supportsByteOrderMark)
                     .padding(.leading, 20)
@@ -76,7 +76,7 @@ struct CSVExportOptionsView: View {
                 optionRow(String(localized: "Line break", bundle: .main)) {
                     Picker(String(localized: "Line break", bundle: .main), selection: $plugin.settings.lineBreak) {
                         ForEach(CSVLineBreak.allCases) { lineBreak in
-                            Text(lineBreak.rawValue).tag(lineBreak)
+                            Text(lineBreak.displayName).tag(lineBreak)
                         }
                     }
                     .pickerStyle(.menu)
@@ -109,6 +109,17 @@ struct CSVExportOptionsView: View {
                 .frame(width: 80, alignment: .leading)
             Spacer()
             content()
+        }
+    }
+}
+
+// The escape the menu used to show names nothing a reader knows; the system each break comes from does.
+private extension CSVLineBreak {
+    var displayName: String {
+        switch self {
+        case .lf: String(localized: "macOS and Linux (LF)", bundle: .main)
+        case .crlf: String(localized: "Windows (CRLF)", bundle: .main)
+        case .cr: String(localized: "Classic Mac (CR)", bundle: .main)
         }
     }
 }

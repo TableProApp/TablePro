@@ -1371,10 +1371,32 @@ struct DatabaseMenuCommandTests {
         #expect(items.first { $0.title == String(localized: "Reconnect") }?.action
             == #selector(MainSplitViewController.retryConnection))
     }
+
+    @Test("Edit Connection… opens the form from the connection window, through the responder chain, before Disconnect")
+    func editConnectionSitsBeforeDisconnect() throws {
+        let items = databaseMenu()?.items ?? []
+        let edit = try #require(items.firstIndex { $0.title == String(localized: "Edit Connection…") })
+        let disconnect = try #require(items.firstIndex { $0.title == String(localized: "Disconnect") })
+
+        #expect(edit < disconnect)
+        #expect(items[edit].action == #selector(MainSplitViewController.editConnection(_:)))
+        #expect(items[edit].target == nil)
+    }
+
+    @Test("Database > Switch Database… is the command Command-K runs")
+    func switchDatabaseNamesCommandK() {
+        #expect(databaseItems().contains { $0.title == String(localized: "Switch Database…") })
+        #expect(!databaseItems().contains { $0.title == "Open Database…" })
+    }
 }
 
 @MainActor
 struct DataSetValueMenuTests {
+    @Test("Set Value names NULL in words a beginner reads, with the database term beside it")
+    func nullReadsAsNoValue() {
+        #expect(SetValueOptions.title(for: .null) == "No Value (NULL)")
+    }
+
     private struct Leaf {
         let title: String
         let action: Selector

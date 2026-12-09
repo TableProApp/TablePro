@@ -286,7 +286,7 @@ extension ConnectionEditorStore {
 
     static func failure(for error: Error, connection: DatabaseConnection) -> ConnectionTestFailure {
         let step = failureStep(for: error, transport: connection.activeTunnelKind)
-        if let action = ConnectionFailureClassifier.recoveryAction(for: error), action != .editConnection {
+        if let action = ConnectionFailureClassifier.recoveryAction(for: error), !action.editsConnection {
             let info = ConnectionFailureClassifier.info(for: error)
             return ConnectionTestFailure(
                 step: step,

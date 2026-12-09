@@ -276,6 +276,50 @@ struct MainWindowToolbarNativeContractTests {
         #expect(stop.toolTip == owner.shortcutHint(for: MainWindowToolbar.stop))
     }
 
+    @Test("Filter and Results help tags name what a click does now, with the key")
+    func showHideHelpTagsFollowTheState() throws {
+        let owner = MainWindowToolbar()
+        let keyboard = AppSettingsManager.shared.keyboard
+        var shown = false
+        let tag = owner.showHideToolTip(
+            shortcut: .toggleFilters,
+            show: String(localized: "Show the filter bar"),
+            hide: String(localized: "Hide the filter bar")
+        ) { shown }
+
+        #expect(tag() == keyboard.shortcutHint(String(localized: "Show the filter bar"), for: .toggleFilters))
+        shown = true
+        #expect(tag() == keyboard.shortcutHint(String(localized: "Hide the filter bar"), for: .toggleFilters))
+
+        for identifier in [MainWindowToolbar.filter, MainWindowToolbar.results] {
+            let item = try #require(
+                owner.toolbar(owner.managedToolbar, itemForItemIdentifier: identifier, willBeInsertedIntoToolbar: true)
+            )
+            item.validate()
+            #expect(item.toolTip?.hasPrefix(String(localized: "Show the")) == true, "\(identifier.rawValue)")
+        }
+    }
+
+    @Test("Every default command's help tag starts with a verb rather than repeating its label")
+    func helpTagsAreVerbFirst() throws {
+        let owner = MainWindowToolbar()
+        let verbs = ["Show", "Hide", "Run", "Stop", "Open", "Add", "Export", "Import", "Reload", "Restore"]
+        let identifiers = [
+            MainWindowToolbar.filter, MainWindowToolbar.results, MainWindowToolbar.run, MainWindowToolbar.stop,
+            MainWindowToolbar.newTab, MainWindowToolbar.quickSwitcher, MainWindowToolbar.refresh,
+            MainWindowToolbar.addRow, MainWindowToolbar.exportTables, MainWindowToolbar.importTables,
+        ]
+        for identifier in identifiers {
+            let item = try #require(
+                owner.toolbar(owner.managedToolbar, itemForItemIdentifier: identifier, willBeInsertedIntoToolbar: true)
+            )
+            item.validate()
+            let tip = try #require(item.toolTip)
+            #expect(verbs.contains { tip.hasPrefix($0 + " ") }, "\(identifier.rawValue): \(tip)")
+            #expect(tip != item.label)
+        }
+    }
+
     // Measured on macOS 27: an autosaved display mode is restored after `init`, so this default never overrules a reader.
     // A private identifier, switched off after: the test host shares the app's real defaults domain.
     @Test("A new toolbar is icon-only, and the user can still change it")

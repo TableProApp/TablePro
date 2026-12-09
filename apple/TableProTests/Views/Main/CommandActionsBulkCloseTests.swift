@@ -224,9 +224,9 @@ struct CommandActionsBulkCloseTests {
         }
 
         #expect(schemaEngine.actions.closeTabsForOtherDatabasesTitle == "Close Tabs for Other Schemas")
-        #expect(schemaEngine.actions.openContainerSwitcherTitle == "Open Schema…")
+        #expect(schemaEngine.actions.openContainerSwitcherTitle == "Switch Schema…")
         #expect(databaseEngine.actions.closeTabsForOtherDatabasesTitle == "Close Tabs for Other Databases")
-        #expect(databaseEngine.actions.openContainerSwitcherTitle == "Open Database…")
+        #expect(databaseEngine.actions.openContainerSwitcherTitle == "Switch Database…")
     }
 
     // MARK: - What a save can reach

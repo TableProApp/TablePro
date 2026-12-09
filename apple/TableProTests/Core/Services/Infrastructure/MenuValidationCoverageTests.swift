@@ -24,6 +24,7 @@ private let liveValidatedSelectors: Set<Selector> = [
     #selector(MainSplitViewController.setSafeModeLevel(_:)),
     #selector(MainSplitViewController.requestDisconnect),
     #selector(MainSplitViewController.retryConnection),
+    #selector(MainSplitViewController.editConnection(_:)),
     #selector(MainSplitViewController.zoomIn(_:)),
     #selector(MainSplitViewController.zoomOut(_:)),
 ]

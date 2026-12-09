@@ -9,6 +9,7 @@
 import Foundation
 @testable import TablePro
 import TableProPluginKit
+import TableProUIModels
 import Testing
 
 private struct ServerError: PluginDriverError {
@@ -37,6 +38,56 @@ struct ConnectionFailureClassifierTests {
     ])
     func passingSQLServerRefusals(message: String) {
         #expect(!ConnectionFailureClassifier.isAuthenticationFailure(ServerError(pluginErrorMessage: message)))
+    }
+
+    @Test("A refused sign-in offers Edit Connection with Try Again, and keeps the server's own words")
+    func refusedSignInOffersEditConnection() {
+        let error = ServerError(
+            pluginErrorMessage: "password authentication failed for user \"app\"",
+            pluginSqlState: "28P01"
+        )
+
+        guard case .actionRequired(let info, let action) = ConnectionFailureClassifier.outcome(for: error) else {
+            Issue.record("Expected Edit Connection to be offered")
+            return
+        }
+        #expect(action == .editSignIn)
+        #expect(action.title == String(localized: "Edit Connection…"))
+        #expect(action.offersRetry)
+        #expect(action.editsConnection)
+        #expect(info.message == "password authentication failed for user \"app\"")
+        #expect(ConnectionFailureClassifier.recoveryAction(for: error, canEditConnection: false) == nil)
+    }
+
+    @Test("A sign-in refused by MySQL's code alone still offers Edit Connection")
+    func mysqlAccessDeniedCodeOffersEditConnection() {
+        let error = ServerError(pluginErrorMessage: "Access denied for user 'app'@'localhost'", pluginErrorCode: 1_045)
+
+        #expect(ConnectionFailureClassifier.recoveryAction(for: error) == .editSignIn)
+    }
+
+    @Test("A failure that is not a refused sign-in stays a plain failure")
+    func unreachableServerIsNoSignInFix() {
+        let error = ServerError(pluginErrorMessage: "could not connect to server: Connection refused")
+
+        #expect(ConnectionFailureClassifier.recoveryAction(for: error) == nil)
+        #expect(ConnectionFailureClassifier.outcome(for: error) == .failed(ConnectionFailureClassifier.info(for: error)))
+    }
+
+    @Test("A plugin failure keeps its own fix even when its text reads like a refused sign-in")
+    func pluginFixWinsOverSignInWords() {
+        let error = PluginError.pluginLoadFailed(pluginId: "com.example.driver", pluginName: "Example", reason: "access denied")
+
+        #expect(ConnectionFailureClassifier.recoveryAction(for: error) == .openPluginSettings(pluginId: "com.example.driver"))
+    }
+
+    @Test("Only the sign-in fix offers Try Again beside Edit Connection")
+    func onlySignInEditOffersRetry() {
+        #expect(ConnectionRecoveryAction.editSignIn.offersRetry)
+        #expect(!ConnectionRecoveryAction.editConnection.offersRetry)
+        #expect(ConnectionRecoveryAction.editConnection.editsConnection)
+        #expect(!ConnectionRecoveryAction.installPlugin.editsConnection)
+        #expect(RecoveryAction(ConnectionRecoveryAction.editSignIn) == .editConnection)
     }
 
     @Test("A Swift cancellation is a cancel, not a failure")

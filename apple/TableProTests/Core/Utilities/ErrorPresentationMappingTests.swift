@@ -90,7 +90,7 @@ struct ErrorPresentationMappingTests {
     @Test("Every connection recovery action has the same name as a recovery action")
     func connectionActionsKeepTheirTitles() {
         let actions: [ConnectionRecoveryAction] = [
-            .installPlugin, .openPluginSettings(pluginId: "a"), .editConnection, .openLocalNetworkSettings,
+            .installPlugin, .openPluginSettings(pluginId: "a"), .editConnection, .editSignIn, .openLocalNetworkSettings,
         ]
         for action in actions {
             #expect(RecoveryAction(action).title == action.title)

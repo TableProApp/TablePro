@@ -61,4 +61,24 @@ struct ToolbarViewSwitcherItemTests {
         let control = try #require(item.view as? NSSegmentedControl)
         #expect(control.cell?.accessibilityLabel() == "View")
     }
+
+    // The segments are symbols with no title, so the help tag is the only words a pointer finds; VoiceOver keeps the name.
+    @Test("Each segment's help tag says what it shows, verb first, and VoiceOver keeps the view's name")
+    func segmentsCarryVerbFirstHelpTags() throws {
+        let control = try #require(item.view as? NSSegmentedControl)
+        try #require(control.segmentCount == modes.count)
+        for (index, mode) in modes.enumerated() {
+            let tip = try #require(control.toolTip(forSegment: index))
+            #expect(tip.hasPrefix(mode.helpTag))
+            #expect(tip.hasPrefix(String(localized: "Show")))
+            #expect(control.image(forSegment: index)?.accessibilityDescription == mode.displayName)
+        }
+    }
+
+    @Test("Every view the switcher can offer has its own help tag")
+    func everyModeHasAHelpTag() {
+        let tags = ResultsViewMode.allCases.map(\.helpTag)
+        #expect(Set(tags).count == ResultsViewMode.allCases.count)
+        #expect(!tags.contains { $0.isEmpty })
+    }
 }
