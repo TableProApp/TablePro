@@ -20,6 +20,8 @@ internal final class EditorTabStripView: NSView {
 
     internal let newTabButton = NSButton()
     internal let scrollView = EditorTabScrollView()
+    // Behind the run only: the + stays outside it, as in the system window tab bar.
+    internal let track = EditorTabTrack()
 
     private let document = EditorTabDocumentView()
     // One surface that moves to the selected tab, so the change reads as the selection travelling, as Safari's does.
@@ -70,6 +72,7 @@ internal final class EditorTabStripView: NSView {
         scrollView.contentView.postsBoundsChangedNotifications = true
         selectionView.isHidden = true
         document.addSubview(selectionContainer)
+        addSubview(track)
         addSubview(scrollView)
 
         let symbol = NSImage.SymbolConfiguration(pointSize: EditorTabStripLayout.newTabGlyphSize, weight: .medium)
@@ -122,7 +125,7 @@ internal final class EditorTabStripView: NSView {
             } else {
                 let view = EditorTabItemView(item: item)
                 view.strip = self
-                view.isWindowActive = isWindowKey
+                view.isWindowActive = isWindowMain
                 document.addSubview(view)
                 itemViews[item.id] = view
                 inserted.insert(item.id)
@@ -169,11 +172,18 @@ internal final class EditorTabStripView: NSView {
         let buttonSize = metrics.newTabButtonSize
         let buttonX = bounds.width - inset - buttonSize
         newTabButton.frame = CGRect(x: buttonX, y: (bounds.height - buttonSize) / 2, width: buttonSize, height: buttonSize)
+        let trackWidth = max(buttonX - metrics.buttonSpacing - inset, 0)
+        track.frame = CGRect(
+            x: inset,
+            y: (bounds.height - metrics.bandHeight) / 2,
+            width: trackWidth,
+            height: metrics.bandHeight
+        )
         // Not `insetBy`: the band starts 1pt wide, and insetting an empty rect returns the null rect at infinity.
         scrollView.frame = CGRect(
-            x: inset,
+            x: track.frame.minX + metrics.trackInset,
             y: (bounds.height - metrics.tabHeight) / 2,
-            width: max(buttonX - metrics.buttonSpacing - inset, 0),
+            width: max(trackWidth - metrics.trackInset * 2, 0),
             height: metrics.tabHeight
         )
         layoutTabs(animated: false)
@@ -453,8 +463,9 @@ internal final class EditorTabStripView: NSView {
         if let id { itemViews[id]?.isHovered = true }
     }
 
-    private var isWindowKey: Bool {
-        window?.isKeyWindow ?? false
+    // The system window tab bar dims its titles when the window stops being main, not when a panel or sheet takes key.
+    private var isWindowMain: Bool {
+        window?.isMainWindow ?? false
     }
 
     // A connection switch takes the strip out of the window with the field still editing.
@@ -468,7 +479,11 @@ internal final class EditorTabStripView: NSView {
         windowSubscriptions.removeAll()
         updateWindowState()
         guard let window else { return }
-        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+        let names = [
+            NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
+            NSWindow.didBecomeMainNotification, NSWindow.didResignMainNotification,
+        ]
+        for name in names {
             NotificationCenter.default.publisher(for: name, object: window)
                 .receive(on: RunLoop.main)
                 .sink { [weak self] _ in
@@ -479,10 +494,12 @@ internal final class EditorTabStripView: NSView {
     }
 
     private func updateWindowState() {
-        let isKey = isWindowKey
-        if !isKey { endRename(commit: true) }
-        itemViews.values.forEach { $0.isWindowActive = isKey }
-        if !isKey { setHovered(nil) }
+        if window?.isKeyWindow != true {
+            endRename(commit: true)
+            setHovered(nil)
+        }
+        let isMain = isWindowMain
+        itemViews.values.forEach { $0.isWindowActive = isMain }
     }
 
     // MARK: - Dragging out

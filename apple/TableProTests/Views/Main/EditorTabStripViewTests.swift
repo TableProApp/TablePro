@@ -45,7 +45,8 @@ struct EditorTabStripViewTests {
         let minXs = views(of: strip).map(\.frame.minX)
         #expect(minXs.count == 3)
         #expect(minXs == minXs.sorted())
-        #expect(views(of: strip).allSatisfy { $0.frame.width == strip.run.tabWidth })
+        // Edges land on whole points, so a share that is not whole leaves each tab within a point of it.
+        #expect(views(of: strip).allSatisfy { abs($0.frame.width - strip.run.tabWidth) < 1 })
     }
 
     @Test("A band too narrow for its run keeps finite geometry", arguments: [0, 1, 30] as [CGFloat])
