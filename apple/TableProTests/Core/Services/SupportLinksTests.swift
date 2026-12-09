@@ -7,6 +7,7 @@
 //  them; these pin what the Mac receives from it.
 //
 
+import AppKit
 import Foundation
 @testable import TablePro
 import TableProFFI
