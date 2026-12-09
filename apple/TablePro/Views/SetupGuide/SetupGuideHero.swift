@@ -3,6 +3,7 @@ import SwiftUI
 
 internal struct SetupGuideHero: View {
     let step: SetupGuideStep
+    let position: Int
     let stepCount: Int
     let headingFocused: AccessibilityFocusState<Bool>.Binding
 
@@ -12,7 +13,7 @@ internal struct SetupGuideHero: View {
                 .accessibilityHidden(true)
                 .padding(.bottom, 12)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: Self.stepLabel(of: step, count: stepCount))
+                Text(verbatim: Self.stepLabel(position: position, count: stepCount))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .contentTransition(.numericText())
@@ -50,24 +51,12 @@ internal struct SetupGuideHero: View {
         }
     }
 
-    // Fixed numbers: a flow that skips a step shows the real index, never a renumbered one.
-    static func index(of step: SetupGuideStep) -> Int {
-        switch step {
-        case .origin: 1
-        case .import: 2
-        case .firstConnection: 3
-        case .options: 4
-        case .signIn: 5
-        case .usageData: 6
-        }
+    static func stepLabel(position: Int, count: Int) -> String {
+        String(format: String(localized: "Step %lld of %lld"), position, count)
     }
 
-    static func stepLabel(of step: SetupGuideStep, count: Int) -> String {
-        String(format: String(localized: "Step %lld of %lld"), index(of: step), count)
-    }
-
-    static func announcement(of step: SetupGuideStep, count: Int) -> String {
-        String(format: String(localized: "Step %1$lld of %2$lld, %3$@"), index(of: step), count, title(of: step))
+    static func announcement(of step: SetupGuideStep, position: Int, count: Int) -> String {
+        String(format: String(localized: "Step %1$lld of %2$lld, %3$@"), position, count, title(of: step))
     }
 
     static func title(of step: SetupGuideStep) -> String {
