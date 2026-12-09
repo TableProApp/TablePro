@@ -238,17 +238,24 @@ struct EditorTabStripChromeTests {
 
     @Test("The track's fill follows the window into the other appearance")
     func trackFollowsTheWindowAppearance() throws {
-        let (host, _) = makeHost(appearance: .aqua)
+        let (host, strip) = makeHost(appearance: .aqua)
         let window = try #require(host.window)
-        let light = try #require(brightness(of: host, rows: [Self.rimRow], columns: Self.middleColumn).first)
 
         window.appearance = NSAppearance(named: .darkAqua)
         host.layoutSubtreeIfNeeded()
-        host.displayIfNeeded()
-        let dark = try #require(brightness(of: host, rows: [Self.rimRow], columns: Self.middleColumn).first)
+        // Caching the display runs the layer update, as the window's next display pass would.
+        let backdrop = try #require(brightness(of: host, rows: Self.backdropRows, columns: Self.middleColumn).first)
+        let rim = try #require(brightness(of: host, rows: [Self.rimRow], columns: Self.middleColumn).first)
+        #expect(rim > backdrop)
 
-        #expect(light > 0.8)
-        #expect(dark < 0.4)
+        let drawn = try #require(strip.track.layer?.backgroundColor.flatMap { NSColor(cgColor: $0)?.usingColorSpace(.sRGB) })
+        var expected: NSColor?
+        try #require(NSAppearance(named: .darkAqua)).performAsCurrentDrawingAppearance {
+            expected = NSColor(cgColor: EditorTabTrack.fill.cgColor)?.usingColorSpace(.sRGB)
+        }
+        let dark = try #require(expected)
+        #expect(abs(drawn.redComponent - dark.redComponent) < 0.01)
+        #expect(abs(drawn.alphaComponent - dark.alphaComponent) < 0.01)
     }
 
     @Test("The track holds the run two points inside it and leaves the new tab button outside")
@@ -279,8 +286,7 @@ struct EditorTabStripChromeTests {
         #expect(strip.track.isAccessibilityElement() == false)
     }
 
-    @Test("Titles keep their colors while the window stays main, and dim once it is not")
-    func titlesFollowTheMainWindow() async throws {
+    private func makeStateHost(canRename: Bool = false) -> (StateWindow, EditorTabStripView) {
         let window = StateWindow(
             contentRect: NSRect(x: 0, y: 0, width: Self.width, height: Self.bandHeight),
             styleMask: [.titled],
@@ -288,32 +294,61 @@ struct EditorTabStripChromeTests {
             defer: false
         )
         window.isReleasedWhenClosed = false
-        window.reportsKey = false
-        window.reportsMain = false
         let strip = EditorTabStripView(frame: NSRect(x: 0, y: 0, width: Self.width, height: Self.bandHeight))
         window.contentView = strip
-        strip.commands = .stub()
-        strip.apply(EditorTabItem.samples(titles: ["Album", "Artist"]))
+        let items = EditorTabItem.samples(titles: ["Album", "Artist"])
+        strip.commands = .stub(
+            canRename: canRename,
+            renameSeed: { _ in EditorTabRenameSeed(text: "Album", placeholder: "Query 1") }
+        )
+        strip.apply(items)
+        strip.layoutSubtreeIfNeeded()
+        return (window, strip)
+    }
+
+    @Test("A panel taking key ends a rename but leaves the titles alone while the window stays main")
+    func keyLossKeepsTheTitles() async throws {
+        let (window, strip) = makeStateHost(canRename: true)
+        defer { window.orderOut(nil) }
+        let selected = try #require(strip.itemView(for: strip.items[0].id))
+        let other = try #require(strip.itemView(for: strip.items[1].id))
+        #expect(other.isWindowActive)
+
+        strip.beginRename(strip.items[0].id)
+        #expect(strip.isRenaming)
+
+        window.reportsKey = false
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        try await waitUntil { !strip.isRenaming }
+
+        #expect(window.isMainWindow)
+        #expect(other.isWindowActive)
+        #expect(selected.titleField.textColor == .labelColor)
+        #expect(other.titleField.textColor == .secondaryLabelColor)
+    }
+
+    @Test("Titles dim once the window stops being main, and come back when it is main again")
+    func titlesFollowTheMainWindow() async throws {
+        let (window, strip) = makeStateHost()
+        defer { window.orderOut(nil) }
         let selected = try #require(strip.itemView(for: strip.items[0].id))
         let other = try #require(strip.itemView(for: strip.items[1].id))
 
-        #expect(!other.isWindowActive)
+        window.reportsKey = false
+        window.reportsMain = false
+        NotificationCenter.default.post(name: NSWindow.didResignMainNotification, object: window)
+        try await waitUntil { !other.isWindowActive }
+
         #expect(selected.titleField.textColor == .secondaryLabelColor)
         #expect(other.titleField.textColor == .tertiaryLabelColor)
+        other.isHovered = true
+        #expect(other.closeButton.isHidden)
 
         window.reportsMain = true
         NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: window)
         try await waitUntil { other.isWindowActive }
 
-        #expect(window.isKeyWindow == false)
         #expect(selected.titleField.textColor == .labelColor)
         #expect(other.titleField.textColor == .secondaryLabelColor)
-
-        window.reportsMain = false
-        NotificationCenter.default.post(name: NSWindow.didResignMainNotification, object: window)
-        try await waitUntil { !other.isWindowActive }
-
-        #expect(other.titleField.textColor == .tertiaryLabelColor)
-        window.orderOut(nil)
     }
 }
