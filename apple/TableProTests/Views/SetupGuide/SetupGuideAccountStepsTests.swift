@@ -179,21 +179,44 @@ struct SetupGuideAccountStepsTests {
         #expect(account.endings == [.newConnection])
     }
 
-    @Test("The new pages count on from options, so no step is renumbered")
-    func stepNumbers() {
-        #expect(SetupGuideHero.index(of: .options) == 4)
-        #expect(SetupGuideHero.index(of: .signIn) == 5)
-        #expect(SetupGuideHero.index(of: .usageData) == 6)
-    }
-
-    @Test("The total is the last page this Mac can reach", arguments: [
-        (false, true, 6), (true, true, 6), (false, false, 5), (true, false, 4),
+    @Test("The optional pages count on from options in the path taken", arguments: [
+        (false, true, 4), (true, true, 3), (false, false, 3), (true, false, 2),
     ])
-    func stepCountEndsOnTheLastReachablePage(signedIn: Bool, usageAllowed: Bool, count: Int) {
+    func stepCountIsThePathTaken(signedIn: Bool, usageAllowed: Bool, count: Int) {
         let account = Account()
         account.signedIn = signedIn
         account.usageAllowed = usageAllowed
+        let model = Self.model(account)
 
-        #expect(Self.model(account).stepCount == count)
+        #expect(model.stepCount == count)
+        #expect(model.position(of: .options) == 2)
+        if !signedIn {
+            #expect(model.position(of: .signIn) == 3)
+        }
+        if usageAllowed {
+            #expect(model.position(of: .usageData) == count)
+        }
+    }
+
+    @Test("Signing in on its page renumbers nothing until Back goes past the page")
+    func signInKeepsItsNumberWhileOnOrPast() {
+        let account = Account()
+        let model = Self.model(account)
+        model.primary()
+        #expect(model.step == .signIn)
+        #expect(model.stepCount == 4)
+
+        account.signedIn = true
+        #expect(model.position(of: .signIn) == 3)
+        #expect(model.stepCount == 4)
+
+        model.primary()
+        #expect(model.step == .usageData)
+        #expect(model.position(of: .usageData) == 4)
+
+        model.back()
+        #expect(model.step == .options)
+        #expect(model.stepCount == 3, "Back went past Sign In, so the page no longer counts")
+        #expect(model.position(of: .options) == 2)
     }
 }

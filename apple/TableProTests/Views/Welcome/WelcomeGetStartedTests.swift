@@ -8,10 +8,34 @@ import AppKit
 import Testing
 
 struct WelcomeGetStartedTests {
-    @Test("Get Started offers a connection, a theme and sign-in, in that order")
+    @Test("Get Started offers the sample first, then a connection, a theme and sign-in")
     func itemsInOrder() {
         let kinds = WelcomeGetStartedItem.items(isSignedIn: false).map { $0.kind }
-        #expect(kinds == [.connection, .theme, .signIn])
+        #expect(kinds == [.sample, .connection, .theme, .signIn])
+    }
+
+    @Test("The sample row opens the sample, never marked done while the list is empty")
+    func sampleRow() throws {
+        let sample = try #require(WelcomeGetStartedItem.items(isSignedIn: true).first)
+        #expect(sample.kind == .sample)
+        #expect(!sample.isDone)
+        #expect(sample.actionTitle == String(localized: "Open Sample"))
+    }
+
+    @Test("The first-run pane leads with the sample unless another app has connections to import")
+    func firstRunActions() {
+        #expect(WelcomeFirstRunAction.actions(hasImportableApp: false) == [.openSample, .newConnection])
+        #expect(WelcomeFirstRunAction.actions(hasImportableApp: true) == [.importFromApp, .openSample, .newConnection])
+    }
+
+    @Test("Each first-run action has its own identifier, apart from the buttons beside the list")
+    func firstRunIdentifiers() {
+        let all = WelcomeFirstRunAction.actions(hasImportableApp: true)
+        let identifiers = all.map(\.identifier)
+        #expect(Set(identifiers).count == all.count)
+        #expect(!identifiers.contains("welcome-open-sample"))
+        #expect(!identifiers.contains("welcome-new-connection"))
+        #expect(identifiers.contains("welcome-empty-import-app"))
     }
 
     @Test("Signing in ticks its item and drops its button")

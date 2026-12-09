@@ -133,8 +133,8 @@ struct ConnectionEditorFocusTests {
         }
     }
 
-    @Test("Escape in a text field ends the edit and keeps the editor; outside one it is left to Cancel")
-    func escapeInTextField() async throws {
+    @Test("Escape in a text field of a form with nothing changed reaches Cancel and closes it at once")
+    func escapeInAnUnchangedFormCloses() async throws {
         let fixture = try ConnectionEditorStoreFixture()
         let controller = makeController(fixture)
         defer { controller.close() }
@@ -144,13 +144,52 @@ struct ConnectionEditorFocusTests {
         let field = try #require(editableField(in: host))
         #expect(window.makeFirstResponder(field))
         #expect((window.firstResponder as? NSTextView)?.isFieldEditor == true)
+        #expect(!controller.formStore.hasUnsavedChanges)
 
         #expect(!controller.consumesKeyDown(try escape(in: window, modifiers: .shift)))
+        #expect(!controller.consumesKeyDown(try escape(in: window)))
+        #expect(window.performKeyEquivalent(with: try escape(in: window)))
+
+        try await waitUntil { controller.formStore.isClosing }
+    }
+
+    @Test("Escape in a text field of a changed form ends the edit and keeps the editor; the next one is left to Cancel")
+    func escapeInAChangedFormEndsTheEdit() async throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let controller = makeController(fixture)
+        defer { controller.close() }
+        let window = try #require(controller.window)
+        controller.formStore.update { $0.host = "db.example.com" }
+        flush(window)
+        #expect(controller.formStore.hasUnsavedChanges)
+        let host = try #require(controller.formContent.detail.host(for: .general)?.view)
+        let field = try #require(editableField(in: host))
+        #expect(window.makeFirstResponder(field))
+
         #expect(controller.consumesKeyDown(try escape(in: window)))
 
         #expect(!(window.firstResponder is NSTextView))
         #expect(!controller.formStore.isClosing)
         #expect(!controller.consumesKeyDown(try escape(in: window)))
+    }
+
+    @Test("Escape while an input method composes text ends the edit and keeps the editor")
+    func escapeWhileComposingKeepsTheEditor() async throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let controller = makeController(fixture)
+        defer { controller.close() }
+        let window = try #require(controller.window)
+        flush(window)
+        let host = try #require(controller.formContent.detail.host(for: .general)?.view)
+        let field = try #require(editableField(in: host))
+        #expect(window.makeFirstResponder(field))
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.setMarkedText("k", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(editor.hasMarkedText())
+
+        #expect(controller.consumesKeyDown(try escape(in: window)))
+
+        #expect(!controller.formStore.isClosing)
     }
 
     @Test("Escape in a code editor ends the edit and never cancels the editor")

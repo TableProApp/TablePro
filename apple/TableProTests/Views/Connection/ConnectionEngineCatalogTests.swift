@@ -12,14 +12,16 @@ struct ConnectionEngineCatalogTests {
         _ name: String,
         _ category: DatabaseCategory,
         file: Bool = false,
-        detail: String? = nil
+        detail: String? = nil,
+        needsInstall: Bool = false
     ) -> ConnectionEngine {
         ConnectionEngine(
             type: DatabaseType(rawValue: name),
             name: name,
             detail: detail,
             category: category,
-            opensLocalFile: file
+            opensLocalFile: file,
+            needsInstall: needsInstall
         )
     }
 
@@ -100,6 +102,40 @@ struct ConnectionEngineCatalogTests {
         #expect(groups.map(\.section) == [.relational, .files, .cloud, .analytics, .keyValueAndDocument, .other])
         #expect(groups.first?.engines.map(\.name) == ["MySQL", "PostgreSQL"])
         #expect(groups.last?.engines.map(\.name) == ["etcd", "Kafka", "Neo4j"])
+    }
+
+    @Test("within a section the engines that work now come before the ones that need an install")
+    func readyEnginesComeFirst() {
+        let catalog = ConnectionEngineCatalog(engines: [
+            Self.engine("Dameng", .relational, needsInstall: true),
+            Self.engine("MySQL", .relational),
+            Self.engine("KingbaseES", .relational, needsInstall: true),
+            Self.engine("CockroachDB", .relational),
+            Self.engine("SQLite", .relational, file: true),
+            Self.engine("DuckDB", .analytical, file: true, needsInstall: true)
+        ])
+        let groups = catalog.groups(matching: "")
+
+        #expect(groups.first?.engines.map(\.name) == ["CockroachDB", "MySQL", "Dameng", "KingbaseES"])
+        let files = groups.first { $0.section == .files }?.engines.map(\.name)
+        #expect(files == ["SQLite", "DuckDB"])
+    }
+
+    @Test("while searching a closer name still wins over a driver that is ready")
+    func rankBeatsInstallState() {
+        let catalog = ConnectionEngineCatalog(engines: [
+            Self.engine("Kingbase", .relational, needsInstall: true),
+            Self.engine("KingbaseES Cloud", .relational)
+        ])
+
+        let names = catalog.groups(matching: "kingbase").flatMap(\.engines).map(\.name)
+        #expect(names == ["Kingbase", "KingbaseES Cloud"])
+    }
+
+    @Test("the PostgreSQL and SQLite taglines say what each is in plain words")
+    func beginnerTaglines() {
+        #expect(ConnectionEngine(type: .postgresql).detail == String(localized: "Open-source SQL database server"))
+        #expect(ConnectionEngine(type: .sqlite).detail == String(localized: "Database in one file, no server needed"))
     }
 
     @Test("the section holding the best name match leads while searching")

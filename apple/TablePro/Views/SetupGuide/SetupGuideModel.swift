@@ -9,13 +9,6 @@ internal enum SetupGuideStep: Hashable, Sendable {
     case options
     case signIn
     case usageData
-
-    // Every page in the one order the apps share; a move to a later page here slides forward.
-    internal static let order: [SetupGuideStep] = [.origin, .import, .firstConnection, .options, .signIn, .usageData]
-
-    internal var rank: Int {
-        Self.order.firstIndex(of: self) ?? 0
-    }
 }
 
 internal enum SetupGuideOrigin: Hashable, Sendable {
@@ -115,8 +108,7 @@ internal final class SetupGuideModel: ObservableObject {
 
     @Published internal private(set) var step: SetupGuideStep = .origin
     @Published private var history: [SetupGuideStep] = []
-    // The sample until the probe finds another app; nothing is recorded until Continue, so it stays optional.
-    @Published internal private(set) var origin: SetupGuideOrigin = .sample
+    @Published internal private(set) var origin: SetupGuideOrigin = .newConnection
     // Display names of the apps the launch probe found, in registry order.
     @Published internal private(set) var foundApps: [String] = []
     @Published internal var recorded: SetupGuideFirstConnection?
@@ -287,34 +279,11 @@ internal final class SetupGuideModel: ObservableObject {
         presentsSignIn = true
     }
 
-    // The pages the current choice leads through. A page the run is on or passed stays, so a sign-in on its page
-    // renumbers nothing until Back retires it.
-    internal var path: [SetupGuideStep] {
-        var pages: [SetupGuideStep] = [.origin]
-        if origin == .command(.otherApp) {
-            pages += [.import, .firstConnection]
-        }
-        pages.append(.options)
-        if !dependencies.isSignedIn() || isOnOrPast(.signIn) {
-            pages.append(.signIn)
-        }
-        if dependencies.offersUsageData() || isOnOrPast(.usageData) {
-            pages.append(.usageData)
-        }
-        return pages
-    }
-
+    // The last page this run can reach numbers the total, so a signed-in Mac does not finish on "Step 4 of 6".
     internal var stepCount: Int {
-        path.count
-    }
-
-    // A page's number is its place in the path taken, so the sample goes from Step 1 to Step 2.
-    internal func position(of page: SetupGuideStep) -> Int {
-        (path.firstIndex(of: page) ?? 0) + 1
-    }
-
-    private func isOnOrPast(_ page: SetupGuideStep) -> Bool {
-        step == page || history.contains(page)
+        if dependencies.offersUsageData() { return SetupGuideHero.index(of: .usageData) }
+        if !dependencies.isSignedIn() { return SetupGuideHero.index(of: .signIn) }
+        return SetupGuideHero.index(of: .options)
     }
 
     internal func skip() {
