@@ -4,6 +4,305 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>TablePro</title>
         <item>
+            <title>0.91.0-beta.1</title>
+            <pubDate>Wed, 09 Dec 2026 15:06:47 +0000</pubDate>
+            <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>910001</sparkle:version>
+            <sparkle:shortVersionString>0.91.0-beta.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# What's New in TablePro 0.91.0-beta.1
+
+### Added
+
+- The Raw SQL filter field closes brackets and quotes as you type. ([#4871](https://github.com/TableProApp/TablePro/pull/4871))
+- View > Focus > Focus Connections (Control-Option-Command-0) and a + button under the rail open another connection. ([#4896](https://github.com/TableProApp/TablePro/pull/4896))
+- A foreign key field in the inspector has Go to, which opens the row it points at. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- On iPhone and iPad, a connection can carry several tags and an environment, as on the Mac. ([#4903](https://github.com/TableProApp/TablePro/pull/4903))
+- Settings search finds individual settings by name or description and scrolls to the one you pick. ([#4904](https://github.com/TableProApp/TablePro/pull/4904))
+- The Welcome Tour offers Sign In and usage data pages, and an empty Welcome window lists first steps under Get Started. ([#4907](https://github.com/TableProApp/TablePro/pull/4907))
+- On iPhone and iPad, filters turn off one by one, match all or any, and take a WHERE clause on SQL with Safe Mode off. ([#4909](https://github.com/TableProApp/TablePro/pull/4909))
+- On iPad, the menu bar has New Connection, Find, Query, Data and Help commands with the Mac's names and shortcuts. ([#4909](https://github.com/TableProApp/TablePro/pull/4909))
+- On iPhone and iPad, tap a column header to sort, use its menu to sort by several columns, and drag its edge to resize. ([#4909](https://github.com/TableProApp/TablePro/pull/4909))
+- A pending changes bar above the status bar lists unsaved edits and staged drops, with Review, Discard and Save. ([#4911](https://github.com/TableProApp/TablePro/pull/4911))
+- Review Changes can save grid edits with Save Changes. ([#4911](https://github.com/TableProApp/TablePro/pull/4911))
+- The grid's right-click menu shows the keyboard shortcut of each command. ([#4911](https://github.com/TableProApp/TablePro/pull/4911))
+- Settings > Plugins lists registry plugins you don't have under Available, each with Install. ([#4912](https://github.com/TableProApp/TablePro/pull/4912))
+- Drop a SQL file on the SQL import sheet to switch to it, and retry a failed table list in Export with Try Again. ([#4915](https://github.com/TableProApp/TablePro/pull/4915))
+- Drop a file on any import or restore sheet to use it. ([#4916](https://github.com/TableProApp/TablePro/pull/4916))
+- Settings > Account offers Use TablePro's Server when signed out on a company server. ([#4917](https://github.com/TableProApp/TablePro/pull/4917))
+
+### Changed
+
+- A change in one tab no longer refreshes every other tab in the window, so a window with many tabs stays responsive. ([#4865](https://github.com/TableProApp/TablePro/pull/4865))
+- The PostgreSQL Server Dashboard refreshes in fewer queries and keeps a pending Commit or Rollback confirmation valid. ([#4868](https://github.com/TableProApp/TablePro/pull/4868))
+- Tab in a filter field accepts the first completion when none is highlighted. ([#4871](https://github.com/TableProApp/TablePro/pull/4871))
+- Switching between table tabs no longer rebuilds the table view each time, so a window with many tabs stays responsive. ([#4873](https://github.com/TableProApp/TablePro/pull/4873))
+- Find keeps up while you type in a large document, and showing many matches no longer slows scrolling. ([#4879](https://github.com/TableProApp/TablePro/pull/4879))
+- Query results you are not viewing now use less memory, moved to disk and read back with no re-run. ([#4881](https://github.com/TableProApp/TablePro/pull/4881))
+- Copying a large row selection no longer blocks the window or stops at 50,000 rows. ([#4882](https://github.com/TableProApp/TablePro/pull/4882))
+- Opening and switching table tabs is faster, since the tab no longer rebuilds around the grid on each update. ([#4888](https://github.com/TableProApp/TablePro/pull/4888))
+- PostgreSQL, MySQL, SQLite, SQL Server and DuckDB results use less memory to load into the grid. ([#4890](https://github.com/TableProApp/TablePro/pull/4890))
+- Connection windows no longer join window tabs. ([#4894](https://github.com/TableProApp/TablePro/pull/4894))
+- A hidden connections strip no longer reappears on its own when a connection goes down. ([#4895](https://github.com/TableProApp/TablePro/pull/4895))
+- The connections rail lists each connection once, with its open databases under it, and shows tiles only when narrow. ([#4896](https://github.com/TableProApp/TablePro/pull/4896))
+- Menus regrouped into new Navigate and Data menus, and Command-9 now selects the last tab. ([#4897](https://github.com/TableProApp/TablePro/pull/4897))
+- The toolbar centres the database, schema and connection status, and adds a view switcher, Run and Stop. ([#4897](https://github.com/TableProApp/TablePro/pull/4897))
+- The status bar shows status only; Columns, Filter, Highlight Rules and Auto Refresh moved to menus and the toolbar. ([#4897](https://github.com/TableProApp/TablePro/pull/4897))
+- A query link asks on a dialog that shows the query, with Open in New Tab. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- Results show Run before the first run, and a statement that changes data says how many rows it changed. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- With a query tab in front, the toolbar names that tab's database and schema, and a pick moves the tab. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- Filter by Value on a table tab adds an equals, IN or IS NULL condition to the filter bar. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- The run confirmation fits its statements, and a Read-Only connection explains a refused statement in a notice. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- The filter bar has Conditions and SQL modes, plus Key patterns on Redis, for tables and data files. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- The inspector's Fields and JSON switcher sits at its top. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- The query editor's bar is gone; its commands are in the toolbar, the Query menu and the editor's context menu. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- Safe Mode is four choices plus a switch to ask for every statement, not only for changes. ([#4900](https://github.com/TableProApp/TablePro/pull/4900))
+- The connection editor is a sheet with four tabs: General, Network, Safety and Advanced. ([#4900](https://github.com/TableProApp/TablePro/pull/4900))
+- New Connection opens as a sheet: choose the database first, then fill in the form, with Back to change it. ([#4900](https://github.com/TableProApp/TablePro/pull/4900))
+- Welcome to TablePro has Sort By and Tags menus, and each connection row shows its engine and where it lives. ([#4900](https://github.com/TableProApp/TablePro/pull/4900))
+- Projects opens as a sheet where you rename a project in place, reorder projects and delete them. ([#4900](https://github.com/TableProApp/TablePro/pull/4900))
+- Import from URL is a page of the New Connection sheet, and it shows what it found before filling in the form. ([#4900](https://github.com/TableProApp/TablePro/pull/4900))
+- On iPhone and iPad, an open connection shows Objects, Queries and History in a split view instead of tabs. ([#4903](https://github.com/TableProApp/TablePro/pull/4903))
+- On iPhone and iPad, Add Connection starts with the database type, and SSL/TLS and SSH Tunnel open as pages. ([#4903](https://github.com/TableProApp/TablePro/pull/4903))
+- On iPhone and iPad, connection rows show the database type, environment, group and tags as plain text. ([#4903](https://github.com/TableProApp/TablePro/pull/4903))
+- The MCP approval option Never Ask is now named Allow Without Asking. ([#4904](https://github.com/TableProApp/TablePro/pull/4904))
+- Settings has 11 panes: Profiles move to Connections, Sidebar and Tabs to General, MCP to AI, and Extensions is Plugins. ([#4904](https://github.com/TableProApp/TablePro/pull/4904))
+- Lists in Settings share add, remove and actions buttons, and edit with a double-click or Return. ([#4904](https://github.com/TableProApp/TablePro/pull/4904))
+- Pre-connect and post-disconnect scripts show in their own scrolling well in the run prompt. ([#4907](https://github.com/TableProApp/TablePro/pull/4907))
+- Connection windows name the connection while connecting or after it is lost, with error text under Details. ([#4907](https://github.com/TableProApp/TablePro/pull/4907))
+- Safe Mode menus use the connection editor's names: Off, Ask First, Ask with Touch ID or Password, Read-Only. ([#4907](https://github.com/TableProApp/TablePro/pull/4907))
+- Create Table opens as the Structure view in create mode, with the destination schema and a Create Table bar. ([#4908](https://github.com/TableProApp/TablePro/pull/4908))
+- The ER diagram's floating controls are zoom, Reset Layout, Export and a Diagram Options menu. ([#4908](https://github.com/TableProApp/TablePro/pull/4908))
+- Raw plan text follows View > Zoom In and Zoom Out and shares its size with the other code views. ([#4908](https://github.com/TableProApp/TablePro/pull/4908))
+- Query plan step details open in the inspector, arrow keys walk the diagram, and an Analyze toggle reruns the plan. ([#4908](https://github.com/TableProApp/TablePro/pull/4908))
+- JSON, Chart, Map, Output and Compare say why they have nothing to show and offer Show Data. ([#4908](https://github.com/TableProApp/TablePro/pull/4908))
+- Server Dashboard, Users & Roles, Query Insights and Table Health share one bar with Auto Refresh and Refresh. ([#4908](https://github.com/TableProApp/TablePro/pull/4908))
+- The Structure tab shows columns, indexes, foreign keys and checks as separate items, with a bar for unsaved changes. ([#4908](https://github.com/TableProApp/TablePro/pull/4908))
+- On iPhone and iPad, Structure sits beside Data at the top of a table, and Settings sections take the Mac's pane names. ([#4909](https://github.com/TableProApp/TablePro/pull/4909))
+- On iPhone, query results open in a sheet over the editor, and the row form saves from a bottom bar that counts changes. ([#4909](https://github.com/TableProApp/TablePro/pull/4909))
+- Prompts about unsaved grid edits offer Save, Cancel and Don't Save, and Save keeps the edits before going on. ([#4911](https://github.com/TableProApp/TablePro/pull/4911))
+- Drop Database, Drop Schema, Drop Type and Edit Comment in the sidebar wait for Save, and Discard cancels them. ([#4911](https://github.com/TableProApp/TablePro/pull/4911))
+- In the cell editor, Return adds a line in a multi-line value and Command-Return commits the cell. ([#4911](https://github.com/TableProApp/TablePro/pull/4911))
+- A query the Assistant runs shows its first rows under its card, with Open in Query Tab. ([#4912](https://github.com/TableProApp/TablePro/pull/4912))
+- Assistant levels are now Schema Only, Read & Write and Full Access, and each conversation keeps its own. ([#4912](https://github.com/TableProApp/TablePro/pull/4912))
+- Settings lists MCP tokens while the MCP server is off, and MCP Activity says why its log is empty. ([#4912](https://github.com/TableProApp/TablePro/pull/4912))
+- While a Read & Write or Full Access conversation is open, its connection's Safe Mode is at least Ask First. ([#4912](https://github.com/TableProApp/TablePro/pull/4912))
+- PostgreSQL query plans show a node's list and yes-or-no details as JSON, such as a Sort Key of ["id","name"]. ([#4913](https://github.com/TableProApp/TablePro/pull/4913))
+- Help lists Documentation, What's New, Welcome Tour, Sample Database, Keyboard Shortcuts, Report an Issue and Support. ([#4915](https://github.com/TableProApp/TablePro/pull/4915))
+- Reset Sample Database… is on the sample connection's context menu, and Acknowledgements is a link in the About window. ([#4915](https://github.com/TableProApp/TablePro/pull/4915))
+- Return no longer picks a side in conflict sheets or confirms Compare's Apply; Escape cancels. ([#4915](https://github.com/TableProApp/TablePro/pull/4915))
+- Past the device limit, sign-in lists your other devices as a step with Back, counted from your account. ([#4915](https://github.com/TableProApp/TablePro/pull/4915))
+- File > Back Up Database… and Restore Database… replace the Dump items, and end on the same result sheet as export. ([#4915](https://github.com/TableProApp/TablePro/pull/4915))
+- Export, import, backup, restore, Copy To and Duplicate Database show progress and the result in the same sheet. ([#4916](https://github.com/TableProApp/TablePro/pull/4916))
+- Transfer To is now part of Copy To, which can pair columns by hand and delete existing rows first. ([#4916](https://github.com/TableProApp/TablePro/pull/4916))
+- Use a Company Server says why an address is refused, and Cancel stops a sign-in waiting in the browser. ([#4917](https://github.com/TableProApp/TablePro/pull/4917))
+- Sign-in opens as a sheet over Settings > Account or the Welcome Tour, instead of a window of its own. ([#4917](https://github.com/TableProApp/TablePro/pull/4917))
+- Edits in a value window stay in the window until you close it or press Command-S, and Escape drops them. ([#4918](https://github.com/TableProApp/TablePro/pull/4918))
+- The sidebar has Objects, Queries, History and Search navigators, switched with Control-Command-1 to 4. ([#4918](https://github.com/TableProApp/TablePro/pull/4918))
+- Starred tables show in a Favorites section in Objects, and favorite databases head the database menu. ([#4918](https://github.com/TableProApp/TablePro/pull/4918))
+- Query history and Search Database now live in the sidebar, in place of the drawer and the sheet. ([#4918](https://github.com/TableProApp/TablePro/pull/4918))
+- Every place that asks you to buy reads Buy a License, Settings > Account on Free too. ([#4921](https://github.com/TableProApp/TablePro/pull/4921))
+- Safe Mode in the toolbar shows the connection's environment, and the window subtitle no longer repeats the database. ([#4922](https://github.com/TableProApp/TablePro/pull/4922))
+- The toolbar's activity area fits its content, and a lost or failed connection there is a button that reconnects. ([#4922](https://github.com/TableProApp/TablePro/pull/4922))
+- A downloaded update shows in the TablePro menu, Settings and one notification instead of a titlebar button. ([#4922](https://github.com/TableProApp/TablePro/pull/4922))
+- The toolbar's activity area reads Connected on every engine, and a long query shows a spinner in its place. ([#4925](https://github.com/TableProApp/TablePro/pull/4925))
+- The tab bar sits under the toolbar with a glass selection and hides over one tab; View > Always Show Tab Bar keeps it. ([#4927](https://github.com/TableProApp/TablePro/pull/4927))
+- Buy a License tells checkout which account the app is signed in as, so it can warn when the browser uses another. ([#4937](https://github.com/TableProApp/TablePro/pull/4937))
+
+### Removed
+
+- Removed the toolbar's Actions menu; its commands are in the menu bar. ([#4897](https://github.com/TableProApp/TablePro/pull/4897))
+- The window-wide Agent mode and File > Session are gone; the Assistant beside the editor holds every conversation. ([#4912](https://github.com/TableProApp/TablePro/pull/4912))
+- Help > Integrations and the sidebar's Support link are gone; Help > Support TablePro stays. ([#4915](https://github.com/TableProApp/TablePro/pull/4915))
+- The one-time sign-in window at first launch is gone; the Welcome Tour's Sign In page offers sign-in instead. ([#4917](https://github.com/TableProApp/TablePro/pull/4917))
+
+### Fixed
+
+- Create Team Keys failed with "This Mac can't do that right now" for a team made on the web a moment before. ([#4855](https://github.com/TableProApp/TablePro/pull/4855))
+- Undo of a pasted connection URL brought back a password that no longer applied after sync moved the connection. ([#4856](https://github.com/TableProApp/TablePro/pull/4856))
+- Pasting a connection URL skipped a password field that sync had cleared, so the password had to be typed again. ([#4856](https://github.com/TableProApp/TablePro/pull/4856))
+- TablePro Sync said it could not be reached while the server only asked this Mac to wait. ([#4857](https://github.com/TableProApp/TablePro/pull/4857))
+- A Mac waiting for its approval ran into TablePro Sync's request limit, which held its sync for a minute. ([#4857](https://github.com/TableProApp/TablePro/pull/4857))
+- A password you cleared on a connection another device had moved came back once you pointed the connection back. ([#4859](https://github.com/TableProApp/TablePro/pull/4859))
+- Moving to or from iCloud gave the wrong reason when iCloud asked this Mac to wait, was not ready or had no space left. ([#4862](https://github.com/TableProApp/TablePro/pull/4862))
+- Undo and redo did nothing in the Filters bar text fields. ([#4871](https://github.com/TableProApp/TablePro/pull/4871))
+- The first Run on a restored query tab with saved parameter values reopened the parameter panel instead of running. ([#4878](https://github.com/TableProApp/TablePro/pull/4878))
+- Generate Rows, Build Join Query and Highlight Rules fit a short window, so their buttons stay on screen. ([#4897](https://github.com/TableProApp/TablePro/pull/4897))
+- Format Query did nothing without a connected session. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- The inspector stayed blank when a table's info or a value failed to load. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- Welcome showed the first-run screen instead of an error when your connections could not be read. ([#4900](https://github.com/TableProApp/TablePro/pull/4900))
+- Pressing Delete in Users & Roles staged a drop without asking. ([#4908](https://github.com/TableProApp/TablePro/pull/4908))
+- On Free, the share sheet repeated its plan note under the wrong options and the Password field looked missing. ([#4919](https://github.com/TableProApp/TablePro/pull/4919))
+- VoiceOver named many menus, pull-downs and tab bars by a symbol or not at all, and missed when a filter narrowed a list. ([#4920](https://github.com/TableProApp/TablePro/pull/4920))
+- The toolbar said Reconnecting for a moment while a connection first opened. ([#4922](https://github.com/TableProApp/TablePro/pull/4922))
+- VoiceOver read the toolbar's database, schema and status controls by their symbol names. ([#4922](https://github.com/TableProApp/TablePro/pull/4922))
+- Buy a License while signed in checked out as a guest, so a plan paid with another email went to another account. ([#4923](https://github.com/TableProApp/TablePro/pull/4923))
+- A Server Dashboard tile could keep showing its saved query's old result for a whole interval after the query was edited. ([#4929](https://github.com/TableProApp/TablePro/pull/4929))
+- A materialized view or view opened from a tablepro:// link opened as a plain table. ([#4931](https://github.com/TableProApp/TablePro/pull/4931))
+- Join query builder checked or selected the wrong table's column when two picked tables shared a column name. ([#4931](https://github.com/TableProApp/TablePro/pull/4931))
+- Page Up and Page Down did nothing in the data grid and in lists. ([#4936](https://github.com/TableProApp/TablePro/pull/4936))
+
+### Security
+
+- Approval prompts for a synced or team connection showed a password or token typed into its URL or host. ([#4858](https://github.com/TableProApp/TablePro/pull/4858))
+- The Team Library conflict sheet showed a password or token typed into a URL, host or driver field. ([#4860](https://github.com/TableProApp/TablePro/pull/4860))
+
+[View release notes](https://github.com/TableProApp/TablePro/releases/tag/v0.91.0-beta.1)
+]]></description>
+            <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.91.0-beta.1/TablePro-0.91.0-beta.1-arm64.tar.xz" length="42272872" type="application/octet-stream" sparkle:edSignature="P+KRRmBhId/e2vvN17DHbirrA39fEujp288g4cZ+YyeEVs6BailoRbSm36mLDRguDrsN4mO6YHKjEdLjcneOBw=="/>
+        </item>
+        <item>
+            <title>0.91.0-beta.1</title>
+            <pubDate>Wed, 09 Dec 2026 15:06:47 +0000</pubDate>
+            <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>910001</sparkle:version>
+            <sparkle:shortVersionString>0.91.0-beta.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[# What's New in TablePro 0.91.0-beta.1
+
+### Added
+
+- The Raw SQL filter field closes brackets and quotes as you type. ([#4871](https://github.com/TableProApp/TablePro/pull/4871))
+- View > Focus > Focus Connections (Control-Option-Command-0) and a + button under the rail open another connection. ([#4896](https://github.com/TableProApp/TablePro/pull/4896))
+- A foreign key field in the inspector has Go to, which opens the row it points at. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- On iPhone and iPad, a connection can carry several tags and an environment, as on the Mac. ([#4903](https://github.com/TableProApp/TablePro/pull/4903))
+- Settings search finds individual settings by name or description and scrolls to the one you pick. ([#4904](https://github.com/TableProApp/TablePro/pull/4904))
+- The Welcome Tour offers Sign In and usage data pages, and an empty Welcome window lists first steps under Get Started. ([#4907](https://github.com/TableProApp/TablePro/pull/4907))
+- On iPhone and iPad, filters turn off one by one, match all or any, and take a WHERE clause on SQL with Safe Mode off. ([#4909](https://github.com/TableProApp/TablePro/pull/4909))
+- On iPad, the menu bar has New Connection, Find, Query, Data and Help commands with the Mac's names and shortcuts. ([#4909](https://github.com/TableProApp/TablePro/pull/4909))
+- On iPhone and iPad, tap a column header to sort, use its menu to sort by several columns, and drag its edge to resize. ([#4909](https://github.com/TableProApp/TablePro/pull/4909))
+- A pending changes bar above the status bar lists unsaved edits and staged drops, with Review, Discard and Save. ([#4911](https://github.com/TableProApp/TablePro/pull/4911))
+- Review Changes can save grid edits with Save Changes. ([#4911](https://github.com/TableProApp/TablePro/pull/4911))
+- The grid's right-click menu shows the keyboard shortcut of each command. ([#4911](https://github.com/TableProApp/TablePro/pull/4911))
+- Settings > Plugins lists registry plugins you don't have under Available, each with Install. ([#4912](https://github.com/TableProApp/TablePro/pull/4912))
+- Drop a SQL file on the SQL import sheet to switch to it, and retry a failed table list in Export with Try Again. ([#4915](https://github.com/TableProApp/TablePro/pull/4915))
+- Drop a file on any import or restore sheet to use it. ([#4916](https://github.com/TableProApp/TablePro/pull/4916))
+- Settings > Account offers Use TablePro's Server when signed out on a company server. ([#4917](https://github.com/TableProApp/TablePro/pull/4917))
+
+### Changed
+
+- A change in one tab no longer refreshes every other tab in the window, so a window with many tabs stays responsive. ([#4865](https://github.com/TableProApp/TablePro/pull/4865))
+- The PostgreSQL Server Dashboard refreshes in fewer queries and keeps a pending Commit or Rollback confirmation valid. ([#4868](https://github.com/TableProApp/TablePro/pull/4868))
+- Tab in a filter field accepts the first completion when none is highlighted. ([#4871](https://github.com/TableProApp/TablePro/pull/4871))
+- Switching between table tabs no longer rebuilds the table view each time, so a window with many tabs stays responsive. ([#4873](https://github.com/TableProApp/TablePro/pull/4873))
+- Find keeps up while you type in a large document, and showing many matches no longer slows scrolling. ([#4879](https://github.com/TableProApp/TablePro/pull/4879))
+- Query results you are not viewing now use less memory, moved to disk and read back with no re-run. ([#4881](https://github.com/TableProApp/TablePro/pull/4881))
+- Copying a large row selection no longer blocks the window or stops at 50,000 rows. ([#4882](https://github.com/TableProApp/TablePro/pull/4882))
+- Opening and switching table tabs is faster, since the tab no longer rebuilds around the grid on each update. ([#4888](https://github.com/TableProApp/TablePro/pull/4888))
+- PostgreSQL, MySQL, SQLite, SQL Server and DuckDB results use less memory to load into the grid. ([#4890](https://github.com/TableProApp/TablePro/pull/4890))
+- Connection windows no longer join window tabs. ([#4894](https://github.com/TableProApp/TablePro/pull/4894))
+- A hidden connections strip no longer reappears on its own when a connection goes down. ([#4895](https://github.com/TableProApp/TablePro/pull/4895))
+- The connections rail lists each connection once, with its open databases under it, and shows tiles only when narrow. ([#4896](https://github.com/TableProApp/TablePro/pull/4896))
+- Menus regrouped into new Navigate and Data menus, and Command-9 now selects the last tab. ([#4897](https://github.com/TableProApp/TablePro/pull/4897))
+- The toolbar centres the database, schema and connection status, and adds a view switcher, Run and Stop. ([#4897](https://github.com/TableProApp/TablePro/pull/4897))
+- The status bar shows status only; Columns, Filter, Highlight Rules and Auto Refresh moved to menus and the toolbar. ([#4897](https://github.com/TableProApp/TablePro/pull/4897))
+- A query link asks on a dialog that shows the query, with Open in New Tab. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- Results show Run before the first run, and a statement that changes data says how many rows it changed. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- With a query tab in front, the toolbar names that tab's database and schema, and a pick moves the tab. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- Filter by Value on a table tab adds an equals, IN or IS NULL condition to the filter bar. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- The run confirmation fits its statements, and a Read-Only connection explains a refused statement in a notice. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- The filter bar has Conditions and SQL modes, plus Key patterns on Redis, for tables and data files. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- The inspector's Fields and JSON switcher sits at its top. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- The query editor's bar is gone; its commands are in the toolbar, the Query menu and the editor's context menu. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- Safe Mode is four choices plus a switch to ask for every statement, not only for changes. ([#4900](https://github.com/TableProApp/TablePro/pull/4900))
+- The connection editor is a sheet with four tabs: General, Network, Safety and Advanced. ([#4900](https://github.com/TableProApp/TablePro/pull/4900))
+- New Connection opens as a sheet: choose the database first, then fill in the form, with Back to change it. ([#4900](https://github.com/TableProApp/TablePro/pull/4900))
+- Welcome to TablePro has Sort By and Tags menus, and each connection row shows its engine and where it lives. ([#4900](https://github.com/TableProApp/TablePro/pull/4900))
+- Projects opens as a sheet where you rename a project in place, reorder projects and delete them. ([#4900](https://github.com/TableProApp/TablePro/pull/4900))
+- Import from URL is a page of the New Connection sheet, and it shows what it found before filling in the form. ([#4900](https://github.com/TableProApp/TablePro/pull/4900))
+- On iPhone and iPad, an open connection shows Objects, Queries and History in a split view instead of tabs. ([#4903](https://github.com/TableProApp/TablePro/pull/4903))
+- On iPhone and iPad, Add Connection starts with the database type, and SSL/TLS and SSH Tunnel open as pages. ([#4903](https://github.com/TableProApp/TablePro/pull/4903))
+- On iPhone and iPad, connection rows show the database type, environment, group and tags as plain text. ([#4903](https://github.com/TableProApp/TablePro/pull/4903))
+- The MCP approval option Never Ask is now named Allow Without Asking. ([#4904](https://github.com/TableProApp/TablePro/pull/4904))
+- Settings has 11 panes: Profiles move to Connections, Sidebar and Tabs to General, MCP to AI, and Extensions is Plugins. ([#4904](https://github.com/TableProApp/TablePro/pull/4904))
+- Lists in Settings share add, remove and actions buttons, and edit with a double-click or Return. ([#4904](https://github.com/TableProApp/TablePro/pull/4904))
+- Pre-connect and post-disconnect scripts show in their own scrolling well in the run prompt. ([#4907](https://github.com/TableProApp/TablePro/pull/4907))
+- Connection windows name the connection while connecting or after it is lost, with error text under Details. ([#4907](https://github.com/TableProApp/TablePro/pull/4907))
+- Safe Mode menus use the connection editor's names: Off, Ask First, Ask with Touch ID or Password, Read-Only. ([#4907](https://github.com/TableProApp/TablePro/pull/4907))
+- Create Table opens as the Structure view in create mode, with the destination schema and a Create Table bar. ([#4908](https://github.com/TableProApp/TablePro/pull/4908))
+- The ER diagram's floating controls are zoom, Reset Layout, Export and a Diagram Options menu. ([#4908](https://github.com/TableProApp/TablePro/pull/4908))
+- Raw plan text follows View > Zoom In and Zoom Out and shares its size with the other code views. ([#4908](https://github.com/TableProApp/TablePro/pull/4908))
+- Query plan step details open in the inspector, arrow keys walk the diagram, and an Analyze toggle reruns the plan. ([#4908](https://github.com/TableProApp/TablePro/pull/4908))
+- JSON, Chart, Map, Output and Compare say why they have nothing to show and offer Show Data. ([#4908](https://github.com/TableProApp/TablePro/pull/4908))
+- Server Dashboard, Users & Roles, Query Insights and Table Health share one bar with Auto Refresh and Refresh. ([#4908](https://github.com/TableProApp/TablePro/pull/4908))
+- The Structure tab shows columns, indexes, foreign keys and checks as separate items, with a bar for unsaved changes. ([#4908](https://github.com/TableProApp/TablePro/pull/4908))
+- On iPhone and iPad, Structure sits beside Data at the top of a table, and Settings sections take the Mac's pane names. ([#4909](https://github.com/TableProApp/TablePro/pull/4909))
+- On iPhone, query results open in a sheet over the editor, and the row form saves from a bottom bar that counts changes. ([#4909](https://github.com/TableProApp/TablePro/pull/4909))
+- Prompts about unsaved grid edits offer Save, Cancel and Don't Save, and Save keeps the edits before going on. ([#4911](https://github.com/TableProApp/TablePro/pull/4911))
+- Drop Database, Drop Schema, Drop Type and Edit Comment in the sidebar wait for Save, and Discard cancels them. ([#4911](https://github.com/TableProApp/TablePro/pull/4911))
+- In the cell editor, Return adds a line in a multi-line value and Command-Return commits the cell. ([#4911](https://github.com/TableProApp/TablePro/pull/4911))
+- A query the Assistant runs shows its first rows under its card, with Open in Query Tab. ([#4912](https://github.com/TableProApp/TablePro/pull/4912))
+- Assistant levels are now Schema Only, Read & Write and Full Access, and each conversation keeps its own. ([#4912](https://github.com/TableProApp/TablePro/pull/4912))
+- Settings lists MCP tokens while the MCP server is off, and MCP Activity says why its log is empty. ([#4912](https://github.com/TableProApp/TablePro/pull/4912))
+- While a Read & Write or Full Access conversation is open, its connection's Safe Mode is at least Ask First. ([#4912](https://github.com/TableProApp/TablePro/pull/4912))
+- PostgreSQL query plans show a node's list and yes-or-no details as JSON, such as a Sort Key of ["id","name"]. ([#4913](https://github.com/TableProApp/TablePro/pull/4913))
+- Help lists Documentation, What's New, Welcome Tour, Sample Database, Keyboard Shortcuts, Report an Issue and Support. ([#4915](https://github.com/TableProApp/TablePro/pull/4915))
+- Reset Sample Database… is on the sample connection's context menu, and Acknowledgements is a link in the About window. ([#4915](https://github.com/TableProApp/TablePro/pull/4915))
+- Return no longer picks a side in conflict sheets or confirms Compare's Apply; Escape cancels. ([#4915](https://github.com/TableProApp/TablePro/pull/4915))
+- Past the device limit, sign-in lists your other devices as a step with Back, counted from your account. ([#4915](https://github.com/TableProApp/TablePro/pull/4915))
+- File > Back Up Database… and Restore Database… replace the Dump items, and end on the same result sheet as export. ([#4915](https://github.com/TableProApp/TablePro/pull/4915))
+- Export, import, backup, restore, Copy To and Duplicate Database show progress and the result in the same sheet. ([#4916](https://github.com/TableProApp/TablePro/pull/4916))
+- Transfer To is now part of Copy To, which can pair columns by hand and delete existing rows first. ([#4916](https://github.com/TableProApp/TablePro/pull/4916))
+- Use a Company Server says why an address is refused, and Cancel stops a sign-in waiting in the browser. ([#4917](https://github.com/TableProApp/TablePro/pull/4917))
+- Sign-in opens as a sheet over Settings > Account or the Welcome Tour, instead of a window of its own. ([#4917](https://github.com/TableProApp/TablePro/pull/4917))
+- Edits in a value window stay in the window until you close it or press Command-S, and Escape drops them. ([#4918](https://github.com/TableProApp/TablePro/pull/4918))
+- The sidebar has Objects, Queries, History and Search navigators, switched with Control-Command-1 to 4. ([#4918](https://github.com/TableProApp/TablePro/pull/4918))
+- Starred tables show in a Favorites section in Objects, and favorite databases head the database menu. ([#4918](https://github.com/TableProApp/TablePro/pull/4918))
+- Query history and Search Database now live in the sidebar, in place of the drawer and the sheet. ([#4918](https://github.com/TableProApp/TablePro/pull/4918))
+- Every place that asks you to buy reads Buy a License, Settings > Account on Free too. ([#4921](https://github.com/TableProApp/TablePro/pull/4921))
+- Safe Mode in the toolbar shows the connection's environment, and the window subtitle no longer repeats the database. ([#4922](https://github.com/TableProApp/TablePro/pull/4922))
+- The toolbar's activity area fits its content, and a lost or failed connection there is a button that reconnects. ([#4922](https://github.com/TableProApp/TablePro/pull/4922))
+- A downloaded update shows in the TablePro menu, Settings and one notification instead of a titlebar button. ([#4922](https://github.com/TableProApp/TablePro/pull/4922))
+- The toolbar's activity area reads Connected on every engine, and a long query shows a spinner in its place. ([#4925](https://github.com/TableProApp/TablePro/pull/4925))
+- The tab bar sits under the toolbar with a glass selection and hides over one tab; View > Always Show Tab Bar keeps it. ([#4927](https://github.com/TableProApp/TablePro/pull/4927))
+- Buy a License tells checkout which account the app is signed in as, so it can warn when the browser uses another. ([#4937](https://github.com/TableProApp/TablePro/pull/4937))
+
+### Removed
+
+- Removed the toolbar's Actions menu; its commands are in the menu bar. ([#4897](https://github.com/TableProApp/TablePro/pull/4897))
+- The window-wide Agent mode and File > Session are gone; the Assistant beside the editor holds every conversation. ([#4912](https://github.com/TableProApp/TablePro/pull/4912))
+- Help > Integrations and the sidebar's Support link are gone; Help > Support TablePro stays. ([#4915](https://github.com/TableProApp/TablePro/pull/4915))
+- The one-time sign-in window at first launch is gone; the Welcome Tour's Sign In page offers sign-in instead. ([#4917](https://github.com/TableProApp/TablePro/pull/4917))
+
+### Fixed
+
+- Create Team Keys failed with "This Mac can't do that right now" for a team made on the web a moment before. ([#4855](https://github.com/TableProApp/TablePro/pull/4855))
+- Undo of a pasted connection URL brought back a password that no longer applied after sync moved the connection. ([#4856](https://github.com/TableProApp/TablePro/pull/4856))
+- Pasting a connection URL skipped a password field that sync had cleared, so the password had to be typed again. ([#4856](https://github.com/TableProApp/TablePro/pull/4856))
+- TablePro Sync said it could not be reached while the server only asked this Mac to wait. ([#4857](https://github.com/TableProApp/TablePro/pull/4857))
+- A Mac waiting for its approval ran into TablePro Sync's request limit, which held its sync for a minute. ([#4857](https://github.com/TableProApp/TablePro/pull/4857))
+- A password you cleared on a connection another device had moved came back once you pointed the connection back. ([#4859](https://github.com/TableProApp/TablePro/pull/4859))
+- Moving to or from iCloud gave the wrong reason when iCloud asked this Mac to wait, was not ready or had no space left. ([#4862](https://github.com/TableProApp/TablePro/pull/4862))
+- Undo and redo did nothing in the Filters bar text fields. ([#4871](https://github.com/TableProApp/TablePro/pull/4871))
+- The first Run on a restored query tab with saved parameter values reopened the parameter panel instead of running. ([#4878](https://github.com/TableProApp/TablePro/pull/4878))
+- Generate Rows, Build Join Query and Highlight Rules fit a short window, so their buttons stay on screen. ([#4897](https://github.com/TableProApp/TablePro/pull/4897))
+- Format Query did nothing without a connected session. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- The inspector stayed blank when a table's info or a value failed to load. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
+- Welcome showed the first-run screen instead of an error when your connections could not be read. ([#4900](https://github.com/TableProApp/TablePro/pull/4900))
+- Pressing Delete in Users & Roles staged a drop without asking. ([#4908](https://github.com/TableProApp/TablePro/pull/4908))
+- On Free, the share sheet repeated its plan note under the wrong options and the Password field looked missing. ([#4919](https://github.com/TableProApp/TablePro/pull/4919))
+- VoiceOver named many menus, pull-downs and tab bars by a symbol or not at all, and missed when a filter narrowed a list. ([#4920](https://github.com/TableProApp/TablePro/pull/4920))
+- The toolbar said Reconnecting for a moment while a connection first opened. ([#4922](https://github.com/TableProApp/TablePro/pull/4922))
+- VoiceOver read the toolbar's database, schema and status controls by their symbol names. ([#4922](https://github.com/TableProApp/TablePro/pull/4922))
+- Buy a License while signed in checked out as a guest, so a plan paid with another email went to another account. ([#4923](https://github.com/TableProApp/TablePro/pull/4923))
+- A Server Dashboard tile could keep showing its saved query's old result for a whole interval after the query was edited. ([#4929](https://github.com/TableProApp/TablePro/pull/4929))
+- A materialized view or view opened from a tablepro:// link opened as a plain table. ([#4931](https://github.com/TableProApp/TablePro/pull/4931))
+- Join query builder checked or selected the wrong table's column when two picked tables shared a column name. ([#4931](https://github.com/TableProApp/TablePro/pull/4931))
+- Page Up and Page Down did nothing in the data grid and in lists. ([#4936](https://github.com/TableProApp/TablePro/pull/4936))
+
+### Security
+
+- Approval prompts for a synced or team connection showed a password or token typed into its URL or host. ([#4858](https://github.com/TableProApp/TablePro/pull/4858))
+- The Team Library conflict sheet showed a password or token typed into a URL, host or driver field. ([#4860](https://github.com/TableProApp/TablePro/pull/4860))
+
+[View release notes](https://github.com/TableProApp/TablePro/releases/tag/v0.91.0-beta.1)
+]]></description>
+            <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.91.0-beta.1/TablePro-0.91.0-beta.1-x86_64.tar.xz" length="50498248" type="application/octet-stream" sparkle:edSignature="amTOAOcLb+/BkVs9Q5y6cx0zxns+Wts+dUQDxr1jy9cHtO64/ryVv05BxJGV7AjysWqC7czVqEtPUPxM38REBw=="/>
+        </item>
+        <item>
             <title>0.90.0-beta.1</title>
             <pubDate>Mon, 07 Dec 2026 16:06:26 +0000</pubDate>
             <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
@@ -1132,6 +1431,6 @@ The grid colors values by type, and large results, queries and startup use less 
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: Evza6PgBhtWFRPS1KGlMdtBYelQHNm7JodZwK0HZwYd/GL9QRpsRqjO2IaoQ46PrT6+tym/qDt55xXLCE6FFBw==
-length: 156286
+edSignature: HdZDu5asgETtfXJZRJnG9rf0EwaNmL6TZ1gi59/NQngesxDOiNeNLE1x9PaZX7CsbDAW9+JoOae9PkVnL0+3Dg==
+length: 197654
 -->
