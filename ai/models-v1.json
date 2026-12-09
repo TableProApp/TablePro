@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-04T19:22:21Z",
+  "generated": "2026-12-09T19:23:41Z",
   "providers": {
     "anthropic": {
       "default": "claude-opus-5-5",
@@ -667,6 +667,29 @@
             ]
           },
           "released": "2026-11-09"
+        },
+        {
+          "apis": [
+            "responses",
+            "chat-completions",
+            "messages"
+          ],
+          "id": "muse-ember-1.1",
+          "images": true,
+          "name": "Muse Ember 1.1",
+          "output": 524288,
+          "reasoning": {
+            "default": "max",
+            "efforts": [
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          },
+          "released": "2026-12-08"
         },
         {
           "apis": [
@@ -1625,7 +1648,7 @@
       ]
     },
     "openai-codex": {
-      "client_version": "0.174.0",
+      "client_version": "0.175.0",
       "default": "gpt-6.2-sol",
       "models": [
         {
