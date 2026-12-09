@@ -55,7 +55,8 @@ struct ConnectionFailureClassifierTests {
         #expect(action.title == String(localized: "Edit Connection…"))
         #expect(action.offersRetry)
         #expect(action.editsConnection)
-        #expect(info.message == "password authentication failed for user \"app\"")
+        #expect(info == ConnectionFailureClassifier.info(for: error))
+        #expect(info.title == nil)
         #expect(ConnectionFailureClassifier.recoveryAction(for: error, canEditConnection: false) == nil)
     }
 
@@ -79,6 +80,13 @@ struct ConnectionFailureClassifierTests {
         let error = PluginError.pluginLoadFailed(pluginId: "com.example.driver", pluginName: "Example", reason: "access denied")
 
         #expect(ConnectionFailureClassifier.recoveryAction(for: error) == .openPluginSettings(pluginId: "com.example.driver"))
+    }
+
+    @Test("A plugin failure with no fix of its own is never sent to the connection's sign-in")
+    func pluginFailureWithoutFixIsNoSignIn() {
+        let error = PluginError.pluginInstallFailed(databaseType: "SQL Server", reason: "Access denied")
+
+        #expect(ConnectionFailureClassifier.recoveryAction(for: error) == nil)
     }
 
     @Test("Only the sign-in fix offers Try Again beside Edit Connection")

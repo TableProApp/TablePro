@@ -24923,48 +24923,6 @@
         }
       }
     },
-    "Add a byte order mark for Excel on Windows" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false,
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajouter une marque d’ordre des octets pour Excel sous Windows"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windows용 Excel을 위해 바이트 순서 표시 추가"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windows’taki Excel için bayt sırası işareti ekle"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Thêm dấu thứ tự byte cho Excel trên Windows"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "为 Windows 版 Excel 添加字节顺序标记"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "為 Windows 版 Excel 加入位元組順序記號"
-          }
-        }
-      }
-    },
     "Add a connection first." : {
       "localizations" : {
         "fr" : {
@@ -25249,6 +25207,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新增為副本"
+          }
+        }
+      }
+    },
+    "Add byte order mark for Excel" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter une marque d’ordre des octets pour Excel"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excel용 바이트 순서 표시 추가"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excel için bayt sırası işareti ekle"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thêm dấu thứ tự byte cho Excel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为 Excel 添加字节顺序标记"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "為 Excel 加入位元組順序記號"
           }
         }
       }
@@ -51609,48 +51609,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Classe"
-          }
-        }
-      }
-    },
-    "Classic Mac (CR)" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false,
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mac classique (CR)"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "클래식 Mac (CR)"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Klasik Mac (CR)"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mac cổ điển (CR)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "经典 Mac（CR）"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "經典 Mac（CR）"
           }
         }
       }
@@ -134251,6 +134209,48 @@
         }
       }
     },
+    "Mac OS 9 (CR)" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac OS 9 (CR)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac OS 9 (CR)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac OS 9 (CR)"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac OS 9 (CR)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac OS 9（CR）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac OS 9（CR）"
+          }
+        }
+      }
+    },
     "Machine ID" : {
       "localizations" : {
         "fr" : {
@@ -134291,6 +134291,48 @@
         }
       }
     },
+    "macOS (LF)" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS (LF)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS (LF)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS (LF)"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS (LF)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS（LF）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS（LF）"
+          }
+        }
+      }
+    },
     "macOS %@" : {
       "localizations" : {
         "fr" : {
@@ -134327,48 +134369,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "macOS %@"
-          }
-        }
-      }
-    },
-    "macOS and Linux (LF)" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false,
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS et Linux (LF)"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS 및 Linux (LF)"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS ve Linux (LF)"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS và Linux (LF)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS 和 Linux（LF）"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS 和 Linux（LF）"
           }
         }
       }
@@ -274016,48 +274016,6 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "Write an empty field for no value (NULL)" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false,
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Écrire un champ vide en l’absence de valeur (NULL)"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "값 없음(NULL)은 빈 필드로 쓰기"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Değer yoksa (NULL) boş alan yaz"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ghi trường trống khi không có giá trị (NULL)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无值（NULL）时写入空字段"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無值（NULL）時寫入空白欄位"
-          }
-        }
-      }
-    },
     "Write and Run SQL" : {
       "localizations" : {
         "fr" : {
@@ -274176,6 +274134,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Latence d’écriture"
+          }
+        }
+      }
+    },
+    "Write no value (NULL) as empty" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écrire l’absence de valeur (NULL) comme vide"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "값 없음(NULL)을 빈 값으로 쓰기"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Değer yoksa (NULL) boş yaz"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ghi không có giá trị (NULL) thành trống"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将无值（NULL）写为空"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將無值（NULL）寫為空白"
           }
         }
       }

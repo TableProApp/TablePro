@@ -12,7 +12,7 @@ struct CSVExportOptionsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 8) {
-                Toggle(String(localized: "Write an empty field for no value (NULL)", bundle: .main), isOn: $plugin.settings.convertNullToEmpty)
+                Toggle(String(localized: "Write no value (NULL) as empty", bundle: .main), isOn: $plugin.settings.convertNullToEmpty)
                     .toggleStyle(.checkbox)
 
                 Toggle(String(localized: "Replace line breaks with spaces", bundle: .main), isOn: $plugin.settings.convertLineBreakToSpace)
@@ -45,7 +45,7 @@ struct CSVExportOptionsView: View {
                     .frame(width: 140, alignment: .trailing)
                 }
 
-                Toggle(String(localized: "Add a byte order mark for Excel on Windows", bundle: .main), isOn: $plugin.settings.writesByteOrderMark)
+                Toggle(String(localized: "Add byte order mark for Excel", bundle: .main), isOn: $plugin.settings.writesByteOrderMark)
                     .toggleStyle(.checkbox)
                     .disabled(!plugin.settings.encoding.supportsByteOrderMark)
                     .padding(.leading, 20)
@@ -117,9 +117,9 @@ struct CSVExportOptionsView: View {
 private extension CSVLineBreak {
     var displayName: String {
         switch self {
-        case .lf: String(localized: "macOS and Linux (LF)", bundle: .main)
+        case .lf: String(localized: "macOS (LF)", bundle: .main)
         case .crlf: String(localized: "Windows (CRLF)", bundle: .main)
-        case .cr: String(localized: "Classic Mac (CR)", bundle: .main)
+        case .cr: String(localized: "Mac OS 9 (CR)", bundle: .main)
         }
     }
 }

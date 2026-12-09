@@ -52,9 +52,9 @@ internal enum ConnectionFailureClassifier {
         if error is LocalNetworkAccessError {
             return .openLocalNetworkSettings
         }
-        if let pluginError = error as? PluginError,
-           let action = recoveryAction(for: pluginError, canEditConnection: canEditConnection) {
-            return action
+        // A plugin that failed to load or install never reached the server, whatever its text says.
+        if let pluginError = error as? PluginError {
+            return recoveryAction(for: pluginError, canEditConnection: canEditConnection)
         }
         // The server answered and refused the user, so the username or password is what needs changing.
         if canEditConnection, !(error is SSLHandshakeError), isAuthenticationFailure(error) {
