@@ -46,10 +46,12 @@ final class DataGridContainerView: NSView {
         addSubview(frozen.scrollView)
         frozen.scrollView.isHidden = true
         frozen.scrollView.wheelTarget = main.scrollView
+        // The clip takes its new height when the scroll view tiles, after this view's own layout pass has run.
         main.scrollView.onTile = { [weak self] in
             self?.layoutFrozenPane()
             self?.layoutEmptyState()
             self?.controller?.updateFittingHeight()
+            self?.controller?.keepActiveRowInView()
         }
         observeScrolling()
     }

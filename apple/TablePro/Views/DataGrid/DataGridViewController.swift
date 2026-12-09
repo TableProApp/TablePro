@@ -188,7 +188,6 @@ final class DataGridViewController: NSViewController, DataGridMountedView {
             redrawVisibleRows()
         }
         updateReorderToolTip()
-        keepActiveRowInView()
         if needsViewportRestore, main.scrollView.contentView.bounds.height > 0 {
             needsViewportRestore = false
             applyStagedViewport()
