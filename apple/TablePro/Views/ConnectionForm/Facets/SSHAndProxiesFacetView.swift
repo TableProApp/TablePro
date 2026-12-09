@@ -136,7 +136,7 @@ private struct SSHAndProxiesSectionView: View {
                     localized: "Each connect uses an instance with this tag that Systems Manager reports online. Your AWS identity needs ssm:DescribeInstanceInformation."
                 ))
             }
-            return paragraphs.joined(separator: "\n")
+            return paragraphs.joined(separator: "\n\n")
         case "tunnelCustom":
             return String(
                 format: String(localized: """
