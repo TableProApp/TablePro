@@ -404,6 +404,7 @@ fn header_save_commits_the_first_inline_edit_and_follows_the_running_save() {
         );
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
+    drain_main_context();
     assert_eq!(CallCounters::get(&connection.counters().write_batch), 1);
     assert!(!button.is_sensitive(), "Save stays disabled during its write");
     assert!(
