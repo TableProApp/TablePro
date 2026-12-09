@@ -186,12 +186,15 @@ struct SignInSheetTests {
 
         await model.requestRemoval(row)
         let pending = try #require(model.keys.pendingRemoval)
+        // The Remove confirmation is an alert, so a sheet on this window until its close animation ends.
+        try await waitUntil { window.attachedSheet != nil }
         await fixture.server.set { $0.deviceLimitReached = false }
         await model.keys.remove(pending)
 
         try await waitUntil { model.keys.sheet != nil }
         try await waitUntil { Self.element("device-limit-sheet", in: window) == nil }
-        #expect(window.attachedSheet == nil)
+        try await waitUntil { window.attachedSheet == nil }
+        #expect(model.keys.sheet != nil)
     }
 }
 
