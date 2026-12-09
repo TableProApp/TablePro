@@ -4,16 +4,25 @@
 //
 
 import AppKit
+import TableProTestSupport
 import Testing
 
 @testable import TablePro
 
-// The strip paints nothing under an unselected tab, so the host stands in for the column's window background.
+// The strip paints only its track, so the host stands in for the column's window background around it.
 private final class Backdrop: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.windowBackgroundColor.setFill()
         dirtyRect.fill()
     }
+}
+
+// Key and main come apart when a panel or sheet takes key, which a test window cannot do by itself.
+private final class StateWindow: NSWindow {
+    var reportsKey = true
+    var reportsMain = true
+    override var isKeyWindow: Bool { reportsKey }
+    override var isMainWindow: Bool { reportsMain }
 }
 
 @MainActor
@@ -26,17 +35,21 @@ struct EditorTabStripChromeTests {
     private static var tabRow: CGFloat { margin + bandHeight / 2 }
     private static var contentRows: [CGFloat] { Array(stride(from: tabRow - 4, through: tabRow + 4, by: 1)) }
     private static var backdropRows: [CGFloat] { [margin / 2, totalHeight - margin / 2] }
+    // Inside the track's rim above the run, where nothing but the track's fill is drawn.
+    private static var rimRow: CGFloat { margin + EditorTabStripLayout.trackInset / 2 }
 
-    private static var viewportWidth: CGFloat {
+    private static var trackWidth: CGFloat {
         width - EditorTabStripLayout.horizontalInset * 2 - EditorTabStripLayout.newTabButtonSize
             - EditorTabStripLayout.buttonSpacing
     }
 
-    private static var tabWidth: CGFloat { viewportWidth / 3 }
+    private static var tabWidth: CGFloat { (trackWidth - EditorTabStripLayout.trackInset * 2) / 3 }
 
     private static func tabOrigin(_ index: Int) -> CGFloat {
-        EditorTabStripLayout.horizontalInset + tabWidth * CGFloat(index)
+        EditorTabStripLayout.horizontalInset + EditorTabStripLayout.trackInset + tabWidth * CGFloat(index)
     }
+
+    private static var middleColumn: [CGFloat] { [tabOrigin(1) + tabWidth / 2] }
 
     private static func titleColumns(ofTabAt index: Int) -> [CGFloat] {
         let centre = tabOrigin(index) + tabWidth / 2
@@ -195,17 +208,112 @@ struct EditorTabStripChromeTests {
         #expect(strip.selectionView.frame == third.frame)
     }
 
-    // Nothing is drawn from shapes: an unselected tab is its symbol and title on whatever is behind the bar.
-    @Test("An unselected tab paints nothing around its title", arguments: [NSAppearance.Name.aqua, .darkAqua])
-    func unselectedTabPaintsNothing(appearance: NSAppearance.Name) throws {
+    @Test("An unselected tab paints nothing over the track", arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func unselectedTabShowsTheTrack(appearance: NSAppearance.Name) throws {
         let (host, _) = makeHost(appearance: appearance)
         let edgeColumns = [Self.tabOrigin(2) + 3, Self.tabOrigin(2) + Self.tabWidth - 3]
 
-        let backdrop = brightness(of: host, rows: Self.backdropRows, columns: edgeColumns)
+        let rim = brightness(of: host, rows: [Self.rimRow], columns: Self.middleColumn)
         let edges = brightness(of: host, rows: Self.contentRows, columns: edgeColumns)
 
-        let reference = try #require(backdrop.first)
+        let reference = try #require(rim.first)
         #expect(!edges.isEmpty)
         #expect(edges.allSatisfy { abs($0 - reference) < 0.005 })
+    }
+
+    @Test("The track stands off the window background", arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func trackReadsAgainstTheBackground(appearance: NSAppearance.Name) throws {
+        let (host, _) = makeHost(appearance: appearance)
+
+        let backdrop = try #require(brightness(of: host, rows: Self.backdropRows, columns: Self.middleColumn).first)
+        let rim = try #require(brightness(of: host, rows: [Self.rimRow], columns: Self.middleColumn).first)
+
+        #expect(abs(rim - backdrop) > 0.04)
+        if appearance == .aqua {
+            #expect(rim < backdrop)
+        } else {
+            #expect(rim > backdrop)
+        }
+    }
+
+    @Test("The track's fill follows the window into the other appearance")
+    func trackFollowsTheWindowAppearance() throws {
+        let (host, _) = makeHost(appearance: .aqua)
+        let window = try #require(host.window)
+        let light = try #require(brightness(of: host, rows: [Self.rimRow], columns: Self.middleColumn).first)
+
+        window.appearance = NSAppearance(named: .darkAqua)
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
+        let dark = try #require(brightness(of: host, rows: [Self.rimRow], columns: Self.middleColumn).first)
+
+        #expect(light > 0.8)
+        #expect(dark < 0.4)
+    }
+
+    @Test("The track holds the run two points inside it and leaves the new tab button outside")
+    func trackHoldsTheRun() throws {
+        let (_, strip) = makeHost(appearance: .aqua, isActive: true)
+        let track = strip.track.frame
+        let inset = EditorTabStripLayout.trackInset
+
+        #expect(inset == 2)
+        #expect(track.height == EditorTabStripLayout.bandHeight)
+        #expect(strip.scrollView.frame == track.insetBy(dx: inset, dy: inset))
+        #expect(strip.selectionView.frame.height == EditorTabStripLayout.tabHeight)
+        #expect(track.maxX + EditorTabStripLayout.buttonSpacing == strip.newTabButton.frame.minX)
+        let trackIndex = try #require(strip.subviews.firstIndex(of: strip.track))
+        let runIndex = try #require(strip.subviews.firstIndex(of: strip.scrollView))
+        #expect(trackIndex < runIndex)
+    }
+
+    @Test("The track is a capsule with no stroke and no shadow")
+    func trackIsAPlainCapsule() throws {
+        let (_, strip) = makeHost(appearance: .aqua)
+        let layer = try #require(strip.track.layer)
+
+        #expect(layer.cornerRadius == strip.track.bounds.height / 2)
+        #expect(layer.cornerCurve == .continuous)
+        #expect(layer.borderWidth == 0)
+        #expect(layer.shadowOpacity == 0)
+        #expect(strip.track.isAccessibilityElement() == false)
+    }
+
+    @Test("Titles keep their colors while the window stays main, and dim once it is not")
+    func titlesFollowTheMainWindow() async throws {
+        let window = StateWindow(
+            contentRect: NSRect(x: 0, y: 0, width: Self.width, height: Self.bandHeight),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.reportsKey = false
+        window.reportsMain = false
+        let strip = EditorTabStripView(frame: NSRect(x: 0, y: 0, width: Self.width, height: Self.bandHeight))
+        window.contentView = strip
+        strip.commands = .stub()
+        strip.apply(EditorTabItem.samples(titles: ["Album", "Artist"]))
+        let selected = try #require(strip.itemView(for: strip.items[0].id))
+        let other = try #require(strip.itemView(for: strip.items[1].id))
+
+        #expect(!other.isWindowActive)
+        #expect(selected.titleField.textColor == .secondaryLabelColor)
+        #expect(other.titleField.textColor == .tertiaryLabelColor)
+
+        window.reportsMain = true
+        NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: window)
+        try await waitUntil { other.isWindowActive }
+
+        #expect(window.isKeyWindow == false)
+        #expect(selected.titleField.textColor == .labelColor)
+        #expect(other.titleField.textColor == .secondaryLabelColor)
+
+        window.reportsMain = false
+        NotificationCenter.default.post(name: NSWindow.didResignMainNotification, object: window)
+        try await waitUntil { !other.isWindowActive }
+
+        #expect(other.titleField.textColor == .tertiaryLabelColor)
+        window.orderOut(nil)
     }
 }

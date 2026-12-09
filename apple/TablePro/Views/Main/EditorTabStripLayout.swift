@@ -11,6 +11,8 @@ internal enum EditorTabStripLayout {
     // One regular-size control row; from macOS 26 the split item's accessory adds its own insets around it.
     internal static let bandHeight: CGFloat = 32
     internal static let tabHeight: CGFloat = 28
+    // The track fills the band and the run sits this far inside it, so the selection is raised in the track.
+    internal static var trackInset: CGFloat { (bandHeight - tabHeight) / 2 }
     internal static let newTabButtonSize: CGFloat = 28
     internal static let buttonSpacing: CGFloat = 6
     internal static let minimumTabWidth: CGFloat = 120
