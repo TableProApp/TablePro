@@ -16,8 +16,9 @@ internal enum SampleDatabaseLauncher {
     private static let sampleOpenedCountKey = "com.TablePro.sample.openedCount"
     private static let sampleAutoSelectTable = "Track"
 
+    // Says what the data is; an existing sample keeps the name it was saved with.
     internal static var sampleConnectionName: String {
-        String(localized: "Chinook (Sample)")
+        String(localized: "Music Store (Sample)")
     }
 
     internal static func open(
@@ -146,7 +147,7 @@ internal enum SampleDatabaseLauncher {
     ) async {
         let confirmed = await AlertHelper.confirmDestructive(
             title: String(localized: "Reset Sample Database?"),
-            message: String(localized: "This discards your edits to the Chinook sample and restores the original copy."),
+            message: String(localized: "This discards your edits to the sample database and restores the original copy."),
             confirmButton: String(localized: "Reset Sample"),
             window: NSApp.keyWindow
         )

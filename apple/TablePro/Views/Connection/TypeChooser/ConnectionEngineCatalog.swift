@@ -11,23 +11,38 @@ struct ConnectionEngine: Hashable, Sendable {
     let detail: String?
     let category: DatabaseCategory
     let opensLocalFile: Bool
+    // Read once when the list is made, so a row does not move when its install finishes.
+    let needsInstall: Bool
 
-    init(type: DatabaseType, name: String, detail: String?, category: DatabaseCategory, opensLocalFile: Bool) {
+    init(
+        type: DatabaseType,
+        name: String,
+        detail: String?,
+        category: DatabaseCategory,
+        opensLocalFile: Bool,
+        needsInstall: Bool = false
+    ) {
         self.type = type
         self.name = name
         self.detail = detail
         self.category = category
         self.opensLocalFile = opensLocalFile
+        self.needsInstall = needsInstall
     }
 
     init(type: DatabaseType) {
+        self.init(type: type, needsInstall: false)
+    }
+
+    init(type: DatabaseType, needsInstall: Bool) {
         let snapshot = PluginMetadataRegistry.shared.snapshot(for: type)
         self.init(
             type: type,
             name: snapshot?.displayName ?? type.rawValue,
             detail: type.tagline,
             category: type.category,
-            opensLocalFile: snapshot?.capabilities.localFilePathField != nil
+            opensLocalFile: snapshot?.capabilities.localFilePathField != nil,
+            needsInstall: needsInstall
         )
     }
 }
@@ -148,7 +163,11 @@ struct ConnectionEngineCatalog: Sendable {
         query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
+    // An engine that works now comes before one that needs a download, then by name.
     private static func precedes(_ lhs: ConnectionEngine, _ rhs: ConnectionEngine) -> Bool {
+        if lhs.needsInstall != rhs.needsInstall {
+            return !lhs.needsInstall
+        }
         switch lhs.name.localizedStandardCompare(rhs.name) {
         case .orderedAscending: true
         case .orderedDescending: false

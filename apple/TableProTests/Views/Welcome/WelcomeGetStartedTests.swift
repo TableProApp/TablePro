@@ -22,15 +22,16 @@ struct WelcomeGetStartedTests {
         #expect(sample.actionTitle == String(localized: "Open Sample"))
     }
 
-    @Test("The first-run pane leads with the sample unless another app has connections to import")
+    @Test("The first-run pane leads with New Connection, then the sample, then another app's connections when found")
     func firstRunActions() {
-        #expect(WelcomeFirstRunAction.actions(hasImportableApp: false) == [.openSample, .newConnection])
-        #expect(WelcomeFirstRunAction.actions(hasImportableApp: true) == [.importFromApp, .openSample, .newConnection])
+        #expect(WelcomeFirstRunAction.primary == .newConnection)
+        #expect(WelcomeFirstRunAction.secondary(hasImportableApp: false) == [.openSample])
+        #expect(WelcomeFirstRunAction.secondary(hasImportableApp: true) == [.openSample, .importFromApp])
     }
 
     @Test("Each first-run action has its own identifier, apart from the buttons beside the list")
     func firstRunIdentifiers() {
-        let all = WelcomeFirstRunAction.actions(hasImportableApp: true)
+        let all = [WelcomeFirstRunAction.primary] + WelcomeFirstRunAction.secondary(hasImportableApp: true)
         let identifiers = all.map(\.identifier)
         #expect(Set(identifiers).count == all.count)
         #expect(!identifiers.contains("welcome-open-sample"))

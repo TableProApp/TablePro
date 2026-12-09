@@ -99,6 +99,7 @@ struct GeneralFacetView: View {
                 String(localized: "Host"),
                 text: store.hostBinding(undoManager: undoManager),
                 prompt: store.traits.defaultHost ?? "localhost",
+                subtitle: ConnectionFieldHelp.host(store.traits),
                 row: .builtIn(.host),
                 store: store
             )
@@ -111,6 +112,7 @@ struct GeneralFacetView: View {
                 String(localized: "Port"),
                 text: store.portBinding,
                 prompt: store.traits.defaultPortText,
+                subtitle: ConnectionFieldHelp.port(store.traits),
                 row: .builtIn(.port),
                 store: store
             )
@@ -135,6 +137,7 @@ struct GeneralFacetView: View {
                 store.traits.containerEntityName,
                 text: store.binding(\.database),
                 prompt: String(format: String(localized: "%@_name"), store.traits.containerEntityName.lowercased()),
+                subtitle: ConnectionFieldHelp.database,
                 row: .builtIn(.database),
                 store: store
             )

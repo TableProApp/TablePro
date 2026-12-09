@@ -56,3 +56,25 @@ internal enum WelcomeListState: Equatable {
         return .emptyProject(project)
     }
 }
+
+// The first-run pane's buttons: New Connection leads as it does on an empty project, then the sample, which needs nothing
+// set up, then another app's connections when the probe found some.
+internal enum WelcomeFirstRunAction: Equatable {
+    case newConnection
+    case openSample
+    case importFromApp
+
+    internal static let primary: WelcomeFirstRunAction = .newConnection
+
+    internal static func secondary(hasImportableApp: Bool) -> [WelcomeFirstRunAction] {
+        hasImportableApp ? [.openSample, .importFromApp] : [.openSample]
+    }
+
+    internal var identifier: String {
+        switch self {
+        case .newConnection: "welcome-empty-new-connection"
+        case .openSample: "welcome-empty-open-sample"
+        case .importFromApp: "welcome-empty-import-app"
+        }
+    }
+}

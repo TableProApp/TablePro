@@ -7,7 +7,7 @@ internal enum SettingsRequest: Equatable, Sendable {
     case open(SettingsLocation?)
     // A nil id asks for the first plugin that needs an update.
     case revealPlugin(String?)
-    // The sign-in sheet over Settings > Account, the one place sign-in opens outside the Welcome Tour.
+    // The sign-in sheet over Settings > Account, the one place sign-in opens outside the setup guide.
     case signIn(entersCompanyServer: Bool)
 }
 
