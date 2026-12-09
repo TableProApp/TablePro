@@ -15,9 +15,10 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     private var executionObservation: AnyCancellable?
     nonisolated internal static let lifecycleLogger = Logger(subsystem: "com.TablePro", category: "NativeTabLifecycle")
 
-    // Never bump for a changed default set: measured on macOS 27, AppKit splices new defaults into a saved arrangement and
-    // prunes identifiers the delegate stops vending, so a bump only throws away the user's layout and display mode
-    // (`scripts/probes/check-toolbar-autosave-reorder.sh`). Not measured on macOS 13 or 14.
+    // Never bump for a changed default set: measured on macOS 27, AppKit splices new defaults into a saved arrangement,
+    // after the default each one follows, and prunes identifiers the delegate stops vending, so a bump only throws away
+    // the user's layout and display mode (`scripts/probes/check-toolbar-autosave-reorder.sh`). Not measured on macOS 13
+    // or 14.
     internal static let toolbarIdentifier = NSToolbar.Identifier("com.TablePro.main.toolbar.v4")
 
     // Weak: the workspace owns the coordinator, and a strong reference kept a torn-down connection alive in every
@@ -43,6 +44,9 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
 
     // Typing rebuilds the key and compares it; nothing is written unless it moved.
     private var appliedVisibilityKey: ToolbarContext.VisibilityKey?
+
+    // The schema a table load fetches after its rows lands with no event, so Add Row stayed dim until the pointer moved.
+    private var validatedSchemaStamp: ToolbarSchemaStamp?
 
     private var validationPassContext: ToolbarContext?
 
@@ -173,6 +177,7 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         tabStateObservation = coordinator.tabManager.onMainActorChange { [weak self] in
             guard let self, self.isObserving(generation, coordinatorIdentifier) else { return }
             self.refreshContext()
+            self.revalidateWhenTheSchemaMoves()
         }
         rewindAvailabilityObservation = coordinator.services.queryHistoryManager.rewindAvailability
             .onMainActorChange { [weak self] in
@@ -192,6 +197,13 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     private func revalidate() {
         TabInvalidationSignposts.shared.record(.toolbarValidate)
         managedToolbar.validateVisibleItems()
+    }
+
+    private func revalidateWhenTheSchemaMoves() {
+        let stamp = coordinator?.tabManager.selectedTab.map(ToolbarSchemaStamp.init(tab:))
+        guard stamp != validatedSchemaStamp else { return }
+        validatedSchemaStamp = stamp
+        revalidate()
     }
 
     // A callback queued before a repoint must not act on the connection that replaced its own.
@@ -350,8 +362,11 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
             .flexibleSpace,
             activity,
             .flexibleSpace,
+            // On screen at every tab count: the tab bar, and its +, shows only from the second tab.
+            newTab,
             // On by default: filtering is how rows are narrowed, and the status bar no longer carries the toggle.
             filter,
+            addRow,
         ]
         items.append(contentsOf: trailingCommandIdentifiers)
         if #available(macOS 14.0, *) {
@@ -368,9 +383,7 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         results,
         exportTables,
         importTables,
-        addRow,
         restorePreviousValues,
-        newTab,
         quickSwitcher,
     ]
 
@@ -446,5 +459,18 @@ internal struct ToolbarDebugItemsRecord {
 
     func record(_ applied: Bool) {
         defaults.set(applied, forKey: Self.key)
+    }
+}
+
+// The selected tab and the versions a load bumps as its rows and then its schema land.
+internal struct ToolbarSchemaStamp: Equatable {
+    let tabId: UUID
+    let schemaVersion: Int
+    let metadataVersion: Int
+
+    init(tab: QueryTab) {
+        tabId = tab.id
+        schemaVersion = tab.schemaVersion
+        metadataVersion = tab.metadataVersion
     }
 }

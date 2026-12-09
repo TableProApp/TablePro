@@ -79,6 +79,16 @@ internal enum PendingChangeKind: Equatable, Hashable, Sendable {
         return dataWork > 0 ? dataWork : nil
     }
 
+    // The moment a table or query tab first holds a row edit that Save has not written yet.
+    internal static func startsUnsavedRowEdits(
+        from previous: PendingChangeKind?,
+        to current: PendingChangeKind?,
+        tabType: TabType?
+    ) -> Bool {
+        guard tabType == .table || tabType == .query else { return false }
+        return current == .data && previous != .data
+    }
+
     // A structure edit rewrites the table the staged rows go into, so it is named before data, and data before a file.
     private static func contentKind(
         hasDataChanges: Bool,

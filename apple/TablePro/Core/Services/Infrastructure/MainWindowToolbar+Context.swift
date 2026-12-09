@@ -21,6 +21,7 @@ internal extension MainWindowToolbar {
             tabKind: tab?.tabType,
             resultsMode: tab?.display.resultsViewMode,
             supportsImport: databaseType.map { PluginManager.shared.supportsImport(for: $0) } ?? false,
+            acceptsNewRows: coordinator?.selectedTableAcceptsNewRows ?? false,
             stagesObjectChanges: tab?.tabType == .objectSource && tab?.display.objectRef?.kind == .userType,
             showsDebugItems: debugItemsEnabled(),
             hasPendingChange: coordinator?.toolbarState.pendingChange != nil

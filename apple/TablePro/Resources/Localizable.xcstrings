@@ -50473,6 +50473,46 @@
         }
       }
     },
+    "Choose Navigate > Open Quickly… and type part of a name to open a table, database, or saved query." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez Navigation > Ouverture rapide… et saisissez une partie d’un nom pour ouvrir une table, une base de données ou une requête enregistrée."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탐색 > 빠르게 열기…를 선택하고 이름의 일부를 입력하여 테이블, 데이터베이스 또는 저장된 쿼리를 여세요."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir tabloyu, veritabanını veya kayıtlı sorguyu açmak için Gezinme > Hızlı Aç… öğesini seçin ve adının bir kısmını yazın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chọn Điều hướng > Mở nhanh… và gõ một phần tên để mở bảng, cơ sở dữ liệu hoặc truy vấn đã lưu."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择“导航 > 快速打开…”并输入名称的一部分，即可打开表格、数据库或已保存的查询。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇「導覽 > 快速打開…」並輸入名稱的一部分，即可開啟表格、資料庫或已儲存的查詢。"
+          }
+        }
+      }
+    },
     "Choose other Debugger Ports, or DBMS_DEBUG as the protocol." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -150986,6 +151026,46 @@
         }
       }
     },
+    "No Tabs Open" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun onglet ouvert"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "열려 있는 탭 없음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Açık Sekme Yok"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không có tab nào mở"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有打开的标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有開啟的分頁"
+          }
+        }
+      }
+    },
     "No Tags" : {
       "localizations" : {
         "fr" : {
@@ -158782,6 +158862,46 @@
         }
       }
     },
+    "Open a table from the sidebar or start a query." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez une table depuis la barre latérale ou commencez une requête."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이드바에서 테이블을 열거나 쿼리를 시작하세요."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kenar çubuğundan bir tablo açın veya bir sorgu başlatın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở một bảng từ thanh bên hoặc bắt đầu một truy vấn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从侧边栏打开一个表，或开始一个查询。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從側邊欄開啟一個資料表，或開始一個查詢。"
+          }
+        }
+      }
+    },
     "Open a table in TablePro and bring it forward. Returns once the tab exists, with the same tab id and window id that list_recent_tabs reports. Connects the connection if it is not open yet." : {
       "localizations" : {
         "fr" : {
@@ -160535,6 +160655,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟資料表分頁"
+          }
+        }
+      }
+    },
+    "Open Table…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir une table…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "테이블 열기…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tablo Aç…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở bảng…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开表…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟資料表…"
           }
         }
       }
@@ -253436,6 +253596,46 @@
         }
       }
     },
+    "To browse a table without writing a query, click it in the sidebar." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour parcourir une table sans écrire de requête, cliquez dessus dans la barre latérale."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿼리를 작성하지 않고 테이블을 살펴보려면 사이드바에서 테이블을 클릭하세요."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgu yazmadan bir tabloya göz atmak için kenar çubuğunda tabloya tıklayın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Để duyệt một bảng mà không cần viết truy vấn, hãy nhấn vào bảng đó trong thanh bên."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无需编写查询即可浏览表：在侧边栏中点击该表。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無需撰寫查詢即可瀏覽資料表：在側邊欄中點按該資料表。"
+          }
+        }
+      }
+    },
     "To remove it, run this in Terminal:" : {
       "localizations" : {
         "fr" : {
@@ -259829,6 +260029,46 @@
     },
     "Unsaved changes" : {
 
+    },
+    "Unsaved Changes" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifications non enregistrées"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장하지 않은 변경 사항"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydedilmemiş Değişiklikler"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thay đổi chưa lưu"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未保存的更改"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未儲存的變更"
+          }
+        }
+      }
     },
     "Unsaved changes will be lost." : {
       "localizations" : {
@@ -272381,6 +272621,46 @@
     },
     "Your Devices" : {
 
+    },
+    "Your edits aren't in the database until you click Save." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos modifications n’arrivent dans la base de données qu’une fois que vous cliquez sur Enregistrer."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장을 클릭하기 전까지는 편집한 내용이 데이터베이스에 반영되지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydet’e tıklayana kadar düzenlemeleriniz veritabanına yazılmaz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Các chỉnh sửa của bạn chưa được ghi vào cơ sở dữ liệu cho đến khi bạn nhấn Lưu."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在点击“保存”之前，你的编辑不会写入数据库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在點按「儲存」之前，你的編輯不會寫入資料庫。"
+          }
+        }
+      }
     },
     "Your favorite tables are in other %@. Switch to one to see them here." : {
       "localizations" : {

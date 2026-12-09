@@ -52,7 +52,7 @@ struct RoutineDebugToolbarTests {
         ]))
     }
 
-    @Test("A debug tab draws six items: sidebar, history, activity, the pair and the inspector")
+    @Test("A debug tab draws seven items: sidebar, history, activity, New Tab, the pair and the inspector")
     func debugTabKeepsTheCeiling() {
         let hidden = Self.hidden(tabKind: .routineDebug)
         var spacing: Set<NSToolbarItem.Identifier> = [.flexibleSpace, .space, .sidebarTrackingSeparator]
@@ -64,7 +64,7 @@ struct RoutineDebugToolbarTests {
         }
 
         #expect(drawn == [
-            .toggleSidebar, MainWindowToolbar.backForwardGroup, MainWindowToolbar.activity,
+            .toggleSidebar, MainWindowToolbar.backForwardGroup, MainWindowToolbar.activity, MainWindowToolbar.newTab,
         ] + MainWindowToolbar.debugDefaultItemIdentifiers + [MainWindowToolbar.inspector])
     }
 

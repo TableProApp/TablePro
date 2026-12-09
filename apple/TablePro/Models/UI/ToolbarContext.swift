@@ -35,6 +35,9 @@ internal struct ToolbarContext: Equatable {
 
     internal let supportsImport: Bool
 
+    // A table tab whose rows this session may insert into, which is where Add Row stands.
+    internal let acceptsNewRows: Bool
+
     // A type's tab queues changes the commit control saves; every other object tab only reads.
     internal let stagesObjectChanges: Bool
 
@@ -51,6 +54,7 @@ internal struct ToolbarContext: Equatable {
         internal let tabKind: TabType?
         internal let resultsMode: ResultsViewMode?
         internal let supportsImport: Bool
+        internal var acceptsNewRows = false
         internal var stagesObjectChanges = false
         internal var showsDebugItems = false
         internal var hasPendingChange = false
@@ -61,6 +65,7 @@ internal struct ToolbarContext: Equatable {
             tabKind: tabKind,
             resultsMode: resultsMode,
             supportsImport: supportsImport,
+            acceptsNewRows: acceptsNewRows,
             stagesObjectChanges: stagesObjectChanges,
             showsDebugItems: showsDebugItems,
             hasPendingChange: pendingChange != nil
@@ -84,6 +89,7 @@ internal struct ToolbarContext: Equatable {
         isQueryExecuting: Bool = false,
         isQueryStoppable: Bool = false,
         supportsImport: Bool = false,
+        acceptsNewRows: Bool = false,
         stagesObjectChanges: Bool = false,
         showsDebugItems: Bool = false,
         debugCommands: Set<PluginDebugCommand> = [],
@@ -106,6 +112,7 @@ internal struct ToolbarContext: Equatable {
         self.isQueryExecuting = isQueryExecuting
         self.isQueryStoppable = isQueryStoppable
         self.supportsImport = supportsImport
+        self.acceptsNewRows = acceptsNewRows
         self.stagesObjectChanges = stagesObjectChanges
         self.showsDebugItems = showsDebugItems
         self.debugCommands = debugCommands
@@ -150,6 +157,7 @@ internal struct ToolbarContext: Equatable {
             isQueryExecuting: isQueryExecuting,
             isQueryStoppable: isQueryStoppable,
             supportsImport: key.supportsImport,
+            acceptsNewRows: key.acceptsNewRows,
             stagesObjectChanges: key.stagesObjectChanges,
             showsDebugItems: key.showsDebugItems,
             debugCommands: debugCommands,

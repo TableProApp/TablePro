@@ -389,6 +389,9 @@ extension RowEditingCoordinator {
         if let savingTabId {
             parent.existingChangeManager(forTab: savingTabId)?.clearChangesAndUndoHistory()
         }
+        if #available(macOS 14.0, *) {
+            FeatureTipSignals.changesSaved()
+        }
         if let savingTabId, let index = parent.tabManager.tabs.firstIndex(where: { $0.id == savingTabId }) {
             parent.tabManager.mutate(at: index) { $0.execution.errorMessage = nil }
         }
