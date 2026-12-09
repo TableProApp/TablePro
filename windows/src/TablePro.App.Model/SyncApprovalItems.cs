@@ -43,6 +43,17 @@ public enum ApprovalLabel
     JumpHosts,
     RemoteFileAccess,
     RemoteFile,
+    TunnelCommand,
+    TunnelMethod,
+    KubernetesResource,
+    KubernetesNamespace,
+    KubernetesContext,
+    SsmTargetKind,
+    SsmTarget,
+    SsmTagKey,
+    SsmTagValue,
+    AwsProfile,
+    AwsRegion,
     Encryption,
     CaCertificate,
     ClientCertificate,
@@ -86,6 +97,11 @@ public enum ApprovalWord
     TlsVerifyFull,
     AuthPassword,
     AuthWindows,
+    TunnelKubectl,
+    TunnelAwsSsm,
+    TunnelCustomNotFromTeam,
+    SsmTargetInstance,
+    SsmTargetTag,
 }
 
 public abstract record ApprovalValue
@@ -103,6 +119,9 @@ public abstract record ApprovalValue
     public sealed record Code(string Value) : ApprovalValue;
 
     public sealed record Word(ApprovalWord Value) : ApprovalValue;
+
+    // A tunnel method this build's core never reads from a team, as sent.
+    public sealed record NotFromTeam(string Value) : ApprovalValue;
 
     // A list of objects, one line per object with every member it holds, since the core approves the list whole.
     public sealed record Lines(IReadOnlyList<IReadOnlyList<ApprovalMember>> Items) : ApprovalValue;
@@ -149,8 +168,15 @@ public static class SyncApprovalItems
     [
         "type", "host", "port", "database", "username", "auth_mode", "credential_profile_id", "credential_reference",
         "redis_database", "network_options", "additional_fields", "ssh_profile_id", "ssh_config", "ssh_route",
-        "ssl_config", "safe_mode_level", "startup_commands", "external_access", "ai_policy", "ai_rules",
-        "ai_always_allowed_tools",
+        "tunnel_command", "ssl_config", "safe_mode_level", "startup_commands", "external_access", "ai_policy",
+        "ai_rules", "ai_always_allowed_tools",
+    ];
+
+    // A tunnel preset's members as the macOS form lays them out, since the core lists them by name.
+    private static readonly string[] TunnelOrder =
+    [
+        "method", "kubernetes_resource", "kubernetes_namespace", "kubernetes_context", "aws_target_kind", "aws_target",
+        "aws_tag_key", "aws_tag_value", "aws_profile", "aws_region",
     ];
 
     public static IReadOnlyList<ApprovalItem> Items(IReadOnlyList<RecordApproval> records, ApprovalLookup lookup)
@@ -273,6 +299,11 @@ public static class SyncApprovalItems
 
         public bool? Integrated { get; set; }
 
+        // Null with no method pulled, which keeps every preset row in sight.
+        public Tunnel? Method { get; set; }
+
+        public TargetKind? Target { get; set; }
+
         public void Apply(IReadOnlyList<string> path, JsonElement? value)
         {
             var text = value is { ValueKind: JsonValueKind.String } given ? given.GetString() : null;
@@ -293,8 +324,28 @@ public static class SyncApprovalItems
                 case ["auth_mode"]:
                     Integrated = text == "kerberos";
                     break;
+                case ["tunnel_command", "method"]:
+                    Method = text is null ? null : TunnelOf(text);
+                    break;
+                case ["tunnel_command", "aws_target_kind"]:
+                    Target = TargetKindOf(text);
+                    break;
             }
         }
+    }
+
+    private enum Tunnel
+    {
+        Kubectl,
+        AwsSsm,
+        Custom,
+        Other,
+    }
+
+    private enum TargetKind
+    {
+        Instance,
+        Tag,
     }
 
     // Which pulled values show, by the rules the connection form lays its rows out with. A hidden value still goes with
@@ -317,6 +368,7 @@ public static class SyncApprovalItems
             "ssh_config" => network && SshShows(sub, state),
             "ssh_profile_id" or "ssh_route" => network && state.SshEnabled != false,
             "ssl_config" => network && SslShows(sub, state, engine),
+            "tunnel_command" => network && TunnelShows(sub, state),
             // The macOS drivers' own fields: the core's drivers read none of them.
             "additional_fields" => false,
             _ => true,
@@ -354,6 +406,27 @@ public static class SyncApprovalItems
             "server_name" => verifies && engine.ShowsServerName(state.SshEnabled == true),
             "client_certificate_path" or "client_key_path" => engine.SupportsClientIdentity && state.Tls != TlsMode.Disable,
             _ => true,
+        };
+    }
+
+    // Only the rows of the preset's method and SSM target kind, the ones the core reads from a team's copy. The core
+    // reads any other method as no tunnel, so none of its members show.
+    private static bool TunnelShows(string? sub, ConnectionState state)
+    {
+        if (sub is null or "method")
+        {
+            return true;
+        }
+
+        var ssm = state.Method is null or Tunnel.AwsSsm;
+        return sub switch
+        {
+            "kubernetes_resource" or "kubernetes_namespace" or "kubernetes_context" =>
+                state.Method is null or Tunnel.Kubectl,
+            "aws_target_kind" or "aws_profile" or "aws_region" => ssm,
+            "aws_target" => ssm && (state.Target is null or TargetKind.Instance),
+            "aws_tag_key" or "aws_tag_value" => ssm && (state.Target is null or TargetKind.Tag),
+            _ => state.Method is null or Tunnel.Kubectl or Tunnel.AwsSsm,
         };
     }
 
@@ -396,6 +469,20 @@ public static class SyncApprovalItems
                 "remote_file_path" => ApprovalLabel.RemoteFile,
                 _ => ApprovalLabel.SshTunnel,
             },
+            "tunnel_command" => sub switch
+            {
+                "method" => ApprovalLabel.TunnelMethod,
+                "kubernetes_resource" => ApprovalLabel.KubernetesResource,
+                "kubernetes_namespace" => ApprovalLabel.KubernetesNamespace,
+                "kubernetes_context" => ApprovalLabel.KubernetesContext,
+                "aws_target_kind" => ApprovalLabel.SsmTargetKind,
+                "aws_target" => ApprovalLabel.SsmTarget,
+                "aws_tag_key" => ApprovalLabel.SsmTagKey,
+                "aws_tag_value" => ApprovalLabel.SsmTagValue,
+                "aws_profile" => ApprovalLabel.AwsProfile,
+                "aws_region" => ApprovalLabel.AwsRegion,
+                _ => ApprovalLabel.TunnelCommand,
+            },
             "ssl_config" => sub switch
             {
                 "mode" => ApprovalLabel.Encryption,
@@ -424,8 +511,15 @@ public static class SyncApprovalItems
         int Rank(ApprovalRow row) => PathOf(row.Id, kind) is [var head, ..] && Array.IndexOf(Order, head) is >= 0 and var at
             ? at
             : Order.Length;
-        return [.. rows.Select((row, index) => (row, index)).OrderBy(pair => Rank(pair.row)).ThenBy(pair => pair.index)
-            .Select(pair => pair.row)];
+        int Place(ApprovalRow row) => PathOf(row.Id, kind) is ["tunnel_command", var member]
+            && Array.IndexOf(TunnelOrder, member) is >= 0 and var at
+            ? at
+            : TunnelOrder.Length;
+        return
+        [
+            .. rows.Select((row, index) => (row, index)).OrderBy(pair => Rank(pair.row)).ThenBy(pair => Place(pair.row))
+                .ThenBy(pair => pair.index).Select(pair => pair.row),
+        ];
     }
 
     // Two rows of a record never read alike: a name that repeats also names each row's member.
@@ -519,6 +613,20 @@ public static class SyncApprovalItems
                 "kerberos" => ApprovalWord.AuthWindows,
                 _ => null,
             },
+            "tunnel_command/method" => TunnelOf(text) switch
+            {
+                Tunnel.Kubectl => ApprovalWord.TunnelKubectl,
+                Tunnel.AwsSsm => ApprovalWord.TunnelAwsSsm,
+                // The core reads a team's custom command as no tunnel, since it would run whatever a teammate typed.
+                Tunnel.Custom => ApprovalWord.TunnelCustomNotFromTeam,
+                _ => null,
+            },
+            "tunnel_command/aws_target_kind" => TargetKindOf(text) switch
+            {
+                TargetKind.Instance => ApprovalWord.SsmTargetInstance,
+                TargetKind.Tag => ApprovalWord.SsmTargetTag,
+                _ => null,
+            },
             _ => null,
         };
         if (word is { } known)
@@ -529,6 +637,7 @@ public static class SyncApprovalItems
         return key switch
         {
             "startup_commands" or "ai_rules" => new ApprovalValue.Code(Visible(text, keepLineBreaks: true)),
+            "tunnel_command/method" => new ApprovalValue.NotFromTeam(Visible(text)),
             // A team syncs no profiles, so the profile is another device's.
             "ssh_profile_id" or "credential_profile_id" => Word(ApprovalWord.ProfileFromAnotherDevice),
             "host" or "ssh_config/host" => new ApprovalValue.Text(Visible(DestinationText.Shown(text))),
@@ -583,6 +692,22 @@ public static class SyncApprovalItems
         "required" or "require" => TlsMode.Require,
         "verifyca" => TlsMode.VerifyCa,
         "verifyidentity" or "verifyfull" => TlsMode.VerifyFull,
+        _ => null,
+    };
+
+    // Exact spellings, as the core's team reader matches them: a near miss opens no tunnel, so it never reads as one.
+    private static Tunnel TunnelOf(string wire) => wire switch
+    {
+        "kubectl" => Tunnel.Kubectl,
+        "awsSSM" => Tunnel.AwsSsm,
+        "custom" => Tunnel.Custom,
+        _ => Tunnel.Other,
+    };
+
+    private static TargetKind? TargetKindOf(string? wire) => wire switch
+    {
+        "instance" => TargetKind.Instance,
+        "tag" => TargetKind.Tag,
         _ => null,
     };
 

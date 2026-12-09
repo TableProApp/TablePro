@@ -51,7 +51,7 @@ struct ConnectionEditorRenderCostTests {
         let traits = ConnectionTypeTraits.live(for: type, pluginManager: .shared)
         let base = ConnectionDraft.new(type: type, traits: traits)
         var worst = (cost: Duration.zero, label: "")
-        for transport in ConnectionEditorEngine.availableTransports(base, traits) {
+        for transport in ConnectionEditorEngine.availableTransports(base, traits, EditorContext()) {
             var draft = base
             draft.selectTransport(transport)
             draft.ssh.host = "bastion.example.com"

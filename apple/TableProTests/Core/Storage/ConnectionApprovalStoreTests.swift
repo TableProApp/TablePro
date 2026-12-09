@@ -5,6 +5,7 @@
 
 import Foundation
 @testable import TablePro
+import TableProConnectionLibrary
 import TableProPluginKit
 import TableProSSHConfig
 import Testing
@@ -161,6 +162,116 @@ struct ConnectionApprovalStoreTests {
         #expect(profiles.saveProfilesWithoutSync(saved + [profile]))
 
         #expect(!store.isApproved(connection))
+    }
+
+    private func withTunnel(
+        _ connection: DatabaseConnection,
+        _ configure: (inout TunnelCommandConfiguration) -> Void
+    ) -> DatabaseConnection {
+        var config = TunnelCommandConfiguration()
+        configure(&config)
+        var routed = connection
+        routed.tunnelCommandMode = .inline(config)
+        return routed
+    }
+
+    private func ssm(_ connection: DatabaseConnection, target: String = "i-0123456789abcdef0") -> DatabaseConnection {
+        withTunnel(connection) { config in
+            config.method = .awsSSM
+            config.awsTargetKind = .instance
+            config.awsTarget = target
+            config.awsRegion = "us-east-1"
+        }
+    }
+
+    private func ssmTag(_ connection: DatabaseConnection, value: String = "db-bastion") -> DatabaseConnection {
+        withTunnel(connection) { config in
+            config.method = .awsSSM
+            config.awsTargetKind = .tag
+            config.awsTagKey = "Name"
+            config.awsTagValue = value
+        }
+    }
+
+    @Test("A row of this Mac's own keeps the digest it had before tunnel presets counted, whatever its tunnel")
+    func ownRowDigestLeavesTheTunnelOut() {
+        let plain = windowsSignIn(origin: .thisMac)
+
+        #expect(ssm(plain).destination.digest == plain.destination.digest)
+        #expect(ssm(plain, target: "i-0fedcba9876543210").destination.digest == plain.destination.digest)
+        #expect(ssmTag(plain).destination.digest == plain.destination.digest)
+    }
+
+    @Test("A shared row's digest names its preset, so a moved instance, tag or method changes it")
+    func sharedRowDigestNamesThePreset() {
+        let plain = windowsSignIn(origin: .teamLibrary)
+        let instance = ssm(plain)
+
+        #expect(instance.destination.digest != plain.destination.digest)
+        #expect(ssm(plain, target: "i-0fedcba9876543210").destination.digest != instance.destination.digest)
+        #expect(ssmTag(plain).destination.digest != instance.destination.digest)
+        #expect(ssmTag(plain, value: "db-other").destination.digest != ssmTag(plain).destination.digest)
+        let kubectl = withTunnel(plain) { config in
+            config.method = .kubectl
+            config.kubernetesResource = "service/postgres"
+        }
+        #expect(kubectl.destination.digest != instance.destination.digest)
+        var linked = ssm(plain)
+        linked.origin = .linkedFolder
+        #expect(linked.destination.digest == instance.destination.digest)
+    }
+
+    @Test("Only the active method's and kind's members count, and a custom command counts as no tunnel")
+    func sharedRowDigestIgnoresWhatDoesNotRun() {
+        let plain = windowsSignIn(origin: .teamLibrary)
+        let instance = ssm(plain)
+        let stale = withTunnel(plain) { config in
+            config.method = .awsSSM
+            config.awsTargetKind = .instance
+            config.awsTarget = "i-0123456789abcdef0"
+            config.awsRegion = "us-east-1"
+            config.awsTagKey = "Name"
+            config.awsTagValue = "anything"
+            config.kubernetesResource = "service/other"
+            config.executablePath = "/tmp/aws"
+            config.command = "nc db 5432"
+        }
+        let custom = withTunnel(plain) { config in
+            config.method = .custom
+            config.command = "nc db 5432 ${LOCAL_PORT}"
+        }
+        var forged = plain
+        forged.additionalFields[DatabaseConnection.tunnelPresetFieldKey] = instance.tunnelPresetDestination
+
+        #expect(stale.destination.digest == instance.destination.digest)
+        #expect(custom.destination.digest == plain.destination.digest)
+        #expect(forged.destination.digest == plain.destination.digest)
+    }
+
+    @Test("After the upgrade this Mac's own tunnel row keeps its approval, and a shared row's moved target asks again")
+    func presetApprovalsAcrossTheUpgrade() {
+        let own = ssm(windowsSignIn(origin: .thisMac))
+        let shared = ssm(windowsSignIn(origin: .teamLibrary))
+        // A build before presets counted keyed every approval by the destination without the tunnel.
+        let earlier = ConnectionApprovalStore(
+            kind: .localCredentials,
+            defaults: defaults,
+            savedConnections: { [] },
+            dialedDestination: { connection in
+                var untunneled = connection
+                untunneled.tunnelCommandMode = .disabled
+                return untunneled.destination
+            }
+        )
+        earlier.approve(own)
+        let store = makeStore(.localCredentials)
+
+        #expect(store.isApproved(own))
+        #expect(store.isApproved(ssm(own, target: "i-0fedcba9876543210")))
+
+        store.approve(shared)
+        #expect(store.isApproved(shared))
+        #expect(!store.isApproved(ssm(shared, target: "i-0fedcba9876543210")))
     }
 
     @Test("Approving another destination keeps the earlier one")

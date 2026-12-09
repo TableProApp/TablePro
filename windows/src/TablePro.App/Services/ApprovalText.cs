@@ -38,6 +38,7 @@ internal static class ApprovalText
             ApprovalValue.Texts texts => Strings.List(texts.Values),
             ApprovalValue.Code code => code.Value,
             ApprovalValue.Word word => Word(word.Value),
+            ApprovalValue.NotFromTeam unused => Strings.Format("SyncApprovalNotFromTeam", unused.Value),
             ApprovalValue.Lines lines => Strings.List(lines.Items.Select(Line)),
             _ => string.Empty,
         };

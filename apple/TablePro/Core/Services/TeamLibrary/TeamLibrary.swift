@@ -212,6 +212,7 @@ internal final class TeamLibrary: ObservableObject {
 
     nonisolated static func signsInAlike(_ lhs: DatabaseConnection, _ rhs: DatabaseConnection) -> Bool {
         lhs.destination == rhs.destination && lhs.username == rhs.username
+            && lhs.tunnelPresetDestination == rhs.tunnelPresetDestination
     }
 
     // MARK: - Publishing

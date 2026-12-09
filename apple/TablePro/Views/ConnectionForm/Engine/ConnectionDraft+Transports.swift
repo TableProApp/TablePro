@@ -189,6 +189,8 @@ struct SOCKSProxyDraft: Equatable, Sendable {
 struct TunnelCommandDraft: Equatable, Sendable {
     var config = TunnelCommandConfiguration()
 
+    // The draft keeps every method's values for switching back; the record gets only the chosen method's and target
+    // kind's, so a value typed under another never reaches an export or a team.
     var trimmedConfiguration: TunnelCommandConfiguration {
         var trimmed = config
         trimmed.command = config.command.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -197,8 +199,10 @@ struct TunnelCommandDraft: Equatable, Sendable {
         trimmed.kubernetesResource = config.kubernetesResource.trimmingCharacters(in: .whitespacesAndNewlines)
         trimmed.kubernetesContext = config.kubernetesContext.trimmingCharacters(in: .whitespacesAndNewlines)
         trimmed.awsTarget = config.awsTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+        trimmed.awsTagKey = config.awsTagKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        trimmed.awsTagValue = config.awsTagValue.trimmingCharacters(in: .whitespacesAndNewlines)
         trimmed.awsProfile = config.awsProfile.trimmingCharacters(in: .whitespacesAndNewlines)
         trimmed.awsRegion = config.awsRegion.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed
+        return trimmed.normalized
     }
 }

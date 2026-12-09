@@ -2207,6 +2207,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -3054,6 +3056,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_core_test_connection(ulong @ptr,RustBuffer @record,RustBuffer @secrets,RustBuffer @prompter,RustBuffer @cancel
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_core_test_shared_row(ulong @ptr,RustBuffer @record,RustBuffer @secrets,RustBuffer @prompter,RustBuffer @cancel
     );
 
     #if NET8_0_OR_GREATER
@@ -10093,6 +10106,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_core_test_shared_row(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_core_foreign_sources(
     );
 
@@ -15125,6 +15149,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_core_test_connection();
             if (checksum != 24848) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_core_test_connection` checksum `24848`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_core_test_shared_row();
+            if (checksum != 53129) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_core_test_shared_row` checksum `53129`, library returned `{checksum}`");
             }
         }
         {
@@ -21051,6 +21081,8 @@ internal interface ICore {
     /// <exception cref="CoreException"></exception>
     Task TestConnection(ConnectionRecord @record, ConnectionSecrets @secrets, HostPrompter? @prompter, CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
+    Task TestSharedRow(LibraryConnectionRecord @record, ConnectionSecrets @secrets, HostPrompter? @prompter, CancelToken? @cancel);
+    /// <exception cref="CoreException"></exception>
     Task<ForeignSourceInfo[]> ForeignSources(ForeignAppDirsArg @dirs, ScanDepthTag @depth);
     /// <exception cref="CoreException"></exception>
     Task<ForeignImportReview> ReadForeign(ForeignAppTag @app, ForeignAppDirsArg @dirs, string? @file, ForeignImportRequest @request, CancelToken? @cancel);
@@ -21336,6 +21368,24 @@ internal class Core : ICore, IDisposable {
         // Get rust future
         CallWithPointer(thisPtr => {
             return _UniFFILib.uniffi_tablepro_ffi_fn_method_core_test_connection(thisPtr, FfiConverterTypeConnectionRecord.INSTANCE.Lower(@record), FfiConverterTypeConnectionSecrets.INSTANCE.Lower(@secrets), FfiConverterOptionalTypeHostPrompter.INSTANCE.Lower(@prompter), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task TestSharedRow(LibraryConnectionRecord @record, ConnectionSecrets @secrets, HostPrompter? @prompter, CancelToken? @cancel) {await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_core_test_shared_row(thisPtr, FfiConverterTypeLibraryConnectionRecord.INSTANCE.Lower(@record), FfiConverterTypeConnectionSecrets.INSTANCE.Lower(@secrets), FfiConverterOptionalTypeHostPrompter.INSTANCE.Lower(@prompter), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
@@ -41010,7 +41060,10 @@ internal record TunnelCommandRecord (
     string KubernetesNamespace, 
     string KubernetesResource, 
     string KubernetesContext, 
+    AwsTargetKindTag AwsTargetKind, 
     string AwsTarget, 
+    string AwsTagKey, 
+    string AwsTagValue, 
     string AwsProfile, 
     string AwsRegion
 ) {
@@ -41027,7 +41080,10 @@ class FfiConverterTypeTunnelCommandRecord: FfiConverterRustBuffer<TunnelCommandR
             KubernetesNamespace: FfiConverterString.INSTANCE.Read(stream),
             KubernetesResource: FfiConverterString.INSTANCE.Read(stream),
             KubernetesContext: FfiConverterString.INSTANCE.Read(stream),
+            AwsTargetKind: FfiConverterTypeAwsTargetKindTag.INSTANCE.Read(stream),
             AwsTarget: FfiConverterString.INSTANCE.Read(stream),
+            AwsTagKey: FfiConverterString.INSTANCE.Read(stream),
+            AwsTagValue: FfiConverterString.INSTANCE.Read(stream),
             AwsProfile: FfiConverterString.INSTANCE.Read(stream),
             AwsRegion: FfiConverterString.INSTANCE.Read(stream)
         );
@@ -41041,7 +41097,10 @@ class FfiConverterTypeTunnelCommandRecord: FfiConverterRustBuffer<TunnelCommandR
             + FfiConverterString.INSTANCE.AllocationSize(value.KubernetesNamespace)
             + FfiConverterString.INSTANCE.AllocationSize(value.KubernetesResource)
             + FfiConverterString.INSTANCE.AllocationSize(value.KubernetesContext)
+            + FfiConverterTypeAwsTargetKindTag.INSTANCE.AllocationSize(value.AwsTargetKind)
             + FfiConverterString.INSTANCE.AllocationSize(value.AwsTarget)
+            + FfiConverterString.INSTANCE.AllocationSize(value.AwsTagKey)
+            + FfiConverterString.INSTANCE.AllocationSize(value.AwsTagValue)
             + FfiConverterString.INSTANCE.AllocationSize(value.AwsProfile)
             + FfiConverterString.INSTANCE.AllocationSize(value.AwsRegion);
     }
@@ -41053,7 +41112,10 @@ class FfiConverterTypeTunnelCommandRecord: FfiConverterRustBuffer<TunnelCommandR
             FfiConverterString.INSTANCE.Write(value.KubernetesNamespace, stream);
             FfiConverterString.INSTANCE.Write(value.KubernetesResource, stream);
             FfiConverterString.INSTANCE.Write(value.KubernetesContext, stream);
+            FfiConverterTypeAwsTargetKindTag.INSTANCE.Write(value.AwsTargetKind, stream);
             FfiConverterString.INSTANCE.Write(value.AwsTarget, stream);
+            FfiConverterString.INSTANCE.Write(value.AwsTagKey, stream);
+            FfiConverterString.INSTANCE.Write(value.AwsTagValue, stream);
             FfiConverterString.INSTANCE.Write(value.AwsProfile, stream);
             FfiConverterString.INSTANCE.Write(value.AwsRegion, stream);
     }
@@ -41716,6 +41778,42 @@ class FfiConverterTypeAppLinkInfo : FfiConverterRustBuffer<AppLinkInfo>{
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeAppLinkInfo.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum AwsTargetKindTag: int {
+    Instance,
+    Tag
+}
+
+class FfiConverterTypeAwsTargetKindTag: FfiConverterRustBuffer<AwsTargetKindTag> {
+    public static FfiConverterTypeAwsTargetKindTag INSTANCE = new FfiConverterTypeAwsTargetKindTag();
+
+    public override AwsTargetKindTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return AwsTargetKindTag.Instance;
+            case 2: return AwsTargetKindTag.Tag;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeAwsTargetKindTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(AwsTargetKindTag value) {
+        return 4;
+    }
+
+    public override void Write(AwsTargetKindTag value, BigEndianStream stream) {
+        switch (value) {
+            case AwsTargetKindTag.Instance: stream.WriteInt(1); break;
+            case AwsTargetKindTag.Tag: stream.WriteInt(2); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeAwsTargetKindTag.Write()", value));
         }
     }
 }

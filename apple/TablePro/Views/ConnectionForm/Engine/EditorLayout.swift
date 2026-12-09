@@ -149,7 +149,10 @@ enum BuiltInRow: Hashable, Sendable {
     case kubernetesResource
     case kubernetesNamespace
     case kubernetesContext
+    case awsTargetKind
     case awsTarget
+    case awsTagKey
+    case awsTagValue
     case awsProfile
     case awsRegion
     case tunnelCommand
@@ -257,7 +260,10 @@ enum BuiltInRow: Hashable, Sendable {
         case .kubernetesResource: return "connection-form-kubernetes-resource"
         case .kubernetesNamespace: return "connection-form-kubernetes-namespace"
         case .kubernetesContext: return "connection-form-kubernetes-context"
+        case .awsTargetKind: return "connection-form-aws-target-kind"
         case .awsTarget: return "connection-form-aws-target"
+        case .awsTagKey: return "connection-form-aws-tag-key"
+        case .awsTagValue: return "connection-form-aws-tag-value"
         case .awsProfile: return "connection-form-aws-profile"
         case .awsRegion: return "connection-form-aws-region"
         case .tunnelCommand: return "connection-form-tunnel-command"

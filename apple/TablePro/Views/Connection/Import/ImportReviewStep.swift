@@ -190,15 +190,7 @@ internal struct ImportReviewStep: View {
         rows.map { row -> String in
             let settings = row.settings
             var lines = [settings.name]
-            if let tunnel = settings.tunnelCommand
-                .map({ TunnelCommandConfiguration($0) })
-                .flatMap({
-                    TunnelCommandBuilder.previewCommand(
-                        for: $0,
-                        remoteHost: settings.host.isEmpty ? "localhost" : settings.host,
-                        remotePort: settings.port
-                    )
-                }) {
+            if let tunnel = tunnelPreview(of: settings) {
                 lines.append(tunnel)
             }
             if row.carriesStartupCommands, let startup = settings.startupCommands {
@@ -210,6 +202,22 @@ internal struct ImportReviewStep: View {
             return lines.joined(separator: "\n")
         }
         .joined(separator: "\n\n")
+    }
+
+    // Read from the connection the import writes, so the command forwards where the connect will: a host list's first
+    // entry or a driver's server fields, never a Host the driver ignores.
+    private static func tunnelPreview(of settings: ExportableConnection) -> String? {
+        let connection = DatabaseConnection(
+            importing: settings,
+            id: UUID(),
+            groupId: nil,
+            tagIds: [],
+            credentialProfileId: nil,
+            resolvesSSHProfile: { _ in false }
+        )
+        guard let config = connection.resolvedTunnelCommandConfig else { return nil }
+        let endpoint = connection.tunnelForwardEndpoint
+        return TunnelCommandBuilder.previewCommand(for: config, remoteHost: endpoint.host, remotePort: endpoint.port)
     }
 }
 

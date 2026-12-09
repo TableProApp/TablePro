@@ -43,8 +43,7 @@ impl ConnectionDetails {
     }
 }
 
-/// What never leaves this device: no export, link or sync carries it, and an import or a pull
-/// keeps the device's own.
+// No link or personal sync carries these; a team copy carries only a tunnel command's preset (core ADR 0126).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceOnly {
     /// Kept out of sync by the person.
@@ -254,7 +253,6 @@ pub struct SocksProxy {
     pub username: String,
 }
 
-/// A command that opens the tunnel before connecting, such as `kubectl port-forward`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TunnelCommand {
     pub method: TunnelCommandMethod,
@@ -268,12 +266,21 @@ pub struct TunnelCommand {
     pub kubernetes_resource: String,
     #[serde(default)]
     pub kubernetes_context: String,
+    // Left out at their defaults, so a library with no tag target reads as earlier builds wrote it.
+    #[serde(default, skip_serializing_if = "AwsTargetKind::is_instance")]
+    pub aws_target_kind: AwsTargetKind,
     #[serde(default)]
     pub aws_target: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub aws_tag_key: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub aws_tag_value: String,
     #[serde(default)]
     pub aws_profile: String,
     #[serde(default)]
     pub aws_region: String,
+    #[serde(flatten)]
+    pub unknown: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -282,6 +289,21 @@ pub enum TunnelCommandMethod {
     Kubectl,
     AwsSsm,
     Custom,
+}
+
+// A tag target is looked up by the Mac at each connect, so a replaced instance needs no edit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AwsTargetKind {
+    #[default]
+    Instance,
+    Tag,
+}
+
+impl AwsTargetKind {
+    fn is_instance(&self) -> bool {
+        *self == Self::Instance
+    }
 }
 
 #[cfg(test)]

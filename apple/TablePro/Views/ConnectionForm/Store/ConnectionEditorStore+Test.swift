@@ -401,7 +401,7 @@ extension ConnectionEditorStore {
             writeSecret(item, value: value, for: testId)
             receipt.items.append(item)
         }
-        let draft = ConnectionEditorEngine.normalized(draft, traits)
+        let draft = ConnectionEditorEngine.normalized(draft, traits, context)
         _ = storage.stagingSecretEdits(for: testId, deviceOnly: true) {
             if !draft.credentials.password.isEmpty, !prompts {
                 write(.password, draft.credentials.password)

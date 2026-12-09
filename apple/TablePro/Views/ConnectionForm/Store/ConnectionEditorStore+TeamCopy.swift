@@ -94,7 +94,9 @@ extension ConnectionEditorStore {
         secrets.password = target.secrets?[.password]
         secrets.sshPassword = target.secrets?[.sshPassword]
         secrets.totpSecret = target.secrets?[.totpSecret]
-        draft = ConnectionDraft.loaded(from: record, secrets: secrets, traits: traits)
+        draft = ConnectionEditorEngine.normalized(
+            ConnectionDraft.loaded(from: record, secrets: secrets, traits: traits), traits, context
+        )
         baseline = draft
         loadedRecord = record
         baselineEdits = ConnectionEditorEngine.edits(draft, traits, originalTraits: originalTraits, context)
@@ -109,7 +111,7 @@ extension ConnectionEditorStore {
             return .failure(.invalid(issue))
         }
         guard teamPublish == nil else { return .failure(.teamPublishInFlight) }
-        let saving = ConnectionEditorEngine.normalized(draft, traits)
+        let saving = ConnectionEditorEngine.normalized(draft, traits, context)
         let edits = ConnectionEditorEngine.edits(saving, traits, originalTraits: originalTraits, context)
         let since = baselineEdits
         let changed = changedTeamSecrets(of: saving)
@@ -168,6 +170,7 @@ extension ConnectionEditorStore {
             || record.username != was.username
             || record.sshProfileId != was.sshProfileId
             || record.credentialMode != was.credentialMode
+            || record.tunnelPresetDestination != was.tunnelPresetDestination
         guard moved || !changed.isEmpty else { return [:] }
         var changes = changed
         let stored = { (value: String?) in value.flatMap { $0.isEmpty ? nil : $0 } }
@@ -191,7 +194,7 @@ extension ConnectionEditorStore {
         case .declined:
             return
         case .finished:
-            if ConnectionEditorEngine.normalized(draft, traits) == published {
+            if ConnectionEditorEngine.normalized(draft, traits, context) == published {
                 hasUnsavedChanges = false
                 isClosing = true
                 finishAction?(.saved(connecting: false))

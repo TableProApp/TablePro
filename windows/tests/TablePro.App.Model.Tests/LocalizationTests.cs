@@ -147,6 +147,13 @@ public sealed partial class LocalizationTests
         Assert.Empty(missing);
     }
 
+    // The core refuses these connections here, since this PC cannot run what they open through.
+    [Theory]
+    [InlineData("transport.tunnel_command_unsupported")]
+    [InlineData("ssh.open_ssh_client_missing")]
+    public void EveryCodeForAConnectionThisPcCannotOpenIsWorded(string code) =>
+        Assert.Contains("Error_" + code.Replace('.', '_'), s_strings.Value);
+
     [Fact]
     public void EveryPluralFormHasTheOtherForm()
     {

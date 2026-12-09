@@ -1,7 +1,10 @@
 // Bundles as the Mac's `ConnectionBundleExporter.teamShareableSettings` writes them, so a team copy a beta Mac published
 // reads the same here and goes back out byte for byte, less the paths on the device that wrote it.
 
+use std::collections::BTreeMap;
+
 use serde_json::{Value, json};
+use tablepro_storage::{AwsTargetKind, TunnelCommand, TunnelCommandMethod};
 use uuid::Uuid;
 
 use super::{DriverNames, team_bundle, team_connection};
@@ -101,19 +104,155 @@ fn a_full_bundle_reads_into_the_saved_connection_s_members() {
     assert!(saved.tags.is_empty() && saved.group_id.is_none() && saved.project_id.is_none());
 }
 
-// A team copy drops what would run on the reader's machine.
+fn tunnel(method: TunnelCommandMethod) -> TunnelCommand {
+    TunnelCommand {
+        method,
+        command: "/usr/bin/env TOKEN=x nc db ${LOCAL_PORT}".to_owned(),
+        executable_path: "/Users/ada/bin/tool".to_owned(),
+        kubernetes_namespace: "db".to_owned(),
+        kubernetes_resource: "svc/postgres".to_owned(),
+        kubernetes_context: "prod".to_owned(),
+        aws_target_kind: AwsTargetKind::Instance,
+        aws_target: "i-0123456789abcdef0".to_owned(),
+        aws_tag_key: "Name".to_owned(),
+        aws_tag_value: "bastion".to_owned(),
+        aws_profile: "work".to_owned(),
+        aws_region: "eu-west-1".to_owned(),
+        unknown: BTreeMap::from([("newer".to_owned(), json!("x"))]),
+    }
+}
+
+fn publishing(tunnel: TunnelCommand) -> Value {
+    let mut saved = read(&plain());
+    saved.device.tunnel_command = Some(tunnel);
+    team_bundle(&saved, None, DriverNames::Mac)
+}
+
+// A team copy drops what would run on the reader's machine: startup commands, Local only and a custom command.
 #[test]
-fn a_team_copy_drops_startup_and_tunnel_commands() {
+fn a_team_copy_drops_startup_commands_local_only_and_a_custom_tunnel_command() {
     let mut bundle = plain();
     bundle["startupCommands"] = json!("SET ROLE admin");
-    bundle["tunnelCommand"] = json!({"method": "command", "command": "nc db 5432"});
+    bundle["tunnelCommand"] = json!({"method": "custom", "command": "nc db 5432", "executablePath": "/bin/nc"});
     bundle["localOnly"] = json!(true);
 
     let saved = read(&bundle);
 
     assert_eq!(saved.details.startup_sql, None);
     assert!(!saved.device.local_only);
+    assert_eq!(saved.device.tunnel_command, None);
     assert_eq!(team_bundle(&saved, None, DriverNames::Mac), plain());
+    assert_eq!(publishing(tunnel(TunnelCommandMethod::Custom)), plain());
+}
+
+// 0126: a preset goes with its own method's members only.
+#[test]
+fn a_published_preset_carries_its_method_s_members_and_never_the_command_or_executable() {
+    let mut tag = tunnel(TunnelCommandMethod::AwsSsm);
+    tag.aws_target_kind = AwsTargetKind::Tag;
+
+    assert_eq!(
+        publishing(tunnel(TunnelCommandMethod::Kubectl))["tunnelCommand"],
+        json!({"method": "kubectl", "kubernetesResource": "svc/postgres", "kubernetesNamespace": "db",
+            "kubernetesContext": "prod"})
+    );
+    assert_eq!(
+        publishing(tunnel(TunnelCommandMethod::AwsSsm))["tunnelCommand"],
+        json!({"method": "awsSSM", "awsTargetKind": "instance", "awsTarget": "i-0123456789abcdef0",
+            "awsProfile": "work", "awsRegion": "eu-west-1"})
+    );
+    assert_eq!(
+        publishing(tag)["tunnelCommand"],
+        json!({"method": "awsSSM", "awsTargetKind": "tag", "awsTagKey": "Name", "awsTagValue": "bastion",
+            "awsProfile": "work", "awsRegion": "eu-west-1"})
+    );
+}
+
+// An empty member is left out, as the Mac's bundle leaves it out; the target kind is always written.
+#[test]
+fn a_published_preset_leaves_empty_members_out_and_always_names_the_target_kind() {
+    let mut bare = tunnel(TunnelCommandMethod::AwsSsm);
+    bare.aws_profile.clear();
+    bare.aws_region.clear();
+    let mut kubectl = tunnel(TunnelCommandMethod::Kubectl);
+    kubectl.kubernetes_namespace.clear();
+    kubectl.kubernetes_context.clear();
+
+    assert_eq!(
+        publishing(bare)["tunnelCommand"],
+        json!({"method": "awsSSM", "awsTargetKind": "instance", "awsTarget": "i-0123456789abcdef0"})
+    );
+    assert_eq!(
+        publishing(kubectl)["tunnelCommand"],
+        json!({"method": "kubectl", "kubernetesResource": "svc/postgres"})
+    );
+}
+
+#[test]
+fn a_team_preset_reads_into_the_tunnel_command_and_goes_back_out_unchanged() {
+    let presets = [
+        json!({"method": "kubectl", "kubernetesResource": "svc/postgres", "kubernetesNamespace": "db",
+            "kubernetesContext": "prod"}),
+        json!({"method": "awsSSM", "awsTargetKind": "instance", "awsTarget": "i-0123456789abcdef0",
+            "awsProfile": "work", "awsRegion": "eu-west-1"}),
+        json!({"method": "awsSSM", "awsTargetKind": "tag", "awsTagKey": "Name", "awsTagValue": "bastion"}),
+    ];
+    for preset in presets {
+        let mut bundle = plain();
+        bundle["tunnelCommand"] = preset.clone();
+
+        assert_eq!(round_trip(&bundle), bundle, "{preset}");
+    }
+
+    let mut bundle = plain();
+    bundle["tunnelCommand"] = json!({"method": "awsSSM", "awsTargetKind": "tag", "awsTagKey": "Name",
+        "awsTagValue": "bastion", "awsTarget": "i-0123456789abcdef0", "kubernetesResource": "svc/postgres",
+        "awsProfile": "work"});
+    let read = read(&bundle).device.tunnel_command.expect("a preset");
+
+    assert_eq!(read.method, TunnelCommandMethod::AwsSsm);
+    assert_eq!(read.aws_target_kind, AwsTargetKind::Tag);
+    assert_eq!(
+        (
+            read.aws_tag_key.as_str(),
+            read.aws_tag_value.as_str(),
+            read.aws_profile.as_str()
+        ),
+        ("Name", "bastion", "work")
+    );
+    assert_eq!((read.aws_target.as_str(), read.kubernetes_resource.as_str()), ("", ""));
+}
+
+// A copy 0.73 to 0.86 published holds the whole tunnel; only the preset comes in.
+#[test]
+fn a_preset_an_earlier_mac_published_comes_in_without_its_command_or_executable() {
+    let mut bundle = plain();
+    bundle["tunnelCommand"] = json!({"method": "awsSSM", "command": "nc db 5432",
+        "executablePath": "/opt/homebrew/bin/aws", "awsTarget": "i-0123456789abcdef0", "awsRegion": "eu-west-1"});
+
+    let read = read(&bundle).device.tunnel_command.expect("a preset");
+
+    assert_eq!(read.aws_target_kind, AwsTargetKind::Instance);
+    assert_eq!((read.command.as_str(), read.executable_path.as_str()), ("", ""));
+    assert_eq!(read.aws_target, "i-0123456789abcdef0");
+    assert!(read.unknown.is_empty());
+}
+
+#[test]
+fn a_tunnel_no_team_runs_reads_as_none() {
+    for tunnel in [
+        json!({"method": "custom", "command": "nc db 5432"}),
+        json!({"method": "Custom Command", "command": "nc db 5432"}),
+        json!({"method": "awsSsm", "awsTarget": "i-0123456789abcdef0"}),
+        json!({"method": "awsSSM", "awsTargetKind": "group", "awsTarget": "i-0123456789abcdef0"}),
+        json!({"method": "awsSSM", "awsTargetKind": 1, "awsTarget": "i-0123456789abcdef0"}),
+        json!({"command": "nc db 5432"}),
+    ] {
+        let mut bundle = plain();
+        bundle["tunnelCommand"] = tunnel.clone();
+
+        assert_eq!(read(&bundle).device.tunnel_command, None, "{tunnel}");
+    }
 }
 
 // A path on the device that wrote the copy names nothing on the reader's, and another account's path must never pick

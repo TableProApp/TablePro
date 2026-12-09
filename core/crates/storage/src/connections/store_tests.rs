@@ -179,15 +179,19 @@ fn every_device_field() -> DeviceOnly {
             username: "u".to_owned(),
         }),
         tunnel_command: Some(TunnelCommand {
-            method: TunnelCommandMethod::Kubectl,
-            command: String::new(),
-            executable_path: String::new(),
+            method: TunnelCommandMethod::AwsSsm,
+            command: "nc db 5432".to_owned(),
+            executable_path: "/opt/homebrew/bin/aws".to_owned(),
             kubernetes_namespace: "db".to_owned(),
             kubernetes_resource: "svc/postgres".to_owned(),
             kubernetes_context: "prod".to_owned(),
-            aws_target: String::new(),
-            aws_profile: String::new(),
-            aws_region: String::new(),
+            aws_target_kind: AwsTargetKind::Tag,
+            aws_target: "i-0123456789abcdef0".to_owned(),
+            aws_tag_key: "Name".to_owned(),
+            aws_tag_value: "bastion".to_owned(),
+            aws_profile: "prod".to_owned(),
+            aws_region: "eu-west-1".to_owned(),
+            unknown: BTreeMap::from([("aws_target_lookup".to_owned(), json!("newer"))]),
         }),
         tls_mode_unsettled: true,
         ssh_profile_unlinked: true,
@@ -219,7 +223,9 @@ fn unknown_keys_survive_a_rewrite_at_every_level() {
             "ai_policy": "ask", "project_id": "CBCAF15E-97D4-4B75-8D5D-01D586CADC97", "workspace_id": "w1",
             "ssh_route": {"version": 1, "publisher": id, "basis": "b", "hops": [],
                 "target": {"alias": "a", "host": "h", "port": 22, "username": "u"}, "signed_by": "newer"},
-            "origin": "shared_vault"
+            "origin": "shared_vault",
+            "tunnel_command": {"method": "aws_ssm", "aws_target_kind": "tag", "aws_tag_key": "Name",
+                "aws_tag_value": "bastion", "aws_target_lookup": "newer"}
         }],
         "ssh_profiles": [{"id": id, "name": "p", "host": "h", "auth": {"kind": "agent"}, "totp_mode": "prompt_at_connect"}]
     });
@@ -238,7 +244,40 @@ fn unknown_keys_survive_a_rewrite_at_every_level() {
     assert_eq!(entry["project_id"], "cbcaf15e-97d4-4b75-8d5d-01d586cadc97");
     assert_eq!(entry["ssh_route"]["signed_by"], "newer");
     assert_eq!(entry["origin"], "shared_vault");
+    assert_eq!(entry["tunnel_command"]["aws_target_lookup"], "newer");
+    assert_eq!(entry["tunnel_command"]["aws_target_kind"], "tag");
     assert_eq!(raw["ssh_profiles"][0]["totp_mode"], "prompt_at_connect");
+}
+
+// A tunnel command an earlier build wrote reads as an instance target and goes back out with no member it lacked.
+#[test]
+fn an_earlier_tunnel_command_reads_as_an_instance_target_and_is_written_back_as_it_was() {
+    let root = TempDir::new().expect("tempdir");
+    let path = paths(&root).connections_file();
+    std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+    let written = json!({
+        "method": "aws_ssm", "command": "", "executable_path": "", "kubernetes_namespace": "",
+        "kubernetes_resource": "", "kubernetes_context": "", "aws_target": "i-0123456789abcdef0",
+        "aws_profile": "prod", "aws_region": "eu-west-1"
+    });
+    let mut earlier = serde_json::to_value(plain("ssm")).expect("json");
+    earlier["tunnel_command"] = written.clone();
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&json!({"version": 1, "connections": [earlier]})).expect("json"),
+    )
+    .expect("seed");
+    let store = store(&root);
+
+    let mut connection = store.load_blocking().expect("load")[0].clone();
+    let read = connection.device.tunnel_command.clone().expect("a tunnel command");
+    connection.name = "renamed".to_owned();
+    store.upsert_blocking(connection).expect("rewrite");
+    let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("json");
+
+    assert_eq!(read.aws_target_kind, AwsTargetKind::Instance);
+    assert_eq!((read.aws_tag_key.as_str(), read.aws_tag_value.as_str()), ("", ""));
+    assert_eq!(raw["connections"][0]["tunnel_command"], written);
 }
 
 #[test]

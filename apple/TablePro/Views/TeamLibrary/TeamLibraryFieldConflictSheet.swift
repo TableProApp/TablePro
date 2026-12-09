@@ -310,7 +310,7 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
 
     private static func codeFields(of kind: String) -> Set<String> {
         switch kind {
-        case "library_connection": ["startupCommands"]
+        case "library_connection": ["startupCommands", "tunnelCommand"]
         case "library_query": ["query"]
         default: []
         }

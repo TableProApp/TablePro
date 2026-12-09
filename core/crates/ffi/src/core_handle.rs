@@ -364,6 +364,40 @@ impl Core {
         .await
     }
 
+    // Tests a row this device never saves as `connect_shared_row` opens it, its tunnel command included:
+    // `test_connection` takes the rest of a connection from this device's store, which never holds a team copy.
+    pub async fn test_shared_row(
+        &self,
+        record: LibraryConnectionRecord,
+        secrets: ConnectionSecrets,
+        prompter: Option<Box<dyn HostPrompter>>,
+        cancel: Option<Arc<CancelToken>>,
+    ) -> Result<(), CoreError> {
+        let id = parse_id(&record.connection.id)?;
+        let saved = stored_connection(id, record, None)?;
+        let registry = self.registry.clone();
+        let connector = self.connector.clone();
+        let prompter = self.prompter(prompter);
+        let cancel = token(cancel);
+        on_runtime(&self.tasks, async move {
+            let credentials = Prefilled::new(&saved, Arc::new(NothingStored), secrets);
+            let pending = log_in(
+                &saved,
+                None,
+                &registry,
+                &connector,
+                &credentials,
+                prompter.as_ref(),
+                cancel,
+            )
+            .await?;
+            let report = pending.discard().await;
+            tracing::debug!(?report, "closed the test connection");
+            Ok(())
+        })
+        .await
+    }
+
     pub async fn test_connection(
         &self,
         record: ConnectionRecord,
@@ -399,6 +433,7 @@ impl Core {
             };
             let mut saved = stored.unwrap_or_else(|| blank(id.unwrap_or_else(Uuid::new_v4)));
             apply(&record, &tls, icon, name, saved.group_id, &mut saved);
+            refuse_tunnel_command(&saved)?;
             let credentials = Prefilled::new(&saved, vault, secrets);
             let refreshed = resolve_saved(
                 &saved,
@@ -817,6 +852,7 @@ async fn log_in(
     prompter: Option<&Arc<dyn CredentialPrompter>>,
     cancel: CancellationToken,
 ) -> Result<PendingSession, CoreError> {
+    refuse_tunnel_command(saved)?;
     let refreshed = resolve_saved(
         saved,
         registry,
@@ -846,6 +882,14 @@ async fn log_in(
         return Err(CoreError::Cancelled);
     }
     Ok(pending)
+}
+
+// Before any secret is read: the dial would reach the host the tunnel stands in front of, or this device's localhost.
+fn refuse_tunnel_command(saved: &SavedConnection) -> Result<(), CoreError> {
+    match saved.device.tunnel_command {
+        Some(_) => Err(CoreError::tunnel_command_unsupported()),
+        None => Ok(()),
+    }
 }
 
 // The store of a row this device never saves: it holds nothing and keeps nothing, so a missing secret is asked for and
@@ -900,7 +944,7 @@ mod tests {
     use async_trait::async_trait;
     use secrecy::ExposeSecret;
     use tablepro_core::credentials::{CredentialPrompt, PromptPurpose, PromptReason, PromptReply, SecretItem};
-    use tablepro_storage::{SavedSshAuth, SavedSshConfig};
+    use tablepro_storage::{AwsTargetKind, SavedSshAuth, SavedSshConfig, TunnelCommand, TunnelCommandMethod};
 
     use super::*;
 
@@ -1198,6 +1242,110 @@ mod tests {
                 .connections
                 .is_empty()
         );
+    }
+
+    fn tunnel_command(method: TunnelCommandMethod) -> TunnelCommand {
+        TunnelCommand {
+            method,
+            command: String::new(),
+            executable_path: String::new(),
+            kubernetes_namespace: "db".to_owned(),
+            kubernetes_resource: "svc/postgres".to_owned(),
+            kubernetes_context: String::new(),
+            aws_target_kind: AwsTargetKind::Tag,
+            aws_target: String::new(),
+            aws_tag_key: "Name".to_owned(),
+            aws_tag_value: "bastion".to_owned(),
+            aws_profile: String::new(),
+            aws_region: String::new(),
+            unknown: Default::default(),
+        }
+    }
+
+    // 0126: the core has no tunnel command transport, so every connect of such a row fails before a secret is read.
+    #[tokio::test]
+    async fn a_connection_through_a_tunnel_command_is_refused_before_it_reads_a_secret_or_dials() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::build(
+            HostConfig {
+                client_version: "test".to_owned(),
+                storage_dir: Some(dir.path().display().to_string()),
+            },
+            SystemSecrets {
+                vault: Arc::new(Vault::default()),
+                deleter: Arc::new(NoItems),
+                items: Arc::new(NoItems),
+                refresh_tokens: Arc::new(tablepro_account::SingleVault(Arc::new(NoItems))),
+                folder_token: None,
+                synced: None,
+            },
+            runtime::tasks().unwrap(),
+        );
+        let mut kubectl = blank(Uuid::new_v4());
+        kubectl.name = "cluster".to_owned();
+        kubectl.driver_id = "postgres".to_owned();
+        kubectl.host = "localhost".to_owned();
+        kubectl.port = 1;
+        kubectl.username = "app".to_owned();
+        kubectl.tls = tablepro_core::TlsConfig::disabled();
+        let mut ssm = kubectl.clone();
+        ssm.id = Uuid::new_v4();
+        ssm.host = "127.0.0.1".to_owned();
+        kubectl.device.tunnel_command = Some(tunnel_command(TunnelCommandMethod::Kubectl));
+        ssm.device.tunnel_command = Some(tunnel_command(TunnelCommandMethod::AwsSsm));
+        core.store.as_ref().unwrap().upsert_blocking(ssm.clone()).unwrap();
+        let mut direct = ssm.clone();
+        direct.device.tunnel_command = None;
+
+        let shared = core
+            .connect_shared_row(
+                LibraryConnectionRecord::from(&kubectl),
+                None,
+                ConnectionSecrets::default(),
+                None,
+                None,
+            )
+            .await
+            .unwrap_err();
+        let saved = core
+            .connect_saved(
+                ssm.id.to_string(),
+                None,
+                ConnectionSecrets::default(),
+                ConnectionSecrets::default(),
+                None,
+                None,
+            )
+            .await
+            .unwrap_err();
+        let tested = core
+            .test_connection(ConnectionRecord::from(&ssm), ConnectionSecrets::default(), None, None)
+            .await
+            .unwrap_err();
+        let shared_test = core
+            .test_shared_row(
+                LibraryConnectionRecord::from(&kubectl),
+                ConnectionSecrets::default(),
+                None,
+                None,
+            )
+            .await
+            .unwrap_err();
+        let without = core
+            .connect_shared_row(
+                LibraryConnectionRecord::from(&direct),
+                None,
+                ConnectionSecrets::default(),
+                None,
+                None,
+            )
+            .await
+            .unwrap_err();
+
+        for refused in [shared, saved, tested, shared_test] {
+            assert_eq!(refused.code(), "transport.tunnel_command_unsupported");
+        }
+        assert_eq!(without.code(), "keyring.secret_not_stored");
     }
 
     #[tokio::test]

@@ -9,16 +9,47 @@ import TableProPluginKit
 import TableProSSHConfig
 
 extension DatabaseConnection {
-    // Device-local transports and the tunnel command are left out: a Replace restores them and sync never carries them.
+    // Device-local transports stay out: a Replace restores them and sync never carries them. A tunnel preset counts only
+    // on a shared row, so moving it asks again while this Mac's own rows keep the approvals recorded without it.
     var destination: ConnectionDestination {
-        ConnectionDestination(
+        var fields = additionalFields
+        fields[Self.tunnelPresetFieldKey] = isSharedRow ? tunnelPresetDestination : nil
+        return ConnectionDestination(
             type: type.rawValue,
             host: host,
             port: port,
             transport: destinationTransport,
             tunnel: destinationTunnel,
-            additionalFields: additionalFields
+            additionalFields: fields
         )
+    }
+
+    // A stored field under this key never counts.
+    static let tunnelPresetFieldKey = "tablepro.tunnelCommandPreset"
+
+    // Length-prefixed so no value forges the next; a tag never as the instance it resolved to; no custom command.
+    var tunnelPresetDestination: String? {
+        guard let config = resolvedTunnelCommandConfig else { return nil }
+        let trimmed = { (value: String) in value.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let members: [String]
+        switch config.method {
+        case .kubectl:
+            members = [
+                config.method.rawValue,
+                trimmed(config.kubernetesResource),
+                trimmed(config.kubernetesNamespace),
+                trimmed(config.kubernetesContext)
+            ]
+        case .awsSSM:
+            let target = switch config.awsTargetKind {
+            case .instance: [SSMTargetKind.instance.rawValue, trimmed(config.awsTarget)]
+            case .tag: [SSMTargetKind.tag.rawValue, trimmed(config.awsTagKey), trimmed(config.awsTagValue)]
+            }
+            members = [config.method.rawValue] + target + [trimmed(config.awsProfile), trimmed(config.awsRegion)]
+        case .custom:
+            return nil
+        }
+        return members.map { String($0.utf8.count) + ":" + $0 }.joined()
     }
 
     // Read through the linked SSH profile as it stands now, which is where the next connect dials.

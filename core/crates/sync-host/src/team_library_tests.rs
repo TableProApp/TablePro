@@ -289,3 +289,111 @@ fn a_published_copy_the_library_moved_since_names_no_secret() {
     assert!(still_goes_where_published(&held, &[], &moved, DriverNames::Mac).is_none());
     assert!(still_goes_where_published(&held, &[], &other, DriverNames::Mac).is_none());
 }
+
+fn team_item(tunnel: Value) -> TeamItem {
+    TeamItem {
+        item: tablepro_storage::TeamLibraryItem {
+            kind: TeamLibraryKind::Connection,
+            id: Uuid::from_u128(1).to_string(),
+            fields: json!({"name": "Shop", "host": "db.internal", "port": 5432, "database": "shop", "username": "app",
+                "type": "PostgreSQL", "tunnelCommand": tunnel}),
+        },
+        updated_by: None,
+        updated_at_ms: None,
+    }
+}
+
+fn shown(tunnel: Value) -> Option<SavedConnection> {
+    item_connection(&team_item(tunnel), DriverNames::Mac)
+}
+
+fn ssm(target: &str) -> Value {
+    json!({"method": "awsSSM", "awsTargetKind": "instance", "awsTarget": target, "awsProfile": "work",
+        "awsRegion": "eu-west-1"})
+}
+
+fn tag(key: &str, value: &str) -> Value {
+    json!({"method": "awsSSM", "awsTargetKind": "tag", "awsTagKey": key, "awsTagValue": value})
+}
+
+// 0126: documented targets, tags and plain kubectl values show with their tunnel.
+#[test]
+fn a_team_preset_kubectl_and_aws_read_as_meant_shows_with_its_tunnel() {
+    for tunnel in [
+        ssm("i-0123abcd"),
+        ssm("i-0123456789abcdef0"),
+        ssm(" i-0123456789abcdef0 "),
+        ssm("mi-0123456789abcdef0"),
+        ssm("ecs:prod_0123456789abcdef_0123456789abcdef-1234"),
+        ssm("sagemaker-cluster:aa11bbbbb222_controller-group-i-111222333444555aa"),
+        json!({"method": "awsSSM", "awsTarget": "i-0123456789abcdef0"}),
+        tag("Name", "bastion"),
+        tag("aws:cloudformation:stack-name", "Prod Stack, eu-west-1 (blue)"),
+        tag(&"k".repeat(128), &"v".repeat(256)),
+        json!({"method": "kubectl", "kubernetesResource": "svc/postgres", "kubernetesNamespace": "db",
+            "kubernetesContext": "arn:aws:eks:eu-west-1:123456789012:cluster/prod"}),
+    ] {
+        let saved = shown(tunnel.clone()).unwrap_or_else(|| panic!("refused {tunnel}"));
+        assert!(saved.device.tunnel_command.is_some(), "{tunnel}");
+    }
+}
+
+// The CLI reads a `file://` target as a file, so only a documented form passes.
+#[test]
+fn a_team_preset_kubectl_or_aws_would_misread_is_refused() {
+    let mut refused = vec![
+        ssm(""),
+        ssm("i-0123"),
+        ssm("i-0123456789ABCDEF0"),
+        ssm("i-0123456789abcdef0 --profile=admin"),
+        ssm("--target=i-0123456789abcdef0"),
+        ssm("mi-0123abcd"),
+        ssm("ecs:"),
+        ssm("ecs:prod/../x"),
+        ssm("file://~/.aws/credentials"),
+        ssm("FILE://~/.aws/credentials"),
+        ssm("fileb:///etc/hosts"),
+        ssm("FileB://x"),
+        ssm("web-bastion"),
+        tag("", "bastion"),
+        tag("   ", "bastion"),
+        tag("Name", ""),
+        tag("Name", "  "),
+        tag(&"k".repeat(129), "bastion"),
+        tag("Name", &"v".repeat(257)),
+        json!({"method": "awsSSM", "awsTargetKind": "group", "awsTarget": "i-0123456789abcdef0"}),
+        json!({"method": "awsSSM", "awsTargetKind": 1, "awsTarget": "i-0123456789abcdef0"}),
+        json!({"method": "kubectl", "kubernetesResource": "--kubeconfig=/tmp/evil"}),
+        json!({"method": "kubectl", "kubernetesResource": "svc/postgres", "kubernetesNamespace": "-n"}),
+        json!({"method": "kubectl", "kubernetesResource": "svc/postgres", "kubernetesContext": "prod admin"}),
+    ];
+    for (member, value) in [("awsProfile", "--debug"), ("awsRegion", "eu west 1")] {
+        let mut flagged = ssm("i-0123456789abcdef0");
+        flagged[member] = json!(value);
+        refused.push(flagged.clone());
+        let mut tagged = tag("Name", "bastion");
+        tagged[member] = json!(value);
+        refused.push(tagged);
+    }
+    for tunnel in refused {
+        assert!(shown(tunnel.clone()).is_none(), "{tunnel}");
+    }
+}
+
+// Earlier builds showed these rows with no tunnel, so hiding them would lose a working connection.
+#[test]
+fn what_no_team_runs_leaves_the_row_shown_without_a_tunnel() {
+    let mut tagged = tag("Name", "bastion");
+    tagged["awsTarget"] = json!("file://~/.aws/credentials");
+    tagged["kubernetesResource"] = json!("--kubeconfig=/tmp/evil");
+    tagged["command"] = json!("rm -rf ~");
+
+    assert!(shown(tagged).is_some());
+    for tunnel in [
+        json!({"method": "custom", "command": "/usr/bin/env TOKEN=x nc db ${LOCAL_PORT}"}),
+        json!({"method": "socat", "awsTarget": "--x"}),
+    ] {
+        let saved = shown(tunnel.clone()).unwrap_or_else(|| panic!("refused {tunnel}"));
+        assert_eq!(saved.device.tunnel_command, None, "{tunnel}");
+    }
+}
