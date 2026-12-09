@@ -13070,7 +13070,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld đã thêm"
+            "value" : "%lld thêm mới"
           }
         },
         "zh-Hans" : {
@@ -20158,7 +20158,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bộ lọc viết bằng ngôn ngữ của chính database này"
+            "value" : "Bộ lọc viết bằng ngôn ngữ riêng của cơ sở dữ liệu này"
           }
         },
         "zh-Hans" : {
@@ -30243,7 +30243,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cũng đang cập nhật"
+            "value" : "Cập nhật kèm theo"
           }
         },
         "zh-Hans" : {
