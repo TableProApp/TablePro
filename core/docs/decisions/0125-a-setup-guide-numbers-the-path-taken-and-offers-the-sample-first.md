@@ -27,7 +27,7 @@ The guide numbers each page by its place in the path the current choice leads th
 
 ## Consequences
 
-- The macOS app follows this in #PRNUM: `SetupGuideModel.path`, `position(of:)` and `stepCount`, and its origin tiles in this order.
+- The macOS app follows this in #4941: `SetupGuideModel.path`, `position(of:)` and `stepCount`, and its origin tiles in this order.
 - The Linux app (`linux/crates/app/src/ui/setup_guide/hero.rs`, a fixed `STEPS`) and the Windows app (`SetupView.xaml.cs`, `StepCount`) keep fixed numbers until each follows this rule in its own change, as do their origin choices and default.
 - The iOS app shows no step numbers and selects nothing on its origin page; it lists the sample first when it next changes that page.
 
