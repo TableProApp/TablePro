@@ -784,7 +784,7 @@ struct AccountSettingsModelTests {
         let checks = fixture.backend.refreshCount
         let checkout = fixture.services.portal.portalBuy(plan: nil, source: "app-settings", account: "acct_test")
 
-        model.buyLicense()
+        model.buy(LicensePurchase.offer(.settings, state: fixture.services.access.state))
         #expect(opened.urls == [checkout])
         #expect(checkout.absoluteString == "https://account.tablepro.app/buy?utm_source=app-settings&account=acct_test")
         await model.refreshOnVisit()

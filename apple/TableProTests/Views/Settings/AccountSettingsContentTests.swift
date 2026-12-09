@@ -1,5 +1,6 @@
 import Foundation
 @testable import TablePro
+import TableProFFI
 import Testing
 
 struct AccountSettingsContentTests {
@@ -151,7 +152,7 @@ struct AccountSettingsContentTests {
         #expect(plan.owner == "Personal")
         #expect(plan.status == .lifetime)
         #expect(plan.billing == URL(string: "http://account.localhost:5284/billing"))
-        #expect(!content.isFree)
+        #expect(content.freePlanPurchase == nil)
         #expect(content.notices.isEmpty)
         let verification = try #require(content.verification)
         #expect(verification.verifiedAt == Self.now.addingTimeInterval(-2 * 60 * 60))
@@ -215,11 +216,15 @@ struct AccountSettingsContentTests {
         #expect(try #require(online.plans.first).title == "Pro, Monthly")
     }
 
-    @Test("A signed-in account without licenses is on Free")
-    func free() {
-        let content = Self.make(AccountState(isSignedIn: true, entitlement: Self.entitlement([]), refresh: .succeeded(Self.now)))
+    @Test("A signed-in account without licenses is on Free, and its plan section offers Buy a License for Settings")
+    func free() throws {
+        let state = Self.withCoreGate(AccountState(isSignedIn: true, entitlement: Self.entitlement([]), refresh: .succeeded(Self.now)))
+        let content = Self.make(state)
 
-        #expect(content.isFree)
+        let purchase = try #require(content.freePlanPurchase)
+        #expect(purchase.referrer == .settings)
+        #expect(purchase.title == "Buy a License")
+        #expect(purchase.url == LicensePurchase.url(.settings, state: state))
         #expect(content.plans.isEmpty)
     }
 
@@ -359,7 +364,7 @@ struct AccountSettingsContentTests {
 
         #expect(content.notices == [.verificationFailed(message: AccountError.network("offline").friendlyDescription)])
         #expect(content.plans.isEmpty)
-        #expect(!content.isFree)
+        #expect(content.freePlanPurchase == nil)
     }
 
     @Test("device_limit_reached hides the plan and offers to choose a device")
@@ -368,7 +373,7 @@ struct AccountSettingsContentTests {
 
         #expect(content.notices == [.deviceLimit])
         #expect(content.plans.isEmpty)
-        #expect(!content.isFree)
+        #expect(content.freePlanPurchase == nil)
     }
 
     @Test("Plans, cycles, statuses and roles the app does not know read as neutral text")
@@ -519,6 +524,6 @@ struct AccountSettingsContentTests {
         let withoutLicenses = Self.make(AccountState(
             isSignedIn: true, entitlement: Self.entitlement([]), refresh: .succeeded(Self.now), server: Self.companyServer
         ))
-        #expect(!withoutLicenses.isFree)
+        #expect(withoutLicenses.freePlanPurchase == nil)
     }
 }

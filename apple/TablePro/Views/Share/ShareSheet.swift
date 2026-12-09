@@ -8,6 +8,7 @@ import TableProFFI
 
 internal struct ShareSheet: View {
     @StateObject private var model: ShareSheetModel
+    @ObservedObject private var featureAccess = FeatureAccess.shared
     @State private var linkToRevoke: ShareLink?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -420,8 +421,8 @@ internal struct ShareSheet: View {
 
     @ViewBuilder
     private var plansLink: some View {
-        if model.showsPlansLink {
-            LicensePurchaseLink(referrer: .share)
+        if let offer = model.purchaseOffer(state: featureAccess.state) {
+            LicensePurchaseLink(offer: offer)
                 .accessibilityIdentifier("share-sheet-buy-license")
                 .fixedSize()
         }

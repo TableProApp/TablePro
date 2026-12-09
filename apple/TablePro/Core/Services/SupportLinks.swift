@@ -57,6 +57,10 @@ internal enum LicensePurchase {
             : String(localized: "Opens the pricing page in your browser.")
     }
 
+    static func offer(_ referrer: SupportReferrerArg, state: AccountState) -> LicensePurchaseOffer {
+        LicensePurchaseOffer(referrer: referrer, title: title, url: url(referrer, state: state), hint: hint(state: state))
+    }
+
     // A company server's portal sells nothing.
     private static func buysForAccount(_ state: AccountState) -> Bool {
         state.isSignedIn && state.server.isProduction
@@ -66,5 +70,21 @@ internal enum LicensePurchase {
     private static func plan(for referrer: SupportReferrerArg, state: AccountState) -> String? {
         guard case .gate(let code) = referrer, let feature = ProFeature(rawValue: code) else { return nil }
         return state.plans[feature]
+    }
+}
+
+// What a buy control shows and opens. Only LicensePurchase makes one, and a surface's model hands it to the control, so a
+// test reads what the surface offers.
+internal struct LicensePurchaseOffer: Equatable {
+    let referrer: SupportReferrerArg
+    let title: String
+    let url: URL
+    let hint: String
+
+    fileprivate init(referrer: SupportReferrerArg, title: String, url: URL, hint: String) {
+        self.referrer = referrer
+        self.title = title
+        self.url = url
+        self.hint = hint
     }
 }

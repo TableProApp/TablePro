@@ -7,6 +7,7 @@
 //  them; these pin what the Mac receives from it.
 //
 
+import AppKit
 import Foundation
 @testable import TablePro
 import TableProFFI
@@ -33,9 +34,7 @@ struct SupportLinksTests {
         }
     }
 
-    /// Written `#pricing?ref=…` the parameter is part of the fragment, which never reaches the
-    /// server and never appears in `location.search`, so nothing can read it. The query has to
-    /// come first.
+    // Written `#pricing?ref=…`, the parameter is part of the fragment, which never reaches the server or `location.search`.
     @Test("No pricing link hides its parameter inside the fragment")
     func pricingQueryPrecedesTheFragment() throws {
         for referrer in Self.everyReferrer {
@@ -47,8 +46,7 @@ struct SupportLinksTests {
         }
     }
 
-    /// GitHub Sponsors reads `metadata_<key>` and ignores `ref`, and it caps a value at 100
-    /// characters of alphanumerics, dashes and underscores.
+    // GitHub Sponsors reads `metadata_<key>`, ignores `ref`, and caps a value at 100 alphanumerics, dashes and underscores.
     @Test("Every sponsor link uses the parameter GitHub Sponsors actually records")
     func sponsorLinksUseGitHubMetadata() throws {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
@@ -73,8 +71,7 @@ struct SupportLinksTests {
         #expect(Set(values).count == values.count)
     }
 
-    /// The site keeps each code with its orders, so a code once shipped never changes. iCloud Sync
-    /// reads `app-gate-icloud-sync` from the feature code, as the other apps send it.
+    // The site keeps each code with its orders, so a shipped code never changes.
     @Test("The Mac sends the codes the site already records, a gate's from its feature code")
     func codesAreTheShippedOnes() {
         #expect(SupportLinks.code(.ask) == "app-ask")
@@ -102,7 +99,6 @@ struct SupportLinksTests {
         let signedOut = AccountState()
         #expect(LicensePurchase.title == "Buy a License")
         #expect(LicenseNoticeAction.purchase.title == LicensePurchase.title)
-        #expect(LicenseNoticeAction.purchase.opensPurchase)
         #expect(LicensePurchase.hint(state: signedOut) == "Opens the pricing page in your browser.")
         for referrer in Self.everyReferrer {
             #expect(LicensePurchase.url(referrer, state: signedOut) == SupportLinks.pricing(referrer))
@@ -165,9 +161,8 @@ struct SupportLinksTests {
         #expect(unknown.queryItems == [URLQueryItem(name: "utm_source", value: "app-gate-compare-sync")])
     }
 
-    @Test("Signed in to a company server, whose portal sells nothing, an ask to buy opens the pricing page")
-    func companyServerOpensThePricingPage() throws {
-        let company = AccountServer(
+    private static func companyServer() throws -> AccountServer {
+        AccountServer(
             apiOrigin: try #require(URL(string: "https://api.example.com")),
             accountOrigin: try #require(URL(string: "https://account.example.com")),
             host: "example.com",
@@ -175,36 +170,56 @@ struct SupportLinksTests {
             isManaged: true,
             othersAllowed: false
         )
-        let state = AccountState(isSignedIn: true, server: company)
+    }
+
+    @Test("Signed in to a company server, whose portal sells nothing, an ask to buy opens the pricing page")
+    func companyServerOpensThePricingPage() throws {
+        let state = AccountState(isSignedIn: true, server: try Self.companyServer())
         #expect(LicensePurchase.hint(state: state) == "Opens the pricing page in your browser.")
         for referrer in Self.everyReferrer {
             #expect(LicensePurchase.url(referrer, state: state) == SupportLinks.pricing(referrer))
         }
     }
 
-    // A new entry point that brought its own label or link would pass the test above, so the app source is read too.
-    @Test("Only LicensePurchase names a purchase label or builds the pricing link")
-    func purchaseLabelAndPageHaveOneHome() throws {
-        var app = URL(fileURLWithPath: #filePath)
-        for _ in 0..<4 { app.deleteLastPathComponent() }
-        app.appendPathComponent("TablePro")
-        let home = app.appendingPathComponent("Core/Services/SupportLinks.swift").standardizedFileURL.path
-        let owned = ["\"Buy a License\"", "SupportLinks.pricing("]
-        let retired = ["\"Purchase License\"", "\"Upgrade Plan\"", "\"Upgrade to %@\"", "\"Upgrade…\"", "\"View Plans…\"", "\"See Plans\""]
-        let files = try #require(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
-        var scanned = 0
-        for case let file as URL in files where file.pathExtension == "swift" {
-            let source = try String(contentsOf: file, encoding: .utf8)
-            scanned += 1
-            for term in retired {
-                #expect(!source.contains(term), "\(file.lastPathComponent) shows \(term)")
-            }
-            guard file.standardizedFileURL.path != home else { continue }
-            for term in owned {
-                #expect(!source.contains(term), "\(file.lastPathComponent) uses \(term) instead of LicensePurchase")
+    private static func expectOffer(
+        _ offer: LicensePurchaseOffer?,
+        from referrer: SupportReferrerArg,
+        state: AccountState,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        #expect(offer?.referrer == referrer, sourceLocation: sourceLocation)
+        #expect(offer?.title == "Buy a License", sourceLocation: sourceLocation)
+        #expect(offer?.url == LicensePurchase.url(referrer, state: state), sourceLocation: sourceLocation)
+        #expect(offer?.hint == LicensePurchase.hint(state: state), sourceLocation: sourceLocation)
+    }
+
+    // A place to buy that is not listed here still has its own label and page kept out by the purchase_label_home and
+    // retired_purchase_label SwiftLint rules.
+    @MainActor
+    @Test("Every place that asks to buy offers Buy a License and LicensePurchase's page for that place")
+    func everyPlaceOffersThePurchase() throws {
+        let states = [AccountState(), AccountState(isSignedIn: true), AccountState(isSignedIn: true, server: try Self.companyServer())]
+        for state in states {
+            Self.expectOffer(SupportView.purchaseOffer(referrer: .support, state: state), from: .support, state: state)
+            for feature in ProFeature.allCases {
+                let referrer = SupportReferrerArg.gate(feature: feature.rawValue)
+                Self.expectOffer(LicenseNoticeAction.purchase.purchaseOffer(from: referrer, state: state), from: referrer, state: state)
             }
         }
-        #expect(scanned > 100)
+        let signedOut = AccountState()
+        Self.expectOffer(AccountFeaturesPage.purchaseOffer(state: signedOut), from: .settings, state: signedOut)
+        #expect(SupportAskSheetPresenter.makeAlert(usageDays: 30, offersSignIn: true).buttons.first?.title == LicensePurchase.title)
+        #expect(SettingsNavigation.panes(matching: LicensePurchase.title) == [.account])
+    }
+
+    @Test("A place that has nothing to sell offers no purchase")
+    func noOfferWhereNothingIsSold() throws {
+        #expect(SupportView.purchaseOffer(referrer: .support, state: AccountState(hasPaid: true)) == nil)
+        #expect(AccountFeaturesPage.purchaseOffer(state: AccountState(isSignedIn: true)) == nil)
+        #expect(AccountFeaturesPage.purchaseOffer(state: AccountState(server: try Self.companyServer())) == nil)
+        for action in [LicenseNoticeAction.signIn, .renewSignIn, .retryValidation, .openAccountSettings(page: nil)] {
+            #expect(action.purchaseOffer(from: .settings, state: AccountState()) == nil, "\(action)")
+        }
     }
 
     @Test("The licensing guide is the docs page")

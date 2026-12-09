@@ -1,4 +1,5 @@
 import Foundation
+import TableProFFI
 
 internal enum LicenseNoticeAction: Equatable {
     case signIn
@@ -20,10 +21,10 @@ internal enum LicenseNoticeAction: Equatable {
         }
     }
 
-    var opensPurchase: Bool {
+    func purchaseOffer(from referrer: SupportReferrerArg, state: AccountState) -> LicensePurchaseOffer? {
         switch self {
-        case .purchase: true
-        case .signIn, .renewSignIn, .retryValidation, .openAccountSettings: false
+        case .purchase: LicensePurchase.offer(referrer, state: state)
+        case .signIn, .renewSignIn, .retryValidation, .openAccountSettings: nil
         }
     }
 }

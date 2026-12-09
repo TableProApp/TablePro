@@ -79,8 +79,8 @@ struct SupportView: View {
     @ViewBuilder
     private var actions: some View {
         HStack(spacing: 12) {
-            if featureAccess.supportAudience == .prospect {
-                LicensePurchaseLink(referrer: referrer)
+            if let offer = Self.purchaseOffer(referrer: referrer, state: featureAccess.state) {
+                LicensePurchaseLink(offer: offer)
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("support-buy-license")
             }
@@ -90,6 +90,11 @@ struct SupportView: View {
                 .accessibilityIdentifier("support-sponsor")
         }
         .controlSize(.large)
+    }
+
+    nonisolated static func purchaseOffer(referrer: SupportReferrerArg, state: AccountState) -> LicensePurchaseOffer? {
+        guard FeatureAccess.resolveSupportAudience(state: state) == .prospect else { return nil }
+        return LicensePurchase.offer(referrer, state: state)
     }
 }
 
