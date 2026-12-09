@@ -122,13 +122,17 @@ impl FakeConnection {
     where
         T: Clone,
     {
-        CallCounters::record(counter);
-        lock(&self.calls).push(ObservedCall {
-            method,
-            cancel: options.cancel().clone(),
-            deadline: options.deadline(),
-            sql: sql.map(str::to_owned),
-        });
+        {
+            let mut calls = lock(&self.calls);
+            calls.push(ObservedCall {
+                method,
+                cancel: options.cancel().clone(),
+                deadline: options.deadline(),
+                sql: sql.map(str::to_owned),
+            });
+            // Counted under the lock, so a test on another thread that sees the count also sees the call.
+            CallCounters::record(counter);
+        }
         if self.closed.is_cancelled() {
             CallCounters::record(&self.counters.stopped);
             return Err(DriverError::Cancelled);
