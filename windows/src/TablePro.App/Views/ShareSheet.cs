@@ -120,6 +120,11 @@ internal sealed class ShareSheet
         _subject = subject;
         _closing = closing;
         _content = new SharedContent(subject.Sql, subject.Rows, subject.Columns, subject.TotalRows, null);
+        foreach (var tag in new[] { _expiresPro, _passwordPro, _downloadPro })
+        {
+            tag.Click += OnProTag;
+        }
+
         _dialog = new ContentDialog
         {
             RequestedTheme = owner.ActualTheme,
@@ -321,7 +326,6 @@ internal sealed class ShareSheet
         var tag = new HyperlinkButton
         {
             Content = Strings.Get("ProTag"),
-            NavigateUri = Support.Page(SupportPage.Pricing, SupportReferrer.Share),
             VerticalAlignment = VerticalAlignment.Bottom,
             Visibility = Visibility.Collapsed,
         };
@@ -340,6 +344,10 @@ internal sealed class ShareSheet
         row.Children.Add(tag);
         return row;
     }
+
+    // Read at the click: a sign-in from this sheet moves it from the pricing page to the account's checkout.
+    private async void OnProTag(object sender, RoutedEventArgs e) =>
+        await Launcher.LaunchUriAsync(_workbench.Purchase(SupportReferrer.Share).Url);
 
     // A sign-in or sign-out changes what the sheet can offer; a refresh that keeps the stage changes nothing here.
     private void OnAccountChanged(object? sender, EventArgs e)

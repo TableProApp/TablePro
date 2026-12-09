@@ -8,6 +8,16 @@ public enum SupportPage
     Sponsors,
 }
 
+public enum PurchasePage
+{
+    // The account portal's checkout, which buys for the account signed in there.
+    Checkout,
+    Pricing,
+}
+
+// Where Buy a license opens, and which page that is for the hint beside it (core 0124).
+public sealed record SupportPurchase(PurchasePage Page, Uri Url);
+
 // Where a purchase or support link was clicked, which the site counts orders by; a gate names its feature code.
 public sealed class SupportReferrer
 {
@@ -81,6 +91,17 @@ public static class Support
         var tag = page == SupportPage.Sponsors ? Native.SupportPageTag.Sponsors : Native.SupportPageTag.Pricing;
         return new Uri(Native.CoreMethods.SupportPageUrl(tag, referrer.Value));
     }
+
+    // Before the account has opened, or where it could not; TableProAccount.Purchase once it has.
+    public static SupportPurchase SignedOutPurchase(SupportReferrer referrer)
+    {
+        ArgumentNullException.ThrowIfNull(referrer);
+        return FromCore(Native.CoreMethods.SupportPurchaseSignedOut(referrer.Value));
+    }
+
+    internal static SupportPurchase FromCore(Native.PurchaseInfo purchase) => new(
+        purchase.Page == Native.PurchasePageTag.Checkout ? PurchasePage.Checkout : PurchasePage.Pricing,
+        new Uri(purchase.Url));
 
     private static TimeSpan Seconds(ulong seconds) => TimeSpan.FromSeconds(seconds);
 

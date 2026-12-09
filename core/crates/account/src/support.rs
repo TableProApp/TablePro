@@ -1,11 +1,10 @@
-//! Who TablePro asks to buy a license, when, and where every purchase or support link goes.
-//!
-//! Each app stores the counts its own way and draws the ask with its own control; the rules and the links are here
-//! once, so every app asks the same people on the same days and every order says where it came from.
+// Each app stores the counts its own way and draws the ask with its own control; the rules and the links are here once,
+// so every app asks the same people on the same days and every order says where it came from.
 
 use std::time::Duration;
 
 use chrono::{Days, NaiveDate};
+use url::Url;
 
 use crate::account_status::{AccountStatus, EntitlementProblem};
 use crate::server::ServerInfo;
@@ -191,6 +190,75 @@ pub fn page_url(page: SupportPage, referrer: &Referrer) -> String {
         // GitHub Sponsors ignores `ref` and reports `metadata_<key>` in its transaction export.
         SupportPage::Sponsors => format!("{SPONSORS_PAGE}?metadata_campaign={code}"),
     }
+}
+
+// Where Buy a License opens. Each app says which in the hint beside its label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PurchasePage {
+    // The account portal's checkout, which buys for the account signed in there.
+    Checkout,
+    Pricing,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Purchase {
+    pub page: PurchasePage,
+    pub url: String,
+}
+
+impl Purchase {
+    // Before the account has opened, or where it could not.
+    pub fn signed_out(referrer: &Referrer) -> Self {
+        Self {
+            page: PurchasePage::Pricing,
+            url: page_url(SupportPage::Pricing, referrer),
+        }
+    }
+}
+
+// The pricing page checks out a guest, whose order goes to the account of the email that paid, so a signed-in account
+// buys through its portal's checkout. A company server's portal sells nothing, and one whose discovery has not run
+// names no portal yet. A development stack sells as tablepro.app does. `plan` is the plan a gate sells (0113); with
+// none the checkout opens Pro.
+pub fn purchase(status: &AccountStatus, server: &ServerInfo, referrer: &Referrer, plan: Option<&str>) -> Purchase {
+    let AccountStatus::SignedIn(signed_in) = status else {
+        return Purchase::signed_out(referrer);
+    };
+    // The portal compares it with the browser's own account and offers to switch; it reads nothing else by it.
+    let account = signed_in
+        .entitlement
+        .as_ref()
+        .map(|entitlement| entitlement.claims().sub.as_str());
+    server
+        .account_origin
+        .as_deref()
+        .filter(|_| !server.is_company)
+        .and_then(|portal| checkout_url(portal, referrer, plan, account))
+        .map_or_else(
+            || Purchase::signed_out(referrer),
+            |url| Purchase {
+                page: PurchasePage::Checkout,
+                url,
+            },
+        )
+}
+
+// The portal's `/buy` opens its checkout over Billing, as the server's own sign-in links do; `utm_source` keeps the
+// place on the order as the pricing page's `ref` does.
+fn checkout_url(portal: &str, referrer: &Referrer, plan: Option<&str>, account: Option<&str>) -> Option<String> {
+    let mut url = Url::parse(portal).ok()?;
+    url.path_segments_mut().ok()?.pop_if_empty().push("buy");
+    {
+        let mut query = url.query_pairs_mut();
+        if let Some(plan) = plan {
+            query.append_pair("plan", plan);
+        }
+        query.append_pair("utm_source", &referrer.code());
+        if let Some(account) = account {
+            query.append_pair("account", account);
+        }
+    }
+    Some(url.into())
 }
 
 #[cfg(test)]
@@ -483,5 +551,130 @@ mod tests {
             page_url(SupportPage::Sponsors, &Referrer::About),
             "https://github.com/sponsors/datlechin?metadata_campaign=app-about"
         );
+    }
+
+    fn with_portal(kind: Kind, portal: &str) -> ServerInfo {
+        ServerInfo {
+            account_origin: Some(portal.to_owned()),
+            ..server(kind)
+        }
+    }
+
+    fn every_referrer() -> [Referrer; 8] {
+        [
+            Referrer::Ask,
+            Referrer::Support,
+            Referrer::Sidebar,
+            Referrer::Welcome,
+            Referrer::About,
+            Referrer::Settings,
+            Referrer::Share,
+            Referrer::Gate("team_library".to_owned()),
+        ]
+    }
+
+    #[test]
+    fn signed_out_or_with_an_offline_file_every_purchase_opens_the_pricing_page() {
+        let production = with_portal(Kind::Production, "https://account.tablepro.app");
+        let offline = AccountStatus::Offline(Box::new(entitlement(true, TimeDelta::days(14))));
+
+        for referrer in every_referrer() {
+            let pricing = Purchase {
+                page: PurchasePage::Pricing,
+                url: page_url(SupportPage::Pricing, &referrer),
+            };
+            assert_eq!(
+                purchase(&AccountStatus::SignedOut, &production, &referrer, Some("team")),
+                pricing
+            );
+            assert_eq!(purchase(&offline, &production, &referrer, None), pricing);
+            assert_eq!(Purchase::signed_out(&referrer), pricing);
+        }
+    }
+
+    #[test]
+    fn signed_in_every_purchase_opens_the_portal_checkout_tagged_with_the_place() {
+        let production = with_portal(Kind::Production, "https://account.tablepro.app");
+
+        for referrer in every_referrer() {
+            assert_eq!(
+                purchase(&signed_in(None, None), &production, &referrer, None),
+                Purchase {
+                    page: PurchasePage::Checkout,
+                    url: format!("https://account.tablepro.app/buy?utm_source={}", referrer.code()),
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn a_gate_buys_the_plan_that_unlocks_its_feature() {
+        let production = with_portal(Kind::Production, "https://account.tablepro.app");
+        let gate = Referrer::Gate("team_library".to_owned());
+
+        assert_eq!(
+            purchase(&signed_in(None, None), &production, &gate, Some("team")).url,
+            "https://account.tablepro.app/buy?plan=team&utm_source=app-gate-team-library"
+        );
+        assert_eq!(
+            purchase(&signed_in(None, None), &production, &gate, Some("a plan&b")).url,
+            "https://account.tablepro.app/buy?plan=a+plan%26b&utm_source=app-gate-team-library"
+        );
+    }
+
+    // The portal tells the person when the browser is signed in to another account, from this ID alone.
+    #[test]
+    fn the_checkout_names_the_account_the_app_is_signed_in_as() {
+        let production = with_portal(Kind::Production, "https://account.tablepro.app");
+        let free = signed_in(Some(entitlement(false, TimeDelta::days(14))), None);
+        let gate = Referrer::Gate("team_library".to_owned());
+
+        assert_eq!(
+            purchase(&free, &production, &Referrer::Settings, None).url,
+            "https://account.tablepro.app/buy?utm_source=app-settings&account=acct_01k8d6wk00f8xsr79e7x052rkk"
+        );
+        assert_eq!(
+            purchase(&free, &production, &gate, Some("team")).url,
+            "https://account.tablepro.app/buy?plan=team&utm_source=app-gate-team-library\
+             &account=acct_01k8d6wk00f8xsr79e7x052rkk"
+        );
+        assert!(
+            !purchase(
+                &free,
+                &with_portal(Kind::Company, "https://account.example.com"),
+                &Referrer::Settings,
+                None
+            )
+            .url
+            .contains("acct_")
+        );
+    }
+
+    #[test]
+    fn a_development_stack_sells_through_its_own_portal() {
+        let development = with_portal(Kind::Development, "http://account.localhost:5284");
+
+        assert_eq!(
+            purchase(&signed_in(None, None), &development, &Referrer::Settings, None),
+            Purchase {
+                page: PurchasePage::Checkout,
+                url: "http://account.localhost:5284/buy?utm_source=app-settings".to_owned(),
+            }
+        );
+    }
+
+    // A company server's portal sells nothing, and before its discovery has run there is no portal to open.
+    #[test]
+    fn a_company_server_or_no_portal_opens_the_pricing_page() {
+        let company = with_portal(Kind::Company, "https://account.example.com");
+        let undiscovered = server(Kind::Company);
+        let nameless = server(Kind::Production);
+
+        for server in [company, undiscovered, nameless] {
+            assert_eq!(
+                purchase(&signed_in(None, None), &server, &Referrer::Settings, None),
+                Purchase::signed_out(&Referrer::Settings)
+            );
+        }
     }
 }

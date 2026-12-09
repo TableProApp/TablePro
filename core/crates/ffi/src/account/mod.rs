@@ -28,8 +28,9 @@ pub use share::{
     ShareTeamInfo, SharedLinkInfo,
 };
 pub use support::{
-    CalendarDay, SupportAskAnswerTag, SupportAskStateInfo, SupportAskTimingInfo, SupportPageTag, SupportReferrerArg,
-    licensing_guide_url, support_ask_answer_code, support_ask_is_due, support_ask_is_quiet, support_ask_recorded_ask,
-    support_ask_recorded_query, support_ask_recorded_use, support_ask_timing, support_page_url, support_referrer_code,
+    CalendarDay, PurchaseInfo, PurchasePageTag, SupportAskAnswerTag, SupportAskStateInfo, SupportAskTimingInfo,
+    SupportPageTag, SupportReferrerArg, licensing_guide_url, support_ask_answer_code, support_ask_is_due,
+    support_ask_is_quiet, support_ask_recorded_ask, support_ask_recorded_query, support_ask_recorded_use,
+    support_ask_timing, support_page_url, support_purchase_signed_out, support_referrer_code,
 };
 pub use web_authenticator::HostWebAuthenticator;

@@ -216,6 +216,14 @@ public sealed class TableProAccount : IDisposable
         return _service.PlanFor(feature);
     }
 
+    // Signed in to a server that sells, the portal's checkout for this account, a gate's with the plan that unlocks its
+    // feature; otherwise the pricing page (core 0124).
+    public SupportPurchase Purchase(SupportReferrer referrer)
+    {
+        ArgumentNullException.ThrowIfNull(referrer);
+        return Support.FromCore(_service.Purchase(referrer.Value));
+    }
+
     // Resumes on the caller's context; changes that come while it is busy are read as one. Read once.
     public async IAsyncEnumerable<AccountStatus> ReadStatusChangesAsync(
         [EnumeratorCancellation] CancellationToken cancellationToken = default)

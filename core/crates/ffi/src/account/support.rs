@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use chrono::{Datelike, NaiveDate};
-use tablepro_account::support::{self, AskAnswer, Referrer, SupportAskState, SupportPage};
+use tablepro_account::support::{self, AskAnswer, Purchase, PurchasePage, Referrer, SupportAskState, SupportPage};
 
 // A local calendar date: the app reads its own clock and time zone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
@@ -53,6 +53,20 @@ pub enum SupportReferrerArg {
 pub enum SupportPageTag {
     Pricing,
     Sponsors,
+}
+
+// Where Buy a License opens, which the app's hint names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PurchasePageTag {
+    // The account portal's checkout, which buys for the account signed in there.
+    Checkout,
+    Pricing,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PurchaseInfo {
+    pub page: PurchasePageTag,
+    pub url: String,
 }
 
 // The same state when `today` is no date.
@@ -122,6 +136,12 @@ pub fn support_page_url(page: SupportPageTag, referrer: SupportReferrerArg) -> S
     support::page_url(page.into(), &referrer.into())
 }
 
+// Before the account has opened, or where it could not; `AccountService::purchase` once it has.
+#[uniffi::export]
+pub fn support_purchase_signed_out(referrer: SupportReferrerArg) -> PurchaseInfo {
+    Purchase::signed_out(&referrer.into()).into()
+}
+
 #[uniffi::export]
 pub fn licensing_guide_url() -> String {
     support::LICENSING_GUIDE.to_owned()
@@ -188,6 +208,18 @@ impl From<SupportReferrerArg> for Referrer {
             SupportReferrerArg::Settings => Self::Settings,
             SupportReferrerArg::Share => Self::Share,
             SupportReferrerArg::Gate { feature } => Self::Gate(feature),
+        }
+    }
+}
+
+impl From<Purchase> for PurchaseInfo {
+    fn from(purchase: Purchase) -> Self {
+        Self {
+            page: match purchase.page {
+                PurchasePage::Checkout => PurchasePageTag::Checkout,
+                PurchasePage::Pricing => PurchasePageTag::Pricing,
+            },
+            url: purchase.url,
         }
     }
 }
@@ -276,6 +308,17 @@ mod tests {
                 }
             ),
             "https://tablepro.app/?ref=app-gate-data-rewind#pricing"
+        );
+    }
+
+    #[test]
+    fn without_an_account_a_purchase_opens_the_pricing_page() {
+        assert_eq!(
+            support_purchase_signed_out(SupportReferrerArg::Settings),
+            PurchaseInfo {
+                page: PurchasePageTag::Pricing,
+                url: "https://tablepro.app/?ref=app-settings#pricing".to_owned(),
+            }
         );
     }
 }

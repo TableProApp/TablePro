@@ -1,6 +1,6 @@
 # 0032: The support ask from the core, a teaching tip and Support TablePro
 
-- **Status**: Accepted; supersedes the license ask and Referrers parts of [0023](0023-license-ask-and-paid-feature-gate.md)
+- **Status**: Accepted; supersedes the license ask and Referrers parts of [0023](0023-license-ask-and-paid-feature-gate.md); Upgrade... for a signed-in Free account and where a purchase link opens superseded by [core 0124](../../../core/docs/decisions/0124-buy-a-license-opens-the-account-s-checkout-signed-in.md)
 - **Date**: 2026-11-29
 
 ## Context

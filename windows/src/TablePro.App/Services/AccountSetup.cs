@@ -52,9 +52,6 @@ internal static class AccountSetup
 
     public static Uri SharedLinksPage(Uri portal) => new(portal, "shared-links");
 
-    // Where a signed-in Free account upgrades, as the macOS and Linux apps send it: the checkout knows the account.
-    public static Uri BillingPage(Uri portal) => new(portal, "billing");
-
 #if DEBUG
     private static AccountDevelopmentSetup? Development() => AccountDevelopmentSetup.Read(Environment.GetEnvironmentVariable);
 #endif

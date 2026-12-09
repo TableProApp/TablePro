@@ -66,9 +66,10 @@ public sealed partial class ShellTests
         app.FindByName("Not included", app.Find("PlanFeature_service_sync"));
         app.FindByName("Not included", app.Find("PlanFeature_team_library"));
         app.FindByName("Not included", app.Find("PlanFeature_shared_links"));
-        Assert.Equal("Buy a license", app.Find("BuyLicenseLink").Name);
-        // Upgrade... is for a signed-in Free account; signed out, Buy a license is the way to a plan.
-        Assert.True(app.TryFind("UpgradePlanLink") is null or { IsOffscreen: true });
+        var buy = app.Find("BuyLicenseLink");
+        Assert.Equal("Buy a license", buy.Name);
+        // Signed out, the link opens the pricing page, and its help text says so.
+        Assert.Equal("Opens the pricing page in your browser.", buy.Properties.HelpText.ValueOrDefault);
         Assert.Equal("Learn more about licensing", app.Find("LicensingGuideLink").Name);
         app.Screenshot("61-settings-account-features");
     }

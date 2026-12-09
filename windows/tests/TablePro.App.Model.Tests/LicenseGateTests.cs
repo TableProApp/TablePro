@@ -24,11 +24,11 @@ public sealed class LicenseGateTests
     }
 
     [Fact]
-    public void AnAccountWithoutTheFeatureIsOfferedAnUpgrade()
+    public void AnAccountWithoutTheFeatureIsOfferedToBuyALicense()
     {
         var notice = LicenseGate.For(Feature, FeatureAccess.NotIncluded, SignedIn());
 
-        Assert.Equal(new LicenseNotice(LicenseNoticeKind.NeedsPlan, LicenseAction.Upgrade), notice);
+        Assert.Equal(new LicenseNotice(LicenseNoticeKind.NeedsPlan, LicenseAction.Purchase), notice);
     }
 
     // E2E 0.89.0-beta.4: a Pro account read "Team Library needs a paid plan".
@@ -38,10 +38,10 @@ public sealed class LicenseGateTests
         var pro = SignedIn() with { HasPaid = true };
 
         Assert.Equal(
-            new LicenseNotice(LicenseNoticeKind.NeedsPlan, LicenseAction.Upgrade, Plan: "team", Paid: true),
+            new LicenseNotice(LicenseNoticeKind.NeedsPlan, LicenseAction.Purchase, Plan: "team", Paid: true),
             LicenseGate.For(PlanFeatures.TeamLibrary, FeatureAccess.NotIncluded, pro, "team"));
         Assert.Equal(
-            new LicenseNotice(LicenseNoticeKind.NeedsPlan, LicenseAction.Upgrade, Paid: true),
+            new LicenseNotice(LicenseNoticeKind.NeedsPlan, LicenseAction.Purchase, Paid: true),
             LicenseGate.For(PlanFeatures.TeamLibrary, FeatureAccess.NotIncluded, pro));
         Assert.Equal(
             new LicenseNotice(LicenseNoticeKind.NeedsPlan, LicenseAction.SignIn, LicenseAction.Purchase, Plan: "team"),

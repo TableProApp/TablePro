@@ -37,7 +37,7 @@ internal static class LicenseText
         };
     }
 
-    // The notice's own action or its alternative, naming the plan an upgrade buys when the notice names one.
+    // The notice's own action or its alternative. The title names the plan, so Buy a license never does.
     public static string Action(LicenseNotice notice, LicenseAction action)
     {
         ArgumentNullException.ThrowIfNull(notice);
@@ -45,8 +45,6 @@ internal static class LicenseText
         {
             LicenseAction.SignIn => Strings.Get("AccountSignIn"),
             LicenseAction.Purchase => Strings.Get("LicenseBuy"),
-            LicenseAction.Upgrade when PlanName(notice.Plan) is { } plan => Strings.Format("LicenseUpgradeTo", plan),
-            LicenseAction.Upgrade => Strings.Get("LicenseUpgrade"),
             LicenseAction.TryAgain => Strings.Get("AccountTryAgain"),
             _ => Strings.Get("LicenseOpenAccountSettings"),
         };
@@ -59,6 +57,11 @@ internal static class LicenseText
         null when notice.Paid => Strings.Format("LicenseNotInPlan", feature),
         null => Strings.Format("LicenseNeedsPlan", feature),
     };
+
+    // Says which page Buy a license opens, as the macOS app's hint does.
+    public static string PurchaseHint(PurchasePage page) => page == PurchasePage.Checkout
+        ? Strings.Get("PurchaseHintCheckout")
+        : Strings.Get("PurchaseHintPricing");
 
     // Null for a plan this build has no name for.
     private static string? PlanName(string? code) => code switch

@@ -15,9 +15,25 @@ public sealed partial class SettingsView
 
     private void ShowLicenseLinks()
     {
-        BuyLicenseLink.NavigateUri = Support.Page(SupportPage.Pricing, SupportReferrer.Settings);
-        UpgradePlanLink.NavigateUri = AccountSetup.BillingPage(_workbench.Portal);
         LicensingGuideLink.NavigateUri = Support.LicensingGuide;
+    }
+
+    // Read again at every account change, since a sign-in moves Buy a license from the pricing page to the checkout.
+    private void ShowBuyLicense(AccountPanel panel, bool sellsPlans)
+    {
+        var purchase = _workbench.Purchase(SupportReferrer.Settings);
+        BuyLicenseLink.NavigateUri = purchase.Url;
+        ShowPurchaseHint(BuyLicenseLink, purchase.Page);
+        // Signed out, or signed in on Free, as the macOS app's "You're on Free".
+        var offers = panel.Stage == AccountStage.SignedOut || panel.IsFree;
+        BuyLicenseLink.Visibility = offers && sellsPlans ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static void ShowPurchaseHint(FrameworkElement control, PurchasePage page)
+    {
+        var hint = LicenseText.PurchaseHint(page);
+        ToolTipService.SetToolTip(control, hint);
+        AutomationProperties.SetHelpText(control, hint);
     }
 
     // Each row asks the gate, so Included means what a gated feature would find: a lapsed plan is not included.
@@ -31,9 +47,7 @@ public sealed partial class SettingsView
 
         PlanFeaturesExpander.Visibility = PlanFeatures.OnWindows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         // A company server's people get their features from its license, not a plan bought here.
-        var sellsPlans = _workbench.AccountServerPanel.ShowsPlan;
-        BuyLicenseLink.Visibility = panel.Stage == AccountStage.SignedOut && sellsPlans ? Visibility.Visible : Visibility.Collapsed;
-        UpgradePlanLink.Visibility = panel.IsFree && sellsPlans ? Visibility.Visible : Visibility.Collapsed;
+        ShowBuyLicense(panel, _workbench.AccountServerPanel.ShowsPlan);
     }
 
     private static SettingsCard FeatureCard(string code, bool included)

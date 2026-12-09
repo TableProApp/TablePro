@@ -58,6 +58,14 @@ impl AccountHandle {
         Some(support::has_paid(&self.status.borrow(), &server))
     }
 
+    // Where Buy a License opens, by the core's rule the other apps share (core ADR 0124).
+    pub fn purchase(&self, referrer: &support::Referrer) -> support::Purchase {
+        self.account().map_or_else(
+            || support::Purchase::signed_out(referrer),
+            |account| account.purchase(referrer),
+        )
+    }
+
     pub fn account(&self) -> Option<Account> {
         match &*self.start.borrow() {
             AccountStart::Ready(account) => Some(account.clone()),

@@ -3097,12 +3097,11 @@ New fingerprint: {2}</value>
   <data name="LicenseBuy" xml:space="preserve">
     <value>Buy a license</value>
   </data>
-  <data name="LicenseUpgrade" xml:space="preserve">
-    <value>Upgrade plan</value>
+  <data name="PurchaseHintCheckout" xml:space="preserve">
+    <value>Opens checkout for your account in your browser.</value>
   </data>
-  <data name="LicenseUpgradeTo" xml:space="preserve">
-    <value>Upgrade to {0}</value>
-    <comment>{0} is the name of a plan, such as Pro or Team.</comment>
+  <data name="PurchaseHintPricing" xml:space="preserve">
+    <value>Opens the pricing page in your browser.</value>
   </data>
   <data name="LicenseOpenAccountSettings" xml:space="preserve">
     <value>Open account settings</value>
@@ -3126,9 +3125,6 @@ New fingerprint: {2}</value>
   </data>
   <data name="LicenseAskSignIn.Content" xml:space="preserve">
     <value>Already bought one? Sign in</value>
-  </data>
-  <data name="UpgradePlanLink.Content" xml:space="preserve">
-    <value>Upgrade...</value>
   </data>
   <data name="SupportTitle" xml:space="preserve">
     <value>Support TablePro</value>

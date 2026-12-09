@@ -2203,6 +2203,10 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -2368,6 +2372,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_accountservice_profile(ulong @ptr
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_accountservice_purchase(ulong @ptr,RustBuffer @referrer,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -7856,6 +7871,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_support_purchase_signed_out(RustBuffer @referrer,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_func_support_referrer_code(RustBuffer @referrer,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -9000,6 +9026,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_func_support_purchase_signed_out(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_func_support_referrer_code(
     );
 
@@ -9529,6 +9566,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_accountservice_profile(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_accountservice_purchase(
     );
 
     #if NET8_0_OR_GREATER
@@ -14498,6 +14546,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_support_purchase_signed_out();
+            if (checksum != 10138) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_support_purchase_signed_out` checksum `10138`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_support_referrer_code();
             if (checksum != 53079) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_support_referrer_code` checksum `53079`, library returned `{checksum}`");
@@ -14789,6 +14843,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_accountservice_profile();
             if (checksum != 61215) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_accountservice_profile` checksum `61215`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_accountservice_purchase();
+            if (checksum != 52595) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_accountservice_purchase` checksum `52595`, library returned `{checksum}`");
             }
         }
         {
@@ -17754,6 +17814,7 @@ internal interface IAccountService {
     string? PlanFor(string @feature);
     /// <exception cref="CoreException"></exception>
     Task<ProfileInfo> Profile();
+    PurchaseInfo Purchase(SupportReferrerArg @referrer);
     /// <exception cref="CoreException"></exception>
     Task Refresh();
     /// <exception cref="CoreException"></exception>
@@ -18034,6 +18095,14 @@ internal class AccountService : IAccountService, IDisposable {
         FfiConverterTypeCoreError.INSTANCE
     );
     }
+    
+    public PurchaseInfo Purchase(SupportReferrerArg @referrer) {
+        return CallWithPointer(thisPtr => FfiConverterTypePurchaseInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_accountservice_purchase(thisPtr, FfiConverterTypeSupportReferrerArg.INSTANCE.Lower(@referrer), ref _status)
+)));
+    }
+    
     
     /// <exception cref="CoreException"></exception>
     public async Task Refresh() {await _UniFFIAsync.UniffiRustCallAsync(
@@ -36435,6 +36504,36 @@ class FfiConverterTypePromptRequest: FfiConverterRustBuffer<PromptRequest> {
 
 
 
+internal record PurchaseInfo (
+    PurchasePageTag Page, 
+    string Url
+) {
+}
+
+class FfiConverterTypePurchaseInfo: FfiConverterRustBuffer<PurchaseInfo> {
+    public static FfiConverterTypePurchaseInfo INSTANCE = new FfiConverterTypePurchaseInfo();
+
+    public override PurchaseInfo Read(BigEndianStream stream) {
+        return new PurchaseInfo(
+            Page: FfiConverterTypePurchasePageTag.INSTANCE.Read(stream),
+            Url: FfiConverterString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(PurchaseInfo value) {
+        return 0
+            + FfiConverterTypePurchasePageTag.INSTANCE.AllocationSize(value.Page)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Url);
+    }
+
+    public override void Write(PurchaseInfo value, BigEndianStream stream) {
+            FfiConverterTypePurchasePageTag.INSTANCE.Write(value.Page, stream);
+            FfiConverterString.INSTANCE.Write(value.Url, stream);
+    }
+}
+
+
+
 internal record QrModulesInfo (
     uint Size, 
     bool[] Dark
@@ -48161,6 +48260,42 @@ class FfiConverterTypePromptReasonTag : FfiConverterRustBuffer<PromptReasonTag>{
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePromptReasonTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum PurchasePageTag: int {
+    Checkout,
+    Pricing
+}
+
+class FfiConverterTypePurchasePageTag: FfiConverterRustBuffer<PurchasePageTag> {
+    public static FfiConverterTypePurchasePageTag INSTANCE = new FfiConverterTypePurchasePageTag();
+
+    public override PurchasePageTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return PurchasePageTag.Checkout;
+            case 2: return PurchasePageTag.Pricing;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePurchasePageTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(PurchasePageTag value) {
+        return 4;
+    }
+
+    public override void Write(PurchasePageTag value, BigEndianStream stream) {
+        switch (value) {
+            case PurchasePageTag.Checkout: stream.WriteInt(1); break;
+            case PurchasePageTag.Pricing: stream.WriteInt(2); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePurchasePageTag.Write()", value));
         }
     }
 }
@@ -66061,6 +66196,14 @@ internal static class CoreMethods {
         return FfiConverterString.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_support_page_url(FfiConverterTypeSupportPageTag.INSTANCE.Lower(@page), FfiConverterTypeSupportReferrerArg.INSTANCE.Lower(@referrer), ref _status)
+));
+    }
+
+
+    public static PurchaseInfo SupportPurchaseSignedOut(SupportReferrerArg @referrer) {
+        return FfiConverterTypePurchaseInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_support_purchase_signed_out(FfiConverterTypeSupportReferrerArg.INSTANCE.Lower(@referrer), ref _status)
 ));
     }
 

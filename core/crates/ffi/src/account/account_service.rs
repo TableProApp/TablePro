@@ -19,6 +19,7 @@ use super::account_info::{
 };
 use super::host_browser::{HostBrowser, HostBrowserBridge};
 use super::managed_policy::ManagedPolicyArg;
+use super::support::{PurchaseInfo, SupportReferrerArg};
 use super::web_authenticator::{HostWebAuthenticator, HostWebAuthenticatorBridge};
 use crate::cancel_token::{CancelToken, token};
 use crate::core_handle::Core;
@@ -268,6 +269,12 @@ impl AccountService {
     // to name. None on a company server, before the catalog is read, or for a code no plan unlocks.
     pub fn plan_for(&self, feature: String) -> Option<String> {
         self.account.plan_for(&feature)
+    }
+
+    // Where Buy a License opens: signed in to a server that sells, its portal's checkout, a gate's with the plan that
+    // unlocks its feature; otherwise the pricing page (core ADR 0124).
+    pub fn purchase(&self, referrer: SupportReferrerArg) -> PurchaseInfo {
+        self.account.purchase(&referrer.into()).into()
     }
 
     pub fn server(&self) -> ServerInfo {

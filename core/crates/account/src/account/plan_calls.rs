@@ -6,6 +6,7 @@ use tokio::sync::watch;
 use super::Account;
 use crate::account_error::AccountError;
 use crate::plans::PlanCatalog;
+use crate::support::{self, Purchase, Referrer};
 
 // A company server's license is its organization's, so it names no plan to buy. A development stack serves its own
 // catalog, as tablepro.app does.
@@ -21,6 +22,15 @@ impl Account {
             return None;
         }
         self.inner.plans.borrow().as_ref()?.plan_for(feature).map(str::to_owned)
+    }
+
+    // Where Buy a License opens for this account now, a gate's with the plan that unlocks its feature.
+    pub fn purchase(&self, referrer: &Referrer) -> Purchase {
+        let plan = match referrer {
+            Referrer::Gate(feature) => self.plan_for(feature),
+            _ => None,
+        };
+        support::purchase(&self.status().borrow(), &self.server(), referrer, plan.as_deref())
     }
 
     // Once a run, unsigned: the catalog changes only with a release of the plans.

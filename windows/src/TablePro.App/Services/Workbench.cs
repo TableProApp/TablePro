@@ -164,6 +164,10 @@ internal sealed partial class Workbench : IDisposable
     public LicenseNotice? Gate(string feature) =>
         LicenseGate.For(feature, _readAccount?.Access(feature), AccountStatus, _readAccount?.PlanFor(feature));
 
+    // Where Buy a license opens now; AccountChanged says when it may open elsewhere.
+    public SupportPurchase Purchase(SupportReferrer referrer) =>
+        _readAccount?.Purchase(referrer) ?? Support.SignedOutPurchase(referrer);
+
     public DatabaseEngine? Engine(string id) => Engines.FirstOrDefault(engine => engine.Id == id);
 
     public string EngineName(string id) => Engine(id)?.DisplayName ?? id;

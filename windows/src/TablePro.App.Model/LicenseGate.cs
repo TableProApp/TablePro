@@ -6,7 +6,6 @@ public enum LicenseAction
 {
     SignIn,
     Purchase,
-    Upgrade,
     TryAgain,
     OpenAccountSettings,
 }
@@ -60,7 +59,7 @@ public static class LicenseGate
             FeatureAccess.DeviceLimitReached => DeviceLimit,
             FeatureAccess.NotIncluded when status.Problem is EntitlementProblem.DeviceLimitReached => DeviceLimit,
             FeatureAccess.NotIncluded =>
-                new LicenseNotice(LicenseNoticeKind.NeedsPlan, LicenseAction.Upgrade, Plan: plan, Paid: status.HasPaid),
+                new LicenseNotice(LicenseNoticeKind.NeedsPlan, LicenseAction.Purchase, Plan: plan, Paid: status.HasPaid),
             FeatureAccess.Expired when status.State == AccountState.Offline =>
                 new LicenseNotice(LicenseNoticeKind.OfflineFileExpired, LicenseAction.OpenAccountSettings),
             FeatureAccess.Expired when status.Features.Contains(feature, StringComparer.Ordinal) =>
