@@ -140,7 +140,6 @@ final class DataGridViewController: NSViewController, DataGridMountedView {
         knownWidthsSawRows = false
         savedWidthIDs = []
         pendingPageReveal = nil
-        lastViewportHeight = nil
         wrapState.geometry = nil
         mount()
         // The summary state is shared across the tab models, so attach() no-ops on the swap; recompute for the new selection.

@@ -146,6 +146,33 @@ struct DataGridViewportTests {
         #expect(grid.model.selectedRowIDs == [.existing(40)])
     }
 
+    // The pending changes bar a new row brings opens under the grid and takes the bottom of its viewport; the grid
+    // controller is kept across tabs, so the first bar after a tab switch has to count too.
+    @Test("The active row at the bottom stays in view when the viewport shrinks under it, the first time after a model swap")
+    func activeRowStaysInViewWhenTheViewportShrinks() throws {
+        let grid = makeGrid()
+        defer { grid.close() }
+        let owner = GridTestOwner(GridFixtureRows.wide(rows: 300))
+        let swapped = DataGridModel(store: InMemoryDataGridStateStore(), configuration: DataGridConfiguration())
+        swapped.dataSource = owner
+        swapped.actions = owner
+        owner.model = swapped
+        swapped.reloadRows()
+        grid.controller.adopt(swapped)
+
+        swapped.selectCell(GridCoord(row: 299, displayColumn: 1))
+        grid.main.scrollRowToVisible(299)
+        let clip = grid.mainScrollView.contentView
+        #expect(grid.main.rect(ofRow: 299).maxY <= clip.bounds.maxY + 0.5)
+
+        let view = grid.controller.view
+        view.setFrameSize(NSSize(width: view.frame.width, height: view.frame.height - 60))
+        grid.layout()
+
+        #expect(grid.main.rect(ofRow: 299).maxY <= clip.bounds.maxY + 0.5)
+        withExtendedLifetime(owner) {}
+    }
+
     @Test("Revealing a row scrolls the frozen pane with it")
     func revealScrollsBothPanes() async throws {
         let grid = makeGrid()
