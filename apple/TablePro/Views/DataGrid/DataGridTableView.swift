@@ -21,6 +21,12 @@ final class DataGridTableView: NSTableView {
     // MARK: - Drawing
 
     override func drawBackground(inClipRect clipRect: NSRect) {
+        // Under a no-rows message the field stays plain, as an empty list's does, so the message reads on its own.
+        if controller?.container.emptyStateView != nil {
+            backgroundColor.setFill()
+            clipRect.fill()
+            return
+        }
         let scope = controller?.model.themeScope ?? .live
         DataGridBodyChrome.drawTableBackground(in: clipRect, of: self, scope: scope)
         let lastRowBottom = numberOfRows > 0 ? rect(ofRow: numberOfRows - 1).maxY : bounds.minY

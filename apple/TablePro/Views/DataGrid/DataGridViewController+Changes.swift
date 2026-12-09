@@ -68,6 +68,12 @@ extension DataGridViewController {
 
     // An added row is a row, so the state goes as soon as the grid holds one, whatever the owner said.
     func updateEmptyStateView() {
+        let wasShown = container.emptyStateView != nil
+        defer {
+            if wasShown != (container.emptyStateView != nil) {
+                container.panes.forEach { $0.tableView.needsDisplay = true }
+            }
+        }
         guard let state = model.emptyState, model.rows.isEmpty else {
             container.showEmptyState(nil, menu: { nil })
             return

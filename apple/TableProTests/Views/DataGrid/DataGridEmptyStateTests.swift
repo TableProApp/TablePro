@@ -102,6 +102,34 @@ struct DataGridEmptyStateTests {
         #expect(bare.container.emptyStateView == nil)
     }
 
+    // Past the last row the table stripes its bands and draws a line per column; under the message the field is plain.
+    @Test("Under the state the table draws its background alone, with no stripes or column lines")
+    func fieldIsPlainUnderTheState() throws {
+        let grid = HostedDataGrid(rows: Self.emptyOrders)
+        defer { grid.close() }
+        let table = grid.main
+        table.usesAlternatingRowBackgroundColors = true
+        grid.model.emptyState = DataGridEmptyState(kind: .noRows, subject: "orders")
+        let bounds = table.bounds
+        let rep = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(bounds.width.rounded(.up)), pixelsHigh: Int(bounds.height.rounded(.up)),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        let context = try #require(NSGraphicsContext(bitmapImageRep: rep))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        table.drawBackground(inClipRect: bounds)
+        NSGraphicsContext.restoreGraphicsState()
+
+        let pitch = table.rowHeight + table.intercellSpacing.height
+        let samples = (0..<4).compactMap { band in
+            rep.colorAt(x: Int(bounds.width / 2), y: Int(pitch * (CGFloat(band) + 0.5)))?.usingColorSpace(.deviceRGB)
+        }
+        #expect(samples.count == 4)
+        #expect(Set(samples.map { "\($0.redComponent) \($0.greenComponent) \($0.blueComponent)" }).count == 1)
+    }
+
     @Test("A right-click on the state opens the grid's empty-space menu")
     func rightClickReachesTheEmptySpaceMenu() throws {
         let grid = HostedDataGrid(rows: Self.emptyOrders)
