@@ -1459,9 +1459,13 @@ struct DataSetValueMenuTests {
         #expect(titles == expectedTitles)
         #expect(actions == expectedActions)
         #expect(identifiers == expectedIdentifiers)
-        for item in commands {
+        // Set Value to NULL ships with a key (#4944); the others ship unbound.
+        for (item, leaf) in zip(commands, Self.leaves) {
             #expect(item.target == nil, "\(item.title) bypasses the responder chain")
-            #expect(item.keyEquivalent.isEmpty, "\(item.title) ships with a key")
+            #expect(
+                item.keyEquivalent.isEmpty == (KeyboardSettings.default.shortcut(for: leaf.shortcut) == nil),
+                "\(item.title) has the key its default shortcut gives it"
+            )
         }
     }
 
@@ -1490,16 +1494,18 @@ struct DataSetValueMenuTests {
         }
     }
 
-    @Test("Each Set Value command is a Data Grid row in Settings with no default key")
+    @Test("Each Set Value command is a Data Grid row in Settings, and only Set Value to NULL has a default key")
     func shortcutRowsShipUnbound() {
         for leaf in Self.leaves {
             let action = leaf.shortcut
             #expect(action.category == .dataGrid, "\(action.rawValue)")
             #expect(action.context == .dataGrid, "\(action.rawValue)")
+            #expect(!action.displayName.isEmpty, "\(action.rawValue)")
+            guard action != .setValueNull else { continue }
             #expect(KeyboardSettings.defaultShortcuts[action] == nil, "\(action.rawValue)")
             #expect(KeyboardSettings.default.shortcut(for: action) == nil, "\(action.rawValue)")
-            #expect(!action.displayName.isEmpty, "\(action.rawValue)")
         }
+        #expect(KeyboardSettings.default.shortcut(for: .setValueNull) != nil)
         #expect(ShortcutAction.generateUUIDv4.displayName == SetValueOptions.title(for: .uuid(.v4)))
         #expect(ShortcutAction.generateUUIDv7.displayName == SetValueOptions.title(for: .uuid(.v7)))
         #expect(ShortcutAction.setCellsToValue.displayName == String(localized: "Set Cells to Value…"))
