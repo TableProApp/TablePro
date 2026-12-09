@@ -348,6 +348,8 @@ fn header_save_commits_the_first_inline_edit_and_follows_the_running_save() {
     use tablepro_test_support::CallCounters;
     use tokio_util::sync::CancellationToken;
 
+    use crate::workspace::PendingState;
+
     let release = CancellationToken::new();
     let test = TestWindow::connected_with("HeaderInlineSave", |script| {
         serving_tables(script);
@@ -381,18 +383,28 @@ fn header_save_commits_the_first_inline_edit_and_follows_the_running_save() {
     assert_eq!(changes.pending_count(), 1, "the typed value reaches the tracker");
     assert!(changes.preview_save().expect("the edit can be saved").is_some());
     let connection = test.connection();
-    wait_until(WAIT, || CallCounters::get(&connection.counters().write_batch) == 1).unwrap_or_else(|error| {
+    wait_until(WAIT, || changes.pending_state() == PendingState::Saving).unwrap_or_else(|error| {
         panic!(
-            "the header starts the write: {error:?}; state: {:?}; alert: {:?}; writes: {:?}",
+            "the header starts the save: {error:?}; state: {:?}; alert: {:?}",
             changes.pending_state(),
             visible_alert(&test.window).map(|alert| (alert.heading(), alert.body())),
+        )
+    });
+    // No main loop turn here: the write runs on the runtime and can reach the driver before GTK hears of the save.
+    let deadline = std::time::Instant::now() + WAIT;
+    while CallCounters::get(&connection.counters().write_batch) == 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the header starts the write; writes: {:?}",
             test.connector
                 .connections()
                 .iter()
                 .map(|connection| CallCounters::get(&connection.counters().write_batch))
                 .collect::<Vec<_>>()
-        )
-    });
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert_eq!(CallCounters::get(&connection.counters().write_batch), 1);
     assert!(!button.is_sensitive(), "Save stays disabled during its write");
     assert!(
         connection
