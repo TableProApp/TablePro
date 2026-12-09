@@ -72,14 +72,14 @@ extension DataGridViewController {
             container.showEmptyState(nil, menu: { nil })
             return
         }
-        let commands = gridCommands
-        let canAdd = model.configuration.isEditable && commands.offers(.addRow)
-        let actions = DataGridEmptyStatePane.Actions(
-            addRow: canAdd ? { [weak self] in self?.model.actions?.gridAddRow() } : nil,
-            importData: { [weak self] in self?.model.actions?.gridImportData() },
-            clearFilter: { [weak self] in self?.model.actions?.gridClearFilter() },
-            editFilter: { [weak self] in self?.model.actions?.gridEditFilter() }
-        )
+        let owner = model.actions
+        var actions = DataGridEmptyStatePane.Actions()
+        if model.configuration.isEditable, gridCommands.offers(.addRow) {
+            actions.addRow = { [weak owner] in owner?.gridAddRow() }
+        }
+        actions.importData = { [weak owner] in owner?.gridImportData() }
+        actions.clearFilter = { [weak owner] in owner?.gridClearFilter() }
+        actions.editFilter = { [weak owner] in owner?.gridEditFilter() }
         container.showEmptyState(DataGridEmptyStatePane.paneState(for: state, actions: actions)) { [weak self] in
             self?.emptySpaceMenu()
         }
