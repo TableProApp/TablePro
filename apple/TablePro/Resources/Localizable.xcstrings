@@ -2816,7 +2816,44 @@
 
     },
     "%@ (not used from a team)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (non utilisé quand il vient d’une équipe)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (팀에서 받은 경우 사용 안 함)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (takımdan gelirse kullanılmaz)"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (không dùng khi đến từ nhóm)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（来自团队时不使用）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（來自團隊時不使用）"
+          }
+        }
+      }
     },
     "%@ (reader)" : {
       "localizations" : {
@@ -9011,7 +9048,44 @@
       }
     },
     "%1$@ in namespace %2$@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ dans l’espace de noms %2$@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "네임스페이스 %2$@의 %1$@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Namespace %2$@ içindeki %1$@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ trong namespace %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命名空间 %2$@ 中的 %1$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命名空間 %2$@ 中的 %1$@"
+          }
+        }
+      }
     },
     "%1$@ in SRID %2$d." : {
 
@@ -16471,7 +16545,44 @@
       }
     },
     "<instance tagged %1$@ = %2$@>" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "<instance avec le tag %1$@ = %2$@>"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "<태그가 %1$@ = %2$@인 인스턴스>"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "<%1$@ = %2$@ etiketli örnek>"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "<instance có nhãn %1$@ = %2$@>"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "<标签为 %1$@ = %2$@ 的实例>"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "<標籤為 %1$@ = %2$@ 的執行個體>"
+          }
+        }
+      }
     },
     "=" : {
       "extractionState" : "stale",
@@ -22077,7 +22188,44 @@
       }
     },
     "A shared SSM target must be an instance ID such as i-0123456789abcdef0, or start with mi-, ecs: or sagemaker-cluster:" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une cible SSM partagée doit être un ID d’instance comme i-0123456789abcdef0, ou commencer par mi-, ecs: ou sagemaker-cluster:"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "공유 SSM 대상은 i-0123456789abcdef0 같은 인스턴스 ID이거나 다음으로 시작해야 합니다: mi-, ecs: 또는 sagemaker-cluster:"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paylaşılan bir SSM hedefi i-0123456789abcdef0 gibi bir örnek kimliği olmalı ya da şunlardan biriyle başlamalıdır: mi-, ecs: veya sagemaker-cluster:"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đích SSM dùng chung phải là ID instance như i-0123456789abcdef0, hoặc bắt đầu bằng mi-, ecs: hoặc sagemaker-cluster:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享的 SSM 目标必须是实例 ID（如 i-0123456789abcdef0），或以下列前缀开头：mi-、ecs: 或 sagemaker-cluster:"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享的 SSM 目標必須是執行個體 ID（例如 i-0123456789abcdef0），或以下列前置字元開頭：mi-、ecs: 或 sagemaker-cluster:"
+          }
+        }
+      }
     },
     "A single cell still copies its value. Edit > Copy Special offers every format." : {
       "localizations" : {
@@ -22546,10 +22694,84 @@
       }
     },
     "A tag key can be at most 128 characters" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une clé de tag peut compter au plus 128 caractères"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "태그 키는 최대 128자입니다"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etiket anahtarı en fazla 128 karakter olabilir"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khóa nhãn dài tối đa 128 ký tự"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签键最多 128 个字符"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標籤鍵最多 128 個字元"
+          }
+        }
+      }
     },
     "A tag key is required, such as Name" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une clé de tag est obligatoire, par exemple Name"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "태그 키가 필요합니다(예: Name)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir etiket anahtarı gerekli, örneğin Name"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cần có khóa nhãn, ví dụ Name"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要标签键，例如 Name"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要標籤鍵，例如 Name"
+          }
+        }
+      }
     },
     "A tag named “%@” already exists." : {
       "localizations" : {
@@ -22592,13 +22814,124 @@
       }
     },
     "A tag value can be at most 256 characters" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une valeur de tag peut compter au plus 256 caractères"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "태그 값은 최대 256자입니다"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etiket değeri en fazla 256 karakter olabilir"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giá trị nhãn dài tối đa 256 ký tự"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签值最多 256 个字符"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標籤值最多 256 個字元"
+          }
+        }
+      }
     },
     "A tag value is required" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une valeur de tag est obligatoire"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "태그 값이 필요합니다"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir etiket değeri gerekli"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cần có giá trị nhãn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要标签值"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要標籤值"
+          }
+        }
+      }
     },
     "A target cannot start with file:// or fileb://, which the AWS CLI reads as a file" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une cible ne peut pas commencer par file:// ou fileb://, que l’AWS CLI lit comme un fichier"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대상은 file:// 또는 fileb://로 시작할 수 없습니다. AWS CLI가 이를 파일로 읽습니다"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hedef file:// veya fileb:// ile başlayamaz, AWS CLI bunları dosya olarak okur"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đích không được bắt đầu bằng file:// hoặc fileb://, vì AWS CLI đọc chúng như một tệp"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标不能以 file:// 或 fileb:// 开头，AWS CLI 会将其作为文件读取"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目標不能以 file:// 或 fileb:// 開頭，AWS CLI 會將其當作檔案讀取"
+          }
+        }
+      }
     },
     "A team" : {
 
@@ -36649,7 +36982,44 @@
 
     },
     "Ask for the ssm:DescribeInstanceInformation permission, or use the instance ID." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demandez l’autorisation ssm:DescribeInstanceInformation ou utilisez l’ID de l’instance."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ssm:DescribeInstanceInformation 권한을 요청하거나 인스턴스 ID를 사용하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ssm:DescribeInstanceInformation iznini isteyin veya örnek kimliğini kullanın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy xin quyền ssm:DescribeInstanceInformation, hoặc dùng ID của instance."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请申请 ssm:DescribeInstanceInformation 权限，或使用实例 ID。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請申請 ssm:DescribeInstanceInformation 權限，或使用執行個體 ID。"
+          }
+        }
+      }
     },
     "Ask Once for Each Connection" : {
       "localizations" : {
@@ -43831,7 +44201,44 @@
       }
     },
     "Can't Publish to Team Library" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de publier dans la bibliothèque d’équipe"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팀 라이브러리에 게시할 수 없음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Takım Kitaplığına Yayınlanamıyor"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể xuất bản lên thư viện nhóm"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法发布到团队库"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法發佈到團隊庫"
+          }
+        }
+      }
     },
     "Can't reach a PGlite socket server at %@:%d. Start it with 'npx @electric-sql/pglite-socket', then try again." : {
       "extractionState" : "manual",
@@ -48765,7 +49172,44 @@
 
     },
     "Check the tag, the AWS profile and the region. A new instance shows up once its SSM Agent has registered." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifiez le tag, le profil AWS et la région. Une nouvelle instance apparaît une fois son SSM Agent enregistré."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "태그, AWS 프로필과 리전을 확인하십시오. 새 인스턴스는 SSM Agent가 등록된 후에 표시됩니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etiketi, AWS profilini ve bölgeyi kontrol edin. Yeni bir örnek, SSM Agent kaydolduktan sonra görünür."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy kiểm tra nhãn, hồ sơ AWS và region. Một instance mới chỉ xuất hiện sau khi SSM Agent của nó đã đăng ký."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查标签、AWS 配置文件和区域。新实例在其 SSM Agent 注册后才会显示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請檢查標籤、AWS 設定檔和區域。新的執行個體會在其 SSM Agent 註冊後出現。"
+          }
+        }
+      }
     },
     "Check the tunnel host and your network, then try again." : {
       "localizations" : {
@@ -74401,7 +74845,44 @@
       }
     },
     "Custom Command (not used from a team)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commande personnalisée (non utilisée quand elle vient d’une équipe)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자 지정 명령(팀에서 받은 경우 사용 안 함)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Özel Komut (takımdan gelirse kullanılmaz)"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lệnh tùy chỉnh (không dùng khi đến từ nhóm)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定义命令（来自团队时不使用）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自訂指令（來自團隊時不使用）"
+          }
+        }
+      }
     },
     "Custom Endpoint" : {
       "extractionState" : "manual",
@@ -88763,7 +89244,44 @@
       }
     },
     "Each connect uses an instance with this tag that Systems Manager reports online. Your AWS identity needs ssm:DescribeInstanceInformation." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque connexion utilise une instance portant ce tag que Systems Manager indique en ligne. Votre identité AWS a besoin de ssm:DescribeInstanceInformation."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결할 때마다 이 태그가 있고 Systems Manager가 온라인으로 보고하는 인스턴스를 사용합니다. AWS 자격 증명에 ssm:DescribeInstanceInformation 권한이 필요합니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her bağlantı, bu etikete sahip ve Systems Manager'ın çevrimiçi bildirdiği bir örneği kullanır. AWS kimliğinizin ssm:DescribeInstanceInformation iznine ihtiyacı var."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mỗi lần kết nối sẽ dùng một instance có nhãn này mà Systems Manager báo là đang trực tuyến. Danh tính AWS của bạn cần quyền ssm:DescribeInstanceInformation."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每次连接都会使用一个带有此标签、且 Systems Manager 报告为在线的实例。你的 AWS 身份需要 ssm:DescribeInstanceInformation 权限。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每次連線都會使用一個帶有此標籤、且 Systems Manager 回報為上線的執行個體。你的 AWS 身分需要 ssm:DescribeInstanceInformation 權限。"
+          }
+        }
+      }
     },
     "Each connection signs in as a new database user. TablePro renews the lease while connected, revokes it on disconnect, and never saves the generated password." : {
 
@@ -90035,7 +90553,44 @@
       }
     },
     "Edit the connection and use an instance ID such as i-0123456789abcdef0, or a tag, then publish again." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifiez la connexion et utilisez un ID d’instance comme i-0123456789abcdef0 ou un tag, puis publiez-la à nouveau."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결을 편집하여 i-0123456789abcdef0 같은 인스턴스 ID나 태그를 사용한 다음 다시 게시하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlantıyı düzenleyip i-0123456789abcdef0 gibi bir örnek kimliği ya da bir etiket kullanın, sonra yeniden yayınlayın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy sửa kết nối và dùng ID instance như i-0123456789abcdef0 hoặc một nhãn, rồi xuất bản lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请编辑连接，改用实例 ID（如 i-0123456789abcdef0）或标签，然后重新发布。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請編輯連線，改用執行個體 ID（例如 i-0123456789abcdef0）或標籤，然後重新發佈。"
+          }
+        }
+      }
     },
     "Edit the import of %@" : {
 
@@ -95509,10 +96064,84 @@
       }
     },
     "Everyone on your team will see the host, port, user, database, SSH and tunnel settings, and can use the passwords, which are encrypted so only the team's members can read them. Publishing again updates the team's copy." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tous les membres de votre équipe verront l’hôte, le port, l’utilisateur, la base de données ainsi que les réglages SSH et de tunnel, et pourront utiliser les mots de passe, chiffrés pour que seuls les membres de l’équipe puissent les lire. Publier à nouveau met à jour la copie de l’équipe."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팀의 모든 구성원이 호스트, 포트, 사용자, 데이터베이스, SSH 및 터널 설정을 볼 수 있고 암호도 사용할 수 있습니다. 암호는 팀 구성원만 읽을 수 있도록 암호화됩니다. 다시 게시하면 팀의 사본이 업데이트됩니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Takımınızdaki herkes sunucuyu, portu, kullanıcıyı, veritabanını, SSH ve tünel ayarlarını görür ve parolaları kullanabilir; parolalar yalnızca takım üyelerinin okuyabileceği şekilde şifrelenir. Yeniden yayınlamak takımın kopyasını günceller."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mọi người trong nhóm sẽ thấy máy chủ, cổng, người dùng, cơ sở dữ liệu, cài đặt SSH và đường hầm, và có thể dùng mật khẩu, vốn được mã hóa để chỉ thành viên trong nhóm đọc được. Xuất bản lại sẽ cập nhật bản của nhóm."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "团队中的每个人都会看到主机、端口、用户、数据库、SSH 和隧道设置，并且可以使用密码，密码经过加密，只有团队成员才能读取。再次发布会更新团队的副本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "團隊中的每個人都會看到主機、連接埠、使用者、資料庫、SSH 與隧道設定，並且可以使用密碼，密碼經過加密，只有團隊成員才能讀取。再次發佈會更新團隊的副本。"
+          }
+        }
+      }
     },
     "Everyone on your team will see the host, port, user, database, SSH and tunnel settings. Publishing again updates the team's copy. Your team doesn't sync passwords, so they are not included." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tous les membres de votre équipe verront l’hôte, le port, l’utilisateur, la base de données ainsi que les réglages SSH et de tunnel. Publier à nouveau met à jour la copie de l’équipe. Votre équipe ne synchronise pas les mots de passe, ils ne sont donc pas inclus."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팀의 모든 구성원이 호스트, 포트, 사용자, 데이터베이스, SSH 및 터널 설정을 볼 수 있습니다. 다시 게시하면 팀의 사본이 업데이트됩니다. 팀에서 암호를 동기화하지 않으므로 암호는 포함되지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Takımınızdaki herkes sunucuyu, portu, kullanıcıyı, veritabanını, SSH ve tünel ayarlarını görür. Yeniden yayınlamak takımın kopyasını günceller. Takımınız parolaları eşitlemediği için parolalar dahil edilmez."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mọi người trong nhóm sẽ thấy máy chủ, cổng, người dùng, cơ sở dữ liệu, cài đặt SSH và đường hầm. Xuất bản lại sẽ cập nhật bản của nhóm. Nhóm của bạn không đồng bộ mật khẩu, nên mật khẩu không được đưa vào."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "团队中的每个人都会看到主机、端口、用户、数据库、SSH 和隧道设置。再次发布会更新团队的副本。你的团队不同步密码，因此不包含密码。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "團隊中的每個人都會看到主機、連接埠、使用者、資料庫、SSH 與隧道設定。再次發佈會更新團隊的副本。你的團隊不同步密碼，因此不包含密碼。"
+          }
+        }
+      }
     },
     "Everything" : {
       "localizations" : {
@@ -120781,7 +121410,44 @@
       }
     },
     "instance %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "instance %@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인스턴스 %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ örneği"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "instance %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实例 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行個體 %@"
+          }
+        }
+      }
     },
     "Instance connection name" : {
       "localizations" : {
@@ -126150,13 +126816,124 @@
       }
     },
     "Kubernetes Context" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contexte Kubernetes"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kubernetes 컨텍스트"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kubernetes Bağlamı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ngữ cảnh Kubernetes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kubernetes 上下文"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kubernetes 內容脈絡"
+          }
+        }
+      }
     },
     "Kubernetes Namespace" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espace de noms Kubernetes"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kubernetes 네임스페이스"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kubernetes Namespace"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Namespace Kubernetes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kubernetes 命名空间"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kubernetes 命名空間"
+          }
+        }
+      }
     },
     "Kubernetes Resource" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ressource Kubernetes"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kubernetes 리소스"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kubernetes Kaynağı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tài nguyên Kubernetes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kubernetes 资源"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kubernetes 資源"
+          }
+        }
+      }
     },
     "Label" : {
       "localizations" : {
@@ -147727,7 +148504,44 @@
       }
     },
     "No EC2 instance tagged %1$@ = %2$@ is online in Systems Manager, which lists %3$@." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune instance EC2 avec le tag %1$@ = %2$@ n’est en ligne dans Systems Manager, qui indique %3$@."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systems Manager에 태그가 %1$@ = %2$@인 온라인 EC2 인스턴스가 없습니다. 표시된 항목: %3$@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ = %2$@ etiketli hiçbir EC2 örneği Systems Manager'da çevrimiçi değil; listelenenler: %3$@."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không có instance EC2 nào có nhãn %1$@ = %2$@ đang trực tuyến trong Systems Manager, nơi liệt kê %3$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systems Manager 中没有标签为 %1$@ = %2$@ 的在线 EC2 实例，它列出的是 %3$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systems Manager 中沒有標籤為 %1$@ = %2$@ 的上線 EC2 執行個體，它列出的是 %3$@。"
+          }
+        }
+      }
     },
     "No Element Selected" : {
       "localizations" : {
@@ -148276,10 +149090,84 @@
       }
     },
     "No instance tagged %1$@ = %2$@ is registered with Systems Manager in %3$@." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune instance avec le tag %1$@ = %2$@ n’est enregistrée auprès de Systems Manager dans %3$@."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%3$@에서 태그가 %1$@ = %2$@인 인스턴스가 Systems Manager에 등록되어 있지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%3$@ içinde %1$@ = %2$@ etiketli hiçbir örnek Systems Manager'a kayıtlı değil."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không có instance nào có nhãn %1$@ = %2$@ được đăng ký với Systems Manager trong %3$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%3$@ 中没有标签为 %1$@ = %2$@ 的实例注册到 Systems Manager。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%3$@ 中沒有標籤為 %1$@ = %2$@ 的執行個體註冊到 Systems Manager。"
+          }
+        }
+      }
     },
     "No instance tagged %1$@ = %2$@ is registered with Systems Manager." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune instance avec le tag %1$@ = %2$@ n’est enregistrée auprès de Systems Manager."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "태그가 %1$@ = %2$@인 인스턴스가 Systems Manager에 등록되어 있지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ = %2$@ etiketli hiçbir örnek Systems Manager'a kayıtlı değil."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không có instance nào có nhãn %1$@ = %2$@ được đăng ký với Systems Manager."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有标签为 %1$@ = %2$@ 的实例注册到 Systems Manager。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有標籤為 %1$@ = %2$@ 的執行個體註冊到 Systems Manager。"
+          }
+        }
+      }
     },
     "No integer type holds larger values." : {
 
@@ -219109,7 +219997,44 @@
 
     },
     "SSM Target" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cible SSM"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSM 대상"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSM Hedefi"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đích SSM"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSM 目标"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSM 目標"
+          }
+        }
+      }
     },
     "SSO portal returned HTTP %lld for profile \"%@\"." : {
       "extractionState" : "manual",
@@ -219524,7 +220449,44 @@
       }
     },
     "Start the instance or wait for its SSM Agent to reconnect." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démarrez l’instance ou attendez que son SSM Agent se reconnecte."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인스턴스를 시작하거나 SSM Agent가 다시 연결될 때까지 기다리십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Örneği başlatın veya SSM Agent'ın yeniden bağlanmasını bekleyin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy khởi động instance hoặc chờ SSM Agent của nó kết nối lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请启动实例，或等待其 SSM Agent 重新连接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請啟動執行個體，或等待其 SSM Agent 重新連線。"
+          }
+        }
+      }
     },
     "Start the Team Key Over" : {
 
@@ -229110,7 +230072,44 @@
 
     },
     "TablePro looks for it on its own PATH and in %@. A shared connection cannot name its path, so install it in one of these folders." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro le cherche dans son propre PATH et dans %@. Une connexion partagée ne peut pas indiquer son chemin, installez-le donc dans l’un de ces dossiers."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro는 자체 PATH와 %@에서 이를 찾습니다. 공유 연결은 경로를 지정할 수 없으므로 이 폴더 중 하나에 설치하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro onu kendi PATH'inde ve %@ içinde arar. Paylaşılan bir bağlantı yolunu belirtemez, bu yüzden onu bu klasörlerden birine kurun."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro tìm nó trong PATH của chính TablePro và trong %@. Kết nối dùng chung không thể chỉ định đường dẫn của nó, nên hãy cài nó vào một trong các thư mục này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro 会在自己的 PATH 和 %@ 中查找它。共享连接无法指定它的路径，因此请将它安装到这些文件夹之一。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro 會在自己的 PATH 和 %@ 中尋找它。共享連線無法指定它的路徑，因此請將它安裝到這些資料夾之一。"
+          }
+        }
+      }
     },
     "TablePro masked columns that look sensitive. Check them before sharing." : {
       "localizations" : {
@@ -230602,7 +231601,44 @@
       }
     },
     "Tag Key" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clé de tag"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "태그 키"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etiket Anahtarı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khóa nhãn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签键"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標籤鍵"
+          }
+        }
+      }
     },
     "Tag name" : {
       "localizations" : {
@@ -230685,7 +231721,44 @@
       }
     },
     "Tag Value" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valeur de tag"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "태그 값"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etiket Değeri"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giá trị nhãn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签值"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標籤值"
+          }
+        }
+      }
     },
     "Tags" : {
       "localizations" : {
@@ -230941,10 +232014,84 @@
       }
     },
     "Target ID" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID de la cible"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대상 ID"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hedef Kimliği"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID đích"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标 ID"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目標 ID"
+          }
+        }
+      }
     },
     "Target Kind" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type de cible"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대상 종류"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hedef Türü"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loại đích"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标类型"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目標類型"
+          }
+        }
+      }
     },
     "Target table for SQL output when exporting a query" : {
       "localizations" : {
@@ -230987,10 +232134,84 @@
       }
     },
     "Target Tag Key" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clé de tag de la cible"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대상 태그 키"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hedef Etiket Anahtarı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khóa nhãn của đích"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标标签键"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目標標籤鍵"
+          }
+        }
+      }
     },
     "Target Tag Value" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valeur de tag de la cible"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대상 태그 값"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hedef Etiket Değeri"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giá trị nhãn của đích"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标标签值"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目標標籤值"
+          }
+        }
+      }
     },
     "target value, differs" : {
       "localizations" : {
@@ -233875,7 +235096,44 @@
       }
     },
     "The AWS CLI printed output TablePro could not read." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’AWS CLI a affiché une sortie que TablePro n’a pas pu lire."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AWS CLI가 TablePro에서 읽을 수 없는 출력을 표시했습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AWS CLI, TablePro'nun okuyamadığı bir çıktı verdi."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AWS CLI đã in ra kết quả mà TablePro không đọc được."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AWS CLI 输出了 TablePro 无法读取的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AWS CLI 輸出了 TablePro 無法讀取的內容。"
+          }
+        }
+      }
     },
     "The AWS credentials for this profile have expired. Sign in again and retry." : {
       "localizations" : {
@@ -236281,7 +237539,44 @@
 
     },
     "the current context" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "le contexte actuel"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현재 컨텍스트"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "geçerli bağlam"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ngữ cảnh hiện tại"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前上下文"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前的內容脈絡"
+          }
+        }
+      }
     },
     "The Dameng connection is closed." : {
       "extractionState" : "manual",
@@ -236743,7 +238038,44 @@
       }
     },
     "the default credential chain" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "la chaîne d’identifiants par défaut"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 자격 증명 체인"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "varsayılan kimlik bilgisi zinciri"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chuỗi thông tin xác thực mặc định"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认凭证链"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預設憑證鏈"
+          }
+        }
+      }
     },
     "The default of column %@ cannot be written as SQL." : {
       "extractionState" : "manual",
@@ -238538,13 +239870,124 @@
       }
     },
     "The instance tagged %1$@ = %2$@ could not be looked up:\n\n%3$@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de rechercher l’instance avec le tag %1$@ = %2$@ :\n\n%3$@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "태그가 %1$@ = %2$@인 인스턴스를 조회할 수 없습니다:\n\n%3$@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ = %2$@ etiketli örnek aranamadı:\n\n%3$@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể tra cứu instance có nhãn %1$@ = %2$@:\n\n%3$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法查找标签为 %1$@ = %2$@ 的实例：\n\n%3$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法查詢標籤為 %1$@ = %2$@ 的執行個體：\n\n%3$@"
+          }
+        }
+      }
     },
     "The instance tagged %1$@ = %2$@ could not be looked up." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de rechercher l’instance avec le tag %1$@ = %2$@."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "태그가 %1$@ = %2$@인 인스턴스를 조회할 수 없습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ = %2$@ etiketli örnek aranamadı."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể tra cứu instance có nhãn %1$@ = %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法查找标签为 %1$@ = %2$@ 的实例。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法查詢標籤為 %1$@ = %2$@ 的執行個體。"
+          }
+        }
+      }
     },
     "the instance tagged %1$@=%2$@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "l’instance avec le tag %1$@=%2$@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "태그가 %1$@=%2$@인 인스턴스"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@=%2$@ etiketli örnek"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "instance có nhãn %1$@=%2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签为 %1$@=%2$@ 的实例"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標籤為 %1$@=%2$@ 的執行個體"
+          }
+        }
+      }
     },
     "The integer at byte %lld is out of range." : {
 
@@ -246400,7 +247843,44 @@
       }
     },
     "The tunnel command of %@ has a value your teammates' Macs would refuse." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La commande de tunnel de %@ contient une valeur que les Mac de vos coéquipiers refuseraient."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 터널 명령에 팀원의 Mac이 거부할 값이 있습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ bağlantısının tünel komutunda ekip arkadaşlarınızın Mac'lerinin reddedeceği bir değer var."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lệnh đường hầm của %@ có một giá trị mà máy Mac của đồng đội bạn sẽ từ chối."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的隧道命令包含队友的 Mac 会拒绝的值。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的隧道指令包含隊友的 Mac 會拒絕的值。"
+          }
+        }
+      }
     },
     "The tunnel command stopped." : {
 
@@ -246416,7 +247896,44 @@
       }
     },
     "The tunnel was not started: the AWS CLI would read the SSM target %@ from a file." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le tunnel n’a pas été démarré : l’AWS CLI lirait la cible SSM %@ depuis un fichier."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터널을 시작하지 않았습니다. AWS CLI가 SSM 대상 %@을(를) 파일에서 읽게 됩니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tünel başlatılmadı: AWS CLI, %@ SSM hedefini bir dosyadan okurdu."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đường hầm chưa được khởi động: AWS CLI sẽ đọc đích SSM %@ từ một tệp."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隧道未启动：AWS CLI 会从文件读取 SSM 目标 %@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隧道未啟動：AWS CLI 會從檔案讀取 SSM 目標 %@。"
+          }
+        }
+      }
     },
     "The tunnel was not started: the host %@ is not a DNS name or an IP address." : {
 
@@ -259806,7 +261323,44 @@
       }
     },
     "Tunnel Method" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Méthode de tunnel"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터널 방식"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tünel Yöntemi"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phương thức đường hầm"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隧道方式"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隧道方式"
+          }
+        }
+      }
     },
     "Turn a described schema change into migration statements plus the rollback, for this engine" : {
       "localizations" : {
@@ -275355,7 +276909,44 @@
       }
     },
     "Your AWS identity cannot list Systems Manager instances." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre identité AWS ne peut pas lister les instances de Systems Manager."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AWS 자격 증명으로 Systems Manager 인스턴스를 나열할 수 없습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AWS kimliğiniz Systems Manager örneklerini listeleyemiyor."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Danh tính AWS của bạn không có quyền liệt kê các instance trong Systems Manager."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 AWS 身份无法列出 Systems Manager 实例。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 AWS 身分無法列出 Systems Manager 執行個體。"
+          }
+        }
+      }
     },
     "Your browser opens to sign in once per launch. The role must allow http://localhost:8250/oidc/callback." : {
       "localizations" : {
