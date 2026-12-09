@@ -20,7 +20,7 @@ struct MenuItemLabel: View {
         }
     }
 
-    static func singleLine(title: String, subtitle: String) -> String {
+    nonisolated static func singleLine(title: String, subtitle: String) -> String {
         subtitle.isEmpty ? title : "\(title)  \(subtitle)"
     }
 }
