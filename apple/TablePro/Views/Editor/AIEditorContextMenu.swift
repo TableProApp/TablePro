@@ -120,7 +120,7 @@ final class AIEditorContextMenu: NSMenu, NSMenuDelegate, NSMenuItemValidation {
         var items: [NSMenuItem] = []
         if onSaveAsFavorite != nil {
             let item = NSMenuItem(
-                title: String(localized: "Save as Favorite…"),
+                title: String(localized: "Save Query…"),
                 action: #selector(handleSaveAsFavorite),
                 keyEquivalent: ""
             )

@@ -142,7 +142,7 @@ internal struct FavoriteEditDialog: View {
 
     private var titleRow: some View {
         HStack {
-            Text(isEditing ? String(localized: "Edit Favorite") : String(localized: "New Favorite"))
+            Text(isEditing ? String(localized: "Edit Saved Query") : String(localized: "New Saved Query"))
                 .font(.headline)
             Spacer()
         }

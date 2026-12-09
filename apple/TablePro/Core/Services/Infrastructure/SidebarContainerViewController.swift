@@ -112,12 +112,12 @@ internal final class SidebarContainerViewController: NSViewController {
 
         // Standing and dimmed until a connection is up: the HIG dims a control that does not apply yet.
         searchField.isEnabled = false
-        searchField.placeholderString = String(localized: "Filter")
+        searchField.placeholderString = String(localized: "Filter Tables")
         searchField.sendsSearchStringImmediately = true
         searchField.delegate = self
         searchField.onFocus = { [weak self] in self?.writeFilterFocus(true) }
         searchField.setAccessibilityIdentifier("sidebar-filter")
-        searchField.setAccessibilityLabel(String(localized: "Filter"))
+        searchField.setAccessibilityLabel(String(localized: "Filter Tables"))
         searchField.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         addButton.isEnabled = false
@@ -247,8 +247,8 @@ internal final class SidebarContainerViewController: NSViewController {
         guard let state else {
             searchField.isEnabled = false
             searchField.stringValue = ""
-            searchField.placeholderString = String(localized: "Filter")
-            searchField.setAccessibilityLabel(String(localized: "Filter"))
+            searchField.placeholderString = String(localized: "Filter Tables")
+            searchField.setAccessibilityLabel(String(localized: "Filter Tables"))
             addButton.isEnabled = false
             recentButton.isHidden = true
             optionsButton.isHidden = true
@@ -299,7 +299,7 @@ internal final class SidebarContainerViewController: NSViewController {
         switch state.selectedNavigator {
         case .objects, .history, .search:
             activeText = state.searchText
-            placeholder = String(localized: "Filter")
+            placeholder = String(localized: "Filter Tables")
         case .queries:
             activeText = state.queriesSearchText
             placeholder = String(localized: "Filter Queries")

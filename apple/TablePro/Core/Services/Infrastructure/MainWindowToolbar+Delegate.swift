@@ -39,7 +39,7 @@ extension MainWindowToolbar {
                 symbol: "sidebar.trailing",
                 action: #selector(forwardToggleInspector(_:)),
                 shortcut: .toggleInspector,
-                description: String(localized: "Toggle Inspector")
+                description: String(localized: "Show or hide the inspector")
             )
         case Self.activity:
             return makeActivityItem()
@@ -73,33 +73,45 @@ extension MainWindowToolbar {
                 description: previewDescription
             )
         case Self.results:
-            return menuOnlyItem(
+            let item = menuOnlyItem(
                 id: itemIdentifier,
                 label: String(localized: "Results"),
                 symbol: "rectangle.bottomhalf.inset.filled",
                 action: #selector(performToggleResults(_:)),
                 shortcut: .toggleResults,
-                description: String(localized: "Toggle Results"),
+                description: String(localized: "Show the results"),
                 symbolProvider: { [weak self] in
                     self?.coordinator?.toolbarState.isResultsCollapsed == false
                         ? "rectangle.inset.filled"
                         : "rectangle.bottomhalf.inset.filled"
                 }
             )
+            (item as? StatefulToolbarItem)?.toolTipProvider = showHideToolTip(
+                shortcut: .toggleResults,
+                show: String(localized: "Show the results"),
+                hide: String(localized: "Hide the results")
+            ) { [weak self] in self?.coordinator?.commandActions?.isResultsVisible == true }
+            return item
         case Self.filter:
-            return menuOnlyItem(
+            let item = menuOnlyItem(
                 id: itemIdentifier,
                 label: String(localized: "Filter"),
                 symbol: "line.3.horizontal.decrease.circle",
                 action: #selector(performToggleFilters(_:)),
                 shortcut: .toggleFilters,
-                description: String(localized: "Toggle Filters"),
+                description: String(localized: "Show the filter bar"),
                 symbolProvider: { [weak self] in
                     self?.coordinator?.tabManager.selectedTab?.filterState.isFiltering == true
                         ? "line.3.horizontal.decrease.circle.fill"
                         : "line.3.horizontal.decrease.circle"
                 }
             )
+            (item as? StatefulToolbarItem)?.toolTipProvider = showHideToolTip(
+                shortcut: .toggleFilters,
+                show: String(localized: "Show the filter bar"),
+                hide: String(localized: "Hide the filter bar")
+            ) { [weak self] in self?.coordinator?.commandActions?.isFilterBarVisible == true }
+            return item
         case Self.exportTables:
             return makeExportItem()
         case Self.importTables:

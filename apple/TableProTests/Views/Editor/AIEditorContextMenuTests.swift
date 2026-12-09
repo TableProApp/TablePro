@@ -109,13 +109,13 @@ struct AIEditorContextMenuTests {
         return !zip(separators, separators.dropFirst()).contains { $0 && $1 }
     }
 
-    @Test("With every item available the groups are Run, Edit, Select All, Format and Fold, Favorite and Share, and AI")
+    @Test("With every item available the groups are Run, Edit, Select All, Format and Fold, Save Query and Share, and AI")
     func fullMenuLayout() {
         let titles = editorMenu(ai: available()).items.map { $0.isSeparatorItem ? "-" : $0.title }
         let expected = [
             "Run Statement", "Explain", "-",
             "Cut", "Copy", "Paste", "-", "Select All", "-", "Format SQL", "Fold", "-",
-            "Save as Favorite…", "Share Query…", "-"
+            "Save Query…", "Share Query…", "-"
         ]
         #expect(titles == expected + aiTitles)
     }
@@ -175,12 +175,12 @@ struct AIEditorContextMenuTests {
         #expect(!titles.contains("Explain"))
     }
 
-    @Test("Format SQL and Save as Favorite are hidden rather than dimmed over an empty editor")
+    @Test("Format SQL and Save Query are hidden rather than dimmed over an empty editor")
     func textItemsHiddenWhenEmpty() {
         let menu = editorMenu(text: "", foldState: nil)
         let titles = menu.items.map { $0.title }
         #expect(!titles.contains("Format SQL"))
-        #expect(!titles.contains("Save as Favorite…"))
+        #expect(!titles.contains("Save Query…"))
         #expect(!titles.contains("Share Query…"))
         #expect(menu.items.allSatisfy { $0.action != nil || $0.isSeparatorItem })
     }
@@ -240,7 +240,7 @@ struct AIEditorContextMenuTests {
         #expect(formatted == [selection])
     }
 
-    @Test("Save as Favorite after a right-click on a word saves the whole query, not the word")
+    @Test("Save Query after a right-click on a word saves the whole query, not the word")
     func favoriteIgnoresTheClickedWord() throws {
         let word = NSRange(location: 10, length: 4)
         var saved: [String] = []
@@ -249,12 +249,12 @@ struct AIEditorContextMenuTests {
             onFavorite: { saved.append($0) }
         )
 
-        try perform("Save as Favorite…", in: menu)
+        try perform("Save Query…", in: menu)
 
         #expect(saved == ["SELECT id FROM users"])
     }
 
-    @Test("Save as Favorite keeps a selection the user made")
+    @Test("Save Query keeps a selection the user made")
     func favoriteKeepsAUserSelection() throws {
         var saved: [String] = []
         let menu = editorMenu(
@@ -262,7 +262,7 @@ struct AIEditorContextMenuTests {
             onFavorite: { saved.append($0) }
         )
 
-        try perform("Save as Favorite…", in: menu)
+        try perform("Save Query…", in: menu)
 
         #expect(saved == ["SELECT id"])
     }

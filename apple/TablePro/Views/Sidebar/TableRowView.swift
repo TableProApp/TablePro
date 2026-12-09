@@ -58,7 +58,7 @@ enum TableRowLogic {
         if isPendingDelete {
             label += ", " + String(localized: "pending delete")
         } else if isPendingTruncate {
-            label += ", " + String(localized: "pending truncate")
+            label += ", " + String(localized: "all rows pending delete")
         } else if isFavorite {
             label += ", " + String(localized: "favorite")
         }

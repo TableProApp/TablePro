@@ -71,6 +71,10 @@ enum DatabaseMenuBuilder {
                 action: #selector(MainSplitViewController.releaseFileLock(_:))
             ),
             MenuItemFactory.item(
+                String(localized: "Edit Connection…"),
+                action: #selector(MainSplitViewController.editConnection(_:))
+            ),
+            MenuItemFactory.item(
                 String(localized: "Disconnect"),
                 action: #selector(MainSplitViewController.requestDisconnect)
             ),

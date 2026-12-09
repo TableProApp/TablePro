@@ -38,7 +38,7 @@ struct TableRowLogicTests {
     func accessibilityLabelPendingTruncate() {
         let table = TestFixtures.makeTableInfo(name: "users", type: .table)
         let label = TableRowLogic.accessibilityLabel(table: table, isPendingDelete: false, isPendingTruncate: true)
-        #expect(label == "Table: users, pending truncate")
+        #expect(label == "Table: users, all rows pending delete")
     }
 
     @Test("Both pending — delete takes priority")

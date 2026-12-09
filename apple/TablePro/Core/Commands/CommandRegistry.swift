@@ -230,7 +230,7 @@ enum CommandRegistry {
         case .newConnection:
             Command(action, String(localized: "New Connection…"), .connections, key: .character("n", command: true))
         case .openDatabase:
-            Command(action, String(localized: "Open Database…"), .connections, key: .character("k", command: true))
+            Command(action, String(localized: "Switch Database…"), .connections, key: .character("k", command: true))
         case .switchConnection:
             Command(
                 action, String(localized: "Switch Connection…"), .connections,
@@ -447,7 +447,7 @@ enum CommandRegistry {
             Command(action, String(localized: "Restore Previous Values…"), .dataGrid, context: .dataGrid)
         case .truncateTable:
             Command(
-                action, String(localized: "Truncate Table"), .dataGrid, context: .dataGrid,
+                action, String(localized: "Delete All Rows…"), .dataGrid, context: .dataGrid,
                 key: .special(.delete, option: true)
             )
         case .toggleHeaderRow:
@@ -464,7 +464,7 @@ enum CommandRegistry {
             )
         case .saveAsFavorite:
             Command(
-                action, String(localized: "Save as Favorite…"), .dataGrid, context: .dataGrid,
+                action, String(localized: "Save Query…"), .dataGrid, context: .dataGrid,
                 key: .character("d", command: true)
             )
         case .previousPage:
@@ -540,7 +540,7 @@ enum CommandRegistry {
         case .toggleTableBrowser:
             Command(action, String(localized: "Show Sidebar"), .navigation, key: .character("0", command: true))
         case .showObjectsNavigator:
-            navigator(action, String(localized: "Objects Navigator"), .objects)
+            navigator(action, String(localized: "Tables and Views Navigator"), .objects)
         case .showQueriesNavigator:
             navigator(action, String(localized: "Queries Navigator"), .queries)
         case .showHistoryNavigator:

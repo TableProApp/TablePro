@@ -56,7 +56,7 @@ struct SetValueOptionsTests {
         let writer = CellWriterSupport(acceptsExpressions: true, acceptsUUIDText: true)
         let date = Self.context(columnType: .date(rawType: "DATE"), databaseType: .oracle, writer: writer)
         let titles = SetValueOptions.commands(for: date).map(SetValueOptions.title(for:))
-        #expect(titles == ["NULL", "SYSTIMESTAMP", "CURRENT_TIMESTAMP", "LOCALTIMESTAMP", "SYSDATE", "CURRENT_DATE"])
+        #expect(titles == ["No Value (NULL)", "SYSTIMESTAMP", "CURRENT_TIMESTAMP", "LOCALTIMESTAMP", "SYSDATE", "CURRENT_DATE"])
     }
 
     @Test("The order is Empty, NULL, Default, expressions, then the UUIDs")
@@ -65,7 +65,7 @@ struct SetValueOptionsTests {
             columnType: .timestamp(rawType: "timestamptz"), serverAssignsValue: true, rowIsInserted: true
         )
         let titles = SetValueOptions.commands(for: context).map(SetValueOptions.title(for:))
-        #expect(titles == ["NULL", "Default", "now()", "CURRENT_TIMESTAMP", "LOCALTIMESTAMP"])
+        #expect(titles == ["No Value (NULL)", "Default", "now()", "CURRENT_TIMESTAMP", "LOCALTIMESTAMP"])
 
         let text = Self.context(columnType: .text(rawType: "varchar"), serverAssignsValue: true)
         #expect(SetValueOptions.commands(for: text) == [.empty, .null, .defaultValue])
@@ -123,7 +123,7 @@ struct SetValueOptionsTests {
     }
 
     @Test("Titles", arguments: [
-        (SetValueCommand.empty, "Empty"), (.null, "NULL"), (.defaultValue, "Default"),
+        (SetValueCommand.empty, "Empty"), (.null, "No Value (NULL)"), (.defaultValue, "Default"),
         (.uuid(.v4), "Generate UUID"), (.uuid(.v7), "Generate UUIDv7"),
         (.expression(CellExpression("now()", kinds: [.timestamp])), "now()"),
     ])

@@ -837,6 +837,7 @@ extension MainSplitViewController: NSMenuItemValidation {
         if action == #selector(setSafeModeLevel(_:)) { return canChooseSafeModeLevel(menuItem) }
         if action == #selector(setTableAutoRefreshInterval(_:)) { return canSetTableAutoRefresh }
         if action == #selector(retryConnection) { return canReconnect }
+        if action == #selector(editConnection(_:)) { return canEditConnection }
         if let zoom = FontSizeZoom.editor.enablement(action, typography: AppSettingsManager.shared.typography) {
             return zoom
         }
@@ -951,7 +952,7 @@ extension MainSplitViewController: NSMenuItemValidation {
             )
         case #selector(openContainerSwitcher(_:)):
             setResolvedTitle(
-                commandActions?.openContainerSwitcherTitle ?? String(localized: "Open Database…"),
+                commandActions?.openContainerSwitcherTitle ?? String(localized: "Switch Database…"),
                 on: menuItem
             )
         case #selector(retryConnection):

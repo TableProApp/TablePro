@@ -122,6 +122,8 @@ final class DataGridPane {
         column.headerCell = ThemeTableHeaderCell()
         column.dataCell = Self.undrawnDataCell()
         column.title = "#"
+        // The mark sits beside the table's own id column, so hovering it says which number is the app's.
+        column.headerToolTip = String(localized: "Row number")
         column.isEditable = false
         column.resizingMask = []
         let headerCell = column.headerCell

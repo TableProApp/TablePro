@@ -165,6 +165,17 @@ internal extension MainSplitViewController {
         menuConnectionAction != nil
     }
 
+    // A connection opened from a link has no saved record, so there is nothing to edit.
+    var canEditConnection: Bool {
+        guard let connection = payloadConnection else { return false }
+        return ConnectionRecoveryPerformer.canEdit(connection)
+    }
+
+    @objc func editConnection(_ sender: Any?) {
+        guard canEditConnection, let connection = payloadConnection else { return }
+        WindowOpener.shared.openConnectionForm(editing: connection.id)
+    }
+
     func cancelConnectionAttempt(for connectionId: UUID) {
         guard let workspace = workspaces.workspace(for: connectionId) else { return }
         workspace.attemptToken = nil

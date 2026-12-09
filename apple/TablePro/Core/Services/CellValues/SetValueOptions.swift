@@ -107,7 +107,7 @@ enum SetValueOptions {
         case .empty:
             String(localized: "Empty")
         case .null:
-            String(localized: "NULL")
+            String(localized: "No Value (NULL)")
         case .defaultValue:
             String(localized: "Default")
         case .expression(let expression):

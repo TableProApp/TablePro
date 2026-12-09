@@ -19,10 +19,10 @@ struct SidebarNavigatorBarTests {
         for (index, navigator) in SidebarNavigator.allCases.enumerated() {
             #expect(bar.image(forSegment: index) != nil, "\(navigator) has no symbol on this system")
             #expect(bar.label(forSegment: index)?.isEmpty ?? true)
-            #expect(bar.toolTip(forSegment: index) == navigator.title)
+            #expect(bar.toolTip(forSegment: index) == navigator.helpTag)
         }
         #expect(SidebarNavigator.allCases.map { $0.title } == [
-            String(localized: "Objects"), String(localized: "Queries"),
+            String(localized: "Tables and Views"), String(localized: "Queries"),
             String(localized: "History"), String(localized: "Search"),
         ])
     }
@@ -174,6 +174,35 @@ struct SidebarNavigatorBarTests {
 
         state.selectedNavigator = .search
         #expect(await Self.waitFor { container.isFilterBarHidden })
+    }
+
+    // The list holds tables, so a word typed here is read as a table name, not a value in the rows.
+    @Test("The table list's field says it filters tables, with or without a connection")
+    func objectsFieldNamesWhatItFilters() async throws {
+        let connectionId = UUID()
+        defer { SharedSidebarState.removeConnection(connectionId) }
+        let state = SharedSidebarState.forConnection(connectionId)
+        state.selectedNavigator = .objects
+
+        let container = SidebarContainerViewController()
+        container.view.frame = NSRect(x: 0, y: 0, width: Self.sidebarMinimum, height: 600)
+        let field = try #require(container.view.firstDescendant(of: NSSearchField.self))
+        #expect(field.placeholderString == String(localized: "Filter Tables"))
+        #expect(field.accessibilityLabel() == String(localized: "Filter Tables"))
+
+        container.updateSidebarState(state)
+        defer { container.updateSidebarState(nil) }
+        #expect(field.placeholderString == String(localized: "Filter Tables"))
+        #expect(field.accessibilityLabel() == String(localized: "Filter Tables"))
+    }
+
+    @Test("Each segment's help tag starts with a verb and says more than its name")
+    func helpTagsAreVerbFirst() {
+        for navigator in SidebarNavigator.allCases {
+            let first = navigator.helpTag.split(separator: " ").first.map(String.init)
+            #expect(["Show", "Find"].contains(first), "\(navigator) help tag: \(navigator.helpTag)")
+            #expect(navigator.helpTag != navigator.title)
+        }
     }
 
     @Test("Each navigator filters its own text")

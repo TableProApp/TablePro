@@ -24,7 +24,7 @@ extension RecoveryAction {
         switch action {
         case .installPlugin: self = .installPlugin
         case .openPluginSettings(let pluginId): self = .openPluginSettings(pluginId: pluginId)
-        case .editConnection: self = .editConnection
+        case .editConnection, .editSignIn: self = .editConnection
         case .openLocalNetworkSettings: self = .openLocalNetworkSettings
         }
     }

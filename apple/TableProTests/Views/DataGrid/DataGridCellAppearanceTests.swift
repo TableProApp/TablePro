@@ -186,6 +186,25 @@ struct DataGridCellAppearanceTests {
         #expect(appearance.font == pass.palette.italicFont)
     }
 
+    // The cell draws the NULL display setting; VoiceOver says what that means.
+    @Test("VoiceOver reads a NULL cell as no value, with NULL beside it")
+    func nullCellIsReadAsNoValue() throws {
+        let owner = GridTestOwner(TableRows.from(
+            queryRows: [[.text("1"), .null]],
+            columns: ["id", "note"],
+            columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT")]
+        ))
+        defer { withExtendedLifetime(owner) {} }
+        let model = DataGridModel()
+        model.dataSource = owner
+        model.reloadRows()
+        let presenter = DataGridCellPresenter(model: model)
+        let row = try #require(model.row(at: 0))
+        let column = try #require(model.columns.column(at: 1))
+
+        #expect(presenter.accessibilityText(of: row, column: column) == "No value (NULL)")
+    }
+
     @Test("A deleted row recolours its text and keeps no modified tint")
     func deletedRow() {
         let appearance = resolve(visualState: RowVisualState(isDeleted: true, isInserted: false, modifiedColumns: []), columnIndex: 0)

@@ -484,7 +484,7 @@ final class DataGridCellPresenter {
             marksEmptyText: model.configuration.marksEmptyText,
             isRequired: row.id.isInserted && model.configuration.requiredColumns.contains(dataIndex)
         ) {
-        case .null: return String(localized: "NULL")
+        case .null: return String(localized: "No value (NULL)")
         case .required: return DataGridCellContent.requiredText
         case .empty: return String(localized: "Empty")
         case .defaultMarker: return String(localized: "DEFAULT")

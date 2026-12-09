@@ -39,12 +39,12 @@ struct TableOperationPromptTests {
 
     @Test("Truncate single table names the table")
     func truncateSingleTableMessage() {
-        #expect(prompt(.truncate, tableName: "orders").messageText == "Truncate table 'orders'")
+        #expect(prompt(.truncate, tableName: "orders").messageText == "Delete all rows from \u{201C}orders\u{201D}?")
     }
 
     @Test("Truncate multiple tables counts them")
     func truncateMultipleTablesMessage() {
-        #expect(prompt(.truncate, tableCount: 5).messageText == "Truncate 5 tables")
+        #expect(prompt(.truncate, tableCount: 5).messageText == "Delete all rows from 5 tables?")
     }
 
     // MARK: - Informative Text
@@ -64,7 +64,7 @@ struct TableOperationPromptTests {
     @Test("Confirm button carries the operation verb")
     func confirmButtonTitles() {
         #expect(prompt(.drop).confirmButtonTitle == "Drop")
-        #expect(prompt(.truncate).confirmButtonTitle == "Truncate")
+        #expect(prompt(.truncate).confirmButtonTitle == "Delete All Rows")
     }
 
     // MARK: - Cascade
