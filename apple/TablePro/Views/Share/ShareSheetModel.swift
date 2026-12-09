@@ -5,6 +5,7 @@
 
 import Combine
 import Foundation
+import TableProFFI
 
 @MainActor
 internal final class ShareSheetModel: ObservableObject {
@@ -645,6 +646,10 @@ internal final class ShareSheetModel: ObservableObject {
         case .form, .atCap: return true
         case .signedOut, .loading, .loadFailed, .emailUnverified, .sharingDisabled, .created: return false
         }
+    }
+
+    func purchaseOffer(state: AccountState) -> LicensePurchaseOffer? {
+        showsPlansLink ? LicensePurchase.offer(.share, state: state) : nil
     }
 
     private static func sentences(_ first: String, _ second: String) -> String {

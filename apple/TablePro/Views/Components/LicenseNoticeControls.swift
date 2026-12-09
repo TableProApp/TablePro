@@ -7,6 +7,7 @@ struct LicenseNoticeActionButton: View {
     let action: LicenseNoticeAction
     let referrer: SupportReferrerArg
 
+    @ObservedObject private var featureAccess = FeatureAccess.shared
     // Local: AccountServices runs one check at a time, and this button only needs to know its own is out.
     @State private var isChecking = false
 
@@ -17,7 +18,9 @@ struct LicenseNoticeActionButton: View {
         case .renewSignIn:
             AccountSignInRenewalButton()
         case .purchase:
-            LicensePurchaseLink(referrer: referrer)
+            if let offer = action.purchaseOffer(from: referrer, state: featureAccess.state) {
+                LicensePurchaseLink(offer: offer)
+            }
         case .openAccountSettings(let page):
             Button(action.title) {
                 WindowOpener.shared.openSettings(page.map { SettingsLocation(page: $0) } ?? .root(.account))
@@ -44,14 +47,12 @@ struct LicenseNoticeActionButton: View {
 }
 
 struct LicensePurchaseLink: View {
-    let referrer: SupportReferrerArg
-
-    @ObservedObject private var featureAccess = FeatureAccess.shared
+    let offer: LicensePurchaseOffer
 
     var body: some View {
-        Link(LicensePurchase.title, destination: LicensePurchase.url(referrer, state: featureAccess.state))
-            .countsUpgradeClicks(from: referrer)
-            .accessibilityHint(Text(LicensePurchase.hint(state: featureAccess.state)))
+        Link(offer.title, destination: offer.url)
+            .countsUpgradeClicks(from: offer.referrer)
+            .accessibilityHint(Text(offer.hint))
     }
 }
 
@@ -179,8 +180,9 @@ extension LicenseNoticeAction {
         case .renewSignIn:
             Task { await AccountSignInRenewal.run() }
         case .purchase:
-            Telemetry.shared.upgradeClicked(from: referrer)
-            WebPageOpener.open(LicensePurchase.url(referrer, state: FeatureAccess.shared.state), scope: .https)
+            guard let offer = purchaseOffer(from: referrer, state: FeatureAccess.shared.state) else { return }
+            Telemetry.shared.upgradeClicked(from: offer.referrer)
+            WebPageOpener.open(offer.url, scope: .https)
         case .openAccountSettings(let page):
             WindowOpener.shared.openSettings(page.map { SettingsLocation(page: $0) } ?? .root(.account))
         case .retryValidation:

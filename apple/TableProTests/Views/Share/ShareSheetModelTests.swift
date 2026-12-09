@@ -6,6 +6,7 @@
 import Combine
 import Foundation
 @testable import TablePro
+import TableProFFI
 import TableProPluginKit
 import TableProTestSupport
 import Testing
@@ -222,6 +223,21 @@ struct ShareSheetModelTests {
             return
         }
         #expect(!model.showsPlansLink)
+    }
+
+    @Test("The link to the plans offers Buy a License for the share sheet, and Pro is offered none")
+    func plansLinkOffersThePurchase() async {
+        let state = AccountState(isSignedIn: true)
+        let model = makeModel(service: FakeShareService(limits: .free()))
+        await model.load()
+        let offer = model.purchaseOffer(state: state)
+        #expect(offer?.referrer == .share)
+        #expect(offer?.title == "Buy a License")
+        #expect(offer?.url == LicensePurchase.url(.share, state: state))
+
+        let pro = makeModel(service: FakeShareService(limits: .pro()))
+        await pro.load()
+        #expect(pro.purchaseOffer(state: state) == nil)
     }
 
     @Test("A reload as Free keeps the typed password and Never, and holds Create until the person changes them")

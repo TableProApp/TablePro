@@ -319,9 +319,9 @@ private struct AccountPlanSection: View {
                 AccountPlanRow(plan: plan, model: model)
             }
 
-            if content.isFree {
+            if let purchase = content.freePlanPurchase {
                 LabeledContent {
-                    Button(LicensePurchase.title) { model.buyLicense() }
+                    Button(purchase.title) { model.buy(purchase) }
                         .fixedSize()
                         .accessibilityIdentifier("account-buy-license")
                 } label: {
@@ -331,7 +331,7 @@ private struct AccountPlanSection: View {
             }
 
             // A company server's license is in the Server section, and its entitlement may name no plan of its own.
-            if content.notices.isEmpty, content.plans.isEmpty, !content.isFree, content.sellsPlans {
+            if content.notices.isEmpty, content.plans.isEmpty, content.freePlanPurchase == nil, content.sellsPlans {
                 AccountLoadingRow(label: String(localized: "Checking your plan"))
             }
 

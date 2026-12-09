@@ -1,4 +1,5 @@
 import Foundation
+import TableProFFI
 
 // What Settings > Account shows for one account state (clients.md, Settings > Account).
 internal struct AccountSettingsContent: Equatable {
@@ -94,7 +95,8 @@ internal struct AccountSettingsContent: Equatable {
     let notices: [Notice]
     let showsPlan: Bool
     let plans: [PlanRow]
-    let isFree: Bool
+    // Set while the account is on Free, which the plan section says beside the purchase.
+    let freePlanPurchase: LicensePurchaseOffer?
     let showsDevices: Bool
     let showsTeams: Bool
     // End-to-end keys belong to a signed-in account (core ADR 0056).
@@ -135,7 +137,9 @@ internal struct AccountSettingsContent: Equatable {
             notices: notices(state: state, plans: plans, isDeviceLimit: isDeviceLimit, now: now),
             showsPlan: showsPlan,
             plans: plans,
-            isFree: showsPlan && !isDeviceLimit && entitlement != nil && plans.isEmpty && state.server.isProduction,
+            freePlanPurchase: showsPlan && !isDeviceLimit && entitlement != nil && plans.isEmpty && state.server.isProduction
+                ? LicensePurchase.offer(.settings, state: state)
+                : nil,
             showsDevices: state.isSignedIn,
             showsTeams: state.isSignedIn,
             showsEncryption: state.isSignedIn,
