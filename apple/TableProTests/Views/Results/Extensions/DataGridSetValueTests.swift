@@ -351,7 +351,7 @@ struct DataGridSetValueTests {
             databaseType: .mysql
         )
 
-        #expect(setValueTitles(grid, column: 1) == ["NULL", "-", "CURDATE()", "UTC_DATE()", "-", "Set Cells to Value…"])
+        #expect(setValueTitles(grid, column: 1) == ["No Value (NULL)", "-", "CURDATE()", "UTC_DATE()", "-", "Set Cells to Value…"])
     }
 
     @Test("A nullable uuid column with a default keeps NULL and Default apart from the UUIDs")
@@ -365,7 +365,7 @@ struct DataGridSetValueTests {
         )
 
         #expect(setValueTitles(grid, column: 1) == [
-            "NULL", "Default", "-", "Generate UUID", "Generate UUIDv7", "-", "Set Cells to Value…",
+            "No Value (NULL)", "Default", "-", "Generate UUID", "Generate UUIDv7", "-", "Set Cells to Value…",
         ])
     }
 
@@ -381,7 +381,7 @@ struct DataGridSetValueTests {
             ]
         )
 
-        #expect(setValueTitles(grid, column: 1) == ["NULL", "-", "Set Cells to Value…"])
+        #expect(setValueTitles(grid, column: 1) == ["No Value (NULL)", "-", "Set Cells to Value…"])
     }
 
     @Test("Choosing Generate UUID writes a new lowercase UUID into the clicked cell")
