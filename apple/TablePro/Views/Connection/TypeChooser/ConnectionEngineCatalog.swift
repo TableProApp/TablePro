@@ -163,12 +163,11 @@ struct ConnectionEngineCatalog: Sendable {
         query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
-    // An engine that works now comes before one that needs a download, then by name.
     private static func precedes(_ lhs: ConnectionEngine, _ rhs: ConnectionEngine) -> Bool {
         if lhs.needsInstall != rhs.needsInstall {
             return !lhs.needsInstall
         }
-        switch lhs.name.localizedStandardCompare(rhs.name) {
+        return switch lhs.name.localizedStandardCompare(rhs.name) {
         case .orderedAscending: true
         case .orderedDescending: false
         case .orderedSame: lhs.type.rawValue < rhs.type.rawValue

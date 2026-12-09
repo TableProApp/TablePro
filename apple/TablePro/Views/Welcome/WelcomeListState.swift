@@ -57,8 +57,7 @@ internal enum WelcomeListState: Equatable {
     }
 }
 
-// The first-run pane's buttons: New Connection leads as it does on an empty project, then the sample, which needs nothing
-// set up, then another app's connections when the probe found some.
+// New Connection leads as on an empty project; the sample comes before an import, since it needs nothing set up.
 internal enum WelcomeFirstRunAction: Equatable {
     case newConnection
     case openSample

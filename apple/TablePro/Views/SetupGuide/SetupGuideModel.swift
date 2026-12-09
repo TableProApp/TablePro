@@ -308,7 +308,6 @@ internal final class SetupGuideModel: ObservableObject {
         path.count
     }
 
-    // A page's number is its place in the path taken, so the sample goes from Step 1 to Step 2.
     internal func position(of page: SetupGuideStep) -> Int {
         (path.firstIndex(of: page) ?? 0) + 1
     }
