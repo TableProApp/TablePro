@@ -102,6 +102,25 @@ struct DataGridCellAppearanceTests {
         #expect(empty.text == String(localized: "Empty"))
     }
 
+    @Test("A new row's empty required cell reads Required, drawn as a placeholder")
+    func requiredCellReadsRequired() {
+        let required = resolve(text: "", placeholder: .required)
+
+        #expect(required.text == "Required")
+        #expect(required.font == palette.italicFont)
+        #expect(required.textColor == .secondaryLabelColor)
+        #expect(required.isPlaceholder)
+    }
+
+    @Test("Only a NULL marked required becomes Required; a value, a default or an unmarked NULL stay as they were")
+    func requiredPlaceholderNeedsNullAndTheMark() {
+        #expect(DataGridCellContent.placeholder(for: .null, isRequired: true) == .required)
+        #expect(DataGridCellContent.placeholder(for: .null) == .null)
+        #expect(DataGridCellContent.placeholder(for: .text("x"), isRequired: true) == nil)
+        #expect(DataGridCellContent.placeholder(for: .text(""), isRequired: true) == .empty)
+        #expect(DataGridCellContent.placeholder(for: .columnDefault, isExpression: true, isRequired: true) == .defaultMarker)
+    }
+
     @Test("A server default draws in the medium font, tinted")
     func defaultMarker() {
         let appearance = resolve(text: "", placeholder: .defaultMarker)

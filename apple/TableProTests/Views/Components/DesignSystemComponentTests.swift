@@ -138,17 +138,19 @@ struct NoticeBarContentTests {
 struct PendingChangeSummaryTests {
     private static let english = Locale(identifier: "en_US")
 
-    @Test("The count agrees with its number and the parts follow it")
+    // The bar says the changes are not in the database yet, the word the quit prompt uses for them.
+    @Test("The count says unsaved, agrees with its number and the parts follow it")
     func summaryReadsAsOneLine() {
-        #expect(PendingChangeSummary(edited: 2, deleted: 1).text(locale: Self.english) == "3 changes: 2 edited, 1 deleted")
+        #expect(PendingChangeSummary(edited: 2, deleted: 1).text(locale: Self.english)
+            == "3 unsaved changes: 2 edited, 1 deleted")
         #expect(PendingChangeSummary(added: 1, edited: 1, deleted: 1).text(locale: Self.english)
-            == "3 changes: 1 added, 1 edited, 1 deleted")
+            == "3 unsaved changes: 1 added, 1 edited, 1 deleted")
     }
 
     @Test("A single kind of change is just the count")
     func singleKindIsTheCountAlone() {
-        #expect(PendingChangeSummary(edited: 1).text(locale: Self.english) == "1 change")
-        #expect(PendingChangeSummary(deleted: 4).text(locale: Self.english) == "4 changes")
+        #expect(PendingChangeSummary(edited: 1).text(locale: Self.english) == "1 unsaved change")
+        #expect(PendingChangeSummary(deleted: 4).text(locale: Self.english) == "4 unsaved changes")
         #expect(PendingChangeSummary().total == 0)
     }
 

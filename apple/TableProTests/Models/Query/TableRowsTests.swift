@@ -788,3 +788,67 @@ struct TableRowsFilterPickerTests {
         #expect(table.filterPickerValues == ["status": ["open", "closed"]])
     }
 }
+
+struct TableRowsRequiredColumnTests {
+    private func rows(
+        types: [String: String] = [:],
+        nullable: [String: Bool],
+        defaults: [String: String?] = [:],
+        identity: [String: IdentityKind] = [:],
+        generated: Set<String> = [],
+        authoritative: Bool = true
+    ) -> TableRows {
+        TableRows.from(
+            queryRows: [],
+            columns: ["id", "email", "country", "created", "total", "slug"],
+            columnTypes: Array(repeating: .text(rawType: nil), count: 6),
+            columnDefaults: defaults,
+            columnNullable: nullable,
+            columnIdentity: identity,
+            columnDeclaredTypes: types,
+            generatedColumns: generated,
+            hasAuthoritativeSchema: authoritative
+        )
+    }
+
+    @Test("A NOT NULL column the server fills nothing into is required of a new row")
+    func notNullWithoutDefaultIsRequired() {
+        let table = rows(
+            nullable: ["id": false, "email": false, "country": true, "created": false, "total": false, "slug": false],
+            defaults: ["created": "CURRENT_TIMESTAMP", "total": "NULL"],
+            identity: ["id": .always],
+            generated: ["slug"]
+        )
+
+        #expect(table.requiredColumnIndexes(primaryKeyColumns: ["id"], family: .postgres) == [1, 4])
+    }
+
+    @Test("SQLite gives an INTEGER key its rowid, so the key is not required")
+    func sqliteRowidKeyIsNotRequired() {
+        let table = rows(
+            types: ["id": "INTEGER", "email": "NVARCHAR(60)"],
+            nullable: ["id": false, "email": false]
+        )
+
+        #expect(table.requiredColumnIndexes(primaryKeyColumns: ["id"], family: .sqlite) == [1])
+        #expect(table.requiredColumnIndexes(primaryKeyColumns: ["id"], family: .postgres) == [0, 1])
+    }
+
+    @Test("Without the table's own schema nothing is marked")
+    func resultMetadataAloneMarksNothing() {
+        let table = rows(nullable: ["email": false], authoritative: false)
+
+        #expect(table.requiredColumnIndexes(primaryKeyColumns: [], family: .postgres).isEmpty)
+    }
+
+    @Test("Text columns are the ones typed as text")
+    func textColumnNames() {
+        let table = TableRows.from(
+            queryRows: [],
+            columns: ["id", "name", "price"],
+            columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT"), .decimal(rawType: "REAL")]
+        )
+
+        #expect(table.textColumnNames == ["name"])
+    }
+}

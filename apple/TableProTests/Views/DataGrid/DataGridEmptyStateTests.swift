@@ -1,0 +1,120 @@
+//
+//  DataGridEmptyStateTests.swift
+//  TableProTests
+//
+
+import AppKit
+@testable import TablePro
+import TableProPluginKit
+import Testing
+
+@MainActor
+struct DataGridEmptyStateTests {
+    private static let emptyOrders = TableRows.from(
+        queryRows: [[PluginCellValue]](),
+        columns: ["id", "status"],
+        columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT")]
+    )
+
+    @Test("An empty table says it has no rows and offers Add Row and Import Data")
+    func noRowsOffersAddRowAndImport() {
+        var added = 0
+        var imported = 0
+        let state = DataGridEmptyState(kind: .noRows, subject: "orders", offersImport: true)
+        let content = StatePaneContent(DataGridEmptyStatePane.paneState(
+            for: state,
+            actions: DataGridEmptyStatePane.Actions(addRow: { added += 1 }, importData: { imported += 1 })
+        ))
+
+        #expect(content.kind == .empty)
+        #expect(content.title == "No Rows")
+        #expect(content.message == "orders has no rows.")
+        #expect(content.primary?.title == "Add Row")
+        #expect(content.secondary.map { $0.title } == ["Import Data…"])
+        content.primary?.perform()
+        content.secondary.first?.perform()
+        #expect(added == 1)
+        #expect(imported == 1)
+    }
+
+    @Test("A table the user cannot write to says it is empty and offers nothing")
+    func readOnlyEmptyTableOffersNothing() {
+        let state = DataGridEmptyState(kind: .noRows, subject: "orders")
+        let content = StatePaneContent(DataGridEmptyStatePane.paneState(for: state, actions: .init()))
+
+        #expect(content.title == "No Rows")
+        #expect(content.actions.isEmpty)
+    }
+
+    @Test("A filter that matched nothing offers Clear Filter, and Edit Filter only while the bar is hidden")
+    func noMatchingRowsOffersClearFilter() {
+        var cleared = 0
+        let hiddenBar = StatePaneContent(DataGridEmptyStatePane.paneState(
+            for: DataGridEmptyState(kind: .noMatchingRows, subject: "orders", offersEditFilter: true),
+            actions: DataGridEmptyStatePane.Actions(clearFilter: { cleared += 1 })
+        ))
+        let openBar = StatePaneContent(DataGridEmptyStatePane.paneState(
+            for: DataGridEmptyState(kind: .noMatchingRows, subject: "orders"),
+            actions: .init()
+        ))
+
+        #expect(hiddenBar.kind == .filteredEmpty)
+        #expect(hiddenBar.title == "No Matching Rows")
+        #expect(hiddenBar.message == "No rows in orders match the filter.")
+        #expect(hiddenBar.primary?.title == "Clear Filter")
+        #expect(hiddenBar.secondary.map { $0.title } == ["Edit Filter"])
+        #expect(openBar.secondary.isEmpty)
+        hiddenBar.primary?.perform()
+        #expect(cleared == 1)
+    }
+
+    @Test("The state lies over the grid's body below its header, and goes when a row is added")
+    func stateShowsUnderTheHeaderUntilARowArrives() throws {
+        let grid = HostedDataGrid(rows: Self.emptyOrders)
+        defer { grid.close() }
+        grid.model.emptyState = DataGridEmptyState(kind: .noRows, subject: "orders")
+        grid.layout()
+
+        let view = try #require(grid.container.emptyStateView)
+        let header = try #require(grid.main.headerView)
+        let headerBottom = grid.container.convert(header.bounds, from: header).maxY
+        #expect(view.frame.minY >= headerBottom - 0.5)
+        #expect(view.frame.height > 0)
+        #expect(grid.container.bounds.contains(view.frame))
+
+        grid.model.apply(grid.owner.tableRows.appendInsertedRow(values: [.text("1"), .text("new")]))
+        #expect(grid.container.emptyStateView == nil)
+    }
+
+    @Test("A grid with rows never shows the state, and one with no state to show stays bare")
+    func stateNeedsNoRowsAndAnOwnerState() {
+        let withRows = HostedDataGrid(rows: GridFixtureRows.people)
+        defer { withRows.close() }
+        withRows.model.emptyState = DataGridEmptyState(kind: .noRows, subject: "people")
+        #expect(withRows.container.emptyStateView == nil)
+
+        let bare = HostedDataGrid(rows: Self.emptyOrders)
+        defer { bare.close() }
+        #expect(bare.container.emptyStateView == nil)
+        bare.model.emptyState = DataGridEmptyState(kind: .noRows, subject: "orders")
+        #expect(bare.container.emptyStateView != nil)
+        bare.model.emptyState = nil
+        #expect(bare.container.emptyStateView == nil)
+    }
+
+    @Test("A right-click on the state opens the grid's empty-space menu")
+    func rightClickReachesTheEmptySpaceMenu() throws {
+        let grid = HostedDataGrid(rows: Self.emptyOrders)
+        defer { grid.close() }
+        grid.model.emptyState = DataGridEmptyState(kind: .noRows, subject: "orders")
+        let view = try #require(grid.container.emptyStateView)
+        let marker = NSMenu(title: "empty space")
+        view.emptySpaceMenu = { marker }
+        let event = try #require(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: grid.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+
+        #expect(view.menu(for: event) === marker)
+    }
+}
