@@ -578,6 +578,7 @@ extension MainSplitViewController: NSMenuItemValidation {
         #selector(releaseFileLock(_:)),
         #selector(truncateTable(_:)),
         #selector(delete(_:)),
+        #selector(deleteSelectedRows(_:)),
         #selector(closeConnection(_:)),
         #selector(requestDisconnect),
         #selector(closeOtherTabs(_:)),

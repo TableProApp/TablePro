@@ -103,7 +103,7 @@ struct RowImportSheet: View {
         sourceName: String,
         formatId: String,
         edit: RowImportSheetEdit? = nil,
-        targetTable: String? = nil,
+        target: ImportTableTarget? = nil,
         onOpenTable: ((DatabaseObjectChange) -> Void)? = nil
     ) {
         _isPresented = isPresented
@@ -114,8 +114,8 @@ struct RowImportSheet: View {
         self.edit = edit
         self.onOpenTable = onOpenTable
         guard let edit else {
-            _scope = State(initialValue: DatabaseManager.shared.browseScope(for: connection.id))
-            _selectedTargetTable = State(initialValue: targetTable)
+            _scope = State(initialValue: target?.scope ?? DatabaseManager.shared.browseScope(for: connection.id))
+            _selectedTargetTable = State(initialValue: target?.name)
             return
         }
         let target = edit.target

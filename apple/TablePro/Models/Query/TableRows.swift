@@ -115,12 +115,11 @@ struct TableRows: Sendable {
     }
 
     // The columns a filter condition matches as text.
-    var textColumnNames: Set<String> {
-        var names: Set<String> = []
-        for (index, column) in columns.enumerated() where columnTypes.indices.contains(index) {
-            if case .text = columnTypes[index] { names.insert(column) }
-        }
-        return names
+    static func textColumnNames(columns: [String], types: [ColumnType]) -> Set<String> {
+        Set(zip(columns, types).compactMap { column, type in
+            if case .text = type { return column }
+            return nil
+        })
     }
 
     /// Whether leaving the column out of an INSERT makes the server supply the value.

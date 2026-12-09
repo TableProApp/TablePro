@@ -73,7 +73,7 @@ extension MainContentView {
                     fileURL: handoff.url,
                     sourceName: handoff.sourceName,
                     formatId: formatId,
-                    targetTable: handoff.targetTable,
+                    target: handoff.target,
                     onOpenTable: { [coordinator] imported in coordinator.openImportedTable(imported) }
                 )
             }

@@ -330,8 +330,8 @@ extension RowEditingCoordinator {
 
                 let failure = SaveFailureText(error)
                 // The tab's notice bar carries a failed save, with Save still there to retry (HIG Alerts: "Avoid using an
-                // alert merely to provide information"). A partial commit can't be undone, so it still interrupts, as does
-                // a failure whose tab is gone.
+                // alert merely to provide information"). Rows that were written and can't be taken back still interrupt,
+                // as does a failure whose tab is gone.
                 if let partial {
                     AlertHelper.showErrorSheet(
                         title: String(localized: "Save Incomplete"),
@@ -340,7 +340,7 @@ extension RowEditingCoordinator {
                         recoverySuggestion: partial.recoverySuggestion,
                         window: parent.contentWindow
                     )
-                } else if !hasTab(savingTabId) {
+                } else if failure.wroteRows || !hasTab(savingTabId) {
                     AlertHelper.showErrorSheet(
                         title: String(localized: "Save Failed"),
                         message: failure.message,
@@ -703,7 +703,17 @@ extension RowEditingCoordinator {
     private func failSave(message: String, tabId: UUID?, waiter: CheckedContinuation<Bool, Never>?) {
         endSaveInFlight()
         if let tabId {
-            parent.tabManager.mutate(tabId: tabId) { $0.execution.errorMessage = message }
+            parent.tabManager.mutate(tabId: tabId) { tab in
+                tab.execution.errorMessage = message
+                // The notice sits at the top of the results pane, so a collapsed pane would hide the only sign the save failed.
+                if tab.display.isResultsCollapsed {
+                    tab.display.isResultsCollapsed = false
+                }
+            }
+            if parent.tabManager.selectedTabId == tabId {
+                parent.toolbarState.expandResults()
+                parent.announceQueryError(message)
+            }
         }
         waiter?.resume(returning: false)
     }
@@ -751,12 +761,18 @@ extension MainContentCoordinator {
 struct SaveFailureText {
     let message: String
     let recoverySuggestion: String?
+    // Extra rows a statement matched were written, or wait in the user's own open transaction.
+    let wroteRows: Bool
 
     init(_ error: any Error) {
         let writeError = error as? DataWriteError
         let diagnosis = DatabaseWriteRejectionDiagnosis.classify(error)
         message = writeError?.errorDescription ?? diagnosis?.errorDescription ?? error.localizedDescription
         recoverySuggestion = writeError?.recoverySuggestion ?? diagnosis?.recoverySuggestion
+        switch writeError {
+        case .tooManyRowsAffectedUnrecoverable, .tooManyRowsAffectedInSessionTransaction: wroteRows = true
+        default: wroteRows = false
+        }
     }
 
     var noticeText: String {

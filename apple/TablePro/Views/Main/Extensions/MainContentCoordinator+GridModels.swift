@@ -218,11 +218,13 @@ extension MainContentCoordinator {
 
     // A table that loaded no rows says so, and what to do next; a filter that matched nothing says that instead.
     // Nothing while a load runs, after one failed, or on a page past the first, where the table has rows elsewhere.
+    // A load that came back names its columns; a failed one whose error was dismissed left none.
     func gridEmptyState(for tab: QueryTab) -> DataGridEmptyState? {
         guard tab.tabType == .table, tab.display.resultsViewMode == .data,
               let table = tab.tableContext.tableName,
               tab.execution.lastExecutedAt != nil, tab.execution.errorMessage == nil,
-              !tabExecution.isExecuting(tab.id), tab.pagination.currentOffset == 0 else { return nil }
+              !tabExecution.isExecuting(tab.id), tab.pagination.currentOffset == 0,
+              tabSessionRegistry.existingTableRows(for: tab.id)?.columns.isEmpty == false else { return nil }
         if tab.filterState.narrowsRows(browseSearchIsSupported: filterCoordinator.usesBrowseSearch) {
             return DataGridEmptyState(kind: .noMatchingRows, subject: table, offersEditFilter: !tab.filterState.isVisible)
         }

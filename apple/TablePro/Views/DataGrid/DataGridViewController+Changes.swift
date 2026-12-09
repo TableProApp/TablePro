@@ -89,6 +89,7 @@ extension DataGridViewController {
         container.showEmptyState(DataGridEmptyStatePane.paneState(for: state, actions: actions)) { [weak self] in
             self?.emptySpaceMenu()
         }
+        container.emptyStateView?.onDoubleClick = { [weak self] in self?.handleDoubleClickBelowRows() }
     }
 
     // MARK: - Structural changes

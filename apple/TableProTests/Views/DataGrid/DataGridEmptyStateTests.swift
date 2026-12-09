@@ -130,6 +130,31 @@ struct DataGridEmptyStateTests {
         #expect(Set(samples.map { "\($0.redComponent) \($0.greenComponent) \($0.blueComponent)" }).count == 1)
     }
 
+    @Test("A double-click on the state adds a row, as it does on the empty grid under it")
+    func doubleClickAddsARow() throws {
+        var configuration = DataGridConfiguration()
+        configuration.isEditable = true
+        configuration.commands.insert(.addRow)
+        let grid = HostedDataGrid(rows: Self.emptyOrders, configuration: configuration)
+        defer { grid.close() }
+        grid.model.emptyState = DataGridEmptyState(kind: .noRows, subject: "orders")
+        grid.layout()
+        let view = try #require(grid.container.emptyStateView)
+        let host = try #require(view.subviews.first)
+        let location = view.convert(NSPoint(x: 8, y: 8), to: nil)
+        func click(_ count: Int) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(
+                with: .leftMouseDown, location: location, modifierFlags: [], timestamp: 0,
+                windowNumber: grid.window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1
+            ))
+        }
+
+        host.mouseDown(with: try click(1))
+        #expect(grid.owner.addRowRequests == 0)
+        host.mouseDown(with: try click(2))
+        #expect(grid.owner.addRowRequests == 1)
+    }
+
     @Test("A right-click on the state opens the grid's empty-space menu")
     func rightClickReachesTheEmptySpaceMenu() throws {
         let grid = HostedDataGrid(rows: Self.emptyOrders)

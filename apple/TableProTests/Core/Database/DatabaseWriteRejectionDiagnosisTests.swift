@@ -144,5 +144,18 @@ struct SaveFailureTextTests {
         #expect(failure.message == error.errorDescription)
         #expect(failure.recoverySuggestion == error.recoverySuggestion)
         #expect(failure.noticeText.hasPrefix(failure.message))
+        #expect(!failure.wroteRows)
+    }
+
+    // These rows can't be taken back by the save, so the alert stays for them alone.
+    @Test("A statement that already wrote extra rows says so, in its own transaction or none")
+    func extraRowsWrittenAreMarked() {
+        let unrecoverable = SaveFailureText(DataWriteError.tooManyRowsAffectedUnrecoverable(table: "t", expected: 1, actual: 2))
+        let inTransaction = SaveFailureText(DataWriteError.tooManyRowsAffectedInSessionTransaction(table: "t", expected: 1, actual: 2))
+        let rolledBack = SaveFailureText(DataWriteError.tooManyRowsAffected(table: "t", expected: 1, actual: 2))
+
+        #expect(unrecoverable.wroteRows)
+        #expect(inTransaction.wroteRows)
+        #expect(!rolledBack.wroteRows)
     }
 }

@@ -56,7 +56,7 @@ struct DataTabEmptyStateTests {
         #expect(!shownState.offersEditFilter)
     }
 
-    @Test("Nothing before the first load, after a failed one, on a later page, or on a query tab")
+    @Test("Nothing before the first load, after a failed one even once dismissed, on a later page, or on a query tab")
     func noStateWhereTheTableMayHaveRows() {
         let fixture = fixtures.make()
         let unloaded = fixture.addTab(tableTab { $0.execution.lastExecutedAt = nil }, rows: Self.noRows)
@@ -67,7 +67,9 @@ struct DataTabEmptyStateTests {
         queryTab.execution.lastExecutedAt = Date()
         let query = fixture.addTab(queryTab, rows: Self.noRows)
 
-        for tab in [unloaded, failed, laterPage, structure, query] {
+        let dismissedFailure = fixture.addTab(tableTab(), rows: TableRows())
+
+        for tab in [unloaded, failed, laterPage, structure, query, dismissedFailure] {
             #expect(fixture.coordinator.gridEmptyState(for: tab) == nil, "\(tab.title)")
         }
     }

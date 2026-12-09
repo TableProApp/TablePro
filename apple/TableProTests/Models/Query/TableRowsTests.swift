@@ -843,12 +843,11 @@ struct TableRowsRequiredColumnTests {
 
     @Test("Text columns are the ones typed as text")
     func textColumnNames() {
-        let table = TableRows.from(
-            queryRows: [],
+        let names = TableRows.textColumnNames(
             columns: ["id", "name", "price"],
-            columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT"), .decimal(rawType: "REAL")]
+            types: [.integer(rawType: "INT"), .text(rawType: "TEXT"), .decimal(rawType: "REAL")]
         )
 
-        #expect(table.textColumnNames == ["name"])
+        #expect(names == ["name"])
     }
 }

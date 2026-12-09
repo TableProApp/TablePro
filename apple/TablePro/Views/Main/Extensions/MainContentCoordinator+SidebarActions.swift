@@ -335,7 +335,7 @@ extension MainContentCoordinator {
 
     // The file decides the format: resolving one first made the command a permanent alias for SQL (#3047).
     // A target table, from an empty table's Import Data, is where a file of rows lands unless the user picks another.
-    func openImportPanel(targetTable: String? = nil) {
+    func openImportPanel(target: ImportTableTarget? = nil) {
         guard let options = offeredImportFormats() else { return }
         let lookup = importFormatLookup
         let readsRows: (String) -> Bool = { lookup.requiresTargetTable($0) == true }
@@ -349,7 +349,7 @@ extension MainContentCoordinator {
             )
             if urls.count == 1, let url = urls.first, !ImportBatchFiles.isDirectory(url) {
                 guard case .format(let formatId) = ImportFileFormatResolver.match(url, among: options) else { return }
-                self.presentImportSheet(fileURL: url, formatId: formatId, targetTable: targetTable)
+                self.presentImportSheet(fileURL: url, formatId: formatId, target: target)
                 return
             }
             guard !urls.isEmpty else { return }
@@ -386,9 +386,9 @@ extension MainContentCoordinator {
         return options.isEmpty ? nil : options
     }
 
-    private func presentImportSheet(fileURL: URL, formatId: String, targetTable: String? = nil) {
+    private func presentImportSheet(fileURL: URL, formatId: String, target: ImportTableTarget? = nil) {
         guard let requiresTargetTable = importFormatLookup.requiresTargetTable(formatId) else { return }
-        importFile = ImportFileHandoff(url: fileURL, ownsFile: false, targetTable: targetTable)
+        importFile = ImportFileHandoff(url: fileURL, ownsFile: false, target: target)
         switch ImportRouting.route(formatId: formatId, requiresTargetTable: requiresTargetTable) {
         case .statement(let id): activeSheet = .importDialog(formatId: id)
         case .rowMapping(let id): activeSheet = .rowImport(formatId: id)
