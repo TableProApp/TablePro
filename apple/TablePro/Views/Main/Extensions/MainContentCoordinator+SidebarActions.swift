@@ -337,6 +337,10 @@ extension MainContentCoordinator {
     // A target table, from an empty table's Import Data, is where a file of rows lands unless the user picks another.
     func openImportPanel(target: ImportTableTarget? = nil) {
         guard let options = offeredImportFormats() else { return }
+        if let target {
+            openImportPanel(into: target, options: options)
+            return
+        }
         let lookup = importFormatLookup
         let readsRows: (String) -> Bool = { lookup.requiresTargetTable($0) == true }
         Task { @MainActor [weak self] in
@@ -354,6 +358,20 @@ extension MainContentCoordinator {
             }
             guard !urls.isEmpty else { return }
             self.presentRowImportBatch(ImportBatchFiles.resolve(urls, among: options, readsRows: readsRows))
+        }
+    }
+
+    // One file for one table: several files or a folder would each make a table of their own.
+    private func openImportPanel(into target: ImportTableTarget, options: [ImportFormatOption]) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let url = await ImportFilePanel.present(
+                matching: options,
+                message: String(format: String(localized: "Select a file to import into %@"), target.name),
+                in: self.contentWindow
+            )
+            guard let url, case .format(let formatId) = ImportFileFormatResolver.match(url, among: options) else { return }
+            self.presentImportSheet(fileURL: url, formatId: formatId, target: target)
         }
     }
 
