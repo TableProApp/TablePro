@@ -318,6 +318,21 @@ struct DataGridFittingHeightTests {
         #expect(paged.gridOffset == 0)
     }
 
+    @Test("Page Down scrolls the page the grid sits in")
+    func pageDownScrollsThePage() async throws {
+        let paged = PagedGrid(rows: GridFixtureRows.wide(rows: 60, columns: 3))
+        defer { paged.close() }
+        paged.grid.focus()
+        let clip = paged.page.contentView
+        let target = clip.bounds.origin.y + clip.bounds.height - paged.page.verticalPageScroll
+
+        let pageDown = try #require(UnicodeScalar(NSPageDownFunctionKey))
+        try #require(paged.grid.press(String(Character(pageDown)), keyCode: KeyCode.pageDown.rawValue, modifiers: .function))
+        try await waitUntil { clip.bounds.origin.y == target }
+
+        #expect(paged.gridOffset == 0)
+    }
+
     @Test("A row the grid just took is revealed once the page has grown to it")
     func revealWaitsForTheGridToGrow() async throws {
         let paged = PagedGrid(rows: GridFixtureRows.wide(rows: 30, columns: 3))

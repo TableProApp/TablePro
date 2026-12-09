@@ -82,14 +82,28 @@ struct QueryPlanOutlineView: NSViewRepresentable {
     }
 }
 
-/// Routes the standard Copy command through the responder chain, so Cmd+C and Edit > Copy both
-/// reach the selected step instead of needing a hardcoded key handler.
+// Routes the standard Copy command through the responder chain, so Cmd+C and Edit > Copy both
+// reach the selected step instead of needing a hardcoded key handler.
 @MainActor
 final class QueryPlanOutline: NSOutlineView {
     weak var coordinator: QueryPlanOutlineCoordinator?
 
     override func accessibilityPerformShowMenu() -> Bool {
         showContextMenuForSelectedRow() || super.accessibilityPerformShowMenu()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard !interpretPageKey(event) else { return }
+        super.keyDown(with: event)
+    }
+
+    // NSResponder implements neither, so neither calls super.
+    override func scrollPageUp(_ sender: Any?) {
+        enclosingScrollView?.pageUp(sender)
+    }
+
+    override func scrollPageDown(_ sender: Any?) {
+        enclosingScrollView?.pageDown(sender)
     }
 
     @objc func copy(_ sender: Any?) {

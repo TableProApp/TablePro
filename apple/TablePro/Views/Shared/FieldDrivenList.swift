@@ -412,8 +412,19 @@ internal final class FieldDrivenTableView: NSTableView, RowMenuBuildingTableView
         case 51, 117:
             onDelete?()
         default:
-            super.keyDown(with: event)
+            if !interpretPageKey(event) {
+                super.keyDown(with: event)
+            }
         }
+    }
+
+    // NSResponder implements neither, so neither calls super.
+    override internal func scrollPageUp(_ sender: Any?) {
+        enclosingScrollView?.pageUp(sender)
+    }
+
+    override internal func scrollPageDown(_ sender: Any?) {
+        enclosingScrollView?.pageDown(sender)
     }
 
     @objc internal func copy(_ sender: Any?) {
