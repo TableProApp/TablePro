@@ -160,6 +160,7 @@ struct DataGridEditingTests {
             #expect(item.keyEquivalentModifierMask == bound.modifiers)
         }
         #expect(DataGridViewController.shortcut(for: .null) == .setValueNull)
+        #expect(KeyboardSettings.defaultShortcuts[.setValueNull] == .character("n", command: true, option: true))
         #expect(DataGridViewController.shortcut(for: .uuid(.v7)) == .generateUUIDv7)
     }
 
@@ -213,6 +214,98 @@ struct DataGridEditingTests {
         grid.send(#selector(NSResponder.insertNewline(_:)))
 
         #expect(grid.owner.commits.isEmpty)
+    }
+
+    @Test("Return on the word NULL in a number cell stages NULL, not the text")
+    func nullWordInANumberCellIsNull() throws {
+        let rows = TableRows.from(
+            queryRows: [[.text("0"), .text("5")]],
+            columns: ["id", "qty"],
+            columnTypes: [.text(rawType: "TEXT"), .integer(rawType: "INT")]
+        )
+        let grid = EditingGrid(rows: rows)
+        defer { grid.tearDown() }
+        grid.controller.beginEditingCell(row: 0, displayColumn: 1)
+        grid.type("null")
+
+        grid.send(#selector(NSResponder.insertNewline(_:)))
+
+        #expect(grid.owner.committedValues == [.null])
+    }
+
+    @Test("Set Value NULL on the cell being edited drops the draft and writes NULL in one step")
+    func setValueNullReplacesTheDraft() {
+        let grid = EditingGrid()
+        defer { grid.tearDown() }
+        grid.controller.beginEditingCell(row: 1, displayColumn: 1)
+        grid.type("draft")
+
+        grid.controller.setValueNull(nil)
+
+        #expect(grid.owner.commits.count == 1)
+        #expect(grid.owner.committedValues == [.null])
+        #expect(!grid.model.isEditing)
+        #expect(grid.controller.editedCell == nil)
+    }
+
+    @Test("Set Value NULL from the multi-line editor drops its draft and writes NULL in one step")
+    func setValueNullReplacesThePopoverDraft() throws {
+        let grid = EditingGrid()
+        defer { grid.tearDown() }
+        grid.controller.beginEditingCell(row: 0, displayColumn: 1)
+        grid.type("ab")
+        grid.send(#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)))
+        try #require(grid.controller.editingState.textPopover != nil)
+
+        grid.controller.setValueNull(nil)
+
+        #expect(grid.owner.commits.count == 1)
+        #expect(grid.owner.committedValues == [.null])
+        #expect(grid.controller.editingState.textPopover == nil)
+        #expect(!grid.model.isEditing)
+    }
+
+    @Test("A Set Value command is not stopped by a draft the column refuses")
+    func setValueOverARefusedDraft() throws {
+        let rows = TableRows.from(
+            queryRows: [[.text("0"), .text("0b6e1f8a-55a1-4c1e-9f1a-4f6a2b1c0d9e")]],
+            columns: ["id", "ref"],
+            columnTypes: [.text(rawType: "TEXT"), .text(rawType: "uuid")],
+            columnNullable: ["ref": false]
+        )
+        let grid = EditingGrid(rows: rows)
+        defer { grid.tearDown() }
+        grid.controller.beginEditingCell(row: 0, displayColumn: 1)
+        grid.type("")
+
+        grid.controller.generateUUIDv4(nil)
+
+        #expect(grid.owner.commits.count == 1)
+        let written = try #require(grid.owner.committedValues.first?.asText)
+        #expect(UUID(uuidString: written) != nil)
+    }
+
+    @Test("Set Value NULL over a range keeps the draft of a NOT NULL cell it skips")
+    func setValueNullKeepsADraftItSkips() throws {
+        let rows = TableRows.from(
+            queryRows: [[.text("1"), .text("2")]],
+            columns: ["spare", "qty"],
+            columnTypes: [.integer(rawType: "INT"), .integer(rawType: "INT")],
+            columnNullable: ["qty": false]
+        )
+        let grid = EditingGrid(rows: rows)
+        defer { grid.tearDown() }
+        grid.controller.beginEditingCell(row: 0, displayColumn: 1)
+        grid.type("7")
+        let spare = GridCoord(row: 0, displayColumn: 0), quantity = GridCoord(row: 0, displayColumn: 1)
+        grid.model.setSelection(
+            GridSelection(rectangles: [GridRect.between(spare, quantity)], activeCell: quantity, anchor: spare)
+        )
+        try #require(grid.model.isEditing)
+
+        grid.controller.setValueNull(nil)
+
+        #expect(grid.owner.committedValues == [.text("7"), .null])
     }
 
     @Test("Escape drops what was typed and ends the edit")

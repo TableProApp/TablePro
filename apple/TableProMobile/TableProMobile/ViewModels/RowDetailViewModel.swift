@@ -323,9 +323,10 @@ final class RowDetailViewModel {
     }
 
     // What Save writes for a field. An emptied date, number or boolean is NULL, since `''` is no
-    // value of those types and MySQL without strict mode stores it as the zero date. In a NOT NULL
-    // column, which holds neither, the field keeps the stored value and Save writes nothing for it.
-    // A field left as it was is never read again: SQLite can hold `''` in a DATETIME column.
+    // value of those types and MySQL without strict mode stores it as the zero date; so is the word
+    // NULL where the type cannot hold it. In a NOT NULL column, which holds neither, the field keeps
+    // the stored value and Save writes nothing for it. A field left as it was is never read again:
+    // SQLite can hold `''` in a DATETIME column.
     func writtenValue(at index: Int) -> String? {
         let original = currentRow
         return writtenValue(at: index, stored: index < original.count ? original[index] : nil)
@@ -336,8 +337,14 @@ final class RowDetailViewModel {
     private func writtenValue(at index: Int, stored: String?) -> String? {
         guard index < editedValues.count else { return nil }
         let value = editedValues[index]
-        guard value == "", stored != "", !holdsEmptyString(at: index) else { return value }
+        guard let typed = value, typed != stored, readsAsNull(typed, at: index) else { return value }
         return isNullable(at: index) ? nil : stored
+    }
+
+    private func readsAsNull(_ value: String, at index: Int) -> Bool {
+        guard index >= 0, index < columns.count else { return false }
+        guard !value.isEmpty else { return !holdsEmptyString(at: index) }
+        return (columnDetail(for: columns[index].name) ?? columns[index]).readsAsNull(value, isJSON: isJSON(at: index))
     }
 
     private func holdsEmptyString(at index: Int) -> Bool {

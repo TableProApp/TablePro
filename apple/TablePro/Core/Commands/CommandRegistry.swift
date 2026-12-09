@@ -428,6 +428,7 @@ enum CommandRegistry {
         case .setValueNull:
             Command(
                 action, String(localized: "Set Value to NULL"), .dataGrid, context: .dataGrid,
+                key: .character("n", command: true, option: true),
                 menuTitle: SetValueOptions.title(for: .null)
             )
         case .setValueDefault:

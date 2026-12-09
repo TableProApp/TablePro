@@ -94,6 +94,33 @@ impl ColumnKind {
         }
     }
 
+    // Servers refuse the letters NULL in these types, coerce them or keep them as text, so typed here they mean NULL.
+    // `input` is what was typed, already known to spell NULL.
+    pub fn reads_null_word(&self, input: &str) -> bool {
+        match self {
+            Self::Bool(_)
+            | Self::Integer(_)
+            | Self::Float(_)
+            | Self::Decimal { .. }
+            | Self::Money { .. }
+            | Self::Uuid
+            | Self::Date
+            | Self::Time { .. }
+            | Self::Timestamp { .. }
+            | Self::Interval
+            | Self::BitString { .. }
+            | Self::Network(_) => true,
+            Self::Enum { labels, .. } => !labels
+                .iter()
+                .any(|label| label == input || label.eq_ignore_ascii_case("null")),
+            // JSON's own `null` is a value, apart from SQL NULL.
+            Self::Json { .. } => input.trim() != "null",
+            Self::Text { .. } | Self::Bytes { .. } | Self::Xml | Self::Other => false,
+            // Not editable here: the parser refuses them whatever was typed.
+            Self::Spatial | Self::Array { .. } | Self::Variant | Self::Composite => false,
+        }
+    }
+
     /// Whether a line break belongs in the value. The grid keeps a
     /// single-line editor for everything else, so Enter commits.
     pub fn accepts_line_breaks(&self) -> bool {

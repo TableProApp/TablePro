@@ -7,7 +7,7 @@ import AppKit
 import TableProPluginKit
 
 // The clipboard read as cells: the fields the grid's own copy carries, or the text split into lines and fields.
-// Only the grid's copy can hold a NULL.
+// Only the grid's copy marks a field NULL; text reads the word NULL as a typed cell does.
 struct DataGridCellPasteBlock: Equatable {
     // Splitting costs a pass over the whole string and validation asks on every Command-V, so past this the
     // clipboard is not a cell block and goes to row paste.
@@ -45,14 +45,6 @@ struct DataGridCellPasteBlock: Equatable {
             lines.removeLast()
         }
         return lines
-    }
-
-    // Text from another app has no NULL of its own: a date, number or boolean cannot hold the letters NULL, so there
-    // they paste as NULL; a text column keeps them.
-    static func pastedText(_ field: String, columnType: ColumnType?) -> String? {
-        guard field == "NULL", let columnType, !columnType.hasEmptyValue,
-              columnType.enumValues?.contains(field) != true else { return field }
-        return nil
     }
 }
 
@@ -175,7 +167,7 @@ extension DataGridCommands {
         }
     }
 
-    // The grid's copy says which fields were SQL; any other field is text however it reads. Text from another app is
+    // The grid's copy says which fields were SQL and which were NULL; every other field, and text from another app, is
     // read the way a typed cell is. A binary column takes `0x` hex as the bytes it spells, as the hex editor does.
     func pastedEntry(
         _ field: String?,
@@ -188,12 +180,7 @@ extension DataGridCommands {
            rows.editingColumnType(at: column.dataIndex)?.isBlobType == true {
             return BlobFormattingService.shared.bytes(fromPrefixedHex: field).map { (value: .bytes($0), isExpression: false) }
         }
-        guard block.isGridCopy else {
-            let text = field.flatMap {
-                DataGridCellPasteBlock.pastedText($0, columnType: rows.editingColumnType(at: column.dataIndex))
-            }
-            return enteredCell(text, column: column)
-        }
+        guard block.isGridCopy else { return enteredCell(field, column: column) }
         if isExpression, let field {
             return (value: .text(field), isExpression: true)
         }
