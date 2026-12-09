@@ -240,15 +240,15 @@ extension MainContentCoordinator {
         selectColumns(for: tab, schema: schema) ?? schema.columns
     }
 
-    /// The columns a table tab's SQL is built against, each paired with its type. Loaded rows are
-    /// the authority once they exist. Before that the table's schema answers, because an untyped
-    /// filter guesses from the value's text and sends `0123` to a text column as a number.
     // A hidden column can still take a condition, so its schema type counts too.
     func textColumnNames(for tab: QueryTab) -> Set<String> {
         let query = queryColumns(for: tab)
         return TableRows.textColumnNames(columns: query.columns, types: query.columnTypes)
     }
 
+    /// The columns a table tab's SQL is built against, each paired with its type. Loaded rows are
+    /// the authority once they exist. Before that the table's schema answers, because an untyped
+    /// filter guesses from the value's text and sends `0123` to a text column as a number.
     func queryColumns(for tab: QueryTab) -> (columns: [String], columnTypes: [ColumnType]) {
         let buffer = tabSessionRegistry.tableRows(for: tab.id)
         let schema = cachedSchemaColumns(for: tab)

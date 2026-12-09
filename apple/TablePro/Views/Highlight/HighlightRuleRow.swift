@@ -132,7 +132,7 @@ struct HighlightRuleRow: View {
 
     private var operatorMenu: some View {
         Menu {
-            Picker("", selection: operatorSelection) {
+            Picker(String(localized: "Rule operator"), selection: operatorSelection) {
                 ForEach(FilterOperator.allCases) { filterOperator in
                     Text(filterOperator.displayName)
                         .tag(filterOperator)
