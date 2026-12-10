@@ -108,6 +108,13 @@ struct DataFileColumnCommandTests {
         #expect(!controller.isShowingRaggedRows)
         controller.endActivity(mutation)
         #expect(DataFileTopBar.raggedNotice(controller)?.actions.count == 1)
+
+        controller.showRaggedRows()
+        let late = controller.beginActivity(title: "Splitting", isMutation: true)
+        await controller.waitForPendingWork()
+        #expect(controller.isBusy)
+        #expect(!controller.isShowingRaggedRows)
+        controller.endActivity(late)
     }
 
     @Test("A reload drops the shown rows and outdates any query started on the old table")

@@ -24,7 +24,8 @@ extension DataFileController {
                 let keys = try await TabularRaggedRows.keys(in: table, progress: reporter)
                 guard let self else { return }
                 self.endActivity(activityID)
-                guard !Task.isCancelled, self.installRevision == revision,
+                // A mutation started during the scan owns the window until it ends; the rows are found again later.
+                guard !Task.isCancelled, !self.isBusy, self.installRevision == revision,
                       self.table?.generation == table.generation else { return }
                 self.shownRowKeys = Set(keys)
                 self.runQuery()
