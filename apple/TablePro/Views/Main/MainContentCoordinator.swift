@@ -96,7 +96,6 @@ enum ActiveSheet: Identifiable {
     case createSchema(database: String?)
     case editSchema(DatabaseContainerRef)
     // Carries the object's scope so the comment lands on the right-clicked object, not a same-named one the browser points at.
-    case editObjectComment(DatabaseObjectTarget)
     case setSequenceNextValue(DatabaseObjectTarget)
     case editSequence(DatabaseObjectTarget)
     // Carries the source database, schema and objects: the object browser may point elsewhere by the time the sheet appears.
@@ -131,8 +130,6 @@ enum ActiveSheet: Identifiable {
         case .createDatabase: "createDatabase"
         case .createSchema(let database): "createSchema-\(database ?? "")"
         case .editSchema(let container): "editSchema-\(container.id)"
-        case .editObjectComment(let target):
-            "editObjectComment-\(target.scope.database)-\(target.scope.schema ?? "")-\(target.name)"
         case .setSequenceNextValue(let target):
             "setSequenceNextValue-\(target.scope.database)-\(target.scope.schema ?? "")-\(target.name)"
         case .editSequence(let target):
@@ -191,6 +188,9 @@ final class MainContentCoordinator: ObservableObject {
         toolbarState.safeModeLevel = services.databaseManager.session(for: connectionId)?.safeModeLevel ?? level
     }
     let selectionSummary = SelectionSummaryState()
+    var objectInspectors: [UUID: ObjectInspectorModel] = [:]
+    // Edit Comment… opens the object first; the comment field it names takes focus when it appears.
+    @Published var commentFocusRequest: CommentFocusRequest?
     let tabManager: QueryTabManager
     // This connection's catalog facts the main views read, so another connection's schema load wakes none of them.
     let catalogSnapshot: ConnectionCatalogSnapshot
@@ -890,20 +890,6 @@ final class MainContentCoordinator: ObservableObject {
             schemaName: resolved.schema,
             objectRef: resolved,
             tabTitle: QueryTabManager.objectSourceTitle(for: resolved)
-        )
-        WindowManager.shared.openTab(payload: payload)
-    }
-
-    func openObjectSourceInEditor(_ objectRef: DatabaseObjectRef, source: String) {
-        let resolved = objectRef.resolvingDatabase(browseDatabaseName)
-        let payload = EditorTabPayload(
-            connectionId: connectionId,
-            tabType: .query,
-            databaseName: resolved.database,
-            schemaName: resolved.isDatabaseScoped ? nil : resolved.schema,
-            initialQuery: source,
-            skipAutoExecute: true,
-            tabTitle: resolved.displayIdentity
         )
         WindowManager.shared.openTab(payload: payload)
     }

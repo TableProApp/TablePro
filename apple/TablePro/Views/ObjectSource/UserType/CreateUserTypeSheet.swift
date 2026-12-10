@@ -7,8 +7,8 @@ import os
 import SwiftUI
 import TableProPluginKit
 
-/// Creates an enum, a composite or a domain in the schema the Types section belongs to. The
-/// statement it will run is shown before Create, and the execution gate confirms it as usual.
+// Creates an enum, a composite or a domain in the schema the Types section belongs to; the statement shows before
+// Create Type, and the execution gate confirms it as usual.
 struct CreateUserTypeSheet: View {
     private static let logger = Logger(subsystem: "com.TablePro", category: "CreateUserTypeSheet")
     private static let kindOrder: [UserDefinedTypeInfo.Kind] = [.enumeration, .composite, .domain]
@@ -45,7 +45,7 @@ struct CreateUserTypeSheet: View {
 
     private var kinds: [UserDefinedTypeInfo.Kind] { Self.creatableKinds(for: connection.id) }
 
-    /// Shown once the draft is complete, so the sheet never shows a statement the server would refuse.
+    // Shown once the draft is complete, so the sheet never shows a statement the server would refuse.
     private var statements: [String] {
         guard draft.problems.isEmpty,
               let definition = draft.definition,
@@ -55,11 +55,7 @@ struct CreateUserTypeSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("New Type")
-                .font(.headline)
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
+        DialogScaffold(String(localized: "New Type"), lead: lead) {
             Form {
                 Section {
                     Picker(String(localized: "Kind"), selection: $draft.kind) {
@@ -68,63 +64,65 @@ struct CreateUserTypeSheet: View {
                         }
                     }
                     .accessibilityIdentifier("new-type-kind")
-                    TextField(String(localized: "Name"), text: $draft.name)
+                    TextField(String(localized: "Name"), text: $draft.name, prompt: Text(String(localized: "Required")))
                         .accessibilityIdentifier("new-type-name")
-                    if let schema, !schema.isEmpty {
-                        LabeledContent(String(localized: "Schema")) { Text(schema) }
-                    }
                 }
                 members
                 Section {
                     TextField(
                         String(localized: "Comment"),
                         text: $draft.comment,
-                        prompt: Text("None"),
+                        prompt: Text(String(localized: "Optional")),
                         axis: .vertical
                     )
                     .lineLimit(1...3)
                 }
                 if !statements.isEmpty {
                     Section(String(localized: "Statement")) {
-                        Text(verbatim: statements.joined(separator: ";\n\n") + ";")
-                            .font(.system(.callout, design: .monospaced))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        CodeViewer(
+                            statements.joined(separator: ";\n\n") + ";",
+                            databaseType: connection.type,
+                            layout: .preview(maxLines: 10),
+                            accessibilityIdentifier: "new-type-statement"
+                        )
                     }
                 }
             }
             .formStyle(.grouped)
             .disabled(isCreating)
-            Divider()
-            DialogFooter {
-                if let failure {
-                    NoticeLabel(failure, severity: .error)
-                        .font(.callout)
-                        .lineLimit(3)
-                        .textSelection(.enabled)
-                } else if let message = draft.problems.first {
-                    Text(message)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
-                        .textSelection(.enabled)
-                }
-            } actions: {
-                if isCreating { ProgressView().controlSize(.small) }
-                Button(String(localized: "Cancel")) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button(String(localized: "Create")) {
-                    Task { await create() }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(isCreating || !draft.problems.isEmpty || statements.isEmpty)
-                .accessibilityIdentifier("new-type-create")
+        } auxiliary: {
+            if let failure {
+                NoticeLabel(failure, severity: .error)
+                    .font(.callout)
+                    .lineLimit(3)
+                    .textSelection(.enabled)
+            } else if isCreating {
+                StatusLine(String(localized: "Creating…"))
+            } else if let message = draft.problems.first {
+                Text(message)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+        } actions: {
+            Button(String(localized: "Cancel")) { dismiss() }
+                .keyboardShortcut(.cancelAction)
+                .secondaryActionStyle()
+            Button(String(localized: "Create Type")) {
+                Task { await create() }
+            }
+            .keyboardShortcut(.defaultAction)
+            .primaryActionStyle()
+            .disabled(isCreating || !draft.problems.isEmpty || statements.isEmpty)
+            .accessibilityIdentifier("new-type-create")
         }
-        .frame(width: 520, height: 560)
+        .fittedSheet(minWidth: 480, idealWidth: 560, minHeight: 440, idealHeight: 600)
         .onChange(of: draft) { _ in failure = nil }
+    }
+
+    private var lead: String? {
+        guard let schema, !schema.isEmpty else { return nil }
+        return String(format: String(localized: "In schema %@"), schema)
     }
 
     @ViewBuilder
@@ -134,7 +132,7 @@ struct CreateUserTypeSheet: View {
             Section(String(localized: "Labels")) {
                 ForEach(draft.labels) { label in
                     rowWithRemove(remove: { draft.labels.removeAll { $0.id == label.id } }) {
-                        TextField(String(localized: "Label"), text: binding(\.labels, label.id, \.name))
+                        TextField(String(localized: "Label"), text: binding(\.labels, label.id, \.name), prompt: Text(String(localized: "Label")))
                             .labelsHidden()
                     }
                 }
@@ -167,7 +165,7 @@ struct CreateUserTypeSheet: View {
                         value: $draft.baseType
                     )
                 }
-                TextField(String(localized: "Default"), text: $draft.defaultValue, prompt: Text("None"))
+                TextField(String(localized: "Default"), text: $draft.defaultValue, prompt: Text(String(localized: "Optional")))
                 Toggle(String(localized: "Not Null"), isOn: $draft.isNotNull)
             }
             Section(String(localized: "Checks")) {
@@ -175,14 +173,13 @@ struct CreateUserTypeSheet: View {
                     rowWithRemove(remove: { draft.checks.removeAll { $0.id == check.id } }) {
                         TextField(String(localized: "Name"), text: binding(\.checks, check.id, \.name), prompt: Text("Name"))
                             .labelsHidden()
-                            .frame(width: 120)
                         TextField(
                             String(localized: "Expression"),
                             text: binding(\.checks, check.id, \.expression),
                             prompt: Text(verbatim: "VALUE > 0")
                         )
                         .labelsHidden()
-                        .font(.system(.body, design: .monospaced))
+                        .font(.body.monospaced())
                     }
                 }
                 addButton(String(localized: "Add Check")) { draft.checks.append(.init()) }
@@ -192,8 +189,8 @@ struct CreateUserTypeSheet: View {
         }
     }
 
-    /// Looked up by id on every read and write: a row removed while its field still holds focus
-    /// must not write into whichever row took its index.
+    // Looked up by id on every read and write: a row removed while its field holds focus must not write into
+    // whichever row took its index.
     private func binding<Row: Identifiable>(
         _ rows: WritableKeyPath<UserTypeCreationDraft, [Row]>,
         _ id: Row.ID,

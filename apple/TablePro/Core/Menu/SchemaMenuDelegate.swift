@@ -75,7 +75,7 @@ final class SchemaMenuDelegate: NSObject, NSMenuDelegate {
         }
         if let current, !current.isEmpty, SchemaEditEligibility.hasEditableFacet(context), !context.isReadOnly {
             let item = NSMenuItem(
-                title: String(format: String(localized: "Edit %1$@ \"%2$@\"\u{2026}"), entity, current),
+                title: String(format: String(localized: "Edit %1$@ “%2$@”\u{2026}"), entity, current),
                 action: Self.editAction,
                 keyEquivalent: ""
             )

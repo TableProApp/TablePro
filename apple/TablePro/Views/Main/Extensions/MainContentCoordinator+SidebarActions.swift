@@ -8,6 +8,7 @@
 import AppKit
 import Foundation
 import TableProPluginKit
+import TableProUIModels
 
 extension MainContentCoordinator {
     // MARK: - Result Set Operations
@@ -452,72 +453,62 @@ extension MainContentCoordinator {
     }
 
     // A scoped lease on the object's own database: a cross-database tab can pin the shared handle elsewhere.
-    func executeMaintenance(
+    func runMaintenance(
         operation: PluginMaintenanceOperation,
-        tableName: String,
+        tableName: String?,
         options: [String: String],
         database: String? = nil,
         schema: String? = nil
-    ) {
+    ) async -> MaintenanceOutcome {
         let statements = maintenancePreview(
             operation: operation, tableName: tableName, schema: schema, options: options
         )
-        guard !statements.isEmpty else { return }
+        let failureTitle = String(format: String(localized: "Couldn't Run %@"), operation.name)
         // Only a command that names no database falls back to where the browser is pointing.
-        guard let scope = services.databaseManager.resolvedScope(
-            database: database, schema: schema, for: connectionId
-        ) ?? browseScope else { return }
-
-        Task { [weak self] in
-            guard let self else { return }
-            let decision = await self.executionGate.authorize(
-                OperationRequest(
-                    connectionId: self.connectionId,
-                    databaseType: self.connection.type,
-                    sql: statements.joined(separator: "\n"),
-                    kind: .maintenance,
-                    caller: .userInterface,
-                    capabilities: .interactiveUser,
-                    operationDescription: operation.name
-                )
+        guard !statements.isEmpty,
+              let scope = services.databaseManager.resolvedScope(
+                  database: database, schema: schema, for: connectionId
+              ) ?? browseScope
+        else {
+            return .failed(ErrorPresentation(title: failureTitle, message: DatabaseObjectCommandError.notConnected.localizedDescription))
+        }
+        let decision = await executionGate.authorize(
+            OperationRequest(
+                connectionId: connectionId,
+                databaseType: connection.type,
+                sql: statements.joined(separator: "\n"),
+                kind: .maintenance,
+                caller: .userInterface,
+                capabilities: .interactiveUser,
+                operationDescription: operation.name
             )
-            guard case .authorized = decision else {
-                if let reason = decision.deniedReason {
-                    await AlertHelper.showError(
-                        title: String(format: String(localized: "Couldn't Run %@"), operation.name),
-                        message: reason,
-                        window: self.contentWindow
-                    )
+        )
+        guard case .authorized = decision else {
+            guard let reason = decision.deniedReason else { return .cancelled }
+            return .failed(ErrorPresentation(title: failureTitle, message: reason))
+        }
+        let started = ContinuousClock.now
+        do {
+            var results: [QueryResult] = []
+            let route = DatabaseManager.shared.executionRoute(for: scope)
+            for sql in statements {
+                // A half-applied OPTIMIZE or REPAIR cannot be undone by retrying, so Stop never reaches it.
+                let result = try await DatabaseManager.shared.withScopedDriver(
+                    scope: scope,
+                    route: route,
+                    cancellation: .protectedWrite
+                ) { scopedDriver in
+                    try await scopedDriver.execute(query: sql)
                 }
-                return
+                results.append(result)
             }
-            do {
-                var results: [QueryResult] = []
-                let route = DatabaseManager.shared.executionRoute(for: scope)
-                for sql in statements {
-                    // A half-applied OPTIMIZE or REPAIR cannot be undone by retrying, so Stop never reaches it.
-                    let result = try await DatabaseManager.shared.withScopedDriver(
-                        scope: scope,
-                        route: route,
-                        cancellation: .protectedWrite
-                    ) { scopedDriver in
-                        try await scopedDriver.execute(query: sql)
-                    }
-                    results.append(result)
-                }
-                let title = String(format: String(localized: "%@ completed"), operation.name)
-                if let note = MaintenanceResultNote.note(from: results) {
-                    await AlertHelper.showInfoSheet(title: title, message: note, window: self.contentWindow)
-                } else {
-                    AccessibilityAnnouncement.post(title)
-                }
-            } catch {
-                await AlertHelper.showError(
-                    error,
-                    title: String(format: String(localized: "Couldn't Run %@"), operation.name),
-                    window: self.contentWindow
-                )
-            }
+            AccessibilityAnnouncement.post(String(format: String(localized: "%@ completed"), operation.name))
+            return .succeeded(note: MaintenanceResultNote.note(from: results), duration: started.duration(to: .now))
+        } catch {
+            return .failed(
+                ErrorPresentationMapper.presentation(for: error, title: failureTitle)
+                    ?? ErrorPresentation(title: failureTitle, message: error.localizedDescription)
+            )
         }
     }
 }

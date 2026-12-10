@@ -471,6 +471,28 @@ final class MainContentCommandActions: ObservableObject {
         coordinator?.tabManager.selectedTab?.tabType == .query
     }
 
+    var shownCode: ShownCode? {
+        guard let coordinator else { return nil }
+        return ShownCodeRegistry.shared.code(forTab: coordinator.tabManager.selectedTabId)
+    }
+
+    var hasShownCode: Bool {
+        shownCode != nil
+    }
+
+    func openShownCodeInNewQueryTab() {
+        guard let coordinator, let code = shownCode else { return }
+        WindowManager.shared.openTab(payload: EditorTabPayload(
+            connectionId: coordinator.connectionId,
+            tabType: .query,
+            databaseName: code.database ?? coordinator.browseDatabaseName,
+            schemaName: code.schema,
+            initialQuery: code.queryText ?? code.text,
+            skipAutoExecute: true,
+            tabTitle: code.queryTabTitle
+        ))
+    }
+
     var hasResultRows: Bool {
         guard let coordinator, let tab = coordinator.tabManager.selectedTab else { return false }
         return !coordinator.tabSessionRegistry.tableRows(for: tab.id).rows.isEmpty
@@ -881,6 +903,10 @@ final class MainContentCommandActions: ObservableObject {
 
     func saveFileAs() {
         guard let coordinator, coordinator.admitsSheetCommand() else { return }
+        if !isQueryTab, let code = shownCode {
+            Task { await ShownCodeExport.export(code, window: coordinator.contentWindow) }
+            return
+        }
         let tabId = coordinator.tabManager.selectedTab?.id
         Task { await saveFileAsAwaiting(forTab: tabId) }
     }

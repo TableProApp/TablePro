@@ -115,7 +115,7 @@ internal struct InspectorServerSection: View {
     }
 }
 
-private struct InspectorInfoSection<Content: View>: View {
+internal struct InspectorInfoSection<Content: View>: View {
     let title: String
     let content: Content
 
@@ -135,7 +135,7 @@ private struct InspectorInfoSection<Content: View>: View {
 }
 
 // The label takes what it needs and the value the rest, wrapping: labels are localized, so no fixed lane fits.
-private struct InspectorInfoRow: View {
+internal struct InspectorInfoRow: View {
     let label: String
     let value: String
     var help: String?

@@ -1196,6 +1196,21 @@ struct MainMenuValidationTests {
         #expect(enabled(#selector(MainSplitViewController.showObjectDDL(_:)), context))
     }
 
+    @Test("Save As and Open in New Query Tab reach code a tab shows, with no connection needed")
+    func shownCodeCommands() {
+        var context = MenuValidationContext()
+        #expect(!enabled(#selector(MainSplitViewController.saveDocumentAs(_:)), context))
+        #expect(!enabled(#selector(MainSplitViewController.openShownCodeInNewQueryTab(_:)), context))
+        context.hasShownCode = true
+        #expect(enabled(#selector(MainSplitViewController.saveDocumentAs(_:)), context))
+        #expect(enabled(#selector(MainSplitViewController.openShownCodeInNewQueryTab(_:)), context))
+        context.hasShownCode = false
+        context.isConnected = true
+        context.isQueryTab = true
+        #expect(enabled(#selector(MainSplitViewController.saveDocumentAs(_:)), context))
+        #expect(!enabled(#selector(MainSplitViewController.openShownCodeInNewQueryTab(_:)), context))
+    }
+
     @Test("Refresh and Edit Comment need the driver and the object to support them")
     func refreshAndCommentNeedSupport() {
         var context = MenuValidationContext()

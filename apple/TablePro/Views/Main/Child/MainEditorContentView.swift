@@ -203,11 +203,9 @@ struct MainEditorContentView: View {
                 tabId: tab.id,
                 subject: subject,
                 databaseType: connection.type,
-                exportFileName: Self.versionHistoryExportName(for: subject, title: tab.title),
-                onOpenInEditor: { content in
-                    coordinator.openVersionInEditor(content)
-                }
+                exportFileName: Self.versionHistoryExportName(for: subject, title: tab.title)
             )
+            .environment(\.shownCodeTabId, tab.id)
             .id(subject)
         } else {
             UnavailableStateView(
@@ -236,10 +234,9 @@ struct MainEditorContentView: View {
                 connectionId: connection.id,
                 databaseType: connection.type,
                 objectRef: objectRef,
-                onOpenInEditor: { source in
-                    coordinator.openObjectSourceInEditor(objectRef, source: source)
-                }
+                coordinator: coordinator
             )
+            .environment(\.shownCodeTabId, tab.id)
             .id(objectRef)
         } else {
             UnavailableStateView(
@@ -561,6 +558,7 @@ struct MainEditorContentView: View {
                     toolbarState: coordinator.toolbarState,
                     coordinator: coordinator
                 )
+                .environment(\.shownCodeTabId, tab.id)
             } else {
                 Color.clear
                     .onAppear {
@@ -994,9 +992,7 @@ fileprivate extension MainEditorContentView {
                     model: model,
                     databaseType: connection.type,
                     isReadOnly: coordinator.safeModeLevel.blocksAllWrites,
-                    onOpenInEditor: { source in
-                        coordinator.openObjectSourceInEditor(model.objectRef, source: source)
-                    },
+                    onAttributes: { coordinator.objectInspectors[tab.id]?.adopt(attributes: $0) },
                     onChangeStateChanged: { hasChanges in
                         coordinator.publishUserTypeEditorState(tabId: tab.id, hasChanges: hasChanges)
                     },
@@ -1004,6 +1000,7 @@ fileprivate extension MainEditorContentView {
                     onPreviewSQL: { coordinator.previewUserTypeChanges(tabId: tab.id) },
                     onSave: { coordinator.saveUserTypeChanges(tabId: tab.id) }
                 )
+                .environment(\.shownCodeTabId, tab.id)
             } else {
                 Color.clear
                     .onAppear {

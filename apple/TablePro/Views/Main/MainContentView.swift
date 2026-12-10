@@ -242,14 +242,6 @@ struct MainContentView: View {
             )
         case .copyObjects(let launch):
             copyObjectsSheet(launch: launch)
-        case .editObjectComment(let target):
-            ObjectCommentSheet(
-                target: target,
-                connection: connection,
-                stagedComment: coordinator.stagedComment(on: target)
-            ) { draft in
-                coordinator.stageComment(draft, on: target)
-            }
         case .setSequenceNextValue(let target):
             SetSequenceValueSheet(target: target, connection: connection)
         case .editSequence(let target):
@@ -292,8 +284,8 @@ struct MainContentView: View {
                         options: options
                     )
                 },
-                onExecute: { options in
-                    coordinator.executeMaintenance(
+                perform: { options in
+                    await coordinator.runMaintenance(
                         operation: operation,
                         tableName: tableName,
                         options: options,

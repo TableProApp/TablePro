@@ -67,6 +67,7 @@ extension MainContentCoordinator {
     // All keyed by tab id, so a stale entry would hand another tab's state to the next tab given that id.
     func cleanupTabCaches(openTabIds: Set<UUID>) {
         prune(&displayFormatsCache, keeping: openTabIds)
+        objectInspectors = objectInspectors.filter { openTabIds.contains($0.key) }
         for tabId in Array(dataGridEntries.keys) where !openTabIds.contains(tabId) {
             releaseGridModel(forTab: tabId)
         }

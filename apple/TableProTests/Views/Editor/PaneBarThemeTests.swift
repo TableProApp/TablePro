@@ -42,28 +42,4 @@ struct PaneBarThemeTests {
         try assertBar(panel, at: CGPoint(x: 0.5, y: 0.05), native: Color(nsColor: .controlBackgroundColor))
         try assertBar(panel, at: CGPoint(x: 0.004, y: 0.95), native: Color(nsColor: .windowBackgroundColor))
     }
-
-    @Test("The object source bar keeps its material until the theme colors the window")
-    func objectSourceBar() throws {
-        let view = ObjectSourceTabView(
-            tabId: UUID(),
-            connectionId: UUID(),
-            databaseType: .mysql,
-            objectRef: DatabaseObjectRef(kind: .view, name: "active_orders", database: "shop"),
-            onOpenInEditor: { _ in }
-        )
-        .frame(width: 480, height: 240)
-        try assertBar(view, at: CGPoint(x: 0.5, y: 0.02), native: .bar)
-    }
-
-    @Test("The loaded source's toolbar keeps its material until the theme colors the window")
-    func objectSourceToolbar() throws {
-        let view = ObjectSourceView(
-            source: "CREATE VIEW active_orders AS SELECT 1",
-            databaseType: .mysql,
-            exportFileName: "active_orders.sql"
-        )
-        .frame(width: 480, height: 240)
-        try assertBar(view, at: CGPoint(x: 0.5, y: 0.02), native: .bar)
-    }
 }

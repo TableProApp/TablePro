@@ -21,34 +21,21 @@ struct CreateDatabaseSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            titleRow
-
-            Divider()
-
+        DialogScaffold(
+            String(format: String(localized: "New %@"), containerEntityName),
+            primary: DialogAction(
+                String(format: String(localized: "Create %@"), containerEntityName),
+                isEnabled: canSubmit,
+                identifier: "create-database-create",
+                perform: submit
+            ),
+            cancel: DialogAction(String(localized: "Cancel"), isEnabled: !isCreating) { dismiss() }
+        ) {
             formBody
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
-
-            Divider()
-
-            buttonBar
         }
-        .frame(width: 380)
-        .onExitCommand {
-            if !isCreating { dismiss() }
-        }
+        .fittedSheet(minWidth: 380, idealWidth: 440, minHeight: 240, idealHeight: 260)
+        .interactiveDismissDisabled(isCreating)
         .task { await load() }
-    }
-
-    private var titleRow: some View {
-        HStack {
-            Text(String(format: String(localized: "New %@"), containerEntityName))
-                .font(.headline)
-            Spacer()
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
     }
 
     private var containerEntityName: String {
@@ -59,16 +46,17 @@ struct CreateDatabaseSheet: View {
     private var formBody: some View {
         Form {
             TextField(
-                String(localized: "Name"),
+                String(localized: "Name:"),
                 text: $databaseName,
-                prompt: Text(String(format: String(localized: "%@ name"), containerEntityName))
+                prompt: Text(String(localized: "Required"))
             )
+            .accessibilityIdentifier("create-database-name")
 
             switch loadState {
             case .loading:
                 loadingRow
             case .ready(let spec):
-                CreateDatabaseOptionsView(spec: spec, values: $values)
+                CreateDatabaseOptionsView(spec: spec, values: $values, colonLabels: true)
             case .unsupported:
                 Text(String(localized: "This engine does not support creating databases."))
                     .foregroundStyle(.secondary)
@@ -93,15 +81,14 @@ struct CreateDatabaseSheet: View {
 
     private func failureRow(message: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(String(localized: "Failed to load options"))
+            Text(String(localized: "Couldn't Load the Options"))
                 .font(.body.weight(.medium))
             RevealedTextView(message)
                 .font(.callout)
                 .foregroundStyle(.secondary)
-            Button(String(localized: "Retry")) {
+            Button(String(localized: "Try Again")) {
                 Task { await load() }
             }
-            .controlSize(.small)
         }
     }
 
@@ -117,26 +104,6 @@ struct CreateDatabaseSheet: View {
                 .accessibilityHidden(true)
         }
         .font(.callout)
-    }
-
-    private var buttonBar: some View {
-        HStack {
-            Spacer()
-
-            Button(String(localized: "Cancel")) {
-                dismiss()
-            }
-            .keyboardShortcut(.cancelAction)
-
-            Button(String(localized: "Create")) {
-                submit()
-            }
-            .buttonStyle(.borderedProminent)
-            .keyboardShortcut(.defaultAction)
-            .disabled(!canSubmit)
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
     }
 
     private var canSubmit: Bool {

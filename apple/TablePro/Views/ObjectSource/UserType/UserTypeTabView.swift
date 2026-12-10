@@ -40,7 +40,7 @@ struct UserTypeTabView: View {
     @ObservedObject var model: UserTypeEditorModel
     let databaseType: DatabaseType
     let isReadOnly: Bool
-    let onOpenInEditor: (String) -> Void
+    var onAttributes: ([ObjectAttribute]) -> Void = { _ in }
     let onChangeStateChanged: (Bool) -> Void
     let onLeave: () -> Void
     let onPreviewSQL: () -> Void
@@ -62,6 +62,7 @@ struct UserTypeTabView: View {
         .onAppear { onChangeStateChanged(model.hasChanges) }
         .onDisappear(perform: onLeave)
         .onChange(of: model.hasChanges) { onChangeStateChanged($0) }
+        .onChange(of: model.serverType?.attributes ?? []) { onAttributes($0) }
         .sheet(item: $sheet) { sheet in
             UserTypeMemberSheet(sheet: sheet, model: model, databaseType: databaseType)
         }
@@ -135,13 +136,15 @@ struct UserTypeTabView: View {
     }
 
     private var definition: some View {
-        ObjectSourceView(
-            source: model.serverType?.definition ?? "",
-            databaseType: databaseType,
-            exportFileName: model.objectRef.suggestedFileName,
-            attributes: model.serverType?.attributes ?? [],
-            onOpenInEditor: { onOpenInEditor(model.serverType?.definition ?? "") }
-        )
+        let source = model.serverType?.definition ?? ""
+        return CodeViewer(source, databaseType: databaseType, layout: .source, accessibilityIdentifier: "user-type-definition")
+            .showsCode(ShownCode(
+                text: source,
+                fileName: model.objectRef.suggestedFileName,
+                queryTabTitle: model.objectRef.displayIdentity,
+                database: model.objectRef.database,
+                schema: model.objectRef.schema
+            ))
     }
 
     private var reloadBar: some View {

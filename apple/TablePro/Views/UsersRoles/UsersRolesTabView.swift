@@ -75,6 +75,9 @@ struct UsersRolesTabView: View {
         case .create:
             CreatePrincipalSheet(viewModel: viewModel)
 
+        case .createRole:
+            CreatePrincipalSheet(viewModel: viewModel, startsAsRole: true)
+
         case let .changePassword(ref):
             ChangePasswordSheet(viewModel: viewModel, principal: ref)
 

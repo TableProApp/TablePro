@@ -9,7 +9,6 @@ internal struct VersionHistoryDetailPane: View {
     @ObservedObject var viewModel: VersionHistoryViewModel
     let databaseType: DatabaseType
     let exportFileName: String
-    let onOpenInEditor: (String) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -41,15 +40,13 @@ internal struct VersionHistoryDetailPane: View {
                     detail: loaded,
                     layout: viewModel.diffLayout,
                     databaseType: databaseType,
-                    exportFileName: exportFileName,
-                    onOpenInEditor: onOpenInEditor
+                    exportFileName: exportFileName
                 )
             case .content:
                 VersionHistoryContentView(
                     content: loaded.content,
                     databaseType: databaseType,
-                    exportFileName: exportFileName,
-                    onOpenInEditor: onOpenInEditor
+                    exportFileName: exportFileName
                 )
             }
         }
