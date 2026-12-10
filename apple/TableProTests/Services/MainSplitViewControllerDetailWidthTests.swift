@@ -121,7 +121,7 @@ struct MainSplitViewControllerDetailWidthTests {
             sidebarMinimum: MainSplitViewController.resolveSidebarMinimumThickness(railAllowance: 0),
             dividerThickness: 1
         )
-        #expect(width == 1_154)
+        #expect(width == 1_164)
     }
 
     @Test("The workspace rail widens the window minimum by its own width")

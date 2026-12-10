@@ -1,12 +1,12 @@
 import CoreGraphics
 
 internal enum UsersRolesLayoutMetrics {
-    static let principalListMinimumWidth: CGFloat = 160
+    static let principalListMinimumWidth: CGFloat = 190
     static let principalListMaximumWidth: CGFloat = 520
 
-    static let privilegeScopeMinimumWidth: CGFloat = 180
+    static let privilegeScopeMinimumWidth: CGFloat = 170
     static let privilegeScopeMaximumWidth: CGFloat = 640
-    static let privilegeChecklistMinimumWidth: CGFloat = 260
+    static let privilegeChecklistMinimumWidth: CGFloat = 250
 
     private static let dividerThickness: CGFloat = 1
 
