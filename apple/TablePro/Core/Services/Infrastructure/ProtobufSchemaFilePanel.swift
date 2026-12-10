@@ -10,7 +10,8 @@ internal struct ProtobufSchemaChoice {
     let message: String
 }
 
-// Any extension: a descriptor set has none of its own, so the validate hook refuses a file that is not a schema.
+// Any extension: a descriptor set has none of its own, so the validate hook refuses a file that is not a schema. The
+// message to decode with is the panel's accessory, filled from the selected file, so no second dialog follows.
 @MainActor
 internal enum ProtobufSchemaFilePanel {
     static func chooseSchema(in window: NSWindow) async -> ProtobufSchemaChoice? {
@@ -23,27 +24,12 @@ internal enum ProtobufSchemaFilePanel {
         panel.message = String(localized: "Choose the .proto file or descriptor set the values in this column were written with.")
         let gate = ProtobufSchemaFileGate()
         panel.delegate = gate
+        panel.accessoryView = gate.accessory
+        panel.isAccessoryViewDisclosed = true
         let response = await panel.presentAsSheet(for: window)
-        guard response == .OK, let contents = gate.contents, let schema = gate.schema else { return nil }
-        guard let message = await chooseMessage(in: schema, window: window) else { return nil }
+        guard response == .OK, let contents = gate.contents, let schema = gate.schema,
+              let message = gate.chosenMessage(in: schema) else { return nil }
         return ProtobufSchemaChoice(contents: contents, message: message)
-    }
-
-    private static func chooseMessage(in schema: ProtobufSchema, window: NSWindow) async -> String? {
-        let names = schema.messageNames
-        guard names.count > 1 else { return names.first }
-        let alert = AlertHelper.makeAlert(AlertContent(
-            title: String(localized: "Which Message Are the Values?"),
-            message: String(localized: "The file defines more than one message. Choose the one this column holds."),
-            kind: .command(String(localized: "Choose"))
-        ))
-        let popUp = NSPopUpButton(frame: .zero, pullsDown: false)
-        popUp.addItems(withTitles: names)
-        if let first = schema.rootMessages.first { popUp.selectItem(withTitle: first) }
-        popUp.frame = NSRect(x: 0, y: 0, width: AlertHelper.accessoryWidth(for: alert), height: popUp.fittingSize.height)
-        alert.accessoryView = popUp
-        let response = await alert.beginSheetModal(for: window)
-        return response == .alertFirstButtonReturn ? popUp.titleOfSelectedItem : nil
     }
 }
 
@@ -51,6 +37,35 @@ internal enum ProtobufSchemaFilePanel {
 private final class ProtobufSchemaFileGate: NSObject, NSOpenSavePanelDelegate {
     private(set) var contents: Data?
     private(set) var schema: ProtobufSchema?
+    private let popUp = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let label = NSTextField(labelWithString: String(localized: "Message:"))
+    let accessory = NSStackView()
+
+    override init() {
+        super.init()
+        popUp.setAccessibilityLabel(String(localized: "Message"))
+        accessory.orientation = .horizontal
+        accessory.spacing = 8
+        accessory.edgeInsets = NSEdgeInsets(top: 10, left: 20, bottom: 10, right: 20)
+        accessory.addArrangedSubview(label)
+        accessory.addArrangedSubview(popUp)
+        accessory.isHidden = true
+    }
+
+    // The file defines the messages to pick from; one message needs no choice, so the row hides.
+    func panelSelectionDidChange(_ sender: Any?) {
+        guard let url = (sender as? NSOpenPanel)?.url, let parsed = Self.parse(url) else {
+            show(nil)
+            return
+        }
+        show(parsed)
+    }
+
+    func chosenMessage(in schema: ProtobufSchema) -> String? {
+        let names = schema.messageNames
+        guard names.count > 1 else { return names.first }
+        return popUp.titleOfSelectedItem.flatMap { names.contains($0) ? $0 : nil } ?? schema.rootMessages.first
+    }
 
     func panel(_ sender: Any, validate url: URL) throws {
         let name = url.lastPathComponent
@@ -64,6 +79,29 @@ private final class ProtobufSchemaFileGate: NSObject, NSOpenSavePanelDelegate {
             throw ProtobufSchemaFileError(fileName: name, reason: ((error as? ProtobufSchemaError) ?? .notASchema).reason)
         }
         contents = data
+    }
+
+    private func show(_ schema: ProtobufSchema?) {
+        let names = schema?.messageNames ?? []
+        guard names.count > 1 else {
+            accessory.isHidden = true
+            return
+        }
+        let previous = popUp.titleOfSelectedItem
+        popUp.removeAllItems()
+        popUp.addItems(withTitles: names)
+        if let previous, names.contains(previous) {
+            popUp.selectItem(withTitle: previous)
+        } else if let root = schema?.rootMessages.first {
+            popUp.selectItem(withTitle: root)
+        }
+        accessory.isHidden = false
+    }
+
+    private static func parse(_ url: URL) -> ProtobufSchema? {
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard size <= ProtobufSchemaStore.maxFileBytes, let data = try? Data(contentsOf: url) else { return nil }
+        return try? ProtobufSchema.parse(data)
     }
 }
 

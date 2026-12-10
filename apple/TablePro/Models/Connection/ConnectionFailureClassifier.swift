@@ -36,7 +36,7 @@ internal enum ConnectionFailureClassifier {
 
     internal static func endReason(for error: Error, canEditConnection: Bool) -> ConnectionEndReason? {
         switch outcome(for: error, canEditConnection: canEditConnection) {
-        case .cancelled:
+        case .cancelled, .declined:
             return nil
         case .failed(let info):
             return .connectFailed(info, nil)
@@ -88,6 +88,18 @@ internal enum ConnectionFailureClassifier {
         return nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError
     }
 
+    // One title and one button for every route that meets a driver this Mac does not have yet.
+    internal static func missingDriverInfo(_ driverName: String) -> ConnectionFailureInfo {
+        ConnectionFailureInfo(
+            title: missingDriverTitle(driverName),
+            message: String(localized: "TablePro downloads this driver from the plugin registry before it connects.")
+        )
+    }
+
+    internal static func missingDriverTitle(_ driverName: String) -> String {
+        String(format: String(localized: "%@ Driver Not Installed"), driverName)
+    }
+
     private static let invalidAuthorizationSQLState = "28000"
     private static let mysqlAccessDeniedErrorCode = 1_045
 
@@ -120,6 +132,9 @@ internal enum ConnectionFailureClassifier {
     }
 
     internal static func info(for error: Error) -> ConnectionFailureInfo {
+        if case PluginError.pluginNotInstalled(let driverName) = error {
+            return missingDriverInfo(driverName)
+        }
         if error is SSLHandshakeError {
             return ConnectionFailureInfo(message: SSLHandshakeError.formatted(error))
         }

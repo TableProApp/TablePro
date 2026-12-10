@@ -72,11 +72,23 @@ internal final class TagToken: NSObject {
     }
 }
 
+// Finder's commands for one tag, from the token's own menu.
+internal enum TagTokenCommand: Equatable {
+    case remove(String)
+    case setColor(String, ConnectionColor)
+    case rename(String)
+    case delete(String)
+}
+
 internal struct ConnectionTagTokenField: NSViewRepresentable {
     let tokens: [String]
     let completions: [String]
+    // A change puts the cursor in the field, for the pull-down's New Tag.
+    var focusRequest = 0
+    var menuTag: (String) -> ConnectionTag? = { _ in nil }
     // Takes the committed names and returns the ones that were kept.
     let onChange: ([String]) -> [String]
+    var onCommand: (TagTokenCommand) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -100,6 +112,10 @@ internal struct ConnectionTagTokenField: NSViewRepresentable {
 
     func updateNSView(_ field: NSTokenField, context: Context) {
         context.coordinator.parent = self
+        if context.coordinator.focusRequest != focusRequest {
+            context.coordinator.focusRequest = focusRequest
+            field.window?.makeFirstResponder(field)
+        }
         // Only a change from outside, such as a tag picked in the menu, resets the field; a reset
         // would drop the text being typed.
         guard context.coordinator.committed != tokens else { return }
@@ -112,9 +128,21 @@ internal struct ConnectionTagTokenField: NSViewRepresentable {
         var parent: ConnectionTagTokenField
         var committed: [String]
 
+        var focusRequest: Int
+
         init(parent: ConnectionTagTokenField) {
             self.parent = parent
             self.committed = parent.tokens
+            self.focusRequest = parent.focusRequest
+        }
+
+        func tokenField(_ tokenField: NSTokenField, hasMenuForRepresentedObject representedObject: Any) -> Bool {
+            (representedObject as? TagToken).flatMap { parent.menuTag($0.name) } != nil
+        }
+
+        func tokenField(_ tokenField: NSTokenField, menuForRepresentedObject representedObject: Any) -> NSMenu? {
+            guard let name = (representedObject as? TagToken)?.name, let tag = parent.menuTag(name) else { return nil }
+            return TagTokenMenu.make(for: tag) { [weak self] command in self?.parent.onCommand(command) }
         }
 
         static func names(in field: NSTokenField) -> [String] {
@@ -182,5 +210,54 @@ internal struct ConnectionTagTokenField: NSViewRepresentable {
             committed = parent.onChange(names)
             return committed
         }
+    }
+}
+
+// Remove, Color, Rename and Delete, worded as Finder words them for a tag.
+@MainActor
+internal enum TagTokenMenu {
+    static func make(for tag: ConnectionTag, perform: @escaping (TagTokenCommand) -> Void) -> NSMenu {
+        let menu = NSMenu()
+        menu.addItem(TagTokenMenuItem(
+            String(format: String(localized: "Remove Tag “%@”"), tag.name),
+            run: { perform(.remove(tag.name)) }
+        ))
+        let colorItem = NSMenuItem(title: String(localized: "Color"), action: nil, keyEquivalent: "")
+        let colors = NSMenu()
+        for color in ConnectionColor.allCases where color != .none {
+            let item = TagTokenMenuItem(color.displayName) { perform(.setColor(tag.name, color)) }
+            item.image = ConnectionLibrarySymbols.tagImage(for: color)
+            item.state = tag.color == color ? .on : .off
+            colors.addItem(item)
+        }
+        colorItem.submenu = colors
+        menu.addItem(colorItem)
+        guard !tag.isPreset else { return menu }
+        menu.addItem(TagTokenMenuItem(String(localized: "Rename Tag…")) { perform(.rename(tag.name)) })
+        menu.addItem(.separator())
+        menu.addItem(TagTokenMenuItem(
+            String(format: String(localized: "Delete Tag “%@”…"), tag.name),
+            run: { perform(.delete(tag.name)) }
+        ))
+        return menu
+    }
+}
+
+private final class TagTokenMenuItem: NSMenuItem {
+    private let run: () -> Void
+
+    init(_ title: String, run: @escaping () -> Void) {
+        self.run = run
+        super.init(title: title, action: #selector(fire), keyEquivalent: "")
+        target = self
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    @objc private func fire() {
+        run()
     }
 }

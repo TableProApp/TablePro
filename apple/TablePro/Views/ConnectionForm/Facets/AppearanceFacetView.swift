@@ -63,7 +63,8 @@ struct AppearanceFacetView: View {
             LabeledContent {
                 ConnectionGroupPicker(
                     selectedGroupId: store.tracking(store.binding(\.appearance.groupId), row: row),
-                    connectionId: store.connectionId
+                    connectionId: store.connectionId,
+                    onNewGroup: store.newGroupAction.map { action in { action() } }
                 )
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier(BuiltInRow.group.accessibilityIdentifier)
@@ -84,30 +85,10 @@ struct AppearanceColorRow: View {
     @ObservedObject var store: ConnectionEditorStore
 
     var body: some View {
-        Picker(selection: store.tracking(store.binding(\.appearance.color), row: .builtIn(.color))) {
-            item(.none)
-            Divider()
-            ForEach(ConnectionColor.allCases.filter { !$0.isDefault }) { color in
-                item(color)
-            }
-        } label: {
+        ConnectionColorPicker(selection: store.tracking(store.binding(\.appearance.color), row: .builtIn(.color))) {
             EditorRowLabel(String(localized: "Color"), row: .builtIn(.color), store: store)
         }
         .accessibilityIdentifier(BuiltInRow.color.accessibilityIdentifier)
         .editorRowFocus(.builtIn(.color), store: store)
-    }
-
-    @ViewBuilder
-    private func item(_ color: ConnectionColor) -> some View {
-        if let image = ConnectionLibrarySymbols.image(systemName: color.isDefault ? "app.dashed" : "app.fill", color: color) {
-            Label {
-                Text(verbatim: color.displayName)
-            } icon: {
-                Image(nsImage: image)
-            }
-            .tag(color)
-        } else {
-            Text(verbatim: color.displayName).tag(color)
-        }
     }
 }

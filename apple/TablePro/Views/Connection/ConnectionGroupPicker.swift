@@ -9,8 +9,9 @@ struct ConnectionGroupPicker: View {
     @Binding var selectedGroupId: UUID?
     // The connection the form edits, nil for a new one.
     var connectionId: UUID?
+    // The editor steps aside for New Group and comes back with the group chosen: one sheet at a time.
+    var onNewGroup: (() -> Void)?
     @State private var allGroups: [ConnectionGroup] = []
-    @State private var showingCreateSheet = false
 
     private let groupStorage = GroupStorage.shared
 
@@ -18,45 +19,19 @@ struct ConnectionGroupPicker: View {
     /// for free. Hand-drawn checkmarks reported nothing to VoiceOver, and a SwiftUI `Picker`
     /// lowers every option to a plain `NSMenuItem`, discarding the depth the option carried.
     var body: some View {
-        HStack(spacing: 6) {
-            GroupPopUpButton(
-                entries: GroupMenuEntries.forConnection(
-                    groups: allGroups,
-                    noneTitle: String(localized: "None")
-                ),
-                selection: $selectedGroupId,
-                accessibilityLabel: String(localized: "Group")
-            )
-            .fixedSize()
-
-            Button {
-                showingCreateSheet = true
-            } label: {
-                Label("Create New Group…", systemImage: "plus.circle")
-                    .labelStyle(.iconOnly)
-            }
-            .buttonStyle(.borderless)
-            .help(Text("Create New Group…"))
-            .accessibilityLabel(Text("Create New Group…"))
-        }
+        GroupPopUpButton(
+            entries: GroupMenuEntries.forConnection(
+                groups: allGroups,
+                noneTitle: String(localized: "None")
+            ),
+            selection: $selectedGroupId,
+            accessibilityLabel: String(localized: "Group"),
+            onNewGroup: onNewGroup
+        )
+        .fixedSize()
         .task { reload() }
         .onReceive(ConnectionScope.shared.scopedSetChanged) { _ in reload() }
-        .sheet(isPresented: $showingCreateSheet) {
-            GroupEditorSheet(mode: .create(parentId: nil), groups: allGroups) { draft in
-                let group = ConnectionScope.shared.placing(
-                    ConnectionGroup(
-                        name: draft.name,
-                        color: draft.color,
-                        iconName: draft.iconName,
-                        parentId: draft.parentId
-                    ),
-                    forConnection: connectionId
-                )
-                try groupStorage.addGroup(group)
-                selectedGroupId = group.id
-                reload()
-            }
-        }
+        .onChange(of: selectedGroupId) { _ in reload() }
     }
 
     private func reload() {

@@ -55,7 +55,7 @@ internal extension MainContentCommandActions {
             anchoredTo: MainWindowToolbar.activity,
             hiddenBy: coordinator.splitViewController?.toolbarOwner?.visibility,
             subject: .container(target),
-            contentSize: DatabaseSwitcherPopover.contentSize
+            contentSize: nil
         ) { dismiss in
             DatabaseSwitcherPopoverHost(coordinator: coordinator, target: target, dismiss: dismiss)
         }

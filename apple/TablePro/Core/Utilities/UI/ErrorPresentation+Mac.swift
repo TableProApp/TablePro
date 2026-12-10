@@ -13,7 +13,7 @@ extension RecoveryAction {
         switch self {
         case .retry: String(localized: "Try Again")
         case .editConnection: String(localized: "Edit Connection…")
-        case .installPlugin: String(localized: "Install Plugin…")
+        case .installPlugin: String(localized: "Install Driver")
         case .openPluginSettings: String(localized: "Open Plugin Settings")
         case .openLocalNetworkSettings: String(localized: "Open System Settings")
         case .showInFinder: String(localized: "Show in Finder")
@@ -28,6 +28,8 @@ extension RecoveryAction {
         case .openPluginSettings(let pluginId): self = .openPluginSettings(pluginId: pluginId)
         case .editConnection, .editSignIn: self = .editConnection
         case .openLocalNetworkSettings: self = .openLocalNetworkSettings
+        // An alert cannot run the browser flow; connecting again lands the question in the window's pane.
+        case .signIn: self = .retry
         }
     }
 }
@@ -173,7 +175,8 @@ enum RecoveryActionPerformer {
             opener.openConnectionForm(editing: connection.id, facet: .firstIssue)
         case .installPlugin:
             guard let connection else { return }
-            WelcomeRouter.shared.routePluginInstall(connection)
+            // The connection's window asks for the driver in its pane, the one place every route installs from.
+            Task { try? await TabRouter.shared.route(.openConnection(connection.id)) }
         case .openPluginSettings(let pluginId):
             opener.openSettings(revealingPlugin: pluginId)
         case .openLocalNetworkSettings:

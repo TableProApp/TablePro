@@ -9,7 +9,8 @@ struct ConnectionRecoveryPresentationTests {
     @Test("The pane's button names the fix for each action")
     func primaryTitleNamesTheFix() {
         let expected: [(ConnectionRecoveryAction, String)] = [
-            (.installPlugin, String(localized: "Install Plugin…")),
+            (.installPlugin, String(localized: "Install Driver")),
+            (.signIn(.awsSSO), String(localized: "Sign In with Browser…")),
             (.openPluginSettings(pluginId: nil), String(localized: "Open Plugin Settings")),
             (.editConnection, String(localized: "Edit Connection…")),
             (.editSignIn, String(localized: "Edit Connection…")),
@@ -20,6 +21,58 @@ struct ConnectionRecoveryPresentationTests {
             let reason = ConnectionUnavailableReason.actionRequired(Self.failure, action)
             #expect(ConnectionUnavailableView.primaryActionTitle(for: reason) == title)
         }
+    }
+
+    @Test("A missing driver heads the pane with its name and asks before anything downloads")
+    func missingDriverPane() {
+        let reason = ConnectionUnavailableReason.actionRequired(
+            ConnectionFailureClassifier.info(for: PluginError.pluginNotInstalled("DuckDB")),
+            .installPlugin
+        )
+
+        #expect(ConnectionUnavailableView.headline(for: reason, connectionName: "Shop") == "DuckDB Driver Not Installed")
+        #expect(ConnectionUnavailableView.primaryActionTitle(for: reason) == String(localized: "Install Driver"))
+        #expect(!ConnectionUnavailableView.offersRetry(for: reason))
+    }
+
+    @Test("Declining a question before the dial says what was not allowed and where to review it")
+    func declinedConsentPane() {
+        for kind in [ConnectConsentKind.localCredential, .envVarReferences, .preConnectScript, .extensions] {
+            let reason = ConnectionUnavailableReason.declined(kind)
+            #expect(ConnectionUnavailableView.headline(for: reason, connectionName: "Shop") == kind.headline)
+            #expect(ConnectionUnavailableView.primaryActionTitle(for: reason) == String(localized: "Review in Connection Settings…"))
+            #expect(ConnectionUnavailableView.offersRetry(for: reason))
+            #expect(ConnectionUnavailableView.retryTitle(for: reason) == String(localized: "Connect"))
+            #expect(ConnectionUnavailableView.primaryActionTitle(for: reason, canEditConnection: false) == String(localized: "Connect"))
+            #expect(!ConnectionUnavailableView.offersRetry(for: reason, canEditConnection: false))
+        }
+        #expect(ConnectConsentKind.extensions.headline == "Extensions Not Loaded")
+        #expect(ConnectConsentKind.extensions.settingsFacet == .advanced)
+        #expect(ConnectionWindowPhaseMachine.onAttemptFinished(
+            phase: .connecting,
+            isCurrentAttempt: true,
+            outcome: .declined(.extensions)
+        ) == .unavailable(.declined(.extensions)))
+        #expect(!ConnectionWindowPhaseMachine.allowsActivationConnect(phase: .unavailable(.declined(.extensions))))
+        #expect(ConnectionWindowPhaseMachine.allowsManualConnect(phase: .unavailable(.declined(.extensions))))
+    }
+
+    @Test("Install progress names the driver and, once the size is known, how much has arrived")
+    func installProgressText() {
+        let downloading = PluginInstallDisplay(message: "", fraction: 0.5, canCancel: true)
+        let installing = PluginInstallDisplay(message: "", fraction: nil, canCancel: false)
+        let size: Int64 = 12_000_000
+        let half = ByteCountFormatter.string(fromByteCount: 6_000_000, countStyle: .file)
+        let whole = ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+
+        #expect(ConnectionPaneActivity.progressText(driverName: "DuckDB", display: downloading, downloadSize: size)
+            == String(format: String(localized: "Downloading the %1$@ driver (%2$@ of %3$@)"), "DuckDB", half, whole))
+        #expect(ConnectionPaneActivity.progressText(driverName: "DuckDB", display: downloading, downloadSize: nil)
+            == String(format: String(localized: "Downloading the %@ driver…"), "DuckDB"))
+        #expect(ConnectionPaneActivity.progressText(driverName: "DuckDB", display: installing, downloadSize: size)
+            == String(format: String(localized: "Installing the %@ driver…"), "DuckDB"))
+        #expect(ConnectionPaneActivity.sizeLine(nil) == nil)
+        #expect(ConnectionPaneActivity.sizeLine(size) == String(format: String(localized: "Download size: %@"), whole))
     }
 
     @Test("A plain failure still offers Try Again")

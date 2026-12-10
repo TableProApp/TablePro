@@ -102,6 +102,8 @@ internal enum ConnectionWindowPhaseMachine {
         switch outcome {
         case .cancelled:
             return .unavailable(.cancelled)
+        case .declined(let kind):
+            return .unavailable(.declined(kind))
         case .failed(let info):
             return .unavailable(.failed(info))
         case .actionRequired(let info, let action):
@@ -124,7 +126,7 @@ internal enum ConnectionWindowPhaseMachine {
             return true
         case .unavailable(let reason):
             switch reason {
-            case .cancelled, .disconnectedByUser:
+            case .cancelled, .declined, .disconnectedByUser:
                 return false
             case .notConnected, .disconnected, .failed, .actionRequired:
                 return true
@@ -143,7 +145,7 @@ internal enum ConnectionWindowPhaseMachine {
             return true
         case .unavailable(let reason):
             switch reason {
-            case .notConnected, .cancelled, .disconnected, .disconnectedByUser, .failed, .actionRequired:
+            case .notConnected, .cancelled, .declined, .disconnected, .disconnectedByUser, .failed, .actionRequired:
                 return true
             }
         case .connecting, .connected, .closing:
@@ -159,7 +161,7 @@ internal enum ConnectionWindowPhaseMachine {
             switch reason {
             case .notConnected, .disconnected, .failed:
                 return true
-            case .cancelled, .disconnectedByUser, .actionRequired:
+            case .cancelled, .declined, .disconnectedByUser, .actionRequired:
                 return false
             }
         case .connecting, .connected, .closing:

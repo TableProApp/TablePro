@@ -417,8 +417,8 @@ struct WelcomeViewModelProjectTests {
 
         viewModel.handle(.exportConnections)
 
-        guard case .exportConnections(let exported) = viewModel.activeSheet else {
-            Issue.record("Export All did not open the export sheet")
+        guard let exported = viewModel.pendingExport?.connections else {
+            Issue.record("Export All did not open the save panel")
             return
         }
         #expect(exported.map(\.id) == [mine.id])
@@ -433,7 +433,7 @@ struct WelcomeViewModelProjectTests {
 
         viewModel.handle(.exportConnections)
 
-        #expect(viewModel.activeSheet == nil)
+        #expect(viewModel.pendingExport == nil)
     }
 
     // MARK: - Move to Project

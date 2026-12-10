@@ -98,14 +98,14 @@ final class WelcomeRouterTests {
 
     @Test
     func requestSlotIsIndependentOfTheOtherPendingSlots() {
-        let connection = DatabaseConnection(name: "Test", type: .mysql)
-        router.routePluginInstall(connection)
+        let url = URL(fileURLWithPath: "/tmp/shop.tablepro")
+        router.routeShare(url)
         router.route(.importConnections)
 
         guard case .importConnections = router.consumePendingRequest() else {
-            Issue.record("Expected the request slot to be untouched by routePluginInstall")
+            Issue.record("Expected the request slot to be untouched by a pending share")
             return
         }
-        #expect(router.consumePendingPluginInstall()?.id == connection.id)
+        #expect(router.consumePendingShare() == url)
     }
 }

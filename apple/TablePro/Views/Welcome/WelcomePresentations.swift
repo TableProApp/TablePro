@@ -16,8 +16,10 @@ internal struct WelcomePresentations: ViewModifier {
             }) { sheet in
                 activeSheetContent(sheet)
             }
-            .pluginInstallPrompt(for: $vm.pluginInstallConnection, type: \.type) { connection in
-                vm.connectAfterInstall(connection)
+            .onChange(of: vm.pendingExport?.id) { _ in
+                guard let request = vm.pendingExport else { return }
+                vm.pendingExport = nil
+                Task { await ConnectionExportFlow.run(request.connections, in: NSApp.keyWindow) }
             }
             .sheet(item: $vm.pluginDiagnostic) { item in
                 PluginDiagnosticSheet(item: item) {
@@ -77,8 +79,6 @@ internal struct WelcomePresentations: ViewModifier {
             }
         case .importFile(let url):
             ConnectionImportSheet(fileURL: url, onCancel: { vm.activeSheet = nil }) { vm.finishImport($0, from: .fileOrLink) }
-        case .exportConnections(let conns):
-            ConnectionExportOptionsSheet(connections: conns)
         case .importFromApp:
             ImportFromAppSheet(onCancel: { vm.activeSheet = nil }, onDone: { vm.finishImport($0, from: $1) })
         case .importFromAWS:

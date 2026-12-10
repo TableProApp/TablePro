@@ -22,13 +22,29 @@ struct ProjectFolderScanSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            header
+        DialogScaffold(
+            String(format: String(localized: "Connections in “%@”"), projectName),
+            lead: String(localized: "Choose the settings to open in a new connection.")
+        ) {
             content
-            footer
+        } auxiliary: {
+            Button(String(localized: "Choose Another Folder…")) {
+                dismiss()
+                onChooseAnotherFolder()
+            }
+            .secondaryActionStyle()
+        } actions: {
+            DialogButtons(
+                primary: DialogAction(
+                    String(localized: "Continue"),
+                    isEnabled: selectedCandidate != nil,
+                    identifier: "project-folder-continue",
+                    perform: submit
+                ),
+                cancel: DialogAction(String(localized: "Cancel")) { dismiss() }
+            )
         }
-        .padding(20)
-        .frame(width: 520, height: 440)
+        .fittedSheet(minWidth: 480, idealWidth: 560, minHeight: 280, idealHeight: 380)
         .task(id: rootURL) {
             await runScan()
         }
@@ -38,26 +54,11 @@ struct ProjectFolderScanSheet: View {
         rootURL.lastPathComponent
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(String(localized: "Open Project Folder"))
-                .font(.headline)
-            Text(String(format: String(localized: "Connections found in %@"), projectName))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-    }
-
     @ViewBuilder
     private var content: some View {
         switch step {
         case .scanning:
-            centered {
-                ProgressView()
-                Text(String(localized: "Looking for database settings…"))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
+            StatePane(.loading(PaneState.Loading(title: String(localized: "Looking for database settings…"))))
         case .results(let candidates):
             VStack(alignment: .leading, spacing: 6) {
                 ProjectFolderCandidateList(
@@ -65,54 +66,28 @@ struct ProjectFolderScanSheet: View {
                     projectRoot: rootURL,
                     selection: $selection
                 )
-                detailStrip
+                ProjectFolderScanNotes(notes: selectedCandidate.map(Self.notes) ?? [])
             }
         case .empty:
-            centered {
-                Image(systemName: "folder.badge.questionmark")
-                    .font(.largeTitle)
-                    .foregroundStyle(.tertiary)
-                Text(String(localized: "No database settings found in this folder."))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
+            StatePane(.empty(PaneState.Empty(
+                title: String(localized: "No Database Settings Found"),
+                message: String(localized: "TablePro looked for .env files, framework configs and Docker Compose files in this folder."),
+                systemImage: "folder.badge.questionmark",
+                primary: PaneAction(String(localized: "Choose Another Folder…"), identifier: "project-folder-empty-choose") {
+                    dismiss()
+                    onChooseAnotherFolder()
+                }
+            )))
         case .error(let message):
-            centered {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.largeTitle)
-                    .foregroundStyle(.orange)
-                Text(message)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
+            StatePane(.failed(PaneState.Failure(
+                title: String(localized: "Couldn't Read the Folder"),
+                message: message,
+                primary: PaneAction(String(localized: "Choose Another Folder…"), identifier: "project-folder-error-choose") {
+                    dismiss()
+                    onChooseAnotherFolder()
+                }
+            )))
         }
-    }
-
-    private var footer: some View {
-        HStack {
-            Button(String(localized: "Choose Another Folder…")) {
-                dismiss()
-                onChooseAnotherFolder()
-            }
-            Spacer()
-            Button(String(localized: "Cancel")) {
-                dismiss()
-            }
-            .keyboardShortcut(.cancelAction)
-
-            Button(String(localized: "Continue")) {
-                submit()
-            }
-            .keyboardShortcut(.defaultAction)
-            .buttonStyle(.borderedProminent)
-            .disabled(selectedCandidate == nil)
-        }
-    }
-
-    private var detailStrip: some View {
-        ProjectFolderScanNotes(notes: selectedCandidate.map(Self.notes) ?? [])
     }
 
     private static func notes(for candidate: ScannedConnectionCandidate) -> [String] {
@@ -128,15 +103,6 @@ struct ProjectFolderScanSheet: View {
             return nil
         }
         return candidates.first { $0.id == selection }
-    }
-
-    private func centered<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(spacing: 10) {
-            Spacer()
-            content()
-            Spacer()
-        }
-        .frame(maxWidth: .infinity)
     }
 
     private func submit() {
@@ -180,8 +146,8 @@ internal struct ProjectFolderScanNotes: View {
                 Text(verbatim: notes[index])
             }
         }
-        .font(.footnote)
+        .font(.callout)
         .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, minHeight: 30, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }

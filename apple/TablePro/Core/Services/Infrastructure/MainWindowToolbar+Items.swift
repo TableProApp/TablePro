@@ -124,6 +124,7 @@ extension MainWindowToolbar {
         )
         item.activityProvider = { [weak self] in self?.currentActivity ?? .empty }
         item.onStatusAction = { [weak self] in self?.host?.retryConnection() }
+        item.onShowDetails = { [weak self] anchor in self?.host?.showConnectionActivity(from: anchor) }
         item.validate()
         return item
     }

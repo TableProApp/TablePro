@@ -7,129 +7,99 @@ struct AWSDiscoveryConfigurationStep: View {
     let onCancel: () -> Void
 
     @State private var regionQuery = ""
+    // Read once when the step opens: the regions chosen then lead the list and stay put while boxes are ticked.
+    @State private var leadingRegionIds: Set<String> = []
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            content
-            Divider()
-            footer
-        }
-    }
-
-    private var header: some View {
-        HStack {
-            Text("Import from AWS")
-                .font(.body.weight(.semibold))
-            Spacer()
-        }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 16)
-    }
-
-    private var content: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                profileSection
-                regionSection
-                authenticationSection
-                if let failure = session.credentialFailure {
-                    credentialFailureView(failure)
+        DialogScaffold(
+            String(localized: "Import from AWS"),
+            lead: String(localized: "TablePro lists the RDS, Aurora and Redshift databases a profile can reach in the regions you choose.")
+        ) {
+            Form {
+                Section(String(localized: "Profile")) {
+                    AWSProfileField(
+                        placeholder: "default",
+                        accessibilityIdentifier: "aws-import-profile",
+                        value: $session.profileName
+                    )
+                    Text(profileDescription)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
-            }
-            .padding(16)
-        }
-    }
-
-    private var profileSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("AWS Profile")
-                .font(.subheadline)
-            AWSProfileField(
-                placeholder: "default",
-                accessibilityIdentifier: "aws-import-profile",
-                value: $session.profileName
-            )
-            .frame(height: 22)
-            Text(profileDescription)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private var regionSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("Regions")
-                    .font(.subheadline)
-                Spacer()
-                Text(selectionSummary)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            TextField(String(localized: "Filter regions"), text: $regionQuery)
-                .textFieldStyle(.roundedBorder)
-                .controlSize(.small)
-            List(filteredRegions) { region in
-                Toggle(isOn: binding(for: region)) {
-                    HStack(spacing: 6) {
-                        Text(region.displayName)
-                        Text(verbatim: region.id)
+                Section {
+                    TextField(String(localized: "Filter Regions"), text: $regionQuery, prompt: Text("Filter"))
+                        .labelsHidden()
+                    List(filteredRegions) { region in
+                        Toggle(isOn: binding(for: region)) {
+                            HStack(spacing: 6) {
+                                Text(region.displayName)
+                                Text(verbatim: region.id)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .toggleStyle(.checkbox)
+                    }
+                    .listStyle(.bordered(alternatesRowBackgrounds: false))
+                    .frame(minHeight: 160, idealHeight: 220)
+                } header: {
+                    HStack {
+                        Text("Regions")
+                        Spacer()
+                        Text(selectionSummary)
                             .foregroundStyle(.secondary)
                     }
                 }
-                .toggleStyle(.checkbox)
+                Section(String(localized: "Authentication")) {
+                    Picker(String(localized: "Authentication"), selection: $session.authenticationMode) {
+                        Text("AWS IAM").tag(AWSDiscoveryAuthentication.Mode.iam)
+                        Text("Password").tag(AWSDiscoveryAuthentication.Mode.password)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    Text(authenticationDescription)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                if let failure = session.credentialFailure {
+                    Section {
+                        credentialFailureView(failure)
+                    }
+                }
             }
-            .listStyle(.inset)
-            .frame(height: 120)
+            .formStyle(.grouped)
+        } actions: {
+            DialogButtons(
+                primary: DialogAction(
+                    String(localized: "Continue"),
+                    isEnabled: session.canStart,
+                    identifier: "aws-import-continue",
+                    perform: { onStart() }
+                ),
+                cancel: DialogAction(String(localized: "Cancel")) { onCancel() }
+            )
         }
-    }
-
-    private var authenticationSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Picker(String(localized: "Authentication"), selection: $session.authenticationMode) {
-                Text("AWS IAM").tag(AWSDiscoveryAuthentication.Mode.iam)
-                Text("Password").tag(AWSDiscoveryAuthentication.Mode.password)
-            }
-            .pickerStyle(.radioGroup)
-            Text(authenticationDescription)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        .onAppear { leadingRegionIds = Set(session.selectedRegionIds) }
+        .onChange(of: session.selectedRegionIds) { ids in
+            if leadingRegionIds.isEmpty { leadingRegionIds = Set(ids) }
         }
     }
 
     private func credentialFailureView(_ failure: AWSDiscoverySession.CredentialFailure) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            NoticeLabel(failure.message)
-                .font(.caption)
+            NoticeLabel(failure.message, severity: .error)
+                .font(.callout)
                 .lineLimit(3)
                 .textSelection(.enabled)
                 .help(failure.message)
             Spacer()
             if failure.canSignIn {
-                Button(String(localized: "Sign In")) {
+                Button(String(localized: "Sign In with Browser…")) {
                     Task { await session.signIn() }
                 }
-                .controlSize(.small)
                 .disabled(session.isSigningIn)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var footer: some View {
-        HStack {
-            Spacer()
-            Button(String(localized: "Cancel")) { onCancel() }
-                .keyboardShortcut(.cancelAction)
-            Button(String(localized: "Continue")) { onStart() }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-                .disabled(!session.canStart)
-                .accessibilityIdentifier("aws-import-continue")
-        }
-        .padding(12)
     }
 
     private var selectableRegions: [AWSRegion] {
@@ -142,10 +112,15 @@ struct AWSDiscoveryConfigurationStep: View {
 
     private var filteredRegions: [AWSRegion] {
         let query = regionQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return selectableRegions }
-        return selectableRegions.filter {
+        let ordered = Self.leadingFirst(selectableRegions, leading: leadingRegionIds)
+        guard !query.isEmpty else { return ordered }
+        return ordered.filter {
             $0.id.contains(query) || $0.displayName.lowercased().contains(query)
         }
+    }
+
+    static func leadingFirst(_ regions: [AWSRegion], leading: Set<String>) -> [AWSRegion] {
+        regions.filter { leading.contains($0.id) } + regions.filter { !leading.contains($0.id) }
     }
 
     private var selectionSummary: String {

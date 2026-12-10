@@ -34,72 +34,19 @@ internal struct ImportReviewStep: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            ForEach(Array(Self.banners(banner, for: review.preview).enumerated()), id: \.offset) { _, banner in
-                bannerView(banner)
+        DialogScaffold(title, lead: Self.leadLine(for: review.preview, selectedCount: review.selectedConnectionCount)) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(Self.banners(banner, for: review.preview).enumerated()), id: \.offset) { _, banner in
+                    bannerView(banner)
+                }
+                ImportPreviewList(review: review)
             }
-            Divider()
-            ImportPreviewList(review: review)
-            Divider()
-            footer
-        }
-        .task(id: isRequestingImport) {
-            guard isRequestingImport else { return }
-            await runImport()
-            isRequestingImport = false
-        }
-    }
-
-    private var header: some View {
-        HStack {
-            Text(verbatim: title)
-                .font(.body.weight(.semibold))
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer()
-        }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 16)
-    }
-
-    @ViewBuilder
-    private func bannerView(_ banner: ImportReviewBanner) -> some View {
-        switch banner {
-        case .credentialsNotRead:
-            bannerLabel(
-                String(localized: "Some passwords were not read. You can enter them in the connection editor after import."),
-                symbol: "key.slash"
-            )
-        case .notice(let text):
-            bannerLabel(text, symbol: "info.circle")
-        }
-    }
-
-    private func bannerLabel(_ text: String, symbol: String) -> some View {
-        Label {
-            Text(verbatim: text)
-                .foregroundStyle(.secondary)
-                .lineLimit(3)
-                .help(text)
-        } icon: {
-            Image(systemName: symbol)
-                .foregroundStyle(.orange)
-                .accessibilityHidden(true)
-        }
-        .font(.caption)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var footer: some View {
-        HStack(spacing: 12) {
+        } auxiliary: {
             if let onBack {
                 Button(String(localized: "Back")) { onBack() }
+                    .secondaryActionStyle()
                     .disabled(isRequestingImport)
             }
-
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: String(
                     format: String(localized: "%d of %d connections selected"),
@@ -114,27 +61,53 @@ internal struct ImportReviewStep: View {
                     ))
                 }
             }
-            .font(.subheadline)
+            .font(.callout)
             .foregroundStyle(.secondary)
-
-            Spacer()
-
             if review.isImporting {
                 ProgressView()
                     .controlSize(.small)
             }
-
-            Button(String(localized: "Cancel")) { onCancel() }
-                .keyboardShortcut(.cancelAction)
-                .disabled(isRequestingImport)
-
-            Button(String(localized: "Import")) { isRequestingImport = true }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-                .disabled(review.plan.isEmpty || isRequestingImport)
-                .accessibilityIdentifier("import-review-import")
+        } actions: {
+            DialogButtons(
+                primary: DialogAction(
+                    String(localized: "Import"),
+                    isEnabled: !review.plan.isEmpty && !isRequestingImport,
+                    identifier: "import-review-import"
+                ) { isRequestingImport = true },
+                cancel: DialogAction(String(localized: "Cancel"), isEnabled: !isRequestingImport) { onCancel() }
+            )
         }
-        .padding(12)
+        .task(id: isRequestingImport) {
+            guard isRequestingImport else { return }
+            await runImport()
+            isRequestingImport = false
+        }
+    }
+
+    // Every duplicate starts unchecked, so a file the library already holds opens with nothing selected; this says why.
+    static func leadLine(for preview: ImportPreview, selectedCount: Int) -> String? {
+        let connections = preview.connections
+        guard !connections.isEmpty, selectedCount == 0,
+              connections.allSatisfy({ $0.duplicate != nil }) else { return nil }
+        return String(
+            format: String(localized: "All %lld connections are already in your library. Select the ones to add again and choose how."),
+            connections.count
+        )
+    }
+
+    @ViewBuilder
+    private func bannerView(_ banner: ImportReviewBanner) -> some View {
+        switch banner {
+        case .credentialsNotRead:
+            NoticeLabel(
+                String(localized: "Some passwords were not read. You can enter them in the connection editor after import."),
+                severity: .warning
+            )
+            .font(.callout)
+        case .notice(let text):
+            NoticeLabel(text, severity: .info)
+                .font(.callout)
+        }
     }
 
     private func runImport() async {

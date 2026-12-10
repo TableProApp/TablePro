@@ -2,64 +2,64 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-// The extension libraries as rows of their section, loaded in this order; Add is the only way an entry is created.
+// The extension libraries as a list in their section, loaded in this order; Add is the only way an entry is created.
 struct AdvancedExtensionRows: View {
     let fieldID: String
     @ObservedObject var store: ConnectionEditorStore
 
     @State private var model = LoadableExtensionListModel(encoded: "")
+    @State private var selection: Set<UUID> = []
     @FocusState private var focusedEntry: UUID?
 
     private var row: EditorRow { .plugin(fieldID: fieldID) }
     private var value: Binding<String> { store.pluginFieldBinding(fieldID) }
 
     var body: some View {
-        ForEach(Array(model.rows.enumerated()), id: \.element.id) { index, entry in
-            let fileName = (entry.path as NSString).lastPathComponent
-            AdvancedListEntry(
-                path: entry.path,
-                notice: LoadableExtensionFileIssue.issue(forPath: entry.path)?.message,
-                actionsLabel: String(format: String(localized: "Actions for %@"), fileName),
-                identifier: "connection-extension-\(index)",
-                canMoveUp: index > 0,
-                canMoveDown: index < model.rows.count - 1,
-                onMove: { offset in move(entry.id, by: offset) },
-                onChangeFile: { Task { await changeFile(of: entry.id) } },
-                onRemove: { remove(entry.id) }
-            ) {
-                Text(verbatim: fileName)
-            } value: {
-                TextField(
-                    String(localized: "Entry Point"),
-                    text: entryPointBinding(for: entry.id),
-                    prompt: Text(String(localized: "Default entry point"))
-                )
-                .labelsHidden()
-                .autocorrectionDisabled()
-                .frame(minWidth: 0, idealWidth: 140, maxWidth: .infinity)
-                .focused($focusedEntry, equals: entry.id)
-                .help(String(localized: "The initialization function to call. Leave empty to use the one SQLite derives from the file name."))
-                .accessibilityIdentifier("connection-extension-\(index)-entry-point")
+        VStack(alignment: .leading, spacing: 6) {
+            EditorOrderedList(
+                entries: model.rows,
+                selection: $selection,
+                identifier: "connection-extensions",
+                addHelp: String(localized: "Add Extension…"),
+                removeHelp: String(localized: "Remove the selected extensions"),
+                onAdd: { Task { await add() } },
+                onRemove: remove,
+                onMove: move,
+                onPrimaryAction: { focusedEntry = $0 }
+            ) { entry, index in
+                HStack(spacing: 8) {
+                    EditorFileRowLabel(path: entry.path, notice: LoadableExtensionFileIssue.issue(forPath: entry.path)?.message) {
+                        Text(verbatim: (entry.path as NSString).lastPathComponent)
+                    }
+                    Spacer(minLength: 8)
+                    TextField(
+                        String(localized: "Entry Point"),
+                        text: entryPointBinding(for: entry.id),
+                        prompt: Text(String(localized: "Default entry point"))
+                    )
+                    .labelsHidden()
+                    .autocorrectionDisabled()
+                    .frame(minWidth: 0, idealWidth: 140, maxWidth: 180)
+                    .focused($focusedEntry, equals: entry.id)
+                    .help(String(localized: "The initialization function to call. Leave empty to use the one SQLite derives from the file name."))
+                    .accessibilityIdentifier("connection-extension-\(index)-entry-point")
+                }
+            } menu: { ids in
+                if ids.count == 1, let id = ids.first {
+                    Button(String(localized: "Change File…")) { Task { await changeFile(of: id) } }
+                    Button(String(localized: "Show in Finder")) { reveal(id) }
+                    Divider()
+                }
+                if !ids.isEmpty {
+                    Button(String(localized: "Remove")) { remove(ids) }
+                }
             }
-        }
 
-        if model.isUnreadable {
-            NoticeLabel(String(localized: "The saved list could not be read. Adding an extension replaces it."))
-        }
-
-        LabeledContent {
-            Button(String(localized: "Add Extension…")) {
-                Task { await add() }
+            if model.isUnreadable {
+                NoticeLabel(String(localized: "The saved list could not be read. Adding an extension replaces it."))
             }
-            .accessibilityIdentifier("connection-extensions-add")
-        } label: {
             if let issue = store.revealedIssue(for: row) {
                 NoticeLabel(issue.message, severity: issue.noticeSeverity)
-            } else if model.rows.isEmpty {
-                Text(String(localized: "No Extensions"))
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("^[\(model.rows.count) Extension](inflect: true)")
             }
         }
         .onAppear(perform: reload)
@@ -89,17 +89,20 @@ struct AdvancedExtensionRows: View {
         value.wrappedValue = encoded
     }
 
-    private func move(_ id: UUID, by offset: Int) {
-        guard let index = model.rows.firstIndex(where: { $0.id == id }) else { return }
-        let target = index + offset
-        guard model.rows.indices.contains(target) else { return }
-        model.move(fromOffsets: IndexSet(integer: index), toOffset: offset > 0 ? target + 1 : target)
+    private func move(_ source: IndexSet, _ destination: Int) {
+        model.move(fromOffsets: source, toOffset: destination)
         commit()
     }
 
-    private func remove(_ id: UUID) {
-        _ = model.remove([id])
+    private func remove(_ ids: Set<UUID>) {
+        _ = model.remove(ids)
+        selection.subtract(ids)
         commit()
+    }
+
+    private func reveal(_ id: UUID) {
+        guard let entry = model.rows.first(where: { $0.id == id }) else { return }
+        RecoveryActionPerformer.reveal(URL(fileURLWithPath: (entry.path as NSString).expandingTildeInPath))
     }
 
     private func add() async {
@@ -110,7 +113,7 @@ struct AdvancedExtensionRows: View {
             allowsMultipleSelection: true
         )
         guard !paths.isEmpty else { return }
-        _ = model.add(paths: paths)
+        selection = model.add(paths: paths)
         commit()
     }
 

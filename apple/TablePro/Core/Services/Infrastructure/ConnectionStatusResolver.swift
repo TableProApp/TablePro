@@ -22,7 +22,7 @@ internal enum ConnectionStatusResolver {
                 return .failed(cause: info.message)
             case .disconnected(let info):
                 return .lost(cause: info?.message)
-            case .notConnected, .cancelled, .disconnectedByUser:
+            case .notConnected, .cancelled, .declined, .disconnectedByUser:
                 return .notConnected
             }
         case .idle, .closing:

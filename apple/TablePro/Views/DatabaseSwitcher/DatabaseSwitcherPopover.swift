@@ -71,9 +71,6 @@ struct DatabaseSwitcherPopover: View {
     let dismiss: () -> Void
     @StateObject private var viewModel: DatabaseSwitcherViewModel
 
-    // Read by this view's frame and by the presenter, so the two never disagree on size.
-    static let contentSize = NSSize(width: 320, height: 360)
-
     init(
         currentDatabase: String?,
         activeDatabase: String,
@@ -118,6 +115,6 @@ struct DatabaseSwitcherPopover: View {
             },
             dismiss: dismiss
         )
-        .frame(width: Self.contentSize.width, height: Self.contentSize.height)
+        .frame(width: DatabaseSwitcherSizing.width)
     }
 }

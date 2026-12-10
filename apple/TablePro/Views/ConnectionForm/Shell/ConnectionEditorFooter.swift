@@ -143,6 +143,12 @@ struct ConnectionEditorFooter: View {
 // Beside Test, wrapping to a second line rather than cutting a result short; the whole text is in the tooltip.
 struct ConnectionEditorCommitStatus: View {
     @ObservedObject var store: ConnectionEditorStore
+    @ObservedObject private var activity: ConnectionPaneActivity
+
+    init(store: ConnectionEditorStore) {
+        _store = ObservedObject(wrappedValue: store)
+        _activity = ObservedObject(wrappedValue: store.recoveryActivity)
+    }
 
     var body: some View {
         if store.isLibraryUnreadable {
@@ -150,6 +156,8 @@ struct ConnectionEditorCommitStatus: View {
             NoticeLabel(message, severity: .error)
                 .lineLimit(2)
                 .help(message)
+        } else if activity.work != nil {
+            ConnectionTestRecoveryStatus(activity: activity)
         } else if store.testState != .idle {
             // A test result outranks a blocking issue: Test needs no name, and its result would never show otherwise.
             testStatus
@@ -204,10 +212,15 @@ struct ConnectionEditorCommitStatus: View {
             }
         case .failed(let failure):
             HStack(spacing: 6) {
-                NoticeLabel(failure.summary, severity: .error)
+                NoticeLabel(failure.summary, severity: failure.asksFirst ? .info : .error)
                     .lineLimit(2)
                     .help([failure.summary, failure.message].joined(separator: "\n"))
                     .accessibilityIdentifier("connection-form-test-status")
+                if failure.asksFirst, let action = failure.recoveryAction {
+                    Button(action.title) { store.performTestRecovery() }
+                        .controlSize(.small)
+                        .accessibilityIdentifier("connection-form-test-recovery")
+                }
                 ConnectionTestDetailsButton {
                     ConnectionTestDetails(
                         title: failure.summary,
@@ -298,5 +311,46 @@ private struct ConnectionTestDetails: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("connection-form-test-message")
+    }
+}
+
+// An install or a sign-in a failed Test offered, in the status's place until it ends.
+private struct ConnectionTestRecoveryStatus: View {
+    @ObservedObject var activity: ConnectionPaneActivity
+
+    var body: some View {
+        HStack(spacing: 6) {
+            switch activity.work {
+            case .installingDriver(let driverName, let display):
+                if let fraction = display.fraction {
+                    ProgressView(value: fraction)
+                        .frame(width: 80)
+                } else {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                Text(ConnectionPaneActivity.progressText(
+                    driverName: driverName,
+                    display: display,
+                    downloadSize: activity.downloadSize
+                ))
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            case .signingIn:
+                ProgressView()
+                    .controlSize(.small)
+                Text(String(localized: "Waiting for you to sign in with your browser…"))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            case nil:
+                EmptyView()
+            }
+            Button(String(localized: "Cancel")) { activity.cancel() }
+                .controlSize(.small)
+                .disabled(!activity.canCancel)
+                .accessibilityIdentifier("connection-form-test-recovery-cancel")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("connection-form-test-status")
     }
 }

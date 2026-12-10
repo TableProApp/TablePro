@@ -268,8 +268,27 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         AppActivationPolicyController.shared.reevaluate(excluding: window)
     }
 
+    // HIG Dock menus: a few high-value items. AppKit lists the open windows itself; recent and favorite connections
+    // and the two ways in follow.
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
+        let entries = DockMenuEntries(
+            connections: ConnectionScope.shared.connections,
+            lastConnected: RecentConnectionsStore.shared.lastConnected
+        )
+        addDockSection(String(localized: "Recent Connections"), entries.recent, to: menu)
+        addDockSection(String(localized: "Favorites"), entries.favorites, to: menu)
+        if !menu.items.isEmpty {
+            menu.addItem(.separator())
+        }
+
+        let newItem = NSMenuItem(
+            title: String(localized: "New Connection…"),
+            action: #selector(newConnection(_:)),
+            keyEquivalent: ""
+        )
+        newItem.target = self
+        menu.addItem(newItem)
 
         let welcomeItem = NSMenuItem(
             title: String(localized: "Welcome to TablePro"),
@@ -278,39 +297,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         )
         welcomeItem.target = self
         menu.addItem(welcomeItem)
-
-        let connections = ConnectionScope.shared.connections
-        if !connections.isEmpty {
-            let connectionsItem = NSMenuItem(title: String(localized: "Open Connection"), action: nil, keyEquivalent: "")
-            let submenu = NSMenu()
-
-            for connection in connections {
-                let item = NSMenuItem(
-                    title: connection.name,
-                    action: #selector(connectFromDock(_:)),
-                    keyEquivalent: ""
-                )
-                item.target = self
-                item.representedObject = connection.id
-                if let original = LibraryGlyph.connectionNSImage(
-                    type: connection.type,
-                    iconName: connection.iconName,
-                    accessibilityDescription: nil
-                ) {
-                    let resized = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
-                        original.draw(in: rect)
-                        return true
-                    }
-                    item.setInformativeImage(resized)
-                }
-                submenu.addItem(item)
-            }
-
-            connectionsItem.submenu = submenu
-            menu.addItem(connectionsItem)
-        }
-
         return menu
+    }
+
+    private func addDockSection(_ title: String, _ connections: [DatabaseConnection], to menu: NSMenu) {
+        guard !connections.isEmpty else { return }
+        if !menu.items.isEmpty {
+            menu.addItem(.separator())
+        }
+        menu.addItem(DockMenuEntries.header(title))
+        for connection in connections {
+            let item = NSMenuItem(title: connection.name, action: #selector(connectFromDock(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = connection.id
+            menu.addItem(item)
+        }
     }
 
     @objc func showWelcomeFromDock() {

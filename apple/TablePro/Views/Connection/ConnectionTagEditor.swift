@@ -7,13 +7,13 @@ import AppKit
 import os
 import SwiftUI
 
-// Tags are a set the person names, so they edit as tokens: type to complete or create one, Delete to
-// remove one. The pull-down beside it keeps the tag colors, creation with a color and deletion.
+// Tags are a set the person names, so they edit as tokens: type to complete or create one, Delete to remove one. A
+// token's menu holds Finder's tag commands; the pull-down beside the field turns tags on and off.
 struct ConnectionTagEditor: View {
     @Binding var tagIds: [UUID]
     @State private var allTags: [ConnectionTag] = []
-    @State private var showingCreateSheet = false
     @State private var pendingDeletion: TagDeletion?
+    @State private var focusRequest = 0
 
     private let tagStorage = TagStorage.shared
     private static let logger = Logger(subsystem: "com.TablePro", category: "ConnectionTagEditor")
@@ -27,19 +27,14 @@ struct ConnectionTagEditor: View {
             ConnectionTagTokenField(
                 tokens: selectedTags.map(\.name),
                 completions: allTags.map(\.name),
-                onChange: applyTokens
+                focusRequest: focusRequest,
+                menuTag: { name in allTags.first { $0.name == name } },
+                onChange: applyTokens,
+                onCommand: perform
             )
             tagMenu
         }
         .task { allTags = tagStorage.loadTags() }
-        .sheet(isPresented: $showingCreateSheet) {
-            CreateTagSheet { tagName, tagColor in
-                let tag = ConnectionTag(name: tagName.lowercased(), isPreset: false, color: tagColor)
-                try tagStorage.addTag(tag)
-                allTags = tagStorage.loadTags()
-                toggleOn(tag.id)
-            }
-        }
         .alert(
             pendingDeletion.map { String(format: String(localized: "Delete the tag “%@”?"), $0.tag.name) } ?? "",
             isPresented: Binding(
@@ -89,18 +84,19 @@ struct ConnectionTagEditor: View {
         }
     }
 
+    // Toggles draw the checkmark themselves; a label built from a stack was flattened to its title.
     private var tagMenu: some View {
         Menu {
             ForEach(allTags) { tag in
-                Button {
-                    toggle(tag)
-                } label: {
-                    HStack {
-                        Image(nsImage: Self.tagSymbol(tag.color))
-                        Text(tag.name)
-                        if tagIds.contains(tag.id) {
-                            Spacer()
-                            Image(systemName: "checkmark")
+                Toggle(isOn: Binding(
+                    get: { tagIds.contains(tag.id) },
+                    set: { isOn in isOn ? toggleOn(tag.id) : toggleOff(tag.id) }
+                )) {
+                    Label {
+                        Text(verbatim: tag.name)
+                    } icon: {
+                        if let image = ConnectionLibrarySymbols.tagImage(for: tag.color) {
+                            Image(nsImage: image)
                         }
                     }
                 }
@@ -108,24 +104,9 @@ struct ConnectionTagEditor: View {
 
             Divider()
 
-            Button {
-                showingCreateSheet = true
-            } label: {
-                Label("Create New Tag…", systemImage: "plus.circle")
-            }
-
-            if allTags.contains(where: { !$0.isPreset }) {
-                Divider()
-
-                Menu("Manage Tags") {
-                    ForEach(allTags.filter { !$0.isPreset }) { tag in
-                        Button(role: .destructive) {
-                            confirmDeletion(of: tag)
-                        } label: {
-                            Label("Delete “\(tag.name)”…", systemImage: "trash")
-                        }
-                    }
-                }
+            // Typing a name in the field creates the tag, so New Tag only puts the cursor there.
+            Button(String(localized: "New Tag…")) {
+                focusRequest += 1
             }
         } label: {
             Image(systemName: "tag")
@@ -141,19 +122,47 @@ struct ConnectionTagEditor: View {
         .accessibilityIdentifier("connection-form-tags")
     }
 
-    private func toggle(_ tag: ConnectionTag) {
-        if tagIds.contains(tag.id) {
-            tagIds = tagIds.filter { $0 != tag.id }
-        } else {
-            toggleOn(tag.id)
-        }
-    }
-
     private func toggleOn(_ id: UUID) {
         guard !tagIds.contains(id) else { return }
         var ids = tagIds
         ids.append(id)
         tagIds = ids
+    }
+
+    private func toggleOff(_ id: UUID) {
+        tagIds = tagIds.filter { $0 != id }
+    }
+
+    private func perform(_ command: TagTokenCommand) {
+        allTags = tagStorage.loadTags()
+        switch command {
+        case .remove(let name):
+            guard let tag = allTags.first(where: { $0.name == name }) else { return }
+            toggleOff(tag.id)
+        case .setColor(let name, let color):
+            guard let tag = allTags.first(where: { $0.name == name }) else { return }
+            update(tag) { $0.color = color }
+        case .rename(let name):
+            guard let tag = allTags.first(where: { $0.name == name }) else { return }
+            Task { await rename(tag) }
+        case .delete(let name):
+            guard let tag = allTags.first(where: { $0.name == name }) else { return }
+            confirmDeletion(of: tag)
+        }
+    }
+
+    private func update(_ tag: ConnectionTag, _ change: (inout ConnectionTag) -> Void) {
+        do {
+            try tagStorage.updateTag(tag.id, change)
+        } catch {
+            AlertHelper.showError(error, title: String(format: String(localized: "Couldn't Change the Tag “%@”"), tag.name), window: NSApp.keyWindow)
+        }
+        allTags = tagStorage.loadTags()
+    }
+
+    private func rename(_ tag: ConnectionTag) async {
+        guard let name = await TagRenamePrompt.ask(for: tag.name, window: NSApp.keyWindow), name != tag.name else { return }
+        update(tag) { $0.name = name }
     }
 
     // The tag goes from every connection at once and Cancel in the editor cannot bring it back.
@@ -167,15 +176,6 @@ struct ConnectionTagEditor: View {
         tagStorage.deleteTag(tag, clearingFrom: .shared)
         allTags = tagStorage.loadTags()
     }
-
-    // A menu draws a SwiftUI symbol as a template and drops its tint, so the colored tag is an image.
-    private static func tagSymbol(_ color: ConnectionColor) -> NSImage {
-        let configuration = NSImage.SymbolConfiguration(paletteColors: [NSColor(color.color)])
-        let image = NSImage(systemSymbolName: "tag.fill", accessibilityDescription: nil)?
-            .withSymbolConfiguration(configuration) ?? NSImage()
-        image.isTemplate = false
-        return image
-    }
 }
 
 private struct TagDeletion {
@@ -183,63 +183,26 @@ private struct TagDeletion {
     let connectionCount: Int
 }
 
-// MARK: - Create Tag Sheet
-
-private struct CreateTagSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var tagName: String = ""
-    @State private var tagColor: ConnectionColor = .gray
-    @State private var errorMessage: String?
-    // Throws on a name the library holds, so the sheet stays open instead of applying the old tag's colour.
-    let onSave: (String, ConnectionColor) throws -> Void
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Text("Create New Tag")
-                .font(.headline)
-
-            TextField("Tag name", text: $tagName)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 200)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Color")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                ColorPaletteView(selectedColor: $tagColor, includesNone: false, size: .compact)
-            }
-
-            if let errorMessage {
-                NoticeLabel(errorMessage, severity: .error)
-                    .font(.caption)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            HStack {
-                Button("Cancel") {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-
-                Button("Create") {
-                    do {
-                        try onSave(tagName, tagColor)
-                        dismiss()
-                    } catch {
-                        errorMessage = error.localizedDescription
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-                .disabled(tagName.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-        }
-        .padding(20)
-        .frame(width: 300)
-        .onChange(of: tagName) { _ in errorMessage = nil }
-        .onExitCommand {
-            dismiss()
-        }
+// Finder's Rename Tag edits the name in place; a token field has no place to edit a tag every connection shares.
+@MainActor
+private enum TagRenamePrompt {
+    static func ask(for name: String, window: NSWindow?) async -> String? {
+        let field = NSTextField(string: name)
+        field.placeholderString = String(localized: "Tag name")
+        field.frame = NSRect(x: 0, y: 0, width: 240, height: field.fittingSize.height)
+        let result = await AlertHelper.ask(
+            AlertContent(
+                title: String(format: String(localized: "Rename Tag “%@”"), name),
+                message: String(localized: "Every connection with this tag shows the new name."),
+                kind: .command(String(localized: "Rename")),
+                accessory: field,
+                style: .informational
+            ),
+            in: window
+        )
+        guard result.answer == 0 else { return nil }
+        let renamed = ConnectionTagTokens.normalized(field.stringValue)
+        return renamed.isEmpty ? nil : renamed
     }
 }
 

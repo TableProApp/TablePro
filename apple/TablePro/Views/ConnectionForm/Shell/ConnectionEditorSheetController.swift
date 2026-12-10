@@ -66,6 +66,9 @@ final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegat
     // Duplicate's copy, opened on the same window once this editor has closed.
     private(set) var followUp: ConnectionFormRequest?
     private(set) var hasEnded = false
+    // New Group from the editor: the editor steps off its window while the group sheet is up, then comes back.
+    private var newGroupSheet: NSWindow?
+    private var createdGroupId: UUID?
 
     // A new connection with no engine yet: the store is made once an engine or a URL is chosen.
     init(
@@ -192,7 +195,8 @@ final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegat
     }
 
     private func attachWhenFree() {
-        guard !hasEnded, let host, let window, window.sheetParent == nil, host.attachedSheet == nil else { return }
+        guard !hasEnded, newGroupSheet == nil, let host, let window, window.sheetParent == nil, host.attachedSheet == nil
+        else { return }
         // The content's preferred size, not only the window's: AppKit sizes a sheet to it when the sheet begins.
         let hostHeight = host.contentLayoutRect.height
         let size = ConnectionEditorSheetSize.idealContentSize(
@@ -254,6 +258,57 @@ final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegat
         begin(on: welcome)
     }
 
+    // MARK: - New Group
+
+    // HIG Sheets: close the first sheet before showing the next, then show the first again. The editor keeps its window,
+    // so its draft, pane and scroll come back as they were, with the new group chosen.
+    func presentNewGroup() {
+        guard newGroupSheet == nil, let host, let window, window.sheetParent === host, let store else { return }
+        let connectionId = store.connectionId
+        let groups = ConnectionGroupPicker.choices(
+            forConnection: connectionId,
+            selected: nil,
+            scope: .shared,
+            groupStorage: .shared
+        )
+        createdGroupId = nil
+        let sheetView = GroupEditorSheet(
+            mode: .create(parentId: nil),
+            groups: groups,
+            onFinish: { [weak self] in self?.endNewGroup() }
+        ) { [weak self] draft in
+            let group = ConnectionScope.shared.placing(
+                ConnectionGroup(name: draft.name, color: draft.color, iconName: draft.iconName, parentId: draft.parentId),
+                forConnection: connectionId
+            )
+            try GroupStorage.shared.addGroup(group)
+            self?.createdGroupId = group.id
+        }
+        let hosting = NSHostingController(rootView: sheetView)
+        hosting.sizingOptions = .preferredContentSize
+        let sheet = NSWindow(contentViewController: hosting)
+        sheet.styleMask = [.titled]
+        sheet.title = String(localized: "New Group")
+        sheet.isReleasedWhenClosed = false
+        newGroupSheet = sheet
+        host.endSheet(window)
+        host.beginSheet(sheet)
+    }
+
+    private func endNewGroup() {
+        guard let sheet = newGroupSheet else { return }
+        if let parent = sheet.sheetParent {
+            parent.endSheet(sheet)
+        }
+        newGroupSheet = nil
+        if let createdGroupId, let store {
+            store.tracking(store.binding(\.appearance.groupId), row: .builtIn(.group)).wrappedValue = createdGroupId
+        }
+        createdGroupId = nil
+        attachWhenFree()
+        bringForward()
+    }
+
     // MARK: - Steps
 
     func open(on facet: ConnectionEditorFacetChoice?) {
@@ -289,6 +344,7 @@ final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegat
         store.window = window
         store.finishAction = { [weak self] _ in self?.finish() }
         store.openEditorAction = { [weak self] id in self?.replace(with: .edit(connectionId: id)) }
+        store.newGroupAction = { [weak self] in self?.presentNewGroup() }
         storeObservation = store.onMainActorChange { [weak self] in
             self?.syncStep()
         }

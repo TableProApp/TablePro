@@ -1,66 +1,81 @@
 import AppKit
 import SwiftUI
 
-// The attached databases as rows of their section; the entries keep ids across edits, the stored value does not.
+// The attached databases as a list in their section; the entries keep ids across edits, the stored value does not.
 struct AdvancedAttachedDatabaseRows: View {
     let fieldID: String
     @ObservedObject var store: ConnectionEditorStore
 
     @State private var model = AttachedDatabaseListModel(encoded: "")
+    @State private var selection: Set<UUID> = []
+    @State private var renaming: UUID?
     @FocusState private var focusedEntry: UUID?
 
     private var row: EditorRow { .plugin(fieldID: fieldID) }
     private var value: Binding<String> { store.pluginFieldBinding(fieldID) }
 
     var body: some View {
-        ForEach(Array(model.rows.enumerated()), id: \.element.id) { index, entry in
-            AdvancedListEntry(
-                path: entry.path,
-                notice: AttachedDatabaseFileIssue.issue(forPath: entry.path)?.message,
-                actionsLabel: String(format: String(localized: "Actions for %@"), entry.name),
-                identifier: "connection-attached-database-\(index)",
-                canMoveUp: index > 0,
-                canMoveDown: index < model.rows.count - 1,
-                onMove: { offset in move(entry.id, by: offset) },
-                onChangeFile: { Task { await changeFile(of: entry.id) } },
-                onRemove: { remove(entry.id) }
-            ) {
-                // The name a statement reaches it by, edited where it reads.
-                TextField(text: nameBinding(for: entry.id), prompt: Text(String(localized: "Name"))) {
-                    Text(String(localized: "Name"))
+        VStack(alignment: .leading, spacing: 6) {
+            EditorOrderedList(
+                entries: model.rows,
+                selection: $selection,
+                identifier: "connection-attached-databases",
+                addHelp: String(localized: "Attach Database…"),
+                removeHelp: String(localized: "Remove the selected databases"),
+                onAdd: { Task { await attach() } },
+                onRemove: remove,
+                onMove: move,
+                onPrimaryAction: { renaming = $0 }
+            ) { entry, index in
+                EditorFileRowLabel(path: entry.path, notice: AttachedDatabaseFileIssue.issue(forPath: entry.path)?.message) {
+                    name(of: entry, index: index)
                 }
-                .labelsHidden()
-                .autocorrectionDisabled()
-                .focused($focusedEntry, equals: entry.id)
-                .help(String(localized: "The name a statement uses for this database, as in name.table."))
-                .accessibilityIdentifier("connection-attached-database-\(index)-name")
-            } value: {
-                EmptyView()
+            } menu: { ids in
+                if ids.count == 1, let id = ids.first {
+                    Button(String(localized: "Rename")) { renaming = id }
+                    Button(String(localized: "Change File…")) { Task { await changeFile(of: id) } }
+                    Button(String(localized: "Show in Finder")) { reveal(id) }
+                    Divider()
+                }
+                if !ids.isEmpty {
+                    Button(String(localized: "Remove")) { remove(ids) }
+                }
             }
-        }
 
-        if model.isUnreadable {
-            NoticeLabel(String(localized: "The saved list could not be read. Adding a database replaces it."))
-        }
-
-        LabeledContent {
-            Button(String(localized: "Attach Database…")) {
-                Task { await attach() }
+            if model.isUnreadable {
+                NoticeLabel(String(localized: "The saved list could not be read. Adding a database replaces it."))
             }
-            .accessibilityIdentifier("connection-attached-databases-add")
-        } label: {
             if let issue = store.revealedIssue(for: row) {
                 NoticeLabel(issue.message, severity: issue.noticeSeverity)
-            } else if model.rows.isEmpty {
-                Text(String(localized: "No Attached Databases"))
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("^[\(model.rows.count) Attached Database](inflect: true)")
             }
         }
         .onAppear(perform: reload)
         .onChange(of: value.wrappedValue) { _ in reload() }
-        .onEditorFocusRequest(row, store: store) { focusedEntry = model.rows.first?.id }
+        .onEditorFocusRequest(row, store: store) { selection = Set(model.rows.first.map { [$0.id] } ?? []) }
+    }
+
+    // The name a statement reaches it by; double-click or Rename edits it in place, as Finder renames.
+    @ViewBuilder
+    private func name(of entry: AttachedDatabaseRow, index: Int) -> some View {
+        if renaming == entry.id {
+            TextField(text: nameBinding(for: entry.id), prompt: Text(String(localized: "Name"))) {
+                Text(String(localized: "Name"))
+            }
+            .labelsHidden()
+            .autocorrectionDisabled()
+            .focused($focusedEntry, equals: entry.id)
+            .onAppear { focusedEntry = entry.id }
+            .onSubmit { renaming = nil }
+            .onExitCommand { renaming = nil }
+            .onChange(of: focusedEntry) { focused in
+                if focused != entry.id { renaming = nil }
+            }
+            .accessibilityIdentifier("connection-attached-database-\(index)-name")
+        } else {
+            Text(verbatim: entry.name.isEmpty ? String(localized: "Untitled") : entry.name)
+                .help(String(localized: "The name a statement uses for this database, as in name.table. Double-click to rename."))
+                .accessibilityIdentifier("connection-attached-database-\(index)-name")
+        }
     }
 
     private func nameBinding(for id: UUID) -> Binding<String> {
@@ -85,17 +100,20 @@ struct AdvancedAttachedDatabaseRows: View {
         value.wrappedValue = encoded
     }
 
-    private func move(_ id: UUID, by offset: Int) {
-        guard let index = model.rows.firstIndex(where: { $0.id == id }) else { return }
-        let target = index + offset
-        guard model.rows.indices.contains(target) else { return }
-        model.move(fromOffsets: IndexSet(integer: index), toOffset: offset > 0 ? target + 1 : target)
+    private func move(_ source: IndexSet, _ destination: Int) {
+        model.move(fromOffsets: source, toOffset: destination)
         commit()
     }
 
-    private func remove(_ id: UUID) {
-        _ = model.remove([id])
+    private func remove(_ ids: Set<UUID>) {
+        _ = model.remove(ids)
+        selection.subtract(ids)
         commit()
+    }
+
+    private func reveal(_ id: UUID) {
+        guard let entry = model.rows.first(where: { $0.id == id }) else { return }
+        RecoveryActionPerformer.reveal(URL(fileURLWithPath: (entry.path as NSString).expandingTildeInPath))
     }
 
     private func attach() async {
@@ -106,7 +124,7 @@ struct AdvancedAttachedDatabaseRows: View {
             allowsMultipleSelection: true
         )
         guard !paths.isEmpty else { return }
-        _ = model.add(paths: paths)
+        selection = model.add(paths: paths)
         commit()
     }
 

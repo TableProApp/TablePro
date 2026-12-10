@@ -83,50 +83,65 @@ struct ImportFromAppSourcePicker: View {
         self.onCancel = onCancel
     }
 
+    // Apps on this Mac first; the ones not installed fold into one line under the list instead of dimmed rows.
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            sourceList
-            Divider()
-            options
-            Divider()
-            footer
+        DialogScaffold(
+            String(localized: "Import from Other App"),
+            lead: String(localized: "Choose the app to read connections from.")
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                sourceList
+                if let missing = notInstalledLine {
+                    Text(verbatim: missing)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                options
+            }
+        } actions: {
+            DialogButtons(
+                primary: DialogAction(
+                    String(localized: "Continue"),
+                    isEnabled: model.selectedRow?.availability == .available,
+                    identifier: "import-app-continue",
+                    perform: continueAction
+                ),
+                cancel: DialogAction(String(localized: "Cancel")) { onCancel() }
+            )
         }
         .task { await model.load() }
     }
 
-    private var header: some View {
-        HStack {
-            Text("Import from Other App")
-                .font(.body.weight(.semibold))
-            Spacer()
-        }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 16)
+    private var shownRows: [ForeignSourceRow] {
+        model.rows.filter { $0.availability != .notFound }
+    }
+
+    private var notInstalledLine: String? {
+        let missing = model.rows.filter { $0.availability == .notFound }.map(\.importer.displayName)
+        guard !missing.isEmpty else { return nil }
+        return String(
+            format: String(localized: "Not on this Mac: %@."),
+            ListFormatter.localizedString(byJoining: missing)
+        )
     }
 
     private var sourceList: some View {
         Group {
             if model.isLoading {
-                VStack {
-                    Spacer()
-                    ProgressView()
-                        .controlSize(.small)
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity)
+                StatePane(.loading(PaneState.Loading(title: String(localized: "Looking for other apps…"))))
             } else {
                 List(selection: $model.selectedId) {
-                    ForEach(model.rows) { row in
+                    ForEach(shownRows) { row in
                         sourceRow(row)
                             .tag(row.id)
                             .disabled(row.availability != .available)
                     }
                 }
-                .listStyle(.inset)
+                .listStyle(.bordered(alternatesRowBackgrounds: false))
             }
         }
+        .frame(minHeight: 160, idealHeight: 220)
     }
 
     private func sourceRow(_ row: ForeignSourceRow) -> some View {
@@ -190,7 +205,7 @@ struct ImportFromAppSourcePicker: View {
         let offersSavedQueries = selected.map { ForeignSourcePickerModel.offersSavedQueries($0.importer) } ?? false
         return VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Toggle("Include passwords", isOn: Binding(
+                Toggle("Include Passwords", isOn: Binding(
                     get: { request?.includePasswords ?? false },
                     set: { include in
                         if let selected {
@@ -200,11 +215,12 @@ struct ImportFromAppSourcePicker: View {
                 ))
                 .disabled(selected == nil)
                 Text(includePasswordsSubtitle(for: selected))
-                    .font(.caption)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Toggle("Include saved queries", isOn: Binding(
+                Toggle("Include Saved Queries", isOn: Binding(
                     get: { offersSavedQueries && request?.includeSavedQueries == true },
                     set: { include in
                         if let selected {
@@ -221,24 +237,12 @@ struct ImportFromAppSourcePicker: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-    }
-
-    private var footer: some View {
-        HStack {
-            Spacer()
-            Button(String(localized: "Cancel")) { onCancel() }
-                .keyboardShortcut(.cancelAction)
-            Button(String(localized: "Continue")) { continueAction() }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-                .disabled(model.selectedRow?.availability != .available)
-        }
-        .padding(12)
     }
 
     private func includePasswordsSubtitle(for row: ForeignSourceRow?) -> String {
+        if let row, let notice = KeychainNotice.needed(for: row.importer, request: model.request(for: row), inventory: row.inventory) {
+            return notice.footnote
+        }
         if row?.importer.readsPasswordsFromKeychain ?? true {
             return String(localized: "Read saved passwords from Keychain (requires permission)")
         }

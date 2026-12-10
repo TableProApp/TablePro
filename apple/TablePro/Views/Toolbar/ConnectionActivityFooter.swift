@@ -196,3 +196,30 @@ struct ConnectionActivityFooter: View {
         )
     }
 }
+
+// The popover the activity area's status word opens: the connection's name over what the footer reports.
+struct ConnectionActivityDetails: View {
+    let connection: DatabaseConnection
+    let status: ConnectionDisplayStatus
+    let server: ServerIdentityPresentation?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: connection.name)
+                    .font(.headline)
+                Text(verbatim: connection.connectionSubtitle)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .padding(.horizontal, 12)
+            ConnectionActivityFooter(connection: connection, status: status, server: server)
+        }
+        .padding(.vertical, 10)
+        .frame(minWidth: 260, idealWidth: 300, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("connection-activity-details")
+    }
+}

@@ -8,6 +8,8 @@ import SwiftUI
 internal struct ConnectionUnavailableView: View {
     internal let connection: DatabaseConnection
     internal let reason: ConnectionUnavailableReason
+    internal let canEditConnection: Bool
+    @ObservedObject internal var activity: ConnectionPaneActivity
     internal let onPrimaryAction: () -> Void
     internal let onRetry: () -> Void
     internal let onShowConnections: () -> Void
@@ -15,6 +17,20 @@ internal struct ConnectionUnavailableView: View {
     @State private var showsDetails = false
 
     internal var body: some View {
+        if let work = activity.work {
+            ConnectionPaneActivityView(work: work, activity: activity)
+        } else {
+            reasonPane
+                .task(id: reason) { loadDownloadSizeIfNeeded() }
+        }
+    }
+
+    private func loadDownloadSizeIfNeeded() {
+        guard case .actionRequired(_, .installPlugin) = reason else { return }
+        activity.loadDownloadSize(for: connection.type)
+    }
+
+    private var reasonPane: some View {
         StatePaneLayout {
             Label {
                 Text(headline)
@@ -24,7 +40,7 @@ internal struct ConnectionUnavailableView: View {
         } description: {
             VStack(spacing: 8) {
                 ConnectionEndpointLabel(connection: connection)
-                ForEach(Array(detailLines.enumerated()), id: \.offset) { _, line in
+                ForEach(Array((detailLines + extraLines).enumerated()), id: \.offset) { _, line in
                     RevealedTextView(line)
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -56,9 +72,16 @@ internal struct ConnectionUnavailableView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    // The download size, once the download's headers give it.
+    private var extraLines: [String] {
+        guard case .actionRequired(_, .installPlugin) = reason,
+              let line = ConnectionPaneActivity.sizeLine(activity.downloadSize) else { return [] }
+        return [line]
+    }
+
     private var primaryButton: some View {
         Button(action: onPrimaryAction) {
-            Text(Self.primaryActionTitle(for: reason))
+            Text(Self.primaryActionTitle(for: reason, canEditConnection: canEditConnection))
                 .frame(minWidth: 80)
         }
         .primaryActionStyle()
@@ -69,9 +92,9 @@ internal struct ConnectionUnavailableView: View {
     // A Settings fix leaves the connect to the user, so Try Again stays beside it.
     @ViewBuilder
     private var secondaryButtons: some View {
-        if Self.offersRetry(for: reason) {
+        if Self.offersRetry(for: reason, canEditConnection: canEditConnection) {
             Button(action: onRetry) {
-                Text(String(localized: "Try Again"))
+                Text(Self.retryTitle(for: reason))
             }
             .secondaryActionStyle()
             .accessibilityIdentifier("connection-unavailable-retry")
@@ -107,6 +130,8 @@ internal struct ConnectionUnavailableView: View {
         case .disconnectedByUser:
             if #available(macOS 14.0, *) { return "cable.connector.slash" }
             return "bolt.horizontal.circle"
+        case .declined(let kind):
+            return kind.symbolName
         case .failed:
             return "exclamationmark.triangle"
         case .actionRequired(_, let action):
@@ -121,6 +146,7 @@ internal struct ConnectionUnavailableView: View {
     private var detailLines: [String] {
         guard let failureInfo = Self.failureInfo(for: reason) else {
             if case .disconnected = reason { return [String(localized: "The connection was closed.")] }
+            if case .declined(let kind) = reason { return [kind.explanation] }
             return []
         }
         return failureInfo.lines
@@ -132,7 +158,7 @@ internal struct ConnectionUnavailableView: View {
 
     private static func failureInfo(for reason: ConnectionUnavailableReason) -> ConnectionFailureInfo? {
         switch reason {
-        case .notConnected, .cancelled, .disconnectedByUser:
+        case .notConnected, .cancelled, .declined, .disconnectedByUser:
             return nil
         case .disconnected(let info):
             return info
@@ -158,15 +184,19 @@ internal struct ConnectionUnavailableView: View {
             return String(format: String(localized: "Lost connection to %@"), connectionName)
         case .disconnectedByUser:
             return String(format: String(localized: "Disconnected from %@"), connectionName)
+        case .declined(let kind):
+            return kind.headline
         case .failed(let info), .actionRequired(let info, _):
             return info.title ?? String(format: String(localized: "Could not connect to %@"), connectionName)
         }
     }
 
-    internal static func primaryActionTitle(for reason: ConnectionUnavailableReason) -> String {
+    internal static func primaryActionTitle(for reason: ConnectionUnavailableReason, canEditConnection: Bool = true) -> String {
         switch reason {
         case .notConnected, .cancelled:
             return String(localized: "Connect")
+        case .declined:
+            return canEditConnection ? String(localized: "Review in Connection Settings…") : String(localized: "Connect")
         case .disconnected, .disconnectedByUser:
             return String(localized: "Reconnect")
         case .failed:
@@ -176,9 +206,144 @@ internal struct ConnectionUnavailableView: View {
         }
     }
 
-    internal static func offersRetry(for reason: ConnectionUnavailableReason) -> Bool {
-        guard case .actionRequired(_, let action) = reason else { return false }
-        return action.offersRetry
+    internal static func offersRetry(for reason: ConnectionUnavailableReason, canEditConnection: Bool = true) -> Bool {
+        switch reason {
+        case .declined:
+            return canEditConnection
+        case .actionRequired(_, let action):
+            return action.offersRetry
+        default:
+            return false
+        }
+    }
+
+    // A declined question is asked again by connecting again.
+    internal static func retryTitle(for reason: ConnectionUnavailableReason) -> String {
+        if case .declined = reason { return String(localized: "Connect") }
+        return String(localized: "Try Again")
+    }
+}
+
+// Install progress or the wait for a browser sign-in, in the pane that asked, with Cancel.
+private struct ConnectionPaneActivityView: View {
+    let work: ConnectionPaneActivity.Work
+    @ObservedObject var activity: ConnectionPaneActivity
+
+    var body: some View {
+        StatePaneLayout {
+            Label {
+                Text(headline)
+            } icon: {
+                Image(systemName: symbolName)
+                    .symbolRenderingMode(.hierarchical)
+            }
+        } description: {
+            VStack(spacing: 8) {
+                progress
+                    .frame(maxWidth: 320)
+                Text(statusText)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("connection-pane-activity-status")
+            }
+            .frame(maxWidth: 420)
+        } actions: {
+            Button(String(localized: "Cancel")) { activity.cancel() }
+                .secondaryActionStyle()
+                .keyboardShortcut(.cancelAction)
+                .disabled(!activity.canCancel)
+                .heroControlSize()
+                .accessibilityIdentifier("connection-pane-activity-cancel")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private var progress: some View {
+        switch work {
+        case .installingDriver(_, let display):
+            if let fraction = display.fraction {
+                ProgressView(value: fraction)
+            } else {
+                ProgressView()
+                    .progressViewStyle(.linear)
+            }
+        case .signingIn:
+            ProgressView()
+                .progressViewStyle(.linear)
+        }
+    }
+
+    private var headline: String {
+        switch work {
+        case .installingDriver(let driverName, _):
+            return String(format: String(localized: "Installing the %@ Driver"), driverName)
+        case .signingIn:
+            return String(localized: "Signing In")
+        }
+    }
+
+    private var symbolName: String {
+        switch work {
+        case .installingDriver: return "arrow.down.circle"
+        case .signingIn: return "person.badge.key"
+        }
+    }
+
+    private var statusText: String {
+        switch work {
+        case .installingDriver(let driverName, let display):
+            return ConnectionPaneActivity.progressText(
+                driverName: driverName,
+                display: display,
+                downloadSize: activity.downloadSize
+            )
+        case .signingIn:
+            return String(localized: "Waiting for you to sign in with your browser…")
+        }
+    }
+}
+
+extension ConnectConsentKind {
+    var headline: String {
+        switch self {
+        case .localCredential: String(localized: "Local Credentials Not Used")
+        case .envVarReferences: String(localized: "Environment Variables Not Read")
+        case .preConnectScript: String(localized: "Pre-Connect Script Not Run")
+        case .extensions: String(localized: "Extensions Not Loaded")
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .localCredential:
+            String(localized: "You chose not to let this connection use credentials stored on this Mac, so TablePro did not connect.")
+        case .envVarReferences:
+            String(localized: "You chose not to let this connection read environment variables, so TablePro did not connect.")
+        case .preConnectScript:
+            String(localized: "You chose not to run this connection’s pre-connect script, so TablePro did not connect.")
+        case .extensions:
+            String(localized: "You chose not to load this connection’s extensions, so TablePro did not connect.")
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .localCredential: "key"
+        case .envVarReferences: "terminal"
+        case .preConnectScript: "applescript"
+        case .extensions: "puzzlepiece.extension"
+        }
+    }
+
+    // The editor page that holds what the person declined.
+    var settingsFacet: ConnectionFacet {
+        switch self {
+        case .localCredential, .envVarReferences: .general
+        case .preConnectScript: .startup
+        case .extensions: .advanced
+        }
     }
 }
 

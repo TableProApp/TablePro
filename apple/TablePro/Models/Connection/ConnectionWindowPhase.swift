@@ -78,9 +78,18 @@ internal enum ConnectionEndReason: Equatable, Sendable {
     }
 }
 
+// A question the person answered No to before the dial, so the pane names what was not allowed.
+internal enum ConnectConsentKind: Equatable, Sendable {
+    case localCredential
+    case envVarReferences
+    case preConnectScript
+    case extensions
+}
+
 internal enum ConnectionUnavailableReason: Equatable, Sendable {
     case notConnected
     case cancelled
+    case declined(ConnectConsentKind)
     case disconnected(ConnectionFailureInfo?)
     case disconnectedByUser
     case failed(ConnectionFailureInfo)
@@ -97,6 +106,7 @@ internal enum ConnectionWindowPhase: Equatable, Sendable {
 
 internal enum ConnectionAttemptOutcome: Equatable, Sendable {
     case cancelled
+    case declined(ConnectConsentKind)
     case failed(ConnectionFailureInfo)
     case actionRequired(ConnectionFailureInfo, ConnectionRecoveryAction)
 }
