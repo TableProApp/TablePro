@@ -144,7 +144,6 @@ final class AppSettingsManager {
             Task { await QueryHistoryManager.shared.applySettingsChange() }
         },
         resetOutsideSettings: @escaping @MainActor () -> Void = {
-            InspectorFieldHeightStore.shared.reload()
             // The reset alert promises every section, so Sparkle's update preferences go too.
             SoftwareUpdater.shared.resetUpdatePreferences()
             AppModuleActivation.resetToDefaults()

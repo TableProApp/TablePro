@@ -5,8 +5,9 @@ enum PreferenceKeys {
     static let linkedFolders = JSONDefaultsKey<[LinkedFolder]>("com.TablePro.linkedFolders")
     static let linkedSQLFolders = JSONDefaultsKey<[LinkedSQLFolder]>("com.TablePro.linkedSQLFolders")
     static let selectedSettingsPane = DefaultsKey<String>("com.TablePro.settings.selectedPane")
-    static let rowInspectorFieldHeights = JSONDefaultsKey<[InspectorFieldHeightStore.Entry]>("com.TablePro.rightSidebar.fieldHeights")
-    // Text or Map, as the field's picker last left it. Device-local, like the heights beside it.
+    // Retired with the inspector's drag handle: fields size to their value, and Reset still clears what was stored.
+    static let rowInspectorFieldHeights = DefaultsKey<Data>("com.TablePro.rightSidebar.fieldHeights")
+    // Text or Map, as the field's picker last left it. Device-local.
     static let rowInspectorGeometryFieldMode = DefaultsKey<String>("com.TablePro.rightSidebar.geometryFieldMode")
     static let workspaceRailOrder = JSONDefaultsKey<[WorkspaceID]>("com.TablePro.workspaceRail.order")
     static let queryPlanBarMetric = DefaultsKey<String>("com.TablePro.queryPlan.barMetric")

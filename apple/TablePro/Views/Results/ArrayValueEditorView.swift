@@ -1,8 +1,12 @@
+import AppKit
 import SwiftUI
 import TableProPluginKit
 
+// A PostgreSQL array: its elements as a list to reorder by dragging, with + and − under it, and the literal as text
+// one segment away. An element's NULL is in its context menu, as a field's is in the inspector.
 struct ArrayValueEditorView: View {
     @ObservedObject private var themeEngine = ThemeEngine.shared
+    let heading: PopoverEditorHeading
     let allowedValues: [String]
     let isNullable: Bool
     let delimiter: Character
@@ -11,18 +15,24 @@ struct ArrayValueEditorView: View {
     let onCommit: (String?) -> Void
     let onDismiss: () -> Void
 
+    private enum Mode: Hashable {
+        case list
+        case text
+    }
+
     @State private var rows: [ArrayEditorRow]
     @State private var isNull: Bool
-    @State private var isEditingRawText: Bool
+    @State private var mode: Mode
     @State private var rawText: String
     @State private var selection: UUID?
 
     /// Takes the stored literal rather than parsed elements, so the editor is total over what a
     /// column can hold. A literal the list cannot represent, a multi-dimensional one or one
-    /// carrying explicit bounds, opens in raw text mode over its own text instead of silently
-    /// becoming an empty array that the next OK would write over the user's value.
+    /// carrying explicit bounds, opens in text mode over its own text instead of silently
+    /// becoming an empty array that the next Done would write over the user's value.
     init(
         literal: String?,
+        heading: PopoverEditorHeading,
         allowedValues: [String],
         isNullable: Bool,
         delimiter: Character = PostgresArrayLiteralCodec.defaultDelimiter,
@@ -31,6 +41,7 @@ struct ArrayValueEditorView: View {
         onCommit: @escaping (String?) -> Void,
         onDismiss: @escaping () -> Void
     ) {
+        self.heading = heading
         self.allowedValues = allowedValues
         self.isNullable = isNullable
         self.delimiter = delimiter
@@ -43,7 +54,7 @@ struct ArrayValueEditorView: View {
         let parsed = stored.isEmpty ? [] : PostgresArrayLiteralCodec.parse(stored, delimiter: delimiter)
         _rows = State(initialValue: ArrayValueEditorModel.rows(from: parsed ?? []))
         _isNull = State(initialValue: literal == nil)
-        _isEditingRawText = State(initialValue: parsed == nil)
+        _mode = State(initialValue: parsed == nil ? .text : .list)
         _rawText = State(
             initialValue: parsed.map { PostgresArrayLiteralCodec.serialize($0, delimiter: delimiter) } ?? stored
         )
@@ -52,68 +63,133 @@ struct ArrayValueEditorView: View {
 
     private var isJsonEditor: Bool { elementEditor == .json }
 
+    private var rawTextParses: Bool {
+        PostgresArrayLiteralCodec.parse(rawText, delimiter: delimiter) != nil
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            if isEditingRawText {
-                rawTextEditor
-            } else if isJsonEditor {
-                jsonElementEditor
-            } else {
-                elementList
+        PopoverEditorShell(
+            PopoverEditorHeading(column: heading.title, detail: detail),
+            notice: mode == .text && !isNull && !rawTextParses
+                ? String(localized: "The list cannot read this text back.")
+                : nil,
+            actions: isReadOnly ? nil : PopoverEditorActions(onCancel: onDismiss, onDone: commitAndDismiss)
+        ) {
+            Picker(String(localized: "View Mode"), selection: modeSelection) {
+                Text(String(localized: "List")).tag(Mode.list)
+                Text(String(localized: "Text")).tag(Mode.text)
             }
-            Divider()
-            footer
+            .viewSwitcherStyle()
+            .labelsHidden()
+            .fixedSize()
+            .accessibilityIdentifier("array-editor-mode")
+        } content: {
+            VStack(alignment: .leading, spacing: 8) {
+                if isNullable {
+                    Toggle(String(localized: "NULL"), isOn: $isNull)
+                        .toggleStyle(.checkbox)
+                        .disabled(isReadOnly)
+                        .accessibilityIdentifier("array-editor-null")
+                }
+                Group {
+                    switch mode {
+                    case .text:
+                        rawTextEditor
+                    case .list where isJsonEditor:
+                        ArrayJsonElementEditor(rows: $rows, selection: $selection, isReadOnly: isReadOnly)
+                    case .list:
+                        elementList
+                    }
+                }
+                .disabled(isNull || isReadOnly)
+                .opacity(isNull ? 0.4 : 1)
+            }
         }
         .modifier(ArrayEditorSizing(isJsonEditor: isJsonEditor))
         .onExitCommand(perform: onDismiss)
     }
 
-    private var jsonElementEditor: some View {
-        ArrayJsonElementEditor(rows: $rows, selection: $selection, isReadOnly: isReadOnly)
-            .disabled(isNull)
-            .opacity(isNull ? 0.4 : 1)
+    // The type, then how many elements the value holds.
+    private var detail: String? {
+        [heading.detail, elementCountLabel].compactMap { $0 }.joined(separator: ", ")
     }
 
-    private var header: some View {
-        HStack(spacing: 8) {
-            if isNullable {
-                Toggle("NULL", isOn: $isNull)
-                    .toggleStyle(.checkbox)
-                    .disabled(isReadOnly)
+    // Leaving text mode reads the literal back, and only a literal the list can read leaves it.
+    private var modeSelection: Binding<Mode> {
+        Binding(
+            get: { mode },
+            set: { chosen in
+                guard chosen != mode else { return }
+                if chosen == .list {
+                    guard let parsed = PostgresArrayLiteralCodec.parse(rawText, delimiter: delimiter) else {
+                        NSSound.beep()
+                        return
+                    }
+                    rows = ArrayValueEditorModel.rows(from: parsed)
+                    selection = rows.first?.id
+                } else {
+                    rawText = committedLiteral
+                }
+                mode = chosen
             }
-            Text(elementCountLabel)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Spacer()
-            Button(isEditingRawText ? "Edit as List" : "Edit as Text") {
-                toggleRawTextEditing()
-            }
-            .buttonStyle(.link)
-            .font(.caption)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        )
     }
 
     private var elementList: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 0) {
+            List(selection: $selection) {
                 ForEach(rows) { row in
                     elementRow(for: row)
+                        .tag(row.id)
+                        .contextMenu { elementMenu(for: row) }
                 }
-                if rows.isEmpty {
-                    Text("Empty array")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 4)
+                .onMove { offsets, destination in
+                    rows = ArrayValueEditorModel.moving(rows, fromOffsets: offsets, toOffset: destination)
                 }
             }
-            .padding(12)
+            .listStyle(.bordered(alternatesRowBackgrounds: false))
+            .overlay {
+                if rows.isEmpty {
+                    Text(String(localized: "No Elements"))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityIdentifier("array-editor-list")
+            listEditingBar
         }
-        .disabled(isNull || isReadOnly)
-        .opacity(isNull ? 0.4 : 1)
+    }
+
+    // The system's list editing pair under a list, as Settings draws it.
+    private var listEditingBar: some View {
+        HStack(spacing: 0) {
+            Button(String(localized: "Add Element"), systemImage: "plus", action: addElement)
+                .accessibilityIdentifier("array-editor-add")
+            Divider().frame(height: 14)
+            Button(String(localized: "Remove Element"), systemImage: "minus", action: removeSelected)
+                .disabled(selection == nil)
+                .accessibilityIdentifier("array-editor-remove")
+            Spacer()
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private func elementMenu(for row: ArrayEditorRow) -> some View {
+        if row.element == .null {
+            Button(String(localized: "Set Empty Text")) {
+                rows = ArrayValueEditorModel.settingNull(rows, id: row.id, isNull: false)
+            }
+        } else {
+            Button(String(localized: "Set NULL")) {
+                rows = ArrayValueEditorModel.settingNull(rows, id: row.id, isNull: true)
+            }
+        }
+        Divider()
+        Button(String(localized: "Remove Element")) {
+            rows = ArrayValueEditorModel.removing(rows, id: row.id)
+        }
     }
 
     @ViewBuilder
@@ -124,37 +200,29 @@ struct ArrayValueEditorView: View {
             } else {
                 labelPicker(for: row)
             }
-            reorderButtons(for: row)
-            Button("Remove Element", systemImage: "minus.circle") {
-                rows = ArrayValueEditorModel.removing(rows, id: row.id)
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .help(Text("Remove Element"))
         }
     }
 
     @ViewBuilder
     private func scalarField(for row: ArrayEditorRow) -> some View {
         let element = binding(for: row.id)
-        ValueTextField(
-            text: Binding(
-                get: {
-                    guard case .value(let value) = element.wrappedValue else { return "" }
-                    return value
-                },
-                set: { element.wrappedValue = .value($0) }
-            ),
-            font: themeEngine.valueFont
-        )
-        .valueWell()
-        .disabled(element.wrappedValue == .null)
-        Toggle("NULL", isOn: Binding(
-            get: { element.wrappedValue == .null },
-            set: { element.wrappedValue = $0 ? .null : .value("") }
-        ))
-        .toggleStyle(.checkbox)
-        .font(.caption)
+        if element.wrappedValue == .null {
+            Text(String(localized: "NULL"))
+                .font(themeEngine.valueFontSwiftUI)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            ValueTextField(
+                text: Binding(
+                    get: {
+                        guard case .value(let value) = element.wrappedValue else { return "" }
+                        return value
+                    },
+                    set: { element.wrappedValue = .value($0) }
+                ),
+                font: themeEngine.valueFont
+            )
+        }
     }
 
     @ViewBuilder
@@ -173,7 +241,8 @@ struct ArrayValueEditorView: View {
                     .font(themeEngine.valueFontSwiftUI)
                     .tag(optionIndex)
             }
-            Text("NULL").italic().tag(options.count)
+            Divider()
+            Text("NULL").tag(options.count)
         }
         .labelsHidden()
         .pickerStyle(.menu)
@@ -182,26 +251,6 @@ struct ArrayValueEditorView: View {
                 .foregroundStyle(.orange)
                 .help(Text("This value is not one of the type's current labels"))
                 .accessibilityLabel(Text("This value is not one of the type's current labels"))
-        }
-    }
-
-    private func reorderButtons(for row: ArrayEditorRow) -> some View {
-        HStack(spacing: 2) {
-            Button("Move Up", systemImage: "chevron.up") {
-                rows = ArrayValueEditorModel.moved(rows, id: row.id, by: -1)
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .disabled(rows.first?.id == row.id)
-            .help(Text("Move Up"))
-
-            Button("Move Down", systemImage: "chevron.down") {
-                rows = ArrayValueEditorModel.moved(rows, id: row.id, by: 1)
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .disabled(rows.last?.id == row.id)
-            .help(Text("Move Down"))
         }
     }
 
@@ -218,76 +267,15 @@ struct ArrayValueEditorView: View {
     /// `TextEditor` left quote and dash substitution on, which rewrote the literal. No inset, as
     /// `TextEditor` laid it out.
     private var rawTextEditor: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            TextValueEditor(
-                text: $rawText,
-                isEditable: !(isNull || isReadOnly),
-                font: themeEngine.valueFont,
-                textContainerInset: .zero,
-                style: .code
-            )
-            .frame(minHeight: 90)
-            if PostgresArrayLiteralCodec.parse(rawText, delimiter: delimiter) == nil {
-                Label {
-                    Text("This is not a value the list editor can read back.")
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle")
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            }
-        }
-        .padding(12)
-        .disabled(isNull || isReadOnly)
-        .opacity(isNull ? 0.4 : 1)
-    }
-
-    private var footer: some View {
-        HStack(spacing: 2) {
-            if !isEditingRawText {
-                Button("Add Element", systemImage: "plus", action: addElement)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .disabled(isNull || isReadOnly)
-                    .help(Text("Add Element"))
-                if isJsonEditor {
-                    selectionControls
-                }
-            }
-            Spacer()
-            Button("Cancel") { onDismiss() }
-                .keyboardShortcut(.cancelAction)
-            Button("OK") { commitAndDismiss() }
-                .keyboardShortcut(.defaultAction)
-                .disabled(isReadOnly)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-    }
-
-    /// The JSON element list is a master list, so its add, remove and reorder act on the selection
-    /// from one place rather than repeating four controls on every row the way a compact list of
-    /// one-line fields can afford to.
-    private var selectionControls: some View {
-        Group {
-            Button("Remove Element", systemImage: "minus", action: removeSelected)
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .disabled(isNull || isReadOnly || selection == nil)
-                .help(Text("Remove Element"))
-
-            Button("Move Up", systemImage: "chevron.up") { moveSelected(by: -1) }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .disabled(isNull || isReadOnly || selectedIndex == nil || selectedIndex == 0)
-                .help(Text("Move Up"))
-
-            Button("Move Down", systemImage: "chevron.down") { moveSelected(by: 1) }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .disabled(isNull || isReadOnly || selectedIndex == nil || selectedIndex == rows.count - 1)
-                .help(Text("Move Down"))
-        }
+        TextValueEditor(
+            text: $rawText,
+            isEditable: !(isNull || isReadOnly),
+            font: themeEngine.valueFont,
+            textContainerInset: .zero,
+            style: .code
+        )
+        .frame(minHeight: 90)
+        .accessibilityIdentifier("array-editor-text")
     }
 
     private var selectedIndex: Int? {
@@ -298,7 +286,7 @@ struct ArrayValueEditorView: View {
     private func addElement() {
         let row = ArrayEditorRow(element: defaultNewElement)
         rows.append(row)
-        if isJsonEditor { selection = row.id }
+        selection = row.id
     }
 
     private func removeSelected() {
@@ -306,11 +294,6 @@ struct ArrayValueEditorView: View {
         let index = selectedIndex
         rows = ArrayValueEditorModel.removing(rows, id: selection)
         self.selection = index.map { min($0, rows.count - 1) }.flatMap { $0 >= 0 ? rows[$0].id : nil }
-    }
-
-    private func moveSelected(by offset: Int) {
-        guard let selection else { return }
-        rows = ArrayValueEditorModel.moved(rows, id: selection, by: offset)
     }
 
     private var defaultNewElement: PostgresArrayElement {
@@ -321,23 +304,11 @@ struct ArrayValueEditorView: View {
 
     private var elementCountLabel: String {
         guard !isNull else { return String(localized: "NULL") }
-        let count = isEditingRawText
+        let count = mode == .text
             ? (PostgresArrayLiteralCodec.parse(rawText, delimiter: delimiter)?.count ?? rows.count)
             : rows.count
         guard count > 0 else { return String(localized: "Empty array") }
         return String(format: String(localized: "%d elements"), count)
-    }
-
-    private func toggleRawTextEditing() {
-        if isEditingRawText {
-            guard let parsed = PostgresArrayLiteralCodec.parse(rawText, delimiter: delimiter) else { return }
-            rows = ArrayValueEditorModel.rows(from: parsed)
-            selection = rows.first?.id
-            isEditingRawText = false
-            return
-        }
-        rawText = committedLiteral
-        isEditingRawText = true
     }
 
     private func commitAndDismiss() {
@@ -346,7 +317,7 @@ struct ArrayValueEditorView: View {
             onDismiss()
             return
         }
-        onCommit(isEditingRawText ? rawText : committedLiteral)
+        onCommit(mode == .text ? rawText : committedLiteral)
         onDismiss()
     }
 
@@ -369,9 +340,8 @@ private struct ArrayEditorSizing: ViewModifier {
                 .frame(minHeight: 420, maxHeight: 560)
         } else {
             content
-                .frame(width: 320)
-                .frame(maxHeight: 420)
-                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 340)
+                .frame(minHeight: 240, idealHeight: 320, maxHeight: 440)
         }
     }
 }

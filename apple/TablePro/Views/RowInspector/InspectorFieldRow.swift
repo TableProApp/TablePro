@@ -57,20 +57,7 @@ internal struct InspectorFieldRow: View {
                 fieldLabel
                 Spacer(minLength: 4)
                 modifiedGlyph
-                TypeBadge(context.columnType.badgeLabel)
-                if let onToggleExpand {
-                    Button(
-                        isExpanded ? String(localized: "Collapse") : String(localized: "Expand"),
-                        systemImage: isExpanded
-                            ? "arrow.down.right.and.arrow.up.left"
-                            : "arrow.up.left.and.arrow.down.right",
-                        action: onToggleExpand
-                    )
-                    .labelStyle(.iconOnly)
-                    .font(.caption2)
-                    .buttonStyle(.borderless)
-                    .help(isExpanded ? String(localized: "Collapse") : String(localized: "Expand"))
-                }
+                typeName
                 valueMenu
             }
             editor
@@ -100,6 +87,17 @@ internal struct InspectorFieldRow: View {
     }
 
     // MARK: - Header pieces
+
+    // The server's own word for the type ("timestamptz", not "date"), as the grid header's tooltip says it.
+    private var typeName: some View {
+        Text(context.columnType.serverName)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .help(context.columnType.serverName)
+            .accessibilityIdentifier("inspector-field-type")
+    }
 
     // The row's label says what they mean. A row with neither takes no width, so its name lines up with its value.
     @ViewBuilder
@@ -132,7 +130,7 @@ internal struct InspectorFieldRow: View {
         var parts = [context.columnName]
         if isPrimaryKey { parts.append(String(localized: "Primary key")) }
         if isForeignKey { parts.append(String(localized: "Foreign key")) }
-        parts.append(context.columnType.badgeLabel)
+        parts.append(context.columnType.serverName)
         if isModified { parts.append(String(localized: "Modified")) }
         return parts.joined(separator: ", ")
     }
@@ -157,6 +155,16 @@ internal struct InspectorFieldRow: View {
 
     @ViewBuilder
     private var menuContent: some View {
+        if let onToggleExpand {
+            Button(isExpanded ? String(localized: "Collapse") : String(localized: "Expand"), action: onToggleExpand)
+        }
+        let opensWindow = onPopOut != nil && FieldEditorContent.opensWindow(kind: kind) && !context.valueState.isPending
+        if opensWindow, let onPopOut {
+            Button(String(localized: "Open in Window")) { onPopOut(context.value.wrappedValue) }
+        }
+        if onToggleExpand != nil || opensWindow {
+            Divider()
+        }
         FieldMenuContent(
             value: context.copyableValue,
             columnType: context.columnType,
@@ -185,7 +193,6 @@ internal struct InspectorFieldRow: View {
             kind: kind,
             onSetNull: context.canMutate && commands.contains(.null) ? { onSetValue(.null) } : nil,
             onSetDefault: context.canMutate && commands.contains(.defaultValue) ? { onSetValue(.defaultValue) } : nil,
-            onPopOut: onPopOut,
             isExpanded: isExpanded,
             onTabStopChange: onTabStopChange
         )

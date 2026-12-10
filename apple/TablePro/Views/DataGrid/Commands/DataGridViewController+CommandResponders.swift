@@ -89,19 +89,26 @@ extension DataGridViewController: SetValueCommandResponding {
         guard !targets.isEmpty, commitCellEditing() else { return }
         if model.actions?.gridSetCellsToValue(targets.map { (rowID: $0.rowID, column: $0.column) }) == true { return }
         let cells = targets.filter { commands.typingCanEdit($0) }
-        guard !cells.isEmpty, let window = view.window else { return }
+        guard let window = view.window,
+              let request = commands.setValueRequest(cells: cells, targetCount: targets.count) else { return }
         let records = DataGridCellRecords(cells, in: model)
         let epoch = adoptionEpoch
-        SetCellsToValuePrompt.present(
-            informative: DataGridCommands.setCellsToValueImpact(cells: cells.count, targets: targets.count),
-            window: window
-        ) { [weak self] text in
-            guard let self, self.isCurrentAdoption(epoch), let text else { return }
-            guard let current = records.current(in: self.model) else {
-                NSSound.beep()
-                return
-            }
-            let commands = self.gridCommands
+        SetValueSheetPresenter.present(request, on: window) { [weak self] choice, text in
+            self?.confirmSetValue(choice, text: text, records: records, epoch: epoch)
+        }
+    }
+
+    // The sheet's Set, lifted out so a test can drive it: the records are read again, and a tab switch drops it.
+    func confirmSetValue(_ choice: SetValueChoice, text: String, records: DataGridCellRecords, epoch: Int) {
+        guard isCurrentAdoption(epoch) else { return }
+        guard let current = records.current(in: model) else {
+            NSSound.beep()
+            return
+        }
+        let commands = gridCommands
+        if let command = choice.command {
+            commands.applySetValue(command, to: current)
+        } else {
             commands.applyEnteredText(text, to: current.filter { commands.typingCanEdit($0) })
         }
     }
@@ -178,22 +185,17 @@ extension DataGridViewController {
     // A key column takes no fill; the sheet says how many loaded rows it sets.
     func presentFillColumn(for column: DataGridColumn) {
         let commands = gridCommands
-        guard commands.canFillColumn(column), let window = view.window, commitCellEditing() else { return }
-        let rowCount = commands.fillTargetRowIDs().count
-        guard rowCount > 0 else { return }
-        let accessory = FillColumnAccessoryView(choices: commands.fillColumnChoices(for: column))
-        let alert = AlertHelper.makeAlert(AlertContent(
-            title: String(format: String(localized: "Fill the Column “%@”"), column.name),
-            message: DataGridCommands.fillImpactDescription(rowCount: rowCount),
-            kind: .command(String(localized: "Fill")),
-            accessory: accessory
-        ))
-        alert.window.initialFirstResponder = accessory.firstResponderView
+        guard let window = view.window, commitCellEditing(), let request = commands.fillRequest(column: column) else { return }
         let columnID = column.id
         let epoch = adoptionEpoch
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard response == .alertFirstButtonReturn else { return }
-            self?.confirmFillColumn(columnID: columnID, choice: accessory.choice, text: accessory.enteredText, epoch: epoch)
+        SetValueSheetPresenter.present(request, on: window) { [weak self] choice, text in
+            let fill: FillColumnChoice
+            switch choice {
+            case .value, .defaultValue: fill = .value
+            case .null: fill = .null
+            case .uuid(let version): fill = .uuid(version)
+            }
+            self?.confirmFillColumn(columnID: columnID, choice: fill, text: text, epoch: epoch)
         }
     }
 

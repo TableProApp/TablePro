@@ -126,6 +126,27 @@ enum ArrayValueEditorModel {
         return moved(rows, from: index, by: offset)
     }
 
+    // A drag in the list, as `List.onMove` reports it.
+    static func moving(_ rows: [ArrayEditorRow], fromOffsets offsets: IndexSet, toOffset destination: Int) -> [ArrayEditorRow] {
+        let valid = offsets.filteredIndexSet { rows.indices.contains($0) }
+        guard !valid.isEmpty else { return rows }
+        let moved = valid.map { rows[$0] }
+        var remaining = rows.enumerated().filter { !valid.contains($0.offset) }.map(\.element)
+        let insertion = min(max(0, destination - valid.filter { $0 < destination }.count), remaining.count)
+        remaining.insert(contentsOf: moved, at: insertion)
+        return remaining
+    }
+
+    // NULL is an element's own state; clearing it leaves empty text to type into.
+    static func settingNull(_ rows: [ArrayEditorRow], id: UUID, isNull: Bool) -> [ArrayEditorRow] {
+        rows.map { row in
+            guard row.id == id else { return row }
+            var updated = row
+            updated.element = isNull ? .null : .value("")
+            return updated
+        }
+    }
+
     static func removing(_ rows: [ArrayEditorRow], id: UUID) -> [ArrayEditorRow] {
         rows.filter { $0.id != id }
     }

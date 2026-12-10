@@ -13,14 +13,14 @@ internal struct EnumPickerView: View {
 
     var body: some View {
         Picker(selection: selectionBinding) {
+            ForEach(values, id: \.self) { value in
+                Text(value).tag(value)
+            }
             FieldPickerStateRows(
                 state: context.valueState,
                 onSetNull: context.canMutate ? onSetNull : nil,
                 onSetDefault: context.canMutate ? onSetDefault : nil
             )
-            ForEach(values, id: \.self) { value in
-                Text(value).tag(value)
-            }
         } label: {
             EmptyView()
         }

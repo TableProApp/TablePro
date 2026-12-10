@@ -17,20 +17,15 @@ internal struct ImageFieldView: View {
     /// and a blob field's value is the whole blob as a string, so recomputing it on every keystroke
     /// and every hover costs 9.5 ms on a 5 MB value, on the main thread.
     @State private var data = Data()
+    @State private var mode: CellImageViewMode = .image
 
     var body: some View {
         CellImageViewer(
             data: { data },
             format: format,
             sourceKind: sourceKind,
-            onPopOut: {
-                CellImageWindowController.open(
-                    data: data,
-                    format: format,
-                    sourceKind: sourceKind,
-                    columnName: context.columnName
-                )
-            },
+            mode: $mode,
+            showsPicker: true,
             documentID: context.documentID.map { AnyHashable($0) },
             source: { source }
         )
@@ -45,7 +40,11 @@ internal struct ImageFieldView: View {
     /// column rather than the detected format. Deciding it from the format instead would give one
     /// SVG document held as bytes a hex pane in the grid popover and a markup pane here.
     private var sourceKind: CellImageSourceKind {
-        BlobFormattingService.shared.requiresFormatting(columnType: context.columnType) ? .hex : .markup
+        Self.sourceKind(for: context.columnType)
+    }
+
+    static func sourceKind(for columnType: ColumnType) -> CellImageSourceKind {
+        BlobFormattingService.shared.requiresFormatting(columnType: columnType) ? .hex : .markup
     }
 
     @ViewBuilder

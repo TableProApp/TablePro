@@ -23,39 +23,42 @@ struct RewindReviewSheet: View {
     @State private var isShowingStatements = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-
-            Divider()
-
-            rowList
-
-            if isShowingStatements {
-                Divider()
-                statementList
+        DialogScaffold(String(localized: "Restore Previous Values"), lead: subtitle) {
+            VStack(spacing: 8) {
+                rowList
+                if isShowingStatements {
+                    statementList
+                }
+                Text(countSummary)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-
-            Divider()
-
-            footer
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+        } auxiliary: {
+            Toggle(isOn: $isShowingStatements) {
+                Text("Show SQL")
+            }
+            .toggleStyle(.checkbox)
+            .disabled(plan.statements.isEmpty)
+        } actions: {
+            Button(String(localized: "Cancel")) {
+                dismiss()
+            }
+            .keyboardShortcut(.cancelAction)
+            .secondaryActionStyle()
+            Button(String(localized: "Restore")) {
+                isApplying = true
+                Task {
+                    await onRestore()
+                    isApplying = false
+                    dismiss()
+                }
+            }
+            .keyboardShortcut(.defaultAction)
+            .primaryActionStyle()
+            .disabled(!plan.canApply || isApplying)
         }
-        .frame(width: 640, height: 520)
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Restore Previous Values")
-                .font(.headline)
-            Text(subtitle)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .fittedSheet(minWidth: 560, idealWidth: 640, minHeight: 420, idealHeight: 520)
     }
 
     private var subtitle: String {
@@ -98,49 +101,13 @@ struct RewindReviewSheet: View {
                 }
             }
         }
-        .frame(maxHeight: .infinity)
+        .frame(minHeight: 160, maxHeight: .infinity)
     }
 
     private var statementList: some View {
         RewindStatementList(statements: plan.displayStatements)
-            .frame(height: 140)
-    }
-
-    private var footer: some View {
-        HStack {
-            Toggle(isOn: $isShowingStatements) {
-                Text("Show SQL")
-            }
-            .toggleStyle(.checkbox)
-            .disabled(plan.statements.isEmpty)
-
-            Spacer()
-
-            Text(countSummary)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
-            Button(role: .cancel) {
-                dismiss()
-            } label: {
-                Text("Cancel")
-                    .frame(minWidth: 60)
-            }
-            .keyboardShortcut(.cancelAction)
-
-            Button {
-                isApplying = true
-                Task {
-                    await onRestore()
-                    isApplying = false
-                    dismiss()
-                }
-            } label: {
-                Text("Restore")
-                    .frame(minWidth: 60)
-            }
-            .disabled(!plan.canApply || isApplying)
-        }
+            .frame(minHeight: 100, idealHeight: 140, maxHeight: 200)
+            .valueWell(clipsContent: true)
     }
 
     private var countSummary: String {

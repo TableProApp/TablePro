@@ -270,6 +270,13 @@ enum ColumnType: Equatable, Sendable {
         return dimensions
     }
 
+    // The type as the server names it, which the inspector and the value popovers show; the generic word only where
+    // the driver reports none (Redis marks its own kinds).
+    var serverName: String {
+        guard let raw = rawType, !raw.isEmpty, !raw.hasPrefix("Redis") else { return badgeLabel }
+        return raw
+    }
+
     var badgeLabel: String {
         switch self {
         case .boolean: return "bool"

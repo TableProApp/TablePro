@@ -12,7 +12,6 @@ internal struct GeometryFieldView: View {
     @ObservedObject private var themeEngine = ThemeEngine.shared
     let context: FieldEditorContext
     let descriptor: GeometryFieldDescriptor
-    var onPopOut: ((String) -> Void)?
     var isExpanded = false
     // Told whether Tab can stop here without Full Keyboard Access; a map takes no focus.
     var onTabStopChange: ((Bool) -> Void)?
@@ -103,16 +102,6 @@ internal struct GeometryFieldView: View {
                 .help(String(localized: "Fit to Geometry"))
                 .accessibilityLabel(String(localized: "Fit to Geometry"))
             }
-            if offersWindow(in: mode) {
-                Button(String(localized: "Open in Window"), systemImage: "arrow.up.forward.app") {
-                    openInWindow(from: mode)
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .disabled(!Self.canOpenWindow(in: mode, preview: preview))
-                .help(String(localized: "Open in Window"))
-                .accessibilityLabel(String(localized: "Open in Window"))
-            }
         }
     }
 
@@ -128,51 +117,21 @@ internal struct GeometryFieldView: View {
         )
     }
 
-    // No window edits bytes: the text window would write them back as text.
-    private func offersWindow(in mode: Mode) -> Bool {
-        switch mode {
-        case .map: return true
-        case .text: return onPopOut != nil && descriptor.textEditor != .hex
-        }
-    }
-
-    private func openInWindow(from mode: Mode) {
-        let text = context.value.wrappedValue
-        switch mode {
-        case .map:
-            GeometryMapWindowController.open(
-                text: text,
-                source: descriptor.source,
-                columnName: context.columnName
-            )
-        case .text:
-            onPopOut?(text)
-        }
-    }
-
     private static func isDrawable(_ preview: GeometryFieldPreview?) -> Bool {
         if case .drawable = preview { return true }
         return false
     }
 
-    // The map window gets the text alone and would call NULL or mixed values unreadable, so only a drawable value opens it.
-    static func canOpenWindow(in mode: Mode, preview: GeometryFieldPreview?) -> Bool {
-        switch mode {
-        case .map: return isDrawable(preview)
-        case .text: return true
-        }
-    }
-
     // MARK: - Panes
 
-    // The toolbar's pop-out serves both segments; this kind opts out of the row's value font, so the pane sets it.
+    // This kind opts out of the row's value font, so the pane sets it.
     private var textPane: some View {
         Group {
             switch descriptor.textEditor {
             case .multiLine:
-                MultiLineEditorView(context: context, onPopOut: nil, isExpanded: isExpanded)
+                MultiLineEditorView(context: context, isExpanded: isExpanded)
             case .json:
-                JsonEditorView(context: context, onPopOut: nil, isExpanded: isExpanded)
+                JsonEditorView(context: context, isExpanded: isExpanded)
             case .hex:
                 BlobHexEditorView(context: context)
             }
@@ -182,16 +141,10 @@ internal struct GeometryFieldView: View {
 
     private func mapPane(_ preview: GeometryFieldPreview?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            ResizableEditorContainer(
-                column: context.columnName,
-                defaultHeight: ResizableFieldMetrics.defaultGeometryHeight,
-                range: ResizableFieldMetrics.geometryHeightRange,
-                expandedHeight: isExpanded ? ResizableFieldMetrics.expandedHeight : nil
-            ) {
-                mapContent(preview)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .geometryMapWell()
-            }
+            mapContent(preview)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .geometryMapWell()
+                .frame(height: isExpanded ? ResizableFieldMetrics.expandedHeight : ResizableFieldMetrics.defaultGeometryHeight)
             if case .drawable(_, let caption) = preview {
                 Text(caption)
                     .font(.caption)
@@ -370,8 +323,6 @@ internal final class GeometryFieldPreviewStore: ObservableObject {
 internal extension View {
     // Shows while the map builds, or for a value with nothing to draw.
     func geometryMapWell() -> some View {
-        themeBackground(.editorBackground, native: Color(nsColor: .textBackgroundColor))
-            .clipShape(RoundedRectangle(cornerRadius: 5))
-            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color(nsColor: .separatorColor)))
+        valueWell(clipsContent: true)
     }
 }

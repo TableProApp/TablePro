@@ -52,10 +52,11 @@ internal struct ArrayFieldEditorView: View {
         .buttonStyle(.borderless)
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
-        .background(.quinary, in: RoundedRectangle(cornerRadius: 5))
+        .valueWell()
         .popover(isPresented: $isEditorPresented) {
             ArrayValueEditorView(
                 literal: initialLiteral,
+                heading: PopoverEditorHeading(column: context.columnName, detail: context.columnType.serverName),
                 allowedValues: allowedValues,
                 isNullable: false,
                 delimiter: PostgresArrayDelimiter.forColumn(context.columnType),

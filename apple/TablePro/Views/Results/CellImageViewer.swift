@@ -32,8 +32,9 @@ internal enum CellImageSourceKind: Hashable {
 ///
 /// The stored form is the caller's, because it differs by where the value came from: a hex dump for
 /// a binary column, the markup for SVG in a text column. Everything else about the two panes is the
-/// same wherever this appears, which is what keeps the popover, the row inspector and the pop-out
-/// window from drifting apart.
+/// same wherever this appears, which is what keeps the popover, the row inspector and the value
+/// window from drifting apart. The mode switcher sits where its host puts switchers: a popover's
+/// heading, a window's toolbar, or over the content in the inspector.
 internal struct CellImageViewer<Source: View>: View {
     /// A closure rather than the bytes, so an editable source pane does not copy the whole document
     /// on every keystroke to feed a pane that is not on screen. It is read when the image segment
@@ -41,17 +42,23 @@ internal struct CellImageViewer<Source: View>: View {
     let data: () -> Data
     let format: CellImageFormat
     let sourceKind: CellImageSourceKind
-    var onPopOut: (() -> Void)?
+    @Binding var mode: CellImageViewMode
+    var showsPicker = false
     // A new one is another value, which opens on the picture.
     var documentID: AnyHashable?
+    var zoom: ImageZoomCommands?
     @ViewBuilder let source: () -> Source
-
-    @State private var mode: CellImageViewMode = .image
 
     var body: some View {
         VStack(spacing: 0) {
-            toolbar
-            Divider()
+            if showsPicker {
+                HStack {
+                    Self.modePicker(mode: $mode, sourceKind: sourceKind)
+                    Spacer()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+            }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -60,37 +67,26 @@ internal struct CellImageViewer<Source: View>: View {
         }
     }
 
-    private var toolbar: some View {
-        HStack(spacing: 8) {
-            Picker(String(localized: "View Mode"), selection: $mode) {
-                Text(String(localized: "Image")).tag(CellImageViewMode.image)
-                Text(sourceKind.label).tag(CellImageViewMode.source)
-            }
-            .viewSwitcherStyle()
-            .labelsHidden()
-            .fixedSize()
-            .accessibilityIdentifier("image-viewer-mode-picker")
-
-            Spacer()
-
-            if let onPopOut {
-                Button { onPopOut() } label: {
-                    Image(systemName: "arrow.up.forward.app")
-                }
-                .buttonStyle(.borderless)
-                .help(String(localized: "Open in Window"))
-                .accessibilityLabel(String(localized: "Open in Window"))
-            }
+    static func modePicker(mode: Binding<CellImageViewMode>, sourceKind: CellImageSourceKind) -> some View {
+        Picker(String(localized: "View Mode"), selection: mode) {
+            Text(String(localized: "Image")).tag(CellImageViewMode.image)
+            Text(sourceKind.label).tag(CellImageViewMode.source)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .viewSwitcherStyle()
+        .labelsHidden()
+        .fixedSize()
+        .accessibilityIdentifier("image-viewer-mode-picker")
+    }
+
+    static func modeTitles(_ sourceKind: CellImageSourceKind) -> [String] {
+        [String(localized: "Image"), sourceKind.label]
     }
 
     @ViewBuilder
     private var content: some View {
         switch mode {
         case .image:
-            CellImagePreviewView(data: data(), format: format)
+            CellImagePreviewView(data: data(), format: format, zoom: zoom)
         case .source:
             source()
         }

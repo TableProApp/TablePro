@@ -178,7 +178,21 @@ internal struct RowInspectorView: View {
         // Held when it opens, not looked up per keystroke: the window outlives the selection and the tab it opened on.
         let session = isEditable ? InspectorPopOutSession(editState: state.editState, columnIndex: field.columnIndex) : nil
 
-        switch InspectorPopOutWindow.resolve(for: kind) {
+        let subtitle = Self.windowSubtitle(for: context.subject)
+        let geometryMode = AppStorageEnvironment.shared.defaults.string(
+            forKey: PreferenceKeys.rowInspectorGeometryFieldMode.name
+        )
+        switch InspectorPopOutWindow.resolve(for: kind, geometryShowsMap: geometryMode != "text") {
+        case .map(let source):
+            GeometryMapWindowController.open(text: text, source: source, columnName: field.columnName, subtitle: subtitle)
+        case .image(let format):
+            CellImageWindowController.open(
+                data: text.storedBytes,
+                format: format,
+                sourceKind: ImageFieldView.sourceKind(for: field.columnTypeEnum),
+                columnName: field.columnName,
+                subtitle: subtitle
+            )
         case .json:
             let stage: ((String) -> ValueStageResult)? = session.map { session in
                 // The session compares the draft with what it staged last; this keeps the layout the value opened with.
@@ -186,38 +200,59 @@ internal struct RowInspectorView: View {
             }
             let window = JSONViewerWindowController.open(
                 session: ValueEditSession(value: text, format: .json, stage: stage),
-                columnName: field.columnName
+                columnName: field.columnName,
+                subtitle: subtitle
             )
             session?.attach(window, openedFrom: paneState)
         case .php:
-            PhpViewerWindowController.open(text: text, columnName: field.columnName)
+            PhpViewerWindowController.open(text: text, columnName: field.columnName, subtitle: subtitle)
         case .binary(let format):
             let holdsBytes = BinaryValueBytes.holdsBytes(columnType: field.columnTypeEnum, isBinaryValue: field.isBinaryValue)
             BinaryValueViewerWindowController.open(
                 data: BinaryValueBytes.data(of: text, holdsBytes: holdsBytes) ?? text.storedBytes,
                 format: format,
-                columnName: field.columnName
+                columnName: field.columnName,
+                subtitle: subtitle
             )
         case .text:
             let stage: ((String) -> ValueStageResult)? = session.map { session in { session.commit($0) } }
             let window = TextViewerWindowController.open(
                 session: ValueEditSession(value: text, format: .text, stage: stage),
-                columnName: field.columnName
+                columnName: field.columnName,
+                subtitle: subtitle
             )
             session?.attach(window, openedFrom: paneState)
         }
     }
+
+    static func windowSubtitle(for subject: InspectorSubject) -> String? {
+        switch subject {
+        case .tableRow(let table, let position):
+            return SecondaryWindowShell.locationSubtitle(table: table, row: position.map(\.index))
+        case .multipleRows(let table, _), .tableOnly(let table):
+            return SecondaryWindowShell.locationSubtitle(table: table, row: nil)
+        case .definition, .empty:
+            return nil
+        }
+    }
 }
 
-// A geometry field's map opens its own window; its Text segment goes where that editor's kind would.
+// A geometry field opens the window of the segment it shows: the map, or its Text editor's window.
 internal enum InspectorPopOutWindow: Equatable {
+    case map(GeometryFieldSource)
+    case image(CellImageFormat)
     case json
     case php
     case binary(BinaryValueFormat)
     case text
 
-    internal static func resolve(for kind: FieldEditorKind) -> InspectorPopOutWindow {
+    internal static func resolve(for kind: FieldEditorKind, geometryShowsMap: Bool = false) -> InspectorPopOutWindow {
+        if case .geometry(let descriptor) = kind, geometryShowsMap {
+            return .map(descriptor.source)
+        }
         switch kind {
+        case .image(let format):
+            return .image(format)
         case .json:
             return .json
         case .phpSerialized:
@@ -226,7 +261,7 @@ internal enum InspectorPopOutWindow: Equatable {
             return .binary(format)
         case .geometry(let descriptor):
             return resolve(for: descriptor.textEditorKind)
-        case .multiLine, .singleLine, .blobHex, .image, .boolean, .enumPicker, .setPicker, .arrayElements, .vector:
+        case .multiLine, .singleLine, .blobHex, .boolean, .enumPicker, .setPicker, .arrayElements, .vector:
             return .text
         }
     }

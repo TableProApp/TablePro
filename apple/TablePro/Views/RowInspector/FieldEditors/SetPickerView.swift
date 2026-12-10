@@ -46,7 +46,7 @@ internal struct SetPickerView: View {
         .buttonStyle(.borderless)
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
-        .background(.quinary, in: RoundedRectangle(cornerRadius: 5))
+        .valueWell()
         .disabled(context.isReadOnly)
         .popover(isPresented: $isSetPopoverPresented) {
             SetPopoverContentView(

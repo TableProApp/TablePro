@@ -30,8 +30,11 @@ final class DataGridTextEditorPopover: NSObject, NSPopoverDelegate, NSTextViewDe
     // Fixed at open: a value with a line break takes Return as a new line and commits on Command-Return.
     let takesReturnAsLine: Bool
     var onEnd: ((Ending, String) -> Void)?
+    // The text window a drag turns this into; the window takes the text, so the cell's edit ends without it.
+    var onDetach: ((String) -> NSWindow?)?
 
     private var hasEnded = false
+    private var detachedWindow: NSWindow?
     // Held, or their subscriptions stop at the first change.
     private var style: ThemeTextViewStyle?
     private var invisibleCharacters: InvisibleCharacterTextDisplay?
@@ -159,7 +162,26 @@ final class DataGridTextEditorPopover: NSObject, NSPopoverDelegate, NSTextViewDe
 
     // A click outside or an app switch closes it; what was typed is kept, as when focus leaves a field.
     func popoverDidClose(_ notification: Notification) {
+        if let window = detachedWindow {
+            detachedWindow = nil
+            end(.cancel)
+            if !window.isVisible {
+                window.makeKeyAndOrderFront(nil)
+            }
+            SecondaryWindowShell.focusFirstTextInput(in: window)
+            return
+        }
         end(isEditable ? .commit(nil) : .cancel)
+    }
+
+    func popoverShouldDetach(_ popover: NSPopover) -> Bool {
+        onDetach != nil && !hasEnded
+    }
+
+    func detachableWindow(for popover: NSPopover) -> NSWindow? {
+        guard let onDetach, !hasEnded, let window = onDetach(textView.string) else { return nil }
+        detachedWindow = window
+        return window
     }
 
     func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {

@@ -56,25 +56,28 @@ internal enum FieldPickerSentinel {
 ///
 /// Shared by every picker so the three of them cannot drift: the state rows are only offered when
 /// they apply, and the commands only where an edit can be recorded.
+// Last in the menu, after the values, as the grid's menus order it: the state the field is in (checked, as the
+// picker's selection), then what it can be set to.
 internal struct FieldPickerStateRows: View {
     internal let state: FieldValueState
     internal let onSetNull: (() -> Void)?
     internal let onSetDefault: (() -> Void)?
 
     var body: some View {
-        if let tag = FieldPickerSentinel.tag(for: state), let label = state.placeholder {
-            Text(label).tag(tag)
-        }
+        let current = FieldPickerSentinel.tag(for: state).flatMap { tag in state.placeholder.map { (tag, $0) } }
         let offersNull = onSetNull != nil && FieldPickerSentinel.tag(for: state) != FieldPickerSentinel.null
         let offersDefault = onSetDefault != nil && state != .pendingDefault
-        if offersNull || offersDefault {
+        if current != nil || offersNull || offersDefault {
             Divider()
-            if offersNull {
-                Text("Set NULL").tag(FieldPickerSentinel.null)
-            }
-            if offersDefault {
-                Text("Set DEFAULT").tag(FieldPickerSentinel.defaultValue)
-            }
+        }
+        if let current {
+            Text(current.1).tag(current.0)
+        }
+        if offersNull {
+            Text("Set NULL").tag(FieldPickerSentinel.null)
+        }
+        if offersDefault {
+            Text("Set DEFAULT").tag(FieldPickerSentinel.defaultValue)
         }
     }
 }

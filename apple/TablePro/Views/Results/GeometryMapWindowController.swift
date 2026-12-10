@@ -4,24 +4,37 @@
 //
 
 import AppKit
+import Combine
 import SwiftUI
 
 /// The pop-out window for a geometry value's map. Read-only on purpose: the text stays with the
 /// row inspector, which is the place that can record a change to it.
 @MainActor
 internal final class GeometryMapWindowController: ValueViewerWindowController {
-    static func open(text: String, source: GeometryFieldSource, columnName: String) {
+    static func open(text: String, source: GeometryFieldSource, columnName: String, subtitle: String? = nil) {
         let preview = GeometryFieldPreview.readsSynchronously(text)
             ? GeometryFieldPreview.make(text: text, source: source, state: .value(text))
             : nil
+        let fits = PassthroughSubject<Void, Never>()
+        let toolbar = SecondaryWindowToolbar(identifier: "geometry-map-viewer.toolbar", items: [
+            .flexibleSpace,
+            .button(
+                identifier: "geometry-map-viewer.fit",
+                label: String(localized: "Fit to Geometry"),
+                symbol: "viewfinder",
+                perform: { fits.send() }
+            ),
+        ])
 
         let controller = GeometryMapWindowController()
         controller.present(
             identifier: "geometry-map-viewer",
-            title: String(format: String(localized: "Geometry: %@"), columnName),
-            autosaveName: "GeometryMapViewerWindow"
+            title: columnName,
+            subtitle: subtitle,
+            autosaveName: "GeometryMapViewerWindow",
+            toolbar: toolbar
         ) { _ in
-            GeometryMapWindowContent(text: text, source: source, initialPreview: preview)
+            GeometryMapWindowContent(text: text, source: source, initialPreview: preview, fits: fits)
         }
     }
 }
@@ -29,50 +42,31 @@ internal final class GeometryMapWindowController: ValueViewerWindowController {
 private struct GeometryMapWindowContent: View {
     let text: String
     let source: GeometryFieldSource
+    let fits: PassthroughSubject<Void, Never>
 
     /// Nil while a large value is still being read.
     @State private var preview: GeometryFieldPreview?
     @State private var fitToken = 0
 
-    init(text: String, source: GeometryFieldSource, initialPreview: GeometryFieldPreview?) {
+    init(
+        text: String,
+        source: GeometryFieldSource,
+        initialPreview: GeometryFieldPreview?,
+        fits: PassthroughSubject<Void, Never>
+    ) {
         self.text = text
         self.source = source
+        self.fits = fits
         _preview = State(initialValue: initialPreview)
     }
 
-    private var isDrawable: Bool {
-        guard case .drawable = preview else { return false }
-        return true
-    }
-
     var body: some View {
-        VStack(spacing: 0) {
-            toolbar
-            Divider()
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .task {
-            await readIfNeeded()
-        }
-    }
-
-    private var toolbar: some View {
-        HStack(spacing: 8) {
-            Spacer()
-
-            Button {
-                fitToken &+= 1
-            } label: {
-                Label(String(localized: "Fit to Geometry"), systemImage: "arrow.up.left.and.arrow.down.right")
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .task {
+                await readIfNeeded()
             }
-            .buttonStyle(.borderless)
-            .controlSize(.small)
-            .disabled(!isDrawable)
-            .accessibilityIdentifier("geometry-map-viewer-fit")
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+            .onReceive(fits) { fitToken &+= 1 }
     }
 
     @ViewBuilder

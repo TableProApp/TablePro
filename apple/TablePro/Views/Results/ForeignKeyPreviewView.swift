@@ -51,13 +51,16 @@ struct ForeignKeyPreviewView: View {
         return fkInfo.referencedTable
     }
 
+    // Sized by its rows: the popover was given a fixed 400 pt, which left a band above and below a short row.
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
+        PopoverEditorShell(PopoverEditorHeading(column: referencedTableDisplay, detail: referenceDetail)) {
+            Button(String(localized: "Open")) { onNavigate() }
+                .secondaryActionStyle()
+                .disabled(cellValue == nil || isLoading || values.isEmpty)
+                .help(String(format: String(localized: "Open %@"), referencedTableDisplay))
+                .accessibilityIdentifier("fk-preview-open")
+        } content: {
             content
-            Divider()
-            footer
         }
         .frame(width: 380)
         .fixedSize(horizontal: false, vertical: true)
@@ -66,27 +69,17 @@ struct ForeignKeyPreviewView: View {
         }
     }
 
+    // "product_id = 1": the key this cell holds, which is the row shown.
+    private var referenceDetail: String {
+        "\(fkInfo.column) = \(cellValue ?? "NULL")"
+    }
+
     private func reloadReferencedRow() async {
         columns = []
         values = []
         errorMessage = nil
         isLoading = true
         await fetchReferencedRow()
-    }
-
-    // MARK: - Header
-
-    private var header: some View {
-        HStack {
-            Text("\(fkInfo.column) → \(referencedTableDisplay).\(fkInfo.referencedColumn)")
-                .font(.system(.subheadline, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer()
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
     }
 
     // MARK: - Content
@@ -122,57 +115,22 @@ struct ForeignKeyPreviewView: View {
                 .frame(height: 60)
         } else {
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+                Form {
                     ForEach(Array(zip(columns, values).enumerated()), id: \.offset) { _, pair in
-                        let (col, value) = pair
-                        HStack(alignment: .top, spacing: 8) {
-                            Text(col)
-                                .font(.system(.subheadline, design: .monospaced))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 120, alignment: .trailing)
-                                .lineLimit(1)
-
-                            if let val = value {
-                                Text(val)
-                                    .font(themeEngine.valueFontSwiftUI)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(3)
-                                    .textSelection(.enabled)
-                            } else {
-                                Text("NULL")
-                                    .font(themeEngine.valueFontSwiftUI)
-                                    .foregroundStyle(.tertiary)
-                                    .italic()
-                            }
+                        LabeledContent(pair.0) {
+                            Text(pair.1 ?? "NULL")
+                                .font(themeEngine.valueFontSwiftUI)
+                                .foregroundStyle(pair.1 == nil ? .secondary : .primary)
+                                .lineLimit(3)
+                                .textSelection(.enabled)
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
                     }
                 }
+                .formStyle(.columns)
             }
             .frame(maxHeight: 300)
+            .fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    // MARK: - Footer
-
-    private var footer: some View {
-        HStack {
-            Spacer()
-            Button {
-                onNavigate()
-            } label: {
-                Label(
-                    String(format: String(localized: "Open %@"), referencedTableDisplay),
-                    systemImage: "arrow.right"
-                )
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            .disabled(cellValue == nil || isLoading || values.isEmpty)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
     }
 
     // MARK: - Data Fetching
