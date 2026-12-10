@@ -94,6 +94,8 @@ internal final class StructureEditingSession: ObservableObject {
     @Published internal var lastAppliedAt: Date?
 
     internal var isReloadingAfterSave = false
+    // The reload a save runs, which adopts what it wrote even with a refused trigger still staged.
+    internal var isAdoptingAfterSave = false
 
     weak var coordinator: MainContentCoordinator? {
         didSet { editor.coordinator = coordinator }
@@ -179,7 +181,7 @@ internal final class StructureEditingSession: ObservableObject {
     internal private(set) var owesRefetch = false
 
     internal func markStructureStale() {
-        guard !changeManager.hasDefinitionChanges else {
+        guard !changeManager.hasChanges else {
             owesRefetch = true
             return
         }
@@ -189,7 +191,7 @@ internal final class StructureEditingSession: ObservableObject {
 
     @discardableResult
     internal func settleOwedRefetch() -> Bool {
-        guard owesRefetch, !changeManager.hasDefinitionChanges else { return false }
+        guard owesRefetch, !changeManager.hasChanges else { return false }
         markStructureStale()
         return true
     }

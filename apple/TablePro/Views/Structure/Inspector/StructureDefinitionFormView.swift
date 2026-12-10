@@ -95,6 +95,7 @@ struct StructureDefinitionFormView: View {
                 revision: revision,
                 identifier: identifier,
                 groups: choices.groups,
+                prompt: StructureInspectorPresentation.prompt(section: form.section, field: field.id),
                 onType: { type($0, into: field) },
                 onPick: { commit($0, to: field) },
                 onEnd: { editor.endInspectorTyping() }

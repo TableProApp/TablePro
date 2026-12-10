@@ -33,6 +33,7 @@ struct TableListingPresentationTests {
         #expect(first[1].asText == String(localized: "Table"))
         #expect(first[2].asText == Int64(1200).formatted(.number))
         #expect(first[3].asText == ByteCountFormatter.string(fromByteCount: 8192, countStyle: .file))
+        #expect(TableListingPresentation.byteText(0).hasPrefix("0"))
         #expect(result.rows.rows[1][1].asText == String(localized: "Materialized View"))
     }
 

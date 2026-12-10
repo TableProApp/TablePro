@@ -148,7 +148,8 @@ extension MainContentView {
             queryPlanResultSetId: currentTab?.display.activeExplainResult?.id,
             isSaving: coordinator.isSavingSelectedTab,
             objectInspector: currentTab.flatMap { coordinator.objectInspectorSource(for: $0) }?.identity,
-            commentFocusRequest: coordinator.commentFocusRequest?.id
+            commentFocusRequest: coordinator.commentFocusRequest?.id,
+            liveMessageTab: coordinator.activeLiveMessageSource?.tabId
         )
     }
 }
@@ -170,6 +171,8 @@ struct InspectorTrigger: Equatable {
     var objectInspector: ObjectIdentifier?
     // Edit Comment… on a view whose tab is already open moves nothing else here.
     var commentFocusRequest: UUID?
+    // A Live Messages tab has no table, results or object, so selecting one moves nothing else here.
+    var liveMessageTab: UUID?
 }
 
 enum InspectorValueDisplayFormatResolver {

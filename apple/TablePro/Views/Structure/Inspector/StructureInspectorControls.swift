@@ -13,6 +13,8 @@ struct StructureInspectorTextField: View {
     let value: String
     let revision: Int
     var isMultiline = false
+    // Shown while empty only where the label does not say what goes in, as "Choose a Table" under Ref Table.
+    var prompt = ""
     // The types offered while typing in a type field; the field's own text filters them once it differs from the value.
     var suggestions: TypeSuggestions?
     // Moved by a pick from a menu beside the field: the field shows the picked value even while it has focus.
@@ -72,7 +74,7 @@ struct StructureInspectorTextField: View {
                 .lineLimit(2...6)
                 .labelsHidden()
         } else {
-            TextField(text: $draft, prompt: Text(verbatim: "")) { Text(label) }
+            TextField(text: $draft, prompt: Text(verbatim: prompt)) { Text(label) }
                 .labelsHidden()
                 .typeSuggestions(suggestions, query: draft == latest ? "" : draft)
         }
@@ -95,6 +97,7 @@ struct StructureInspectorSuggestionField: View {
     let revision: Int
     let identifier: String
     let groups: [StructureInspectorChoices.ItemGroup]
+    var prompt = ""
     let onType: (String) -> Void
     let onPick: (String) -> Void
     let onEnd: () -> Void
@@ -104,7 +107,8 @@ struct StructureInspectorSuggestionField: View {
     var body: some View {
         HStack(spacing: 4) {
             StructureInspectorTextField(
-                label: label, value: value, revision: revision, resetToken: pickRevision, onType: onType, onEnd: onEnd
+                label: label, value: value, revision: revision, prompt: prompt, resetToken: pickRevision,
+                onType: onType, onEnd: onEnd
             )
             .accessibilityLabel(label)
             .accessibilityIdentifier(identifier)

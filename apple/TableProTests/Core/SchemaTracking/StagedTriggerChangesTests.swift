@@ -20,8 +20,17 @@ struct StagedTriggerChangesTests {
         #expect(StagedTriggerChanges.name(in: "select 1", databaseType: .mysql) == String(localized: "New Trigger"))
         #expect(StagedTriggerChanges.name(in: "CREATE DEFINER=`root`@`%` TRIGGER `trg` BEFORE INSERT ON t", databaseType: .mysql) == "trg")
         #expect(StagedTriggerChanges.name(in: "-- CREATE TRIGGER nope\nCREATE TRIGGER [dbo].[real] ON t AFTER INSERT", databaseType: .mssql) == "real")
+        #expect(StagedTriggerChanges.name(in: "CREATE DEFINER=CURRENT_USER TRIGGER audit BEFORE INSERT ON t", databaseType: .mysql) == "audit")
+        #expect(StagedTriggerChanges.name(in: "CREATE DEFINER='root'@'localhost' TRIGGER audit BEFORE INSERT ON t", databaseType: .mysql) == "audit")
+        #expect(StagedTriggerChanges.name(in: "CREATE DEFINER = `root`@`%` TRIGGER audit BEFORE INSERT ON t", databaseType: .mysql) == "audit")
+        #expect(StagedTriggerChanges.name(in: "CREATE TRIGGER \"a\"\"b\" AFTER UPDATE ON t", databaseType: .postgresql) == "a\"b")
         #expect(TriggerStatementShape.timing(in: function) == "AFTER")
         #expect(TriggerStatementShape.events(in: "CREATE TRIGGER t BEFORE INSERT OR UPDATE ON x") == "INSERT, UPDATE")
+        let sqlServer = "CREATE OR ALTER TRIGGER [dbo].[trg] ON [dbo].[orders] AFTER INSERT, UPDATE AS BEGIN SET NOCOUNT ON; END"
+        #expect(TriggerStatementShape.timing(in: sqlServer) == "AFTER")
+        #expect(TriggerStatementShape.events(in: sqlServer) == "INSERT, UPDATE")
+        #expect(TriggerStatementShape.events(in: "CREATE TRIGGER trg ON orders FOR DELETE AS SELECT 1") == "DELETE")
+        #expect(TriggerStatementShape.events(in: "CREATE TRIGGER t AFTER UPDATE ON orders FOR EACH ROW EXECUTE FUNCTION delete_row()") == "UPDATE")
     }
 
     @Test("Editing a staged create keeps it a create with the new text")

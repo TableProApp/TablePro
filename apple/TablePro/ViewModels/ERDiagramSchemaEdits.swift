@@ -11,9 +11,18 @@ enum ERDiagramEditError: LocalizedError, Equatable {
     case foreignKeyNotFound(table: String, name: String)
     case saveInProgress
     case referencedByStagedKey(table: String, column: String)
+    case missingUnderStagedKey(table: String, column: String)
 
     var errorDescription: String? {
         switch self {
+        case .missingUnderStagedKey(let table, let column):
+            String(
+                format: String(
+                    localized: "A foreign key staged in this diagram uses “%1$@.%2$@”, which that table no longer has. Change the key or undo the change to the column."
+                ),
+                table,
+                column
+            )
         case .referencedByStagedKey(let table, let column):
             String(
                 format: String(localized: "A foreign key staged in this diagram uses “%1$@.%2$@”. Save or undo that key before renaming the column."),
@@ -380,12 +389,29 @@ final class ERDiagramSchemaEdits {
         stage(on: table) { manager.deleteColumn(id: column.id) }
     }
 
-    private func renamedColumnUnderStagedKey() -> ERDiagramEditError? {
-        for (table, session) in sessions {
-            for case .modifyColumn(let old, let new) in session.changeManager.pendingChanges.values where old.name != new.name {
-                if isReferencedByStagedKey(table: table.text, column: old.name) {
-                    return .referencedByStagedKey(table: table.text, column: old.name)
+    // Each column a staged key names must still be in its table as staged: a rename or drop made in the inspector,
+    // of a loaded or a new column, reaches the manager without the diagram's own check.
+    func columnMissingUnderStagedKey() -> ERDiagramEditError? {
+        for (owner, session) in sessions.sorted(by: { $0.key < $1.key }) {
+            for change in session.changeManager.pendingChanges.values {
+                let key: EditableForeignKeyDefinition
+                switch change {
+                case .addForeignKey(let staged), .modifyForeignKey(_, let staged): key = staged
+                default: continue
                 }
+                if let missing = missingColumn(of: key, owner: owner) { return missing }
+            }
+        }
+        return nil
+    }
+
+    private func missingColumn(of key: EditableForeignKeyDefinition, owner: CatalogName) -> ERDiagramEditError? {
+        let uses = key.columns.map { (owner, $0) }
+            + key.referencedColumns.map { (CatalogName(key.referencedTable), $0) }
+        for (table, column) in uses where !column.isEmpty && !table.text.isEmpty {
+            guard let columns = sessions[table]?.changeManager.workingColumns else { continue }
+            if !columns.contains(where: { $0.name == column }) {
+                return .missingUnderStagedKey(table: table.text, column: column)
             }
         }
         return nil
@@ -478,8 +504,7 @@ final class ERDiagramSchemaEdits {
     // so what is still staged is exactly what did not reach the database.
     func apply(coordinator: MainContentCoordinator?) async -> SaveResult {
         guard !isApplyingQueue else { return SaveResult(outcome: .refused, appliedTables: []) }
-        // A rename made in the inspector reaches the manager directly, so the staged-key check runs here too.
-        if let conflict = renamedColumnUnderStagedKey() {
+        if let conflict = columnMissingUnderStagedKey() {
             AlertHelper.showError(conflict, title: String(localized: "Couldn't Apply Changes"), window: coordinator?.contentWindow)
             return SaveResult(outcome: .refused, appliedTables: [])
         }

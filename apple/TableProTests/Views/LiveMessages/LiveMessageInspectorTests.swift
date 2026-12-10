@@ -11,6 +11,13 @@ struct LiveMessageInspectorTests {
         #expect(LiveMessagePayloadText.readable("42") == "42")
     }
 
+    @Test("The inspector shows the time in this Mac's format; Copy and Export keep ISO 8601")
+    func inspectorTimeIsLocal() {
+        let date = Date(timeIntervalSince1970: 1_800_000_000.725)
+        #expect(LiveMessagePayloadText.timeText(date) != LiveMessageExport.timeText(date))
+        #expect(LiveMessagePayloadText.timeText(date).contains(date.formatted(.dateTime.year())))
+    }
+
     @Test("Listening starts as Console's Start does")
     func startTitles() {
         #expect(LiveMessageKindText.startTitle(.notifications) == String(localized: "Start Listening"))

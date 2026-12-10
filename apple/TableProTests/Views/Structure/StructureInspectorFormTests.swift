@@ -255,5 +255,8 @@ struct StructureInspectorFormTests {
         #expect(choices.selectedSubtitle == "SET NULL")
         #expect(StructureInspectorPresentation.placeholder(section: .foreignKeys, field: ForeignKeyReferenceMenus.referencedTableColumn)
             == String(localized: "Choose a Table"))
+        #expect(StructureInspectorPresentation.prompt(section: .foreignKeys, field: ForeignKeyReferenceMenus.referencedTableColumn)
+            == String(localized: "Choose a Table"))
+        #expect(StructureInspectorPresentation.prompt(section: .foreignKeys, field: 0).isEmpty)
     }
 }

@@ -41,6 +41,14 @@ enum StructureInspectorPresentation {
             ? String(localized: "Choose a Table")
             : String(localized: "Choose")
     }
+
+    // A free-entry field's prompt: a new key's referenced table, where any other empty field shows nothing.
+    @MainActor
+    static func prompt(section: StructureSection, field: Int) -> String {
+        section == .foreignKeys && field == ForeignKeyReferenceMenus.referencedTableColumn
+            ? String(localized: "Choose a Table")
+            : ""
+    }
 }
 
 // The control a definition field gets in the inspector. A field the form cannot edit is plain text.

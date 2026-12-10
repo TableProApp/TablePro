@@ -595,6 +595,29 @@ struct ERDiagramSchemaEditsTests {
         #expect(fixture.edits.editedTables == ["orders"])
     }
 
+    @Test("A staged key naming a new column renamed in the inspector holds the save")
+    func saveRefusesAKeyOnARenamedNewColumn() async throws {
+        let fixture = try await Self.makeFixture()
+        defer { fixture.tearDown() }
+        var column = EditableColumnDefinition.placeholder()
+        column.name = "new_id"
+        column.dataType = "integer"
+        try await fixture.edits.addColumn(column, to: "customers")
+        var foreignKey = Self.customerKey()
+        foreignKey.referencedColumns = ["new_id"]
+        try await fixture.edits.addForeignKey(foreignKey, to: "orders")
+
+        let session = try #require(try await fixture.edits.revealColumn("new_id", in: "customers"))
+        var renamed = try #require(session.changeManager.workingColumns.first { $0.name == "new_id" })
+        renamed.name = "account_id"
+        session.changeManager.updateColumn(id: renamed.id, with: renamed)
+
+        #expect(fixture.edits.columnMissingUnderStagedKey() == .missingUnderStagedKey(table: "customers", column: "new_id"))
+        renamed.name = "new_id"
+        session.changeManager.updateColumn(id: renamed.id, with: renamed)
+        #expect(fixture.edits.columnMissingUnderStagedKey() == nil)
+    }
+
     @Test("A key's own column is not renamed while the staged key still names it")
     func renameOfAStagedKeysColumnIsRefused() async throws {
         let fixture = try await Self.makeFixture()

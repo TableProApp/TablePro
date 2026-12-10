@@ -104,6 +104,14 @@ internal enum TableListingPresentation {
         )
     }
 
+    // "0 KB" for an empty table, never the formatter's "Zero KB".
+    internal static func byteText(_ bytes: Int64) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        formatter.allowsNonnumericFormatting = false
+        return formatter.string(fromByteCount: bytes)
+    }
+
     internal static func format(_ value: PluginCellValue, as format: Format) -> PluginCellValue {
         switch format {
         case .text:
@@ -113,7 +121,7 @@ internal enum TableListingPresentation {
             return .text(Int64(count).formatted(.number))
         case .bytes:
             guard let bytes = number(value), bytes >= 0 else { return value }
-            return .text(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
+            return .text(byteText(Int64(bytes)))
         case .kind:
             guard let text = value.asText, !text.isEmpty else { return value }
             return .text(kindTitle(text))

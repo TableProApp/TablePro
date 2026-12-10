@@ -112,7 +112,7 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
             endTableCommentRun()
             undoManager.beginUndoGrouping()
             typingRun = (key, actionName)
-            undoStepCount &+= 1
+            openGroupCounted = false
         }
         isStagingTyping = true
         defer { isStagingTyping = false }
@@ -129,6 +129,8 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
 
     // Moves once per undo step a person starts, so an owner of several managers (the ER diagram) can keep one undo order.
     @Published private(set) var undoStepCount = 0
+    // Whether the open group (a typing run or one undo step of several edits) has been counted yet.
+    private var openGroupCounted = false
 
     /// Mirrors `DataChangeManager.registerUndo`. The `groupingLevel` check is what lets
     /// `performAsOneUndoStep` nest: inside one, a group is already open and this adds to it rather
@@ -140,7 +142,15 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
             if !isStagingTyping { endTypingRun() }
         }
         let opensOwnGroup = !undoManager.groupsByEvent && undoManager.groupingLevel == 0
-        if opensOwnGroup, !undoManager.isUndoing, !undoManager.isRedoing { undoStepCount &+= 1 }
+        // Counted when an action registers, so a run that changed nothing (typing a trimmed space) is no step.
+        if !undoManager.isUndoing, !undoManager.isRedoing {
+            if opensOwnGroup {
+                undoStepCount &+= 1
+            } else if !openGroupCounted {
+                openGroupCounted = true
+                undoStepCount &+= 1
+            }
+        }
         if opensOwnGroup { undoManager.beginUndoGrouping() }
         undoManager.registerUndo(withTarget: self, handler: handler)
         undoManager.setActionName(actionName)
@@ -154,7 +164,7 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
         guard !isHeldForSave else { return }
         endTableCommentRun()
         if !isStagingTyping { endTypingRun() }
-        if undoManager.groupingLevel == 0 { undoStepCount &+= 1 }
+        if undoManager.groupingLevel == 0 { openGroupCounted = false }
         undoManager.beginUndoGrouping()
         defer { undoManager.endUndoGrouping() }
         body()

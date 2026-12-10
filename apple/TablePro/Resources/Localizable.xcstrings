@@ -22796,6 +22796,46 @@
         }
       }
     },
+    "A foreign key staged in this diagram uses “%1$@.%2$@”, which that table no longer has. Change the key or undo the change to the column." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une clé étrangère préparée dans ce diagramme utilise « %1$@.%2$@ », que cette table n’a plus. Modifiez la clé ou annulez la modification de la colonne."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 다이어그램에 준비된 외래 키가 “%1$@.%2$@”을(를) 사용하지만 그 테이블에는 더 이상 없습니다. 키를 변경하거나 열의 변경을 취소하세요."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu diyagramda hazırlanan bir yabancı anahtar “%1$@.%2$@” kullanıyor, ancak o tabloda artık yok. Anahtarı değiştirin veya sütundaki değişikliği geri alın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Một khoá ngoại đang chờ lưu trong sơ đồ này dùng “%1$@.%2$@”, cột mà bảng đó không còn nữa. Hãy sửa khoá hoặc hoàn tác thay đổi của cột."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此图中暂存的外键使用了“%1$@.%2$@”，但该表已没有此列。请修改外键或撤销对该列的更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此圖中暫存的外部鍵使用了「%1$@.%2$@」，但該資料表已沒有此欄位。請修改外部鍵或還原對該欄位的變更。"
+          }
+        }
+      }
+    },
     "A foreign key staged in this diagram uses “%1$@.%2$@”. Save or undo that key before renaming the column." : {
 
     },

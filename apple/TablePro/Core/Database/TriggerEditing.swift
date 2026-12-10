@@ -87,7 +87,8 @@ enum TriggerStatementShape {
         if let index = words.firstIndex(of: "INSTEAD"), words.indices.contains(index + 1), words[index + 1] == "OF" {
             return "INSTEAD OF"
         }
-        return words.first { $0 == "BEFORE" || $0 == "AFTER" } ?? ""
+        if let timing = words.first(where: { $0 == "BEFORE" || $0 == "AFTER" }) { return timing }
+        return words.contains("FOR") ? "AFTER" : ""
     }
 
     static func events(in sql: String) -> String {
@@ -112,6 +113,17 @@ enum TriggerStatementShape {
         "OR", "REPLACE", "ALTER", "CONSTRAINT", "TEMP", "TEMPORARY", "DEFINER", "CURRENT_USER", "="
     ]
     private static let nameModifiers: Set<String> = ["IF", "NOT", "EXISTS"]
+    // Where a trigger's header ends and its body or options begin; SQL Server names the table before the timing.
+    private static let headerEnds: Set<String> = [
+        "AS", "BEGIN", "EXECUTE", "WHEN", "REFERENCING", "FOLLOWS", "PRECEDES", "DECLARE", "WITH"
+    ]
+
+    // OR REPLACE, CONSTRAINT and a MySQL definer in any spelling: DEFINER=CURRENT_USER, DEFINER = 'root'@'%'.
+    private static func isCreateModifier(_ token: String) -> Bool {
+        let upper = token.uppercased()
+        return createModifiers.contains(upper) || upper.hasPrefix("DEFINER") || token.hasPrefix("=")
+            || token.hasPrefix("`") || token.contains("@")
+    }
 
     // The tokens after the CREATE ... TRIGGER keywords, up to ON, so a function's RETURNS trigger before it and a body
     // after it never count.
@@ -119,13 +131,17 @@ enum TriggerStatementShape {
         let tokens = tokenize(sql)
         for (index, token) in tokens.enumerated() where token.uppercased() == "CREATE" {
             var cursor = index + 1
-            while cursor < tokens.count, createModifiers.contains(tokens[cursor].uppercased())
-                || tokens[cursor].hasPrefix("`") || tokens[cursor].contains("@") {
+            while cursor < tokens.count, isCreateModifier(tokens[cursor]) {
                 cursor += 1
             }
             guard cursor < tokens.count, tokens[cursor].uppercased() == "TRIGGER" else { continue }
-            let rest = tokens[(cursor + 1)...]
-            let end = rest.firstIndex { $0.uppercased() == "ON" } ?? rest.endIndex
+            let rest = Array(tokens[(cursor + 1)...])
+            let end = rest.indices.first { position in
+                let word = rest[position].uppercased()
+                // SQL Server's FOR INSERT is a timing; FOR EACH ROW starts the options.
+                if word == "FOR" { return rest.indices.contains(position + 1) && rest[position + 1].uppercased() == "EACH" }
+                return headerEnds.contains(word)
+            } ?? rest.endIndex
             return Array(rest[..<end])
         }
         return nil
@@ -214,10 +230,14 @@ enum TriggerStatementShape {
         return parts
     }
 
+    // A doubled quote inside is one quote of the name: "a""b" is a"b.
     private static func unquoted(_ part: String) -> String {
         guard let first = part.first, let last = part.last, part.count >= 2 else { return part }
+        let inner = String(part.dropFirst().dropLast())
         switch (first, last) {
-        case ("\"", "\""), ("`", "`"), ("[", "]"): return String(part.dropFirst().dropLast())
+        case ("\"", "\""): return inner.replacingOccurrences(of: "\"\"", with: "\"", options: .literal)
+        case ("`", "`"): return inner.replacingOccurrences(of: "``", with: "`", options: .literal)
+        case ("[", "]"): return inner.replacingOccurrences(of: "]]", with: "]", options: .literal)
         default: return part
         }
     }

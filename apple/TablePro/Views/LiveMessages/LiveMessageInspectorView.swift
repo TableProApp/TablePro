@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import TableProPluginKit
 
 // The tab, not its controller: Listen Again gives the tab a new one.
 struct LiveMessageInspectorSource: Equatable {
@@ -63,15 +64,25 @@ struct LiveMessageInspectorView: View {
         }
     }
 
+    // The time in this Mac's clock and calendar, as the list shows it; Copy and Export keep ISO 8601.
     private func facts(of entry: LiveMessageEntry) -> [(label: String, value: String)] {
         LiveMessageExport.columns(for: controller.kind)
             .filter { $0 != .payload }
-            .map { ($0.title, LiveMessageExport.value(of: $0, in: entry)) }
+            .map { column in
+                if column == .time, let message = entry.message {
+                    return (column.title, LiveMessagePayloadText.timeText(message.timestamp))
+                }
+                return (column.title, LiveMessageExport.value(of: column, in: entry))
+            }
             .filter { !$0.value.isEmpty }
     }
 }
 
 enum LiveMessagePayloadText {
+    static func timeText(_ date: Date) -> String {
+        date.formatted(.dateTime.year().month().day().hour().minute().second().secondFraction(.fractional(3)))
+    }
+
     // JSON reads as indented JSON; anything else as it arrived.
     static func readable(_ payload: String) -> String {
         guard let data = payload.data(using: .utf8),

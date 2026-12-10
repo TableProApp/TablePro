@@ -105,6 +105,21 @@ struct StructureTriggerSaveTests {
         #expect(pooled.executedQueries.isEmpty)
     }
 
+    @Test("A reload while triggers are staged waits, so their undo history stays")
+    func reloadWaitsForStagedTriggers() async throws {
+        let (session, _, connection) = try await makeSession()
+        defer { tearDown(connection) }
+        stageEditAndCreate(on: session)
+
+        session.adoptFetchedBaseline()
+
+        #expect(session.changeManager.stagedTriggers.count == 2)
+        #expect(session.changeManager.canUndo)
+        #expect(session.owesRefetch)
+        session.changeManager.undo()
+        #expect(session.changeManager.stagedTriggers.isEmpty)
+    }
+
     // Through the runner rather than Save: Save reports the failure in an alert the unit host never answers.
     @Test("A trigger the server refuses stays staged with the ones after it; the ones before it are written")
     func failureKeepsTheRest() async throws {
