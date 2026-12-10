@@ -46,26 +46,7 @@ internal final class PromptPassphraseProvider: @unchecked Sendable {
 
     // Called on the SSH worker; never hops to the main thread synchronously.
     func providePassphrase() throws -> PassphrasePromptResult? {
-        let request = request
-        let present = present
-        let attempt = attempt
-        let timeoutEndpoint = timeoutEndpoint
-        let registration = PromptRegistration()
-        // No worker to wait on: a caller already on the main thread gets the app-modal form.
-        let answer = Thread.isMainThread
-            ? MainActor.assumeIsolated { SecretPromptAlert(request).askModally() }
-            : MainActorQuestion.ask {
-                await present(request) { prompt in
-                    guard let timeoutEndpoint, let attempt else { return }
-                    registration.id = try? attempt.registerPrompt(for: timeoutEndpoint) { prompt.withdraw() }
-                }
-            }
-        if let id = registration.id {
-            attempt?.unregisterPrompt(id)
-        }
-        if let timeoutEndpoint {
-            try attempt?.check(for: timeoutEndpoint)
-        }
+        let answer = try SSHSecretQuestion.ask(request, attempt: attempt, timeoutEndpoint: timeoutEndpoint, present: present)
         guard let answer, let passphrase = answer.values.first, !passphrase.isEmpty else { return nil }
         return PassphrasePromptResult(passphrase: passphrase, saveToKeychain: answer.remember)
     }
@@ -78,6 +59,42 @@ internal final class PromptPassphraseProvider: @unchecked Sendable {
         let prompt = SecretPromptAlert(request)
         onShow(prompt)
         return await prompt.ask(in: nil)
+    }
+}
+
+// One SSH secret asked from the worker or the main thread. The prompt is registered with the connect timeout before it
+// can be answered, and one the attempt already gave up on goes away as a Cancel, so no prompt outlives its connect.
+internal enum SSHSecretQuestion {
+    static func ask(
+        _ request: SecretPromptRequest,
+        attempt: SSHConnectionAttempt?,
+        timeoutEndpoint: ConnectionTimeoutEndpoint?,
+        present: @escaping @MainActor @Sendable (SecretPromptRequest, @escaping @MainActor (SecretPromptAlert) -> Void) async -> SecretPromptAnswer?
+    ) throws -> SecretPromptAnswer? {
+        let registration = PromptRegistration()
+        let register: @MainActor @Sendable (SecretPromptAlert) -> Void = { prompt in
+            guard let timeoutEndpoint, let attempt else { return }
+            do {
+                registration.id = try attempt.registerPrompt(for: timeoutEndpoint) { prompt.withdraw() }
+            } catch {
+                prompt.withdraw()
+            }
+        }
+        // No worker to wait on: a caller already on the main thread gets the app-modal form.
+        let answer = Thread.isMainThread
+            ? MainActor.assumeIsolated {
+                let prompt = SecretPromptAlert(request)
+                register(prompt)
+                return prompt.askModally()
+            }
+            : MainActorQuestion.ask { await present(request, register) }
+        if let id = registration.id {
+            attempt?.unregisterPrompt(id)
+        }
+        if let timeoutEndpoint {
+            try attempt?.check(for: timeoutEndpoint)
+        }
+        return answer
     }
 }
 

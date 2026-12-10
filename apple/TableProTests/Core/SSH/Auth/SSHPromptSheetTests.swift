@@ -28,17 +28,25 @@ struct SSHPromptSheetTests {
             #expect(request.remembersByDefault)
             return SecretPromptAnswer(values: ["s3cret"], remember: false)
         }
-        let result = await onWorker { try? provider.providePassphrase() }
-        let answer = try #require(result)
-        #expect(answer?.passphrase == "s3cret")
-        #expect(answer?.saveToKeychain == false)
+        let result = await onWorker { Result { try provider.providePassphrase() } }
+        let answer = try #require(try result.get())
+        #expect(answer.passphrase == "s3cret")
+        #expect(answer.saveToKeychain == false)
     }
 
     @Test("Cancel on the passphrase sheet reads as no passphrase")
-    func passphraseCancelled() async {
+    func passphraseCancelled() async throws {
         let provider = PromptPassphraseProvider(keyPath: "/Users/me/.ssh/id_rsa") { _, _ in nil }
-        let result = await onWorker { try? provider.providePassphrase() }
-        #expect(result == .some(nil))
+        let result = await onWorker { Result { try provider.providePassphrase() } }
+        #expect(try result.get() == nil)
+    }
+
+    @Test("A prompt the connect gave up on before it showed never shows")
+    func withdrawnBeforeShowing() async {
+        let prompt = SecretPromptAlert(SecretPromptRequest(title: "Title", message: "Message", fields: []))
+        prompt.withdraw()
+        #expect(await prompt.ask(in: nil) == nil)
+        #expect(prompt.askModally() == nil)
     }
 
     @Test("Keyboard-interactive answers come back in the server's prompt order, masked per echo")

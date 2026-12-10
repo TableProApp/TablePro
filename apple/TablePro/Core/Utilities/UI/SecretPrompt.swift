@@ -35,6 +35,8 @@ internal final class SecretPromptAlert {
     let alert: NSAlert
     let fields: [NSTextField]
     let remember: NSButton?
+    // Set when the connect gave up, possibly before the prompt showed; a withdrawn prompt never shows.
+    private var withdrawn = false
 
     init(_ request: SecretPromptRequest) {
         alert = AlertHelper.makeAlert(AlertContent(
@@ -90,16 +92,19 @@ internal final class SecretPromptAlert {
 
     // On the working window as a sheet, so other windows stay usable while one connection waits (HIG Sheets).
     func ask(in window: NSWindow?) async -> SecretPromptAnswer? {
+        guard !withdrawn else { return nil }
         let response = await AlertHelper.response(to: alert, in: window)
         return response == .alertFirstButtonReturn ? answer : nil
     }
 
     func askModally() -> SecretPromptAnswer? {
-        alert.runModal() == .alertFirstButtonReturn ? answer : nil
+        guard !withdrawn else { return nil }
+        return alert.runModal() == .alertFirstButtonReturn ? answer : nil
     }
 
     // A prompt nobody answers before the connect times out goes away as a Cancel.
     func withdraw() {
+        withdrawn = true
         if let parent = alert.window.sheetParent {
             parent.endSheet(alert.window, returnCode: .abort)
         } else if NSApp.modalWindow === alert.window {

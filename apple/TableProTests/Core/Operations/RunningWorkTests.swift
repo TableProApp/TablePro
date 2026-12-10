@@ -199,12 +199,20 @@ struct RunningWorkTests {
     @Test("With no window holding edits, the review asks nothing")
     func noUnsavedWindowsAsksNothing() async {
         var asked = 0
-        let proceeds = await QuitApproval.reviewUnsavedWindows([]) { _, _ in
+        let proceeds = await QuitApproval.reviewUnsavedWindows([], askReview: { _, _ in
             asked += 1
             return .cancel
-        }
+        })
         #expect(proceeds)
         #expect(asked == 0)
+    }
+
+    // Reviewing a window closes it and ends its sessions, which would roll an open transaction back unasked.
+    @Test("With a transaction open, the quit closes no window to review it and asks in its own order")
+    func openTransactionSkipsTheReview() {
+        #expect(QuitApproval.reviewsWindows(count: 2, holdsTransactions: false))
+        #expect(!QuitApproval.reviewsWindows(count: 2, holdsTransactions: true))
+        #expect(!QuitApproval.reviewsWindows(count: 0, holdsTransactions: false))
     }
 
     @Test("The quit a relaunch starts still asks the connection editors")

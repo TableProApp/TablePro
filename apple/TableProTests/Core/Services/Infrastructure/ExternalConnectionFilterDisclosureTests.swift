@@ -11,9 +11,17 @@ struct ExternalConnectionFilterDisclosureTests {
         )
     }
 
-    private func shownFilter(in alert: NSAlert) -> String? {
+    // The accessory holds everything the link's sender wrote: the filter first, then the target.
+    private func shownText(in alert: NSAlert) -> String {
         let scroll = alert.accessoryView as? NSScrollView
-        return (scroll?.documentView as? NSTextView)?.string
+        return (scroll?.documentView as? NSTextView)?.string ?? ""
+    }
+
+    private func shownFilter(in alert: NSAlert) -> String? {
+        let text = shownText(in: alert)
+        let header = String(localized: "Filter:") + "\n"
+        guard text.hasPrefix(header) else { return nil }
+        return text.dropFirst(header.count).components(separatedBy: "\n\n").first
     }
 
     @Test("The whole condition is shown, however long")
@@ -50,8 +58,8 @@ struct ExternalConnectionFilterDisclosureTests {
         let alert = ExternalConnectionAlertPrompt.makeAlert(
             for: connection(), filter: .condition("id > 0"), offerAlwaysAllow: false
         )
-        #expect(alert.informativeText.contains("127.0.0.1:5432"))
-        #expect(alert.informativeText.contains("shop"))
+        #expect(shownText(in: alert).contains("127.0.0.1:5432"))
+        #expect(shownText(in: alert).contains("shop"))
         #expect(alert.buttons.count == 2)
     }
 
@@ -64,12 +72,23 @@ struct ExternalConnectionFilterDisclosureTests {
         let box = try #require(alert.accessoryView as? NSScrollView)
         #expect(box.scrollerStyle == .legacy)
         #expect(box.autohidesScrollers)
-        #expect(shownFilter(in: alert) == padded)
+        #expect(shownText(in: alert).hasPrefix(String(localized: "Filter:") + "\n" + padded))
     }
 
-    @Test("A link without a filter shows no filter box")
-    func noFilterNoAccessory() {
+    @Test("A link without a filter shows no filter")
+    func noFilterNoFilterSection() {
         let alert = ExternalConnectionAlertPrompt.makeAlert(for: connection(), offerAlwaysAllow: true)
-        #expect(alert.accessoryView == nil)
+        #expect(shownFilter(in: alert) == nil)
+        #expect(shownText(in: alert).contains("127.0.0.1:5432"))
+    }
+
+    @Test("A line break in the user name cannot draw a filter the link does not carry")
+    func userNameCannotForgeAFilter() {
+        var forged = connection()
+        forged.username = "alice\n\n" + String(localized: "Filter:") + "\nstatus = 'active'"
+        let alert = ExternalConnectionAlertPrompt.makeAlert(for: forged, filter: .condition("id > 0"), offerAlwaysAllow: false)
+        let lines = shownText(in: alert).components(separatedBy: "\n")
+        #expect(lines.filter { $0 == String(localized: "Filter:") }.count == 1)
+        #expect(shownFilter(in: alert) == "id > 0")
     }
 }

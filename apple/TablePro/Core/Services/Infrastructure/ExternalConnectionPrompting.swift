@@ -65,9 +65,11 @@ internal struct ExternalConnectionAlertPrompt: ExternalConnectionPrompting {
             suppression: offerAlwaysAllow ? String(localized: "Always allow links to this server") : nil
         ))
         // The link's sender wrote every line here, so it is shown whole, scrolled and with invisible characters marked.
-        var text = details(for: connection).joined(separator: "\n")
+        // The filter, which runs on open, comes first, and each field stays on one line, so a padded or multi-line user
+        // name can neither push the filter out of view nor draw one that is not there.
+        var text = details(for: connection).map(LoadableExtensionPrompt.singleLine).joined(separator: "\n")
         if let filter {
-            text += "\n\n" + String(localized: "Filter:") + "\n" + filter.displayText
+            text = String(localized: "Filter:") + "\n" + filter.displayText + "\n\n" + text
         }
         alert.accessoryView = AlertHelper.revealedTextAccessory(text, for: alert)
         return alert

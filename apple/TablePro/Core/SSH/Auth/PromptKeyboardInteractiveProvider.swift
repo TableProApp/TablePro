@@ -28,25 +28,7 @@ internal final class PromptKeyboardInteractiveProvider: KeyboardInteractivePromp
 
     func provideResponses(for challenge: KeyboardInteractiveChallenge, attempt promptAttempt: Int) throws -> [String] {
         let request = Self.request(for: challenge, attempt: promptAttempt)
-        let present = present
-        let attempt = attempt
-        let timeoutEndpoint = timeoutEndpoint
-        let registration = PromptRegistration()
-        // No worker to wait on: a caller already on the main thread gets the app-modal form.
-        let answer = Thread.isMainThread
-            ? MainActor.assumeIsolated { SecretPromptAlert(request).askModally() }
-            : MainActorQuestion.ask {
-                await present(request) { prompt in
-                    guard let timeoutEndpoint, let attempt else { return }
-                    registration.id = try? attempt.registerPrompt(for: timeoutEndpoint) { prompt.withdraw() }
-                }
-            }
-        if let id = registration.id {
-            attempt?.unregisterPrompt(id)
-        }
-        if let timeoutEndpoint {
-            try attempt?.check(for: timeoutEndpoint)
-        }
+        let answer = try SSHSecretQuestion.ask(request, attempt: attempt, timeoutEndpoint: timeoutEndpoint, present: present)
         guard let answer else {
             throw SSHTunnelError.authenticationFailed(reason: .cancelled)
         }

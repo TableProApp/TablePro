@@ -208,7 +208,7 @@ extension DatabaseManager {
                 if promptsForPassword {
                     promptedPasswords[promptCacheKey] = passwordOverride
                     if PasswordPromptRecord.current?.remember == true {
-                        rememberPromptedPassword(passwordOverride, for: connection.id)
+                        rememberPromptedPassword(passwordOverride, for: connection)
                     }
                 }
             }
@@ -296,13 +296,19 @@ extension DatabaseManager {
             && ConnectionStorage.shared.loadConnections().contains { $0.id == connection.id }
     }
 
-    // The person ticked Remember in Keychain and the server took the password: store it and stop asking.
-    func rememberPromptedPassword(_ password: String, for connectionId: UUID) {
-        guard var stored = ConnectionStorage.shared.loadConnections().first(where: { $0.id == connectionId }),
-              stored.promptForPassword
+    // The person ticked Remember in Keychain and the server took the password. It is kept only while the saved record
+    // still dials where it was typed for, since sync or another window can repoint it during the prompt, and the prompt
+    // stays on unless the Keychain took the password.
+    func rememberPromptedPassword(_ password: String, for dialed: DatabaseConnection) {
+        let storage = ConnectionStorage.shared
+        guard let stored = storage.loadConnections().first(where: { $0.id == dialed.id }),
+              stored.promptForPassword,
+              stored.credentialMode == .inline,
+              stored.username == dialed.username,
+              stored.dialedDestination.digest == dialed.dialedDestination.digest,
+              storage.savePassword(password, for: dialed.id)
         else { return }
-        stored.promptForPassword = false
-        ConnectionStorage.shared.updateConnection(stored, password: password)
+        storage.mutateConnections(ids: [dialed.id]) { $0.promptForPassword = false }
     }
 
     // A profile set to ask every time asks once for every connection on it. Any other answer is kept per

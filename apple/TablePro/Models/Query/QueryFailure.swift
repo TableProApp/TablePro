@@ -54,9 +54,15 @@ struct QueryFailure: Equatable {
         self.kind = Self.kind(sqlState: state, text: primary.lowercased())
     }
 
-    // Fix with AI helps with the statement's own text, never an outage, a refusal or the data's rules.
+    // Fix with AI helps with the statement's own text, never an outage, a refusal or the data's rules. Past the kinds it
+    // names, SQLSTATE class 42 is the statement's (a missing GROUP BY, a type mismatch), and an engine that sends no
+    // SQLSTATE has had its outages and refusals named by their words already.
     var isStatementError: Bool {
-        kind == .syntax || kind == .unknownName
+        switch kind {
+        case .syntax, .unknownName: true
+        case .other: sqlState.map { $0.hasPrefix("42") } ?? true
+        case .constraint, .permission, .connectionLost: false
+        }
     }
 
     var title: String {
@@ -78,8 +84,9 @@ struct QueryFailure: Equatable {
         }
     }
 
+    // Show Details carries the whole diagnostic, the first line too, so Copy Details copies what the server said.
     var presentation: ErrorPresentation {
-        ErrorPresentation(title: title, message: primary, details: details)
+        ErrorPresentation(title: title, message: primary, details: ([primary] + [details].compactMap { $0 }).joined(separator: "\n"))
     }
 
     private static func withoutSeverity(_ line: String) -> String {

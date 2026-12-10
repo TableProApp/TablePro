@@ -3,6 +3,7 @@
 //  TableProTests
 //
 
+import Foundation
 @testable import TablePro
 import TableProUIModels
 import Testing
@@ -64,6 +65,22 @@ struct QueryFailureTests {
         #expect(!QueryFailure(message: "Not connected to database").isStatementError)
         #expect(!QueryFailure(message: "UNIQUE constraint failed: users.email").isStatementError)
         #expect(!QueryFailure(message: "permission denied for table orders (SQLSTATE: 42501)").isStatementError)
+        let grouping = QueryFailure(
+            message: "ERROR:  column \"orders.customer_id\" must appear in the GROUP BY clause (SQLSTATE: 42803)"
+        )
+        #expect(grouping.kind == .other)
+        #expect(grouping.isStatementError)
+        #expect(!QueryFailure(message: "division by zero (SQLSTATE: 22012)").isStatementError)
+    }
+
+    @Test("Show Details carries the whole diagnostic, so Copy Details copies the first line too")
+    func detailsCarryTheWholeDiagnostic() throws {
+        let failure = QueryFailure(message: "ERROR:  column \"total\" does not exist\nLINE 5: HAVING total > 100\n               ^ (SQLSTATE: 42703)")
+        let details = try #require(failure.presentation.details)
+        #expect(details.hasPrefix(failure.primary))
+        #expect(details.contains("LINE 5"))
+        #expect(details.contains("SQLSTATE: 42703"))
+        #expect(QueryFailure(message: "no such table: prodcts").presentation.details == "no such table: prodcts")
     }
 
     @Test("A driver's error code moves to the details")

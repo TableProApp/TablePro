@@ -47,12 +47,15 @@ internal enum QuitApproval {
     }
 
     // One window asks its own Save, Don't Save, Cancel; two or more get AppKit's Review Changes. False is Cancel.
+    // A reviewed window closes, which ends its sessions, and the server rolls back a transaction a closed session held.
+    // So with one open, the quit asks in its own order instead: the transaction first, then the edits.
     internal static func reviewUnsavedWindows(
         _ windows: [UnsavedWindow] = QuitApproval.windowsWithUnsavedWork(),
+        holdsTransactions: @MainActor () -> Bool = { !DatabaseManager.shared.sessionTransactions.holds.isEmpty },
         askReview: @MainActor (Int, NSWindow?) async -> WindowCloseReview.Answer = WindowCloseReview.askBeforeQuitting(windowCount:anchor:)
     ) async -> Bool {
         EditorEventRouter.shared.flushAllPendingText()
-        guard !windows.isEmpty else { return true }
+        guard reviewsWindows(count: windows.count, holdsTransactions: holdsTransactions()) else { return true }
         // A quit can come from outside the app, and a background process has no Dock icon to reach the alert by.
         AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
         guard windows.count > 1 else {
@@ -70,6 +73,10 @@ internal enum QuitApproval {
             }
             return true
         }
+    }
+
+    internal static func reviewsWindows(count: Int, holdsTransactions: Bool) -> Bool {
+        count > 0 && !holdsTransactions
     }
 
     private static func review(_ entry: UnsavedWindow) async -> Bool {

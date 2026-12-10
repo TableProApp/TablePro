@@ -267,14 +267,26 @@ final class AlertHelper {
             window.orderOut(nil)
             AppActivationPolicyController.shared.reevaluate(excluding: window)
         }
+        // A sheet that ends any other way, or a parent window that closes under it, withdraws the request as a refusal.
+        var parentClosing: (any NSObjectProtocol)?
         if let parent {
-            parent.beginCriticalSheet(window, completionHandler: nil)
+            parentClosing = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification,
+                object: parent,
+                queue: .main
+            ) { [weak gate] _ in
+                MainActor.assumeIsolated { gate?.cancel() }
+            }
+            parent.beginCriticalSheet(window) { [weak gate] _ in gate?.cancel() }
         } else {
             window.level = .modalPanel
             window.center()
             window.makeKeyAndOrderFront(nil)
         }
         let response = (try? await gate.value()) ?? .abort
+        if let parentClosing {
+            NotificationCenter.default.removeObserver(parentClosing)
+        }
         withExtendedLifetime(responder) {}
         return response
     }
