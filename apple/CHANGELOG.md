@@ -54,6 +54,9 @@ Connection windows no longer join window tabs.
 
 - Approval prompts for a synced or team connection showed a password or token typed into its URL or host. ([#4854](https://github.com/TableProApp/TablePro/pull/4854))
 - The Team Library conflict sheet showed a password or token typed into a URL, host or driver field. ([#4860](https://github.com/TableProApp/TablePro/pull/4860))
+- An AWS SSM target starting with file:// made the AWS CLI read that file and send its contents to AWS. ([#4945](https://github.com/TableProApp/TablePro/pull/4945))
+- An AWS SSM target or secret ID starting with http:// made AWS CLI version 1 fetch that URL and send what it got to AWS. ([#4953](https://github.com/TableProApp/TablePro/pull/4953))
+- An AWS Secrets Manager secret ID starting with file:// made the AWS CLI read that file and send its contents to AWS. ([#4953](https://github.com/TableProApp/TablePro/pull/4953))
 
 
 ## [0.89.0](https://github.com/TableProApp/TablePro/releases/tag/v0.89.0) - 2026-12-04
