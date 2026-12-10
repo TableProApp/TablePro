@@ -130,6 +130,23 @@ public sealed class ScriptLog
 
     public ScriptLine? FirstFailure => _lines.FirstOrDefault(line => line.IsFailure);
 
+    // Where the grid goes once the kept limit lets go of the rows it showed.
+    public int? NewestHeld
+    {
+        get
+        {
+            var index = _lines.FindLastIndex(line => line is { Kind: ScriptLineKind.Rows, Released: false });
+            return index >= 0 ? index : null;
+        }
+    }
+
+    // The line a set's rows came on; null for a set the log does not list.
+    public int? LineOf(int setIndex)
+    {
+        var index = _lines.FindIndex(line => line.SetIndex == setIndex);
+        return index >= 0 ? index : null;
+    }
+
     // The first failure, else the first result with rows, else the first line; null for an empty list.
     public int? FirstToShow
     {

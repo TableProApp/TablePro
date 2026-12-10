@@ -576,6 +576,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             }
 
             AddLines(first);
+            LetGoOf(log, released);
             for (var index = first; index < log.Lines.Count; index++)
             {
                 if (log.Lines[index].Entry is { } entry && entry is ScriptEntry.Notice or ScriptEntry.NoticeLimitReached)
@@ -672,6 +673,50 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         }
 
         ShowResultViews();
+    }
+
+    // The lines of the sets the kept limit let go of say so, and a grid that showed one moves to the newest held.
+    private void LetGoOf(ScriptLog log, IReadOnlyList<int> released)
+    {
+        var shown = _picked?.Result.SetIndex;
+        var showsReleased = false;
+        foreach (var set in released)
+        {
+            if (log.LineOf(set) is { } index)
+            {
+                RefreshLine(index);
+            }
+
+            showsReleased |= set == shown;
+        }
+
+        if (showsReleased && log.NewestHeld is { } newest)
+        {
+            PickLine(newest);
+        }
+    }
+
+    private void RefreshLine(int index)
+    {
+        if (_log is not { } log || index >= ScriptList.Items.Count)
+        {
+            return;
+        }
+
+        var selected = ScriptList.SelectedIndex == index;
+        _listing = true;
+        try
+        {
+            ScriptList.Items[index] = LineItem(log.Lines[index]);
+            if (selected)
+            {
+                ScriptList.SelectedIndex = index;
+            }
+        }
+        finally
+        {
+            _listing = false;
+        }
     }
 
     private void OnScriptLinePicked(object sender, SelectionChangedEventArgs e)

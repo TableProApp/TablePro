@@ -102,6 +102,21 @@ public sealed class ScriptLogTests
         Assert.Equal<int>([0], released);
         Assert.True(log.Lines[0].Released);
         Assert.False(log.Lines[2].Released);
+        Assert.Equal(0, log.LineOf(0));
+        Assert.Equal(2, log.LineOf(2));
+        Assert.Null(log.LineOf(7));
+        // The grid that showed the first set moves to the newest one still held.
+        Assert.Equal(2, log.NewestHeld);
+    }
+
+    [Fact]
+    public void NothingIsHeldBeforeAnyRowsCome()
+    {
+        var log = new ScriptLog(Text, Batches, [], kept: 1);
+
+        log.Apply(FakeScriptRun.Batch(0, BatchVerdict.Completed, new ScriptEntry.Command(1)), out _);
+
+        Assert.Null(log.NewestHeld);
     }
 
     [Fact]
