@@ -270,11 +270,12 @@ nonisolated enum PostgreSQLSchemaQueries {
         SELECT
             schemaname as schema,
             relname as name,
-            'TABLE' as kind,
+            (SELECT CASE c.relkind WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'p' THEN 'PARTITIONED TABLE' ELSE 'TABLE' END
+                FROM pg_catalog.pg_class c WHERE c.oid OPERATOR(pg_catalog.=) relid) as kind,
             n_live_tup as estimated_rows,
-            pg_catalog.pg_size_pretty(pg_catalog.pg_total_relation_size(relid)) as total_size,
-            pg_catalog.pg_size_pretty(pg_catalog.pg_relation_size(relid)) as data_size,
-            pg_catalog.pg_size_pretty(pg_catalog.pg_indexes_size(relid)) as index_size,
+            pg_catalog.pg_total_relation_size(relid) as total_size,
+            pg_catalog.pg_relation_size(relid) as data_size,
+            pg_catalog.pg_indexes_size(relid) as index_size,
             pg_catalog.obj_description(relid, 'pg_class') as comment
         FROM pg_catalog.pg_stat_user_tables
         WHERE schemaname OPERATOR(pg_catalog.=) \(PostgreSQLObjectQueries.quoteLiteral(schema))

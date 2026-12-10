@@ -249,9 +249,11 @@ extension DataGridViewController {
         let databaseType = editingDatabaseType ?? .mysql
         let scope = userDefinedTypeScope
         let current = cell.value.asText ?? ""
+        let heading = editorHeading(for: cell)
         presentTypedPopover(for: cell, edits: true) { dismiss in
             UserDefinedTypeAwarePicker(scope: scope) { userDefinedTypes in
                 TypePickerContentView(
+                    heading: heading,
                     databaseType: databaseType,
                     currentValue: current,
                     userDefinedTypes: userDefinedTypes,

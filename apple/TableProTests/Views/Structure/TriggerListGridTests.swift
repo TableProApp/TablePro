@@ -83,13 +83,15 @@ struct TriggerListGridTests {
         #expect(state.displayed(triggers).isEmpty)
     }
 
-    @Test("Enabled reads YES or NO, blank where the engine does not say, and only when some trigger says")
+    @Test("Enabled is a checkbox, none where the engine does not say, and the column only when some trigger says")
     func enabledColumn() {
         #expect(TriggerListColumns.titles(showsEnabled: false).count == 3)
         #expect(TriggerListColumns.titles(showsEnabled: true).count == 4)
-        #expect(TriggerListColumns.values(for: triggers[0], showsEnabled: true) == ["trg_b", "BEFORE", "UPDATE", "YES"])
-        #expect(TriggerListColumns.values(for: triggers[1], showsEnabled: true).last == "NO")
-        #expect(TriggerListColumns.values(for: triggers[2], showsEnabled: true).last?.isEmpty == true)
+        #expect(TriggerListColumns.values(for: triggers[0], showsEnabled: true) == ["trg_b", "BEFORE", "UPDATE", ""])
+        #expect(TriggerListColumns.checks(for: triggers[0], showsEnabled: true) == [TriggerListColumns.enabledColumn: true])
+        #expect(TriggerListColumns.checks(for: triggers[1], showsEnabled: true) == [TriggerListColumns.enabledColumn: false])
+        #expect(TriggerListColumns.checks(for: triggers[2], showsEnabled: true).isEmpty)
+        #expect(TriggerListColumns.checks(for: triggers[0], showsEnabled: false).isEmpty)
         #expect(TriggerListColumns.values(for: triggers[0], showsEnabled: false) == ["trg_b", "BEFORE", "UPDATE"])
     }
 

@@ -35,6 +35,12 @@ internal struct RowInspectorContext: Equatable {
     // Set on an object, user type or ER tab, which has no rows: the inspector then shows the object's facts.
     internal var object: ObjectInspectorSource?
 
+    // Set while a chart is on screen; the inspector then holds its type and axes.
+    internal var chart: ResultChartInspectorSource?
+
+    // Set on a Live Messages tab; the inspector then shows the selected message.
+    internal var liveMessage: LiveMessageInspectorSource?
+
     internal static let empty = RowInspectorContext(
         subject: .empty,
         hasRow: false,

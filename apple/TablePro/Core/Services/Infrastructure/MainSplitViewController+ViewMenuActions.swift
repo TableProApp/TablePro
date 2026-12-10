@@ -108,6 +108,12 @@ extension MainSplitViewController {
         commandActions?.toggleWrapText()
     }
 
+    @objc func setChangesLayout(_ sender: Any?) {
+        guard let raw = (sender as? NSMenuItem)?.representedObject as? String,
+              let layout = TextDiffLayout(rawValue: raw) else { return }
+        AppStorageEnvironment.shared.defaults.set(layout.rawValue, forKey: TextDiffLayout.preferenceKey)
+    }
+
     // Command-Y, Safari's History key, reveals the History navigator beside its Control-Command-3.
     @objc func showQueryHistory(_ sender: Any?) {
         revealNavigator(.history)

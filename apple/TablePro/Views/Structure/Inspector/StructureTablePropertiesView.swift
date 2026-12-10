@@ -51,8 +51,6 @@ struct StructureTablePropertiesView: View {
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(.subheadline)
-            .controlSize(.small)
         }
     }
 }
@@ -88,7 +86,6 @@ private struct StructureTableCommentSection: View {
     var body: some View {
         if let field {
             VStack(alignment: .leading, spacing: 6) {
-                StructureInspectorSectionHeader(title: String(localized: "Table"))
                 VStack(alignment: .leading, spacing: 10) {
                     StructureInspectorRow(
                             label: String(localized: "Comment"),
@@ -96,7 +93,6 @@ private struct StructureTableCommentSection: View {
                         ) {
                         TextField(field.placeholder, text: text, axis: .vertical)
                             .lineLimit(2...6)
-                            .textFieldStyle(.squareBorder)
                             .disabled(!field.isEditable)
                             .focused($isFocused)
                             .onSubmit { changeManager.endTableCommentRun() }
@@ -363,7 +359,6 @@ private struct StructureTableOptionsSection: View {
             ) {
             TextField(String(localized: "Next Auto Increment"), text: counterBinding)
                 .labelsHidden()
-                .textFieldStyle(.squareBorder)
                 .focused($isCounterFocused)
                 .disabled(!isEditable || !isCounterConfirmed)
                 .accessibilityLabel(String(localized: "Next Auto Increment"))

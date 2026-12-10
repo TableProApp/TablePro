@@ -80,6 +80,36 @@ enum TriggerStatementShape {
         }
         return false
     }
+
+    // The timing and events of a trigger text not yet on the server, for its row in the list.
+    static func timing(in sql: String) -> String {
+        let words = upperWords(sql)
+        if let index = words.firstIndex(of: "INSTEAD"), words.indices.contains(index + 1), words[index + 1] == "OF" {
+            return "INSTEAD OF"
+        }
+        return words.first { $0 == "BEFORE" || $0 == "AFTER" } ?? ""
+    }
+
+    static func events(in sql: String) -> String {
+        let events: Set<String> = ["INSERT", "UPDATE", "DELETE", "TRUNCATE"]
+        var seen: [String] = []
+        for word in upperWords(sql).prefix(40) where events.contains(word) && !seen.contains(word) {
+            seen.append(word)
+        }
+        return seen.joined(separator: ", ")
+    }
+
+    // Up to the first ON, where the header ends and the body could repeat the same words.
+    private static func upperWords(_ sql: String) -> [String] {
+        let words = sql.split { !($0.isLetter || $0.isNumber || $0 == "_") }.map { $0.uppercased() }
+        // The CREATE ... TRIGGER header, not a function's RETURNS trigger before it.
+        guard let triggerIndex = words.indices.first(where: { index in
+            words[index] == "TRIGGER" && words[max(0, index - 4)..<index].contains("CREATE")
+        }) else { return [] }
+        let header = words[triggerIndex...]
+        let end = header.firstIndex(of: "ON") ?? header.endIndex
+        return Array(header[..<end])
+    }
 }
 
 struct TriggerApplyPlan: Equatable, Sendable {

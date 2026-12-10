@@ -118,8 +118,8 @@ final class StructureRowProvider {
             let deleteActions = dialect.deleteActions.isEmpty ? [.noAction] : dialect.deleteActions
             let updateActions = dialect.updateActions.isEmpty ? [.noAction] : dialect.updateActions
             return [
-                5: GridMenuOption.values(deleteActions.map(\.rawValue)),
-                6: GridMenuOption.values(updateActions.map(\.rawValue))
+                5: deleteActions.map { GridMenuOption.value(title: $0.title, sql: $0.rawValue) },
+                6: updateActions.map { GridMenuOption.value(title: $0.title, sql: $0.rawValue) }
             ]
         case .indexes:
             return [3: GridMenuOption.values(Self.booleanOptions)]

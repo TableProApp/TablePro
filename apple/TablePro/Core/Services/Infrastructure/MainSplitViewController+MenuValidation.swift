@@ -848,6 +848,7 @@ extension MainSplitViewController: NSMenuItemValidation {
         if action == #selector(toggleInspector(_:)) { return canToggleTrailingPane }
         if action == #selector(toggleAssistant(_:)) { return canToggleAssistant }
         if action == #selector(setResultView(_:)) { return canShowResultView(menuItem) }
+        if action == #selector(setChangesLayout(_:)) { return commandActions?.showsVersionHistory == true }
         if action == #selector(setSafeModeLevel(_:)) { return canChooseSafeModeLevel(menuItem) }
         if action == #selector(setTableAutoRefreshInterval(_:)) { return canSetTableAutoRefresh }
         if action == #selector(retryConnection) { return canReconnect }
@@ -982,6 +983,9 @@ extension MainSplitViewController: NSMenuItemValidation {
             setState(commandActions?.wrapsGridText == true ? .on : .off, on: menuItem)
         case #selector(setResultView(_:)):
             setState(isCurrentResultView(menuItem) ? .on : .off, on: menuItem)
+        case #selector(setChangesLayout(_:)):
+            let current = AppStorageEnvironment.shared.defaults.string(forKey: TextDiffLayout.preferenceKey) ?? TextDiffLayout.split.rawValue
+            setState((menuItem.representedObject as? String) == current ? .on : .off, on: menuItem)
         case #selector(toggleManualCommit(_:)):
             applyManualCommitState(to: menuItem)
         case #selector(toggleShowAllContainers(_:)):

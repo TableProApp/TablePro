@@ -110,6 +110,8 @@ enum ActiveSheet: Identifiable {
     case share(ShareRequest)
     // Carries the tab: the rules apply to the result it was opened over, whichever tab is selected later.
     case highlightRules(tabId: UUID)
+    // Live Messages and Routine Debug ask from a task and await the answer (RoutineDebugSheet).
+    case awaited(AwaitedSheet)
 
     var id: String {
         switch self {
@@ -143,6 +145,7 @@ enum ActiveSheet: Identifiable {
         case .generateRows(let session): "generateRows-\(session.id.uuidString)"
         case .share(let request): "share-\(request.id.uuidString)"
         case .highlightRules(let tabId): "highlightRules-\(tabId.uuidString)"
+        case .awaited(let sheet): "awaited-\(sheet.id.uuidString)"
         }
     }
 }
@@ -340,6 +343,8 @@ final class MainContentCoordinator: ObservableObject {
     let editorUndoHistories = EditorUndoHistories()
     // Here rather than in the plan view: the inspector reads the selected step while the plan is on screen.
     let queryPlanViewStates = QueryPlanViewStateStore()
+    // One per tab, so a chart's options outlive the view and the inspector edits the tab it shows.
+    var chartOptions: [UUID: ResultChartOptionsModel] = [:]
     // Published because the inspector rebuilds its snapshot from it (load, comment refetch, rename).
     @Published var tableMetadataCache: [UUID: TableMetadataCacheEntry] = [:]
     @Published var tableMetadataFailures: [UUID: TableMetadataFailure] = [:]

@@ -267,6 +267,9 @@ struct MainContentView: View {
             ShareSheet(model: .live(request))
         case .highlightRules(let tabId):
             highlightRulesSheet(tabId: tabId)
+        case .awaited(let sheet):
+            sheet.content
+                .onDisappear { sheet.dismissed() }
         case .exportDialog, .exportQueryResults, .exportDataSource, .importDialog, .rowImport, .rowImportBatch,
              .transferTables, .backupDatabase, .restoreDatabase:
             transferSheetContent(for: sheet, dismiss: dismissBinding)

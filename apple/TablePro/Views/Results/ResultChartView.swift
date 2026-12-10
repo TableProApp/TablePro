@@ -45,6 +45,8 @@ struct ResultChartView: View {
     let resultSetId: UUID
     let dataRevision: Int
     let isUnlocked: Bool
+    // The inspector's chart options read what this view resolves and draws.
+    var options: ResultChartOptionsModel?
     var onShowData: (@MainActor () -> Void)?
 
     @State private var state = ResultPaneProjectionState<ResultChartProjection, ResultChartProjectionKey>()
@@ -77,17 +79,8 @@ struct ResultChartView: View {
     var body: some View {
         Group {
             if isUnlocked {
-                VStack(spacing: 0) {
-                    ResultChartToolbar(
-                        configuration: $configuration,
-                        columns: columns,
-                        resolved: resolved,
-                        projection: shownProjection
-                    )
-                    Divider()
-                    content
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Color.clear
             }
@@ -96,6 +89,16 @@ struct ResultChartView: View {
         .task(id: projectionKey) {
             await rebuild(for: projectionKey)
         }
+        .task(id: OptionsKey(configuration: configuration, columns: columns)) {
+            options?.show(configuration: configuration, columns: columns, resolved: resolved)
+        }
+        .onChange(of: shownProjection?.loadedRowCount) { _ in options?.show(projection: shownProjection) }
+        .onAppear { options?.show(projection: shownProjection) }
+    }
+
+    private struct OptionsKey: Equatable {
+        let configuration: ResultChartConfiguration
+        let columns: [ResultChartColumn]
     }
 
     @ViewBuilder
@@ -147,5 +150,6 @@ struct ResultChartView: View {
         }
         guard !Task.isCancelled else { return }
         state.commit(output, for: expectedKey)
+        options?.show(projection: state.projection(for: expectedKey))
     }
 }

@@ -65,6 +65,11 @@ final class ERDiagramViewModel: ObservableObject {
         didSet { rebuildVisibleGraph() }
     }
 
+    // Views and materialized views are drawn by default, as they always were; hiding them leaves the tables.
+    @Published var showsViews = true {
+        didSet { rebuildVisibleGraph() }
+    }
+
     // Only where the lines meet the tables changes, so the tables stay where they are.
     @Published var connectsColumns = true
 
@@ -111,7 +116,7 @@ final class ERDiagramViewModel: ObservableObject {
 
     weak var coordinator: MainContentCoordinator?
     var tabId: UUID?
-    @Published var editSheet: ERDiagramEditSheet?
+    @Published var inspectedTable: String?
     @Published private(set) var hasStagedEdits = false
     @Published private(set) var stagedSummary = PendingChangeSummary()
     @Published private(set) var isSavingEdits = false
@@ -508,6 +513,12 @@ final class ERDiagramViewModel: ObservableObject {
         let staged = editsStorage?.tableEdits() ?? [:]
         var projected = ERDiagramStagedOverlay.apply(staged, to: fullGraph)
             .projected(collapseJunctions: collapseJunctions)
+        if !showsViews {
+            projected = projected.hiding { [objectKinds] node in
+                let kind = objectKinds[CatalogName(node.tableName)] ?? .table
+                return kind == .view || kind == .materializedView
+            }
+        }
         projected.nodes = projected.nodes.map { node in
             var updated = node
             updated.displayColumns = isCompactMode

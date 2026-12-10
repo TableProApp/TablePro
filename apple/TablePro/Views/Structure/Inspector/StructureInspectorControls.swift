@@ -13,6 +13,8 @@ struct StructureInspectorTextField: View {
     let value: String
     let revision: Int
     var isMultiline = false
+    // The types offered while typing in a type field; the field's own text filters them once it differs from the value.
+    var suggestions: TypeSuggestions?
     // Moved by a pick from a menu beside the field: the field shows the picked value even while it has focus.
     var resetToken = 0
     let onType: (String) -> Void
@@ -33,7 +35,6 @@ struct StructureInspectorTextField: View {
 
     var body: some View {
         field
-            .textFieldStyle(.squareBorder)
             .autocorrectionDisabled(true)
             .focused($isFocused)
             .onAppear(perform: seed)
@@ -73,6 +74,7 @@ struct StructureInspectorTextField: View {
         } else {
             TextField(text: $draft, prompt: Text(verbatim: "")) { Text(label) }
                 .labelsHidden()
+                .typeSuggestions(suggestions, query: draft == latest ? "" : draft)
         }
     }
 
@@ -82,55 +84,6 @@ struct StructureInspectorTextField: View {
         draft = value
         base = value
         latest = value
-    }
-}
-
-// Free text with the engine's types and the database's own types to pick from, grouped as the grid's type picker
-// groups them.
-struct StructureInspectorTypeField: View {
-    let value: String
-    let revision: Int
-    let label: String
-    let identifier: String
-    let databaseType: DatabaseType
-    let scope: DatabaseScope?
-    let onType: (String) -> Void
-    let onPick: (String) -> Void
-    let onEnd: () -> Void
-
-    var body: some View {
-        UserDefinedTypeAwarePicker(scope: scope) { userDefinedTypes in
-            StructureInspectorSuggestionField(
-                label: label,
-                value: value,
-                revision: revision,
-                identifier: identifier,
-                groups: Self.groups(userDefinedTypes: userDefinedTypes, databaseType: databaseType),
-                onType: onType,
-                onPick: onPick,
-                onEnd: onEnd
-            )
-        }
-    }
-
-    static func groups(userDefinedTypes: [String], databaseType: DatabaseType) -> [StructureInspectorChoices.ItemGroup] {
-        var categories = PluginManager.shared.columnTypesByCategory(for: databaseType)
-            .sorted { $0.key < $1.key }
-            .map { (name: $0.key, types: $0.value) }
-        if !userDefinedTypes.isEmpty {
-            categories.insert((name: String(localized: "User-Defined"), types: userDefinedTypes), at: 0)
-        }
-        var nextID = 0
-        var groups: [StructureInspectorChoices.ItemGroup] = []
-        for (offset, category) in categories.enumerated() {
-            var items: [StructureInspectorChoices.Item] = []
-            for type in category.types {
-                items.append(StructureInspectorChoices.Item(id: nextID, title: type, value: type))
-                nextID += 1
-            }
-            groups.append(StructureInspectorChoices.ItemGroup(id: offset, header: category.name, items: items))
-        }
-        return groups
     }
 }
 
@@ -197,6 +150,7 @@ struct StructureInspectorRow<Control: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label)
+                .font(.subheadline)
                 .fontWeight(isModified ? .semibold : .regular)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

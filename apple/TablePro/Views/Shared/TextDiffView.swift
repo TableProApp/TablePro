@@ -6,9 +6,12 @@
 import SwiftUI
 import TableProTheme
 
-internal enum TextDiffLayout: Hashable {
+internal enum TextDiffLayout: String, Hashable {
     case split
     case unified
+
+    // Version History's diff follows View > Changes, one choice for every history tab.
+    static let preferenceKey = "versionHistoryDiffLayout"
 }
 
 internal struct TextDiffView: View {
@@ -17,6 +20,8 @@ internal struct TextDiffView: View {
     internal let afterLabel: String
     internal let layout: TextDiffLayout
     internal var textFont: Font = .system(.caption, design: .monospaced)
+    // Each line in the editor's colors, keyed by its text; a line missing here shows plain until it is colored.
+    internal var highlightedLines: [String: AttributedString] = [:]
 
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     @ObservedObject private var themeEngine = ThemeEngine.shared
@@ -57,7 +62,7 @@ internal struct TextDiffView: View {
                         .font(.system(.caption2, design: .monospaced))
                         .frame(width: 12)
                         .accessibilityHidden(true)
-                    Text(verbatim: line.text)
+                    Text(highlightedLines[line.text] ?? AttributedString(line.text))
                         .font(textFont)
                         .textSelection(.enabled)
                     Spacer(minLength: 0)
@@ -89,7 +94,7 @@ internal struct TextDiffView: View {
                 .font(.system(.caption2, design: .monospaced))
                 .frame(width: 10)
                 .accessibilityHidden(true)
-            Text(verbatim: text ?? "")
+            Text(text.flatMap { highlightedLines[$0] } ?? AttributedString(text ?? ""))
                 .font(textFont)
                 .textSelection(.enabled)
             Spacer(minLength: 0)

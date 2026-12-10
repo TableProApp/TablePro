@@ -11,7 +11,7 @@ import Foundation
 internal extension StructureEditingSession {
     var hasChanges: Bool { changeManager.hasChanges }
 
-    var pendingChangeCount: Int { changeManager.getChangesArray().count }
+    var pendingChangeCount: Int { changeManager.pendingChangeCount }
 
     // MARK: - Undo
 

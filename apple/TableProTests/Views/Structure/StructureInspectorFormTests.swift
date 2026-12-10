@@ -75,7 +75,10 @@ struct StructureInspectorFormTests {
         #expect(!form.isNew)
         #expect(!form.isDeleted)
         let labels = form.fields.map { $0.label }
-        let headings = session.editor.adapter(for: .columns).provider.orderedColumnFields.map { $0.displayName }
+        // The expression shows once the column is generated (shownFields).
+        let headings = session.editor.adapter(for: .columns).provider.orderedColumnFields
+            .filter { $0 != .generationExpression }
+            .map { $0.displayName }
         #expect(labels == headings)
         #expect(try field(form, .type).value == "VARCHAR(255)")
     }
@@ -224,5 +227,33 @@ struct StructureInspectorFormTests {
         let name = try #require(form.fields.first { $0.label == StructureColumnField.name.displayName })
         editor.commitInspectorField(section: .columns, id: id, field: name.id, value: "sku")
         #expect(manager.workingColumns[0].name == "sku")
+    }
+
+    @Test("A generated column's expression shows only once it is generated, and Auto Increment is spelled out")
+    func dependentFields() {
+        let ordered: [StructureColumnField] = [.name, .generated, .generationExpression]
+        func field(_ id: Int, _ value: String) -> StructureInspectorForm.Field {
+            StructureInspectorForm.Field(id: id, label: ordered[id].displayName, value: value, kind: .text, isModified: false, isEditable: true)
+        }
+        let plain = [field(0, "total"), field(1, StructureRowProvider.notGeneratedOption), field(2, "")]
+        let generated = [field(0, "total"), field(1, "STORED"), field(2, "")]
+        let leftover = [field(0, "total"), field(1, StructureRowProvider.notGeneratedOption), field(2, "a + b")]
+
+        #expect(StructureInspectorForm.shownFields(plain, section: .columns, orderedFields: ordered).map(\.id) == [0, 1])
+        #expect(StructureInspectorForm.shownFields(generated, section: .columns, orderedFields: ordered).map(\.id) == [0, 1, 2])
+        #expect(StructureInspectorForm.shownFields(leftover, section: .columns, orderedFields: ordered).map(\.id) == [0, 1, 2])
+        #expect(StructureColumnField.autoIncrement.displayName == String(localized: "Auto Increment"))
+    }
+
+    @Test("A referential action reads in words, its SQL under the pop-up, and a new key's References asks for a table")
+    func actionsInWords() {
+        let options = EditableForeignKeyDefinition.ReferentialAction.allCases.map {
+            GridMenuOption.value(title: $0.title, sql: $0.rawValue)
+        }
+        let choices = StructureInspectorChoices(options: options, current: "SET NULL")
+        #expect(choices.selectedTitle == String(localized: "Set Null"))
+        #expect(choices.selectedSubtitle == "SET NULL")
+        #expect(StructureInspectorPresentation.placeholder(section: .foreignKeys, field: ForeignKeyReferenceMenus.referencedTableColumn)
+            == String(localized: "Choose a Table"))
     }
 }

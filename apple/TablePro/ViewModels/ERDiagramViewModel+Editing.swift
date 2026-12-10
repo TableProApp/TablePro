@@ -178,20 +178,6 @@ struct ERDiagramForeignKeyDraft: Equatable {
     }
 }
 
-enum ERDiagramEditSheet: Identifiable, Equatable {
-    case addForeignKey(ERDiagramForeignKeyDraft)
-    case addColumn(table: String)
-    case renameColumn(table: String, column: String)
-
-    var id: String {
-        switch self {
-        case .addForeignKey(let draft): "fk:\(draft.table).\(draft.pairs.first?.column ?? "")"
-        case .addColumn(let table): "add:\(table)"
-        case .renameColumn(let table, let column): "rename:\(table).\(column)"
-        }
-    }
-}
-
 extension ERDiagramViewModel {
     var edits: ERDiagramSchemaEdits? {
         if let existing = editsIfCreated { return existing }
@@ -266,11 +252,47 @@ extension ERDiagramViewModel {
     func selectNode(_ id: UUID?) {
         selectedEdgeId = nil
         selectedNodeId = id
+        if let inspectedTable, node(withId: id ?? UUID())?.tableName != inspectedTable {
+            stopInspecting()
+        }
     }
 
     func selectEdge(_ id: UUID?) {
         selectedNodeId = nil
         selectedEdgeId = id
+        stopInspecting()
+    }
+
+    // MARK: - Inspector (SC-15)
+
+    // The table whose staged row the inspector edits with the Structure editor's form.
+    var inspectedSession: StructureEditingSession? {
+        inspectedTable.flatMap { editsIfCreated?.session(named: $0) }
+    }
+
+    private func stopInspecting() {
+        inspectedSession?.editor.clearSelection()
+        inspectedTable = nil
+    }
+
+    private func inspect(_ table: String, _ body: @escaping @MainActor (ERDiagramSchemaEdits) async throws -> StructureEditingSession?) {
+        stage { [weak self] edits in
+            guard let session = try await body(edits), let self else { return }
+            if let id = graph.nodeId(of: table) {
+                selectedEdgeId = nil
+                selectedNodeId = id
+            }
+            inspectedTable = session.tableName
+            coordinator?.trailingPaneProxy?.showInspector()
+        }
+    }
+
+    func addColumn(to table: String) {
+        inspect(table) { try await $0.stageNewColumn(in: table) }
+    }
+
+    func editColumn(_ column: String, in table: String) {
+        inspect(table) { try await $0.revealColumn(column, in: table) }
     }
 
     // MARK: - Menus
@@ -365,9 +387,9 @@ extension ERDiagramViewModel {
         case .copyName(let table):
             ClipboardService.shared.writeText(table)
         case .addColumn(let table):
-            editSheet = .addColumn(table: table)
+            addColumn(to: table)
         case .renameColumn(let table, let column):
-            editSheet = .renameColumn(table: table, column: column)
+            editColumn(column, in: table)
         case .dropColumn(let table, let column):
             stage { try await $0.dropColumn(column, on: table) }
         case .addForeignKey(let table, let column):
@@ -438,20 +460,24 @@ extension ERDiagramViewModel {
             && !(source.tableName == target.tableName && source.columnName == target.columnName)
     }
 
+    // Staged at once and selected, so its References, columns and actions are set in the inspector.
     func beginForeignKey(from table: String, column: String, to target: ERDiagramColumnHit?) {
-        let tables = referenceableTables
-        let referencedTable = target?.tableName
-            ?? tables.first { $0 != table }
-            ?? table
-        editSheet = .addForeignKey(.starting(
+        let foreignKey = foreignKeyDraft(from: table, column: column, to: target).foreignKey
+        inspect(table) { try await $0.stageNewForeignKey(foreignKey, in: table) }
+    }
+
+    // From the menu the key starts at "Choose a Table"; a drag names the table it was dropped on.
+    func foreignKeyDraft(from table: String, column: String, to target: ERDiagramColumnHit?) -> ERDiagramForeignKeyDraft {
+        let referencedTable = target?.tableName ?? ""
+        return .starting(
             table: table,
             column: column,
             referencedTable: referencedTable,
-            keyColumns: referencedKeyColumns(in: referencedTable),
+            keyColumns: referencedTable.isEmpty ? [] : referencedKeyColumns(in: referencedTable),
             target: target?.columnName,
             sourceColumns: columnNames(of: table),
             name: defaultForeignKeyName(table: table, column: column)
-        ))
+        )
     }
 
     var referenceableTables: [String] {
@@ -505,25 +531,7 @@ extension ERDiagramViewModel {
         ERDiagramStagedOverlay.apply(edits?.tableEdits() ?? [:], to: savedGraph)
     }
 
-    func stageForeignKey(_ draft: ERDiagramForeignKeyDraft) {
-        let foreignKey = draft.foreignKey
-        stage { try await $0.addForeignKey(foreignKey, to: draft.table) }
-    }
-
     // MARK: - Columns
-
-    func stageColumn(_ column: EditableColumnDefinition, in table: String) {
-        stage { try await $0.addColumn(column, to: table) }
-    }
-
-    func stageRename(of column: String, to newName: String, in table: String) {
-        stage { try await $0.renameColumn(column, to: newName, on: table) }
-    }
-
-    func isColumnNameTaken(_ name: String, in table: String, ignoring current: String? = nil) -> Bool {
-        let existing = edits?.workingColumns(of: table)?.map(\.name) ?? columnNames(of: table)
-        return existing.contains { $0 != current && $0.caseInsensitiveCompare(name) == .orderedSame }
-    }
 
     private func stage(_ body: @escaping @MainActor (ERDiagramSchemaEdits) async throws -> Void) {
         guard let edits else { return }

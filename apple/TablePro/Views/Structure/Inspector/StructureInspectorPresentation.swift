@@ -33,6 +33,14 @@ enum StructureInspectorPresentation {
     static func controlIdentifier(section: StructureSection, field: Int) -> String {
         "structure-inspector-\(section.rawValue)-\(field)"
     }
+
+    // What an unset pop-up offers first, so a new key reads "Choose a Table" rather than an empty button.
+    @MainActor
+    static func placeholder(section: StructureSection, field: Int) -> String {
+        section == .foreignKeys && field == ForeignKeyReferenceMenus.referencedTableColumn
+            ? String(localized: "Choose a Table")
+            : String(localized: "Choose")
+    }
 }
 
 // The control a definition field gets in the inspector. A field the form cannot edit is plain text.
@@ -72,6 +80,8 @@ struct StructureInspectorChoices: Equatable {
         let id: Int
         let title: String
         let value: String
+        // The value itself where the title says it in words, as "CASCADE" under "Cascade".
+        var subtitle: String?
     }
 
     struct ItemGroup: Equatable, Identifiable {
@@ -89,6 +99,10 @@ struct StructureInspectorChoices: Equatable {
         items.first { $0.id == selectedID }?.title
     }
 
+    var selectedSubtitle: String? {
+        items.first { $0.id == selectedID }?.subtitle
+    }
+
     func value(of id: Int) -> String? {
         items.first { $0.id == id }?.value
     }
@@ -100,7 +114,8 @@ struct StructureInspectorChoices: Equatable {
             case .sectionHeader(let title):
                 groups.append(ItemGroup(id: index, header: title, items: []))
             case .value(let title, let sql):
-                groups[groups.count - 1].items.append(Item(id: index, title: title, value: sql))
+                let subtitle = title.caseInsensitiveCompare(sql) == .orderedSame || sql.isEmpty ? nil : sql
+                groups[groups.count - 1].items.append(Item(id: index, title: title, value: sql, subtitle: subtitle))
             case .clear(let title):
                 groups[groups.count - 1].items.append(Item(id: index, title: title, value: ""))
             case .custom:

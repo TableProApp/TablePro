@@ -6,7 +6,8 @@
 import SwiftUI
 
 // The selected column, index, foreign key or check constraint as a form: each field's name above a control the pane's
-// width, the layout the Data view's inspector uses, since a label column leaves a 270pt pane too little room.
+// width at the regular size, the layout the Data view's inspector uses, since a label column leaves a 270pt pane too
+// little room.
 struct StructureDefinitionFormView: View {
     let editor: StructureDefinitionEditor
     let form: StructureInspectorForm
@@ -42,8 +43,6 @@ struct StructureDefinitionFormView: View {
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.subheadline)
-        .controlSize(.small)
         .onAppear {
             // Reading the character sets is what a Charset or Collation menu opening does in the grid.
             guard form.section == .columns, form.isEditable else { return }
@@ -101,10 +100,10 @@ struct StructureDefinitionFormView: View {
                 onEnd: { editor.endInspectorTyping() }
             )
         case .typePicker:
-            StructureInspectorTypeField(
+            TypeField(
+                label: field.label,
                 value: value,
                 revision: revision,
-                label: field.label,
                 identifier: identifier,
                 databaseType: editor.context.databaseType,
                 scope: editor.context.scope,
@@ -123,6 +122,19 @@ struct StructureDefinitionFormView: View {
     }
 
     private func popUp(_ choices: StructureInspectorChoices, field: StructureInspectorForm.Field) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            popUpPicker(choices, field: field)
+            // SwiftUI's menu picker joins a second text into the title (measured), so the SQL sits under it.
+            if let subtitle = choices.selectedSubtitle {
+                Text(verbatim: subtitle)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func popUpPicker(_ choices: StructureInspectorChoices, field: StructureInspectorForm.Field) -> some View {
         Picker(
             selection: Binding(
                 get: { choices.selectedID ?? Self.noSelection },
@@ -132,6 +144,9 @@ struct StructureDefinitionFormView: View {
                 }
             )
         ) {
+            if choices.selectedID == nil {
+                Text(StructureInspectorPresentation.placeholder(section: form.section, field: field.id)).tag(Self.noSelection)
+            }
             ForEach(choices.groups) { group in
                 if let header = group.header {
                     Section {
