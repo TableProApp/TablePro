@@ -13,12 +13,12 @@ internal static class DesignText
         ChangeRefusal.IdentityColumn => Strings.Get("DesignRefusalIdentityColumn"),
         ChangeRefusal.NotAnInteger => Strings.Get("DesignRefusalNotAnInteger"),
         ChangeRefusal.AlwaysNumbered => Strings.Get("DesignRefusalAlwaysNumbered"),
-        ChangeRefusal.UnmodeledAttribute attribute => Strings.Format("DesignRefusalUnmodeledAttribute", attribute.Attribute),
+        ChangeRefusal.AttributeNotModeled attribute => Strings.Format("DesignRefusalUnmodeledAttribute", attribute.Attribute),
         ChangeRefusal.ColumnInUse inUse => Strings.Format("DesignRefusalColumnInUse", Strings.ListAnd(inUse.Users)),
         ChangeRefusal.ReferencedByForeignKeys keys =>
             Strings.Format("DesignRefusalReferenced", Strings.ListAnd(keys.Keys)),
         ChangeRefusal.UnreadableDefinition => Strings.Get("DesignRefusalUnreadableDefinition"),
-        ChangeRefusal.ConflictingAttribute attribute =>
+        ChangeRefusal.AttributeConflicts attribute =>
             Strings.Format("DesignRefusalConflictingAttribute", attribute.Attribute),
         ChangeRefusal.NamesRenamedColumn renamed => Strings.Format("DesignRefusalNamesRenamedColumn", renamed.Column),
         ChangeRefusal.InsertedByPosition triggers =>
@@ -60,7 +60,7 @@ internal static class DesignText
         SaveBlocker.UnsupportedReferentialAction action =>
             Strings.Format("DesignBlockedAction", Action(action.Action)),
         SaveBlocker.NoTableSource => Strings.Get("DesignBlockedNoSource"),
-        SaveBlocker.UnreplayableDependent dependent => Strings.Format("DesignBlockedDependent", dependent.Object),
+        SaveBlocker.UnreplayableDependent dependent => Strings.Format("DesignBlockedDependent", dependent.Dependent),
         _ => Strings.Get("DesignBlockedOther"),
     };
 

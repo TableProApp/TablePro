@@ -119,7 +119,7 @@ public abstract record ChangeRefusal
     // The engine numbers the column while it is the table's integer key.
     public sealed record AlwaysNumbered : ChangeRefusal;
 
-    public sealed record UnmodeledAttribute(string Attribute) : ChangeRefusal;
+    public sealed record AttributeNotModeled(string Attribute) : ChangeRefusal;
 
     public sealed record ColumnInUse(IReadOnlyList<string> Users) : ChangeRefusal;
 
@@ -127,7 +127,7 @@ public abstract record ChangeRefusal
 
     public sealed record UnreadableDefinition : ChangeRefusal;
 
-    public sealed record ConflictingAttribute(string Attribute) : ChangeRefusal;
+    public sealed record AttributeConflicts(string Attribute) : ChangeRefusal;
 
     public sealed record NamesRenamedColumn(string Column) : ChangeRefusal;
 
@@ -187,7 +187,7 @@ public abstract record SaveBlocker
 
     public sealed record NoTableSource : SaveBlocker;
 
-    public sealed record UnreplayableDependent(string Object) : SaveBlocker;
+    public sealed record UnreplayableDependent(string Dependent) : SaveBlocker;
 }
 
 // One column's row: each change it takes, null where allowed, and how its typed type and default read.
@@ -429,11 +429,11 @@ internal static class Designer
         Native.RefusalTag.IdentityColumn => new ChangeRefusal.IdentityColumn(),
         Native.RefusalTag.NotAnInteger => new ChangeRefusal.NotAnInteger(),
         Native.RefusalTag.AlwaysNumbered => new ChangeRefusal.AlwaysNumbered(),
-        Native.RefusalTag.UnmodeledAttribute attribute => new ChangeRefusal.UnmodeledAttribute(attribute.Attribute),
+        Native.RefusalTag.UnmodeledAttribute attribute => new ChangeRefusal.AttributeNotModeled(attribute.Attribute),
         Native.RefusalTag.ColumnInUse inUse => new ChangeRefusal.ColumnInUse([.. inUse.Users]),
         Native.RefusalTag.ReferencedByForeignKeys keys => new ChangeRefusal.ReferencedByForeignKeys([.. keys.Keys]),
         Native.RefusalTag.UnreadableDefinition => new ChangeRefusal.UnreadableDefinition(),
-        Native.RefusalTag.ConflictingAttribute attribute => new ChangeRefusal.ConflictingAttribute(attribute.Attribute),
+        Native.RefusalTag.ConflictingAttribute attribute => new ChangeRefusal.AttributeConflicts(attribute.Attribute),
         Native.RefusalTag.NamesRenamedColumn renamed => new ChangeRefusal.NamesRenamedColumn(renamed.Column),
         Native.RefusalTag.InsertedByPosition triggers => new ChangeRefusal.InsertedByPosition([.. triggers.Triggers]),
         Native.RefusalTag.ColumnsConverted => new ChangeRefusal.ColumnsConverted(),

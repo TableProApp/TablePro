@@ -200,9 +200,16 @@ public sealed partial class TableDesignerView : UserControl, ITableDesignView
         return saved;
     }
 
-    private async Task LoadCharacterSetsAsync(TableDesign design)
+    private static async Task LoadCharacterSetsAsync(TableDesign design)
     {
-        await design.LoadCharacterSetsAsync(CancellationToken.None).ConfigureAwait(true);
+        try
+        {
+            await design.LoadCharacterSetsAsync(CancellationToken.None).ConfigureAwait(true);
+        }
+        catch (Exception exception) when (exception is ObjectDisposedException or OperationCanceledException)
+        {
+            // The tab closed while the list was read, so there is nothing left to show it in.
+        }
     }
 
     private void BuildHeader()
