@@ -878,7 +878,13 @@ public sealed partial class TableDesignerView : UserControl, ITableDesignView
         {
             if (!_owner._showing && Design is { } design)
             {
+                var before = (_column.Current, _column.IsRemoved, design.Columns.Count);
                 edit(design);
+                // A change the design did not take leaves a box ticked or a pick made, so the row shows the draft again.
+                if (before == (_column.Current, _column.IsRemoved, design.Columns.Count))
+                {
+                    _owner.ShowDesign();
+                }
             }
         }
     }
