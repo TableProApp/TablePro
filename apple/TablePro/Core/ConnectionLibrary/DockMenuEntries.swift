@@ -12,6 +12,7 @@ struct DockMenuEntries {
 
     let recent: [DatabaseConnection]
     let favorites: [DatabaseConnection]
+    let others: [DatabaseConnection]
 
     init(connections: [DatabaseConnection], lastConnected: [UUID: Date]) {
         let recent = connections
@@ -21,8 +22,13 @@ struct DockMenuEntries {
             .map(\.0)
         let recentIds = Set(recent.map(\.id))
         self.recent = recent
-        favorites = connections
+        let favorites = connections
             .filter { $0.isFavorite && !recentIds.contains($0.id) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        self.favorites = favorites
+        let listed = recentIds.union(favorites.map(\.id))
+        others = connections
+            .filter { !listed.contains($0.id) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 

@@ -259,6 +259,7 @@ internal final class ConnectionWorkspace {
 
     internal func teardown() {
         isReleased = true
+        paneActivity.cancel()
         dropPendingMoves(reason: "workspace closed")
         browseCancellable = nil
         statusCancellable = nil

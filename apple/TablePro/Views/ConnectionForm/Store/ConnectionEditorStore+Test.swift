@@ -273,7 +273,10 @@ extension ConnectionEditorStore {
     private func routeTestFailure(_ error: Error, context: TestContext) async {
         let testId = context.record.id
         if let provider = ConnectionSignInRegistry.provider(for: error, fields: context.signInFields) {
-            pendingSignIn = PendingSignIn(provider: provider, error: error, fields: context.signInFields)
+            // Only the run on screen decides which sign-in the button runs; a late one is dropped with its result.
+            if isCurrent(context.runId) {
+                pendingSignIn = PendingSignIn(provider: provider, error: error, fields: context.signInFields)
+            }
             endRun(context, testId: testId, state: .failed(ConnectionTestFailure(
                 step: .authentication,
                 message: provider.message(context.signInFields),

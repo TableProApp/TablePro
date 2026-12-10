@@ -28,6 +28,9 @@ internal final class ConnectionPaneActivity: ObservableObject {
 
     private var task: Task<Void, Never>?
     private var install: PluginInstallRun?
+    // A sign-in that Cancel already ended reports nothing when its provider returns later.
+    private var generation = 0
+    private var pendingEnd: (@MainActor (Outcome) -> Void)?
     private var followed: AnyCancellable?
     private var sizedType: DatabaseType?
 
@@ -91,6 +94,9 @@ internal final class ConnectionPaneActivity: ObservableObject {
     ) {
         guard work == nil else { return }
         work = .signingIn(provider.kind)
+        generation += 1
+        let started = generation
+        pendingEnd = onEnd
         task = Task { [weak self] in
             let outcome: Outcome
             do {
@@ -99,24 +105,32 @@ internal final class ConnectionPaneActivity: ObservableObject {
             } catch {
                 outcome = ConnectionFailureClassifier.isUserCancelled(error) ? .cancelled : .failed(error)
             }
-            self?.end()
+            guard let self, self.generation == started, self.work != nil else { return }
+            self.end()
             onEnd(outcome)
         }
     }
 
+    // An install stops through its tracker and reports Cancel itself. A browser sign-in has no way to stop the
+    // provider's own wait, so the pane lets go at once and ignores whatever the provider returns later.
     internal func cancel() {
         guard canCancel else { return }
         if let install {
             install.cancel()
-        } else {
-            task?.cancel()
+            return
         }
+        task?.cancel()
+        let end = pendingEnd
+        self.end()
+        end?(.cancelled)
     }
 
     private func end() {
+        generation += 1
         followed = nil
         install = nil
         task = nil
+        pendingEnd = nil
         work = nil
     }
 

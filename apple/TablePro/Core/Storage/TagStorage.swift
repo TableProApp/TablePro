@@ -97,10 +97,13 @@ internal final class TagStorage {
         guard let index = tags.firstIndex(where: { $0.id == id }) else { return }
         var edited = tags[index]
         change(&edited)
-        edited.name = edited.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !edited.name.isEmpty else { return }
-        if tags.contains(where: { $0.id != id && $0.name.lowercased() == edited.name }) {
-            throw TagStorageError.duplicateName(edited.name)
+        // Only a rename is normalized: a color change keeps a name an import spelled its own way.
+        if edited.name != tags[index].name {
+            edited.name = edited.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !edited.name.isEmpty else { return }
+            if tags.contains(where: { $0.id != id && $0.name.lowercased() == edited.name }) {
+                throw TagStorageError.duplicateName(edited.name)
+            }
         }
         guard edited != tags[index] else { return }
         tags[index] = edited

@@ -204,30 +204,62 @@ struct ConnectionExportPasswordSheet: View {
     @MainActor
     static func ask(in window: NSWindow?) async -> String? {
         await withCheckedContinuation { continuation in
-            var sheetWindow: NSWindow?
-            let finish: (String?) -> Void = { value in
-                guard let shown = sheetWindow else { return }
-                sheetWindow = nil
-                if let parent = shown.sheetParent {
-                    parent.endSheet(shown)
-                } else {
-                    shown.orderOut(nil)
-                }
-                continuation.resume(returning: value)
-            }
-            let hosting = NSHostingController(rootView: ConnectionExportPasswordSheet(onFinish: finish))
-            hosting.sizingOptions = .preferredContentSize
-            let shown = NSWindow(contentViewController: hosting)
-            shown.styleMask = [.titled]
-            shown.title = String(localized: "Encrypt the Export")
-            shown.isReleasedWhenClosed = false
-            sheetWindow = shown
-            if let window {
-                window.beginSheet(shown)
+            ConnectionExportPasswordSession(parent: window) { continuation.resume(returning: $0) }.begin()
+        }
+    }
+}
+
+// One password sheet: it answers once, by its buttons or by its parent window closing, which counts as Cancel.
+@MainActor
+private final class ConnectionExportPasswordSession {
+    private let parent: NSWindow?
+    private var answer: ((String?) -> Void)?
+    private var sheet: NSWindow?
+    private var parentClosing: (any NSObjectProtocol)?
+
+    init(parent: NSWindow?, answer: @escaping (String?) -> Void) {
+        self.parent = parent
+        self.answer = answer
+    }
+
+    func begin() {
+        let hosting = NSHostingController(rootView: ConnectionExportPasswordSheet { [self] value in finish(value) })
+        hosting.sizingOptions = .preferredContentSize
+        let shown = NSWindow(contentViewController: hosting)
+        shown.styleMask = [.titled]
+        shown.title = String(localized: "Encrypt the Export")
+        shown.isReleasedWhenClosed = false
+        sheet = shown
+        guard let parent else {
+            shown.center()
+            shown.makeKeyAndOrderFront(nil)
+            return
+        }
+        parentClosing = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: parent,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finish(nil) }
+        }
+        parent.beginSheet(shown)
+    }
+
+    private func finish(_ value: String?) {
+        guard let answer else { return }
+        self.answer = nil
+        if let parentClosing {
+            NotificationCenter.default.removeObserver(parentClosing)
+        }
+        parentClosing = nil
+        if let sheet {
+            if let sheetParent = sheet.sheetParent {
+                sheetParent.endSheet(sheet)
             } else {
-                shown.center()
-                shown.makeKeyAndOrderFront(nil)
+                sheet.orderOut(nil)
             }
         }
+        sheet = nil
+        answer(value)
     }
 }

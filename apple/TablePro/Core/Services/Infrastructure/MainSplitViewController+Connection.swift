@@ -227,15 +227,16 @@ internal extension MainSplitViewController {
         guard let connection = workspace.connection else { return }
         let connectionId = workspace.connectionId
         let driverName = PluginManager.registryDisplayName(of: connection.type)
-        workspace.paneActivity.installDriver(for: connection.type, driverName: driverName) { [weak self] outcome in
+        workspace.paneActivity.installDriver(for: connection.type, driverName: driverName) { [weak self, weak workspace] outcome in
+            guard let self, let workspace, self.isStillAsking(workspace) else { return }
             switch outcome {
             case .finished:
-                self?.reconnectWorkspace(connectionId)
+                self.reconnectWorkspace(connectionId)
             case .cancelled:
                 break
             case .failed(let error):
                 let info = ConnectionFailureClassifier.info(for: error)
-                self?.transition(to: .unavailable(.actionRequired(ConnectionFailureInfo(
+                self.transition(to: .unavailable(.actionRequired(ConnectionFailureInfo(
                     title: String(format: String(localized: "Couldn't Install the %@ Driver"), driverName),
                     message: info.message,
                     failureReason: info.failureReason,
@@ -243,6 +244,14 @@ internal extension MainSplitViewController {
                 ), .installPlugin)), for: connectionId)
             }
         }
+    }
+
+    // The pane's work lands only on the workspace that asked, still on its question: a closed and reopened connection
+    // is a new workspace, and one a newer attempt moved on is no longer asking.
+    private func isStillAsking(_ workspace: ConnectionWorkspace) -> Bool {
+        guard workspaces.workspace(for: workspace.connectionId) === workspace,
+              case .unavailable(.actionRequired) = workspace.phase else { return false }
+        return true
     }
 
     private func signIn(for workspace: ConnectionWorkspace) {
@@ -256,16 +265,17 @@ internal extension MainSplitViewController {
             error: pending.error,
             fields: pending.fields,
             window: view.window
-        ) { [weak self] outcome in
+        ) { [weak self, weak workspace] outcome in
+            guard let self, let workspace, self.isStillAsking(workspace) else { return }
             switch outcome {
             case .finished:
-                self?.workspaces.workspace(for: connectionId)?.pendingSignIn = nil
-                self?.reconnectWorkspace(connectionId)
+                workspace.pendingSignIn = nil
+                self.reconnectWorkspace(connectionId)
             case .cancelled:
                 break
             case .failed(let error):
                 let info = ConnectionFailureClassifier.info(for: error)
-                self?.transition(to: .unavailable(.actionRequired(ConnectionFailureInfo(
+                self.transition(to: .unavailable(.actionRequired(ConnectionFailureInfo(
                     title: pending.provider.failureTitle,
                     message: info.message,
                     failureReason: info.failureReason,
@@ -299,7 +309,7 @@ internal extension MainSplitViewController {
                 Self.connectionLogger.error(
                     "Connect failed for \(connection.id, privacy: .public): \(error.publicLogShape, privacy: .public)"
                 )
-                if let outcome = self?.signInOutcome(for: connection, error: error) {
+                if let outcome = self?.signInOutcome(for: connection, error: error, token: token) {
                     self?.finishAttempt(token, for: connection.id, outcome: outcome)
                     return
                 }
@@ -316,12 +326,16 @@ internal extension MainSplitViewController {
     }
 
     // An expired sign-in is a question the pane asks, with the provider's browser flow as its button.
-    private func signInOutcome(for connection: DatabaseConnection, error: Error) -> ConnectionAttemptOutcome? {
+    private func signInOutcome(for connection: DatabaseConnection, error: Error, token: UUID) -> ConnectionAttemptOutcome? {
         guard let provider = ConnectionSignInRegistry.provider(for: error, fields: connection.additionalFields) else {
             return nil
         }
         let fields = ConnectionSignInRegistry.fields(for: connection)
-        workspaces.workspace(for: connection.id)?.pendingSignIn = PendingSignIn(
+        // A late failure from an attempt a newer one replaced leaves the newer one's sign-in alone.
+        guard let workspace = workspaces.workspace(for: connection.id), workspace.attemptToken == token else {
+            return .actionRequired(ConnectionFailureInfo(title: provider.title, message: provider.message(fields)), .signIn(provider.kind))
+        }
+        workspace.pendingSignIn = PendingSignIn(
             provider: provider,
             error: error,
             fields: fields

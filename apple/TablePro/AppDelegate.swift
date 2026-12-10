@@ -278,6 +278,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         )
         addDockSection(String(localized: "Recent Connections"), entries.recent, to: menu)
         addDockSection(String(localized: "Favorites"), entries.favorites, to: menu)
+        if !entries.others.isEmpty {
+            if !menu.items.isEmpty {
+                menu.addItem(.separator())
+            }
+            // Every other saved connection stays one step away, as the menu offered before.
+            let openItem = NSMenuItem(title: String(localized: "Open Connection"), action: nil, keyEquivalent: "")
+            let submenu = NSMenu()
+            for connection in entries.others {
+                submenu.addItem(dockItem(for: connection))
+            }
+            openItem.submenu = submenu
+            menu.addItem(openItem)
+        }
         if !menu.items.isEmpty {
             menu.addItem(.separator())
         }
@@ -307,11 +320,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         menu.addItem(DockMenuEntries.header(title))
         for connection in connections {
-            let item = NSMenuItem(title: connection.name, action: #selector(connectFromDock(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = connection.id
-            menu.addItem(item)
+            menu.addItem(dockItem(for: connection))
         }
+    }
+
+    private func dockItem(for connection: DatabaseConnection) -> NSMenuItem {
+        let item = NSMenuItem(title: connection.name, action: #selector(connectFromDock(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = connection.id
+        return item
     }
 
     @objc func showWelcomeFromDock() {

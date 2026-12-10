@@ -70,7 +70,10 @@ struct ConnectionImportSheet: View {
     private var passphraseView: some View {
         DialogScaffold(
             String(localized: "Enter the File’s Password"),
-            lead: String(format: String(localized: "“%@” is encrypted. Enter the password it was exported with."), fileURL.lastPathComponent),
+            lead: String(
+                format: String(localized: "“%@” is encrypted. Enter the password it was exported with."),
+                LoadableExtensionPrompt.singleLine(fileURL.lastPathComponent)
+            ),
             primary: DialogAction(
                 String(localized: "Decrypt"),
                 isEnabled: !passphrase.isEmpty && !isDecrypting,

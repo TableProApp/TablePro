@@ -62,6 +62,7 @@ struct ConnectionLibrarySurfaceTests {
 
         #expect(entries.recent.map(\.name) == ["c0", "c1", "c2", "c3", "c4"])
         #expect(entries.favorites.map(\.name) == ["c6"])
+        #expect(entries.others.map(\.name) == ["c5"])
     }
 
     @Test("The database switcher is as tall as its rows, from two rows up to its cap")

@@ -35,6 +35,8 @@ struct ConnectionTagEditor: View {
             tagMenu
         }
         .task { allTags = tagStorage.loadTags() }
+        // A rename or delete in another window reaches these tokens, which resolve by id, before the next edit here.
+        .onReceive(AppEvents.shared.connectionUpdated) { _ in allTags = tagStorage.loadTags() }
         .alert(
             pendingDeletion.map { String(format: String(localized: "Delete the tag “%@”?"), $0.tag.name) } ?? "",
             isPresented: Binding(
@@ -90,7 +92,8 @@ struct ConnectionTagEditor: View {
             tags: allTags,
             selected: Set(tagIds),
             onToggle: { tag in tagIds.contains(tag.id) ? toggleOff(tag.id) : toggleOn(tag.id) },
-            onNewTag: { focusRequest += 1 }
+            onNewTag: { focusRequest += 1 },
+            onDelete: { tag in confirmDeletion(of: tag) }
         )
         .fixedSize()
         .help(Text("Choose Tags"))
@@ -167,7 +170,7 @@ private enum TagRenamePrompt {
         field.frame = NSRect(x: 0, y: 0, width: 240, height: field.fittingSize.height)
         let result = await AlertHelper.ask(
             AlertContent(
-                title: String(format: String(localized: "Rename Tag “%@”"), name),
+                title: String(format: String(localized: "Rename Tag “%@”"), LoadableExtensionPrompt.singleLine(name)),
                 message: String(localized: "Every connection with this tag shows the new name."),
                 kind: .command(String(localized: "Rename")),
                 accessory: field,
@@ -187,6 +190,7 @@ private struct TagPullDownButton: NSViewRepresentable {
     let selected: Set<UUID>
     let onToggle: (ConnectionTag) -> Void
     let onNewTag: () -> Void
+    let onDelete: (ConnectionTag) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -202,6 +206,7 @@ private struct TagPullDownButton: NSViewRepresentable {
     func updateNSView(_ button: NSPopUpButton, context: Context) {
         context.coordinator.onToggle = onToggle
         context.coordinator.onNewTag = onNewTag
+        context.coordinator.onDelete = onDelete
         let menu = NSMenu()
         menu.autoenablesItems = false
         let title = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -219,6 +224,24 @@ private struct TagPullDownButton: NSViewRepresentable {
         let newTag = NSMenuItem(title: String(localized: "New Tag…"), action: #selector(Coordinator.newTag(_:)), keyEquivalent: "")
         newTag.target = context.coordinator
         menu.addItem(newTag)
+        // A tag no connection here carries can still be deleted, with its usage count asked first.
+        let custom = tags.filter { !$0.isPreset }
+        if !custom.isEmpty {
+            let deleteItem = NSMenuItem(title: String(localized: "Delete Tag"), action: nil, keyEquivalent: "")
+            let submenu = NSMenu()
+            for tag in custom {
+                let item = NSMenuItem(
+                    title: String(format: String(localized: "%@…"), tag.name),
+                    action: #selector(Coordinator.delete(_:)),
+                    keyEquivalent: ""
+                )
+                item.target = context.coordinator
+                item.representedObject = tag
+                submenu.addItem(item)
+            }
+            deleteItem.submenu = submenu
+            menu.addItem(deleteItem)
+        }
         button.menu = menu
     }
 
@@ -226,6 +249,12 @@ private struct TagPullDownButton: NSViewRepresentable {
     final class Coordinator: NSObject {
         var onToggle: (ConnectionTag) -> Void = { _ in }
         var onNewTag: () -> Void = {}
+        var onDelete: (ConnectionTag) -> Void = { _ in }
+
+        @objc func delete(_ sender: NSMenuItem) {
+            guard let tag = sender.representedObject as? ConnectionTag else { return }
+            onDelete(tag)
+        }
 
         @objc func toggle(_ sender: NSMenuItem) {
             guard let tag = sender.representedObject as? ConnectionTag else { return }
