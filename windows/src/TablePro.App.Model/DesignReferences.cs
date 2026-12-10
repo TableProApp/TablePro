@@ -20,7 +20,7 @@ public sealed class DesignReferences(ITabSession session)
                     .OrderBy(table => table.Name, StringComparer.CurrentCultureIgnoreCase),
             ];
         }
-        catch (TableProException)
+        catch (Exception exception) when (Unread(exception))
         {
             return [];
         }
@@ -35,9 +35,13 @@ public sealed class DesignReferences(ITabSession session)
             var structure = await session.GetStructureAsync(table, ObjectKind.Table, cancellationToken).ConfigureAwait(true);
             return [.. structure.Columns.Select(column => column.Name)];
         }
-        catch (TableProException)
+        catch (Exception exception) when (Unread(exception))
         {
             return [];
         }
     }
+
+    // A read the core refused, cancelled, or one the closed tab's session could not make all leave the name typed.
+    private static bool Unread(Exception exception) =>
+        exception is TableProException or OperationCanceledException or ObjectDisposedException;
 }

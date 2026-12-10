@@ -50,6 +50,9 @@ public sealed partial class StructureView : UserControl
     private TableStructure? _shown;
     private TableDesignerView? _designer;
 
+    // Why the designer did not open, kept over the read-only structure until Retry opens it.
+    private CoreError? _designFailure;
+
     // The engine edits no table structure, so the designer is not asked for again.
     private bool _readOnly;
     private Section _section;
@@ -112,8 +115,13 @@ public sealed partial class StructureView : UserControl
             return;
         }
 
-        // An older read that failed while this one ran said so; this one stands.
+        // An older read that failed while this one ran said so; this one stands. Why the designer did not open stays.
         ErrorBar.IsOpen = false;
+        if (_designFailure is { } failure)
+        {
+            ShowFailure(failure);
+        }
+
         if (!ReferenceEquals(structure, _shown))
         {
             _shown = structure;
@@ -164,6 +172,7 @@ public sealed partial class StructureView : UserControl
         }
 
         var designer = _designer ??= CreateDesigner();
+        _designFailure = null;
         try
         {
             if (await _tab.OpenDesignAsync(designer).ConfigureAwait(true) is { } design)
@@ -178,6 +187,7 @@ public sealed partial class StructureView : UserControl
         }
         catch (TableProException exception)
         {
+            _designFailure = exception.Error;
             ShowFailure(exception.Error);
         }
         catch (Exception exception) when (exception is ObjectDisposedException or OperationCanceledException)
