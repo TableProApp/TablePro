@@ -33,91 +33,46 @@ struct ColumnValueFilterPopover: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 12) {
             header
-            Divider()
-            controls
-            Divider()
-            valueList
-            Divider()
+            CheckableObjectList(
+                searchText: searchText,
+                searchPrompt: String(localized: "Search values"),
+                items: selection.visibleValues,
+                isChecked: { selection.isSelected($0) },
+                setChecked: { value, isOn in selection.setSelected(isOn, for: value) },
+                allChecked: selection.allVisibleSelectedState,
+                toggleAll: { selection.toggleAllVisible() },
+                count: { $0.count },
+                summary: summary,
+                focusesSearchOnAppear: true,
+                onSubmit: { apply() },
+                identifierPrefix: "value-filter"
+            ) { value in
+                Text(value.label)
+                    .foregroundStyle(value.isNull ? Color.secondary : Color.primary)
+            }
             footer
         }
-        .frame(width: 260)
+        .padding()
+        .frame(width: 280)
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(columnName)
                 .font(.headline)
                 .lineLimit(1)
                 .truncationMode(.middle)
             Text("Values from ^[\(loadedRowCount) loaded row](inflect: true)")
-                .font(.caption)
+                .font(.callout)
                 .foregroundStyle(.secondary)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
     }
 
-    private var controls: some View {
-        VStack(spacing: 8) {
-            NativeSearchField(
-                text: searchText,
-                placeholder: String(localized: "Search values"),
-                onSubmit: { apply() },
-                focusOnAppear: true,
-                accessibilityIdentifier: "value-filter-search"
-            )
-            HStack {
-                TristateCheckbox(
-                    state: TristateCheckbox.State(allEnabled: selection.allVisibleSelectedState),
-                    title: selection.isSearching
-                        ? String(localized: "Select All Results")
-                        : String(localized: "Select All")
-                ) {
-                    selection.toggleAllVisible()
-                }
-                .disabled(selection.visibleValues.isEmpty)
-                Spacer()
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-    }
-
-    @ViewBuilder
-    private var valueList: some View {
-        if selection.isSearching, selection.visibleValues.isEmpty {
-            UnavailableStateView.search(text: selection.searchText)
-                .frame(height: 200)
-        } else {
-            matchingValueList
-        }
-    }
-
-    private var matchingValueList: some View {
-        List {
-            ForEach(selection.visibleValues) { value in
-                Toggle(isOn: binding(for: value)) {
-                    HStack(spacing: 8) {
-                        Text(value.label)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .foregroundStyle(value.isNull ? Color.secondary : Color.primary)
-                        Spacer(minLength: 8)
-                        Text("\(value.count)")
-                            .font(.callout.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .toggleStyle(.checkbox)
-                .accessibilityIdentifier("value-filter-value")
-            }
-        }
-        .listStyle(.plain)
-        .frame(height: 200)
+    private var summary: String {
+        let shown = selection.values.filter { selection.isSelected($0) }.count
+        return String(format: String(localized: "Showing %1$lld of %2$lld values"), shown, selection.values.count)
     }
 
     private var refusalReason: String? {
@@ -132,7 +87,7 @@ struct ColumnValueFilterPopover: View {
         HStack {
             if let refusalReason {
                 Text(refusalReason)
-                    .font(.caption)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("value-filter-refusal")
@@ -152,19 +107,13 @@ struct ColumnValueFilterPopover: View {
             .keyboardShortcut(.defaultAction)
             .disabled(!canApply)
         }
-        .padding(14)
     }
 
     private var searchText: Binding<String> {
         Binding(get: { selection.searchText }, set: { selection.setSearchText($0) })
     }
 
-    private func binding(for value: ColumnDistinctValue) -> Binding<Bool> {
-        Binding(get: { selection.isSelected(value) }, set: { selection.setSelected($0, for: value) })
-    }
-
-    /// Return in the search field arrives here directly, not through the Apply button, so it has to
-    /// obey the same rule that disables the button.
+    // Return in the search field arrives here directly, so it obeys the rule that disables Apply.
     private func apply() {
         guard canApply else { return }
         onApply(selection.appliedFilter)

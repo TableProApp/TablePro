@@ -41,7 +41,7 @@ extension DataGridViewController {
             columnItems.append(menuItem(String(localized: "Fill Column…"), #selector(fillColumnFromMenu(_:)), columnID))
         }
         if commands.offers(.filterWithColumn) {
-            columnItems.append(menuItem(String(localized: "Filter with column"), #selector(filterWithColumnFromMenu(_:)), columnID))
+            columnItems.append(menuItem(String(localized: "Filter with Column"), #selector(filterWithColumnFromMenu(_:)), columnID))
         }
         if offersValueFilter {
             let filter = model.store.valueFilter
@@ -61,28 +61,26 @@ extension DataGridViewController {
         }
         groups.append(columnItems)
 
-        groups.append([
+        // Size, wrap, visibility and freezing all lay the columns out, so they are one group (HIG Context menus).
+        var layout = [
             menuItem(String(localized: "Size to Fit"), #selector(sizeColumnToFitFromMenu(_:)), columnID),
             menuItem(String(localized: "Size All Columns to Fit"), #selector(sizeAllColumnsToFitFromMenu(_:)), nil),
-        ])
-
+        ]
         if commands.offers(.wrapText) {
             let wrap = menuItem(String(localized: "Wrap Text"), #selector(toggleWrapText(_:)), nil)
             wrap.state = model.wrapsText ? .on : .off
-            groups.append([wrap])
+            layout.append(wrap)
         }
-
         if commands.offers(.hideColumns) {
-            var visibility = [menuItem(String(localized: "Hide Column"), #selector(hideColumnFromMenu(_:)), columnID)]
+            layout.append(menuItem(String(localized: "Hide Column"), #selector(hideColumnFromMenu(_:)), columnID))
             if !model.store.columnLayout.hiddenColumns.isEmpty {
-                visibility.append(menuItem(String(localized: "Show All Columns"), #selector(showAllColumnsFromMenu(_:)), nil))
+                layout.append(menuItem(String(localized: "Show All Columns"), #selector(showAllColumnsFromMenu(_:)), nil))
             }
-            groups.append(visibility)
         }
-
         if commands.offers(.freezeColumns) {
-            groups.append(freezeItems(position: position, columnID: columnID))
+            layout += freezeItems(position: position, columnID: columnID)
         }
+        groups.append(layout)
 
         groups.append(model.actions?.gridColumnMenuItems(for: column) ?? [])
         return Self.menu(groups: groups)
@@ -153,21 +151,12 @@ extension DataGridViewController {
         return .schemaRegistry(connectionID: connectionID)
     }
 
-    // Refused, with the reason, when the frozen run would leave too little of the grid to scroll.
+    // Left out when the frozen run would leave too little of the grid to scroll (HIG Context menus: hide, don't dim).
     private func freezeItems(position: Int, columnID: DataGridColumnID) -> [NSMenuItem] {
         var items: [NSMenuItem] = []
         let frozenCount = model.columns.frozenCount
-        if frozenCount != position + 1 {
-            let fits = canFreezeColumns(throughDisplayPosition: position)
-            let item = menuItem(
-                String(localized: "Freeze Up to This Column"),
-                fits ? #selector(freezeColumnsFromMenu(_:)) : nil,
-                columnID
-            )
-            if !fits {
-                item.toolTip = String(localized: "These columns would leave too little room to scroll the rest.")
-            }
-            items.append(item)
+        if frozenCount != position + 1, canFreezeColumns(throughDisplayPosition: position) {
+            items.append(menuItem(String(localized: "Freeze Up to This Column"), #selector(freezeColumnsFromMenu(_:)), columnID))
         }
         if frozenCount > 0 {
             items.append(menuItem(String(localized: "Unfreeze Columns"), #selector(unfreezeColumnsFromMenu(_:)), nil))

@@ -29,7 +29,7 @@ struct SnippetEditingTests {
         in pair: (NSWindow, TextViewController)
     ) throws -> Bool {
         let event = try #require(Mock.keyDown(keyCode: keyCode, characters: characters, modifiers: modifiers, in: pair.0))
-        return pair.1.claimKeyDown(event, textViewHasFocus: true, findPanelHasFocus: false) == nil
+        return pair.1.claimKeyDown(event, textViewHasFocus: true) == nil
     }
 
     private func selections(_ editor: TextViewController) -> [String] {

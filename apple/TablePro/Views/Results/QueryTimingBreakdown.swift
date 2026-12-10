@@ -7,10 +7,10 @@ import SwiftUI
 import TableProPluginKit
 import TableProUtilities
 
-/// The rows a timing popover shows, resolved once so the view and its tests read the same list.
-///
-/// Kept apart from the view because what is worth showing depends on what the driver could measure,
-/// and that decision is the part worth pinning with a test.
+// The rows a timing popover shows, resolved once so the view and its tests read the same list.
+//
+// Kept apart from the view because what is worth showing depends on what the driver could measure,
+// and that decision is the part worth pinning with a test.
 struct QueryTimingBreakdown: Equatable {
     struct Row: Equatable, Identifiable {
         let id: String
@@ -61,32 +61,31 @@ struct QueryTimingBreakdown: Equatable {
     }
 }
 
-/// The popover behind the status bar's duration readout.
+// The popover behind the status bar's duration readout: selectable figures in a two-column form.
 struct QueryTimingPopover: View {
     let breakdown: QueryTimingBreakdown
     let explanation: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
+            Form {
                 ForEach(breakdown.rows) { row in
-                    GridRow {
-                        Text(row.label)
-                            .foregroundStyle(.secondary)
+                    LabeledContent(row.label) {
                         Text(row.value)
-                            .font(.system(.body, design: .monospaced))
-                            .gridColumnAlignment(.trailing)
+                            .monospacedDigit()
+                            .textSelection(.enabled)
                     }
                 }
             }
+            .formStyle(.columns)
 
             Text(explanation)
-                .font(.caption)
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 240, alignment: .leading)
+                .frame(maxWidth: 260, alignment: .leading)
         }
-        .padding(14)
+        .padding()
         .accessibilityIdentifier("query-timing-popover")
     }
 }

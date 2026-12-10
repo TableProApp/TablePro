@@ -1150,6 +1150,7 @@ final class MainContentCoordinator: ObservableObject {
                 // but whose parameters already carry values runs on the first press, not the second.
                 guard tab.content.isParameterPanelVisible || !reconciled.contains(where: { $0.isAwaitingValue }) else {
                     tabManager.mutate(tabId: tabId) { $0.content.isParameterPanelVisible = true }
+                    inferParameterTypes(tabId: tabId, sql: combinedSQL)
                     return false
                 }
                 parameters = reconciled

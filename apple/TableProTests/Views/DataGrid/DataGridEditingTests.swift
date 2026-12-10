@@ -146,22 +146,17 @@ struct EditingGrid {
 struct DataGridEditingTests {
     // MARK: - Context menu
 
-    @Test("The row menu shows the key the menu bar binds to the same command")
-    func rowMenuShowsShortcuts() throws {
+    @Test("The row menu shows no key equivalents; they live on the main menu items (HIG Context menus)")
+    func rowMenuShowsNoShortcuts() throws {
         let grid = EditingGrid()
         defer { grid.tearDown() }
-        let keyboard = AppSettingsManager.shared.keyboard
         let menu = try #require(grid.controller.buildRowMenu(row: 0, displayColumn: 1))
 
-        for (title, action) in [("Copy", ShortcutAction.copy), ("Paste", .paste)] {
-            let item = try #require(menu.items.first { $0.title == title })
-            let bound = try #require(keyboard.menuKeyEquivalent(for: action))
-            #expect(item.keyEquivalent == bound.characters)
-            #expect(item.keyEquivalentModifierMask == bound.modifiers)
+        var items = menu.items
+        while let item = items.popLast() {
+            #expect(item.keyEquivalent.isEmpty, "\(item.title) shows a key equivalent")
+            items += item.submenu?.items ?? []
         }
-        #expect(DataGridViewController.shortcut(for: .null) == .setValueNull)
-        #expect(KeyboardSettings.defaultShortcuts[.setValueNull] == .character("n", command: true, option: true))
-        #expect(DataGridViewController.shortcut(for: .uuid(.v7)) == .generateUUIDv7)
     }
 
     // MARK: - Field lifecycle

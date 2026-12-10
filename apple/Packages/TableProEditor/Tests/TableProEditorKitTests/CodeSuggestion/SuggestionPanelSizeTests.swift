@@ -13,7 +13,6 @@ struct SuggestionPanelSizeTests {
         var targetPosition: CursorPosition? { nil }
         var sourcePreview: String? { nil }
         var image: Image { Image(systemName: "tablecells") }
-        var imageColor: Color { .blue }
         var deprecated: Bool { false }
     }
 

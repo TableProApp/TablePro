@@ -75,7 +75,7 @@ extension SQLCompletionProvider {
             for sortedSlot in range {
                 let row = Int(index.sortedRows[sortedSlot])
                 let length = Int(index.starts[row + 1] - index.starts[row])
-                let kind: SQLCompletionKind = index.isView[row] ? .view : .table
+                let kind = index.relations[row].kind
                 let key = RankedSelection.key(
                     score: score(
                         kind: kind,
@@ -146,7 +146,7 @@ extension SQLCompletionProvider {
                         continue
                     }
                     matched += 1
-                    let kind: SQLCompletionKind = index.isView[row] ? .view : .table
+                    let kind = index.relations[row].kind
                     let key = RankedSelection.key(
                         score: score(
                             kind: kind,

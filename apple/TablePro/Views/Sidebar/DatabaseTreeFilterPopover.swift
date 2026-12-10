@@ -70,28 +70,9 @@ struct DatabaseTreeFilterPopover: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            searchField
-
-            Divider()
-
-            content
-
-            Divider()
-
-            footer
-        }
-        .frame(width: Self.width)
-    }
-
-    private var searchField: some View {
-        NativeSearchField(
-            text: $searchText,
-            placeholder: searchPlaceholder,
-            controlSize: .small
-        )
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        content
+            .padding()
+            .frame(width: Self.width)
     }
 
     @ViewBuilder
@@ -99,12 +80,38 @@ struct DatabaseTreeFilterPopover: View {
         if candidates.isEmpty {
             emptyState
                 .frame(maxWidth: .infinity, minHeight: 160)
-        } else if matchingCandidates.isEmpty {
-            UnavailableStateView.search(text: searchText)
-                .frame(maxWidth: .infinity, minHeight: 160)
         } else {
-            candidateList
+            CheckableObjectList(
+                searchText: $searchText,
+                searchPrompt: searchPlaceholder,
+                items: matchingCandidates.map(FilterName.init),
+                isChecked: { checklist.isShown($0.name) },
+                setChecked: { item, isOn in
+                    if let updated = checklist.setting(item.name, shown: isOn) {
+                        commit(updated)
+                    }
+                },
+                allChecked: checklist.allShown(among: matchingCandidates),
+                toggleAll: {
+                    if let updated = checklist.togglingAll(visible: matchingCandidates) {
+                        commit(updated)
+                    }
+                },
+                summary: countLabel,
+                identifierPrefix: "tree-filter"
+            ) { item in
+                Text(item.name)
+            }
         }
+    }
+
+    private struct FilterName: Identifiable {
+        let name: String
+        var id: String { name }
+    }
+
+    private var checklist: SidebarFilterChecklist {
+        SidebarFilterChecklist(candidates: candidates, selection: selection, isFiltering: isFiltering)
     }
 
     @ViewBuilder
@@ -123,37 +130,6 @@ struct DatabaseTreeFilterPopover: View {
                 description: Text(String(localized: "Connect to load the schema list."))
             )
         }
-    }
-
-    private var candidateList: some View {
-        List {
-            ForEach(matchingCandidates, id: \.self) { name in
-                Toggle(name, isOn: binding(for: name))
-                    .toggleStyle(.checkbox)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-        }
-        .listStyle(.inset)
-        .frame(minHeight: 160, maxHeight: 320)
-    }
-
-    private var footer: some View {
-        HStack(spacing: 12) {
-            Text(countLabel)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Spacer()
-
-            Button(String(localized: "Show All")) {
-                commit([])
-            }
-            .buttonStyle(.borderless)
-            .disabled(!isFiltering)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
     }
 
     private var searchPlaceholder: String {
@@ -194,21 +170,6 @@ struct DatabaseTreeFilterPopover: View {
             )
             return String(format: String(localized: "Showing %1$lld of %2$lld schemas"), summary.shown, summary.total)
         }
-    }
-
-    private func binding(for name: String) -> Binding<Bool> {
-        Binding(
-            get: { selection.contains(name) },
-            set: { isOn in
-                var updated = selection
-                if isOn {
-                    updated.insert(name)
-                } else {
-                    updated.remove(name)
-                }
-                commit(updated)
-            }
-        )
     }
 
     private func commit(_ updated: Set<String>) {

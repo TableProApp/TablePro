@@ -5,14 +5,15 @@
 
 import AppKit
 @testable import TableProEditorKit
+import TableProTestSupport
 import TableProTextEngine
 import Testing
 
-/// The editor draws nothing outside its own frame, whatever the host stacks above it.
-///
-/// The editor is the real controller configured the way the read-only code views configure it, placed under an
-/// opaque band in a window and scrolled well down. The band stands for the toolbar of the EXPLAIN result pane, where
-/// the line numbers of rows scrolled out of view used to paint over the Diagram, Tree and Raw picker.
+// The editor draws nothing outside its own frame, whatever the host stacks above it.
+//
+// The editor is the real controller configured the way the read-only code views configure it, placed under an
+// opaque band in a window and scrolled well down. The band stands for the toolbar of the EXPLAIN result pane, where
+// the line numbers of rows scrolled out of view used to paint over the Diagram, Tree and Raw picker.
 @MainActor
 struct TextViewControllerClippingTests {
     private static let editorFrame = NSRect(x: 0, y: 0, width: 500, height: 340)
@@ -91,7 +92,7 @@ struct TextViewControllerClippingTests {
         controller.view.convert(controller.view.bounds, to: nil)
     }
 
-    /// Where `view` may draw, in window coordinates: what AppKit hands its `draw(_:)` and scopes its tracking to.
+    // Where `view` may draw, in window coordinates: what AppKit hands its `draw(_:)` and scopes its tracking to.
     private func visibleRectInWindow(_ view: NSView) -> NSRect {
         view.convert(view.visibleRect, to: nil)
     }
@@ -100,8 +101,8 @@ struct TextViewControllerClippingTests {
         inner.isEmpty || outer.insetBy(dx: -0.5, dy: -0.5).contains(inner)
     }
 
-    /// Every column of the band, the gutter's and the text's: from macOS 14 a view that does not clip is handed dirty
-    /// rects reaching past its bounds, so a background filled from the dirty rect painted the whole band too.
+    // Every column of the band, the gutter's and the text's: from macOS 14 a view that does not clip is handed dirty
+    // rects reaching past its bounds, so a background filled from the dirty rect painted the whole band too.
     @Test("The editor paints nothing over the view above it")
     func editorPaintsNothingAboveItself() throws {
         controller.gutterView.needsDisplay = true
@@ -128,20 +129,32 @@ struct TextViewControllerClippingTests {
         #expect(contains(editorInWindow, visibleRectInWindow(gutter.statementRunRibbon)))
     }
 
-    @Test("The find panel sliding in from above shows only inside the editor")
-    func findPanelSlidesInsideTheEditor() throws {
-        let find = try #require(controller.findViewController)
-        let panel = find.installFindPanel()
-        panel.isHidden = false
-        try #require(find.findPanelVerticalConstraint).constant = find.resolvedTopPadding - find.viewModel.panelHeight / 2
-        find.view.layoutSubtreeIfNeeded()
+    @Test("AppKit's find bar shows only inside the editor")
+    func findBarShowsInsideTheEditor() async throws {
+        controller.showFindPanel()
+        defer { controller.hideFindPanel() }
+        try await waitUntil(timeout: .seconds(3)) { controller.isShowingFindBar }
+        let bar = try #require(controller.scrollView.findBarView)
+        controller.view.layoutSubtreeIfNeeded()
 
-        let panelInWindow = panel.convert(panel.bounds, to: nil)
-        #expect(panelInWindow.maxY > editorInWindow.maxY, "the panel starts its slide above the editor")
-        #expect(contains(editorInWindow, visibleRectInWindow(panel)))
+        #expect(bar.frame.height > 0)
+        #expect(contains(editorInWindow, visibleRectInWindow(bar)))
     }
 
-    /// The band's red, loosely: the cached drawing lands in a color space that shifts the fill.
+    @Test("Opening the find bar keeps the lines on screen below it, with the gutter beside them")
+    func findBarKeepsTheTextInView() async throws {
+        let clip = controller.scrollView.contentView
+        let originBefore = clip.bounds.minY
+        controller.showFindPanel()
+        defer { controller.hideFindPanel() }
+        try await waitUntil(timeout: .seconds(3)) { controller.isShowingFindBar }
+        let bar = try #require(controller.scrollView.findBarView)
+
+        #expect(abs(clip.bounds.minY - (originBefore - bar.frame.height)) < 0.5)
+        #expect(controller.gutterView.frame.minY == controller.textView.frame.minY - clip.contentInsets.top)
+    }
+
+    // The band's red, loosely: the cached drawing lands in a color space that shifts the fill.
     private static func isBand(_ color: NSColor?) -> Bool {
         guard let color = color?.usingColorSpace(.sRGB) else { return false }
         return color.redComponent > 0.8 && color.greenComponent < 0.4 && color.blueComponent < 0.4

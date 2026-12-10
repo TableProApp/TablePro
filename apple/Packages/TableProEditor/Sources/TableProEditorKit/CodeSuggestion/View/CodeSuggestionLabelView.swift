@@ -24,7 +24,6 @@ struct CodeSuggestionLabelView: View, Equatable {
             && lhs.suggestion.matchedRanges == rhs.suggestion.matchedRanges
             && lhs.suggestion.deprecated == rhs.suggestion.deprecated
             && lhs.suggestion.image == rhs.suggestion.image
-            && lhs.suggestion.imageColor == rhs.suggestion.imageColor
     }
 
     private var effectiveLabelColor: Color {
@@ -80,11 +79,11 @@ struct CodeSuggestionLabelView: View, Equatable {
     var body: some View {
         HStack(alignment: .center, spacing: 2) {
             suggestion.image
-                .font(.system(size: font.pointSize + 2))
-                .foregroundStyle(
-                    .white,
-                    suggestion.deprecated ? .gray : suggestion.imageColor
-                )
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(isSelected ? effectiveLabelColor : effectiveSecondaryColor)
+                .font(Font(font))
+                .frame(minWidth: font.pointSize * 1.5)
+                .accessibilityHidden(true)
 
             HStack(spacing: font.charWidth) {
                 highlightedLabel()

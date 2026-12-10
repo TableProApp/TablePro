@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 @testable import TableProEditorKit
+import TableProTestSupport
 import TableProTextEngine
 import Testing
 
@@ -17,7 +18,7 @@ private final class ControllerCapture: TextViewCoordinator {
 @MainActor
 private final class EditorHostModel: ObservableObject {
     @Published var text: String
-    /// Invalidates the host only on a real change, the way the query editor's `@State` does.
+    // Invalidates the host only on a real change, the way the query editor's `@State` does.
     var state = SourceEditorState() {
         willSet {
             guard newValue != state else { return }
@@ -31,8 +32,8 @@ private final class EditorHostModel: ObservableObject {
     }
 }
 
-/// Hosts the editor the way the query editor does: the host copies every cursor change into state of its own, so each
-/// caret move re-renders the host and drives a second representable update after the one the move itself caused.
+// Hosts the editor the way the query editor does: the host copies every cursor change into state of its own, so each
+// caret move re-renders the host and drives a second representable update after the one the move itself caused.
 private struct EditorHost: View {
     @ObservedObject var model: EditorHostModel
     let capture: ControllerCapture
@@ -55,8 +56,8 @@ private struct EditorHost: View {
     }
 }
 
-/// The editor writes its scroll position and find state back to the binding a run-loop turn late, and the display
-/// cycle can lay the host out before that, so an update pass reads the value from before the change (#3239).
+// The editor writes its scroll position and find state back to the binding a run-loop turn late, and the display
+// cycle can lay the host out before that, so an update pass reads the value from before the change (#3239).
 @Suite("Source editor state sync", .serialized)
 @MainActor
 struct SourceEditorStateSyncTests {
@@ -94,7 +95,7 @@ struct SourceEditorStateSyncTests {
         RunLoop.main.run(until: Date().addingTimeInterval(0.25))
     }
 
-    /// Lays the host out before the editor's deferred write-back runs, which is the order the display cycle uses.
+    // Lays the host out before the editor's deferred write-back runs, which is the order the display cycle uses.
     private func layOutBeforeWriteBack() {
         window.layoutIfNeeded()
         window.layoutIfNeeded()
@@ -187,25 +188,21 @@ struct SourceEditorStateSyncTests {
         #expect(abs(controller.scrollPosition.y - 4_000) <= 0.5)
     }
 
-    @Test("Use Selection for Find keeps its term when the caret moves afterwards")
-    func useSelectionForFindSurvivesACaretMove() throws {
+    @Test("Showing the find bar writes its visibility to the state, and the state shows and hides it")
+    func findBarVisibilitySyncs() async throws {
         let controller = try loadedController()
         defer { window.orderOut(nil) }
-        let viewModel = try #require(controller.findViewController?.viewModel)
 
-        viewModel.findText = "value"
-        NotificationCenter.default.post(name: FindPanelViewModel.Notifications.textDidChange, object: controller)
-        settle()
-        try #require(model.state.findText == "value")
-
-        let secondLine = ((document as NSString).range(of: "\n").location) + 1
-        controller.setCursorPositions([CursorPosition(range: NSRange(location: secondLine, length: 6))])
-        controller.useSelectionForFind()
-        try press(kVK_DownArrow, NSDownArrowFunctionKey, modifiers: [])
+        controller.showFindPanel()
+        try await waitUntil(timeout: .seconds(3)) { model.state.findPanelVisible == true }
+        // The host's update pass for the editor's own write runs before the host writes again, as in the display cycle.
         layOutBeforeWriteBack()
         settle()
 
-        #expect(viewModel.findText == "SELECT")
+        model.state.findPanelVisible = false
+        layOutBeforeWriteBack()
+        // AppKit hides the bar at the end of its slide in a window on screen.
+        try await waitUntil(timeout: .seconds(3)) { !controller.isShowingFindBar }
     }
 
     @Test("A query the host replaces after a caret key that moved nothing reaches the editor")

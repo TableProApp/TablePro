@@ -34,14 +34,21 @@ struct SQLCodeFieldThemeTests {
         }
     }
 
-    @Test("An empty filter still says it has no conditions")
+    @Test("An empty filter shows its empty state instead of an empty code view")
     func filterPreviewEmpty() throws {
         try ThemeTestFixture.adopting(.builtIn, appearance: .light) {
             let window = ThemeTestFixture.host(SQLPreviewSheet(sql: "", databaseType: .mysql), size: NSSize(width: 480, height: 300))
-            let textView = try #require(ThemeTestFixture.textViews(in: window).first)
-            #expect(textView.string == "(no conditions)")
+            #expect(ThemeTestFixture.textViews(in: window).isEmpty)
             withExtendedLifetime(window) {}
         }
+    }
+
+    @Test("The filter's SQL preview shows AppKit's find bar")
+    func filterPreviewFinds() throws {
+        let window = ThemeTestFixture.host(SQLPreviewSheet(sql: "id = 1", databaseType: .mysql), size: NSSize(width: 480, height: 300))
+        let textView = try #require(ThemeTestFixture.textViews(in: window).first)
+        #expect(textView.usesFindBar)
+        withExtendedLifetime(window) {}
     }
 
     // MARK: - Maintenance preview
@@ -116,7 +123,7 @@ struct SQLCodeFieldThemeTests {
 
     // MARK: - Favorite query
 
-    /// A folder list is passed so the dialog never reads the favorites store.
+    // A folder list is passed so the dialog never reads the favorites store.
     private func favoriteDialog() -> FavoriteEditDialog {
         FavoriteEditDialog(
             connectionId: UUID(),

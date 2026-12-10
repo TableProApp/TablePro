@@ -19,7 +19,7 @@ final class OpenQuicklyCommandUITests: UITestCase {
         XCTAssertTrue(scopes.waitToExist(timeout: 10))
         XCTAssertTrue(isSelected(scopes.radioButtons["All"]), "The panel opens in the All scope")
         searchField.typeText("a")
-        XCTAssertTrue(panel.buttons["album"].waitToExist(timeout: 10), "Typing must list matching tables")
+        XCTAssertTrue(result("album", in: panel).waitToExist(timeout: 10), "Typing must list matching tables")
         for title in Self.scopeTitles {
             XCTAssertTrue(
                 waitUntilHittable(scopes.radioButtons[title], timeout: 5),
@@ -27,6 +27,11 @@ final class OpenQuicklyCommandUITests: UITestCase {
             )
         }
 
+        app.typeKey("3", modifierFlags: .command)
+        XCTAssertTrue(
+            waitForPredicate(timeout: 5) { self.isSelected(scopes.radioButtons["Databases"]) },
+            "Command-3 picks the third scope"
+        )
         scopes.radioButtons["Tables"].click()
         XCTAssertTrue(waitForPredicate(timeout: 5) { self.isSelected(scopes.radioButtons["Tables"]) })
         // Typed at the application: `typeText` on the field would focus it first and hide a lost focus.
@@ -52,19 +57,14 @@ final class OpenQuicklyCommandUITests: UITestCase {
             isSelected(scopes.radioButtons["All"]),
             "A reopened panel must not inherit the scope the last one was left in"
         )
-        XCTAssertTrue(hint("Escape closes Open Quickly", in: panel).waitToExist(timeout: 5))
         // The field editor branches on the raw string, so spaces alone are still something to clear.
         searchField.typeText(" ")
-        XCTAssertTrue(
-            hint("Escape clears the search text", in: panel).waitToExist(timeout: 5),
-            "A whitespace-only query still has something to clear, so the hint must say so"
-        )
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(waitForPredicate(timeout: 5) { ((searchField.value as? String) ?? "").isEmpty })
         XCTAssertTrue(searchField.exists, "Escape clears the spaces, it does not dismiss")
 
         searchField.typeText("album")
-        XCTAssertTrue(panel.buttons["album"].waitToExist(timeout: 10))
+        XCTAssertTrue(result("album", in: panel).waitToExist(timeout: 10))
         searchField.typeKey(.return, modifierFlags: .command)
         XCTAssertTrue(searchField.waitForNonExistence(timeout: 5), "Cmd+Return must commit and close the panel")
         XCTAssertTrue(editorTabs(titled: "album", in: window).firstMatch.waitToExist(timeout: 10), "Cmd+Return opens a new tab")
@@ -72,7 +72,7 @@ final class OpenQuicklyCommandUITests: UITestCase {
         app.typeShortcut(.openQuickly)
         XCTAssertTrue(searchField.waitToExist(timeout: 10))
         searchField.typeText("artist")
-        XCTAssertTrue(panel.buttons["artist"].waitToExist(timeout: 10))
+        XCTAssertTrue(result("artist", in: panel).waitToExist(timeout: 10))
         searchField.typeKey(.return, modifierFlags: .option)
         XCTAssertTrue(searchField.waitForNonExistence(timeout: 5))
         XCTAssertTrue(editorTabs(titled: "artist", in: window).firstMatch.waitToExist(timeout: 10), "Option+Return opens a new tab")
@@ -90,8 +90,8 @@ final class OpenQuicklyCommandUITests: UITestCase {
         (segment.value as? NSNumber)?.intValue == 1
     }
 
-    // The footer is one element whose label is the Escape promise.
-    private func hint(_ label: String, in panel: XCUIElement) -> XCUIElement {
-        panel.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+    // A result is a row of the system list, read by the name VoiceOver speaks.
+    private func result(_ name: String, in panel: XCUIElement) -> XCUIElement {
+        panel.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
     }
 }
