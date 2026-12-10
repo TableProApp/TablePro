@@ -142,11 +142,11 @@ struct QueryTabCustomTitleTests {
         #expect(manager.tabs.allSatisfy { !$0.isNamedByUser })
     }
 
-    @Test("Rename is offered only for a query tab on a strip of two or more")
-    func renameNeedsTwoTabsOnTheStrip() throws {
+    @Test("Rename is offered for a query tab on the strip, a lone one included")
+    func renameIsOfferedForAQueryTab() throws {
         let manager = makeManager(tabCount: 1)
         let first = manager.tabs[0].id
-        #expect(!manager.canRenameTab(id: first))
+        #expect(manager.canRenameTab(id: first))
 
         manager.addTab()
         try manager.addTableTab(tableName: "users", databaseType: .mysql)

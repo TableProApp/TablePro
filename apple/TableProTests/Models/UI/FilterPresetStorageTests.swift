@@ -6,6 +6,7 @@
 import Foundation
 import TableProPluginKit
 @testable import TablePro
+import TableProUIModels
 import Testing
 
 @MainActor
@@ -123,11 +124,53 @@ struct FilterPresetStorageTests {
         var state = TabFilterState()
 
         state.filterLogicMode = .or
-        state.loadPreset(FilterPreset(name: "Old", filters: [row]))
+        state.loadPreset(FilterPreset(name: "Old", filters: [row]), modes: Self.clauseEngine, offersAnyColumn: false)
         #expect(state.filterLogicMode == .or)
 
         state.filterLogicMode = .and
-        state.loadPreset(FilterPreset(name: "Any", filters: [row], logicMode: .or))
+        state.loadPreset(
+            FilterPreset(name: "Any", filters: [row], logicMode: .or),
+            modes: Self.clauseEngine,
+            offersAnyColumn: false
+        )
         #expect(state.filterLogicMode == .or)
+    }
+
+    private static let clauseEngine = FilterBarModes(offersRawClause: true, usesKeyPattern: false)
+
+    @Test("A saved clause opens the bar on the clause; one this engine can't run stays out")
+    func loadPresetPicksTheMode() {
+        let clause = TableFilter.rawCondition("id > 1")
+        var state = TabFilterState()
+
+        state.loadPreset(FilterPreset(name: "Clause", filters: [clause]), modes: Self.clauseEngine, offersAnyColumn: false)
+        #expect(state.mode == .raw)
+        #expect(state.rawClause?.value == "id > 1")
+
+        let conditionsOnly = FilterBarModes(offersRawClause: false, usesKeyPattern: false)
+        state.loadPreset(FilterPreset(name: "Clause", filters: [clause]), modes: conditionsOnly, offersAnyColumn: false)
+        #expect(state.filters.isEmpty)
+        #expect(state.mode == .conditions)
+    }
+
+    @Test("A search over every column loads only where the bar offers one")
+    func loadPresetDropsAnyColumnOutsideDataFiles() {
+        let search = TableFilter.anyColumnSearch("paris")
+        let row = TestFixtures.makeTableFilter(column: "name")
+        var state = TabFilterState()
+
+        state.loadPreset(FilterPreset(name: "Both", filters: [row, search]), modes: Self.clauseEngine, offersAnyColumn: false)
+        #expect(state.filters == [row])
+
+        state.loadPreset(FilterPreset(name: "Both", filters: [row, search]), modes: Self.clauseEngine, offersAnyColumn: true)
+        #expect(state.filters == [row, search])
+    }
+
+    @Test("A preset with a search over every column reads back as one")
+    func anyColumnRowRoundTrips() throws {
+        let preset = FilterPreset(name: "Search", filters: [.anyColumnSearch("paris")])
+        let decoded = try JSONDecoder().decode(FilterPreset.self, from: JSONEncoder().encode(preset))
+        #expect(decoded.filters.first?.matchesAnyColumn == true)
+        #expect(decoded.filters.first?.value == "paris")
     }
 }

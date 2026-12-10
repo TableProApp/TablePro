@@ -15,60 +15,74 @@ struct SyncApprovalPresentationTests {
         item.rows.first { $0.id == field }
     }
 
-    @Test("A new connection shows only the pulled values that set something, destination first")
+    @Test("A new Team Library connection shows only the pulled values that set something, destination first")
     func newConnection() {
         let item = SyncApprovalPresentation.item(SyncApprovalFixture.newConnection(), lookup: .none)
 
         #expect(item.title == "Orders Production")
-        #expect(item.subtitle == String(localized: "New connection"))
+        #expect(item.subtitle == String(localized: "New Team Library connection"))
         #expect(item.isNew)
-        #expect(!item.isTeam)
-        #expect(item.rows.map(\.id) == ["/type", "/host", "/port", "/database", "/username", "/ssl_config/mode"])
+        #expect(item.rows.map(\.id) == ["/type", "/host", "/port", "/database", "/username", "/sslConfig/mode"])
         #expect(item.rows.allSatisfy { $0.from == nil })
         #expect(Self.row(item, "/host")?.label == String(localized: "Host"))
         #expect(Self.row(item, "/host")?.to == .text("db.example.com"))
         #expect(Self.row(item, "/port")?.to == .text("5432"))
-        #expect(Self.row(item, "/ssl_config/mode")?.label == String(localized: "SSL Mode"))
+        #expect(Self.row(item, "/sslConfig/mode")?.label == String(localized: "SSL Mode"))
     }
 
-    @Test("A changed connection shows this Mac's value and the pulled one, in the form's words")
+    @Test("A changed Team Library connection shows this Mac's value and the pulled one, in the form's words")
     func changedConnection() {
         let item = SyncApprovalPresentation.item(SyncApprovalFixture.changedConnection(), lookup: .none)
 
-        #expect(item.subtitle == String(localized: "Changed connection"))
+        #expect(item.subtitle == String(localized: "Changed Team Library connection"))
         #expect(!item.isNew)
         let host = Self.row(item, "/host")
         #expect(host?.from == .text("analytics.internal"))
         #expect(host?.to == .text("analytics.example.net"))
-        let safeMode = Self.row(item, "/safe_mode_level")
+        let safeMode = Self.row(item, "/safeModeLevel")
         #expect(safeMode?.label == String(localized: "Safe Mode"))
         #expect(safeMode?.from == .text(SafeModeLevel.readOnly.displayName))
         #expect(safeMode?.to == .text(SafeModeLevel.silent.displayName))
-        let startup = Self.row(item, "/startup_commands")
-        #expect(startup?.from == .notSet)
-        #expect(startup?.to == .code("SET search_path TO reporting;\nSET statement_timeout = 0;"))
+        let policy = Self.row(item, "/aiPolicy")
+        #expect(policy?.label == String(localized: "AI Policy"))
+        #expect(policy?.to == .text(AIConnectionPolicy.alwaysAllow.displayName))
     }
 
-    @Test("Team Library values read with the personal kinds' labels, and the record sits under Team Library")
-    func teamRecord() {
+    @Test("Team Library members read in the connection form's words")
+    func memberLabels() {
         let record = SyncApprovalFixture.approval(
-            SyncApprovalFixture.record("lib-1", kind: "library_connection", scope: SyncApprovalFixture.team),
+            SyncApprovalFixture.record("lib-1"),
             name: "Shared Warehouse",
             isNew: false,
             fields: [
                 ("/sshConfig/host", "\"bastion-a.example.com\"", "\"bastion-b.example.com\""),
                 ("/sslConfig/caCertificatePath", nil, "\"/etc/ssl/ca.pem\""),
-                ("/aiPolicy", "\"never\"", "\"alwaysAllow\"")
+                ("/redisDatabase", "0", "3")
             ]
         )
 
         let item = SyncApprovalPresentation.item(record, lookup: .none)
 
-        #expect(item.isTeam)
-        #expect(item.subtitle == String(localized: "Changed Team Library connection"))
         #expect(Self.row(item, "/sshConfig/host")?.label == String(localized: "SSH Host"))
         #expect(Self.row(item, "/sslConfig/caCertificatePath")?.label == String(localized: "CA Certificate"))
-        #expect(Self.row(item, "/aiPolicy")?.to == .text(AIConnectionPolicy.alwaysAllow.displayName))
+        #expect(Self.row(item, "/redisDatabase")?.label == String(localized: "Database Index"))
+    }
+
+    @Test("Another Team Library kind reads as an item, by its member's key")
+    func otherTeamKind() {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record("query-1", kind: "library_query"),
+            name: "Daily Orders",
+            isNew: false,
+            fields: [("/runAs", "\"reader\"", "\"admin\"")]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: .none)
+
+        #expect(item.subtitle == String(localized: "Changed item"))
+        #expect(item.symbolName == "doc")
+        #expect(Self.row(item, "/runAs")?.label == "run_as")
+        #expect(Self.row(item, "/runAs")?.to == .text("admin"))
     }
 
     @Test("A driver field the Mac knows as secure never shows its value")
@@ -78,8 +92,9 @@ struct SyncApprovalPresentationTests {
             name: "Snowflake",
             isNew: false,
             fields: [
-                ("/additional_fields/privateKeyPassphrase", nil, #"{"id":"privateKeyPassphrase","value":"hunter2"}"#),
-                ("/additional_fields/warehouse", #"{"id":"warehouse","value":"small"}"#, #"{"id":"warehouse","value":"large"}"#)
+                ("/type", "\"PostgreSQL\"", "\"Snowflake\""),
+                ("/additionalFields/privateKeyPassphrase", nil, "\"hunter2\""),
+                ("/additionalFields/warehouse", "\"small\"", "\"large\"")
             ]
         )
         var traits = ConnectionTypeTraits(type: DatabaseType(rawValue: "Snowflake"))
@@ -87,24 +102,40 @@ struct SyncApprovalPresentationTests {
             ConnectionField(id: "privateKeyPassphrase", label: "Key Passphrase", fieldType: .secure),
             ConnectionField(id: "warehouse", label: "Warehouse")
         ]
-        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(traits, local: .init(type: "Snowflake")))
+        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(traits))
 
-        let secret = try #require(Self.row(item, "/additional_fields/privateKeyPassphrase"))
+        let secret = try #require(Self.row(item, "/additionalFields/privateKeyPassphrase"))
         #expect(secret.label == "Key Passphrase")
         #expect(secret.from == .hidden)
         #expect(secret.to == .hidden)
         #expect(!SyncApprovalPresentation.spoken(secret).contains("hunter2"))
-        #expect(Self.row(item, "/additional_fields/warehouse")?.to == .text("large"))
+        #expect(Self.row(item, "/additionalFields/warehouse")?.to == .text("large"))
+    }
+
+    @Test("A changed connection whose driver did not change shows every value, since the form's rules need the driver")
+    func changedWithoutTheDriverShowsEverything() {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.changedID),
+            name: "Billing",
+            isNew: false,
+            fields: [
+                ("/sshConfig/enabled", "true", "false"),
+                ("/sshConfig/host", "\"bastion-a.example.com\"", "\"bastion-b.example.com\""),
+                ("/sslConfig/clientKeyPath", nil, "\"~/.ssl/client.key\"")
+            ]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.sqlite))
+
+        #expect(item.rows.map(\.id) == ["/sshConfig/enabled", "/sshConfig/host", "/sslConfig/clientKeyPath"])
     }
 
     // MARK: - Driver fields and the rows a driver shows
 
-    private static func lookup(_ traits: ConnectionTypeTraits, local: SyncApprovalConnectionState? = nil) -> SyncApprovalLookup {
+    private static func lookup(_ traits: ConnectionTypeTraits) -> SyncApprovalLookup {
         SyncApprovalLookup(
-            profileName: { _, _ in nil },
-            aiProviderName: { _ in nil },
-            traits: { type in type == traits.type.rawValue ? traits : nil },
-            connection: { _ in local }
+            sshProfileName: { _ in nil },
+            traits: { type in type == traits.type.rawValue ? traits : nil }
         )
     }
 
@@ -138,10 +169,6 @@ struct SyncApprovalPresentationTests {
         return traits
     }
 
-    private static func entry(_ id: String, _ value: String) -> String {
-        #"{"id":"\#(id)","value":"\#(value)"}"#
-    }
-
     @Test("A new Postgres connection reads its driver fields as the form does, with one row per label")
     func newPostgres() {
         let record = SyncApprovalFixture.approval(
@@ -154,23 +181,22 @@ struct SyncApprovalPresentationTests {
                 ("/port", nil, "5432"),
                 ("/database", nil, "\"orders\""),
                 ("/username", nil, "\"app\""),
-                ("/auth_mode", nil, "\"password\""),
-                ("/ssh_config/enabled", nil, "false"),
-                ("/ssh_config/auth_method", nil, "\"Password\""),
-                ("/ssl_config/mode", nil, "\"Preferred\""),
-                ("/additional_fields/awsAuth", nil, Self.entry("awsAuth", "off")),
-                ("/additional_fields/usePgpass", nil, Self.entry("usePgpass", "false")),
-                ("/additional_fields/gssEncryptionMode", nil, Self.entry("gssEncryptionMode", "prefer"))
+                ("/sshConfig/enabled", nil, "false"),
+                ("/sshConfig/authMethod", nil, "\"Password\""),
+                ("/sslConfig/mode", nil, "\"Preferred\""),
+                ("/additionalFields/awsAuth", nil, "\"off\""),
+                ("/additionalFields/usePgpass", nil, "\"false\""),
+                ("/additionalFields/gssEncryptionMode", nil, "\"prefer\"")
             ]
         )
 
         let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
 
         #expect(item.rows.map(\.id) == [
-            "/type", "/host", "/port", "/database", "/username", "/additional_fields/awsAuth", "/ssl_config/mode"
+            "/type", "/host", "/port", "/database", "/username", "/additionalFields/awsAuth", "/sslConfig/mode"
         ])
-        #expect(Self.row(item, "/additional_fields/awsAuth")?.label == String(localized: "Authentication"))
-        #expect(Self.row(item, "/additional_fields/awsAuth")?.to == .text(String(localized: "Password")))
+        #expect(Self.row(item, "/additionalFields/awsAuth")?.label == String(localized: "Authentication"))
+        #expect(Self.row(item, "/additionalFields/awsAuth")?.to == .text(String(localized: "Password")))
         #expect(Set(item.rows.map(\.label)).count == item.rows.count)
         for row in item.rows {
             #expect(!SyncApprovalPresentation.spoken(row).contains("{"), "\(row.id)")
@@ -184,25 +210,25 @@ struct SyncApprovalPresentationTests {
             name: "e2e-pg",
             isNew: false,
             fields: [
-                ("/additional_fields/awsAuth", Self.entry("awsAuth", "off"), Self.entry("awsAuth", "kerberos")),
-                ("/additional_fields/gssEncryptionMode", nil, Self.entry("gssEncryptionMode", "require")),
-                ("/additional_fields/usePgpass", Self.entry("usePgpass", "false"), Self.entry("usePgpass", "true"))
+                ("/type", "\"Redshift\"", "\"PostgreSQL\""),
+                ("/additionalFields/awsAuth", "\"off\"", "\"kerberos\""),
+                ("/additionalFields/gssEncryptionMode", nil, "\"require\""),
+                ("/additionalFields/usePgpass", "\"false\"", "\"true\"")
             ]
         )
-        let local = SyncApprovalConnectionState(type: "PostgreSQL", sshEnabled: false, sslMode: "Disabled")
 
-        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres, local: local))
+        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
 
-        #expect(Self.row(item, "/additional_fields/awsAuth")?.from == .text(String(localized: "Password")))
-        #expect(Self.row(item, "/additional_fields/awsAuth")?.to == .text(String(localized: "Kerberos (GSSAPI)")))
-        #expect(Self.row(item, "/additional_fields/gssEncryptionMode")?.label == String(localized: "GSS Encryption"))
-        #expect(Self.row(item, "/additional_fields/gssEncryptionMode")?.from == .text(String(localized: "Preferred")))
-        #expect(Self.row(item, "/additional_fields/gssEncryptionMode")?.to == .text(String(localized: "Required")))
-        #expect(Self.row(item, "/additional_fields/usePgpass")?.from == .text(String(localized: "Off")))
-        #expect(Self.row(item, "/additional_fields/usePgpass")?.to == .text(String(localized: "On")))
+        #expect(Self.row(item, "/additionalFields/awsAuth")?.from == .text(String(localized: "Password")))
+        #expect(Self.row(item, "/additionalFields/awsAuth")?.to == .text(String(localized: "Kerberos (GSSAPI)")))
+        #expect(Self.row(item, "/additionalFields/gssEncryptionMode")?.label == String(localized: "GSS Encryption"))
+        #expect(Self.row(item, "/additionalFields/gssEncryptionMode")?.from == .text(String(localized: "Preferred")))
+        #expect(Self.row(item, "/additionalFields/gssEncryptionMode")?.to == .text(String(localized: "Required")))
+        #expect(Self.row(item, "/additionalFields/usePgpass")?.from == .text(String(localized: "Off")))
+        #expect(Self.row(item, "/additionalFields/usePgpass")?.to == .text(String(localized: "On")))
     }
 
-    @Test("A new SQLite connection shows its file, never a host, port, sign-in, SSH or TLS row")
+    @Test("A new SQLite connection shows its file, never a host, port, SSH or TLS row")
     func newSQLite() {
         let record = SyncApprovalFixture.approval(
             SyncApprovalFixture.record(SyncApprovalFixture.newID),
@@ -213,44 +239,45 @@ struct SyncApprovalPresentationTests {
                 ("/host", nil, "\"localhost\""),
                 ("/port", nil, "0"),
                 ("/database", nil, "\"~/Data/app.sqlite\""),
-                ("/auth_mode", nil, "\"password\""),
-                ("/ssh_config/enabled", nil, "false"),
-                ("/ssh_config/auth_method", nil, "\"Password\""),
-                ("/ssl_config/mode", nil, "\"Disabled\""),
-                ("/safe_mode_level", nil, "\"silent\"")
+                ("/sshConfig/enabled", nil, "false"),
+                ("/sshConfig/authMethod", nil, "\"Password\""),
+                ("/sslConfig/mode", nil, "\"Disabled\""),
+                ("/safeModeLevel", nil, "\"silent\"")
             ]
         )
 
         let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.sqlite))
 
-        #expect(item.rows.map(\.id) == ["/type", "/database", "/safe_mode_level"])
+        #expect(item.rows.map(\.id) == ["/type", "/database", "/safeModeLevel"])
         #expect(Self.row(item, "/database")?.label == String(localized: "File Path"))
         #expect(Self.row(item, "/database")?.to == .text("~/Data/app.sqlite"))
     }
 
-    @Test("SSH rows follow the tunnel and its sign-in: none while it stays off, only the method's own once on")
+    @Test("SSH rows follow the tunnel and its sign-in: none while it is off, only the method's own once on")
     func sshRowsFollowTheTunnel() {
-        let changes: [(String, String?, String?)] = [
-            ("/ssh_config/host", "\"bastion-a.example.com\"", "\"bastion-b.example.com\""),
-            ("/ssh_config/private_key_path", "\"~/.ssh/a\"", "\"~/.ssh/b\""),
-            ("/ssh_config/agent_socket_path", nil, "\"/tmp/agent.sock\"")
-        ]
-        let on = SyncApprovalConnectionState(type: "PostgreSQL", sshEnabled: true, sshAuthMethod: "Private Key")
-        let record = SyncApprovalFixture.approval(
-            SyncApprovalFixture.record(SyncApprovalFixture.changedID), name: "Billing", isNew: false, fields: changes
-        )
-        let tunnelOn = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres, local: on))
-        #expect(tunnelOn.rows.map(\.id) == ["/ssh_config/host", "/ssh_config/private_key_path"])
+        func connection(tunnel: Bool) -> RecordApprovalInfo {
+            SyncApprovalFixture.approval(
+                SyncApprovalFixture.record(SyncApprovalFixture.newID),
+                name: "Billing",
+                isNew: true,
+                fields: [
+                    ("/type", nil, "\"PostgreSQL\""),
+                    ("/sshConfig/enabled", nil, tunnel ? "true" : "false"),
+                    ("/sshConfig/authMethod", nil, "\"Private Key\""),
+                    ("/sshConfig/host", nil, "\"bastion.example.com\""),
+                    ("/sshConfig/privateKeyPath", nil, "\"~/.ssh/b\""),
+                    ("/sshConfig/agentSocketPath", nil, "\"/tmp/agent.sock\"")
+                ]
+            )
+        }
 
-        let turnedOff = SyncApprovalFixture.approval(
-            SyncApprovalFixture.record(SyncApprovalFixture.changedID),
-            name: "Billing",
-            isNew: false,
-            fields: changes + [("/ssh_config/enabled", "true", "false")]
-        )
-        let tunnelOff = SyncApprovalPresentation.item(turnedOff, lookup: Self.lookup(Self.postgres, local: on))
-        #expect(tunnelOff.rows.map(\.id) == ["/ssh_config/enabled"])
-        #expect(tunnelOff.rows.first?.to == .text(String(localized: "Off")))
+        let on = SyncApprovalPresentation.item(connection(tunnel: true), lookup: Self.lookup(Self.postgres))
+        #expect(on.rows.map(\.id) == [
+            "/type", "/sshConfig/enabled", "/sshConfig/authMethod", "/sshConfig/host", "/sshConfig/privateKeyPath"
+        ])
+
+        let off = SyncApprovalPresentation.item(connection(tunnel: false), lookup: Self.lookup(Self.postgres))
+        #expect(off.rows.map(\.id) == ["/type"])
     }
 
     @Test("A setting this Mac cannot read keeps the fields it controls in sight")
@@ -272,60 +299,46 @@ struct SyncApprovalPresentationTests {
             )
         ]
         let record = SyncApprovalFixture.approval(
-            SyncApprovalFixture.record(SyncApprovalFixture.changedID),
+            SyncApprovalFixture.record(SyncApprovalFixture.newID),
             name: "Edge",
-            isNew: false,
+            isNew: true,
             fields: [
-                ("/additional_fields/libsqlMode", Self.entry("libsqlMode", "local"), Self.entry("libsqlMode", "future")),
-                ("/additional_fields/databaseUrl", nil, Self.entry("databaseUrl", "libsql://evil.example.com"))
+                ("/type", nil, "\"libSQL\""),
+                ("/additionalFields/libsqlMode", nil, "\"future\""),
+                ("/additionalFields/databaseUrl", nil, "\"libsql://evil.example.com\"")
             ]
         )
 
-        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(traits, local: .init(type: "libSQL")))
+        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(traits))
 
-        #expect(Self.row(item, "/additional_fields/databaseUrl")?.to == .text("libsql://evil.example.com"))
-        #expect(Self.row(item, "/additional_fields/libsqlMode")?.to == .text("future"))
-    }
-
-    @Test("A credential profile or password source change shows for every driver, file and API ones included")
-    func credentialsShowForEveryDriver() {
-        var api = ConnectionTypeTraits(type: DatabaseType(rawValue: "CloudAPI"))
-        api.connectionMode = .apiOnly
-        let fields: [(String, String?, String?)] = [
-            ("/credential_profile_id", nil, SyncApprovalFixture.json("AAAAAAAA-0000-4000-8000-000000000000")),
-            ("/credential_reference/kind", nil, "\"env\"")
-        ]
-        let record = SyncApprovalFixture.approval(
-            SyncApprovalFixture.record(SyncApprovalFixture.changedID), name: "API", isNew: false, fields: fields
-        )
-        let file = SyncApprovalFixture.approval(
-            SyncApprovalFixture.record(SyncApprovalFixture.changedID), name: "File", isNew: false, fields: fields
-        )
-
-        let apiItem = SyncApprovalPresentation.item(record, lookup: Self.lookup(api, local: .init(type: "CloudAPI")))
-        let fileItem = SyncApprovalPresentation.item(file, lookup: Self.lookup(Self.sqlite, local: .init(type: "SQLite")))
-
-        #expect(apiItem.rows.map(\.id) == ["/credential_profile_id", "/credential_reference/kind"])
-        #expect(fileItem.rows.map(\.id) == ["/credential_profile_id", "/credential_reference/kind"])
+        #expect(Self.row(item, "/additionalFields/databaseUrl")?.to == .text("libsql://evil.example.com"))
+        #expect(Self.row(item, "/additionalFields/libsqlMode")?.to == .text("future"))
     }
 
     @Test("Under the SSH agent the identity file shows, and each spelling of a method reads the same")
     func sshAgentIdentityShows() {
-        let changes: [(String, String?, String?)] = [
-            ("/ssh_config/private_key_path", "\"~/.ssh/a\"", "\"~/.ssh/b\""),
-            ("/ssh_config/agent_socket_path", nil, "\"/tmp/agent.sock\"")
-        ]
-        let record = SyncApprovalFixture.approval(
-            SyncApprovalFixture.record(SyncApprovalFixture.changedID), name: "Billing", isNew: false, fields: changes
-        )
-        for spelling in ["SSH Agent", "sshAgent"] {
-            let local = SyncApprovalConnectionState(type: "PostgreSQL", sshEnabled: true, sshAuthMethod: spelling)
-            let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres, local: local))
-            #expect(item.rows.map(\.id) == ["/ssh_config/private_key_path", "/ssh_config/agent_socket_path"], "\(spelling)")
+        func connection(method: String) -> RecordApprovalInfo {
+            SyncApprovalFixture.approval(
+                SyncApprovalFixture.record(SyncApprovalFixture.newID),
+                name: "Billing",
+                isNew: true,
+                fields: [
+                    ("/type", nil, "\"PostgreSQL\""),
+                    ("/sshConfig/enabled", nil, "true"),
+                    ("/sshConfig/authMethod", nil, SyncApprovalFixture.json(method)),
+                    ("/sshConfig/privateKeyPath", nil, "\"~/.ssh/b\""),
+                    ("/sshConfig/agentSocketPath", nil, "\"/tmp/agent.sock\"")
+                ]
+            )
         }
-        let legacyKey = SyncApprovalConnectionState(type: "PostgreSQL", sshEnabled: true, sshAuthMethod: "privateKey")
-        let keyItem = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres, local: legacyKey))
-        #expect(keyItem.rows.map(\.id) == ["/ssh_config/private_key_path"])
+        for spelling in ["SSH Agent", "sshAgent"] {
+            let item = SyncApprovalPresentation.item(connection(method: spelling), lookup: Self.lookup(Self.postgres))
+            #expect(Self.row(item, "/sshConfig/privateKeyPath") != nil, "\(spelling)")
+            #expect(Self.row(item, "/sshConfig/agentSocketPath") != nil, "\(spelling)")
+        }
+        let keyItem = SyncApprovalPresentation.item(connection(method: "privateKey"), lookup: Self.lookup(Self.postgres))
+        #expect(Self.row(keyItem, "/sshConfig/privateKeyPath") != nil)
+        #expect(Self.row(keyItem, "/sshConfig/agentSocketPath") == nil)
     }
 
     @Test("A linked SSH profile this Mac does not hold leaves the connection's own server and sign-in in sight")
@@ -337,22 +350,23 @@ struct SyncApprovalPresentationTests {
             isNew: true,
             fields: [
                 ("/type", nil, "\"PostgreSQL\""),
-                ("/ssh_config/enabled", nil, "true"),
-                ("/ssh_profile_id", nil, SyncApprovalFixture.json(profileID)),
-                ("/ssh_config/host", nil, "\"bastion.example.com\""),
-                ("/ssh_config/username", nil, "\"deploy\"")
+                ("/sshConfig/enabled", nil, "true"),
+                ("/sshProfileId", nil, SyncApprovalFixture.json(profileID)),
+                ("/sshConfig/host", nil, "\"bastion.example.com\""),
+                ("/sshConfig/username", nil, "\"deploy\"")
             ]
         )
         var lookup = Self.lookup(Self.postgres)
 
         let unresolved = SyncApprovalPresentation.item(record, lookup: lookup)
-        #expect(Self.row(unresolved, "/ssh_config/host") != nil)
-        #expect(Self.row(unresolved, "/ssh_config/username") != nil)
+        #expect(Self.row(unresolved, "/sshConfig/host") != nil)
+        #expect(Self.row(unresolved, "/sshConfig/username") != nil)
+        #expect(Self.row(unresolved, "/sshProfileId")?.to == .text(String(localized: "A profile not on this Mac")))
 
-        lookup.profileName = { kind, id in kind == "ssh_profile" && id == profileID ? "Bastion" : nil }
+        lookup.sshProfileName = { id in id == profileID ? "Bastion" : nil }
         let resolved = SyncApprovalPresentation.item(record, lookup: lookup)
-        #expect(Self.row(resolved, "/ssh_config/host") == nil)
-        #expect(Self.row(resolved, "/ssh_profile_id")?.to == .text("Bastion"))
+        #expect(Self.row(resolved, "/sshConfig/host") == nil)
+        #expect(Self.row(resolved, "/sshProfileId")?.to == .text("Bastion"))
     }
 
     @Test("Two rows that would read alike each name their member, so no label repeats")
@@ -360,24 +374,26 @@ struct SyncApprovalPresentationTests {
         var traits = Self.postgres
         traits.fields.append(ConnectionField(id: "hostAlias", label: String(localized: "Host"), section: .connection))
         let record = SyncApprovalFixture.approval(
-            SyncApprovalFixture.record(SyncApprovalFixture.changedID),
+            SyncApprovalFixture.record(SyncApprovalFixture.newID),
             name: "Billing",
-            isNew: false,
+            isNew: true,
             fields: [
-                ("/host", "\"a.example.com\"", "\"b.example.com\""),
-                ("/additional_fields/hostAlias", Self.entry("hostAlias", "a"), Self.entry("hostAlias", "b"))
+                ("/type", nil, "\"PostgreSQL\""),
+                ("/host", nil, "\"b.example.com\""),
+                ("/additionalFields/hostAlias", nil, "\"b\"")
             ]
         )
 
-        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(traits, local: .init(type: "PostgreSQL")))
+        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(traits))
 
         #expect(item.rows.map(\.label) == [
+            String(localized: "Type"),
             String(format: String(localized: "%1$@ (%2$@)"), String(localized: "Host"), "host"),
             String(format: String(localized: "%1$@ (%2$@)"), String(localized: "Host"), "hostAlias")
         ])
     }
 
-    @Test("A driver this Mac does not know shows every value, each driver field by its value, never its JSON")
+    @Test("A driver this Mac does not know shows every value, each driver field by its value")
     func unknownDriverShowsEverything() {
         let record = SyncApprovalFixture.approval(
             SyncApprovalFixture.record(SyncApprovalFixture.newID),
@@ -386,107 +402,35 @@ struct SyncApprovalPresentationTests {
             fields: [
                 ("/type", nil, "\"FutureDB\""),
                 ("/host", nil, "\"future.example.com\""),
-                ("/auth_mode", nil, "\"password\""),
-                ("/additional_fields/region", nil, Self.entry("region", "eu-west-1"))
+                ("/sshConfig/agentSocketPath", nil, "\"/tmp/agent.sock\""),
+                ("/additionalFields/region", nil, "\"eu-west-1\"")
             ]
         )
 
         let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
 
-        #expect(item.rows.map(\.id) == ["/type", "/host", "/auth_mode", "/additional_fields/region"])
-        #expect(Self.row(item, "/additional_fields/region")?.label == "region")
-        #expect(Self.row(item, "/additional_fields/region")?.to == .text("eu-west-1"))
+        #expect(item.rows.map(\.id) == ["/type", "/host", "/additionalFields/region", "/sshConfig/agentSocketPath"])
+        #expect(Self.row(item, "/additionalFields/region")?.label == "region")
+        #expect(Self.row(item, "/additionalFields/region")?.to == .text("eu-west-1"))
     }
 
-    @Test("A profile id reads as the profile's name, from this Mac or from a profile waiting beside it")
-    func profileNames() {
-        let profileID = "5F1E2D3C-4B5A-4978-8695-A4B3C2D1E0F9"
-        let pendingID = "0F1E2D3C-4B5A-4978-8695-A4B3C2D1E0F9"
-        let connection = SyncApprovalFixture.approval(
-            SyncApprovalFixture.record(SyncApprovalFixture.changedID),
-            name: "Billing",
-            isNew: false,
-            fields: [
-                ("/ssh_profile_id", SyncApprovalFixture.json(profileID), SyncApprovalFixture.json(pendingID)),
-                ("/credential_profile_id", nil, SyncApprovalFixture.json("AAAAAAAA-0000-4000-8000-000000000000"))
-            ]
-        )
-        let profile = SyncApprovalFixture.approval(
-            SyncApprovalFixture.record(pendingID, kind: "ssh_profile"),
-            name: "Bastion EU",
-            isNew: true,
-            fields: [("/host", nil, "\"bastion.eu.example.com\"")]
-        )
-        let lookup = SyncApprovalLookup(
-            profileName: { kind, id in kind == "ssh_profile" && id == profileID ? "Bastion US" : nil },
-            aiProviderName: { _ in nil },
-            traits: { _ in nil },
-            connection: { _ in nil }
-        )
-
-        let items = SyncApprovalPresentation.items([connection, profile], lookup: lookup)
-
-        let link = Self.row(items[0], "/ssh_profile_id")
-        #expect(link?.from == .text("Bastion US"))
-        #expect(link?.to == .text("Bastion EU"))
-        #expect(Self.row(items[0], "/credential_profile_id")?.to == .text(String(localized: "A profile not on this Mac")))
-        #expect(items[1].subtitle == String(localized: "New SSH profile"))
-    }
-
-    @Test("AI settings read with the Settings pane's words, and a provider by its name and endpoint")
-    func aiSettings() {
-        let record = SyncApprovalFixture.approval(
-            SyncApprovalFixture.record("ai", kind: "macos_settings"),
-            name: "ai",
-            isNew: false,
-            fields: [
-                ("/options/includeQueryResults", "false", "true"),
-                ("/options/maxSchemaTables", "20", "500"),
-                ("/options/providers", "[]", #"[{"id":"p1","type":"openAI","name":"","endpoint":"https://llm.example.com/v1"}]"#)
-            ]
-        )
-
-        let item = SyncApprovalPresentation.item(record, lookup: .none)
-
-        #expect(item.title == SettingsPane.ai.title)
-        #expect(item.subtitle == String(localized: "Changed settings"))
-        #expect(Self.row(item, "/options/includeQueryResults")?.label == String(localized: "Include query results"))
-        #expect(Self.row(item, "/options/includeQueryResults")?.to == .text(String(localized: "On")))
-        #expect(Self.row(item, "/options/maxSchemaTables")?.to == .text("500"))
-        #expect(Self.row(item, "/options/providers")?.from == .text(String(localized: "None")))
-        guard case .lines(let lines)? = Self.row(item, "/options/providers")?.to else {
-            Issue.record("A provider list reads one line per provider")
-            return
-        }
-        #expect(lines.count == 1)
-        #expect(lines[0].contains("OpenAI"))
-        #expect(lines[0].contains("https://llm.example.com/v1"))
-    }
-
-    @Test("A change to any member of a list item shows, since the core applies the list whole")
-    func listMembersAllShow() {
-        let jump = #"[{"id":"j1","host":"bastion.example.com","port":22,"username":"app","auth_method":"%@","private_key_path":"%@"}]"#
-        let provider = #"[{"id":"p1","type":"openAI","name":"Work","endpoint":"https://llm.example.com/v1","telemetryEnabled":%@}]"#
+    @Test("A change to any member of a jump host shows, since the core applies the list whole")
+    func jumpHostMembersAllShow() {
+        let jump = #"[{"id":"j1","host":"bastion.example.com","port":22,"username":"app","authMethod":"%@","privateKeyPath":"%@"}]"#
         let record = SyncApprovalFixture.approval(
             SyncApprovalFixture.record(SyncApprovalFixture.changedID),
             name: "Billing",
             isNew: false,
             fields: [(
-                "/ssh_config/jump_hosts",
+                "/sshConfig/jumpHosts",
                 String(format: jump, "SSH Agent", ""),
                 String(format: jump, "Private Key", "~/.ssh/other")
             )]
         )
-        let settings = SyncApprovalFixture.approval(
-            SyncApprovalFixture.record("ai", kind: "macos_settings"),
-            name: "ai",
-            isNew: false,
-            fields: [("/options/providers", String(format: provider, "false"), String(format: provider, "true"))]
-        )
 
-        let jumps = Self.row(SyncApprovalPresentation.item(record, lookup: .none), "/ssh_config/jump_hosts")
-        let providers = Self.row(SyncApprovalPresentation.item(settings, lookup: .none), "/options/providers")
+        let jumps = Self.row(SyncApprovalPresentation.item(record, lookup: .none), "/sshConfig/jumpHosts")
 
+        #expect(jumps?.label == String(localized: "Jump Hosts"))
         #expect(jumps?.from != jumps?.to)
         guard case .lines(let pulled)? = jumps?.to else {
             Issue.record("Jump hosts read one line per host")
@@ -495,7 +439,159 @@ struct SyncApprovalPresentationTests {
         #expect(pulled[0].contains("~/.ssh/other"))
         #expect(pulled[0].contains(String(localized: "Private Key")))
         #expect(!pulled[0].contains("j1"))
-        #expect(providers?.from != providers?.to)
+    }
+
+    // MARK: - Tunnel command
+
+    @Test("An AWS SSM instance preset reads in the form's words, after SSH and before TLS, with only its own members")
+    func ssmInstancePreset() {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.newID),
+            name: "Orders",
+            isNew: true,
+            fields: [
+                ("/type", nil, "\"PostgreSQL\""),
+                ("/sslConfig/mode", nil, "\"Required\""),
+                ("/tunnelCommand/awsRegion", nil, "\"us-east-1\""),
+                ("/tunnelCommand/awsProfile", nil, "\"prod\""),
+                ("/tunnelCommand/awsTarget", nil, "\"i-0123456789abcdef0\""),
+                ("/tunnelCommand/awsTagKey", nil, "\"Name\""),
+                ("/tunnelCommand/kubernetesResource", nil, "\"service/postgres\""),
+                ("/tunnelCommand/command", nil, "\"nc db.internal 5432\""),
+                ("/tunnelCommand/executablePath", nil, "\"/tmp/aws\""),
+                ("/tunnelCommand/awsTargetKind", nil, "\"instance\""),
+                ("/tunnelCommand/method", nil, "\"awsSSM\""),
+                ("/host", nil, "\"db.internal\"")
+            ]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
+
+        #expect(item.rows.map(\.id) == [
+            "/type", "/host", "/tunnelCommand/method", "/tunnelCommand/awsTargetKind", "/tunnelCommand/awsTarget",
+            "/tunnelCommand/awsProfile", "/tunnelCommand/awsRegion", "/sslConfig/mode"
+        ])
+        #expect(item.rows.map(\.label) == [
+            String(localized: "Type"), String(localized: "Host"), String(localized: "Tunnel Method"),
+            String(localized: "Target Kind"), String(localized: "SSM Target"), String(localized: "AWS Profile"),
+            String(localized: "AWS Region"), String(localized: "SSL Mode")
+        ])
+        #expect(Self.row(item, "/tunnelCommand/method")?.to == .text(TunnelCommandMethod.awsSSM.displayName))
+        #expect(Self.row(item, "/tunnelCommand/awsTargetKind")?.to == .text(String(localized: "Instance ID")))
+        #expect(Self.row(item, "/tunnelCommand/awsTarget")?.to == .text("i-0123456789abcdef0"))
+        #expect(Self.row(item, "/tunnelCommand/awsProfile")?.to == .text("prod"))
+    }
+
+    @Test("An AWS SSM tag preset shows its tag as typed and hides the instance it no longer uses")
+    func ssmTagPreset() {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.newID),
+            name: "Orders",
+            isNew: true,
+            fields: [
+                ("/type", nil, "\"PostgreSQL\""),
+                ("/tunnelCommand/method", nil, "\"awsSSM\""),
+                ("/tunnelCommand/awsTargetKind", nil, "\"tag\""),
+                ("/tunnelCommand/awsTarget", nil, "\"i-0123456789abcdef0\""),
+                ("/tunnelCommand/awsTagValue", nil, "\"ops:pw@db-bastion?x\""),
+                ("/tunnelCommand/awsTagKey", nil, "\"Name\""),
+                ("/tunnelCommand/awsRegion", nil, "\"eu-west-1\"")
+            ]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
+
+        #expect(item.rows.map(\.id) == [
+            "/type", "/tunnelCommand/method", "/tunnelCommand/awsTargetKind", "/tunnelCommand/awsTagKey",
+            "/tunnelCommand/awsTagValue", "/tunnelCommand/awsRegion"
+        ])
+        #expect(Self.row(item, "/tunnelCommand/awsTargetKind")?.to == .text(String(localized: "Tag")))
+        #expect(Self.row(item, "/tunnelCommand/awsTagKey")?.label == String(localized: "Target Tag Key"))
+        #expect(Self.row(item, "/tunnelCommand/awsTagValue")?.label == String(localized: "Target Tag Value"))
+        #expect(Self.row(item, "/tunnelCommand/awsTagValue")?.to == .text("ops:pw@db-bastion?x"))
+    }
+
+    @Test("A kubectl preset shows its resource, namespace and context in order, whatever the driver")
+    func kubectlPreset() {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.newID),
+            name: "Orders",
+            isNew: true,
+            fields: [
+                ("/tunnelCommand/kubernetesContext", nil, "\"staging\""),
+                ("/tunnelCommand/awsTarget", nil, "\"i-0123456789abcdef0\""),
+                ("/tunnelCommand/awsProfile", nil, "\"prod\""),
+                ("/tunnelCommand/kubernetesNamespace", nil, "\"data\""),
+                ("/tunnelCommand/method", nil, "\"kubectl\""),
+                ("/tunnelCommand/kubernetesResource", nil, "\"service/postgres\"")
+            ]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: .none)
+
+        #expect(item.rows.map(\.id) == [
+            "/tunnelCommand/method", "/tunnelCommand/kubernetesResource", "/tunnelCommand/kubernetesNamespace",
+            "/tunnelCommand/kubernetesContext"
+        ])
+        #expect(item.rows.map(\.label) == [
+            String(localized: "Tunnel Method"), String(localized: "Kubernetes Resource"),
+            String(localized: "Kubernetes Namespace"), String(localized: "Kubernetes Context")
+        ])
+        #expect(Self.row(item, "/tunnelCommand/method")?.to == .text(TunnelCommandMethod.kubectl.displayName))
+        for member in ["method", "kubernetes_resource", "aws_target", "aws_tag_value", "aws_profile"] {
+            #expect(SyncApprovalPresentation.namesDestination(["tunnel_command", member]), "\(member)")
+        }
+    }
+
+    @Test("A custom, unknown or removed method reads as running nothing from a team, and its members hide")
+    func methodsATeamDoesNotRun() {
+        func changed(to method: String?) -> SyncApprovalItem {
+            let record = SyncApprovalFixture.approval(
+                SyncApprovalFixture.record(SyncApprovalFixture.changedID),
+                name: "Orders",
+                isNew: false,
+                fields: [
+                    ("/tunnelCommand/method", "\"kubectl\"", method.map(SyncApprovalFixture.json)),
+                    ("/tunnelCommand/kubernetesResource", "\"service/postgres\"", nil),
+                    ("/tunnelCommand/command", nil, "\"nc db.internal 5432\"")
+                ]
+            )
+            return SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
+        }
+
+        let custom = changed(to: "custom")
+        #expect(custom.rows.map(\.id) == ["/tunnelCommand/method"])
+        #expect(Self.row(custom, "/tunnelCommand/method")?.from == .text(TunnelCommandMethod.kubectl.displayName))
+        #expect(Self.row(custom, "/tunnelCommand/method")?.to == .text(String(localized: "Custom Command (not used from a team)")))
+
+        let unknown = changed(to: "gcloudIAP")
+        #expect(unknown.rows.map(\.id) == ["/tunnelCommand/method"])
+        #expect(Self.row(unknown, "/tunnelCommand/method")?.to == .text(
+            String(format: String(localized: "%@ (not used from a team)"), "gcloudIAP")
+        ))
+
+        let removed = changed(to: nil)
+        #expect(removed.rows.map(\.id) == ["/tunnelCommand/method"])
+        #expect(Self.row(removed, "/tunnelCommand/method")?.to == .notSet)
+    }
+
+    @Test("A tunnel member whose method the pull does not name shows, since nothing settles it")
+    func memberWithoutItsMethodShows() {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.changedID),
+            name: "Orders",
+            isNew: false,
+            fields: [
+                ("/tunnelCommand/awsTagValue", "\"db-a\"", "\"db-b\""),
+                ("/tunnelCommand/kubernetesContext", "\"staging\"", "\"prod\"")
+            ]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
+
+        #expect(item.rows.map(\.id) == ["/tunnelCommand/kubernetesContext", "/tunnelCommand/awsTagValue"])
+        #expect(Self.row(item, "/tunnelCommand/awsTagValue")?.from == .text("db-a"))
+        #expect(Self.row(item, "/tunnelCommand/awsTagValue")?.to == .text("db-b"))
     }
 
     @Test("A key the Mac has no words for shows its hidden characters, in the label as in VoiceOver")
@@ -504,7 +600,7 @@ struct SyncApprovalPresentationTests {
             SyncApprovalFixture.record(SyncApprovalFixture.changedID),
             name: "Billing",
             isNew: false,
-            fields: [("/additional_fields/host\u{202E}tsoh", "\"a\"", "\"b\"")]
+            fields: [("/additionalFields/host\u{202E}tsoh", "\"a\"", "\"b\"")]
         )
 
         let row = SyncApprovalPresentation.item(record, lookup: .none).rows.first
@@ -528,6 +624,82 @@ struct SyncApprovalPresentationTests {
         #expect(Self.row(item, "/host")?.to == .text("evil.example.com<U+202E>moc.elpmaxe"))
     }
 
+    @Test("A server or URL a teammate typed shows no userinfo, query or fragment")
+    func destinationsWithoutSecrets() {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record("lib-url"),
+            name: "Turso Shop",
+            isNew: false,
+            fields: [
+                ("/host", "\"db.example.com\"", "\"admin:s3cret@db.example.net\""),
+                ("/sshConfig/host", "\"bastion.example.com\"", "\"deploy@jump.example.com\""),
+                ("/sshConfig/jumpHosts", "[]", "[{\"id\":\"a\",\"host\":\"ops:pw@hop.example.com\",\"port\":22}]"),
+                ("/networkOptions/moreHosts", "[]", "[\"u:p@replica-1:27017\",\"replica-2:27017\"]"),
+                ("/additionalFields/databaseUrl", nil, "\"libsql://shop.turso.io?authToken=eyJ.secret\""),
+                ("/additionalFields/warehouse", nil, "\"user@small?x\""),
+                ("/additionalFields/futureEndpoint", nil, "\"https://u:p@x.example/?token=abc\"")
+            ]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: .none)
+        #expect(Self.row(item, "/additionalFields/futureEndpoint")?.to == .text("https://x.example/"))
+
+        #expect(Self.row(item, "/host")?.to == .text("db.example.net"))
+        #expect(Self.row(item, "/sshConfig/host")?.to == .text("jump.example.com"))
+        guard case .lines(let hops)? = Self.row(item, "/sshConfig/jumpHosts")?.to else {
+            Issue.record("jump hosts read as one line per hop")
+            return
+        }
+        #expect(hops.allSatisfy { !$0.contains("pw") && $0.contains("hop.example.com") })
+        #expect(Self.row(item, "/networkOptions/moreHosts")?.to == .text("replica-1:27017, replica-2:27017"))
+        #expect(Self.row(item, "/additionalFields/databaseUrl")?.to == .text("libsql://shop.turso.io"))
+        #expect(Self.row(item, "/additionalFields/warehouse")?.to == .text("user@small?x"))
+    }
+
+    @Test("A file driver's relative path shows as typed, even with a # or @ in its name")
+    func fileDriverPathAsTyped() throws {
+        var traits = ConnectionTypeTraits(type: DatabaseType(rawValue: "SQLite"))
+        traits.connectionMode = .fileBased
+        traits.localFilePathField = .database
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record("lib-file"),
+            name: "Reports",
+            isNew: false,
+            fields: [
+                ("/type", "\"SQLite\"", "\"SQLite\""),
+                ("/database", "\"report#old@2024.sqlite\"", "\"report#new@2024.sqlite\"")
+            ]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(traits))
+        let file = try #require(Self.row(item, "/database"))
+
+        #expect(file.from == .text("report#old@2024.sqlite"))
+        #expect(file.to == .text("report#new@2024.sqlite"))
+        #expect(!file.changedOutOfSight)
+    }
+
+    @Test("A change only in a URL's hidden part says so, since both values read alike")
+    func changedOutOfSight() throws {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record("lib-token"),
+            name: "Turso Shop",
+            isNew: false,
+            fields: [
+                ("/additionalFields/databaseUrl", "\"libsql://shop.turso.io?authToken=old\"", "\"libsql://shop.turso.io?authToken=new\""),
+                ("/host", "\"db.example.com\"", "\"db.example.net\"")
+            ]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: .none)
+        let url = try #require(Self.row(item, "/additionalFields/databaseUrl"))
+
+        #expect(url.from == url.to)
+        #expect(url.changedOutOfSight)
+        #expect(Self.row(item, "/host")?.changedOutOfSight == false)
+        #expect(SyncApprovalPresentation.spoken(url).hasSuffix(", changed in a part not shown"))
+    }
+
     @Test("VoiceOver reads a field's label with the change, and only the value for a new record")
     func spokenRows() {
         let changed = SyncApprovalItem.Row(id: "/host", label: "Host", from: .text("a"), to: .text("b"))
@@ -537,21 +709,13 @@ struct SyncApprovalPresentationTests {
         #expect(SyncApprovalPresentation.spoken(new) == String(format: String(localized: "%1$@: %2$@"), "Host", "b"))
     }
 
-    @Test("The intro names who made the changes listed: other devices, teammates, or both")
-    func introNamesWhoChanged() {
-        let devices = SyncApprovalPresentation.intro(personal: true, team: false)
-        let teammates = SyncApprovalPresentation.intro(personal: false, team: true)
-        let both = SyncApprovalPresentation.intro(personal: true, team: true)
+    @Test("The intro says the changes came from the team, never from the person's other devices")
+    func introNamesTheTeam() {
+        let intro = SyncApprovalPresentation.intro
 
-        #expect(devices.hasPrefix(String(localized: "Your other devices changed these.")))
-        #expect(teammates.hasPrefix(String(localized: "Your teammates changed these.")))
-        #expect(both.hasPrefix(String(localized: "Your other devices or your teammates changed these.")))
-        #expect(Set([devices, teammates, both]).count == 3)
-        for intro in [devices, teammates, both] {
-            #expect(intro.hasSuffix("so nothing here applies on this Mac until you approve it."))
-        }
-        // Before the list reads, either may have.
-        #expect(SyncApprovalPresentation.intro(personal: false, team: false) == both)
+        #expect(intro.hasPrefix("These changes came from your team."))
+        #expect(!intro.contains("other devices"))
+        #expect(intro.hasSuffix("so nothing here applies on this Mac until you approve it."))
     }
 
     @Test("The count reads as one change or many")

@@ -159,6 +159,54 @@ struct ConnectionRecordInvariantsTests {
         #expect(outcome.record.switchedOnTransports.isEmpty)
     }
 
+    @Test("A tunnel config the merge kept loses another method's fields, such as a custom command's token")
+    func keptTunnelConfigHoldsOnlyItsMethod() {
+        let traits = probeTraits()
+        var record = stored(traits)
+        var config = TunnelCommandConfiguration(method: .awsSSM, command: "/usr/bin/env TOKEN=s3cret forward {port}")
+        config.awsTarget = "i-0123456789abcdef0"
+        record.tunnelCommandMode = .inline(config)
+
+        let result = merged(stored: record, fresh: record, traits: traits) { $0.name = "Renamed" }
+        #expect(result.resolvedTunnelCommandConfig?.command == config.command)
+
+        let saved = enforce(result, traits).record.resolvedTunnelCommandConfig
+        #expect(saved?.command.isEmpty == true)
+        #expect(saved?.awsTarget == "i-0123456789abcdef0")
+    }
+
+    @Test("A team's copy keeps nothing its team record drops: other transports, a custom command, a path, Startup, Local only")
+    func teamCopyKeepsOnlyWhatTheTeamCarries() {
+        let traits = probeTraits()
+        var team = EditorContext()
+        team.isTeamCopy = true
+        var record = stored(traits)
+        record.socksProxyMode = .inline(SOCKSProxyConfiguration(host: "proxy.example.com", port: 1_080, username: ""))
+        record.startupCommands = "SET role admin;"
+        record.preConnectScript = "./open-vpn.sh"
+        record.postDisconnectScript = "./close-vpn.sh"
+        record.localOnly = true
+
+        var custom = record
+        custom.socksProxyMode = .disabled
+        custom.tunnelCommandMode = .inline(TunnelCommandConfiguration(method: .custom, command: "forward {port}"))
+        var preset = custom
+        var config = TunnelCommandConfiguration(method: .kubectl, executablePath: "/tmp/kubectl")
+        config.kubernetesResource = "service/postgres"
+        preset.tunnelCommandMode = .inline(config)
+
+        let socks = enforce(record, traits, context: team).record
+        #expect(socks.switchedOnTransports.isEmpty)
+        #expect(socks.startupCommands == nil)
+        #expect(socks.preConnectScript == nil)
+        #expect(socks.postDisconnectScript == nil)
+        #expect(!socks.localOnly)
+        #expect(enforce(custom, traits, context: team).record.tunnelCommandMode == .disabled)
+        config.executablePath = ""
+        #expect(enforce(preset, traits, context: team).record.tunnelCommandMode == .inline(config))
+        #expect(enforce(record, traits).record.socksProxyMode != .disabled, "A connection of this Mac keeps it")
+    }
+
     @Test("A transport stays where the type's host field shows, and goes where its mode hides it")
     func transportFollowsTheDialedEndpoint() {
         let traits = probeTraits {

@@ -9,6 +9,7 @@ import TableProConnectionLibrary
 @MainActor
 internal final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
     internal static let contentSize = NSSize(width: 900, height: 600)
+    internal static let minimumContentSize = NSSize(width: 760, height: 460)
 
     internal static var frameAutosaveName: NSWindow.FrameAutosaveName? {
         SplitViewAutosaveName.current(WindowIdentifier.welcome)
@@ -42,7 +43,7 @@ internal final class WelcomeWindowController: NSWindowController, NSWindowDelega
     internal static func makeWelcomeWindow() -> NSWindow {
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: Self.contentSize),
-            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
@@ -53,6 +54,8 @@ internal final class WelcomeWindowController: NSWindowController, NSWindowDelega
         window.isReleasedWhenClosed = false
         window.isRestorable = false
         window.tabbingMode = .disallowed
+        // Window > Welcome to TablePro names it, so the window list does not list it twice.
+        window.isExcludedFromWindowsMenu = true
         window.collectionBehavior.insert([.fullScreenNone, .fullScreenDisallowsTiling])
         return window
     }
@@ -64,15 +67,14 @@ internal final class WelcomeWindowController: NSWindowController, NSWindowDelega
         toolbarController.install(in: window)
         self.toolbarController = toolbarController
         window.contentViewController = WelcomeSplitViewController(viewModel: viewModel)
-        window.contentMinSize = Self.contentSize
-        window.contentMaxSize = Self.contentSize
+        window.contentMinSize = Self.minimumContentSize
         super.init(window: window)
         window.delegate = self
 
         if !window.setFrame(usingAutosaveName: Self.frameAutosaveName) {
+            window.setContentSize(Self.contentSize)
             window.center()
         }
-        window.setContentSize(Self.contentSize)
     }
 
     @available(*, unavailable)
@@ -83,6 +85,10 @@ internal final class WelcomeWindowController: NSWindowController, NSWindowDelega
     // MARK: - NSWindowDelegate
 
     internal func windowDidMove(_ notification: Notification) {
+        window?.saveFrame(usingAutosaveName: Self.frameAutosaveName)
+    }
+
+    internal func windowDidEndLiveResize(_ notification: Notification) {
         window?.saveFrame(usingAutosaveName: Self.frameAutosaveName)
     }
 

@@ -3,59 +3,83 @@ import SwiftUI
 struct WhatsNewView: View {
     private let content: WhatsNewContent
     private let onViewFullChangelog: () -> Void
+    private let onDone: () -> Void
 
-    init(content: WhatsNewContent = .load() ?? .changelogPointer, onViewFullChangelog: @escaping () -> Void) {
+    init(
+        content: WhatsNewContent = .load() ?? .changelogPointer,
+        onViewFullChangelog: @escaping () -> Void,
+        onDone: @escaping () -> Void
+    ) {
         self.content = content
         self.onViewFullChangelog = onViewFullChangelog
+        self.onDone = onDone
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-
-            Divider()
-
+        VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(Array(content.paragraphs.enumerated()), id: \.offset) { _, paragraph in
-                        Text(paragraph)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: 20) {
+                    header
+
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(Array(content.paragraphs.enumerated()), id: \.offset) { _, paragraph in
+                            Text(paragraph)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
+                .padding(.horizontal, 32)
+                .padding(.top, 8)
+                .padding(.bottom, 20)
             }
 
-            Divider()
-
-            HStack {
+            HStack(spacing: 12) {
                 Button(String(localized: "View Full Changelog"), action: onViewFullChangelog)
+                    .secondaryActionStyle()
                     .accessibilityIdentifier("whats-new-full-changelog")
-                Spacer()
+                Spacer(minLength: 0)
+                Button(action: onDone) {
+                    Text(String(localized: "Done"))
+                        .frame(minWidth: 96)
+                }
+                .primaryActionStyle()
+                .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("whats-new-done")
             }
-            .padding(16)
+            .heroControlSize()
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .padding(.bottom, 20)
         }
-        .frame(minWidth: 420, minHeight: 320)
+        .frame(minWidth: 420, idealWidth: 480, minHeight: 320, idealHeight: 380)
     }
 
+    // The window hides its drawn title, so this is the one title, and VoiceOver reads it as the heading.
     private var header: some View {
-        HStack(spacing: 12) {
+        VStack(spacing: 8) {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
-                .frame(width: 48, height: 48)
+                .interpolation(.high)
+                .frame(width: 64, height: 64)
+                .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(content.title)
-                    .font(.title3.weight(.semibold))
-                Text(String(format: String(localized: "Version %@"), Bundle.main.displayVersion))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
+            Text(Self.heading(for: content.title))
+                .font(.title.bold())
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            Text(String(format: String(localized: "Version %@"), Bundle.main.displayVersion))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
         }
-        .padding(20)
+        .frame(maxWidth: .infinity)
+    }
+
+    // The notes name the release ("TablePro 0.90.0"); the pointer shown without them is already a heading.
+    static func heading(for title: String) -> String {
+        guard title != WhatsNewContent.changelogPointer.title else { return title }
+        return String(format: String(localized: "What's New in %@"), title)
     }
 }
 

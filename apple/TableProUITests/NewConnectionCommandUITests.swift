@@ -16,21 +16,24 @@ final class NewConnectionCommandUITests: UITestCase {
         )
 
         app.typeShortcut(.newConnection)
-        let chooser = welcome.sheets.firstMatch
-        XCTAssertTrue(chooser.waitToExist(timeout: 10), "New Connection must present the database chooser")
-        let search = chooser.searchFields["database-type-chooser-search"]
-        XCTAssertTrue(waitUntilHittable(search, timeout: 10), "The chooser must offer its search field")
+        XCTAssertTrue(welcome.waitToExist(timeout: 10), "New Connection with no window must open Welcome to hold the editor")
+        let form = welcome.sheets.firstMatch
+        XCTAssertTrue(form.waitToExist(timeout: 10), "New Connection must present the editor sheet at its engine step")
+        let search = form.searchFields["database-type-chooser-search"]
+        XCTAssertTrue(waitUntilHittable(search, timeout: 10), "The engine step must offer its search field")
         search.click()
         search.typeText("SQLite")
-        let proceed = chooser.buttons["Continue"]
+        let proceed = form.buttons["Continue"]
         XCTAssertTrue(
             waitForPredicate(timeout: 10) { proceed.exists && proceed.isEnabled },
             "An exact type name must arm Continue"
         )
         proceed.click()
 
-        let form = window("connection-form", in: app)
-        XCTAssertTrue(form.waitToExist(timeout: 10), "Choosing SQLite must open the connection form")
+        XCTAssertTrue(
+            form.buttons["connection-form-back"].waitToExist(timeout: 10),
+            "Choosing SQLite must move the same sheet on to the form"
+        )
         replaceText(in: form.textFields["connection-form-name"], with: "Scratch")
         let path = form.textFields["connection-form-file-path"]
         replaceText(in: path, with: databaseURL.path)
@@ -39,7 +42,7 @@ final class NewConnectionCommandUITests: UITestCase {
         XCTAssertTrue(waitUntilHittable(new, timeout: 10), "SQLite creates a missing file, so New… must be offered")
         new.click()
         let panel = form.sheets.firstMatch
-        XCTAssertTrue(panel.waitToExist(timeout: 10), "New… must open a save panel on the form")
+        XCTAssertTrue(panel.waitToExist(timeout: 10), "New… must open a save panel on the editor sheet")
         // The sheet is in the tree before it takes input; its name field taking the keyboard is the signal.
         XCTAssertTrue(
             waitForPredicate(timeout: 10) { self.holdsKeyboardFocus(panel.textFields["saveAsNameTextField"]) },

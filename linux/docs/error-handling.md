@@ -71,6 +71,8 @@ Rules:
 | `Busy` | `Busy`, `EditorSessionBusy` | Says to try again shortly, that another program or tab holds the file's lock, or to wait for the tab's statement. |
 | `Internal` | `GuardUnsupported`, `Decode`, `Protocol`, `CatalogTooLarge`; `SshFailure::Protocol` and `SshFailure::Internal` | Says what the driver could not do: check a save, read a value, read the reply, read a catalog past its budget. |
 
+`ErrorCategory::recovery` lists the steps a failure of each category offers, the main one first: Retry, Edit Connection, Show Details. Retry is there only where trying again alone can work (core ADR 0122).
+
 ## `ServerDiagnostics`
 
 A server error keeps the shape the server sent it in. `ServerCode` holds each engine's own numbering, because the number is what tells a missing password apart from a missing table:

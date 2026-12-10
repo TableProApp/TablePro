@@ -10,10 +10,13 @@ extension MainSplitViewController {
         toggleWorkspaceRail()
     }
 
-    /// Switching which connection the window shows is the window's own business, so it acts on the
-    /// registry directly the way `toggleWorkspaceRail(_:)` already does. Routing it through the
-    /// selected connection's `commandActions` made it a no-op exactly when it was needed: that
-    /// connection losing its session is what leaves the others unreachable.
+    // AppKit's own selector: View already owning it keeps AppKit from adding a second Show Tab Bar,
+    // and in a data file window `NSWindow` answers it for that window's tabs.
+    @objc func toggleTabBar(_ sender: Any?) {
+        toggleTabBar()
+    }
+
+    // Acts on the registry, not `commandActions`: the selected connection losing its session is when this is needed.
     @objc func showPreviousWorkspace(_ sender: Any?) {
         activateWorkspace(offsetBy: -1)
     }
@@ -22,41 +25,35 @@ extension MainSplitViewController {
         activateWorkspace(offsetBy: 1)
     }
 
-    /// Both routes to a mode, View > Mode and the Actions pull-down, send a menu item that names
-    /// its mode in `representedObject`. An item without one does nothing.
-    @objc func setContentModeFromMenu(_ sender: Any?) {
-        guard let raw = (sender as? NSMenuItem)?.representedObject as? String,
-              let mode = ConnectionWorkspaceContentMode(rawValue: raw) else { return }
-        setContentMode(mode)
-    }
-
-    @objc func toggleContentModeFromMenu(_ sender: Any?) {
-        toggleContentMode(sender)
-    }
-
     @objc func setResultView(_ sender: Any?) {
         guard let raw = (sender as? NSMenuItem)?.representedObject as? String,
               let mode = ResultsViewMode(rawValue: raw) else { return }
         commandActions?.setResultsViewMode(mode)
     }
 
-    /// The sidebar belongs to the window, so these act on it directly rather than through the
-    /// selected connection's actions, matching `toggleWorkspaceRail(_:)`. They reveal rather than
-    /// toggle: Show Tables invoked while tables are showing has to leave them showing.
-    @objc func showTablesSidebarTab(_ sender: Any?) {
-        revealSidebarTab(.tables)
+    // The sidebar is the window's, so these act on it directly; they reveal rather than toggle.
+    @objc func showObjectsNavigator(_ sender: Any?) {
+        revealNavigator(.objects)
     }
 
-    @objc func showFavoritesSidebarTab(_ sender: Any?) {
-        revealSidebarTab(.favorites)
+    @objc func showQueriesNavigator(_ sender: Any?) {
+        revealNavigator(.queries)
     }
 
-    @objc func useFlatSidebarLayout(_ sender: Any?) {
-        commandActions?.setSidebarLayout(.flat)
+    @objc func showHistoryNavigator(_ sender: Any?) {
+        revealNavigator(.history)
     }
 
-    @objc func useTreeSidebarLayout(_ sender: Any?) {
-        commandActions?.setSidebarLayout(.tree)
+    @objc func showSearchNavigator(_ sender: Any?) {
+        revealNavigator(.search)
+    }
+
+    @objc func toggleShowAllContainers(_ sender: Any?) {
+        commandActions?.toggleShowAllContainers()
+    }
+
+    @objc func focusConnections(_ sender: Any?) {
+        focusConnectionsRail()
     }
 
     @objc func focusSidebarFilter(_ sender: Any?) {
@@ -111,8 +108,9 @@ extension MainSplitViewController {
         commandActions?.toggleWrapText()
     }
 
-    @objc func toggleQueryHistory(_ sender: Any?) {
-        commandActions?.toggleHistoryPanel()
+    // Command-Y, Safari's History key, reveals the History navigator beside its Control-Command-3.
+    @objc func showQueryHistory(_ sender: Any?) {
+        revealNavigator(.history)
     }
 
     @objc func toggleResults(_ sender: Any?) {
@@ -157,5 +155,30 @@ extension MainSplitViewController: ZoomCommandResponding {
 
     @objc func zoomOut(_ sender: Any?) {
         FontSizeZoom.editor.zoom(by: -1)
+    }
+}
+
+extension MainSplitViewController {
+    // Nil off a connected window, so View > Columns never lists another result's columns.
+    var resultColumnMenuState: ResultColumnMenuState? {
+        guard isConnected else { return nil }
+        return commandActions?.resultColumnMenuState
+    }
+
+    @objc func toggleResultColumn(_ sender: Any?) {
+        guard let name = (sender as? NSMenuItem)?.representedObject as? String else { return }
+        commandActions?.toggleResultColumn(name)
+    }
+
+    @objc func showAllResultColumns(_ sender: Any?) {
+        commandActions?.showAllResultColumns()
+    }
+
+    @objc func hideAllResultColumns(_ sender: Any?) {
+        commandActions?.hideAllResultColumns()
+    }
+
+    @objc func resetResultColumns(_ sender: Any?) {
+        commandActions?.resetResultColumns()
     }
 }

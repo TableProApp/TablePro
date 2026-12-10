@@ -41,32 +41,13 @@ struct GeneralEnvironmentRow: View {
     var body: some View {
         Picker(selection: store.tracking(store.environmentBinding, row: .builtIn(.environment))) {
             ForEach(ConnectionEnvironment.allCases) { environment in
-                if let image = Self.symbol(for: environment) {
-                    Label {
-                        Text(verbatim: environment.displayName)
-                    } icon: {
-                        Image(nsImage: image)
-                    }
-                    .tag(environment)
-                } else {
-                    Text(verbatim: environment.displayName).tag(environment)
-                }
+                Text(verbatim: environment.displayName).tag(environment)
             }
         } label: {
             EditorRowLabel(String(localized: "Environment"), row: .builtIn(.environment), store: store)
         }
         .accessibilityIdentifier(BuiltInRow.environment.accessibilityIdentifier)
         .editorRowFocus(.builtIn(.environment), store: store)
-    }
-
-    // A menu item draws a template image in its own text color, so the tint is baked into a non-template copy.
-    private static func symbol(for environment: ConnectionEnvironment) -> NSImage? {
-        guard let name = environment.symbolName else { return nil }
-        let tint: NSColor = environment == .local ? .secondaryLabelColor : NSColor(environment.tint)
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [tint]))
-        image?.isTemplate = false
-        return image
     }
 }
 

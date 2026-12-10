@@ -1,16 +1,16 @@
-// The sync surface the apps call (core ADRs 0054 and 0056): `SyncService` over the engine, its listener, the
-// callbacks the apps implement, and Team Library.
+// The sync surface the apps call (core ADRs 0054, 0056 and 0103): `SyncService` over `tablepro_sync_host::SyncHost`,
+// its listener, the callbacks the apps implement, and Team Library.
 
 mod cloudkit;
-mod engines;
 mod events;
+mod fingerprint_code;
 mod host;
 mod key_records;
 mod keys;
 mod legacy;
 mod moves;
-mod names;
 mod open;
+mod profile_handover;
 mod secrets;
 mod service;
 mod service_records;
@@ -22,18 +22,19 @@ pub use cloudkit::{
     CloudKitAccount, CloudKitChanges, CloudKitDeletion, CloudKitFailure, CloudKitFetched, CloudKitField,
     CloudKitOutcome, CloudKitRecord, CloudKitTransport, CloudKitValue,
 };
+pub use fingerprint_code::{QrModulesInfo, fingerprint_qr_modules};
 pub use host::{
     DeviceItemClassTag, DeviceItemTag, HostDeviceStore, HostSettings, SettingsCategoryArg, device_item_class,
 };
 #[cfg(windows)]
-pub(crate) use host::{device_item_target, device_store_error};
+pub(crate) use host::{account_item_filters, account_item_of_target, device_item_target, device_store_error};
 pub use keys::{
     AccountDeviceInfo, ApprovalRequestInfo, ApprovalSessionInfo, CredentialToRotateInfo, FingerprintInfo,
-    GenesisOutcomeTag, HeldRestartInfo, KeyChangeInfo, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo,
+    FinishOutcomeTag, GenesisOutcomeTag, HeldRestartInfo, KeyChangeInfo, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo,
     KeyVersionStateTag, LockCauseTag, MemberKeyStatusTag, MemberKeysInfo, PendingResetInfo, RecoveryKeyDraftInfo,
-    RemovalReviewInfo, ResetKindTag, ResetStateTag, ReviewedDeviceInfo, ReviewedMemberInfo, RotationDraftInfo,
-    SessionEndTag, SessionPhaseTag, SessionRoleTag, SignOutOutcomeTag, StopCauseTag, StoppedDeviceInfo, TeamKeysInfo,
-    TeamRoleTag,
+    RemovalReviewInfo, ResetActivatedInfo, ResetKindTag, ResetStateTag, ReviewedDeviceInfo, ReviewedMemberInfo,
+    RotationDraftInfo, SessionEndTag, SessionPhaseTag, SessionRoleTag, SignOutOutcomeTag, StopCauseTag,
+    StoppedDeviceInfo, TeamKeysInfo, TeamNameInfo, TeamRoleTag, TeamWaitingInfo,
 };
 pub use legacy::{
     HostLegacyMirror, LegacyMetadataArg, LegacyRecordArg, LegacyStandingArg, LegacyStandingTag, LegacyTombstoneArg,

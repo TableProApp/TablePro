@@ -19,7 +19,8 @@ internal enum AccountRecoveryKeySetupResult: Equatable {
         switch step {
         case .done: .done
         case .anotherDeviceWon: .approvalNeeded
-        case .enterCurrentKey, .chooseDevices, .showKey, .typeBack: .cancelled
+        // The keys exist only once the queued setup reaches the server, so the move waits for them.
+        case .enterCurrentKey, .chooseDevices, .showKey, .typeBack, .queued: .cancelled
         }
     }
 }
@@ -120,5 +121,23 @@ private struct AccountDeviceApprovalAttempt: View {
             }
         )
         .onDisappear { flow.close() }
+    }
+}
+
+internal struct AccountRecoverEntrySheet: View {
+    @StateObject private var flow: AccountRecoverFlow
+    private let onClose: () -> Void
+
+    init(environment: AccountKeysEnvironment = .live, onClose: @escaping () -> Void) {
+        self.onClose = onClose
+        _flow = StateObject(wrappedValue: AccountRecoverFlow(flows: environment.flows))
+    }
+
+    var body: some View {
+        AccountRecoverSheet(flow: flow) {
+            flow.discard()
+            onClose()
+        }
+        .onDisappear { flow.discard() }
     }
 }

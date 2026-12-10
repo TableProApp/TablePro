@@ -1,15 +1,9 @@
+import AppKit
 import SwiftUI
 
 struct HistoryListPane: View {
     @ObservedObject var viewModel: HistoryPanelViewModel
-
-    let canRunInNewTab: (QueryHistoryEntry) -> Bool
-    let onLoadInEditor: (QueryHistoryEntry) -> Void
-    let onRunInNewTab: (QueryHistoryEntry) -> Void
-    let onCopy: (QueryHistoryEntry) -> Void
-    let onSaveAsFavorite: (QueryHistoryEntry) -> Void
-    let canRestorePreviousValues: (QueryHistoryEntry) -> Bool
-    let onRestorePreviousValues: (QueryHistoryEntry) -> Void
+    let actions: HistoryEntryActions
 
     var body: some View {
         content
@@ -19,9 +13,8 @@ struct HistoryListPane: View {
     @ViewBuilder
     private var content: some View {
         if viewModel.isLoading, !viewModel.hasLoadedOnce {
-            ProgressView()
-                .controlSize(.small)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // A local history answers within a frame, so the column stays blank rather than flashing a spinner.
+            Color.clear
         } else if viewModel.isEmpty {
             emptyState
         } else {
@@ -29,8 +22,8 @@ struct HistoryListPane: View {
         }
     }
 
-    /// A history is read by arrowing through it, so the list owns the keyboard: selecting a row
-    /// leaves focus here, and only Return or a double-click sends the query to the editor.
+    // A history is read by arrowing through it, so the list owns the keyboard: Return loads the query and
+    // Command-Return runs it, as in the spec for every navigator that holds SQL.
     private var entryList: some View {
         FieldDrivenList(
             sections: viewModel.sections.map { section in
@@ -41,17 +34,25 @@ struct HistoryListPane: View {
                 )
             },
             selection: selectionBinding,
-            rowHeight: 44,
+            rowHeight: 40,
+            usesSourceListStyle: true,
             onPrimaryAction: { id in
                 guard let entry = entry(id) else { return }
-                onLoadInEditor(entry)
+                actions.load(entry)
+            },
+            onAlternateAction: { id in
+                guard let entry = entry(id), actions.canRun(entry) else {
+                    NSSound.beep()
+                    return
+                }
+                actions.runInNewTab(entry)
             },
             menuItems: { ids in menuItems(for: ids) },
             acceptsFocus: true,
             onDeleteCommand: { Task { await viewModel.deleteSelection() } },
             onCopyCommand: {
                 guard let entry = viewModel.selectedEntry else { return }
-                onCopy(entry)
+                actions.copy(entry)
             },
             accessibilityIdentifier: "query-history-list",
             row: { entry in
@@ -77,29 +78,26 @@ struct HistoryListPane: View {
     }
 
     private var loadMoreBar: some View {
-        VStack(spacing: 0) {
-            Divider()
-            HStack {
-                Spacer()
-                Button {
-                    Task { await viewModel.loadMore() }
-                } label: {
-                    if viewModel.isLoadingMore {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Text("Load More")
-                    }
+        HStack {
+            Spacer()
+            Button {
+                Task { await viewModel.loadMore() }
+            } label: {
+                if viewModel.isLoadingMore {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text("Load More")
                 }
-                .buttonStyle(.link)
-                .disabled(viewModel.isLoadingMore)
-                .accessibilityIdentifier("query-history-load-more")
-                Spacer()
             }
-            .padding(.vertical, 6)
+            .buttonStyle(.link)
+            .disabled(viewModel.isLoadingMore)
+            .accessibilityIdentifier("query-history-load-more")
+            Spacer()
         }
-        .paneBarBackground()
+        .padding(.vertical, 6)
     }
 
+    @ViewBuilder
     private var emptyState: some View {
         Group {
             if viewModel.isStoreUnavailable {
@@ -114,33 +112,36 @@ struct HistoryListPane: View {
                 } description: {
                     Text("No query matches the current search and filters.")
                 } actions: {
-                    Button(String(localized: "Reset Filters")) {
+                    Button(String(localized: "Clear Filters")) {
                         viewModel.state.resetFilters()
                         Task { await viewModel.reload() }
                     }
                 }
             } else {
                 UnavailableStateView {
-                    Label(String(localized: "No Query History"), systemImage: "clock.arrow.circlepath")
+                    Label(String(localized: "No History Yet"), systemImage: "clock")
                 } description: {
-                    Text("Queries you run appear here.")
+                    Text(viewModel.state.showsAllConnections
+                        ? String(localized: "Queries you run show here.")
+                        : String(localized: "Queries you run on this connection show here."))
                 }
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("query-history-empty")
     }
 
     private func menuItems(for ids: Set<UUID>) -> [FieldDrivenMenuItem] {
         guard let id = ids.first, let entry = entry(id) else { return [] }
         return [
-            FieldDrivenMenuItem(title: String(localized: "Load in Editor")) { onLoadInEditor(entry) },
+            FieldDrivenMenuItem(title: String(localized: "Load in Editor")) { actions.load(entry) },
             FieldDrivenMenuItem(
                 title: String(localized: "Run in New Tab"),
-                isEnabled: canRunInNewTab(entry)
-            ) { onRunInNewTab(entry) },
+                isEnabled: actions.canRun(entry)
+            ) { actions.runInNewTab(entry) },
             .separator,
-            FieldDrivenMenuItem(title: String(localized: "Copy Query")) { onCopy(entry) },
-            FieldDrivenMenuItem(title: String(localized: "Save as Favorite…")) { onSaveAsFavorite(entry) },
+            FieldDrivenMenuItem(title: String(localized: "Copy Query")) { actions.copy(entry) },
+            FieldDrivenMenuItem(title: String(localized: "Save Query…")) { actions.saveQuery(entry) },
             .separator,
         ] + rewindItems(for: entry) + [
             FieldDrivenMenuItem(title: String(localized: "Delete")) {
@@ -155,9 +156,9 @@ struct HistoryListPane: View {
         return [
             FieldDrivenMenuItem(
                 title: String(localized: "Restore Previous Values…"),
-                isEnabled: canRestorePreviousValues(entry)
+                isEnabled: actions.canRestorePreviousValues(entry)
             ) {
-                onRestorePreviousValues(entry)
+                actions.restorePreviousValues(entry)
             },
             .separator,
         ]

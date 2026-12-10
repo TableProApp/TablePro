@@ -126,6 +126,43 @@ struct ImportReviewTests {
         }
     }
 
+    @Test("The command confirmation forwards to the server the connect dials, a host list's first entry over Host")
+    func commandConfirmationUsesTheForwardedEndpoint() {
+        var settings = ExportableConnection(
+            name: "Events", host: "localhost", port: 27_017, database: "events", username: "app", type: "MongoDB"
+        )
+        settings.additionalFields = ["mongoHosts": "db1.internal:27018,db2.internal:27018"]
+        settings.tunnelCommand = ExportableTunnelCommand(
+            method: "awsSSM",
+            command: nil,
+            executablePath: nil,
+            kubernetesNamespace: nil,
+            kubernetesResource: nil,
+            kubernetesContext: nil,
+            awsTarget: "i-0123456789abcdef0",
+            awsProfile: nil,
+            awsRegion: nil
+        )
+        let row = ConnectionRow(
+            ref: "c1",
+            settings: settings,
+            groupPath: [],
+            tagNames: [],
+            duplicate: nil,
+            warnings: [],
+            unsupportedTypeId: nil,
+            savedQueryCount: 0,
+            resolutions: [.add],
+            isSelectedByDefault: true
+        )
+
+        let confirmation = ImportReviewStep.commandConfirmation(for: [row])
+
+        #expect(confirmation.contains("host=db1.internal"))
+        #expect(confirmation.contains("portNumber=27018"))
+        #expect(!confirmation.contains("host=localhost"))
+    }
+
     @Test("Keep Existing writes no settings, so its tunnel command is not asked about")
     func keepExistingSkipsTunnelQuestion() throws {
         var settings = Self.orders

@@ -43,6 +43,7 @@ private final class ScriptedAccountBackend: AccountBackend, @unchecked Sendable 
 
     func status() -> AccountSnapshot { state.withLock { $0.snapshot } }
     func featureAccess(code: String) -> ProFeatureAccess { .signedOut }
+    func planFor(code: String) -> String? { nil }
     func server() -> AccountServer { state.withLock { $0.server } }
     func license() -> AccountServerLicense? { nil }
 
@@ -57,6 +58,8 @@ private final class ScriptedAccountBackend: AccountBackend, @unchecked Sendable 
     }
 
     func stepUp(acrValues: [String], maxAgeSecs: UInt64?, using authenticator: any WebAuthenticating) async throws(AccountError) {}
+
+    func renewSignIn(using authenticator: any WebAuthenticating) async throws(AccountError) {}
 
     func signOut() async throws(AccountError) {
         state.withLock { $0.snapshot = AccountSnapshot() }
@@ -259,6 +262,15 @@ struct AccountModelTests {
             #expect(message != AccountError.server(status: 0, code: nil).mobileDescription)
             #expect(message?.contains("Try again") == false)
         }
+    }
+
+    // E2E F41: a page left unfinished in the browser read as the network.
+    @Test("A sign-in or a confirmation left unfinished in the browser says it timed out, not that the server is out of reach")
+    func browserTimeoutsAreWorded() {
+        let offline = AccountError.network("").mobileDescription
+        #expect(AccountError.signInTimedOut.mobileDescription != offline)
+        #expect(AccountError.stepUpTimedOut.mobileDescription != offline)
+        #expect(AccountError.signInTimedOut.mobileDescription != AccountError.stepUpTimedOut.mobileDescription)
     }
 
     @Test("An account opened after new values came opens with them")

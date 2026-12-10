@@ -32,6 +32,16 @@ struct InspectorDetachedStagingTests {
         )
     }
 
+    private static func userRows(_ records: [(id: String, name: String)]) -> TableRows {
+        TableRows.from(
+            queryRows: records.map { [.text($0.id), .text($0.name), .text("2024-01-01 00:00:00+00"), .text("{\"a\":1}")] },
+            columns: userColumns,
+            columnTypes: userTypes,
+            columnNullable: ["created_at": false],
+            hasAuthoritativeSchema: true
+        )
+    }
+
     private func addTableTab(_ table: String, rows: TableRows, columns: [String]) -> UUID {
         var tab = QueryTab(title: table, query: "SELECT * FROM \(table)", tabType: .table, tableName: table)
         tab.execution.lastExecutedAt = Date()
@@ -118,6 +128,101 @@ struct InspectorDetachedStagingTests {
         #expect(value(in: users, rowID: .existing(1), column: 1) == .text("Alice"))
     }
 
+    @Test("a value window follows its record by key when a reload moves it, and says it is gone once the key is")
+    func valueWindowFollowsItsRecord() throws {
+        let users = usersTab()
+        show(tab: users, rowIDs: [.existing(1)])
+        let session = try #require(InspectorPopOutSession(editState: editState, columnIndex: 1))
+
+        // Another sort: the same records under other row ids.
+        fixture.coordinator.setActiveTableRows(Self.userRows([("2", "Bob"), ("3", "Carol"), ("1", "Alice")]), for: users)
+
+        #expect(session.commit("Zed") == .staged)
+        #expect(change(in: users, rowID: .existing(0), column: 1)?.newValue == .text("Zed"))
+        #expect(value(in: users, rowID: .existing(1), column: 1) == .text("Carol"))
+
+        fixture.coordinator.changeManager(forTab: users).discardChanges()
+        fixture.coordinator.setActiveTableRows(Self.userRows([("1", "Alice"), ("3", "Carol")]), for: users)
+        #expect(session.commit("Zoe") == .rowGone)
+        #expect(!fixture.coordinator.changeManager(forTab: users).hasChanges)
+    }
+
+    @Test("A value window never follows its record into another table, or into the same columns read in another order")
+    func valueWindowStaysOnItsOrigin() throws {
+        let users = usersTab()
+        show(tab: users, rowIDs: [.existing(1)])
+        let session = try #require(InspectorPopOutSession(editState: editState, columnIndex: 1))
+
+        // Rerun as another table with the same columns and the same key values.
+        let index = try #require(fixture.coordinator.tabManager.tabs.firstIndex { $0.id == users })
+        fixture.coordinator.tabManager.tabs[index].tableContext.tableName = "customers"
+        fixture.coordinator.setActiveTableRows(Self.userRows([("2", "Dan"), ("1", "Erin")]), for: users)
+        #expect(session.commit("Zed") == .rowGone)
+
+        let other = usersTab()
+        show(tab: other, rowIDs: [.existing(1)])
+        let reordered = try #require(InspectorPopOutSession(editState: editState, columnIndex: 1))
+        fixture.coordinator.setActiveTableRows(
+            TableRows.from(
+                queryRows: [[.text("Bob"), .text("2"), .text("2024-01-01 00:00:00+00"), .text("{\"a\":1}")]],
+                columns: ["name", "id", "created_at", "doc"],
+                columnTypes: [Self.userTypes[1], Self.userTypes[0], Self.userTypes[2], Self.userTypes[3]],
+                columnNullable: ["created_at": false],
+                hasAuthoritativeSchema: true
+            ),
+            for: other
+        )
+        #expect(reordered.commit("Zoe") == .rowGone)
+        #expect(!fixture.coordinator.changeManager(forTab: users).hasChanges)
+        #expect(!fixture.coordinator.changeManager(forTab: other).hasChanges)
+    }
+
+    @Test("A value window never follows its key into a pinned result read from another schema")
+    func valueWindowStaysOnItsResultsSchema() throws {
+        var tab = QueryTab(title: "Query 1", query: "SELECT * FROM users", tabType: .query, tableName: "users")
+        tab.tableContext.databaseName = "app"
+        tab.tableContext.schemaName = "public"
+        tab.tableContext.primaryKeyColumns = ["id"]
+        tab.tableContext.isEditable = true
+        tab.execution.lastExecutedAt = Date()
+        let staging = ResultSet(label: "users", tableRows: Self.userRows([("1", "Alice"), ("2", "Bob")]))
+        staging.origin = ResultOrigin(
+            tableName: "users", schemaName: "staging", databaseName: "app",
+            primaryKeyColumns: ["id"], isEditable: true, keysResolved: true
+        )
+        staging.isPinned = true
+        let live = ResultSet(label: "users", tableRows: Self.userRows([("1", "Dan"), ("2", "Erin")]))
+        live.origin = ResultOrigin(
+            tableName: "users", schemaName: "public", databaseName: "app",
+            primaryKeyColumns: ["id"], isEditable: true, keysResolved: true
+        )
+        tab.display.resultSets = [staging, live]
+        tab.display.activeResultSetId = live.id
+        fixture.addTab(tab, rows: live.tableRows)
+        fixture.coordinator.changeManager(forTab: tab.id).configureForTable(
+            tableName: "users",
+            columns: Self.userColumns,
+            primaryKeyColumns: ["id"],
+            databaseType: .postgresql,
+            generatedColumns: [],
+            triggerReload: false
+        )
+
+        show(tab: tab.id, rowIDs: [.existing(1)])
+        let first = try #require(InspectorPopOutSession(editState: editState, columnIndex: 1))
+        fixture.coordinator.applyResultSetSwitch(to: staging.id, in: tab.id)
+        #expect(first.commit("Zed") == .rowGone)
+        #expect(!fixture.coordinator.changeManager(forTab: tab.id).hasChanges)
+
+        // The same result read again keeps its window on the record.
+        fixture.coordinator.applyResultSetSwitch(to: live.id, in: tab.id)
+        show(tab: tab.id, rowIDs: [.existing(1)])
+        let second = try #require(InspectorPopOutSession(editState: editState, columnIndex: 1))
+        fixture.coordinator.setActiveTableRows(Self.userRows([("2", "Erin"), ("1", "Dan")]), for: tab.id)
+        #expect(second.commit("Zoe") == .staged)
+        #expect(change(in: tab.id, rowID: .existing(0), column: 1)?.newValue == .text("Zoe"))
+    }
+
     @Test("a row deleted after the window opened takes no edit")
     func refusesADeletedRow() throws {
         let users = usersTab()
@@ -144,7 +249,7 @@ struct InspectorDetachedStagingTests {
         #expect(!editState.commitDetachedField("Zed", to: target))
     }
 
-    @Test("typing goes on across the window's own writes, as one typed run")
+    @Test("the window's own writes keep the hold on its record")
     func ownWritesKeepTheHold() throws {
         let users = usersTab()
         show(tab: users, rowIDs: [.existing(1)])

@@ -13,14 +13,24 @@ extension MainContentCommandActions {
         return coordinator.tabManager.tabs[index].filterState.isVisible
     }
 
-    var isQueryHistoryVisible: Bool {
-        guard let connectionId = coordinator?.connectionId else { return false }
-        return HistoryPanelState.forConnection(connectionId).isVisible
-    }
-
     var isResultsVisible: Bool {
         guard let coordinator, let index = coordinator.tabManager.selectedTabIndex else { return false }
         return !coordinator.tabManager.tabs[index].display.isResultsCollapsed
+    }
+
+    // Parameters exist once a run found them in the SQL; until then there is no pane to show.
+    var hasQueryParameters: Bool {
+        guard let tab = coordinator?.tabManager.selectedTab, tab.tabType == .query else { return false }
+        return !tab.content.queryParameters.isEmpty
+    }
+
+    var isQueryParameterPaneVisible: Bool {
+        hasQueryParameters && coordinator?.tabManager.selectedTab?.content.isParameterPanelVisible == true
+    }
+
+    func toggleQueryParameters() {
+        guard hasQueryParameters, let coordinator, let tabId = coordinator.tabManager.selectedTabId else { return }
+        coordinator.tabManager.mutate(tabId: tabId) { $0.content.isParameterPanelVisible.toggle() }
     }
 }
 

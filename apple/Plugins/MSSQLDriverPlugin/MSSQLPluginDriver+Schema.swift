@@ -36,7 +36,8 @@ extension MSSQLPluginDriver {
             return PluginTableInfo(
                 name: table.name,
                 type: table.isView ? "VIEW" : "TABLE",
-                schema: table.schema ?? schemaFallback
+                schema: table.schema ?? schemaFallback,
+                comment: table.comment
             )
         }
     }
@@ -284,38 +285,37 @@ extension MSSQLPluginDriver {
     }
 
     func fetchTableMetadata(table: String, schema: String?) async throws -> PluginTableMetadata {
-        let tableLiteral = MSSQLStringLiteral.quoted(table)
-        let schemaLiteral = effectiveSchemaQuoted(schema)
-        let sql = """
-            SELECT
-                SUM(p.rows) AS row_count,
-                8 * SUM(a.used_pages) AS size_kb,
-                ep.value AS comment
-            FROM sys.tables t
-            JOIN sys.schemas s ON t.schema_id = s.schema_id
-            JOIN sys.partitions p
-                ON t.object_id = p.object_id AND p.index_id IN (0, 1)
-            JOIN sys.allocation_units a ON p.partition_id = a.container_id
-            LEFT JOIN sys.extended_properties ep
-                ON ep.major_id = t.object_id AND ep.minor_id = 0 AND ep.name = 'MS_Description'
-            WHERE t.name = \(tableLiteral) AND s.name = \(schemaLiteral)
-            GROUP BY ep.value
-            """
-        let result = try await execute(query: sql)
+        let resolvedSchema = effectiveSchema(schema)
+        let result = try await execute(query: MSSQLTableInfoQueries.rowsAndComment(schema: resolvedSchema, table: table))
         if let row = result.rows.first {
-            let rowCount = (row[safe: 0]?.asText).flatMap { Int64($0) }
-            let sizeKb = (row[safe: 1]?.asText).flatMap { Int64($0) } ?? 0
-            let comment = row[safe: 2]?.asText
+            let sizes = await tableSizes(schema: resolvedSchema, table: table)
             return PluginTableMetadata(
                 tableName: table,
-                dataSize: sizeKb * 1_024,
-                totalSize: sizeKb * 1_024,
-                rowCount: rowCount,
-                comment: comment
+                dataSize: sizes.dataBytes,
+                indexSize: sizes.indexBytes,
+                totalSize: sizes.totalBytes,
+                rowCount: (row[safe: 0]?.asText).flatMap { Int64($0) },
+                comment: row[safe: 1]?.asText
             )
         }
         let viewComment = await viewDescription(view: table, schema: schema)
         return PluginTableMetadata(tableName: table, comment: viewComment)
+    }
+
+    // A login without VIEW DATABASE STATE still gets the rows and the comment.
+    private func tableSizes(schema: String, table: String) async -> MSSQLTableInfoQueries.Sizes {
+        do {
+            let result = try await execute(query: MSSQLTableInfoQueries.pages(schema: schema, table: table))
+            guard let row = result.rows.first else { return .unknown }
+            return MSSQLTableInfoQueries.sizes(
+                reservedPages: (row[safe: 0]?.asText).flatMap { Int64($0) },
+                dataPages: (row[safe: 1]?.asText).flatMap { Int64($0) },
+                usedPages: (row[safe: 2]?.asText).flatMap { Int64($0) }
+            )
+        } catch {
+            Self.metadataLogger.debug("Table sizes unavailable: \(LogRedaction.publicDescription(of: error), privacy: .public) \(error.localizedDescription, privacy: .private)")
+            return .unknown
+        }
     }
 
     private func viewDescription(view: String, schema: String?) async -> String? {

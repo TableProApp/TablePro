@@ -23,10 +23,11 @@ internal struct FeatureTipInline<TipType: Tip>: View {
 internal struct FeatureTipPopoverAnchor<TipType: Tip>: ViewModifier {
     let tip: TipType
     let isEnabled: Bool
+    let arrowEdge: Edge
 
     func body(content: Content) -> some View {
         if isEnabled, FeatureTipsBootstrap.allows(tip.id) {
-            content.popoverTip(tip, arrowEdge: .top)
+            content.popoverTip(tip, arrowEdge: arrowEdge)
         } else {
             content
         }
@@ -41,13 +42,24 @@ internal enum FeatureTipShortcut {
 }
 
 internal extension View {
-    /// The tip layer is TipKit, which is macOS 14. Older systems get the view unchanged.
+    // On the pending bar's Save, which sits under the rows, so it opens upward.
+    @ViewBuilder
+    func unsavedEditsTipAnchor(isEnabled: Bool) -> some View {
+        if #available(macOS 14.0, *) {
+            modifier(FeatureTipPopoverAnchor(tip: UnsavedEditsTip(), isEnabled: isEnabled, arrowEdge: .bottom))
+        } else {
+            self
+        }
+    }
+
+    // TipKit is macOS 14; older systems get the view unchanged. Anchored on the results' bottom bar, so it opens upward.
     @ViewBuilder
     func historyTipAnchor(isEnabled: Bool) -> some View {
         if #available(macOS 14.0, *) {
             modifier(FeatureTipPopoverAnchor(
                 tip: FindPastQueriesTip(shortcut: FeatureTipShortcut.display(for: .toggleHistory)),
-                isEnabled: isEnabled
+                isEnabled: isEnabled,
+                arrowEdge: .bottom
             ))
         } else {
             self

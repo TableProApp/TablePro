@@ -13,7 +13,7 @@ enum MCPConnectionApproval: String, Codable, CaseIterable, Identifiable, Sendabl
         switch self {
         case .everyTime: return String(localized: "Ask Every Time")
         case .oncePerConnection: return String(localized: "Ask Once for Each Connection")
-        case .alwaysApprove: return String(localized: "Never Ask")
+        case .alwaysApprove: return String(localized: "Allow Without Asking")
         }
     }
 

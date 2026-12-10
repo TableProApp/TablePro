@@ -27,7 +27,7 @@ struct AppActivationPolicyTests {
         #expect(LaunchIntent.openDataFile(URL(fileURLWithPath: "/tmp/rows.csv")).impliesUserInterface)
         #expect(LaunchIntent.openConnectionShare(URL(string: "tablepro://share")!).impliesUserInterface)
         #expect(LaunchIntent.installPlugin(URL(string: "tablepro://plugin")!).impliesUserInterface)
-        #expect(LaunchIntent.openSettings(.root(.mcp)).impliesUserInterface)
+        #expect(LaunchIntent.openSettings(.root(.ai)).impliesUserInterface)
         #expect(LaunchIntent.openSettings(nil).impliesUserInterface)
         #expect(
             LaunchIntent.openTable(
@@ -84,7 +84,7 @@ struct AppActivationPolicyTests {
     func settingsLinkLaunchIsUser() {
         #expect(
             AppActivationPolicyDecision.origin(
-                adopting: [.openSettings(.root(.mcp))], current: .machine, isLaunching: true
+                adopting: [.openSettings(.root(.ai))], current: .machine, isLaunching: true
             ) == .user
         )
     }

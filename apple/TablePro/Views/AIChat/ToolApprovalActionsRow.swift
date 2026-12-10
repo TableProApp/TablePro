@@ -5,74 +5,86 @@
 
 import SwiftUI
 
-/// The answer to one proposed tool call.
-///
-/// The verb is **Reject**, not Cancel. The user did not start this operation, the assistant
-/// proposed it, and Cancel on macOS means abandoning something you began. Reject is also the state
-/// the transcript records, so the button and the state it produces now agree.
-///
-/// Only the first card still waiting takes Return and Escape. Every card used to carry both, so
-/// with two proposals on screen the keyboard answered an arbitrary one.
+// Reject, not Cancel: the assistant proposed the call, the person did not start it. Only the first waiting card takes
+// the keyboard, or with two proposals on screen it answered an arbitrary one.
 struct ToolApprovalActionsRow: View {
     let toolUseId: String
     let toolName: String
-    /// Whether a standing grant may be recorded for this call. A destructive statement is confirmed
-    /// on its own every time, and so is every write while a Safe Mode floor is in force.
+    // What the card calls the call, so three proposals do not read as three identical Run buttons.
+    var callTitle: String?
+    // A destructive statement, and any write under a Safe Mode floor, is confirmed every time.
     var allowsStandingGrant: Bool = true
     var standingGrantUnavailableReason: String?
+    var isDestructive = false
 
     @Environment(\.chatPrimaryPendingToolUseId) private var primaryPendingToolUseId
     @Environment(\.chatApprovalConnectionName) private var connectionName
     @Environment(\.chatApprovalSessionId) private var sessionId
 
-    private var takesDefaultAction: Bool {
-        primaryPendingToolUseId == toolUseId
+    private var keys: (run: DialogFooterKeys.Key, reject: DialogFooterKeys.Key) {
+        Self.keys(takesKeyboard: primaryPendingToolUseId == toolUseId, isDestructive: isDestructive)
     }
 
+    // A destructive statement is never one Return away (HIG Buttons; DialogFooterKeys), while Escape still rejects it.
+    static func keys(
+        takesKeyboard: Bool,
+        isDestructive: Bool
+    ) -> (run: DialogFooterKeys.Key, reject: DialogFooterKeys.Key) {
+        guard takesKeyboard else { return (.none, .none) }
+        let keys = DialogFooterKeys(primaryIsDestructive: isDestructive)
+        return (keys.primary, keys.cancel)
+    }
+
+    // Run trailing, as a dialog's primary sits (HIG Alerts); the decision the person makes reads left to right.
     var body: some View {
-        HStack(spacing: 8) {
-            Button {
-                resolve(.run)
-            } label: {
-                Text(String(localized: "Run"))
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            .keyboardShortcut(takesDefaultAction ? .defaultAction : nil)
-            .accessibilityLabel(runLabel)
-
-            if allowsStandingGrant {
-                Button {
-                    resolve(.alwaysAllow)
-                } label: {
-                    Text(String(localized: "Always Allow"))
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help(alwaysAllowHelp)
-                .accessibilityLabel(alwaysAllowHelp)
-            }
-
-            Button {
-                resolve(.cancel)
-            } label: {
-                Text(String(localized: "Reject"))
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .keyboardShortcut(takesDefaultAction ? .cancelAction : nil)
-            .accessibilityLabel(rejectLabel)
-
+        VStack(alignment: .trailing, spacing: 4) {
             if !allowsStandingGrant, let standingGrantUnavailableReason {
                 Text(standingGrantUnavailableReason)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Button(String(localized: "Reject")) {
+                    resolve(.reject)
+                }
+                .secondaryActionStyle()
+                .keyboardShortcut(for: keys.reject)
+                .accessibilityLabel(rejectLabel)
 
-            Spacer()
+                if allowsStandingGrant {
+                    Button(String(localized: "Always Allow")) {
+                        resolve(.alwaysAllow)
+                    }
+                    .secondaryActionStyle()
+                    .help(alwaysAllowHelp)
+                    .accessibilityLabel(alwaysAllowHelp)
+                }
+
+                runButton
+                    .keyboardShortcut(for: keys.run)
+                    .accessibilityLabel(runLabel)
+            }
+            .controlSize(.small)
         }
         .padding(.top, 2)
+    }
+
+    @ViewBuilder
+    private var runButton: some View {
+        if isDestructive {
+            Button(String(localized: "Run"), role: .destructive) {
+                resolve(.run)
+            }
+            .secondaryActionStyle()
+        } else {
+            Button(String(localized: "Run")) {
+                resolve(.run)
+            }
+            .primaryActionStyle()
+        }
     }
 
     private func resolve(_ decision: ToolApprovalDecision) {
@@ -80,15 +92,12 @@ struct ToolApprovalActionsRow: View {
         ToolApprovalCenter.shared.resolve(sessionId: sessionId, toolUseId: toolUseId, decision: decision)
     }
 
-    /// Each button names its own call. A turn proposing three writes otherwise hands assistive
-    /// clients three identical "Run" buttons with nothing to tell them apart, and Run is the one
-    /// that executes the statement.
     private var runLabel: String {
-        String(format: String(localized: "Run %@"), toolName)
+        String(format: String(localized: "Run %@"), callTitle ?? toolName)
     }
 
     private var rejectLabel: String {
-        String(format: String(localized: "Reject %@"), toolName)
+        String(format: String(localized: "Reject %@"), callTitle ?? toolName)
     }
 
     private var alwaysAllowHelp: String {

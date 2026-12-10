@@ -9,37 +9,33 @@ final class SearchDatabaseUITests: UITestCase {
 
         menuItem("Search Database…", under: "Database", in: app).click()
 
-        let sheet = window.children(matching: .sheet).firstMatch
-        let term = sheet.textFields.matching(identifier: "database-search-term").firstMatch
-        XCTAssertTrue(waitUntilHittable(term, timeout: 20), "Search Database must open a sheet with a value field")
+        let term = window.searchFields.matching(identifier: "database-search-term").firstMatch
+        XCTAssertTrue(waitUntilHittable(term, timeout: 20), "Search Database must show the Search navigator's field")
+        let scope = window.descendants(matching: .any).matching(identifier: "database-search-scope").firstMatch
         XCTAssertTrue(
-            sheet.descendants(matching: .any).matching(identifier: "database-search-tables").firstMatch
-                .waitToExist(timeout: 30),
-            "The sheet must list the tables it can search"
+            waitForPredicate(timeout: 30) { scope.exists && scope.isEnabled },
+            "The navigator must read the tables it can search"
         )
         term.click()
-        app.typeText("brook")
+        app.typeText("brook\r")
 
-        let search = sheet.buttons.matching(identifier: "database-search-start").firstMatch
-        XCTAssertTrue(waitForPredicate(timeout: 20) { search.isEnabled }, "Search must enable once a value is typed")
-        search.click()
-
-        let summary = sheet.staticTexts.matching(identifier: "database-search-summary").firstMatch
+        let summary = window.staticTexts.matching(identifier: "database-search-summary").firstMatch
         XCTAssertTrue(summary.waitToExist(timeout: 60), "The search must finish and say what it found")
         XCTAssertTrue(
             (summary.value as? String ?? summary.label).contains("1 table holds"),
             "Only artist holds Brook"
         )
 
-        let open = sheet.buttons.matching(identifier: "database-search-open").firstMatch
-        XCTAssertTrue(waitForPredicate(timeout: 20) { open.isEnabled }, "The first match must be selected and openable")
-        open.click()
+        let results = window.tables.matching(identifier: "database-search-results").firstMatch
+        let match = results.tableRows.element(boundBy: 0)
+        XCTAssertTrue(waitUntilHittable(match, timeout: 20), "The match must be listed")
+        doubleClickAtCenter(match)
 
-        XCTAssertTrue(waitForPredicate(timeout: 20) { !sheet.exists }, "Opening a match must close the sheet")
         XCTAssertTrue(
             waitForPredicate(timeout: 30) { self.editorTabs(titled: "artist", in: window).firstMatch.exists },
             "Opening a match must open its table in a tab"
         )
+        XCTAssertTrue(results.exists, "The results stay in the navigator after a match opens")
         let grid = fixtureGrid(in: window, app: app)
         XCTAssertTrue(grid.waitForValue("Brook", row: 1, column: 2, timeout: 30), "The tab must show the matching row")
         XCTAssertFalse(

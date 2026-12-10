@@ -504,6 +504,28 @@ async fn a_pull_keeps_what_only_this_device_holds_and_a_local_only_connection_re
     assert_eq!(StoreStanding(store).standing(Uuid::nil()), Standing::Unknown);
 }
 
+#[tokio::test]
+async fn a_connection_is_gone_only_from_a_list_that_was_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(dir.path());
+    let standing = StoreStanding(store.clone());
+    let before_the_read = standing.gone(Uuid::nil());
+    adapter(&store, Kind::Connection)
+        .apply(
+            ScopeName::Personal,
+            vec![LocalChange::Put {
+                record_id: CONNECTION.to_owned(),
+                fields: mac_connection(),
+            }],
+        )
+        .await
+        .unwrap();
+
+    assert!(!before_the_read, "a list not read yet says nothing of a connection");
+    assert!(!standing.gone(id()));
+    assert!(standing.gone(Uuid::nil()));
+}
+
 #[test]
 fn a_store_that_names_drivers_by_the_core_s_ids_sends_the_mac_s_names_and_reads_them_back() {
     let (mut saved, favorite) = stored(&mac_connection());
@@ -668,6 +690,99 @@ async fn a_pulled_ssh_profile_of_a_name_this_device_holds_settles_the_name_by_id
     assert_eq!(name(low).as_deref(), Some("BASTION"));
     assert_eq!(name(high).as_deref(), Some("Bastion (3)"));
     assert_eq!(name(other).as_deref(), Some("bastion (2)"));
+}
+
+const LOW: &str = "11111111-1111-4111-8111-111111111111";
+const MID: &str = "77777777-7777-4777-8777-777777777777";
+const HIGH: &str = "EEEEEEEE-EEEE-4EEE-8EEE-EEEEEEEEEEEE";
+
+fn profile_wire(kind: Kind, name: &str) -> Value {
+    match kind {
+        Kind::SshProfile => json!({"name": name, "host": "bastion.example.com", "port": 22, "auth_method": "password"}),
+        _ => json!({"name": name, "username": "ops", "password_mode": "prompt", "sort_order": 0}),
+    }
+}
+
+async fn names_after(kind: Kind, pages: &[&[(&str, &str)]]) -> Vec<(String, String)> {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(dir.path());
+    let profiles = adapter(&store, kind);
+    for page in pages {
+        let changes = page
+            .iter()
+            .map(|(id, name)| LocalChange::Put {
+                record_id: (*id).to_owned(),
+                fields: profile_wire(kind, name),
+            })
+            .collect();
+        profiles.apply(ScopeName::Personal, changes).await.unwrap();
+    }
+    let mut names: Vec<(String, String)> = profiles
+        .records(ScopeName::Personal)
+        .await
+        .unwrap()
+        .records
+        .into_iter()
+        .map(|record| (record.record_id, record.fields["name"].as_str().unwrap().to_owned()))
+        .collect();
+    names.sort();
+    names
+}
+
+fn named(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+    let mut names: Vec<(String, String)> = pairs
+        .iter()
+        .map(|(id, name)| ((*id).to_owned(), (*name).to_owned()))
+        .collect();
+    names.sort();
+    names
+}
+
+// Three profiles of one name, made on three devices before they synced, number by id whatever page brings each, so
+// every device writes the same names and no two devices push different ones for one profile.
+#[tokio::test]
+async fn profiles_of_one_name_number_by_id_whatever_page_brings_them() {
+    let settled = named(&[(LOW, "Ops"), (MID, "Ops (2)"), (HIGH, "Ops (3)")]);
+    let splits: [&[&[(&str, &str)]]; 4] = [
+        &[&[(LOW, "Ops"), (MID, "Ops"), (HIGH, "Ops")]],
+        &[&[(LOW, "Ops"), (HIGH, "Ops")], &[(MID, "Ops")]],
+        &[&[(HIGH, "Ops")], &[(MID, "Ops")], &[(LOW, "Ops")]],
+        &[&[(MID, "Ops"), (HIGH, "Ops")], &[(LOW, "Ops")]],
+    ];
+
+    for kind in [Kind::SshProfile, Kind::CredentialProfile] {
+        for pages in splits {
+            assert_eq!(
+                names_after(kind, pages).await,
+                settled,
+                "{} over {pages:?}",
+                kind.as_str()
+            );
+        }
+    }
+}
+
+// A copy another device numbered joins its name's group, so it neither stacks a second number on a copy this device
+// numbered nor keeps a number the group's ids don't give it.
+#[tokio::test]
+async fn a_copy_another_device_numbered_takes_its_place_in_the_name_s_group() {
+    let pages: &[&[(&str, &str)]] = &[&[(LOW, "Ops"), (HIGH, "Ops")], &[(MID, "Ops (2)")]];
+
+    assert_eq!(
+        names_after(Kind::SshProfile, pages).await,
+        named(&[(LOW, "Ops"), (MID, "Ops (2)"), (HIGH, "Ops (3)")])
+    );
+}
+
+// A name a person gave with a number in it stays while no other profile holds it, whatever the ids.
+#[tokio::test]
+async fn a_numbered_name_no_other_profile_holds_stays_as_it_is() {
+    let pages: &[&[(&str, &str)]] = &[&[(HIGH, "Ops")], &[(LOW, "Ops (2)"), (MID, "Ops (7)")]];
+
+    assert_eq!(
+        names_after(Kind::CredentialProfile, pages).await,
+        named(&[(LOW, "Ops (2)"), (MID, "Ops (7)"), (HIGH, "Ops")])
+    );
 }
 
 // A pull's write to the library is reported to a host that tags the file, with the digest of what it wrote, until the

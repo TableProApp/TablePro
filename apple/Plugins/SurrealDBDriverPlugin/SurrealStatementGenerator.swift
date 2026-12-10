@@ -211,7 +211,7 @@ public enum SurrealStatementGenerator {
             return String(localized: "A record's id cannot be edited.")
         }
         let format = String(
-            localized: "'%@' cannot be saved from the grid. SurrealDB ignores it on a relation, so delete the relation and RELATE it again. Otherwise, UPDATE it in the editor."
+            localized: "“%@” cannot be saved from the grid. SurrealDB ignores it on a relation, so delete the relation and RELATE it again. Otherwise, UPDATE it in the editor."
         )
         return String(format: format, column)
     }

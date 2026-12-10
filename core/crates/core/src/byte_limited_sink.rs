@@ -1,11 +1,12 @@
 use async_trait::async_trait;
 
-use crate::byte_limit::{ByteLimit, row_bytes};
+use crate::byte_limit::ByteLimit;
+use crate::result_batch::ResultBatch;
 use crate::result_event::{ResultEvent, Truncation};
 use crate::result_sink::{ResultSink, SinkFlow};
-use crate::value::Value;
 
-// The row that crosses the limit is kept whole, so a run shows at least one row and every kept value is exact.
+// Charges the bytes the store keeps for each row (ADR 0020). The row that crosses the limit is kept whole, so a run
+// shows at least one row and every kept value is exact.
 pub struct ByteLimitSink {
     inner: Box<dyn ResultSink>,
     limit: u64,
@@ -26,24 +27,31 @@ impl ByteLimitSink {
     }
 
     // Never ConsumerGone past the cut: that cancels the statement, which aborts the user's transaction on some engines.
-    async fn rows(&mut self, mut rows: Vec<Vec<Value>>) -> SinkFlow {
+    async fn rows(&mut self, mut batch: ResultBatch) -> SinkFlow {
         if self.set_cut {
             return SinkFlow::Continue;
         }
-        let mut keep = 0;
-        for row in &rows {
-            if self.kept >= self.limit {
-                break;
+        let rows = batch.len();
+        let keep = match self.kept.saturating_add(batch.bytes()) < self.limit {
+            true => {
+                self.kept += batch.bytes();
+                rows
             }
-            self.kept = self.kept.saturating_add(row_bytes(row));
-            keep += 1;
-        }
+            false => {
+                let mut keep = 0;
+                while keep < rows && self.kept < self.limit {
+                    self.kept = self.kept.saturating_add(batch.row_bytes(keep));
+                    keep += 1;
+                }
+                keep
+            }
+        };
         self.set_rows += keep as u64;
-        if keep == rows.len() {
-            return self.inner.accept(ResultEvent::Rows(rows)).await;
+        if keep == rows {
+            return self.inner.accept(ResultEvent::Rows(batch)).await;
         }
-        rows.truncate(keep);
-        if !rows.is_empty() && self.inner.accept(ResultEvent::Rows(rows)).await == SinkFlow::ConsumerGone {
+        batch.truncate(keep);
+        if !batch.is_empty() && self.inner.accept(ResultEvent::Rows(batch)).await == SinkFlow::ConsumerGone {
             return SinkFlow::ConsumerGone;
         }
         self.set_cut = true;
@@ -64,7 +72,7 @@ impl ByteLimitSink {
 impl ResultSink for ByteLimitSink {
     async fn accept(&mut self, event: ResultEvent) -> SinkFlow {
         let event = match event {
-            ResultEvent::Rows(rows) => return self.rows(rows).await,
+            ResultEvent::Rows(batch) => return self.rows(batch).await,
             ResultEvent::ResultSetStarted { columns } => {
                 self.start_set();
                 ResultEvent::ResultSetStarted { columns }
@@ -118,8 +126,10 @@ mod tests {
 
     use super::*;
     use crate::column::{ColumnType, ResultColumn};
+    use crate::value::Value;
 
-    const SLOT: usize = size_of::<Value>();
+    // A text cell keeps its u32 offset and its bytes.
+    const OFFSET: usize = size_of::<u32>();
 
     #[derive(Clone, Default)]
     struct Seen {
@@ -153,13 +163,13 @@ mod tests {
         ResultEvent::ResultSetStarted { columns }
     }
 
-    // One text value whose row measures exactly `bytes`.
+    // One text value whose row the store keeps in exactly `bytes`.
     fn row(bytes: usize, mark: char) -> Vec<Value> {
-        vec![Value::Text(mark.to_string().repeat(bytes - SLOT))]
+        vec![Value::Text(mark.to_string().repeat(bytes - OFFSET))]
     }
 
-    fn rows(count: usize, bytes: usize) -> Vec<Vec<Value>> {
-        (0..count).map(|_| row(bytes, 'x')).collect()
+    fn rows(count: usize, bytes: usize) -> ResultBatch {
+        ResultBatch::from_rows((0..count).map(|_| row(bytes, 'x')).collect())
     }
 
     fn finished(retained: u64, total_rows: Option<u64>, truncation: Truncation) -> ResultEvent {
@@ -275,13 +285,16 @@ mod tests {
             &mut sink(&seen, 10),
             vec![
                 started(),
-                ResultEvent::Rows(vec![row(5_000, 'a'), row(5_000, 'b')]),
+                ResultEvent::Rows(ResultBatch::from_rows(vec![row(5_000, 'a'), row(5_000, 'b')])),
                 finished(2, Some(2), Truncation::Complete),
             ],
         )
         .await;
 
-        assert_eq!(seen.events()[1], ResultEvent::Rows(vec![row(5_000, 'a')]));
+        assert_eq!(
+            seen.events()[1],
+            ResultEvent::Rows(ResultBatch::from_rows(vec![row(5_000, 'a')]))
+        );
         assert_eq!(seen.events()[2], ResultEvent::ByteLimitReached { retained: 1 });
     }
 

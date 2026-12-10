@@ -404,4 +404,22 @@ struct TableFilterTests {
         #expect(filter.selectingRawCondition().isRawSQL)
         #expect(!filter.selectingRawCondition().selectingColumn("name").isRawSQL)
     }
+
+    // The menu names each test in words; the bar's SQL mode is where a clause is written.
+    @Test("Operator names are words, with no SQL operator in them")
+    func operatorNamesAreWords() {
+        for op in FilterOperator.allCases {
+            let name = op.displayName
+            for sql in ["LIKE", "%", "~", "=", "!", "<", ">", "IN ("] {
+                #expect(!name.contains(sql), "\(op) reads \(name)")
+            }
+        }
+        #expect(FilterOperator.isNull.displayName == "has no value (NULL)")
+        #expect(FilterOperator.isNotNull.displayName == "has a value")
+        #expect(FilterOperator.notEqual.displayName == "does not equal")
+        #expect(FilterOperator.notContains.displayName == "does not contain")
+        #expect(FilterOperator.regex.displayName == "matches pattern (regex)")
+        #expect(FilterDefaultOperator.contains.displayName == "contains")
+        #expect(FilterDefaultOperator.equal.displayName == "equals")
+    }
 }

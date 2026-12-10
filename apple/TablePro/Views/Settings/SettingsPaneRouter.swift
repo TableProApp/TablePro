@@ -46,20 +46,6 @@ internal struct SettingsPaneHost: View {
                 ConnectionsSettingsPageEntry(route: $0, context: context)
             }
             .modifier(ConnectionsStackPresentations(context: context))
-        case .profiles:
-            SettingsPaneStack(context: context) {
-                ProfilesSettingsEntry(context: context)
-            } page: {
-                ProfilesSettingsPageEntry(route: $0, context: context)
-            }
-            .modifier(ProfilesStackPresentations(context: context))
-        case .sidebar:
-            SettingsPaneStack(context: context) {
-                SidebarTabsSettingsEntry(context: context)
-            } page: {
-                SidebarTabsSettingsPageEntry(route: $0, context: context)
-            }
-            .modifier(SidebarTabsStackPresentations(context: context))
         case .editor:
             SettingsPaneStack(context: context) {
                 EditorSettingsEntry(context: context)
@@ -81,20 +67,13 @@ internal struct SettingsPaneHost: View {
                 AISettingsPageEntry(route: $0, context: context)
             }
             .modifier(AIStackPresentations(context: context))
-        case .mcp:
-            SettingsPaneStack(context: context) {
-                MCPSettingsEntry(context: context)
-            } page: {
-                MCPSettingsPageEntry(route: $0, context: context)
-            }
-            .modifier(MCPStackPresentations(context: context))
         case .plugins:
             SettingsPaneStack(context: context) {
-                ExtensionsSettingsEntry(context: context)
+                PluginsSettingsEntry(context: context)
             } page: {
-                ExtensionsSettingsPageEntry(route: $0, context: context)
+                PluginsSettingsPageEntry(route: $0, context: context)
             }
-            .modifier(ExtensionsStackPresentations(context: context))
+            .modifier(PluginsStackPresentations(context: context))
         case .sync:
             SettingsPaneStack(context: context) {
                 SyncSettingsEntry(context: context)
@@ -135,11 +114,14 @@ private struct SettingsPaneStack<Root: View, Page: View>: View {
         NavigationStack(path: routes) {
             root
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .environment(\.settingsPageLocation, .root(context.pane))
                 .navigationDestination(for: SettingsRoute.self) { route in
                     page(route)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .environment(\.settingsPageLocation, SettingsLocation(pane: context.pane, routes: [route]))
                 }
         }
+        .environmentObject(context.navigation.rowReveal)
     }
 
     private var routes: Binding<[SettingsRoute]> {

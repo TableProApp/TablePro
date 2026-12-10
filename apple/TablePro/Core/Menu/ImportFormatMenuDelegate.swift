@@ -16,9 +16,9 @@ import AppKit
 /// bar's own commands are. The entries this replaces targeted the toolbar object, which is not a
 /// responder, so a menu resolved through the chain could not have reached them at all.
 ///
-/// One class serves every place the list is offered: File > Import > Import Data From, the Actions
-/// pull-down's row of the same name, and the Import item a user can add from Customize Toolbar. Each
-/// asks the key window when it opens, so none of them can list another connection's formats.
+/// One class serves every place the list is offered: File > Import > Import Data From and the Import
+/// item a user can add from Customize Toolbar. Each asks the key window when it opens, so neither can
+/// list another connection's formats.
 ///
 /// Built on the same shape as `SafeModeMenuDelegate`, including the responder-chain lookup that
 /// finds the window the chosen format will import into. `NSMenu.delegate` is weak, so whoever builds

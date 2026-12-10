@@ -8,37 +8,60 @@
 import Foundation
 import TableProPluginKit
 
-/// Every statement names the schema of the object asked for, never the session's own schema.
-/// CockroachDB resolves a two-part `schema.object` name against the connection's current database,
-/// so two parts are all these reads need and the session schema is never consulted. Reading
-/// `currentSchema` instead sent an export or a compare of an object outside the connection's schema
-/// at a same-named object in that schema, or at no object at all.
-///
-/// `schema` is non-optional on purpose: the `?? currentSchema` fallback stays at the call site,
-/// where the driver knows its own session, so no caller can reach these builders without one.
+// Every statement names the object's own schema: reading `currentSchema` sent an export or a compare of an object
+// outside the connection's schema at a same-named object in that schema. The `?? currentSchema` fallback stays at the
+// call site, where the driver knows its session.
 public enum CockroachRelationSQL {
     public static func tablesQuery(schema: String) -> String {
         """
-        SELECT table_name, table_type
-        FROM information_schema.tables
-        WHERE table_schema = \(PostgreSQLObjectQueries.quoteLiteral(schema))
-        ORDER BY table_name
+        SELECT t.table_name, t.table_type, d.description AS table_comment
+        FROM information_schema.tables t\(commentJoin)
+        WHERE t.table_schema = \(PostgreSQLObjectQueries.quoteLiteral(schema))
+        ORDER BY t.table_name
         """
     }
 
     public static func tablesQuery(inSchemas schemas: [String]) -> String {
         """
-        SELECT table_name, table_type, table_schema
-        FROM information_schema.tables
-        WHERE \(PostgreSQLObjectQueries.membership("table_schema", in: schemas))
-        ORDER BY table_schema, table_name
+        SELECT t.table_name, t.table_type, d.description AS table_comment, t.table_schema
+        FROM information_schema.tables t\(commentJoin)
+        WHERE \(PostgreSQLObjectQueries.membership("t.table_schema", in: schemas))
+        ORDER BY t.table_schema, t.table_name
+        """
+    }
+
+    // pg_description also describes CockroachDB's builtin functions, under the same small oids its table ids use.
+    private static let relationDescription =
+        "d.objoid = c.oid AND d.classoid = 'pg_catalog.pg_class'::pg_catalog.regclass AND d.objsubid = 0"
+
+    private static let commentJoin = """
+
+        LEFT JOIN pg_catalog.pg_namespace n ON n.nspname = t.table_schema
+        LEFT JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid AND c.relname = t.table_name
+        LEFT JOIN pg_catalog.pg_description d
+            ON \(relationDescription)
+        """
+
+    static func relationCommentQuery(name: String, schema: String) -> String {
+        """
+        SELECT d.description
+        FROM pg_catalog.pg_class c
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_catalog.pg_description d ON \(relationDescription)
+        WHERE n.nspname = \(PostgreSQLObjectQueries.quoteLiteral(schema))
+          AND c.relname = \(PostgreSQLObjectQueries.quoteLiteral(name))
         """
     }
 
     public static func table(fromRow row: [String?]) -> PluginTableInfo? {
         guard let name = row[safe: 0] ?? nil else { return nil }
         let listedType = ((row[safe: 1] ?? nil) ?? "BASE TABLE").uppercased()
-        return PluginTableInfo(name: name, type: listedType.contains("VIEW") ? "VIEW" : "TABLE", schema: row[safe: 2] ?? nil)
+        return PluginTableInfo(
+            name: name,
+            type: listedType.contains("VIEW") ? "VIEW" : "TABLE",
+            schema: row[safe: 3] ?? nil,
+            comment: (row[safe: 2] ?? nil)?.nilIfEmpty
+        )
     }
 
     public static func showCreateTable(table: String, schema: String) -> String {

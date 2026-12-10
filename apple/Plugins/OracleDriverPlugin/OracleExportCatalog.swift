@@ -148,7 +148,7 @@ nonisolated struct OracleExportCatalog: Sendable {
         guard let row = rows.first, let body = row.first?.asText,
               !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw OracleStatementError(
-                message: String(format: String(localized: "Oracle returned no definition for view '%@'."), view)
+                message: String(format: String(localized: "Oracle returned no definition for view “%@”."), view)
             )
         }
         return OracleTableDDL.createView(

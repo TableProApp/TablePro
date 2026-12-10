@@ -58,7 +58,7 @@ fn decode_machine_id(text: &str) -> Option<[u8; 16]> {
     (raw != [0u8; 16]).then_some(raw)
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes
         .iter()
         .fold(String::with_capacity(bytes.len() * 2), |mut text, byte| {

@@ -15,7 +15,7 @@ internal static class LicenseText
         ArgumentNullException.ThrowIfNull(notice);
         return notice.Kind switch
         {
-            LicenseNoticeKind.NeedsPlan => Strings.Format("LicenseNeedsPlan", FeatureName(feature)),
+            LicenseNoticeKind.NeedsPlan => NeedsPlanTitle(notice, FeatureName(feature)),
             LicenseNoticeKind.DeviceLimit => Strings.Get("DeviceLimitTitle"),
             LicenseNoticeKind.Expired => Strings.Get("AccountExpiredTitle"),
             LicenseNoticeKind.OfflineFileExpired => Strings.Get("LicenseOfflineExpiredTitle"),
@@ -37,12 +37,37 @@ internal static class LicenseText
         };
     }
 
-    public static string Action(LicenseAction action) => action switch
+    // The notice's own action or its alternative. The title names the plan, so Buy a license never does.
+    public static string Action(LicenseNotice notice, LicenseAction action)
     {
-        LicenseAction.SignIn => Strings.Get("AccountSignIn"),
-        LicenseAction.Purchase => Strings.Get("LicenseBuy"),
-        LicenseAction.Upgrade => Strings.Get("LicenseUpgrade"),
-        LicenseAction.TryAgain => Strings.Get("AccountTryAgain"),
-        _ => Strings.Get("LicenseOpenAccountSettings"),
+        ArgumentNullException.ThrowIfNull(notice);
+        return action switch
+        {
+            LicenseAction.SignIn => Strings.Get("AccountSignIn"),
+            LicenseAction.Purchase => Strings.Get("LicenseBuy"),
+            LicenseAction.TryAgain => Strings.Get("AccountTryAgain"),
+            _ => Strings.Get("LicenseOpenAccountSettings"),
+        };
+    }
+
+    // An account that has paid is never told it needs a paid plan: with no plan to name, the feature is not in its own.
+    private static string NeedsPlanTitle(LicenseNotice notice, string feature) => PlanName(notice.Plan) switch
+    {
+        { } plan => Strings.Format("LicenseNeedsNamedPlan", feature, plan),
+        null when notice.Paid => Strings.Format("LicenseNotInPlan", feature),
+        null => Strings.Format("LicenseNeedsPlan", feature),
+    };
+
+    // Says which page Buy a license opens, as the macOS app's hint does.
+    public static string PurchaseHint(PurchasePage page) => page == PurchasePage.Checkout
+        ? Strings.Get("PurchaseHintCheckout")
+        : Strings.Get("PurchaseHintPricing");
+
+    // Null for a plan this build has no name for.
+    private static string? PlanName(string? code) => code switch
+    {
+        "starter" => Strings.Get("AccountPlanPro"),
+        "team" => Strings.Get("AccountPlanTeam"),
+        _ => null,
     };
 }

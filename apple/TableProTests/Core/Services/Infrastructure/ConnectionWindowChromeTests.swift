@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 @testable import TablePro
+import TableProConnectionLibrary
 import Testing
 
 /// The window a user opens is the window they end up with.
@@ -90,9 +91,8 @@ struct ConnectionWindowChromeTests {
         harness.controller.transition(to: .connecting, for: harness.selected.connectionId)
 
         let identifiers = try #require(harness.window.toolbar).items.map(\.itemIdentifier)
-        /// Both of these are the window's own commands and answer with no subject: Switch
-        /// Connection, and AppKit's sidebar toggle, which the window validates in every phase.
-        #expect(identifiers.contains(MainWindowToolbar.connection))
+        // Both answer with no subject: the activity area, and the sidebar toggle the window validates in every phase.
+        #expect(identifiers.contains(MainWindowToolbar.activity))
         #expect(identifiers.contains(.toggleSidebar))
         #expect(harness.controller.commandActions == nil)
     }
@@ -131,9 +131,8 @@ struct ConnectionWindowChromeTests {
         #expect(!connected.isEmpty)
     }
 
-    /// Switch Connection reaches the window itself, so it needs no subject, and the toolbar's own
-    /// validation says so for a window whose connection has not come up.
-    @Test("Switch Connection answers with no coordinator behind the toolbar")
+    // The activity area reports the window's own state, so it answers with no session behind it; Run needs one.
+    @Test("The activity area answers with no coordinator behind the toolbar")
     func windowScopedToolbarItemsAnswerWithoutASubject() throws {
         let harness = try Harness()
         defer { harness.tearDown() }
@@ -142,13 +141,12 @@ struct ConnectionWindowChromeTests {
         #expect(harness.controller.commandActions == nil)
 
         let owner = try #require(harness.controller.toolbarOwner)
-        #expect(owner.validateToolbarItem(NSToolbarItem(itemIdentifier: MainWindowToolbar.connection)))
-        #expect(!owner.validateToolbarItem(NSToolbarItem(itemIdentifier: MainWindowToolbar.refresh)))
+        #expect(owner.validateToolbarItem(NSToolbarItem(itemIdentifier: MainWindowToolbar.activity)))
+        #expect(!owner.validateToolbarItem(NSToolbarItem(itemIdentifier: MainWindowToolbar.run)))
     }
 
-    /// A released coordinator left the connection item on `network` with no title and Safe Mode on
-    /// Silent, over a pane that still named the connection and its failure.
-    @Test("With no coordinator the toolbar names the selected workspace's connection")
+    // A released coordinator once left the toolbar on Silent over a pane that still named the connection's failure.
+    @Test("With no coordinator the activity area reads the selected workspace's record")
     func toolbarFallsBackToTheWorkspaceConnection() throws {
         let harness = try Harness()
         defer { harness.tearDown() }
@@ -159,22 +157,17 @@ struct ConnectionWindowChromeTests {
         let item = try #require(
             owner.toolbar(
                 owner.managedToolbar,
-                itemForItemIdentifier: MainWindowToolbar.connection,
+                itemForItemIdentifier: MainWindowToolbar.activity,
                 willBeInsertedIntoToolbar: true
-            ) as? StatefulToolbarItem
+            ) as? ToolbarActivityItem
         )
         let selected = try #require(harness.selected.connection)
-        let engine = try #require(
-            LibraryGlyph.connectionNSImage(type: selected.type, iconName: selected.iconName, accessibilityDescription: nil)
-        )
 
-        #expect(item.title == "Selected")
-        #expect(item.image?.tiffRepresentation == engine.tiffRepresentation)
-        #expect(owner.safeModeStatus == AgentModeSafeModeFloor.status(for: selected))
-
-        harness.controller.workspaces.select(harness.sibling.connectionId)
+        let activity = owner.currentActivity
+        #expect(activity.status == .connection(.notConnected))
+        #expect(activity.safeMode == AgentModeSafeModeFloor.status(for: selected))
         item.validate()
-        #expect(item.title == "Sibling")
+        #expect(item.view?.accessibilityLabel() == activity.accessibilityLabel())
     }
 
     @Test("A live coordinator still answers the toolbar ahead of the workspace record")
@@ -193,39 +186,9 @@ struct ConnectionWindowChromeTests {
         owner.repoint(to: coordinator)
 
         #expect(owner.workspaceConnection == nil)
-        #expect(owner.connectionTitle == "Coordinator")
+        #expect(owner.safeModeStatus == coordinator.safeModeStatus)
         owner.repoint(to: nil)
-        #expect(owner.connectionTitle == "Selected")
-    }
-
-    /// The toolbar's shape is the selected workspace's, and a workspace with no session has no
-    /// coordinator. A switch between two of them is a repoint from nothing to nothing, which returns
-    /// before it reaches the toolbar, so the outgoing connection's hidden set stayed on screen: a
-    /// down SQLite connection took the container capsule away from the down PostgreSQL one selected
-    /// after it, until that one came up.
-    @available(macOS 15.0, *)
-    @Test("The toolbar's shape follows a switch between two connections with no session")
-    func toolbarShapeFollowsACoordinatorlessSwitch() throws {
-        let harness = try Harness(selectedType: .sqlite, siblingType: .postgresql)
-        defer { harness.tearDown() }
-
-        let owner = try #require(harness.controller.toolbarOwner)
-        #expect(harness.controller.commandActions == nil)
-        #expect(owner.coordinator == nil)
-        #expect(
-            owner.visibility.hides(MainWindowToolbar.database),
-            "A file-based engine has no container to switch, so the capsule starts hidden"
-        )
-
-        harness.controller.workspaces.select(harness.sibling.connectionId)
-        #expect(owner.coordinator == nil, "Neither workspace has a coordinator, which is the case under test")
-        #expect(
-            !owner.visibility.hides(MainWindowToolbar.database),
-            "PostgreSQL switches databases, so its capsule has to come back"
-        )
-
-        harness.controller.workspaces.select(harness.selected.connectionId)
-        #expect(owner.visibility.hides(MainWindowToolbar.database), "And go again on the way back")
+        #expect(owner.workspaceConnection?.name == "Selected")
     }
 
     /// The sidebar is the window's and stands in every phase, so its command answers in every
@@ -302,11 +265,9 @@ struct ConnectionWindowChromeTests {
         ))
     }
 
-    /// The preference governs a strip the user can do without while the object browser and the tab
-    /// strip both name something. A pane with no content leaves both empty, and then the strip is
-    /// the only thing on screen naming the window's other connections.
-    @Test("Hiding the connections strip cannot strand a window that has somewhere else to go")
-    func stripOutlivesThePreferenceWhileItIsTheOnlyRouteOut() throws {
+    // The strip no longer comes back on its own when a connection goes down: only the setting moves it.
+    @Test("A hidden connections strip stays hidden when the connection goes down")
+    func hiddenStripStaysHiddenWithoutContent() throws {
         let harness = try Harness()
         let previous = AppSettingsManager.shared.general.showWorkspaceRail
         defer {
@@ -321,7 +282,27 @@ struct ConnectionWindowChromeTests {
             for: harness.selected.connectionId
         )
 
+        #expect(!harness.controller.isWorkspaceRailVisible)
+    }
+
+    @Test("The connections strip shows from a second connection, never with one")
+    func stripWaitsForASecondConnection() throws {
+        let harness = try Harness()
+        let previous = AppSettingsManager.shared.general.showWorkspaceRail
+        defer {
+            AppSettingsManager.shared.general.showWorkspaceRail = previous
+            harness.tearDown()
+        }
+
+        harness.setRailPreference(true)
+        harness.setHostedWorkspaceCount(1)
+        #expect(!harness.controller.isWorkspaceRailVisible)
+
+        harness.setHostedWorkspaceCount(2)
         #expect(harness.controller.isWorkspaceRailVisible)
+
+        harness.setHostedWorkspaceCount(1)
+        #expect(!harness.controller.isWorkspaceRailVisible)
     }
 
     @Test("Hiding the connections strip holds while the connection has content behind it")
@@ -387,7 +368,7 @@ struct ConnectionWindowChromeTests {
         #expect(harness.controller.commandActions == nil)
 
         let context = harness.controller.menuValidationContext
-        #expect(context.canToggleWorkspaceRail == harness.controller.canToggleWorkspaceRail)
+        #expect(context.hasSeveralWorkspaces == harness.controller.hasSeveralWorkspaces)
     }
 
     private static let everyPhase: [ConnectionWindowPhase] = [
@@ -446,7 +427,6 @@ struct ConnectionWindowChromeTests {
 
         /// How many workspaces the strip has to offer is an app-wide question the harness's
         /// unregistered window cannot answer, so the count is handed to the controller directly.
-        /// Everything downstream of it is the shipping rule.
         func setHostedWorkspaceCount(_ count: Int) {
             controller.applyRailVisibility(workspaceCount: count)
         }

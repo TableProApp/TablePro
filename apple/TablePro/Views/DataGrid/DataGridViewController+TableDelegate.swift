@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import TableProPluginKit
 
 extension DataGridViewController: NSTableViewDataSource, NSTableViewDelegate {
     func numberOfRows(in tableView: NSTableView) -> Int {
@@ -43,23 +44,45 @@ extension DataGridViewController: NSTableViewDataSource, NSTableViewDelegate {
         rowHeight(forRow: row, in: tableView)
     }
 
-    // Answers from the active column only, so type-select matches what the reader is looking at.
-    func tableView(_ tableView: NSTableView, typeSelectStringFor tableColumn: NSTableColumn?, row: Int) -> String? {
-        guard tableView === main.tableView,
-              let tableColumn,
-              let id = main.columnID(of: tableColumn),
-              let column = model.columns.column(id: id),
-              let position = model.columns.displayPosition(of: id),
-              position == (model.selection.activeCell?.displayColumn ?? 0),
-              let rowModel = model.row(at: row) else { return nil }
-        return presenter.displayText(
-            of: rowModel,
-            dataIndex: column.dataIndex,
-            type: column.type,
-            formats: model.store.displayFormats,
-            databaseType: model.configuration.traits.databaseType,
-            columnCount: model.rows.columns.count
-        )
+    // AppKit asks once per search, not once per row: the grid scans the active column itself, reads the display
+    // formats once, compares raw text for a plain column, and never inserts into RowDisplayCache (which the
+    // per-row typeSelectStringFor path did, evicting the visible rows on a miss).
+    func tableView(
+        _ tableView: NSTableView,
+        nextTypeSelectMatchFromRow startRow: Int,
+        toRow endRow: Int,
+        for searchString: String
+    ) -> Int {
+        guard tableView === main.tableView, !searchString.isEmpty else { return -1 }
+        let position = model.selection.activeCell?.displayColumn ?? 0
+        guard let column = model.columns.column(at: position) else { return -1 }
+        let rows = model.rows
+        let count = model.rowCount
+        guard count > 0 else { return -1 }
+
+        let dataIndex = column.dataIndex
+        let formats = model.store.displayFormats
+        let displayFormat = dataIndex < formats.count ? formats[dataIndex] : nil
+        let databaseType = model.configuration.traits.databaseType
+        let columnType = column.type
+        // A plain text or number column reads raw; a format, date, vector or blob column goes through the
+        // formatter so a search matches what the cell shows.
+        let needsFormatter = displayFormat != nil || columnType.map {
+            $0.isDateType || $0.isVectorType || BlobFormattingService.shared.requiresFormatting(columnType: $0)
+        } ?? false
+        let dates = needsFormatter ? DateFormattingService.shared.renderer : nil
+
+        return DataGridTypeSelect.firstMatch(count: count, startRow: startRow, endRow: endRow, prefix: searchString) { displayRow in
+            guard let storageIndex = model.order.storageIndex(at: displayRow, in: rows) else { return nil }
+            // value(at:) reads the store when there is one and the in-memory buffer otherwise (Structure, data files),
+            // without inserting into RowDisplayCache the way the old per-row typeSelectStringFor did.
+            let value = rows.value(at: storageIndex, column: dataIndex)
+            guard let dates else { return value.asText ?? "" }
+            let formatted = CellDisplayFormatter.display(
+                value, columnType: columnType, displayFormat: displayFormat, databaseType: databaseType, dates: dates
+            )
+            return formatted.text ?? value.asText ?? ""
+        }
     }
 
     // MARK: - Selection

@@ -100,7 +100,7 @@ private struct ClearedCellFixture {
 
     func value(row: Int, column: String) -> PluginCellValue {
         let index = Self.columns.firstIndex(of: column) ?? 0
-        return owner.tableRows.rows[row].values[index]
+        return owner.tableRows.value(at: row, column: index)
     }
 
     func stagedValue(row: Int, column: String) -> PluginCellValue? {

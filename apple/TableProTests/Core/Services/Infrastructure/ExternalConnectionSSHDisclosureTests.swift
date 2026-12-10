@@ -35,8 +35,10 @@ struct ExternalConnectionSSHDisclosureTests {
         return connection
     }
 
+    // What the link names goes in the alert's text box, as every untrusted string an approval shows does.
     private func informativeText(for connection: DatabaseConnection) -> String {
-        ExternalConnectionAlertPrompt.makeAlert(for: connection, offerAlwaysAllow: false).informativeText
+        let alert = ExternalConnectionAlertPrompt.makeAlert(for: connection, offerAlwaysAllow: false)
+        return ((alert.accessoryView as? NSScrollView)?.documentView as? NSTextView)?.string ?? ""
     }
 
     @Test("The SSH server the session tunnels through is named")

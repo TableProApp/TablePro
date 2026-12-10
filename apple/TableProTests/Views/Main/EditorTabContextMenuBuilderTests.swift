@@ -61,13 +61,11 @@ struct EditorTabContextMenuBuilderTests {
         #expect(recorder.movedToConnection == [tabId])
     }
 
-    @Test("A query tab that cannot move now shows the item dimmed")
-    func busyQueryTabDimsTheMove() {
+    @Test("A query tab that cannot move now leaves the item out (HIG Context menus: hide, don't dim)")
+    func busyQueryTabHidesTheMove() {
         let menu = EditorTabContextMenuBuilder.menu(for: UUID(), commands: commands(offers: true, can: false))
-        let item = menu.items.first { $0.title == Self.moveTitle }
 
-        #expect(item != nil)
-        #expect(item?.isEnabled == false)
+        #expect(!menu.items.contains { $0.title == Self.moveTitle })
     }
 
     @Test("A tab that is not a query tab does not show the item")
@@ -79,7 +77,7 @@ struct EditorTabContextMenuBuilderTests {
         #expect(titles.contains(Self.newWindowTitle))
     }
 
-    @Test("An unpinned tab offers Pin Tab right after Keep Open, and choosing it pins that tab")
+    @Test("A tab Keep Open does not apply to opens on Pin Tab, and choosing it pins that tab")
     func unpinnedTabOffersPin() throws {
         let tabId = UUID()
         let recorder = EditorTabCommandRecorder()
@@ -89,11 +87,11 @@ struct EditorTabContextMenuBuilderTests {
         )
         let titles = menu.items.map(\.title)
 
-        let keepOpen = try #require(titles.firstIndex(of: String(localized: "Keep Open")))
-        #expect(titles[keepOpen + 1] == String(localized: "Pin Tab"))
+        #expect(!titles.contains(String(localized: "Keep Open")))
+        #expect(titles.first == String(localized: "Pin Tab"))
         #expect(!titles.contains(String(localized: "Unpin Tab")))
 
-        (menu.items[keepOpen + 1].target as? ClosureMenuTarget)?.fire()
+        (menu.items[0].target as? ClosureMenuTarget)?.fire()
         #expect(recorder.pinned.count == 1)
         #expect(recorder.pinned.first?.0 == tabId)
         #expect(recorder.pinned.first?.1 == true)
@@ -138,18 +136,24 @@ struct EditorTabContextMenuBuilderTests {
         #expect(titles.contains(String(localized: "Pin Tab")))
     }
 
-    @Test("Close Other Tabs and Close All Tabs dim when they would close nothing")
-    func idleBulkClosesDim() {
+    @Test("Close Other Tabs and Close All Tabs are left out when they would close nothing")
+    func idleBulkClosesHide() {
         let menu = EditorTabContextMenuBuilder.menu(
             for: UUID(),
             commands: commands(offers: false, can: false, canCloseOthers: false, canCloseAll: false)
         )
-        let others = menu.items.first { $0.title == String(localized: "Close Other Tabs") }
-        let all = menu.items.first { $0.title == String(localized: "Close All Tabs") }
-        let close = menu.items.first { $0.title == String(localized: "Close Tab") }
+        let titles = menu.items.map(\.title)
 
-        #expect(others?.isEnabled == false)
-        #expect(all?.isEnabled == false)
-        #expect(close?.isEnabled == true)
+        #expect(!titles.contains(String(localized: "Close Other Tabs")))
+        #expect(!titles.contains(String(localized: "Close All Tabs")))
+        #expect(titles.contains(String(localized: "Close Tab")))
+    }
+
+    @Test("The menu runs three groups and every item it shows works")
+    func threeGroupsOfWorkingItems() {
+        let menu = EditorTabContextMenuBuilder.menu(for: UUID(), commands: .stub(canRename: true))
+
+        #expect(menu.items.filter { $0.isSeparatorItem }.count == 2)
+        #expect(menu.items.allSatisfy { $0.isSeparatorItem || $0.isEnabled })
     }
 }

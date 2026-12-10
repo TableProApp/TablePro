@@ -5,16 +5,16 @@ struct SidebarDisplayOptions: Equatable {
     var showObjectIcons: Bool
     var showObjectComments: Bool
     var showSystemContainers: Bool
-    var showRecentTables: Bool
     var showPartitions: Bool
+    var showRowCounts: Bool
     var rowSize: SidebarRowSizePreference
 
     init(_ general: GeneralSettings) {
         showObjectIcons = general.showObjectIcons
         showObjectComments = general.showObjectComments
         showSystemContainers = general.showSystemContainers
-        showRecentTables = general.showRecentTables
         showPartitions = general.showPartitions
+        showRowCounts = general.showRowCounts
         rowSize = general.sidebarRowSize
     }
 }

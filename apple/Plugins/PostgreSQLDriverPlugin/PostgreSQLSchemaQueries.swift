@@ -159,6 +159,7 @@ nonisolated enum PostgreSQLSchemaQueries {
         """
     }
 
+    // `relam` names a table's access method from PostgreSQL 12. Before it, and on a relation with no storage, it is 0.
     static func tableMetadata(schema: String, table: String) -> String {
         """
         SELECT
@@ -166,9 +167,11 @@ nonisolated enum PostgreSQLSchemaQueries {
             pg_catalog.pg_table_size(c.oid) AS data_size,
             pg_catalog.pg_indexes_size(c.oid) AS index_size,
             c.reltuples::bigint AS row_count,
-            pg_catalog.obj_description(c.oid, 'pg_class') AS comment
+            pg_catalog.obj_description(c.oid, 'pg_class') AS comment,
+            am.amname AS access_method
         FROM pg_catalog.pg_class c
         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        LEFT JOIN pg_catalog.pg_am am ON am.oid = c.relam
         WHERE c.relname = \(PostgreSQLObjectQueries.quoteLiteral(table))
           AND n.nspname = \(PostgreSQLObjectQueries.quoteLiteral(schema))
         """
@@ -183,9 +186,11 @@ nonisolated enum PostgreSQLSchemaQueries {
             pg_catalog.pg_table_size(c.oid) AS data_size,
             pg_catalog.pg_indexes_size(c.oid) AS index_size,
             c.reltuples::bigint AS row_count,
-            pg_catalog.obj_description(c.oid, 'pg_class') AS comment
+            pg_catalog.obj_description(c.oid, 'pg_class') AS comment,
+            am.amname AS access_method
         FROM pg_catalog.pg_class c
         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        LEFT JOIN pg_catalog.pg_am am ON am.oid = c.relam
         WHERE n.nspname = \(PostgreSQLObjectQueries.quoteLiteral(schema)) AND c.relkind IN ('r', 'p', 'm', 'f')
         ORDER BY c.relname
         """

@@ -69,7 +69,7 @@ final class StructureSaveConfirmationUITests: UITestCase {
     // The rebuild review shares the gate's identifier, so the label tells the two apart.
     private func gateExecuteButton(in window: XCUIElement) -> XCUIElement {
         window.sheets.buttons
-            .matching(NSPredicate(format: "identifier == %@ AND label == %@", "sql-review-execute", "Execute"))
+            .matching(NSPredicate(format: "identifier == %@ AND label == %@", "sql-review-execute", "Run"))
             .firstMatch
     }
 }

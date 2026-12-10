@@ -13,19 +13,7 @@ internal struct PendingConnectionError {
     let error: Error
 }
 
-internal final class DatabaseTypeChooserPayload: Identifiable {
-    internal let id = UUID()
-    internal let initialType: DatabaseType?
-    internal let onSelected: (DatabaseType) -> Void
-
-    internal init(initialType: DatabaseType?, onSelected: @escaping (DatabaseType) -> Void) {
-        self.initialType = initialType
-        self.onSelected = onSelected
-    }
-}
-
 internal enum WelcomeRequest {
-    case chooseDatabaseType(DatabaseTypeChooserPayload)
     case exportConnections
     case importConnections
     case importFromApp
@@ -50,7 +38,6 @@ internal final class WelcomeRouter: ObservableObject {
     // Taken by a connection opened while they waited; they open once that connection is up.
     private(set) var claimedSharedQueries: [UUID: [SharedQueryOpen]] = [:]
     @Published private(set) var pendingError: PendingConnectionError?
-    @Published private(set) var pendingPluginInstall: DatabaseConnection?
 
     private var databaseDidConnectCancellable: AnyCancellable?
     private var connectionPhaseCancellable: AnyCancellable?
@@ -108,7 +95,7 @@ internal final class WelcomeRouter: ObservableObject {
     // Work a launch intent or a menu command left for Welcome; the setup guide stays out of its way.
     internal var hasPendingWork: Bool {
         pendingRequest != nil || pendingImport != nil || pendingConnectionShare != nil || pendingError != nil
-            || pendingPluginInstall != nil || !pendingSQLFiles.isEmpty || !pendingSharedQueries.isEmpty
+            || !pendingSQLFiles.isEmpty || !pendingSharedQueries.isEmpty
     }
 
     internal func route(_ request: WelcomeRequest) {
@@ -134,11 +121,6 @@ internal final class WelcomeRouter: ObservableObject {
 
     internal func routeError(_ error: Error, for connection: DatabaseConnection) {
         pendingError = PendingConnectionError(connection: connection, error: error)
-        showWelcomeWindow()
-    }
-
-    internal func routePluginInstall(_ connection: DatabaseConnection) {
-        pendingPluginInstall = connection
         showWelcomeWindow()
     }
 
@@ -183,12 +165,6 @@ internal final class WelcomeRouter: ObservableObject {
     internal func consumePendingError() -> PendingConnectionError? {
         let value = pendingError
         pendingError = nil
-        return value
-    }
-
-    internal func consumePendingPluginInstall() -> DatabaseConnection? {
-        let value = pendingPluginInstall
-        pendingPluginInstall = nil
         return value
     }
 

@@ -60,7 +60,7 @@ public final class BigtableClient: @unchecked Sendable {
 
     public func switchInstance(to instanceId: String) throws {
         guard BigtableConnectionSettings.isValidResourceId(instanceId) else {
-            throw BigtableError.configuration(String(format: String(localized: "\"%@\" is not a Bigtable instance ID."), instanceId))
+            throw BigtableError.configuration(String(format: String(localized: "“%@” is not a Bigtable instance ID."), instanceId))
         }
         lock.withLock { instance = instanceId }
     }
@@ -185,18 +185,18 @@ public final class BigtableClient: @unchecked Sendable {
 
     func tablePath(_ table: String) throws -> String {
         guard BigtableConnectionSettings.isValidResourceId(table) else {
-            throw BigtableError.configuration(String(format: String(localized: "\"%@\" is not a Bigtable table ID."), table))
+            throw BigtableError.configuration(String(format: String(localized: "“%@” is not a Bigtable table ID."), table))
         }
         return instancePath + "/tables/" + table
     }
 
     func url(_ endpoint: String, _ path: String, query: [URLQueryItem] = []) throws -> URL {
         guard var components = URLComponents(string: endpoint + path) else {
-            throw BigtableError.configuration(String(format: String(localized: "\"%@\" is not a valid path."), path))
+            throw BigtableError.configuration(String(format: String(localized: "“%@” is not a valid path."), path))
         }
         if !query.isEmpty { components.queryItems = query }
         guard let url = components.url else {
-            throw BigtableError.configuration(String(format: String(localized: "\"%@\" is not a valid path."), path))
+            throw BigtableError.configuration(String(format: String(localized: "“%@” is not a valid path."), path))
         }
         return url
     }

@@ -32,6 +32,17 @@ struct ConfirmedWriteGateTests {
         #expect(gate.confirm(under: .confirmWrites) == nil)
     }
 
+    @Test(
+        "Every asking level holds the write until it is confirmed",
+        arguments: [SafeModeLevel.confirmWrites, .confirmAll, .confirmWritesWithProof, .confirmAllWithProof]
+    )
+    func askingLevelsWaitForConfirmation(_ level: SafeModeLevel) {
+        var gate = ConfirmedWriteGate<String>()
+
+        #expect(gate.submit(statement, under: level) == .awaitConfirmation)
+        #expect(gate.confirm(under: level) == statement)
+    }
+
     @Test("A write confirmed after safe mode turned read-only does not run")
     func readOnlyAfterConfirmationBlocks() {
         var gate = ConfirmedWriteGate<String>()

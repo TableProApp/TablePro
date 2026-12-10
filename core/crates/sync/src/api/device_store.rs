@@ -17,6 +17,11 @@ pub trait HostDeviceStore: Send + Sync {
     // Deleting an item that is not there succeeds.
     async fn delete(&self, item: DeviceItem) -> Result<(), DeviceStoreError>;
 
+    // Every item of the keys' class this store holds for one origin and account, read from the store's own listing:
+    // the device keys of any row, the account keys of any `av` and the reset keys of any reset. Sign Out reads it, so
+    // keys a state file no longer names, as one put back from an older copy, go too (0081).
+    async fn account_items(&self, origin: &Origin, account: AccountId) -> Result<Vec<DeviceItem>, DeviceStoreError>;
+
     // Whether this host keeps a device store at all. One that does but answers `Locked` or `Unavailable` is away for
     // now, and no new state file is made until it answers; one that declares none, as a Linux session without Secret
     // Service, has nothing to wait for (orchestrator ruling on 0054).
@@ -65,6 +70,16 @@ pub enum DeviceItem {
 }
 
 impl DeviceItem {
+    // The origin and account a key item belongs to; None for an anchor item, which belongs to a state file.
+    pub const fn owner(&self) -> Option<(&Origin, AccountId)> {
+        match self {
+            Self::DeviceKeys { origin, account, .. }
+            | Self::AccountKeys { origin, account, .. }
+            | Self::ResetKeys { origin, account, .. } => Some((origin, *account)),
+            Self::StateMacKey { .. } | Self::AnchorRoot { .. } | Self::AnchorCheckpoint { .. } => None,
+        }
+    }
+
     pub const fn class(&self) -> DeviceItemClass {
         match self {
             Self::DeviceKeys { .. } | Self::AccountKeys { .. } | Self::ResetKeys { .. } => DeviceItemClass::Keys,
@@ -86,7 +101,7 @@ pub enum DeviceItemClass {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DeviceStoreError {
-    // No store, as a Linux session without Secret Service.
+    // No store to reach: none at all, as a Linux session without Secret Service, or one away for now (`present`).
     #[error("the device store is unavailable: {detail}")]
     Unavailable { detail: String },
     // The device is locked, so an anchor item cannot be read; a pass that starts locked waits.

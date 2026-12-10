@@ -214,7 +214,11 @@ impl KeyService {
         certificate.verify(&self.origin)?;
         let account = certificate.account;
         if account == self.account {
-            self.verify_certificate(txn, scope, certificate).await?;
+            // Before its approval a device holds no pin of its own account, so the copy waits held, as one of an
+            // account never pinned does, and is judged once the merge brings the pin.
+            if self.pin(txn, account).await?.is_some() {
+                self.verify_certificate(txn, scope, certificate).await?;
+            }
             return Ok(PinChange::Unchanged);
         }
         let Some(pin) = self.pin(txn, account).await? else {

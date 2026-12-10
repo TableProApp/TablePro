@@ -25,31 +25,22 @@ struct ResultSetMenu: View {
 
     var body: some View {
         Menu {
-            ForEach(model.entries) { entry in
-                Button {
-                    actions.activate(entry.id)
-                } label: {
-                    Label {
-                        Text(model.displayLabel(of: entry))
-                    } icon: {
-                        if entry.isActive {
-                            Image(systemName: "checkmark")
-                        } else if entry.isPinned {
-                            Image(systemName: "pin.fill")
-                        }
-                    }
+            // An inline picker draws the system checkmark on the result the pane shows (HIG Menus).
+            Picker(String(localized: "Results"), selection: activeSelection) {
+                ForEach(model.entries) { entry in
+                    Text(model.displayLabel(of: entry)).tag(Optional(entry.id))
                 }
             }
+            .pickerStyle(.inline)
+            .labelsHidden()
 
             if let active = model.activeEntry {
                 Divider()
 
-                Button(active.isPinned
-                    ? String(localized: "Unpin Result")
-                    : String(localized: "Pin Result")
-                ) {
-                    actions.togglePin(active.id)
-                }
+                Toggle(String(localized: "Pin Result"), isOn: Binding(
+                    get: { active.isPinned },
+                    set: { _ in actions.togglePin(active.id) }
+                ))
 
                 Button(String(localized: "Compare Result With…")) { actions.compare(active.id) }
                     .disabled(!model.canCompare(active))
@@ -76,5 +67,16 @@ struct ResultSetMenu: View {
         .fixedSize()
         .help(String(localized: "Choose which result this pane shows"))
         .accessibilityIdentifier("result-set-menu")
+    }
+
+    private var activeSelection: Binding<UUID?> {
+        Binding(
+            get: { model.activeEntry?.id },
+            set: { id in
+                if let id {
+                    actions.activate(id)
+                }
+            }
+        )
     }
 }

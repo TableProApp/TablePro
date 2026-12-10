@@ -44,10 +44,11 @@ extension MainContentCoordinator {
                 ClipboardService.shared.writeText(ddl)
             } catch {
                 Self.objectToolsLogger.error("Copy DDL failed: \(error.publicLogShape, privacy: .public)")
-                AlertHelper.showErrorSheet(
+                AlertHelper.showError(
+                    error,
                     title: String(localized: "Couldn't Copy DDL"),
-                    message: error.localizedDescription,
-                    window: contentWindow
+                    window: contentWindow,
+                    connection: connection
                 )
             }
         }
@@ -93,20 +94,14 @@ extension MainContentCoordinator {
             } catch ExecutionGateError.cancelledByUser {
             } catch {
                 Self.objectToolsLogger.error("Materialized view refresh failed: \(error.publicLogShape, privacy: .public)")
-                AlertHelper.showErrorSheet(
+                AlertHelper.showError(
+                    error,
                     title: String(localized: "Couldn't Refresh Materialized View"),
-                    message: error.localizedDescription,
-                    window: contentWindow
+                    window: contentWindow,
+                    connection: connection
                 )
             }
         }
-    }
-
-    // MARK: - Edit Comment
-
-    func editComment(of ref: DatabaseTreeTableRef) {
-        guard !safeModeLevel.blocksAllWrites, let target = objectTarget(for: ref) else { return }
-        activeSheet = .editObjectComment(target)
     }
 
     // MARK: - Sequences

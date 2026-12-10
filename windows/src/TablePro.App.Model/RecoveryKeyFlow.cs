@@ -17,6 +17,9 @@ public enum RecoveryKeyStep
 
     // Another device's set-up landed first, so this one asks it for approval instead.
     AnotherDeviceWon,
+
+    // The push went unanswered: it goes up once this PC reaches the server, so the key stays on screen.
+    Queued,
     Done,
 }
 
@@ -70,6 +73,9 @@ public sealed class RecoveryKeyFlow
         RecoveryKeyStep.TypeBack => _typed.All(group => !string.IsNullOrWhiteSpace(group)),
         _ => true,
     };
+
+    // A push that is out may apply whatever the dialog does after, so the dialog stays until it answers.
+    public bool CanCancel => !(IsWorking && Step == RecoveryKeyStep.TypeBack);
 
     // As the person types; the dialog reads CanContinue after.
     public void SetTyped(int index, string text) => _typed[index] = text ?? string.Empty;
@@ -234,15 +240,25 @@ public sealed class RecoveryKeyFlow
             var flows = await _flows().ConfigureAwait(true);
             if (Purpose == RecoveryKeyPurpose.SetUp)
             {
-                var outcome = await flows.FinishGenesisAsync(draft, typed).ConfigureAwait(true);
-                Step = outcome == GenesisOutcome.AnotherDeviceWon
-                    ? RecoveryKeyStep.AnotherDeviceWon
-                    : RecoveryKeyStep.Done;
+                Step = await flows.FinishGenesisAsync(draft, typed).ConfigureAwait(true) switch
+                {
+                    GenesisOutcome.AnotherDeviceWon => RecoveryKeyStep.AnotherDeviceWon,
+                    GenesisOutcome.Queued => RecoveryKeyStep.Queued,
+                    _ => RecoveryKeyStep.Done,
+                };
             }
             else
             {
-                await flows.FinishReplaceRecoveryKeyAsync(draft, typed, keep).ConfigureAwait(true);
-                Step = RecoveryKeyStep.Done;
+                var outcome = await flows.FinishReplaceRecoveryKeyAsync(draft, typed, keep).ConfigureAwait(true);
+                Step = outcome == FinishOutcome.Queued ? RecoveryKeyStep.Queued : RecoveryKeyStep.Done;
+            }
+
+            // A queued key becomes the account's once it applies, so it stays on screen until the dialog closes.
+            if (Step == RecoveryKeyStep.Queued)
+            {
+                _typed[0] = string.Empty;
+                _typed[1] = string.Empty;
+                return;
             }
 
             _draft = null;

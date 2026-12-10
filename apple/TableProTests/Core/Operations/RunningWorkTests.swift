@@ -112,8 +112,8 @@ struct RunningWorkTests {
         #expect(relaunch.confirmButton == "Relaunch Anyway")
         #expect(close.confirmButton == "Close Anyway")
         #expect(disconnect.confirmButton == "Disconnect Anyway")
-        #expect(quit.title == "Quit while work is still running?")
-        #expect(disconnect.title == "Disconnect while work is still running?")
+        #expect(quit.title == "Quit While Work Is Still Running?")
+        #expect(disconnect.title == "Disconnect While Work Is Still Running?")
     }
 
     @Test("The message lists every job, then the other losses, then what stopping means")
@@ -153,17 +153,80 @@ struct RunningWorkTests {
 
     // The work is stopped by the quit once its commits landed, never by the approval.
     @Test("The quit a relaunch starts asks nothing and plans the approved work's stop")
-    func relaunchApprovedQuitStopsWork() throws {
+    func relaunchApprovedQuitStopsWork() async throws {
         var stopped = 0
         let registry = RunningWorkRegistry(providers: [])
         registry.begin(.restore, subject: "sales", connectionName: "", connectionIds: []) { stopped += 1 }
 
-        let plan = try #require(QuitApproval.approve(registry: registry, relaunchApproved: true))
+        let plan = try #require(await QuitApproval.approve(registry: registry, relaunchApproved: true, approveEditors: { true }))
         #expect(plan.commits.isEmpty)
         #expect(stopped == 0)
 
         registry.cancel(plan.work)
         #expect(stopped == 1)
+    }
+
+    @Test("A Cancel in a connection editor stops the quit before anything else is asked or stopped")
+    func editorCancelStopsTheQuitFirst() async throws {
+        var stopped = 0
+        let registry = RunningWorkRegistry(providers: [])
+        registry.begin(.restore, subject: "sales", connectionName: "", connectionIds: []) { stopped += 1 }
+
+        let plan = await QuitApproval.approve(registry: registry, relaunchApproved: false, approveEditors: { false })
+
+        #expect(plan == nil)
+        #expect(stopped == 0)
+    }
+
+    // D-21 extended to Quit: unsaved edits are reviewed before the running work or a transaction is asked about.
+    @Test("A Cancel in the unsaved-changes review stops the quit before the work is asked about")
+    func unsavedReviewComesFirst() async throws {
+        var stopped = 0
+        let registry = RunningWorkRegistry(providers: [])
+        registry.begin(.restore, subject: "sales", connectionName: "", connectionIds: []) { stopped += 1 }
+
+        let plan = await QuitApproval.approve(
+            registry: registry,
+            relaunchApproved: false,
+            approveEditors: { true },
+            reviewUnsaved: { false }
+        )
+
+        #expect(plan == nil)
+        #expect(stopped == 0)
+    }
+
+    @Test("With no window holding edits, the review asks nothing")
+    func noUnsavedWindowsAsksNothing() async {
+        var asked = 0
+        let proceeds = await QuitApproval.reviewUnsavedWindows([], askReview: { _, _ in
+            asked += 1
+            return .cancel
+        })
+        #expect(proceeds)
+        #expect(asked == 0)
+    }
+
+    // Reviewing a window closes it and ends its sessions, which would roll an open transaction back unasked.
+    @Test("With a transaction open, the quit closes no window to review it and asks in its own order")
+    func openTransactionSkipsTheReview() {
+        #expect(QuitApproval.reviewsWindows(count: 2, holdsTransactions: false))
+        #expect(!QuitApproval.reviewsWindows(count: 2, holdsTransactions: true))
+        #expect(!QuitApproval.reviewsWindows(count: 0, holdsTransactions: false))
+    }
+
+    @Test("The quit a relaunch starts still asks the connection editors")
+    func relaunchQuitAsksTheEditors() async throws {
+        var editorsAsked = 0
+        let registry = RunningWorkRegistry(providers: [])
+
+        let plan = await QuitApproval.approve(registry: registry, relaunchApproved: true) {
+            editorsAsked += 1
+            return false
+        }
+
+        #expect(plan == nil)
+        #expect(editorsAsked == 1)
     }
 
     @Test("A sync apply says statements already run stay applied")

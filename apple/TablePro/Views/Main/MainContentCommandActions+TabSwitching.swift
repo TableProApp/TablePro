@@ -11,6 +11,11 @@ extension MainContentCommandActions {
         switchTab(in: manager, to: manager.tabId(at: number - 1), trigger: .tabNumber)
     }
 
+    func selectLastTab() {
+        guard let manager = coordinator?.tabManager else { return }
+        switchTab(in: manager, to: manager.visibleTabs.last?.id, trigger: .tabNumber)
+    }
+
     func selectTab(offsetBy offset: Int) {
         guard let manager = coordinator?.tabManager else { return }
         switchTab(in: manager, to: manager.tabId(offsetBy: offset), trigger: .adjacentTab)

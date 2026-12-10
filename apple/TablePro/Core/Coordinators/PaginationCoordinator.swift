@@ -77,11 +77,8 @@ final class PaginationCoordinator: ObservableObject {
 
         let tabId = tab.id
         confirmLargeFetch(
-            messageText: String(localized: "Show All Rows"),
-            informativeText: String(
-                format: String(localized: "This will load all %@ rows on a single page. Large result sets use significant memory. Continue?"),
-                total.formatted()
-            ),
+            messageText: String(format: String(localized: "Load All %@ Rows on One Page?"), total.formatted()),
+            informativeText: String(localized: "A large page can take a lot of memory."),
             confirmTitle: String(localized: "Show All")
         ) { [weak self] in
             guard let self, parent.tabManager.tabs.contains(where: { $0.id == tabId }) else { return }
@@ -98,19 +95,9 @@ final class PaginationCoordinator: ObservableObject {
         confirmTitle: String,
         onConfirm: @escaping () -> Void
     ) {
-        let alert = NSAlert()
-        alert.messageText = messageText
-        alert.informativeText = informativeText
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: confirmTitle)
-        alert.addButton(withTitle: String(localized: "Cancel"))
-
-        if let window = parent.contentWindow ?? NSApp.keyWindow {
-            alert.beginSheetModal(for: window) { response in
-                guard response == .alertFirstButtonReturn else { return }
-                onConfirm()
-            }
-        } else if alert.runModal() == .alertFirstButtonReturn {
+        let alert = AlertHelper.makeAlert(AlertContent(title: messageText, message: informativeText, kind: .command(confirmTitle)))
+        AlertHelper.present(alert, in: parent.contentWindow) { response in
+            guard response == .alertFirstButtonReturn else { return }
             onConfirm()
         }
     }
@@ -436,8 +423,8 @@ final class PaginationCoordinator: ObservableObject {
                     parent.tabManager.mutate(at: idx) { tab in
                         tab.execution.executionTime = result.executionTime
                         tab.schemaVersion += 1
-                        tab.pagination.resetLoadMore()
-                        tab.display.activeResultSet?.isTruncated = false
+                        tab.pagination.followRead(isTruncated: result.isTruncated)
+                        tab.display.activeResultSet?.isTruncated = result.isTruncated
                         tab.display.replaceActiveServerOutput(result.serverOutput)
                     }
                     parent.toolbarState.recordQueryTiming(result.resolvedTiming, for: tabId)

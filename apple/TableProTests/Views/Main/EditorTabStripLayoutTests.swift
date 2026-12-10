@@ -1,20 +1,20 @@
+import CoreGraphics
 import Foundation
 @testable import TablePro
 import Testing
 
 struct EditorTabStripLayoutTests {
-    private static let ids = (0..<5).map { _ in UUID() }
-
     @Test("Tabs share the viewport equally once each share clears the minimum")
     func equalShare() {
         let width = EditorTabStripLayout.tabWidth(forViewport: 600, count: 4)
         #expect(width == 150)
     }
 
-    @Test("A crowded viewport stops shrinking at the minimum, so the strip scrolls instead")
+    @Test("A crowded viewport stops shrinking at 120 points, so the strip scrolls instead")
     func minimumWidthFloor() {
         let width = EditorTabStripLayout.tabWidth(forViewport: 400, count: 20)
         #expect(width == EditorTabStripLayout.minimumTabWidth)
+        #expect(EditorTabStripLayout.minimumTabWidth == 120)
     }
 
     @Test("An empty tab list does not divide by zero")
@@ -23,114 +23,32 @@ struct EditorTabStripLayoutTests {
         #expect(width == EditorTabStripLayout.minimumTabWidth)
     }
 
-    @Test("No separator leads the first tab")
-    func firstTabHasNoSeparator() {
-        #expect(
-            EditorTabStripLayout.showsSeparator(
-                before: 0,
-                tabIds: Self.ids,
-                selectedId: Self.ids[4],
-                hoveredId: nil
-            ) == false
-        )
+    @Test("A tab is one regular control row inside the band")
+    func tabFitsTheBand() {
+        #expect(EditorTabStripLayout.tabHeight <= EditorTabStripLayout.bandHeight)
+        #expect(EditorTabStripLayout.newTabButtonSize == EditorTabStripLayout.tabHeight)
     }
 
-    @Test("Two plain untouched neighbours get a separator")
-    func plainNeighboursSeparate() {
-        #expect(
-            EditorTabStripLayout.showsSeparator(
-                before: 2,
-                tabIds: Self.ids,
-                selectedId: Self.ids[4],
-                hoveredId: nil
-            )
-        )
+    @Test("A tab's symbol and title sit in its middle, with the close slot before them and the status slot after")
+    func contentIsCentred() {
+        let bounds = CGRect(x: 0, y: 0, width: 200, height: EditorTabStripLayout.tabHeight)
+        let layout = EditorTabContentLayout(bounds: bounds, titleSize: CGSize(width: 40, height: 16))
+        let gap = EditorTabStripLayout.slotSpacing
+
+        #expect(layout.symbol.minX == layout.leadingSlot.maxX + gap)
+        #expect(layout.title.minX == layout.symbol.maxX + gap)
+        #expect(layout.trailingSlot.minX == layout.title.maxX + gap)
+        #expect(abs((layout.leadingSlot.minX - bounds.minX) - (bounds.maxX - layout.trailingSlot.maxX)) <= 1)
+        #expect(abs(layout.symbol.midY - bounds.midY) <= 0.5)
     }
 
-    @Test("A separator is suppressed on both sides of the selected tab")
-    func selectionSuppressesBothSides() {
-        #expect(
-            EditorTabStripLayout.showsSeparator(
-                before: 2,
-                tabIds: Self.ids,
-                selectedId: Self.ids[2],
-                hoveredId: nil
-            ) == false
-        )
-        #expect(
-            EditorTabStripLayout.showsSeparator(
-                before: 3,
-                tabIds: Self.ids,
-                selectedId: Self.ids[2],
-                hoveredId: nil
-            ) == false
-        )
-    }
+    @Test("A long title truncates inside the tab's insets rather than pushing the slots out")
+    func longTitleStaysInside() {
+        let bounds = CGRect(x: 0, y: 0, width: EditorTabStripLayout.minimumTabWidth, height: EditorTabStripLayout.tabHeight)
+        let layout = EditorTabContentLayout(bounds: bounds, titleSize: CGSize(width: 600, height: 16))
 
-    @Test("A separator is suppressed on both sides of the hovered tab")
-    func hoverSuppressesBothSides() {
-        #expect(
-            EditorTabStripLayout.showsSeparator(
-                before: 2,
-                tabIds: Self.ids,
-                selectedId: Self.ids[4],
-                hoveredId: Self.ids[2]
-            ) == false
-        )
-        #expect(
-            EditorTabStripLayout.showsSeparator(
-                before: 3,
-                tabIds: Self.ids,
-                selectedId: Self.ids[4],
-                hoveredId: Self.ids[2]
-            ) == false
-        )
-    }
-
-    /// One of two tabs is always the selected one, so the rule alone removes the separator.
-    @Test("Two tabs never show a separator")
-    func twoTabsNeverSeparate() {
-        let pair = Array(Self.ids.prefix(2))
-        #expect(
-            EditorTabStripLayout.showsSeparator(
-                before: 1,
-                tabIds: pair,
-                selectedId: pair[0],
-                hoveredId: nil
-            ) == false
-        )
-        #expect(
-            EditorTabStripLayout.showsSeparator(
-                before: 1,
-                tabIds: pair,
-                selectedId: pair[1],
-                hoveredId: nil
-            ) == false
-        )
-    }
-
-    @Test("A reorder in progress clears every separator")
-    func reorderSuppresses() {
-        #expect(
-            EditorTabStripLayout.showsSeparator(
-                before: 2,
-                tabIds: Self.ids,
-                selectedId: Self.ids[4],
-                hoveredId: nil,
-                isReordering: true
-            ) == false
-        )
-    }
-
-    @Test("An index outside the list is not a separator")
-    func outOfBoundsIsSafe() {
-        #expect(
-            EditorTabStripLayout.showsSeparator(
-                before: 99,
-                tabIds: Self.ids,
-                selectedId: nil,
-                hoveredId: nil
-            ) == false
-        )
+        #expect(layout.leadingSlot.minX >= EditorTabStripLayout.contentInset - 1)
+        #expect(layout.trailingSlot.maxX <= bounds.maxX - EditorTabStripLayout.contentInset + 1)
+        #expect(layout.title.width > 0)
     }
 }

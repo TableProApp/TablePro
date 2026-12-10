@@ -11,6 +11,9 @@ import TableProFFI
 internal struct TeamRestartHeldSheet: View {
     @ObservedObject var model: TeamKeysModel
 
+    // Comparing words is a check by eye, so Return never confirms it (HIG Alerts: no default where people should read).
+    internal static let wordsMatchKeys = DialogFooterKeys(primaryTakesReturn: false)
+
     private enum Load: Equatable {
         case loading
         case loaded(HeldRestartInfo)
@@ -35,13 +38,13 @@ internal struct TeamRestartHeldSheet: View {
             DialogFooter {
                 if case .loaded(let info) = held {
                     Button(String(localized: "Not Now"), role: .cancel) { dismiss() }
-                        .keyboardShortcut(.cancelAction)
+                        .keyboardShortcut(for: Self.wordsMatchKeys.cancel)
                     Button(String(localized: "Words Match")) {
                         Task {
                             if await model.acceptRestart(signerIk: info.signerIk) { dismiss() }
                         }
                     }
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(for: Self.wordsMatchKeys.primary)
                     .disabled(model.work != nil)
                 } else {
                     Button(String(localized: "Close")) { dismiss() }

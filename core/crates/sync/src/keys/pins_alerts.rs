@@ -119,7 +119,19 @@ impl KeyService {
             replaced,
         }))
         .await?;
+        // What the account signed under the accepted IK waited for this, a restart of a team included: each team is
+        // judged again in the same commit, not only once its next object arrives. A stale file judges its teams when
+        // its rebuild ends.
+        let mut judged = Vec::new();
+        if !self.is_rebuilding() {
+            for team in super::key_teams(txn.as_mut()).await? {
+                judged.push(self.judge_team(txn.as_mut(), team).await?);
+            }
+        }
         txn.commit().await?;
+        for judged in &judged {
+            self.tell_judged(judged).await?;
+        }
         for notice in self.held_notices() {
             if notice.kind == (KeyNoticeKind::KeysChanged { account }) {
                 self.dismiss(notice.id);

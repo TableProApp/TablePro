@@ -235,6 +235,13 @@ pub(crate) fn stored_connection(
     ) {
         route.unknown.clone_from(&held.unknown);
     }
+    let mut device = DeviceOnly::from(device);
+    if let (Some(tunnel), Some(held)) = (
+        device.tunnel_command.as_mut(),
+        before.and_then(|before| before.device.tunnel_command.as_ref()),
+    ) {
+        tunnel.unknown.clone_from(&held.unknown);
+    }
     let tls_unknown = before.map(|before| before.tls.unknown.clone()).unwrap_or_default();
     let ssh_unknown = before
         .and_then(|before| before.ssh.as_ref())
@@ -284,7 +291,7 @@ pub(crate) fn stored_connection(
         icon: connection.icon.as_ref().map(library_icon).transpose()?,
         options: before.map_or_else(NetworkOptions::default, |before| before.options.clone()),
         details,
-        device: DeviceOnly::from(device),
+        device,
         unknown: before.map(|before| before.unknown.clone()).unwrap_or_default(),
     })
 }

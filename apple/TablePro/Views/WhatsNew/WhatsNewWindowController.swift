@@ -14,13 +14,19 @@ internal final class WhatsNewWindowController: NSWindowController {
     }
 
     internal convenience init() {
-        let content = WhatsNewView {
-            guard let url = URL(string: MainMenuLink.changelog) else { return }
-            NSWorkspace.shared.open(url)
-        }
+        var close: () -> Void = {}
+        let content = WhatsNewView(
+            onViewFullChangelog: {
+                guard let url = URL(string: MainMenuLink.changelog) else { return }
+                NSWorkspace.shared.open(url)
+            },
+            onDone: { close() }
+        )
         let hosting = NSHostingController(rootView: content)
         let window = NSWindow(contentViewController: hosting)
+        close = { [weak window] in window?.performClose(nil) }
         window.title = String(localized: "What's New")
+        window.titleVisibility = .hidden
         window.keepsKeyViewLoopCurrent()
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.isRestorable = false

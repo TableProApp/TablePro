@@ -156,8 +156,8 @@ struct DataGridFindBar: View {
         .labelStyle(.iconOnly)
         .fixedSize()
         .help(String(localized: "Find Options"))
-        .accessibilityLabel(String(localized: "Find Options"))
         .accessibilityIdentifier("grid-find-options")
+        .menuAccessibilityLabel(String(localized: "Find Options"))
     }
 
     @ViewBuilder
@@ -282,7 +282,9 @@ struct DataGridFindBar: View {
             searchNow()
         }
         status = nil
-        model.replaceCurrentMatch()
+        if !model.replaceCurrentMatch() {
+            NSSound.beep()
+        }
     }
 
     // A dataset finder reports its outcome in its own window, so nothing comes back here.
@@ -291,6 +293,11 @@ struct DataGridFindBar: View {
         pendingSearch = nil
         status = nil
         guard let outcome = model.replaceAllMatches() else { return }
+        // A refused cell beeps, as a refused edit does; the message counts only the cells written.
+        if outcome.refusedCells > 0 {
+            NSSound.beep()
+        }
+        guard outcome.cells > 0 || outcome.refusedCells == 0 else { return }
         status = GridFindEngine.replacementMessage(replacements: outcome.replacements, cells: outcome.cells)
     }
 }

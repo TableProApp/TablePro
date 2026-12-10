@@ -149,7 +149,7 @@ struct GeneralCredentialsRows: View {
                     profileSheet = .create
                 case .manageProfiles:
                     pickerGeneration += 1
-                    WindowOpener.shared.openSettings(tab: .profiles)
+                    WindowOpener.shared.openSettings(SettingsLocation(page: .credentialProfiles))
                 }
             }
         )

@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TablePro for Windows reads these values from HKLM, then HKCU (windows/docs/decisions/0035-managed-policy.md). -->
+<policyDefinitions xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="tablepro" namespace="TablePro.Policies.TablePro" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <supportedOn>
+    <definitions>
+      <definition name="SUPPORTED_TablePro_0_1" displayName="$(string.SUPPORTED_TablePro_0_1)" />
+    </definitions>
+  </supportedOn>
+  <categories>
+    <category name="TablePro" displayName="$(string.TablePro)" />
+    <category name="Account" displayName="$(string.Account)">
+      <parentCategory ref="TablePro" />
+    </category>
+    <category name="Sync" displayName="$(string.Sync)">
+      <parentCategory ref="TablePro" />
+    </category>
+    <category name="Privacy" displayName="$(string.Privacy)">
+      <parentCategory ref="TablePro" />
+    </category>
+    <category name="Updates" displayName="$(string.Updates)">
+      <parentCategory ref="TablePro" />
+    </category>
+  </categories>
+  <policies>
+    <policy name="AccountServerURL" class="Both" displayName="$(string.AccountServerURL)" explainText="$(string.AccountServerURL_Explain)" presentation="$(presentation.AccountServerURL)" key="SOFTWARE\Policies\TablePro\TablePro">
+      <parentCategory ref="Account" />
+      <supportedOn ref="SUPPORTED_TablePro_0_1" />
+      <elements>
+        <text id="AccountServerURL" valueName="AccountServerURL" required="true" />
+      </elements>
+    </policy>
+    <policy name="AllowOtherAccountServers" class="Both" displayName="$(string.AllowOtherAccountServers)" explainText="$(string.AllowOtherAccountServers_Explain)" key="SOFTWARE\Policies\TablePro\TablePro" valueName="AllowOtherAccountServers">
+      <parentCategory ref="Account" />
+      <supportedOn ref="SUPPORTED_TablePro_0_1" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="PersonalSyncProvider" class="Both" displayName="$(string.PersonalSyncProvider)" explainText="$(string.PersonalSyncProvider_Explain)" presentation="$(presentation.PersonalSyncProvider)" key="SOFTWARE\Policies\TablePro\TablePro">
+      <parentCategory ref="Sync" />
+      <supportedOn ref="SUPPORTED_TablePro_0_1" />
+      <elements>
+        <list id="PersonalSyncProvider" key="SOFTWARE\Policies\TablePro\TablePro\PersonalSyncProvider" valuePrefix="" />
+      </elements>
+    </policy>
+    <policy name="UsageDataAllowed" class="Both" displayName="$(string.UsageDataAllowed)" explainText="$(string.UsageDataAllowed_Explain)" key="SOFTWARE\Policies\TablePro\TablePro" valueName="UsageDataAllowed">
+      <parentCategory ref="Privacy" />
+      <supportedOn ref="SUPPORTED_TablePro_0_1" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="UpdateChecksAllowed" class="Both" displayName="$(string.UpdateChecksAllowed)" explainText="$(string.UpdateChecksAllowed_Explain)" key="SOFTWARE\Policies\TablePro\TablePro" valueName="UpdateChecksAllowed">
+      <parentCategory ref="Updates" />
+      <supportedOn ref="SUPPORTED_TablePro_0_1" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+  </policies>
+</policyDefinitions>

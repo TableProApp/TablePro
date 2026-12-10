@@ -26,6 +26,7 @@ private actor GatedRegistryInstaller: RegistryPluginInstalling {
         release: RegistryRelease,
         pluginId: String,
         bundleName: String,
+        kits: ClosedRange<Int>,
         into userPluginsDir: URL,
         progress: @escaping @Sendable (Double) async -> Void
     ) async throws -> URL {
@@ -232,7 +233,7 @@ struct PluginInstallTrackerTests {
 
     @Test("The install sheet says downloading, then installing, with a bar only when the size is known")
     func presenterDisplayFollowsThePhase() {
-        typealias Display = PluginInstallProgressPresenter.Display
+        typealias Display = PluginInstallDisplay
         let downloading = String(format: String(localized: "Downloading the %@ plugin…"), "Oracle")
         let installing = String(format: String(localized: "Installing the %@ plugin…"), "Oracle")
 

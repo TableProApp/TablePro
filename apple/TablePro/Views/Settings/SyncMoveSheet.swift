@@ -24,13 +24,34 @@ struct SyncMoveSheet: View {
 
     @State private var step: Step = .loading
     @State private var plan: MovePlanInfo?
+    // Set Up Recovery Key or Approve This Mac, shown in place of the move as a step of this sheet (HIG Sheets).
     @State private var keysSheet: SyncMoveKeysStep?
     // Why the move goes on without its last iCloud pass, once the sheet said so; nil while the pass is to run.
     @State private var skipsLastICloudPass: ICloudUnavailable?
+    @State private var isSigningIn = false
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "SyncMoveSheet")
 
     var body: some View {
+        VStack(spacing: 0) {
+            if let keysStep = keysSheet {
+                keysSheetContent(keysStep)
+            } else {
+                moveContent
+            }
+        }
+        .task {
+            await loadPlan()
+        }
+        .onReceive(AccountServices.shared.events.receive(on: DispatchQueue.main)) { _ in
+            // The account's own sign-in over a license key's keeps the session, and the move goes on under it.
+            guard FeatureAccess.shared.state.sessionID != session || !FeatureAccess.shared.state.isSignedIn else { return }
+            keysSheet = nil
+            dismiss()
+        }
+    }
+
+    private var moveContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
                 Text(fromICloud ? String(localized: "Move to TablePro Sync") : String(localized: "Upload to TablePro Sync"))
@@ -58,19 +79,9 @@ struct SyncMoveSheet: View {
         .frame(width: 480)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-sync-move-sheet")
-        .task {
-            await loadPlan()
-        }
-        .sheet(item: $keysSheet) { keysStep in
-            keysSheetContent(keysStep)
-        }
-        .onReceive(AccountServices.shared.events.receive(on: DispatchQueue.main)) { _ in
-            keysSheet = nil
-            dismiss()
-        }
     }
 
-    // The recovery key and the approval are their own sheets (core ADR 0056); a finished one runs the move again.
+    // A finished recovery key or approval step runs the move again (core ADR 0056).
     @ViewBuilder
     private func keysSheetContent(_ keysStep: SyncMoveKeysStep) -> some View {
         switch keysStep {
@@ -82,8 +93,8 @@ struct SyncMoveSheet: View {
             AccountDeviceApprovalSheet(openRequest: request) { result in
                 keysFinished(SyncMoveKeysNext.after(result))
             }
-        case .openEncryptionSettings, .checkAgain:
-            EmptyView()
+        case .openEncryptionSettings, .signIn, .checkAgain:
+            moveContent
         }
     }
 
@@ -133,7 +144,8 @@ struct SyncMoveSheet: View {
             Text(
                 """
                 This Mac can't sync with iCloud one last time before it moves, so changes made on your other devices \
-                since its last sync with iCloud don't come along. Everything on this Mac moves, and nothing here is lost.
+                since its last sync with iCloud don't come along, and items they deleted since then stay on this Mac. \
+                Everything on this Mac moves, and nothing here is lost.
                 """
             )
             .foregroundStyle(.secondary)
@@ -146,7 +158,7 @@ struct SyncMoveSheet: View {
     private func review(_ plan: MovePlanInfo) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             // swiftlint:disable:next line_length
-            Text("This Mac's data goes up to your TablePro account. Passwords, other secrets and query history are end-to-end encrypted; the server can read connections, saved queries and settings.")
+            Text("This Mac's data goes up to your TablePro account end-to-end encrypted. The server can't read your connections, saved queries, settings, passwords or query history.")
                 .fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .leading, spacing: 6) {
@@ -154,8 +166,11 @@ struct SyncMoveSheet: View {
                 if plan.secretsToSeal > 0 {
                     Text(verbatim: Self.secretsLine(plan.secretsToSeal))
                 }
-                if plan.stayingBehind > 0 {
-                    Text(verbatim: Self.stayingBehindLine(plan.stayingBehind))
+                if plan.localConnections > 0 {
+                    Text(verbatim: Self.localConnectionsLine(plan.localConnections))
+                }
+                if plan.turnedOff > 0 {
+                    Text(verbatim: Self.turnedOffLine(plan.turnedOff))
                 }
             }
             .foregroundStyle(.secondary)
@@ -239,12 +254,34 @@ struct SyncMoveSheet: View {
                 WindowOpener.shared.openSettings(SettingsLocation(page: .accountEncryption))
             }
             .keyboardShortcut(.defaultAction)
+        case .signIn:
+            if isSigningIn {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel(Text("Signing in"))
+            }
+
+            Button(LicenseNoticeAction.renewSignIn.title) {
+                Task { await signInAndMove() }
+            }
+            .keyboardShortcut(.defaultAction)
+            .disabled(isSigningIn)
+            .accessibilityIdentifier("settings-sync-move-sign-in")
         case .checkAgain:
             Button(String(localized: "Check Again")) {
                 Task { await move() }
             }
             .keyboardShortcut(.defaultAction)
         }
+    }
+
+    // The account's own sign-in replaces the license key's, then the move runs again on what it now reads.
+    private func signInAndMove() async {
+        isSigningIn = true
+        let renewed = await AccountSignInRenewal.run()
+        isSigningIn = false
+        guard renewed else { return }
+        await move()
     }
 
     private func loadPlan() async {
@@ -296,13 +333,16 @@ struct SyncMoveSheet: View {
             )
     }
 
-    private static func stayingBehindLine(_ count: UInt64) -> String {
+    private static func localConnectionsLine(_ count: UInt64) -> String {
         count == 1
-            ? String(localized: "1 item stays on this Mac: a Local only or sample connection, or a category you turned off.")
-            : String(
-                format: String(localized: "%lld items stay on this Mac: Local only and sample connections, and categories you turned off."),
-                Int64(clamping: count)
-            )
+            ? String(localized: "1 Local only or sample connection stays on this Mac.")
+            : String(format: String(localized: "%lld Local only and sample connections stay on this Mac."), Int64(clamping: count))
+    }
+
+    private static func turnedOffLine(_ count: UInt64) -> String {
+        count == 1
+            ? String(localized: "1 item in a category you turned off stays on this Mac.")
+            : String(format: String(localized: "%lld items in categories you turned off stay on this Mac."), Int64(clamping: count))
     }
 
     // Recovery key setup and device approval come before the first upload (core ADR 0055, PersonalSyncProvider).
@@ -319,6 +359,8 @@ struct SyncMoveSheet: View {
             String(localized: "TablePro Sync is still reading your account's keys. Check again in a moment.")
         case .notIncluded:
             String(localized: "Your plan doesn't include TablePro Sync.")
+        case .interactiveSignInRequired:
+            String(localized: "This Mac signed in with a license key. Sign in to your TablePro account to use TablePro Sync. This Mac keeps its data.")
         case .noKeys, .approved:
             String(localized: "Set up a recovery key for your account before this Mac uploads, then check again.")
         }

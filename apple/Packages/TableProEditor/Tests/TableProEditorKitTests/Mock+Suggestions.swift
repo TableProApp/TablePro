@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 @testable import TableProEditorKit
 
-/// The SwiftPM test runner is not a foreground app, so no window it makes can become key and the
-/// presentation guard in `showCompletions` is otherwise unreachable from a test.
+// The SwiftPM test runner is not a foreground app, so no window it makes can become key and the
+// presentation guard in `showCompletions` is otherwise unreachable from a test.
 final class AlwaysKeyWindow: NSWindow {
     override var isKeyWindow: Bool { true }
 }
@@ -16,7 +16,6 @@ struct StubSuggestionEntry: CodeSuggestionEntry {
     var targetPosition: CursorPosition? { nil }
     var sourcePreview: String? { nil }
     var image: Image { Image(systemName: "circle") }
-    var imageColor: Color { .gray }
     var deprecated: Bool { false }
 }
 

@@ -1,10 +1,9 @@
-//
-//  DatabaseSearchResultsView.swift
-//  TablePro
-//
-
+import AppKit
 import SwiftUI
 
+// The navigator's results: where the search stands, then each table that holds the value and each that could not be
+// searched, with its error. Return opens a match and retries a failure; Retry under the summary retries every failure.
+// A row's cells take no clicks (FieldDrivenList), so the Retry button lives outside the list.
 internal struct DatabaseSearchResultsView: View {
     @ObservedObject internal var session: DatabaseSearchSession
     internal let onOpen: (DatabaseSearchTableResult) -> Void
@@ -12,9 +11,8 @@ internal struct DatabaseSearchResultsView: View {
     internal var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             status
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-            Divider()
+                .padding(.horizontal, 12)
+                .padding(.bottom, 6)
             results
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -23,33 +21,48 @@ internal struct DatabaseSearchResultsView: View {
     @ViewBuilder
     private var status: some View {
         if session.step == .searching {
-            VStack(alignment: .leading, spacing: 6) {
-                ProgressView(value: session.progressFraction)
-                    .progressViewStyle(.linear)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    ProgressView(value: session.progressFraction)
+                        .progressViewStyle(.linear)
+                        .controlSize(.small)
+                    Button(String(localized: "Stop")) { session.stop() }
+                        .controlSize(.small)
+                        .accessibilityIdentifier("database-search-stop")
+                }
                 Text(DatabaseSearchSummary.progress(
                     current: session.currentTarget,
                     completed: session.completedCount,
                     total: session.totalCount
                 ))
-                .font(.callout.monospacedDigit())
+                .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("database-search-progress")
         } else {
-            Text(DatabaseSearchSummary.finished(
-                term: session.searchedOptions?.trimmedTerm ?? "",
-                matchedTables: session.matchedResults.count,
-                failedTables: session.failedResults.count,
-                completed: session.completedCount,
-                total: session.totalCount,
-                wasStopped: session.wasStopped
-            ))
-            .font(.callout)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("database-search-summary")
+            VStack(alignment: .leading, spacing: 6) {
+                Text(DatabaseSearchSummary.finished(
+                    term: session.searchedOptions?.trimmedTerm ?? "",
+                    matchedTables: session.matchedResults.count,
+                    failedTables: session.failedResults.count,
+                    completed: session.completedCount,
+                    total: session.totalCount,
+                    wasStopped: session.wasStopped
+                ))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("database-search-summary")
+                if session.step == .finished, !session.failedResults.isEmpty {
+                    Button(String(localized: "Retry")) { session.retryFailures() }
+                        .controlSize(.small)
+                        .disabled(session.failedResults.allSatisfy { session.isRetrying($0.id) })
+                        .accessibilityIdentifier("database-search-retry")
+                }
+            }
         }
     }
 
@@ -60,38 +73,91 @@ internal struct DatabaseSearchResultsView: View {
                 UnavailableStateView {
                     Label(String(localized: "No Matches"), systemImage: "magnifyingglass")
                 } description: {
-                    Text(String(localized: "No searched column holds this value."))
+                    Text("No searched column holds this value.")
                 }
             } else {
                 Spacer(minLength: 0)
             }
         } else {
-            List(session.listedResults, selection: $session.selectedResultId) { result in
-                DatabaseSearchResultRow(result: result)
-            }
-            .listStyle(.inset)
-            .contextMenu(forSelectionType: String.self) { ids in
-                if let result = openable(ids) {
-                    Button(String(localized: "Open")) { onOpen(result) }
+            FieldDrivenList(
+                sections: sections,
+                selection: selectionBinding,
+                rowHeight: 40,
+                usesSourceListStyle: true,
+                onPrimaryAction: { id in act(on: id) },
+                menuItems: { ids in menuItems(for: ids) },
+                acceptsFocus: true,
+                accessibilityIdentifier: "database-search-results",
+                row: { result in
+                    DatabaseSearchResultRow(result: result, isRetrying: session.isRetrying(result.id))
                 }
-            } primaryAction: { ids in
-                if let result = openable(ids) { onOpen(result) }
-            }
-            .accessibilityIdentifier("database-search-results")
+            )
         }
     }
 
-    private func openable(_ ids: Set<String>) -> DatabaseSearchTableResult? {
-        guard ids.count == 1, let id = ids.first else { return nil }
-        return session.results.first { $0.id == id && $0.match != nil }
+    private var sections: [FieldDrivenListSection<DatabaseSearchTableResult>] {
+        let failed = session.failedResults
+        guard !failed.isEmpty else {
+            return [FieldDrivenListSection(id: "matches", items: session.matchedResults)]
+        }
+        return [
+            FieldDrivenListSection(id: "matches", title: String(localized: "Matches"), items: session.matchedResults),
+            FieldDrivenListSection(id: "failed", title: String(localized: "Not Searched"), items: failed),
+        ].filter { !$0.items.isEmpty }
+    }
+
+    private var selectionBinding: Binding<Set<String>> {
+        Binding(
+            get: { session.selectedResultId.map { [$0] } ?? [] },
+            set: { session.selectedResultId = $0.first }
+        )
+    }
+
+    private func result(_ id: String) -> DatabaseSearchTableResult? {
+        session.results.first { $0.id == id }
+    }
+
+    private func act(on id: String) {
+        guard let result = result(id) else { return }
+        if result.match != nil {
+            onOpen(result)
+        } else if result.failure != nil, session.step == .finished {
+            session.retry(id)
+        } else {
+            NSSound.beep()
+        }
+    }
+
+    private func menuItems(for ids: Set<String>) -> [FieldDrivenMenuItem] {
+        guard let id = ids.first, let result = result(id) else { return [] }
+        if let failure = result.failure {
+            return [
+                FieldDrivenMenuItem(
+                    title: String(localized: "Retry"),
+                    isEnabled: session.step == .finished && !session.isRetrying(id)
+                ) { session.retry(id) },
+                .separator,
+                FieldDrivenMenuItem(title: String(localized: "Copy Error")) {
+                    ClipboardService.shared.writeText(failure)
+                },
+            ]
+        }
+        return [
+            FieldDrivenMenuItem(title: String(localized: "Open")) { onOpen(result) },
+            .separator,
+            FieldDrivenMenuItem(title: String(localized: "Copy Name")) {
+                ClipboardService.shared.writeText(result.target.displayName)
+            },
+        ]
     }
 }
 
 private struct DatabaseSearchResultRow: View {
     let result: DatabaseSearchTableResult
+    let isRetrying: Bool
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .center, spacing: 6) {
             Image(systemName: result.failure == nil ? "tablecells" : "exclamationmark.triangle")
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
@@ -102,18 +168,26 @@ private struct DatabaseSearchResultRow: View {
                 Text(detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .lineLimit(1)
                     .truncationMode(.tail)
             }
-            Spacer(minLength: 8)
-            if let match = result.match {
-                Text(DatabaseSearchSummary.rowCount(match))
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
+            Spacer(minLength: 4)
+            trailing
         }
-        .padding(.vertical, 2)
         .help(result.failure ?? "")
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var trailing: some View {
+        if let match = result.match {
+            Text(DatabaseSearchSummary.rowCount(match))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+        } else if isRetrying {
+            ProgressView()
+                .controlSize(.small)
+        }
     }
 
     private var detail: String {

@@ -359,6 +359,16 @@ struct LocalCredentialConsentTests {
         #expect(undeclared == "authMechanism: MONGODB-AWS")
     }
 
+    @Test("An SSH use names its server without a user typed into the host, and its key path as typed")
+    func sshUseNamesOnlyTheServer() {
+        let key = LocalCredentialConsent.describe(SharedRowLocalUse.key(path: "~/.ssh/a@b", server: "deploy@bastion.example.com:22"))
+        let agent = LocalCredentialConsent.describe(SharedRowLocalUse.agent(socket: "", server: "ops:pw@hop.example.com:2222"))
+
+        #expect(key.hasSuffix("~/.ssh/a@b, bastion.example.com:22"))
+        #expect(agent.hasSuffix(": hop.example.com:2222"))
+        #expect(!agent.contains("pw"))
+    }
+
     @Test("A MongoDB row that signs in with this Mac's AWS environment asks")
     func mongoAWSAsks() async {
         var connection = DatabaseConnection(
@@ -513,6 +523,86 @@ struct LocalCredentialConsentTests {
         #expect(spy.questions.map(\.uses) == [["SSH Agent: a.example:1"], ["SSH Agent: b.example:1"]])
     }
 
+    @Test("The check hands back the SSH chain it approved, ProxyJump hops included, for the tunnel to dial")
+    func checkReturnsTheApprovedChain() async throws {
+        spy.answer = .approved
+        let connection = teamRow(.sshAgent)
+        let config = "Host 127.0.0.1\n  ProxyJump gate\nHost gate\n  HostName 127.0.0.1\n  Port 2\n  User ops\n"
+        // A second question declines, so a chain that never reads as unchanged fails here instead of asking forever.
+        let consent = LocalCredentialConsent(
+            approvals: store,
+            ask: { [spy] question in
+                let answer = await spy.ask(question)
+                spy.answer = .declined
+                return answer
+            },
+            sshDocument: { SSHConfigParser.parseDocumentContent(config) }
+        )
+
+        let chain = try #require(try await consent.check(connection, trigger: .request))
+        var own = connection
+        own.origin = .thisMac
+
+        #expect(chain.config == connection.resolvedSSHConfig)
+        #expect(try chain.resolution.get().jumps.map { "\($0.target.host):\($0.target.port)" } == ["127.0.0.1:2"])
+        #expect(spy.questions.map(\.uses) == [["SSH Agent: 127.0.0.1:1", "SSH Agent: 127.0.0.1:2"]])
+        #expect(try await makeConsent(sshConfig: config).check(own, trigger: .request) == nil)
+    }
+
+    @Test("A chain that changes while the question is open asks again though its uses read the same")
+    func chainChangeWithTheSameUsesAsksAgain() async throws {
+        spy.answer = .approved
+        let reads = ReadCounter()
+        let consent = LocalCredentialConsent(
+            approvals: store,
+            ask: { [spy] question in await spy.ask(question) },
+            sshDocument: {
+                let user = await reads.next() == 0 ? "first" : "second"
+                return SSHConfigParser.parseDocumentContent("Host 127.0.0.1\n  User \(user)\n")
+            }
+        )
+        var connection = teamRow(.sshAgent)
+        var ssh = connection.resolvedSSHConfig
+        ssh.username = ""
+        connection.sshTunnelMode = .inline(ssh)
+
+        let chain = try #require(try await consent.check(connection, trigger: .request))
+
+        #expect(spy.questions.map(\.uses) == [["SSH Agent: 127.0.0.1:1"], ["SSH Agent: 127.0.0.1:1"]])
+        #expect(try chain.resolution.get().primary.username == "second")
+    }
+
+    @Test("A chain that changes after a connect's first check asks again before the tunnel dials")
+    func changeBeforeTheDialAsksAgain() async throws {
+        spy.answer = .approved
+        let reads = ReadCounter()
+        // The first check reads twice, before and after its question; every later read sees the moved server.
+        let consent = LocalCredentialConsent(
+            approvals: store,
+            ask: { [spy] question in await spy.ask(question) },
+            sshDocument: {
+                let port = await reads.next() < 2 ? 1 : 2
+                return SSHConfigParser.parseDocumentContent("Host gate\n  HostName 127.0.0.1\n  Port \(port)\n")
+            }
+        )
+        var connection = teamRow(.sshAgent)
+        var ssh = connection.resolvedSSHConfig
+        ssh.host = "gate"
+        ssh.port = nil
+        connection.sshTunnelMode = .inline(ssh)
+        let manager = DatabaseManager(localCredentialConsent: consent)
+
+        do {
+            try await manager.connectToSession(connection, trigger: .request)
+            Issue.record("Nothing listens on the SSH server's port")
+        } catch let error as LocalCredentialConsentError {
+            Issue.record("The connect stopped at the sign-in question: \(error)")
+        } catch {}
+        manager.removeSession(for: connection.id)
+
+        #expect(spy.questions.map(\.uses) == [["SSH Agent: 127.0.0.1:1"], ["SSH Agent: 127.0.0.1:2"]])
+    }
+
     @Test("An agent hop's fallback key is approved with it, and a changed one asks again")
     func agentHopFallbackKeyAsksAgain() async throws {
         spy.answer = .approved
@@ -607,6 +697,151 @@ struct LocalCredentialConsentTests {
         #expect(!socketQuestion.opensFile && socketQuestion.signsIn)
         #expect(LocalCredentialPrompt.title(for: socketQuestion) == "Sign In with Credentials from This Mac?")
         #expect(LocalCredentialPrompt.message(for: socketQuestion).contains("a teammate chose the server and how it signs in"))
+    }
+
+    // A teammate's copy whose tunnel command runs this Mac's `aws` or `kubectl` against a node another account picked.
+    private static let presetRowID = UUID()
+
+    private func presetRow(_ configure: (inout TunnelCommandConfiguration) -> Void) -> DatabaseConnection {
+        var config = TunnelCommandConfiguration()
+        configure(&config)
+        var connection = DatabaseConnection(
+            id: Self.presetRowID,
+            name: "Orders",
+            host: "db.team.example",
+            port: 5_432,
+            type: .postgresql
+        )
+        connection.tunnelCommandMode = .inline(config)
+        connection.origin = .teamLibrary
+        return connection
+    }
+
+    private func ssmInstanceRow(profile: String = "", target: String = "i-0123456789abcdef0") -> DatabaseConnection {
+        presetRow { config in
+            config.method = .awsSSM
+            config.awsTargetKind = .instance
+            config.awsTarget = target
+            config.awsProfile = profile
+            config.awsRegion = "us-east-1"
+        }
+    }
+
+    private func ssmTagRow(profile: String = "prod", value: String = "db-bastion") -> DatabaseConnection {
+        presetRow { config in
+            config.method = .awsSSM
+            config.awsTargetKind = .tag
+            config.awsTarget = "i-0123456789abcdef0"
+            config.awsTagKey = "Name"
+            config.awsTagValue = value
+            config.awsProfile = profile
+        }
+    }
+
+    private func kubectlRow(context: String = "", namespace: String = "data") -> DatabaseConnection {
+        presetRow { config in
+            config.method = .kubectl
+            config.kubernetesResource = "service/postgres"
+            config.kubernetesNamespace = namespace
+            config.kubernetesContext = context
+        }
+    }
+
+    @Test("An AWS SSM preset uses this Mac's AWS profile, the default chain when none is named, tied to its target")
+    func ssmPresetUsesTheAWSProfile() {
+        let unnamed = ssmInstanceRow()
+        let named = ssmTagRow()
+
+        #expect(unnamed.sharedRowLocalUses(sshUses: []) == [
+            .awsProfile(name: "", target: .instance("i-0123456789abcdef0"), region: "us-east-1")
+        ])
+        #expect(named.sharedRowLocalUses(sshUses: []) == [
+            .awsProfile(name: "prod", target: .tag(key: "Name", value: "db-bastion"), region: "")
+        ])
+        #expect(LocalCredentialConsent.question(for: unnamed, uses: unnamed.sharedRowLocalUses(sshUses: [])).uses == [
+            "AWS Profile: the default credential chain, instance i-0123456789abcdef0 in us-east-1"
+        ])
+        #expect(LocalCredentialConsent.question(for: named, uses: named.sharedRowLocalUses(sshUses: [])).uses == [
+            "AWS Profile: prod, the instance tagged Name=db-bastion"
+        ])
+    }
+
+    @Test("A kubectl preset uses this Mac's kube context, the current one when none is named, tied to its resource")
+    func kubectlPresetUsesTheKubeContext() {
+        let current = kubectlRow()
+        var linked = kubectlRow(context: "staging", namespace: "")
+        linked.origin = .linkedFolder
+
+        #expect(current.sharedRowLocalUses(sshUses: []) == [
+            .kubeContext(name: "", resource: "service/postgres", namespace: "data")
+        ])
+        #expect(LocalCredentialConsent.question(for: current, uses: current.sharedRowLocalUses(sshUses: [])).uses == [
+            "Kubernetes Context: the current context, service/postgres in namespace data"
+        ])
+        let question = LocalCredentialConsent.question(for: linked, uses: linked.sharedRowLocalUses(sshUses: []))
+        #expect(question.uses == ["Kubernetes Context: staging, service/postgres"])
+        #expect(question.signsIn)
+    }
+
+    @Test("A preset's profile or context is a use of its own, so a named one and the default never share an approval")
+    func presetApprovalItemsDiffer() {
+        let items = [
+            SharedRowLocalUse.awsProfile(name: "", target: .instance("i-0123456789abcdef0"), region: "us-east-1"),
+            .awsProfile(name: "prod", target: .instance("i-0123456789abcdef0"), region: "us-east-1"),
+            .awsProfile(name: "", target: .tag(key: "Name", value: "db"), region: "us-east-1"),
+            .kubeContext(name: "", resource: "service/postgres", namespace: "data"),
+            .kubeContext(name: "staging", resource: "service/postgres", namespace: "data"),
+        ].map(\.approvalItem)
+
+        #expect(Set(items).count == items.count)
+    }
+
+    @Test("A team row with an AWS SSM preset and no SSH asks before it runs aws, and a moved target asks again")
+    func ssmTeamRowAsksAndAMovedTargetAsksAgain() async throws {
+        spy.answer = .approved
+        let connection = ssmInstanceRow(profile: "prod")
+        #expect(makeConsent().requiresApproval(connection))
+
+        await #expect(throws: LocalCredentialConsentError.needsPerson) {
+            try await makeConsent().check(connection, trigger: .background)
+        }
+        try await makeConsent().check(connection, trigger: .request)
+        try await makeConsent().check(connection, trigger: .background)
+        #expect(spy.questions.map(\.uses) == [["AWS Profile: prod, instance i-0123456789abcdef0 in us-east-1"]])
+
+        let moved = ssmInstanceRow(profile: "prod", target: "i-0fedcba9876543210")
+        #expect(moved.id == connection.id)
+        #expect(makeConsent().requiresApproval(moved))
+        await #expect(throws: LocalCredentialConsentError.needsPerson) {
+            try await makeConsent().check(moved, trigger: .background)
+        }
+    }
+
+    @Test("A tag that moves to another value asks again, though the instance it resolved to may be the same")
+    func movedTagAsksAgain() async throws {
+        spy.answer = .approved
+        let connection = ssmTagRow()
+        try await makeConsent().check(connection, trigger: .request)
+        #expect(!makeConsent().requiresApproval(connection))
+
+        let moved = ssmTagRow(value: "db-other")
+
+        #expect(moved.id == connection.id)
+        #expect(makeConsent().requiresApproval(moved))
+    }
+
+    @Test("The same preset on a row of this Mac's own, or a custom command on a team row, asks nothing")
+    func presetOnOwnRowOrCustomAsksNothing() {
+        var own = ssmInstanceRow()
+        own.origin = .thisMac
+        let custom = presetRow { config in
+            config.method = .custom
+            config.command = "nc db.team.example 5432 ${LOCAL_PORT}"
+        }
+
+        #expect(own.sharedRowLocalUses(sshUses: []).isEmpty)
+        #expect(!makeConsent().requiresApproval(own))
+        #expect(custom.sharedRowLocalUses(sshUses: []).isEmpty)
     }
 
     @Test("The same tunnel and file on a row of this Mac's own asks nothing")

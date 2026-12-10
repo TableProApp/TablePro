@@ -42,7 +42,12 @@ internal struct SetupGuideView: View {
             ZStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
-                        SetupGuideHero(step: shownStep, headingFocused: $headingFocused)
+                        SetupGuideHero(
+                            step: shownStep,
+                            position: model.position(of: shownStep),
+                            stepCount: model.stepCount,
+                            headingFocused: $headingFocused
+                        )
                         stepContent
                     }
                     .padding(.horizontal, 40)
@@ -55,9 +60,9 @@ internal struct SetupGuideView: View {
                 .id(shownStep)
                 .transition(stepTransition)
             }
-            .modifier(TitlebarClip())
+            .titlebarScrollClip()
             SetupGuideFooter(model: model)
-                .modifier(FooterBackground())
+                .floatingBarBackground()
         }
         .frame(minWidth: 600, idealWidth: 640, minHeight: 560, idealHeight: 660)
         .sheet(item: importSheet) { sheet in
@@ -88,6 +93,14 @@ internal struct SetupGuideView: View {
             SetupGuideOptionsStep(model: model)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("setup-guide-step-options")
+        case .signIn:
+            SetupGuideSignInStep(model: model)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("setup-guide-step-sign-in")
+        case .usageData:
+            SetupGuideUsageDataStep(model: model)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("setup-guide-step-usage-data")
         }
     }
 
@@ -113,14 +126,18 @@ internal struct SetupGuideView: View {
 
     // The outgoing step leaves with the transition it last rendered, so the direction lands one turn before the step.
     private func stepDidChange(from old: SetupGuideStep, to new: SetupGuideStep) {
-        movesForward = SetupGuideHero.index(of: new) > SetupGuideHero.index(of: old)
+        movesForward = new.rank > old.rank
         Task { @MainActor in
             withTransaction(Transaction(animation: stepAnimation)) {
                 shownStep = model.step
             }
             headingFocused = true
             if #unavailable(macOS 14) {
-                AccessibilityAnnouncement.post(SetupGuideHero.announcement(of: model.step))
+                AccessibilityAnnouncement.post(SetupGuideHero.announcement(
+                    of: model.step,
+                    position: model.position(of: model.step),
+                    count: model.stepCount
+                ))
             }
         }
     }
@@ -160,28 +177,6 @@ internal struct SetupGuideView: View {
             )
             .importSheetFrame()
             .id(id)
-        }
-    }
-}
-
-// Before macOS 26 nothing fades content under the transparent title bar, so the scroll view stops below it.
-private struct TitlebarClip: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content
-        } else {
-            content.clipped()
-        }
-    }
-}
-
-// macOS 26 puts its glass buttons straight on the window; earlier versions mark the bar with its material.
-private struct FooterBackground: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content
-        } else {
-            content.background(.bar)
         }
     }
 }

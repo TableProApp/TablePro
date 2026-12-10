@@ -86,6 +86,8 @@ struct ChatToolSpec: Codable, Equatable, Sendable {
 enum ChatOutputLimit: String, Codable, Sendable {
     case outputTokens
     case contextWindow
+    // The person pressed Stop; a reply cut mid-word said nothing about why.
+    case stopped
 }
 
 enum ChatStreamEvent: Sendable {

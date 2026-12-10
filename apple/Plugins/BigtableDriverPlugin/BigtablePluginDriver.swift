@@ -22,6 +22,9 @@ internal final class BigtablePluginDriver: PluginDatabaseDriver, @unchecked Send
     }
 
     var serverVersion: String? { "Google Cloud Bigtable" }
+    var serverIdentity: PluginServerIdentity? {
+        lock.withLock { client == nil ? nil : PluginServerIdentity(product: "Google Cloud Bigtable") }
+    }
     var capabilities: PluginCapabilities { [.cancelQuery, .columnDefaultMarks] }
     var supportsTransactions: Bool { false }
     var parameterStyle: ParameterStyle { .questionMark }

@@ -18,8 +18,6 @@ struct DatabaseTreeMenuSpecTests {
         )
     }
 
-    /// The same candidate set the outline coordinator resolves: the selection plus the clicked
-    /// row, because the spec aims at the clicked row when nothing is selected.
     private func tableOperationEligibility(
         clicked: DatabaseTreeNode.Kind?,
         selectedTables: Set<DatabaseTreeTableRef>,
@@ -114,11 +112,10 @@ struct DatabaseTreeMenuSpecTests {
             objectKindTitles: [.table: "Tables"],
             isFavorite: isFavorite,
             favoriteDatabaseEnvironments: favoriteDatabaseEnvironments,
-            showObjectIcons: true,
             showObjectComments: false,
             showSystemContainers: false,
             showPartitions: true,
-            rowSize: .matchSystem,
+            showRowCounts: true,
             canFilterDatabases: canFilterDatabases,
             hasDatabaseFilter: hasDatabaseFilter,
             canFilterSchemas: canFilterSchemas,
@@ -136,8 +133,6 @@ struct DatabaseTreeMenuSpecTests {
         )
     }
 
-    /// What the PostgreSQL driver answers: every table-like kind can be commented on, and a
-    /// materialized view can be refreshed.
     private var postgresSupport: DatabaseObjectToolEligibility.Support {
         DatabaseObjectToolEligibility.Support(
             canRefreshMaterializedViews: true,
@@ -188,8 +183,6 @@ struct DatabaseTreeMenuSpecTests {
 
     // MARK: - The empty area
 
-    /// A right-click below the last row used to produce nothing at all, which also made View
-    /// Options unreachable whenever the sidebar was empty, loading or failed.
     @Test("Right-clicking the empty area still gives a menu")
     func emptyAreaHasAMenu() {
         let items = DatabaseTreeMenuSpec.sections(for: context(clicked: nil))
@@ -278,9 +271,6 @@ struct DatabaseTreeMenuSpecTests {
         #expect(!issued.contains(.refreshObjectKind(.view)))
     }
 
-    /// Export scopes the dialog to the database it was asked about, so a database other than the
-    /// active one is offered wherever a second connection can reach it, and withheld where it
-    /// cannot rather than opening a dialog listing something else.
     @Test("Exporting another database is offered only where the dialog can reach it")
     func exportOfferedOnlyWhereReachable() {
         let target = DatabaseContainerRef.database("analytics")
@@ -310,7 +300,7 @@ struct DatabaseTreeMenuSpecTests {
         #expect(!flat.contains(.filterDatabases))
     }
 
-    @Test("Show All Databases appears only when a filter is actually on")
+    @Test("Clear Database Filter appears only when a filter is actually on")
     func showAllOnlyWhenFiltered() {
         let filtered = commands(DatabaseTreeMenuSpec.sections(
             for: context(clicked: nil, canFilterDatabases: true, hasDatabaseFilter: true)
@@ -355,39 +345,37 @@ struct DatabaseTreeMenuSpecTests {
             }.first
         }
 
-        #expect(entry(for: .toggleObjectIcons)?.isOn == true)
+        #expect(entry(for: .togglePartitions)?.isOn == true)
         #expect(entry(for: .toggleSystemContainers)?.isOn == false)
+        #expect(entry(for: .toggleObjectIcons) == nil)
     }
 
-    @Test("View Options offers System Databases and Schemas and Partitions beside Icons and Comments")
-    func viewOptionsOfferSystemContainers() {
+    @Test("View Options lists comments, system objects, partitions and row counts, in that order")
+    func viewOptionsOfferTheNavigatorToggles() {
         let sections = SidebarViewOptionsMenu.sections(
-            showObjectIcons: true,
             showObjectComments: true,
             showSystemContainers: true,
             showPartitions: true,
-            rowSize: .matchSystem
+            showRowCounts: true,
+            containers: nil
         )
-        let items = sections.first?.items ?? []
-        let toggles: [SidebarMenuCommand] = items.compactMap { item in
+        let toggles: [SidebarMenuCommand] = (sections.first?.items ?? []).compactMap { item in
             guard case .command(let entry) = item, entry.isOn == true else { return nil }
             return entry.command
         }
-        let expected: [SidebarMenuCommand] = [
-            .toggleObjectIcons, .toggleObjectComments, .toggleSystemContainers, .togglePartitions
-        ]
 
-        #expect(toggles == expected)
+        #expect(toggles == [.toggleObjectComments, .toggleSystemContainers, .togglePartitions, .toggleRowCounts])
+        #expect(sections.count == 1)
     }
 
     @Test("Partitions reports its own state rather than borrowing another option's")
     func viewOptionsReportPartitionState() {
         let sections = SidebarViewOptionsMenu.sections(
-            showObjectIcons: true,
             showObjectComments: true,
             showSystemContainers: true,
             showPartitions: false,
-            rowSize: .matchSystem
+            showRowCounts: true,
+            containers: nil
         )
         let states: [Bool?] = (sections.first?.items ?? []).compactMap { item in
             guard case .command(let entry) = item, entry.command == .togglePartitions else { return nil }
@@ -395,6 +383,26 @@ struct DatabaseTreeMenuSpecTests {
         }
 
         #expect(states == [false])
+    }
+
+    @Test("Show All Databases names schemas on engines that group by schema")
+    func showAllContainersFollowsTheGrouping() {
+        func entry(_ grouping: GroupingStrategy, isOn: Bool) -> SidebarMenuEntry<SidebarMenuCommand>? {
+            let sections = SidebarViewOptionsMenu.sections(
+                showObjectComments: false,
+                showSystemContainers: false,
+                showPartitions: false,
+                showRowCounts: false,
+                containers: SidebarViewOptionsMenu.ContainerOption(groupingStrategy: grouping, isOn: isOn)
+            )
+            guard case .command(let entry) = sections.last?.items.first else { return nil }
+            return entry
+        }
+
+        #expect(entry(.byDatabase, isOn: true)?.title == String(localized: "Show All Databases"))
+        #expect(entry(.byDatabase, isOn: true)?.isOn == true)
+        #expect(entry(.hierarchicalSchema, isOn: false)?.title == String(localized: "Show All Schemas"))
+        #expect(entry(.hierarchicalSchema, isOn: false)?.command == .toggleShowAllContainers)
     }
 
     // MARK: - Tables
@@ -434,9 +442,6 @@ struct DatabaseTreeMenuSpecTests {
         #expect(issued.contains(.copyTableNames(["orders"])))
     }
 
-    /// The session may be browsing a different database than the one the user right-clicked in, so
-    /// every command that reaches the database carries the row it came from and switches there
-    /// first. Without it, Truncate and Drop run against a same-named table somewhere else.
     @Test("Every command that reaches the database carries the row it was raised from")
     func databaseCommandsCarryTheirRow() {
         let elsewhere = DatabaseTreeTableRef(
@@ -451,9 +456,6 @@ struct DatabaseTreeMenuSpecTests {
         #expect(issued.contains(.exportTables(names: ["orders"], ref: elsewhere)))
     }
 
-    /// One save runs against one database, so a queue must not gather rows from two of them. A
-    /// tree selection can span databases, and a right-click inside it used to stage the lot under
-    /// bare names, which the save then resolved against whatever the tab in front pointed at.
     @Test("A table menu narrows a cross-database selection to the clicked row's own database")
     func crossDatabaseSelectionNarrowsToTheClickedDatabase() {
         let clicked = tableRef("orders")
@@ -470,8 +472,6 @@ struct DatabaseTreeMenuSpecTests {
         #expect(!issued.contains(.dropTables(targets: [clicked, elsewhere], ref: clicked)))
     }
 
-    /// #2884: Elasticsearch has no statement for either operation, and offering them anyway is
-    /// what let the app answer an index with `DROP TABLE "test_index"`.
     @Test("Neither Delete nor Truncate is offered where the engine has no statement")
     func tableOperationsHiddenWhenInexpressible() {
         let clicked = tableRef("test_index")
@@ -497,11 +497,9 @@ struct DatabaseTreeMenuSpecTests {
         let clicked = tableRef("orders")
         let issued = commands(DatabaseTreeMenuSpec.sections(for: context(clicked: .table(clicked))))
 
-        #expect(issued.contains(.beginRenameTable(ref: clicked, isRecentRow: false)))
+        #expect(issued.contains(.beginRenameTable(ref: clicked, row: .list)))
     }
 
-    /// No ellipsis, because it opens the row's own field rather than a sheet. Finder spells its
-    /// own inline rename the same way.
     @Test("Rename carries no ellipsis")
     func renameHasNoEllipsis() {
         let clicked = tableRef("orders")
@@ -510,8 +508,6 @@ struct DatabaseTreeMenuSpecTests {
         #expect(titles(items).contains(String(localized: "Rename")))
     }
 
-    /// Omitted rather than dimmed, which is what this menu already does for a Drop the engine
-    /// cannot perform.
     @Test("An engine that cannot rename a table omits the item")
     func engineWithoutRenameOmitsTheItem() {
         let clicked = tableRef("orders")
@@ -519,7 +515,7 @@ struct DatabaseTreeMenuSpecTests {
             for: context(clicked: .table(clicked), supportsRename: false)
         ))
 
-        #expect(!issued.contains(.beginRenameTable(ref: clicked, isRecentRow: false)))
+        #expect(!issued.contains(.beginRenameTable(ref: clicked, row: .list)))
     }
 
     @Test("Read-only safe mode hides Rename with the other writes")
@@ -529,24 +525,18 @@ struct DatabaseTreeMenuSpecTests {
             for: context(clicked: .table(clicked), isReadOnly: true)
         ))
 
-        #expect(!issued.contains(.beginRenameTable(ref: clicked, isRecentRow: false)))
+        #expect(!issued.contains(.beginRenameTable(ref: clicked, row: .list)))
     }
 
-    /// A table drawn twice, once in its section and once under Recent, is one object with two
-    /// rows. The rename editor belongs on the row that was clicked; opening it on the section row
-    /// puts the field somewhere the user did not click, or nowhere while that section is collapsed.
     @Test("Rename from a Recent row says so, so the editor lands on the clicked row")
     func renameFromARecentRowCarriesThatRow() {
         let clicked = tableRef("orders")
         let issued = commands(DatabaseTreeMenuSpec.sections(for: context(clicked: .recentTable(clicked))))
 
-        #expect(issued.contains(.beginRenameTable(ref: clicked, isRecentRow: true)))
-        #expect(!issued.contains(.beginRenameTable(ref: clicked, isRecentRow: false)))
+        #expect(issued.contains(.beginRenameTable(ref: clicked, row: .recent)))
+        #expect(!issued.contains(.beginRenameTable(ref: clicked, row: .list)))
     }
 
-    /// Snowflake and Trino hang tables off schemas and draw no database rows, so their schemas
-    /// arrive as a hierarchical section. Both declare and implement a schema rename, and without
-    /// this the command has no row to be raised from.
     @Test("A hierarchical schema row offers Rename")
     func hierarchicalSchemaOffersRename() {
         let issued = commands(DatabaseTreeMenuSpec.sections(
@@ -610,8 +600,6 @@ struct DatabaseTreeMenuSpecTests {
         })
     }
 
-    /// Reading a definition writes nothing, so a read-only connection still offers it. Editing the
-    /// definition is the command that disappears.
     @Test("Read-only keeps Show DDL and Copy DDL")
     func readOnlyKeepsDDLCommands() {
         let view = tableRef("active_users", type: .view)
@@ -766,9 +754,6 @@ struct DatabaseTreeMenuSpecTests {
         #expect(issued.contains(.setFavoriteDatabases(databases: ["analytics"], environment: .development)))
     }
 
-    /// A right-click inside a multi-selection acts on the whole selection, which is what
-    /// `NSTableView.clickedRow` documents and what `FieldDrivenList` already does. The favorite
-    /// items used to disappear entirely once a second database was selected.
     @Test("A multi-database selection still offers the favorite items, for every database")
     func favoriteItemsSurviveMultiSelection() {
         let clicked = DatabaseMetadata.minimal(name: "analytics", isSystem: false)
@@ -787,8 +772,6 @@ struct DatabaseTreeMenuSpecTests {
         ))
     }
 
-    /// Retagging is only what the menu offers when every target is already a favorite; a selection
-    /// that mixes the two still says "Add to Favorites", and no environment is checked.
     @Test("A mixed selection offers Add to Favorites with no environment checked")
     func mixedSelectionOffersAdd() {
         let clicked = DatabaseMetadata.minimal(name: "analytics", isSystem: false)
@@ -805,8 +788,6 @@ struct DatabaseTreeMenuSpecTests {
         #expect(commands(items).contains(.removeFavoriteDatabases(["analytics", "reporting"])))
     }
 
-    /// An engine with no database dimension names no database on its container refs, and a favorite
-    /// that names nothing is unreachable.
     @Test("A schema row offers no favorite items")
     func schemaRowOffersNoFavoriteItems() {
         let items = DatabaseTreeMenuSpec.sections(
@@ -819,9 +800,6 @@ struct DatabaseTreeMenuSpecTests {
 
     // MARK: - Shape
 
-    /// The pointer is over an object, so the menu carries commands about that object. View Options
-    /// settles how the sidebar draws and View ER Diagram is the whole schema; both used to sit on
-    /// every row, View Options on literally every menu the spec produced.
     @Test("No object row offers a command scoped to the sidebar or the connection")
     func objectRowsCarryNoGlobalCommands() {
         let rows: [DatabaseTreeNode.Kind] = [
@@ -847,8 +825,6 @@ struct DatabaseTreeMenuSpecTests {
         }
     }
 
-    /// Creation names no existing object, so it belongs where the pointer is over none. It used to
-    /// sit in a table row's last group, beside Truncate and Delete.
     @Test("Creating a view is offered from the empty area and never from a row")
     func createViewIsNotOnAnObjectRow() {
         #expect(commands(DatabaseTreeMenuSpec.sections(for: context(clicked: nil))).contains(.createView))
@@ -868,8 +844,6 @@ struct DatabaseTreeMenuSpecTests {
         #expect(commands(sections[3].items).last == .dropTables(targets: [ref], ref: ref))
     }
 
-    /// Destructive last in its own group is the only way macOS sets one apart: `NSMenuItem` has no
-    /// destructive role and Apple does not colour Finder's Move to Trash.
     @Test("Truncate and Delete are the last group and nothing follows them")
     func destructiveCommandsCloseTheMenu() {
         let ref = tableRef("orders")
@@ -890,10 +864,8 @@ struct DatabaseTreeMenuSpecTests {
         #expect(commands(sections[sections.count - 1].items) == [.removeRecent(ref), .clearRecents])
     }
 
-    /// A bare name does not identify a table: `orders` exists in every schema. Export and Transfer
-    /// used to hand the dialog every same-database name, which it then resolved against whichever
-    /// schema it considered current, so exporting `reporting.orders` ticked `public.orders`.
-    @Test("Export and Transfer carry only the clicked row's schema")
+    // A bare name exists in every schema, so exporting `reporting.orders` once ticked `public.orders`.
+    @Test("Export and the row transfer carry only the clicked row's schema")
     func exportAndTransferStayInTheClickedSchema() {
         let clicked = DatabaseTreeTableRef(
             database: "app", schema: "reporting",
@@ -904,7 +876,7 @@ struct DatabaseTreeMenuSpecTests {
             table: TableInfo(name: "users", type: .table, rowCount: nil, schema: "public")
         )
         let issued = commands(DatabaseTreeMenuSpec.sections(
-            for: context(clicked: .table(clicked), selectedTables: [clicked, elsewhere])
+            for: context(clicked: .table(clicked), selectedTables: [clicked, elsewhere], canCopyObjects: false)
         ))
 
         #expect(issued.contains(.exportTables(names: ["orders"], ref: clicked)))
@@ -915,8 +887,6 @@ struct DatabaseTreeMenuSpecTests {
         })
     }
 
-    /// Truncate is offered from the whole target list, not the clicked row alone, so a selection
-    /// that also holds a view withdraws it rather than staging a TRUNCATE the server refuses.
     @Test("Truncate is withheld when the selection also holds a view")
     func truncateWithheldForMixedSelection() {
         let table = tableRef("orders")
@@ -928,13 +898,9 @@ struct DatabaseTreeMenuSpecTests {
         #expect(!issued.contains { if case .truncateTables = $0 { return true } else { return false } })
     }
 
-    /// The HIG asks for about three groups. A table row carried five, one of them seven unrelated
-    /// commands, because a flat item list gave the spec no reason to count.
     @Test("No menu carries more than four groups")
     func menusStayWithinFourGroups() {
         for kind in Self.everyKind {
-            /// A recent row is a table row plus the two commands that manage the recent list
-            /// itself, which belong neither with the table's own commands nor beside Delete.
             let allowance = if case .recentTable = kind { 5 } else { 4 }
             let sections = DatabaseTreeMenuSpec.sections(for: context(clicked: kind, isReadOnly: false))
                 .nonEmptySections()
@@ -945,8 +911,6 @@ struct DatabaseTreeMenuSpecTests {
         }
     }
 
-    /// One level is the HIG's hard rule for submenus; the five-item guidance is per group, which is
-    /// why View Options splits its toggles from its row sizes rather than listing six in a row.
     @Test("Every submenu is one level deep with at most five items in a group")
     func submenusStayShallow() {
         for kind in Self.everyKind {
@@ -981,8 +945,6 @@ struct DatabaseTreeMenuSpecTests {
         .status(.loading)
     ]
 
-    /// The Keys section's error row said what went wrong but left nothing to do about it, since the
-    /// tree only loaded again on a database switch.
     @Test("The Keys section offers Refresh and nothing scoped to the connection")
     func redisKeysSectionOffersRefresh() {
         let issued = commands(DatabaseTreeMenuSpec.sections(for: context(clicked: .redisKeysSection)))
@@ -998,8 +960,6 @@ struct DatabaseTreeMenuSpecTests {
         #expect(SidebarMenuCommand.exportContainers([.schema(database: "app", schema: "public")]).shortcutAction == nil)
     }
 
-    /// Elasticsearch, Typesense and Weaviate have no listing, and the item used to run a MongoDB command
-    /// against them.
     @Test("Show All Tables is offered only when the engine has a listing")
     func showAllTablesNeedsAListing() {
         let offered = commands(DatabaseTreeMenuSpec.sections(for: context(clicked: .objectKindSection(.table))))
@@ -1209,8 +1169,6 @@ struct DatabaseTreeMenuSpecTests {
         })
     }
 
-    /// A right-click inside a multi-selection acts on the whole selection, the same rule Export,
-    /// Truncate and Drop already keep.
     @Test("Copy To on a multi-selection carries every table in it")
     func copyToCarriesTheSelection() {
         let orders = tableRef("orders")
@@ -1226,8 +1184,6 @@ struct DatabaseTreeMenuSpecTests {
         #expect(names == [["customers", "orders"]])
     }
 
-    /// A view holds rows a copy can read, so it takes part, but it is copied as its definition
-    /// rather than as columns.
     @Test("A view row is offered as a view rather than as a table")
     func viewIsOfferedAsAView() {
         let ref = tableRef("active_users", type: .view)
@@ -1269,7 +1225,23 @@ struct DatabaseTreeMenuSpecTests {
         #expect(names == [["orders"]])
     }
 
-    @Test("An engine that cannot copy offers neither command")
+    @Test("A table offers one Copy To: the object copy on a SQL engine, the row transfer on any other")
+    func oneCopyToPerTable() {
+        let ref = tableRef("orders")
+        let sql = DatabaseTreeMenuSpec.sections(for: context(clicked: .table(ref), selectedTables: [ref]))
+        let other = DatabaseTreeMenuSpec.sections(for: context(
+            clicked: .table(ref), selectedTables: [ref], canCopyObjects: false
+        ))
+
+        #expect(titles(sql).filter { $0 == "Copy To\u{2026}" }.count == 1)
+        #expect(titles(other).filter { $0 == "Copy To\u{2026}" }.count == 1)
+        #expect(!titles(sql).contains("Transfer To\u{2026}"))
+        #expect(!titles(other).contains("Transfer To\u{2026}"))
+        #expect(!commands(sql).contains { if case .transferTables = $0 { return true } else { return false } })
+        #expect(commands(other).contains(.transferTables(names: ["orders"], ref: ref)))
+    }
+
+    @Test("An engine that cannot copy objects offers no object copy and no Duplicate Database")
     func ineligibleEngineHidesCopying() {
         let ref = tableRef("orders")
         let tableCommands = commands(DatabaseTreeMenuSpec.sections(for: context(
@@ -1297,7 +1269,6 @@ struct DatabaseTreeMenuSpecTests {
         #expect(issued.contains(.duplicateDatabase(.database("app"))))
     }
 
-    /// `CREATE DATABASE information_schema` is not a thing anyone wants offered.
     @Test("A system database is not offered for duplication")
     func systemDatabaseIsNotDuplicated() {
         let issued = commands(DatabaseTreeMenuSpec.sections(for: context(
@@ -1308,8 +1279,6 @@ struct DatabaseTreeMenuSpecTests {
         #expect(!issued.contains { if case .duplicateDatabase = $0 { return true } else { return false } })
     }
 
-    /// No engine creates a schema from a `CREATE DATABASE`, so a schema is copied into one that
-    /// already exists rather than duplicated.
     @Test("A schema row offers Copy To but not Duplicate Database")
     func schemaOffersCopyOnly() {
         let schema = DatabaseContainerRef.schema(database: "app", schema: "sales")
@@ -1321,8 +1290,6 @@ struct DatabaseTreeMenuSpecTests {
         #expect(!issued.contains { if case .duplicateDatabase = $0 { return true } else { return false } })
     }
 
-    /// A copy names one source and one target, so two databases selected at once would need a
-    /// target each.
     @Test("A multi-container selection offers neither copy command")
     func multipleContainersHideCopying() {
         let issued = commands(DatabaseTreeMenuSpec.sections(for: context(
@@ -1386,9 +1353,9 @@ struct DatabaseTreeMenuSpecTests {
 
         #expect(commands(sections).contains(.generateRows(ref)))
         #expect(titles(sections).contains("Generate Rows\u{2026}"))
-        let transfer = titles(sections).firstIndex(of: "Transfer To\u{2026}")
+        let copy = titles(sections).firstIndex(of: "Copy To\u{2026}")
         let generate = titles(sections).firstIndex(of: "Generate Rows\u{2026}")
-        #expect(generate.map { index in transfer.map { index < $0 } ?? false } == true)
+        #expect(generate.map { index in copy.map { index < $0 } ?? false } == true)
     }
 
     @Test("Generate Rows is not offered on a view, on a read-only connection, or on an engine that cannot write rows")
@@ -1423,8 +1390,6 @@ struct DatabaseTreeMenuSpecTests {
         #expect(issued.contains(.editSchema(schema)))
     }
 
-    /// The failure Drop Schema already shipped on Redshift: an item the menu offers and the driver
-    /// then refuses, which reaches the user as an alert for something the app promised.
     @Test("An engine with no editable facet offers no Edit on a schema row")
     func schemaWithoutFacetsHidesEdit() {
         let schema = DatabaseContainerRef.schema(database: "app", schema: "sales")

@@ -49,7 +49,7 @@ struct ConnectionEditorEngineTransportTests {
         let traits = traits(parsed.type)
         var draft = ConnectionDraft.new(type: parsed.type, traits: traits)
         draft.apply(parsed, traits: traits, policy: .newConnection)
-        return (ConnectionEditorEngine.normalized(draft, traits), traits)
+        return (ConnectionEditorEngine.normalized(draft, traits, EditorContext()), traits)
     }
 
     // MARK: - Selection
@@ -131,7 +131,7 @@ struct ConnectionEditorEngineTransportTests {
         var draft = draft()
         draft.selectTransport(.cloudflare)
 
-        let normalized = ConnectionEditorEngine.normalized(draft, sqlite)
+        let normalized = ConnectionEditorEngine.normalized(draft, sqlite, EditorContext())
 
         #expect(normalized.transport == nil)
         #expect(enabledKinds(normalized, sqlite).isEmpty)
@@ -142,7 +142,7 @@ struct ConnectionEditorEngineTransportTests {
     @Test("Direct is always offered first, exactly once, and nothing is offered twice")
     func availableTransportsAreWellFormed() {
         for type in DatabaseType.allKnownTypes {
-            let available = ConnectionEditorEngine.availableTransports(draft(type), traits(type))
+            let available = ConnectionEditorEngine.availableTransports(draft(type), traits(type), EditorContext())
             #expect(available.first == .some(nil), "\(type.rawValue) does not offer direct first")
             #expect(Set(available).count == available.count, "\(type.rawValue) offers a duplicate transport")
         }
@@ -152,7 +152,7 @@ struct ConnectionEditorEngineTransportTests {
     func fileBasedTypeUsesRemoteFile() {
         let sqlite = traits(.sqlite)
         var draft = draft(.sqlite)
-        let available = ConnectionEditorEngine.availableTransports(draft, sqlite)
+        let available = ConnectionEditorEngine.availableTransports(draft, sqlite, EditorContext())
         #expect(available.contains(.remoteFile))
         #expect(!available.contains(.ssh))
 
@@ -165,7 +165,7 @@ struct ConnectionEditorEngineTransportTests {
     @Test("The SSH server is offered as one transport, never as both of its flavours")
     func sshAndRemoteFileAreNeverOfferedTogether() {
         for type in DatabaseType.allKnownTypes {
-            let available = ConnectionEditorEngine.availableTransports(draft(type), traits(type))
+            let available = ConnectionEditorEngine.availableTransports(draft(type), traits(type), EditorContext())
             #expect(
                 !(available.contains(.ssh) && available.contains(.remoteFile)),
                 "\(type.rawValue) offers both SSH flavours, so the picker cannot round-trip"
@@ -175,7 +175,7 @@ struct ConnectionEditorEngineTransportTests {
 
     @Test("Weaviate offers the SSH tunnel and every other transport that forwards a port")
     func weaviateOffersPortForwards() {
-        let available = ConnectionEditorEngine.availableTransports(draft(.weaviate), traits(.weaviate))
+        let available = ConnectionEditorEngine.availableTransports(draft(.weaviate), traits(.weaviate), EditorContext())
         #expect(available == [nil, .ssh, .cloudflare, .socksProxy, .tunnelCommand])
     }
 
@@ -186,7 +186,7 @@ struct ConnectionEditorEngineTransportTests {
         for type in DatabaseType.allKnownTypes
         where !manager.supportsSSH(for: type) && !manager.supportsRemoteDatabaseFile(for: type) {
             #expect(
-                ConnectionEditorEngine.availableTransports(draft(type), traits(type)) == [nil],
+                ConnectionEditorEngine.availableTransports(draft(type), traits(type), EditorContext()) == [nil],
                 "\(type.rawValue) offers a transport it has no port to forward through"
             )
         }
@@ -197,7 +197,7 @@ struct ConnectionEditorEngineTransportTests {
         let manager = PluginManager.shared
         for type in DatabaseType.allKnownTypes
         where manager.connectionMode(for: type) == .network && !manager.supportsRemoteDatabaseFile(for: type) {
-            let available = ConnectionEditorEngine.availableTransports(draft(type), traits(type))
+            let available = ConnectionEditorEngine.availableTransports(draft(type), traits(type), EditorContext())
             #expect(available.contains(.ssh) == manager.supportsSSH(for: type), "\(type.rawValue)")
             #expect(available.contains(.socksProxy) == manager.supportsSOCKSProxy(for: type), "\(type.rawValue)")
         }
@@ -208,7 +208,7 @@ struct ConnectionEditorEngineTransportTests {
         for type in DatabaseType.allKnownTypes {
             let traits = traits(type)
             let base = draft(type)
-            for kind in ConnectionEditorEngine.availableTransports(base, traits).compactMap({ $0 }) {
+            for kind in ConnectionEditorEngine.availableTransports(base, traits, EditorContext()).compactMap({ $0 }) {
                 var draft = base
                 draft.selectTransport(kind)
                 #expect(
@@ -227,7 +227,7 @@ struct ConnectionEditorEngineTransportTests {
         let draft = duckdb(mode: "local")
         let layout = ConnectionEditorEngine.layout(draft, duckdbTraits, EditorContext())
 
-        #expect(ConnectionEditorEngine.availableTransports(draft, duckdbTraits) == [nil])
+        #expect(ConnectionEditorEngine.availableTransports(draft, duckdbTraits, EditorContext()) == [nil])
         #expect(!duckdbTraits.supportsSSL)
         #expect(layout.facet(.sshAndProxies) == nil)
         #expect(layout.facet(.sslTLS) == nil)
@@ -239,7 +239,7 @@ struct ConnectionEditorEngineTransportTests {
         let draft = duckdb(mode: "remote")
         let layout = ConnectionEditorEngine.layout(draft, duckdbTraits, EditorContext())
 
-        #expect(ConnectionEditorEngine.availableTransports(draft, duckdbTraits) == [nil, .ssh, .cloudflare, .socksProxy, .tunnelCommand])
+        #expect(ConnectionEditorEngine.availableTransports(draft, duckdbTraits, EditorContext()) == [nil, .ssh, .cloudflare, .socksProxy, .tunnelCommand])
         #expect(layout.facet(.sshAndProxies) != nil)
         #expect(!ConnectionEditorEngine.showsSSL(draft, duckdbTraits))
         #expect(layout.facet(.sslTLS) == nil)
@@ -253,7 +253,7 @@ struct ConnectionEditorEngineTransportTests {
         draft.ssh.host = "bastion.example.com"
 
         draft.setFieldValue("local", for: "duckdbMode")
-        let normalized = ConnectionEditorEngine.normalized(draft, duckdbTraits)
+        let normalized = ConnectionEditorEngine.normalized(draft, duckdbTraits, EditorContext())
 
         #expect(normalized.transport == nil)
         #expect(enabledKinds(normalized, duckdbTraits).isEmpty)
@@ -383,7 +383,7 @@ struct ConnectionEditorEngineTransportTests {
 
         #expect(draft.transport == nil)
         #expect(enabledKinds(draft, mysql).isEmpty)
-        #expect(ConnectionEditorEngine.availableTransports(draft, mysql) == [nil])
+        #expect(ConnectionEditorEngine.availableTransports(draft, mysql, EditorContext()) == [nil])
         #expect(ConnectionEditorEngine.layout(draft, mysql, EditorContext()).facet(.sslTLS) != nil, "SSL Mode still applies over a socket")
         #expect(draft.ssh.host == "bastion.example.com", "The server itself is kept")
     }
@@ -392,12 +392,12 @@ struct ConnectionEditorEngineTransportTests {
     func hostAndPortRestoresTransports() {
         let mysql = traits(.mysql)
         var draft = draft()
-        let offered = ConnectionEditorEngine.availableTransports(draft, mysql)
+        let offered = ConnectionEditorEngine.availableTransports(draft, mysql, EditorContext())
 
         draft.selectEndpoint(.localSocket)
         draft.selectEndpoint(.hostAndPort)
 
-        #expect(ConnectionEditorEngine.availableTransports(draft, mysql) == offered)
+        #expect(ConnectionEditorEngine.availableTransports(draft, mysql, EditorContext()) == offered)
         #expect(offered.contains(.ssh))
     }
 
@@ -443,5 +443,181 @@ struct ConnectionEditorEngineTransportTests {
         let first = try #require(blocking.first)
         #expect(first.facet == .general)
         #expect(first.row == .builtIn(.localSocketPath))
+    }
+
+    // MARK: - Tunnel command
+
+    private func tunnelDraft(_ method: TunnelCommandMethod, kind: SSMTargetKind = .instance) -> ConnectionDraft {
+        var draft = draft()
+        draft.name = "Tunnelled"
+        draft.selectTransport(.tunnelCommand)
+        draft.tunnelCommand.config.method = method
+        draft.tunnelCommand.config.awsTargetKind = kind
+        return draft
+    }
+
+    private func ssmRows(_ draft: ConnectionDraft, _ context: EditorContext = EditorContext()) -> [EditorRow] {
+        ConnectionEditorEngine.layout(draft, traits(.mysql), context).facet(.sshAndProxies)?
+            .section(containing: .builtIn(.awsTargetKind))?.rows ?? []
+    }
+
+    private func tunnelIssues(_ draft: ConnectionDraft, _ context: EditorContext = EditorContext()) -> [FieldIssue] {
+        ConnectionEditorEngine.issues(draft, traits(.mysql), context).filter { $0.facet == .sshAndProxies }
+    }
+
+    @Test("AWS SSM shows Target ID for an instance, and Tag Key and Tag Value for a tag")
+    func ssmRowsFollowTheTargetKind() {
+        let instance = ssmRows(tunnelDraft(.awsSSM, kind: .instance))
+        let tag = ssmRows(tunnelDraft(.awsSSM, kind: .tag))
+
+        #expect(instance == [.builtIn(.awsTargetKind), .builtIn(.awsTarget), .builtIn(.awsProfile), .builtIn(.awsRegion)])
+        #expect(tag == [
+            .builtIn(.awsTargetKind), .builtIn(.awsTagKey), .builtIn(.awsTagValue), .builtIn(.awsProfile), .builtIn(.awsRegion)
+        ])
+    }
+
+    @Test("An SSM issue shows under the field it names, not under Target")
+    func ssmIssueLandsOnItsField() {
+        var draft = tunnelDraft(.awsSSM)
+        draft.tunnelCommand.config.awsTarget = "i-0123456789abcdef0"
+        draft.tunnelCommand.config.awsRegion = "-us-east-1"
+
+        let rows = Set(tunnelIssues(draft).map(\.row))
+
+        #expect(rows == [.builtIn(.awsRegion)])
+    }
+
+    @Test("In Tag mode an empty tag blocks Save on its own row, never on the hidden Target ID")
+    func tagIssueIsNotDropped() {
+        var draft = tunnelDraft(.awsSSM, kind: .tag)
+        draft.tunnelCommand.config.awsTarget = "-was typed in Instance ID mode"
+
+        let issues = tunnelIssues(draft)
+        let rows = issues.map(\.row)
+
+        #expect(rows.contains(.builtIn(.awsTagKey)))
+        #expect(!rows.contains(.builtIn(.awsTarget)))
+        #expect(issues.contains { $0.blocksSave })
+    }
+
+    @Test("Every issue the builder finds for a preset shows in the form, none dropped")
+    func everyPresetIssueShows() {
+        let cases: [(TunnelCommandMethod, SSMTargetKind)] = [(.kubectl, .instance), (.awsSSM, .instance), (.awsSSM, .tag), (.custom, .instance)]
+        for (method, kind) in cases {
+            var draft = tunnelDraft(method, kind: kind)
+            draft.tunnelCommand.config.kubernetesNamespace = "-n"
+            draft.tunnelCommand.config.kubernetesContext = "-c"
+            draft.tunnelCommand.config.awsProfile = "-p"
+            draft.tunnelCommand.config.awsRegion = "-r"
+
+            let found = TunnelCommandBuilder.validationIssues(for: draft.tunnelCommand.trimmedConfiguration).map(\.message)
+            let shown = tunnelIssues(draft).map(\.message)
+
+            #expect(!found.isEmpty, "\(method.rawValue) \(kind.rawValue)")
+            #expect(shown == found, "\(method.rawValue) \(kind.rawValue)")
+        }
+    }
+
+    @Test("Save writes only the chosen method's and target kind's fields, and the draft keeps the rest for switching back")
+    func saveWritesOnlyTheChosenMethod() {
+        var draft = tunnelDraft(.custom)
+        draft.tunnelCommand.config.command = "/usr/bin/env TOKEN=s3cret forward {port}"
+        draft.tunnelCommand.config.kubernetesResource = "service/postgres"
+        draft.tunnelCommand.config.awsTarget = "i-0123456789abcdef0"
+        draft.tunnelCommand.config.method = .awsSSM
+        draft.tunnelCommand.config.awsTargetKind = .tag
+        draft.tunnelCommand.config.awsTagKey = "  Name "
+        draft.tunnelCommand.config.awsTagValue = "db-bastion"
+        draft.tunnelCommand.config.awsRegion = "eu-west-1"
+
+        guard case .inline(let saved) = edits(draft, traits(.mysql)).tunnelCommandMode else {
+            Issue.record("Expected an inline mode")
+            return
+        }
+
+        #expect(saved.method == .awsSSM)
+        #expect(saved.awsTargetKind == .tag)
+        #expect(saved.awsTagKey == "Name")
+        #expect(saved.awsTagValue == "db-bastion")
+        #expect(saved.awsRegion == "eu-west-1")
+        #expect(saved.command.isEmpty)
+        #expect(saved.kubernetesResource.isEmpty)
+        #expect(saved.awsTarget.isEmpty)
+        #expect(draft.tunnelCommand.config.command == "/usr/bin/env TOKEN=s3cret forward {port}")
+        #expect(draft.tunnelCommand.config.awsTarget == "i-0123456789abcdef0")
+    }
+
+    // MARK: - Team copy
+
+    private var teamCopy: EditorContext {
+        var context = EditorContext()
+        context.isNew = false
+        context.isTeamCopy = true
+        return context
+    }
+
+    @Test("A team's copy offers Direct, SSH and Tunnel Command, the transports a team record carries")
+    func teamCopyOffersOnlyWhatTheTeamCarries() {
+        let carried: Set<ConnectionTunnelKind?> = [nil, .ssh, .remoteFile, .tunnelCommand]
+        for type in DatabaseType.allKnownTypes {
+            let own = ConnectionEditorEngine.availableTransports(draft(type), traits(type), EditorContext())
+            let offered = ConnectionEditorEngine.availableTransports(draft(type), traits(type), teamCopy)
+            #expect(offered == own.filter { carried.contains($0) }, "\(type.rawValue)")
+        }
+        #expect(ConnectionEditorEngine.availableTransports(draft(), traits(.mysql), teamCopy) == [nil, .ssh, .tunnelCommand])
+    }
+
+    @Test("A team's copy takes only a target every member's Mac accepts, which this Mac's own connection need not")
+    func teamCopyAsksForADocumentedTarget() {
+        var draft = tunnelDraft(.awsSSM, kind: .instance)
+        draft.tunnelCommand.config.awsTarget = "i-0123"
+
+        let team = tunnelIssues(draft, teamCopy)
+
+        #expect(team.map(\.row) == [.builtIn(.awsTarget)])
+        #expect(team.contains { $0.blocksSave })
+        #expect(tunnelIssues(draft).isEmpty)
+    }
+
+    @Test("A team's copy offers the kubectl and AWS SSM presets, never a custom command")
+    func teamCopyOffersNoCustomCommand() {
+        #expect(ConnectionEditorEngine.offeredTunnelMethods(teamCopy) == [.kubectl, .awsSSM])
+        #expect(ConnectionEditorEngine.offeredTunnelMethods(EditorContext()) == TunnelCommandMethod.allCases)
+    }
+
+    @Test("A team's copy cannot hold a transport or a method its record drops")
+    func teamCopyNormalizesWhatItCannotCarry() {
+        let mysql = traits(.mysql)
+        var socks = draft()
+        socks.selectTransport(.socksProxy)
+        var custom = tunnelDraft(.custom)
+        custom.tunnelCommand.config.command = "forward {port}"
+
+        #expect(ConnectionEditorEngine.normalized(socks, mysql, teamCopy).transport == nil)
+        #expect(ConnectionEditorEngine.normalized(socks, mysql, EditorContext()).transport == .socksProxy)
+        #expect(ConnectionEditorEngine.normalized(custom, mysql, teamCopy).tunnelCommand.config.method == .kubectl)
+        #expect(ConnectionEditorEngine.normalized(custom, mysql, EditorContext()).tunnelCommand.config.method == .custom)
+    }
+
+    @Test("A team's copy hides Startup, the tunnel's Executable Path and Local only, which its record has no place for")
+    func teamCopyHidesWhatItCannotCarry() {
+        let mysql = traits(.mysql)
+        var context = teamCopy
+        context.syncProvider = .iCloud
+        var own = EditorContext()
+        own.syncProvider = .iCloud
+
+        for method in [TunnelCommandMethod.kubectl, .awsSSM] {
+            let draft = tunnelDraft(method)
+            let team = ConnectionEditorEngine.layout(draft, mysql, context)
+            let local = ConnectionEditorEngine.layout(draft, mysql, own)
+
+            #expect(!team.contains(.builtIn(.tunnelCommandExecutable)), "\(method.rawValue)")
+            #expect(team.facet(.startup) == nil)
+            #expect(!team.contains(.builtIn(.localOnly)))
+            #expect(local.contains(.builtIn(.tunnelCommandExecutable)), "\(method.rawValue)")
+            #expect(local.facet(.startup) != nil)
+            #expect(local.contains(.builtIn(.localOnly)))
+        }
     }
 }

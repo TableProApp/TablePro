@@ -2,10 +2,12 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use libadwaita::prelude::*;
+use tablepro_account::support::{AskAnswer, Purchase, Referrer};
 use uuid::Uuid;
 
 use super::TableProApplication;
 use super::about_dialog::build_about_dialog;
+use super::support_dialog::present_support;
 use crate::runtime::DeliverInput;
 use crate::ui::{PreferencesDialog, SessionWindowInput};
 
@@ -27,7 +29,11 @@ pub fn install_app_actions(app: &TableProApplication) {
         .build();
     // The license ask's Buy a License.
     let buy_license = gio::ActionEntry::builder("buy-license")
-        .activate(|app: &TableProApplication, _, _| open_pricing(app))
+        .activate(|app: &TableProApplication, _, _| open_purchase(app))
+        .build();
+    // The primary menu's Support TablePro, the ask a person can find whenever they look for it.
+    let support = gio::ActionEntry::builder("support")
+        .activate(|app: &TableProApplication, _, _| present_support(app))
         .build();
     let shared_links = gio::ActionEntry::builder("manage-shared-links")
         .activate(|app: &TableProApplication, _, _| open_shared_links(app))
@@ -45,6 +51,7 @@ pub fn install_app_actions(app: &TableProApplication) {
         about,
         shortcuts,
         buy_license,
+        support,
         shared_links,
         focus_tab,
     ]);
@@ -87,25 +94,31 @@ fn present_preferences(app: &TableProApplication) {
         services.ai.clone(),
         services.account(),
         services.telemetry(),
+        services.policy().watch(),
     )
     .present(app.active_window().as_ref());
 }
 
-fn open_pricing(app: &TableProApplication) {
-    if let Some(services) = app.services() {
-        let telemetry = services.telemetry();
-        telemetry.support_ask_answered("buy");
-        telemetry.upgrade_clicked("app-ask");
-    }
-    gtk4::UriLauncher::new(super::license_ask_prompt::PRICING).launch(
-        app.active_window().as_ref(),
-        gio::Cancellable::NONE,
-        |launched| {
-            if let Err(error) = launched {
-                tracing::warn!(%error, "the pricing page was not opened");
-            }
-        },
-    );
+fn open_purchase(app: &TableProApplication) {
+    let purchase = match app.services() {
+        Some(services) => {
+            let telemetry = services.telemetry();
+            telemetry.support_ask_answered(AskAnswer::Buy);
+            telemetry.upgrade_clicked(&Referrer::Ask.code());
+            services.account().purchase(&Referrer::Ask)
+        }
+        None => Purchase::signed_out(&Referrer::Ask),
+    };
+    open_page(app, &purchase.url);
+}
+
+pub(super) fn open_page(app: &TableProApplication, uri: &str) {
+    let shown = uri.to_owned();
+    gtk4::UriLauncher::new(uri).launch(app.active_window().as_ref(), gio::Cancellable::NONE, move |launched| {
+        if let Err(error) = launched {
+            tracing::warn!(%error, uri = %shown, "the page was not opened");
+        }
+    });
 }
 
 // The account portal the build signs in to keeps the list of links.

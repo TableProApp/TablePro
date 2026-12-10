@@ -12,28 +12,19 @@ internal extension MainWindowToolbar {
         windowController ?? coordinator?.splitViewController
     }
 
-    // Read the workspace so a dropped session cannot hide the database control.
-    private var databaseType: DatabaseType? {
-        host?.workspaces.selected?.connection?.type ?? coordinator?.connection.type
-    }
-
-    // Keep transient state out of the key so typing cannot reshape the toolbar.
+    // Typing never reshapes the toolbar: of the transient state, only a change being staged or saved reaches the key.
     func currentVisibilityKey() -> ToolbarContext.VisibilityKey {
         let tab = coordinator?.tabManager.selectedTab
-        let databaseType = self.databaseType
+        // The workspace's own type, so a dropped session does not change what the engine can do.
+        let databaseType = host?.workspaces.selected?.connection?.type ?? coordinator?.connection.type
         return ToolbarContext.VisibilityKey(
             tabKind: tab?.tabType,
             resultsMode: tab?.display.resultsViewMode,
-            contentMode: host?.contentMode ?? .browse,
-            isFileBased: databaseType.map { PluginManager.shared.connectionMode(for: $0) == .fileBased } ?? false,
-            supportsContainerSwitching: databaseType.map { PluginManager.shared.supportsContainerSwitching(for: $0) }
-                ?? false,
             supportsImport: databaseType.map { PluginManager.shared.supportsImport(for: $0) } ?? false,
-            supportsServerDashboard: databaseType.map { ServerDashboardQueryProviderFactory.supportsDashboard(for: $0) }
-                ?? false,
-            isAIEnabled: AppSettingsManager.shared.ai.enabled,
+            acceptsNewRows: coordinator?.selectedTableAcceptsNewRows ?? false,
             stagesObjectChanges: tab?.tabType == .objectSource && tab?.display.objectRef?.kind == .userType,
-            showsDebugItems: debugItemsEnabled()
+            showsDebugItems: debugItemsEnabled(),
+            hasPendingChange: coordinator?.toolbarState.pendingChange != nil
         )
     }
 
@@ -41,10 +32,11 @@ internal extension MainWindowToolbar {
     func currentContext() -> ToolbarContext {
         let host = self.host
         let state = coordinator?.toolbarState
-        let debugger = (host?.contentMode ?? .browse) == .browse ? coordinator?.frontRoutineDebugController : nil
+        let debugger = coordinator?.frontRoutineDebugController
+        let tabId = coordinator?.tabManager.selectedTab?.id
+        let execution = coordinator?.tabExecution
         return ToolbarContext(
             key: currentVisibilityKey(),
-            pane: host?.currentPane ?? .empty,
             isConnected: state.map { Self.hasLiveSession($0.connectionState) } ?? false,
             hasSelectedWorkspace: host?.hasSelectedWorkspace ?? false,
             canToggleTrailingPane: host?.canToggleTrailingPane ?? false,
@@ -55,6 +47,9 @@ internal extension MainWindowToolbar {
             canRestorePreviousValues: coordinator?.canRewindSelectedTab ?? false,
             canNavigateBack: coordinator?.canNavigateBack ?? false,
             canNavigateForward: coordinator?.canNavigateForward ?? false,
+            hasQueryText: state?.hasQueryText ?? false,
+            isQueryExecuting: tabId.flatMap { id in execution.map { $0.isBusy(id) } } ?? false,
+            isQueryStoppable: tabId.flatMap { id in execution.map { $0.isStoppable(id) } } ?? false,
             debugCommands: debugger.map { controller in
                 Set(PluginDebugCommand.hostCommands.filter { controller.canPerform($0) })
             } ?? [],

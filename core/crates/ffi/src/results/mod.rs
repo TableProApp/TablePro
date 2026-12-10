@@ -1,10 +1,16 @@
 // The design: core/docs/decisions/0003-result-windows-for-native-grids.md.
 
+#[doc(hidden)]
+pub mod bench;
+#[cfg(test)]
+mod cell_matrix;
 mod cell_text;
-mod column_cells;
+mod cell_view;
 mod cursor;
 mod grid_copy;
 mod result_set;
+mod sort;
+mod spill;
 mod store;
 mod value_kind;
 

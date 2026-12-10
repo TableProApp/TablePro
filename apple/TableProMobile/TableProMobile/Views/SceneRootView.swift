@@ -20,13 +20,21 @@ struct SceneRootView: View {
         _presenter = State(initialValue: ScenePresenter(isLockedAtLaunch: isLockedAtLaunch))
     }
 
+    // Behind the lock or a scene sheet, such as a connection form with edits, the menu bar acts on nothing, as a Mac
+    // menu does under a sheet.
+    private var menuIsLive: Bool {
+        !lockState.isLocked && presenter.sheet == nil
+    }
+
     var body: some View {
         ConnectionListView()
             .environment(coordinatorStore)
             .environment(presenter)
             .environment(menuState)
-            .focusedSceneValue(\.queryEditorActions, menuState.queryEditor)
-            .focusedSceneValue(\.connectedTabActions, menuState.tabs)
+            .focusedSceneValue(\.queryEditorActions, menuIsLive ? menuState.queryEditor : nil)
+            .focusedSceneValue(\.connectionNavigatorActions, menuIsLive ? menuState.navigators : nil)
+            .focusedSceneValue(\.tableMenuActions, menuIsLive ? menuState.table : nil)
+            .focusedSceneValue(\.libraryMenuActions, menuIsLive ? menuState.library : nil)
             .onChange(of: appState.connections) { previous, current in
                 coordinatorStore.reconcile(from: previous, to: current)
             }

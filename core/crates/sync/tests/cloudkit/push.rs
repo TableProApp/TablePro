@@ -11,7 +11,7 @@ use tablepro_sync::api::SyncError;
 use tablepro_sync::api::cloudkit::{CloudKitFailure, CloudKitOutcome};
 use tablepro_sync::api::control::PassReason;
 use tablepro_sync::api::ids::ChangeTag;
-use tablepro_sync::api::state::Standing;
+use tablepro_sync::api::state::{HeldReason, Standing};
 use tablepro_sync::cloudkit::fetch::Categories;
 use tablepro_sync::cloudkit::modify::{Pusher, Waits};
 use tablepro_sync::engine::{Clock, JournalEntry, StopSignal};
@@ -22,7 +22,6 @@ use crate::support::{A, B, C, D, KINDS, Rig, USER, name, projected};
 async fn synced(rig: &Rig, kind: Kind, id: &str, wire: &serde_json::Value) {
     rig.save_elsewhere(kind, id, wire);
     rig.fetch().await.unwrap();
-    rig.approve_everything().await;
 }
 
 fn tag_of(rig: &Rig, kind: Kind, id: &str) -> ChangeTag {
@@ -79,7 +78,7 @@ async fn local_only_records_held_records_and_categories_that_are_off_send_nothin
     );
     rig.store(Kind::Connection)
         .put(B, projected(Kind::Connection, B, &json!({"name": "edited"})));
-    rig.hold_for_approval(Kind::Connection, B).await;
+    rig.hold(Kind::Connection, B, HeldReason::Unreadable).await;
     rig.turn_off(Kind::Group);
     rig.store(Kind::Group)
         .put(C, projected(Kind::Group, C, &json!({"name": "Work"})));
@@ -569,4 +568,24 @@ async fn a_deleted_local_only_connection_and_its_records_stay_in_the_zone() {
     assert_eq!(second.queued, 0);
     assert!(rig.cloud.record(USER, &name(Kind::Connection, A)).is_some());
     assert!(rig.cloud.record(USER, &name(Kind::SavedQuery, B)).is_some());
+}
+
+// A connection kept on the device and then synced again: its standing follows it on the next push, so its deletion
+// goes to the zone even when no fetch read the store between (0054, Rules for both providers).
+#[tokio::test]
+async fn a_connection_that_syncs_again_sends_its_deletion_with_no_fetch_between() {
+    let rig = Rig::new().await;
+    synced(&rig, Kind::Connection, A, &json!({"name": "prod"})).await;
+    let stored = rig.store(Kind::Connection).fields(A).unwrap();
+    rig.store(Kind::Connection)
+        .put_with(A, stored.clone(), Standing::LocalOnly);
+    rig.push().await.unwrap();
+    rig.store(Kind::Connection).put_with(A, stored, Standing::Syncs);
+    rig.push().await.unwrap();
+    rig.store(Kind::Connection).remove(A);
+
+    let sent = rig.push().await.unwrap();
+
+    assert_eq!(sent.deleted, 1);
+    assert!(rig.cloud.record(USER, &name(Kind::Connection, A)).is_none());
 }

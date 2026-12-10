@@ -6,9 +6,12 @@ use serde_json::json;
 use tablepro_records::Kind;
 use tablepro_records::record_id::{favourite_table, uuid_id};
 use tablepro_sync::api::RecordAdapter;
+use tablepro_sync::api::cloudkit::CloudKitValue;
 use tablepro_sync::api::control::PassReason;
+use tablepro_sync::api::ids::KindName;
 use tablepro_sync::api::legacy::LegacyMirror;
-use tablepro_sync::api::state::{Standing, StateFiles};
+use tablepro_sync::api::state::{ApprovalDecision, ApprovalRow, HeldReason, HeldRow, Row, Standing, StateFiles, Table};
+use tablepro_sync::api::transport::PulledRecord;
 use tablepro_sync::cloudkit::fetch::Categories;
 use tablepro_sync::cloudkit::modify::{CloudKitParts, CloudKitSync};
 use tablepro_sync::engine::{Clock, Journal, JournalEntry, StopSignal};
@@ -16,7 +19,7 @@ use tablepro_sync_testing::FakeLegacyMirror;
 use uuid::Uuid;
 
 use super::{dirty, marked, record, signed_in, tombstone, tombstones, transport};
-use crate::support::{A, B, C, KINDS, Rig, USER, name, projected};
+use crate::support::{A, B, C, KINDS, Rig, USER, key, name, projected};
 
 const RETRY: i64 = 15;
 
@@ -172,32 +175,72 @@ async fn a_pass_that_changed_nothing_writes_nothing() {
     assert_eq!(mirror.writes(), 2);
 }
 
+// Rows a build before 0114 left whose store refuses them stay for a later pass. The previous stable fetches and applies
+// each such record as a change held by id, and never sends the device's old value over the one that waited.
 #[tokio::test]
-async fn a_value_waiting_for_the_person_is_held_by_id_and_a_record_held_whole_leaves_its_type_unread() {
+async fn rows_an_earlier_build_left_that_cannot_land_yet_go_to_the_previous_stable_as_held_changes() {
     let rig = Rig::new().await;
     rig.save_elsewhere(Kind::Connection, A, &json!({"name": "prod", "host": "db.internal"}));
+    rig.save_elsewhere(Kind::Connection, B, &json!({"name": "new", "host": "db.example.com"}));
     let mirror = mirror();
     let sync = rig.sync_mirrored(&mirror);
     sync.run_pass(PassReason::Launch).await.unwrap();
-    rig.approve_everything().await;
-    sync.run_pass(PassReason::Poll).await.unwrap();
     rig.save_elsewhere(
         Kind::Connection,
         A,
         &json!({"name": "prod", "host": "elsewhere.example.com"}),
     );
+    sync.run_pass(PassReason::Poll).await.unwrap();
+    // As the earlier build left it: the store kept its own host while the pulled one waited.
+    rig.store(Kind::Connection).put(
+        A,
+        projected(Kind::Connection, A, &json!({"name": "prod", "host": "db.internal"})),
+    );
+    let base = rig.base(Kind::Connection, B).await.unwrap();
+    rig.put_rows(vec![
+        Row::Approval(ApprovalRow {
+            key: key(Kind::Connection, A),
+            field: "/host".to_owned(),
+            pulled: json!("elsewhere.example.com"),
+            decision: ApprovalDecision::Waiting {
+                kept: Some(json!("db.internal")),
+            },
+        }),
+        Row::Held(HeldRow {
+            key: key(Kind::Connection, B),
+            reason: HeldReason::AwaitingApproval,
+            record: PulledRecord {
+                kind: KindName::of(Kind::Connection),
+                record_id: B.to_owned(),
+                tag: base.tag,
+                fields: base.fields,
+                fields_json: None,
+                deleted: None,
+                service: None,
+            },
+        }),
+    ])
+    .await;
+    rig.store(Kind::Connection).remove(B);
+    for id in [A, B] {
+        rig.store(Kind::Connection).refuse_value(id, true);
+    }
 
     sync.run_pass(PassReason::Poll).await.unwrap();
-    let waiting = mirror.metadata();
-    rig.save_elsewhere(Kind::Connection, B, &json!({"name": "new", "host": "db.example.com"}));
-    sync.run_pass(PassReason::Poll).await.unwrap();
-    let whole = mirror.metadata();
+    let held = mirror.metadata();
 
-    assert_eq!(waiting.changes_held_for_unreadable, [name(Kind::Connection, A)]);
-    assert!(waiting.dirty.is_empty());
-    assert!(waiting.readable_record_types.iter().any(|read| read == "Connection"));
-    assert!(!whole.readable_record_types.iter().any(|read| read == "Connection"));
-    assert!(whole.readable_record_types.iter().any(|read| read == "ConnectionGroup"));
+    assert_eq!(rig.rows(Table::Approvals).await.len(), 1);
+    assert_eq!(
+        rig.held(Kind::Connection, B).await.map(|row| row.reason),
+        Some(HeldReason::AwaitingApproval)
+    );
+    assert_eq!(
+        held.changes_held_for_unreadable,
+        [name(Kind::Connection, A), name(Kind::Connection, B)]
+    );
+    assert!(held.dirty.is_empty());
+    assert!(held.tombstones.is_empty());
+    assert!(held.readable_record_types.iter().any(|read| read == "Connection"));
 }
 
 #[tokio::test]
@@ -431,72 +474,44 @@ async fn with_icloud_off_an_owned_deletion_waits_for_its_owner_and_is_marked() {
     assert_eq!(held.tombstones[0].owner, Some(connection));
 }
 
-// A pulled host waits for the person while the device keeps its own: the previous stable gets the record as it was
-// before that pull, change tag and fields, so a push it makes after a downgrade is refused and merges rather than
-// sending the device's old host over the pulled one.
+// Nothing waits on iCloud (0114, Approvals): the previous stable gets the pulled copy the engine applied, change tag and
+// fields, as it would have pulled it itself.
 #[tokio::test]
-async fn a_record_waiting_for_approval_goes_to_the_previous_stable_as_it_was_before_the_pull() {
+async fn a_pulled_change_goes_to_the_previous_stable_as_the_engine_applied_it() {
     let rig = Rig::new().await;
     rig.save_elsewhere(Kind::Connection, A, &json!({"name": "prod", "host": "db.internal"}));
     let mirror = mirror();
     let sync = rig.sync_mirrored(&mirror);
     sync.run_pass(PassReason::Launch).await.unwrap();
-    rig.approve_everything().await;
-    sync.run_pass(PassReason::Poll).await.unwrap();
-    let before = rig.cloud.record(USER, &name(Kind::Connection, A)).unwrap();
     rig.save_elsewhere(
         Kind::Connection,
         A,
         &json!({"name": "prod", "host": "elsewhere.example.com"}),
     );
+    rig.save_elsewhere(Kind::Connection, B, &json!({"name": "new", "host": "db.example.com"}));
 
     sync.run_pass(PassReason::Poll).await.unwrap();
-    let waiting = rig.waiting().await;
-    let cached = mirror
-        .metadata()
+    let held = mirror.metadata();
+    let zone = rig.cloud.record(USER, &name(Kind::Connection, A)).unwrap();
+    let cached = held
         .cache
-        .into_iter()
-        .find(|record| record.name == name(Kind::Connection, A))
-        .unwrap();
-    rig.approve_everything().await;
-    sync.run_pass(PassReason::Poll).await.unwrap();
-    let after = mirror
-        .metadata()
-        .cache
-        .into_iter()
+        .iter()
         .find(|record| record.name == name(Kind::Connection, A))
         .unwrap();
 
-    rig.save_elsewhere(
-        Kind::Connection,
-        A,
-        &json!({"name": "prod", "host": "third.example.com"}),
-    );
-    sync.run_pass(PassReason::Poll).await.unwrap();
-    let again = mirror
-        .metadata()
-        .cache
-        .into_iter()
-        .find(|record| record.name == name(Kind::Connection, A))
-        .unwrap();
-
-    assert_eq!(waiting.len(), 1);
-    assert_eq!(cached.system_fields, before.system_fields);
-    // The second wait goes back to the copy the approval took, not the first wait's.
-    assert_eq!(again.system_fields, after.system_fields);
+    assert_eq!(cached.system_fields, zone.system_fields);
     assert_eq!(
         cached
             .fields
             .iter()
             .find(|field| field.name == "host")
-            .map(|field| &field.value),
-        before
-            .fields
-            .iter()
-            .find(|field| field.name == "host")
-            .map(|field| &field.value)
+            .and_then(|field| field.value.clone()),
+        Some(CloudKitValue::Text("elsewhere.example.com".to_owned()))
     );
-    assert_ne!(after.system_fields, before.system_fields);
+    assert!(held.cache.iter().any(|record| record.name == name(Kind::Connection, B)));
+    assert!(held.dirty.is_empty());
+    assert!(held.changes_held_for_unreadable.is_empty());
+    assert!(held.readable_record_types.iter().any(|read| read == "Connection"));
 }
 
 // A deletion the pass sent is not marked again by a signal that was still queued when it sent it.

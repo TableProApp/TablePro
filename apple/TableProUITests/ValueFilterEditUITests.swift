@@ -1,5 +1,7 @@
 import XCTest
 
+// On a table, Filter by Value writes the picks into the filter bar, so the server reads the rows back
+// filtered after a save.
 final class ValueFilterEditUITests: UITestCase {
     private let savedValue = "Saved Under Filter"
 
@@ -9,13 +11,13 @@ final class ValueFilterEditUITests: UITestCase {
         let app = launch.app
 
         grid.clickHeader("artist_id", rightClick: true)
-        let filterValues = contextMenuItem("Filter Values…", in: app)
-        XCTAssertTrue(filterValues.waitToExist(timeout: 10), "The header menu must offer Filter Values…")
+        let filterValues = contextMenuItem("Filter by Value…", in: app)
+        XCTAssertTrue(filterValues.waitToExist(timeout: 10), "The header menu must offer Filter by Value…")
         filterValues.click()
 
         let popover = window.popovers.firstMatch
         let search = popover.searchFields["value-filter-search"].firstMatch
-        XCTAssertTrue(search.waitToExist(timeout: 10), "Filter Values… must open the value filter")
+        XCTAssertTrue(search.waitToExist(timeout: 10), "Filter by Value… must open the value filter")
         search.typeText("2")
         let valueToggle = popover.checkBoxes.matching(identifier: "value-filter-value").firstMatch
         XCTAssertTrue(waitUntilHittable(valueToggle, timeout: 10), "The search must leave 2 in the list")
@@ -23,6 +25,10 @@ final class ValueFilterEditUITests: UITestCase {
         XCTAssertTrue(waitUntilHittable(apply, timeout: 10), "The value filter must offer Apply")
         apply.click()
         XCTAssertTrue(popover.waitForNonExistence(timeout: 10), "Apply must close the value filter")
+        XCTAssertTrue(
+            window.staticTexts["Show rows where"].firstMatch.waitToExist(timeout: 10),
+            "Apply must open the filter bar on the condition it wrote"
+        )
 
         XCTAssertTrue(
             waitForPredicate(timeout: 20) {

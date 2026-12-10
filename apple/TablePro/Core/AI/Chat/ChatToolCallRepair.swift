@@ -10,6 +10,7 @@ import Foundation
 enum ChatToolCallRepair {
     static let interruptedContent = "This tool call was interrupted before it returned a result."
     static let stoppedBeforeRunContent = "The user stopped the response before this tool call ran."
+    static let rejectedContent = "The user rejected this tool call."
 
     static func answeringEveryToolCall(_ turns: [ChatTurnWire]) -> [ChatTurnWire] {
         var repaired: [ChatTurnWire] = []
@@ -60,6 +61,8 @@ enum ChatToolCallRepair {
             switch block.approvalState {
             case .approved, .pending:
                 return ToolResultBlock(toolUseId: block.id, content: stoppedBeforeRunContent, isError: true)
+            case .rejected:
+                return ToolResultBlock(toolUseId: block.id, content: rejectedContent, isError: true)
             case .cancelled:
                 return ToolResultBlock(toolUseId: block.id, content: "User cancelled this tool call.", isError: true)
             case .denied(let reason):
@@ -87,6 +90,8 @@ enum ChatToolCallRepair {
         switch call.approvalState {
         case .approved, .pending:
             return interruptedContent
+        case .rejected:
+            return rejectedContent
         case .cancelled:
             return stoppedBeforeRunContent
         case .denied(let reason):

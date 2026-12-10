@@ -10,6 +10,16 @@ struct TableRows: Sendable {
     var rows: ContiguousArray<Row>
     private var positions: RowPositions
     private var sparse = SparseRowState()
+    // The fetched values held columnar in the core store (ADR 0063), original (pre-mask): masks and edits apply at
+    // read, so a mask saved after the fetch never has to rewrite it. The `rows` buffer mirrors store + mask + overlay
+    // until it goes; store + mask + overlay is what the readers move onto. nil for a result with no store yet.
+    private(set) var store: StoredResult?
+    // Store index per fetched RowID. The store fills in append order, inserted rows never reach it, and a page can be
+    // appended at an offset that is not the running row count, so the identity is not a store index by arithmetic.
+    private var storeIndexByID = StoreIndexMap()
+    // The display delta the read composites over the store: edits, inserted rows, removed rows. Empty until the edit
+    // path writes it (the grid-read migration).
+    private(set) var overlay = StoredRowOverlay()
     var columns: [String]
     var columnTypes: [ColumnType]
     var columnDefaults: [String: String?]
@@ -90,6 +100,7 @@ struct TableRows: Sendable {
     }
 
     var count: Int { rows.count }
+    var isEmpty: Bool { rows.isEmpty }
 
     /// The type each column was read as, by name. A name the result repeats keeps the first column's type, the one a
     /// save addresses by that name, and a column the driver named no type for is left out.
@@ -101,6 +112,14 @@ struct TableRows: Sendable {
             names[column] = rawType
         }
         return names
+    }
+
+    // The columns a filter condition matches as text.
+    static func textColumnNames(columns: [String], types: [ColumnType]) -> Set<String> {
+        Set(zip(columns, types).compactMap { column, type in
+            if case .text = type { return column }
+            return nil
+        })
     }
 
     /// Whether leaving the column out of an INSERT makes the server supply the value.
@@ -147,8 +166,29 @@ struct TableRows: Sendable {
         columns.indices.contains(index) && columnNullable[columns[index]] == false
     }
 
+    // The columns a new row needs a value typed into before Save: NOT NULL, and nothing the server fills in, a
+    // generated column, an identity, a default or SQLite's rowid behind an INTEGER key.
+    func requiredColumnIndexes(primaryKeyColumns: [String], family: SQLTypeFamily) -> Set<Int> {
+        guard hasAuthoritativeSchema else { return [] }
+        var required: Set<Int> = []
+        for (index, column) in columns.enumerated() where refusesNull(columnAt: index) {
+            guard !generatedColumns.contains(column), !serverAssignsValue(forColumn: column) else { continue }
+            if SQLiteRowidAlias.isAlias(
+                column: column,
+                declaredType: columnDeclaredTypes[column],
+                primaryKey: primaryKeyColumns,
+                family: family
+            ) {
+                continue
+            }
+            required.insert(index)
+        }
+        return required
+    }
+
     func value(at row: Int, column: Int) -> PluginCellValue {
         guard row >= 0, row < rows.count else { return .null }
+        if store != nil { return storedValue(at: row, column: column) }
         return rows[row][column]
     }
 
@@ -227,6 +267,77 @@ struct TableRows: Sendable {
         )
     }
 
+    // MARK: Store-backed reads (ADR 0063)
+    // These rebuild the same value the `rows` buffer holds, from the store, the masks and the overlay, so a reader can
+    // move off the buffer one path at a time. The display order is still the buffer's while it stays: a position takes
+    // its RowID from `rows`.
+
+    // A windowed reader over the store for the grid; nil until a store is filled.
+    func storedReader() -> StoredResultReader? {
+        store?.makeReader()
+    }
+
+    // The value a cell shows: the overlay's edit, an inserted row's own value, else the store value under its mask.
+    // Matches `value(at:)`; absence is read apart, through `isAbsent`.
+    func storedValue(for id: RowID, column: Int) -> PluginCellValue {
+        guard column >= 0, column < columns.count else { return .null }
+        if case .inserted = id {
+            guard let inserted = overlay.insertedRow(withID: id) else { return .null }
+            return column < inserted.values.count ? inserted.values[column] : .null
+        }
+        if let edited = overlay.editedValue(id, column: column) { return edited }
+        guard let store, let storeIndex = storeIndexByID[id], storeIndex < store.rowCount else { return .null }
+        return masks.value(store.cell(row: storeIndex, column: column), column: column)
+    }
+
+    func storedValue(at position: Int, column: Int) -> PluginCellValue {
+        guard position >= 0, position < rows.count else { return .null }
+        return storedValue(for: rows[position].id, column: column)
+    }
+
+    // Display position to RowID. Row order stays in the buffer this layer; the order rework owns this one read.
+    func rowID(at position: Int) -> RowID? {
+        guard position >= 0, position < rows.count else { return nil }
+        return rows[position].id
+    }
+
+    func materializedRow(withID id: RowID) -> Row? {
+        guard let position = positions[id] else { return nil }
+        return materializedRow(at: position)
+    }
+
+    // The whole row rebuilt from the store, matching the buffer's row, for a cold reader that walks its cells. A grid
+    // with no store yet (structure, data files) returns its buffer row.
+    func materializedRow(at position: Int) -> Row? {
+        guard position >= 0, position < rows.count else { return nil }
+        guard store != nil else { return rows[position] }
+        let id = rows[position].id
+        var values = ContiguousArray<PluginCellValue>()
+        values.reserveCapacity(columns.count)
+        for column in 0..<columns.count {
+            values.append(storedValue(for: id, column: column))
+        }
+        return Row(id: id, values: values)
+    }
+
+    // Streams each display row, materialized one at a time, for a cold bulk reader (export, chart, display-order filter,
+    // sort keys) that must not hold the whole result in a Swift array. Buffer-backed when there is no store.
+    func forEachRow(_ body: (_ position: Int, _ row: Row) -> Void) {
+        for position in 0..<rows.count {
+            guard let row = materializedRow(at: position) else { continue }
+            body(position, row)
+        }
+    }
+
+    // The whole result as an array, for a hand-off that owns the rows (result comparison). Prefer forEachRow for a
+    // one-pass read that never holds them all.
+    func materializedRows() -> ContiguousArray<Row> {
+        var all = ContiguousArray<Row>()
+        all.reserveCapacity(rows.count)
+        forEachRow { _, row in all.append(row) }
+        return all
+    }
+
     /// Masks the held values of every column `incoming` adds. A column already masked keeps its mask, since the
     /// value under it is gone until the next fetch.
     @discardableResult
@@ -243,6 +354,7 @@ struct TableRows: Sendable {
                 rows[index].values[column] = addedMasks.value(rows[index].values[column], column: column)
             }
         }
+        overlay.maskValues(columns: added.keys) { addedMasks.value($0, column: $1) }
         sparse.dropUnloadedHeads(inColumns: Set(added.keys))
         let columns = columns
         let policy = exportPolicy
@@ -275,15 +387,16 @@ struct TableRows: Sendable {
     }
 
     func externallyMasked(by external: ColumnMasks) -> TableRows {
-        let overlay = externalOverlay(external)
-        guard !overlay.isEmpty else { return self }
+        let extra = externalOverlay(external)
+        guard !extra.isEmpty else { return self }
         var copy = self
         for index in copy.rows.indices {
-            for column in overlay.styles.keys where column < copy.rows[index].values.count {
-                copy.rows[index].values[column] = overlay.value(copy.rows[index].values[column], column: column)
+            for column in extra.styles.keys where column < copy.rows[index].values.count {
+                copy.rows[index].values[column] = extra.value(copy.rows[index].values[column], column: column)
             }
         }
-        copy.masks = ColumnMasks(styles: masks.styles.merging(overlay.styles) { _, stricter in stricter })
+        copy.overlay.maskValues(columns: extra.styles.keys) { extra.value($0, column: $1) }
+        copy.masks = ColumnMasks(styles: masks.styles.merging(extra.styles) { _, stricter in stricter })
         return copy
     }
 
@@ -294,8 +407,10 @@ struct TableRows: Sendable {
         for (id, columns) in values {
             guard let row = positions[id], var unloaded = sparse.unloadedColumns[id] else { continue }
             for (column, value) in columns where unloaded[column] != nil {
-                guard column < rows[row].values.count else { continue }
-                rows[row].values[column] = masks.value(value, column: column)
+                guard column < self.columns.count else { continue }
+                let masked = masks.value(value, column: column)
+                if store == nil { rows[row].values[column] = masked }
+                overlay.setEdit(id, column: column, value: masked)
                 unloaded.removeValue(forKey: column)
                 changed.insert(CellPosition(row: row, column: column))
             }
@@ -308,8 +423,16 @@ struct TableRows: Sendable {
         positions[id]
     }
 
+    // When the result is still in arrival order (one contiguous `.existing` run), the display position of
+    // `.existing(k)` is `k - base`, so a run resolves to a range without a per-id lookup. nil once a sort,
+    // a removal or an insert has moved any row off its arrival position.
+    var contiguousExistingBase: Int? {
+        positions.contiguousRunBase(count: rows.count)
+    }
+
     func row(withID id: RowID) -> Row? {
         guard let index = positions[id] else { return nil }
+        if store != nil { return materializedRow(at: index) }
         return rows[index]
     }
 
@@ -325,7 +448,6 @@ struct TableRows: Sendable {
     mutating func edit(row: Int, column: Int, value: PluginCellValue, isAbsent: Bool = false) -> Delta {
         guard row >= 0, row < rows.count else { return .none }
         guard column >= 0, column < columns.count else { return .none }
-        guard column < rows[row].values.count else { return .none }
         guard write(isAbsent ? .null : value, isAbsent: isAbsent, row: row, column: column) else { return .none }
         return .cellChanged(row: row, column: column)
     }
@@ -340,7 +462,6 @@ struct TableRows: Sendable {
         for edit in edits {
             guard edit.row >= 0, edit.row < rows.count else { continue }
             guard edit.column >= 0, edit.column < columns.count else { continue }
-            guard edit.column < rows[edit.row].values.count else { continue }
             let position = CellPosition(row: edit.row, column: edit.column)
             let isAbsent = absentCells.contains(position)
             guard write(isAbsent ? .null : edit.value, isAbsent: isAbsent, row: edit.row, column: edit.column) else {
@@ -354,11 +475,17 @@ struct TableRows: Sendable {
 
     private mutating func write(_ value: PluginCellValue, isAbsent: Bool, row: Int, column: Int) -> Bool {
         guard !masks.isMasked(column) else { return false }
-        let id = rows[row].id
+        guard let id = rowID(at: row) else { return false }
         let wasAbsent = sparse.absentColumns[id]?.contains(column) == true
         let wasUnloaded = sparse.removeUnloadedColumn(column, for: id)
-        guard rows[row].values[column] != value || wasAbsent != isAbsent || wasUnloaded else { return false }
-        rows[row].values[column] = value
+        guard self.value(at: row, column: column) != value || wasAbsent != isAbsent || wasUnloaded else { return false }
+        // The store holds the original; an edit lives in the overlay, so only a storeless buffer keeps the new value.
+        if store == nil { rows[row].values[column] = value }
+        if case .inserted = id {
+            overlay.editInserted(id, column: column, value: value)
+        } else {
+            overlay.setEdit(id, column: column, value: value)
+        }
         if isAbsent != wasAbsent {
             sparse.setAbsent(isAbsent, column: column, for: id)
         }
@@ -374,8 +501,9 @@ struct TableRows: Sendable {
         guard positions[id] == nil else { return .none }
         let normalized = Self.normalize(values: values, toCount: columns.count)
         let newIndex = rows.count
-        rows.append(Row(id: id, values: normalized))
+        rows.append(Row(id: id, values: store == nil ? normalized : []))
         positions.append(id, at: newIndex)
+        overlay.appendInserted(id: id, values: normalized)
         sparse.setAbsentColumns(Self.clamp(absentColumns, toCount: columns.count), for: id)
         return .rowsInserted(IndexSet(integer: newIndex))
     }
@@ -389,8 +517,9 @@ struct TableRows: Sendable {
     ) -> Delta {
         guard index >= 0, index <= rows.count, positions[id] == nil else { return .none }
         let normalized = Self.normalize(values: values, toCount: columns.count)
-        rows.insert(Row(id: id, values: normalized), at: index)
+        rows.insert(Row(id: id, values: store == nil ? normalized : []), at: index)
         positions.reindex(from: index, in: rows)
+        overlay.appendInserted(id: id, values: normalized)
         sparse.setAbsentColumns(Self.clamp(absentColumns, toCount: columns.count), for: id)
         return .rowsInserted(IndexSet(integer: index))
     }
@@ -406,7 +535,11 @@ struct TableRows: Sendable {
     ) -> Delta {
         guard !pageRows.isEmpty else { return .none }
         let firstIndex = rows.count
+        // The store appends after the loop, so its current count is the index the first appended row lands at.
+        let firstStoreIndex = store?.rowCount ?? 0
         rows.reserveCapacity(rows.count + pageRows.count)
+        var storeBatch: [ContiguousArray<PluginCellValue>] = []
+        storeBatch.reserveCapacity(pageRows.count)
         for (idx, read) in pageRows.enumerated() {
             let unloaded = Self.clamp(unloadedCells[idx] ?? [:], toCount: columns.count)
             let (values, heads) = Self.liftingHeads(read, unloaded: unloaded, masks: masks)
@@ -424,9 +557,12 @@ struct TableRows: Sendable {
                 for: id
             )
             let newIndex = firstIndex + idx
-            rows.append(Row(id: id, values: normalized))
+            rows.append(Row(id: id, values: store == nil ? normalized : []))
             positions.append(id, at: newIndex)
+            storeIndexByID.append(id, storeIndex: firstStoreIndex + idx)
+            storeBatch.append(Self.normalize(values: values, toCount: columns.count))
         }
+        store?.append(storeBatch)
         rowLocators.merge(Self.locators(pageLocators, rowCount: pageRows.count, offset: offset)) { $1 }
         return .rowsInserted(IndexSet(integersIn: firstIndex...(rows.count - 1)))
     }
@@ -455,8 +591,9 @@ struct TableRows: Sendable {
     /// stays with its row. Assigning `rows` on its own leaves the positions pointing at the old order, which is what
     /// every lookup by `RowID` reads.
     mutating func reorderRows(_ reordered: ContiguousArray<Row>) {
-        rows = reordered
-        positions = RowPositions(of: reordered)
+        // A store-backed buffer carries ids only; the sort hands whole rows, so strip their values back out.
+        rows = store == nil ? reordered : ContiguousArray(reordered.map { Row(id: $0.id, values: []) })
+        positions = RowPositions(of: rows)
     }
 
     // For a result whose rows the tab's buffer took over: the columns and their metadata stay readable.
@@ -465,6 +602,9 @@ struct TableRows: Sendable {
         positions = RowPositions()
         sparse = SparseRowState()
         rowLocators = [:]
+        store = nil
+        storeIndexByID = StoreIndexMap()
+        overlay = StoredRowOverlay()
     }
 
     func sharesRows(with other: TableRows) -> Bool {
@@ -666,6 +806,9 @@ struct TableRows: Sendable {
         positions = prepared.positions
         sparse = prepared.sparse
         rowLocators = prepared.rowLocators
+        store = prepared.store
+        storeIndexByID = prepared.storeIndexByID
+        overlay = StoredRowOverlay()
     }
 
     static let cancellationCheckInterval = 4_096
@@ -680,7 +823,8 @@ struct TableRows: Sendable {
         exportDocuments: [PluginExportDocument]? = nil,
         absentCells: [Int: Set<Int>] = [:],
         unloadedCells: [Int: [Int: Int]] = [:],
-        shape: RowShape
+        shape: RowShape,
+        store: StoredResult? = nil
     ) async -> PreparedRows where Source.Element == [PluginCellValue] {
         build(
             queryRows,
@@ -690,6 +834,7 @@ struct TableRows: Sendable {
             absentCells: absentCells,
             unloadedCells: unloadedCells,
             shape: shape,
+            store: store,
             stopsOnCancel: true
         )
     }
@@ -702,7 +847,8 @@ struct TableRows: Sendable {
         exportDocuments: [PluginExportDocument]? = nil,
         absentCells: [Int: Set<Int>] = [:],
         unloadedCells: [Int: [Int: Int]] = [:],
-        shape: RowShape
+        shape: RowShape,
+        store: StoredResult? = nil
     ) -> PreparedRows where Source.Element == [PluginCellValue] {
         build(
             queryRows,
@@ -712,6 +858,7 @@ struct TableRows: Sendable {
             absentCells: absentCells,
             unloadedCells: unloadedCells,
             shape: shape,
+            store: store,
             stopsOnCancel: false
         )
     }
@@ -724,19 +871,51 @@ struct TableRows: Sendable {
         absentCells: [Int: Set<Int>],
         unloadedCells: [Int: [Int: Int]],
         shape: RowShape,
+        store: StoredResult?,
         stopsOnCancel: Bool
     ) -> PreparedRows where Source.Element == [PluginCellValue] {
+        // The #4523 sink filled the store already: the driver emitted no absent, unloaded or export metadata, so the
+        // scaffold is just the id and order of each row. Masks still apply at read; the store holds the originals.
+        if let store {
+            let count = store.rowCount
+            var rows = ContiguousArray<Row>()
+            rows.reserveCapacity(count)
+            var positions = RowPositions()
+            var storeIndexByID = StoreIndexMap()
+            for position in 0..<count {
+                if stopsOnCancel, position.isMultiple(of: cancellationCheckInterval), Task.isCancelled {
+                    return PreparedRows(
+                        shape: shape, rows: [], positions: RowPositions(), sparse: SparseRowState(), rowLocators: [:],
+                        store: nil, storeIndexByID: StoreIndexMap(), isComplete: false
+                    )
+                }
+                let id = RowID.existing(offset + position)
+                rows.append(Row(id: id, values: []))
+                positions.append(id, at: position)
+                storeIndexByID.append(id, storeIndex: position)
+            }
+            return PreparedRows(
+                shape: shape, rows: rows, positions: positions, sparse: SparseRowState(),
+                rowLocators: locators(rowLocators, rowCount: count, offset: offset),
+                store: store, storeIndexByID: storeIndexByID, isComplete: true
+            )
+        }
         let count = queryRows.count
         let columnCount = shape.columns.count
         var rows = ContiguousArray<Row>()
         rows.reserveCapacity(count)
         var positions = RowPositions()
         var sparse = SparseRowState()
+        var storeIndexByID = StoreIndexMap()
+        // The store holds the original values; masks apply at read. Type names are cosmetic here (columns stay untyped).
+        let filledStore = StoredResult.building(columns: shape.columns, columnTypeNames: [])
+        var storeBatch: [ContiguousArray<PluginCellValue>] = []
+        storeBatch.reserveCapacity(StoredResult.fillBatchRows)
         for (position, rowIndex) in zip(0..., queryRows.indices) {
             if stopsOnCancel, position.isMultiple(of: cancellationCheckInterval), Task.isCancelled {
                 return PreparedRows(
                     shape: shape, rows: [], positions: RowPositions(), sparse: SparseRowState(), rowLocators: [:],
-                    isComplete: false
+                    store: nil, storeIndexByID: StoreIndexMap(), isComplete: false
                 )
             }
             let unloaded = clamp(unloadedCells[position] ?? [:], toCount: columnCount)
@@ -755,8 +934,18 @@ struct TableRows: Sendable {
                 ),
                 for: id
             )
-            rows.append(Row(id: id, values: normalized))
+            // The store holds the values; the buffer keeps only the id and order for a store-backed result.
+            rows.append(Row(id: id, values: []))
             positions.append(id, at: position)
+            storeIndexByID.append(id, storeIndex: position)
+            storeBatch.append(normalize(values: values, toCount: columnCount))
+            if storeBatch.count >= StoredResult.fillBatchRows {
+                filledStore.append(storeBatch)
+                storeBatch.removeAll(keepingCapacity: true)
+            }
+        }
+        if !storeBatch.isEmpty {
+            filledStore.append(storeBatch)
         }
         return PreparedRows(
             shape: shape,
@@ -764,6 +953,8 @@ struct TableRows: Sendable {
             positions: positions,
             sparse: sparse,
             rowLocators: locators(rowLocators, rowCount: count, offset: offset),
+            store: filledStore,
+            storeIndexByID: storeIndexByID,
             isComplete: true
         )
     }
@@ -820,8 +1011,10 @@ struct TableRows: Sendable {
         for index in indices.reversed() {
             let removedID = rows[index].id
             rows.remove(at: index)
+            overlay.removeRow(removedID)
             sparse.removeRow(removedID)
             rowLocators.removeValue(forKey: removedID)
+            storeIndexByID.removeValue(forKey: removedID)
         }
         if let minRemoved = indices.min() {
             positions.reindex(from: minRemoved, in: rows)
@@ -899,6 +1092,8 @@ extension TableRows {
         fileprivate let positions: RowPositions
         fileprivate let sparse: SparseRowState
         fileprivate let rowLocators: [RowID: String]
+        fileprivate let store: StoredResult?
+        fileprivate let storeIndexByID: StoreIndexMap
         // False when a Stop ended the build early: the rows are not the result.
         let isComplete: Bool
 

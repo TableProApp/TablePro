@@ -185,6 +185,18 @@ final class SchemaEditorViewModel: ObservableObject {
         granteeRows.sort { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
     }
 
+    // A role holding a privilege another role granted cannot be taken off: REVOKE removes only what the connected role
+    // granted, so its row would come back on the next read.
+    func canRemoveGrantee(_ grantee: PluginSchemaGrantee) -> Bool {
+        granteeRows.first { $0.grantee == grantee }?.locked.isEmpty == true
+    }
+
+    // Taking a role off revokes what it holds here, the same statements as unticking each box.
+    func removeGrantee(_ grantee: PluginSchemaGrantee) {
+        guard canRemoveGrantee(grantee) else { return }
+        granteeRows.removeAll { $0.grantee == grantee }
+    }
+
     /// Which cells differ from what the form loaded. Derived, so restoring a value stops counting
     /// as an edit.
     private var editedCells: Set<String> {
@@ -231,7 +243,7 @@ final class SchemaEditorViewModel: ObservableObject {
 
     private static func missingSchema(_ name: String) -> DatabaseError {
         .queryFailed(
-            String(format: String(localized: "Schema \"%@\" no longer exists."), name)
+            String(format: String(localized: "Schema “%@” no longer exists."), name)
         )
     }
 
@@ -404,9 +416,9 @@ final class SchemaEditorViewModel: ObservableObject {
         let entity = services.pluginManager.schemaEntityName(for: databaseType)
         switch mode {
         case .create:
-            return String(format: String(localized: "Create %1$@ \"%2$@\""), entity, target.name)
+            return String(format: String(localized: "Create %1$@ “%2$@”"), entity, target.name)
         case .edit(let existing):
-            return String(format: String(localized: "Edit %1$@ \"%2$@\""), entity, existing)
+            return String(format: String(localized: "Edit %1$@ “%2$@”"), entity, existing)
         }
     }
 

@@ -19,8 +19,6 @@ struct StatusBarSnapshot: Equatable {
     let displayRowCount: Int
     let isValueFiltered: Bool
     let hasTableName: Bool
-    /// The modes this tab can switch between, which the bar's leading control offers.
-    let availableModes: [ResultsViewMode]
     let pagination: PaginationState
     let statusMessage: String?
     let paginationCapability: PaginationCapability
@@ -37,7 +35,6 @@ struct StatusBarSnapshot: Equatable {
         displayRowCount: Int? = nil,
         isValueFiltered: Bool = false,
         hasTableName: Bool,
-        availableModes: [ResultsViewMode] = [],
         isQueryPlan: Bool = false,
         pagination: PaginationState,
         statusMessage: String?,
@@ -51,7 +48,6 @@ struct StatusBarSnapshot: Equatable {
         self.displayRowCount = displayRowCount ?? rowCount
         self.isValueFiltered = isValueFiltered
         self.hasTableName = hasTableName
-        self.availableModes = availableModes
         self.isQueryPlan = isQueryPlan
         self.pagination = pagination
         self.statusMessage = statusMessage
@@ -70,7 +66,6 @@ struct StatusBarSnapshot: Equatable {
         isFetching: Bool = false,
         isQueryPlan: Bool = false,
         paginationCapability: PaginationCapability = .offset,
-        hasServerOutput: Bool = false,
         activeResultStatusMessage: String? = nil
     ) {
         let loaded = tableRows?.rows.count ?? 0
@@ -86,13 +81,6 @@ struct StatusBarSnapshot: Equatable {
             displayRowCount: displayed,
             isValueFiltered: displayed != loaded,
             hasTableName: tab?.tableContext.tableName != nil,
-            availableModes: ResultsModeAvailability.modes(
-                tabType: tab?.tabType,
-                hasTableName: tab?.tableContext.tableName != nil,
-                hasColumns: !(tableRows?.columns.isEmpty ?? true),
-                hasSpatialColumn: !(tab?.display.spatialColumns.isEmpty ?? true),
-                hasServerOutput: hasServerOutput
-            ),
             isQueryPlan: isQueryPlan,
             pagination: pagination,
             // A run of several statements leaves each one's message on its own result, not on the tab.

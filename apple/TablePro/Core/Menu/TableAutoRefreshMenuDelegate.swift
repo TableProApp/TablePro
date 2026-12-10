@@ -12,10 +12,15 @@ final class TableAutoRefreshMenuDelegate: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         let controller = NSApp.target(forAction: Self.action, to: nil, from: nil) as? MainSplitViewController
-        Self.populate(menu, current: controller?.tableAutoRefreshInterval)
+        Self.populate(
+            menu,
+            current: controller?.tableAutoRefreshInterval,
+            pauseNote: controller?.tableAutoRefreshPauseNote
+        )
     }
 
-    internal static func populate(_ menu: NSMenu, current: TableAutoRefreshInterval?) {
+    // The pause note says why a refresh that is on is not running; it has no other place since the status bar holds status only.
+    internal static func populate(_ menu: NSMenu, current: TableAutoRefreshInterval?, pauseNote: String? = nil) {
         menu.removeAllItems()
         for interval in TableAutoRefreshInterval.allCases {
             let item = NSMenuItem(title: interval.title, action: action, keyEquivalent: "")
@@ -24,6 +29,9 @@ final class TableAutoRefreshMenuDelegate: NSObject, NSMenuDelegate {
             item.state = interval == current ? .on : .off
             menu.addItem(item)
         }
+        guard let pauseNote, current?.isOn == true else { return }
+        menu.addItem(.separator())
+        menu.addItem(MenuFootnote.item(pauseNote))
     }
 
     // Keeps AppKit's key-equivalent search from rebuilding the menu on every modified keystroke.

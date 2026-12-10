@@ -121,9 +121,6 @@ internal enum ConnectionCloseAction {
     private static func reveal(connectionId: UUID) -> NSWindow? {
         guard let window = WindowManager.shared.window(for: connectionId),
               let host = window.contentViewController as? MainSplitViewController else { return nil }
-        if let group = window.tabGroup, group.selectedWindow !== window {
-            group.selectedWindow = window
-        }
         window.makeKeyAndOrderFront(nil)
         host.workspaces.select(connectionId)
         return window

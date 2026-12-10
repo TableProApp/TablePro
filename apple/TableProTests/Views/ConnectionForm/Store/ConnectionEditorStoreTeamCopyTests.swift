@@ -35,11 +35,11 @@ struct ConnectionEditorStoreTeamCopyTests {
     }
 
     private func save(_ store: ConnectionEditorStore, _ edit: (inout ConnectionDraft) -> Void) async throws {
-        var dismissed = false
-        store.dismissAction = { dismissed = true }
+        var outcome: ConnectionEditorOutcome?
+        store.finishAction = { outcome = $0 }
         store.update(edit)
         #expect(store.save() == .failure(.teamPublishInFlight))
-        try await waitUntil { dismissed }
+        try await waitUntil { outcome == .saved(connecting: false) }
     }
 
     private func changes(_ edit: (team: String, connection: LibraryConnectionRecord, changes: [TeamSecretChangeArg])?) -> [String]? {
@@ -180,7 +180,7 @@ struct ConnectionEditorStoreTeamCopyTests {
         let editor = try ConnectionEditorStoreFixture()
         let store = editor.makeStore(.editTeamCopy(target(original, secrets: nil, in: team)), teamLibrary: team.library)
         var dismissed = false
-        store.dismissAction = { dismissed = true }
+        store.finishAction = { _ in dismissed = true }
 
         store.update { $0.portText = "5433" }
         _ = store.save()
@@ -219,6 +219,25 @@ struct ConnectionEditorStoreTeamCopyTests {
 
         #expect(store.windowSubtitle == "Last changed by Grace Hopper")
         #expect(unnamed.windowSubtitle == unnamed.traits.displayName)
+    }
+
+    @Test("A team's copy offers only what its team record carries, so Save never drops a choice in silence")
+    func offersOnlyWhatTheTeamRecordCarries() async throws {
+        let (team, original) = try await teamCopy()
+        let editor = try ConnectionEditorStoreFixture()
+        let store = editor.makeStore(.editTeamCopy(target(original, secrets: nil, in: team)), teamLibrary: team.library)
+
+        let transports = store.availableTransports
+        #expect(store.context.isTeamCopy)
+        #expect(transports == [nil, .ssh, .tunnelCommand])
+        #expect(store.offeredTunnelMethods == [.kubectl, .awsSSM])
+        #expect(store.layout.facet(.startup) == nil)
+
+        store.selectTransport(.socksProxy)
+        #expect(store.draft.transport == nil)
+
+        store.selectTransport(.tunnelCommand)
+        #expect(!store.layout.contains(.builtIn(.tunnelCommandExecutable)))
     }
 
     @Test("A copy that was never staged reads as a record that is gone")

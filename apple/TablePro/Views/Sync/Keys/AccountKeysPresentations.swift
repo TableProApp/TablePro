@@ -1,15 +1,25 @@
 import SwiftUI
 
 // The sheets, the removal question and the failures of the key flows, on the view that starts one: End-to-End
-// Encryption, Account > Devices or the device limit sheet. A sign-out that pops the page ends them with it.
+// Encryption, Account > Devices or the device limit step. A sign-out that pops the page ends them with it.
 internal struct AccountKeysPresentations: ViewModifier {
     @ObservedObject var model: AccountKeysModel
+    // False where the host is itself a sheet, which shows the key steps in place (HIG Sheets: one sheet at a time).
+    var showsSheets = true
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content
-            .sheet(item: sheetBinding) { sheet in
+        if showsSheets {
+            alerts(content.sheet(item: sheetBinding) { sheet in
                 AccountKeysSheetContent(sheet: sheet, model: model)
-            }
+            })
+        } else {
+            alerts(content)
+        }
+    }
+
+    private func alerts(_ content: some View) -> some View {
+        content
             .alert(
                 model.pendingRemoval.map { String(format: String(localized: "Remove “%@”?"), $0.name) } ?? "",
                 isPresented: Binding(get: { model.pendingRemoval != nil }, set: { if !$0 { model.pendingRemoval = nil } }),
@@ -31,8 +41,15 @@ internal struct AccountKeysPresentations: ViewModifier {
                 model.actionFailure?.title ?? "",
                 isPresented: Binding(get: { model.actionFailure != nil }, set: { if !$0 { model.actionFailure = nil } }),
                 presenting: model.actionFailure
-            ) { _ in
-                Button(String(localized: "OK")) {}
+            ) { failure in
+                if failure.offersRetry {
+                    Button(String(localized: "Try Again")) {
+                        Task { await model.retryRemoval() }
+                    }
+                    Button(String(localized: "Cancel"), role: .cancel) {}
+                } else {
+                    Button(String(localized: "OK")) {}
+                }
             } message: { failure in
                 Text(failure.message)
             }

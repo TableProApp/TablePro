@@ -58,7 +58,7 @@ struct CassandraValueRefusal: Error, Equatable, PluginDriverError {
     static func invalid(_ text: String, typeName: String) -> CassandraValueRefusal {
         let shown = text.count > 60 ? String(text.prefix(60)) + "…" : text
         return CassandraValueRefusal(pluginErrorMessage: String(
-            format: String(localized: "\"%1$@\" is not a valid %2$@ value."), shown, typeName
+            format: String(localized: "“%1$@” is not a valid %2$@ value."), shown, typeName
         ))
     }
 

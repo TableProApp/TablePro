@@ -1,8 +1,10 @@
+import AppKit
 import SwiftUI
 import TableProTheme
 
 struct DashboardTileView: View {
     struct Actions {
+        let setSize: (DashboardTileSize) -> Void
         let setInterval: (DashboardTileInterval) -> Void
         let moveEarlier: () -> Void
         let moveLater: () -> Void
@@ -15,6 +17,8 @@ struct DashboardTileView: View {
     let state: DashboardTileBoard.TileState
     let canMoveEarlier: Bool
     let canMoveLater: Bool
+    // In one column the tile before this one sits above it, not to its left.
+    let isSingleColumn: Bool
     let actions: Actions
 
     @State private var isDropTarget = false
@@ -28,16 +32,16 @@ struct DashboardTileView: View {
                 footer
             }
         }
-        .frame(height: 168)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .overlay {
             if isDropTarget {
                 RoundedRectangle(cornerRadius: 6)
                     .strokeBorder(Color.accentColor, lineWidth: 2)
             }
         }
-        .contextMenu { menuItems }
-        .dropDestination(for: String.self) { items, _ in
-            guard let id = items.first.flatMap(UUID.init(uuidString:)), id != tile.id else { return false }
+        .contextMenu { menuItems(hidingUnavailable: true) }
+        .dropDestination(for: DashboardTileTransfer.self) { items, _ in
+            guard let id = items.first?.tileId, id != tile.id else { return false }
             return actions.dropTile(id)
         } isTargeted: { targeted in
             isDropTarget = targeted
@@ -60,7 +64,7 @@ struct DashboardTileView: View {
                     .controlSize(.mini)
             }
             Menu {
-                menuItems
+                menuItems(hidingUnavailable: false)
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
@@ -73,7 +77,7 @@ struct DashboardTileView: View {
             .accessibilityLabel(String(localized: "Tile Options"))
         }
         .contentShape(Rectangle())
-        .draggable(tile.id.uuidString)
+        .draggable(DashboardTileTransfer(tileId: tile.id))
     }
 
     @ViewBuilder
@@ -123,8 +127,17 @@ struct DashboardTileView: View {
         .help(RevealedText(message).plainText)
     }
 
+    // A context menu leaves out what cannot run; the Tile Options pull-down dims it (HIG, Context menus).
     @ViewBuilder
-    private var menuItems: some View {
+    private func menuItems(hidingUnavailable: Bool) -> some View {
+        Picker(String(localized: "Size"), selection: Binding(
+            get: { tile.size },
+            set: { actions.setSize($0) }
+        )) {
+            ForEach(DashboardTileSize.allCases) { size in
+                Text(size.displayLabel).tag(size)
+            }
+        }
         Picker(String(localized: "Refresh"), selection: Binding(
             get: { tile.interval },
             set: { actions.setInterval($0) }
@@ -133,11 +146,19 @@ struct DashboardTileView: View {
                 Text(interval.displayLabel).tag(interval)
             }
         }
-        Divider()
-        Button(String(localized: "Move Left"), action: actions.moveEarlier)
-            .disabled(!canMoveEarlier)
-        Button(String(localized: "Move Right"), action: actions.moveLater)
-            .disabled(!canMoveLater)
+        let showsEarlier = canMoveEarlier || !hidingUnavailable
+        let showsLater = canMoveLater || !hidingUnavailable
+        if showsEarlier || showsLater {
+            Divider()
+            if showsEarlier {
+                Button(isSingleColumn ? String(localized: "Move Up") : String(localized: "Move Left"), action: actions.moveEarlier)
+                    .disabled(!canMoveEarlier)
+            }
+            if showsLater {
+                Button(isSingleColumn ? String(localized: "Move Down") : String(localized: "Move Right"), action: actions.moveLater)
+                    .disabled(!canMoveLater)
+            }
+        }
         Divider()
         Button(String(localized: "Remove from Dashboard"), action: actions.remove)
     }
@@ -157,7 +178,12 @@ private struct DashboardTileContentView: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         case .table(let table):
-            tableView(table)
+            if table.rows.isEmpty {
+                Text("No rows")
+                    .foregroundStyle(.secondary)
+            } else {
+                DashboardTileTableView(table: table)
+            }
         case .lineChart(let projection, let isTruncated):
             VStack(alignment: .leading, spacing: 2) {
                 ResultChartCanvas(
@@ -184,53 +210,122 @@ private struct DashboardTileContentView: View {
             : []
         return fetched + ResultChartToolbar.notices(for: projection)
     }
+}
 
-    @ViewBuilder
-    private func tableView(_ table: DashboardTileTable) -> some View {
-        if table.rows.isEmpty {
-            Text("No rows")
-                .foregroundStyle(.secondary)
-        } else {
-            VStack(alignment: .leading, spacing: 4) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 2) {
-                        GridRow {
-                            ForEach(Array(table.columns.enumerated()), id: \.offset) { _, column in
-                                Text(verbatim: column)
-                                    .fontWeight(.semibold)
-                                    .themeForeground(.gridHeaderText, native: HierarchicalShapeStyle.secondary)
-                            }
+// The rows that fit the tile, with no vertical scroll of its own: the tiles already scroll vertically (HIG, Scroll views).
+private struct DashboardTileTableView: View {
+    let table: DashboardTileTable
+
+    @State private var fit = DashboardTileTableFit(scrollerHeight: DashboardTileTableView.legacyScrollerHeight)
+
+    var body: some View {
+        let shown = fit.rowCount(kept: table.rows.count, isComplete: table.isComplete) ?? table.rows.count
+        VStack(alignment: .leading, spacing: DashboardTileTableFit.noticeSpacing) {
+            ScrollView(.horizontal) {
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: DashboardTileTableFit.rowSpacing) {
+                    GridRow {
+                        ForEach(Array(table.columns.enumerated()), id: \.offset) { _, column in
+                            Text(verbatim: column)
+                                .fontWeight(.semibold)
+                                .themeForeground(.gridHeaderText, native: HierarchicalShapeStyle.secondary)
                         }
-                        ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
-                            GridRow {
-                                ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                                    Text(verbatim: cell)
-                                        .monospacedDigit()
-                                        .themeForeground(.gridText, native: HierarchicalShapeStyle.primary)
-                                }
+                    }
+                    ForEach(Array(table.rows.prefix(shown).enumerated()), id: \.offset) { _, row in
+                        GridRow {
+                            ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                                Text(verbatim: cell)
+                                    .monospacedDigit()
+                                    .themeForeground(.gridText, native: HierarchicalShapeStyle.primary)
                             }
                         }
                     }
-                    .font(.caption)
-                    .lineLimit(1)
-                    .textSelection(.enabled)
-                    .padding(4)
                 }
-                .themeBackground(.gridBackground, native: Color.clear, in: RoundedRectangle(cornerRadius: 4))
-                if table.isTruncated {
-                    Text(String(
-                        format: String(localized: "%1$@ of more than %2$@ rows"),
-                        table.rows.count.formatted(),
-                        table.totalRowCount.formatted()
-                    ))
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                } else if table.hiddenRowCount > 0 {
-                    Text("\(table.rows.count) of ^[\(table.totalRowCount) row](inflect: true)")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
+                .font(.caption)
+                .lineLimit(1)
+                .textSelection(.enabled)
+                .padding(DashboardTileTableFit.padding)
             }
+            .themeBackground(.gridBackground, native: Color.clear, in: RoundedRectangle(cornerRadius: 4))
+            notice(shown: shown)
         }
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fit.height = $0 }
+        .background(alignment: .topLeading) { lineProbes }
+        .clipped()
+        .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in
+            fit.scrollerHeight = Self.legacyScrollerHeight
+        }
+    }
+
+    @ViewBuilder
+    private func notice(shown: Int) -> some View {
+        if table.isTruncated {
+            Text(String(
+                format: String(localized: "%1$@ of more than %2$@ rows"),
+                shown.formatted(),
+                table.totalRowCount.formatted()
+            ))
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+        } else if shown < table.totalRowCount {
+            Text("\(shown) of ^[\(table.totalRowCount) row](inflect: true)")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+    }
+
+    // Measured apart from the table: an empty column name draws a shorter header than a row.
+    private var lineProbes: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: "0")
+                .font(.caption)
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fit.lineHeight = $0 }
+            Text(verbatim: "0")
+                .font(.caption2)
+                .lineLimit(1)
+                .fixedSize()
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fit.noticeHeight = $0 }
+        }
+        .hidden()
+        .accessibilityHidden(true)
+    }
+
+    // A legacy horizontal scroller adds its height to the scroll view once the columns overflow. Held back whether or
+    // not they do: the rows shown set the column widths, so reserving it only on overflow flips between two counts.
+    private static var legacyScrollerHeight: CGFloat {
+        NSScroller.preferredScrollerStyle == .legacy
+            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+            : 0
+    }
+}
+
+struct DashboardTileTableFit: Equatable {
+    static let padding: CGFloat = 4
+    static let rowSpacing: CGFloat = 2
+    static let noticeSpacing: CGFloat = 4
+
+    var height: CGFloat = 0
+    var lineHeight: CGFloat = 0
+    var noticeHeight: CGFloat = 0
+    var scrollerHeight: CGFloat = 0
+
+    // nil until the table area and a line are measured.
+    func rowCount(kept: Int, isComplete: Bool) -> Int? {
+        guard height > 0, lineHeight > 0 else { return nil }
+        let space = height - scrollerHeight
+        if isComplete, rows(fitting: space) >= kept {
+            return kept
+        }
+        return min(kept, max(1, rows(fitting: space - noticeHeight - Self.noticeSpacing)))
+    }
+
+    private func rows(fitting space: CGFloat) -> Int {
+        let header = 2 * Self.padding + lineHeight
+        // Half a point of slack, so a row that fits exactly is not lost to rounding.
+        let count = (space - header + 0.5) / (lineHeight + Self.rowSpacing)
+        return max(0, Int(count.rounded(.down)))
     }
 }

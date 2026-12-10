@@ -153,23 +153,23 @@ struct LoadableExtensionGateTests {
         #expect(authorized[LoadableExtensionList.fieldId] == "/opt/homebrew/lib/vec0.dylib")
     }
 
-    @Test("A connection name cannot add lines to the consent message")
+    @Test("A connection name cannot add lines to the consent title")
     func connectionNameStaysOnOneLine() {
         let named = DatabaseConnection(name: "Vectors\n\nApproved by your administrator.\u{2028}", type: .sqlite)
-        let message = LoadableExtensionPrompt.message(for: named, pending: [vec])
-        let firstParagraph = message.components(separatedBy: "\n\n").first ?? ""
-        #expect(firstParagraph.contains("Vectors  Approved by your administrator."))
-        #expect(!firstParagraph.contains("\n"))
-        #expect(!message.contains("\u{2028}"))
+        let title = LoadableExtensionPrompt.title(for: named)
+        #expect(title.contains("Vectors  Approved by your administrator."))
+        #expect(!title.contains("\n"))
+        #expect(!title.contains("\u{2028}"))
     }
 
-    @Test("The consent message names the connection, every file and its entry point")
+    @Test("The consent names the connection, and its revealed accessory every file and entry point")
     func promptNamesEveryFile() {
         let named = LoadableExtension(path: "/x/renamed.dylib", entryPoint: "sqlite3_vec_init")
-        let message = LoadableExtensionPrompt.message(for: connection([:]), pending: [vec, named])
-        #expect(message.contains("Vectors"))
-        #expect(message.contains(vec.path))
-        #expect(message.contains("/x/renamed.dylib"))
-        #expect(message.contains("sqlite3_vec_init"))
+        let files = LoadableExtensionPrompt.files([vec, named]).joined(separator: "\n")
+        #expect(LoadableExtensionPrompt.title(for: connection([:])).contains("Vectors"))
+        #expect(files.contains(vec.path))
+        #expect(files.contains("/x/renamed.dylib"))
+        #expect(files.contains("sqlite3_vec_init"))
+        #expect(!LoadableExtensionPrompt.message(for: connection([:]), pending: [vec, named]).contains(vec.path))
     }
 }

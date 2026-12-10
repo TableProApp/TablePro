@@ -20,10 +20,10 @@ use super::session::SessionRecord;
 use super::steps::{Pushed, pushed};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
-use crate::api::key_flows::{KeyNoticeKind, SessionEnd};
+use crate::api::key_flows::{KeyNoticeKind, SessionEnd, SessionPhase};
 use crate::api::state::{KeyDevicePinRow, KeysSettled, Row, RowKey, RowRange, StateTxn, Table};
 use crate::api::transport::{DpopKey, RejectedCode, TransportError};
-use crate::keys::{HeldDeviceKeys, HeldObject, KeyService, OwnAccount, create_change};
+use crate::keys::{HeldDeviceKeys, HeldObject, KeyService, OwnAccount, create_change, key_teams};
 
 async fn scan_rows(txn: &mut dyn StateTxn, table: Table) -> Result<Vec<Row>, SyncError> {
     Ok(txn.scan(&RowRange::Table(table)).await?)
@@ -464,10 +464,22 @@ impl KeyService {
             }
         }
         self.write_merged(txn.as_mut(), &merged).await?;
+        // A team version the merge brought takes its holders from the key objects the device's pulls kept while it
+        // waited, in this commit: the team may send nothing new for a long time (E2E W12). A stale file judges its teams
+        // when its rebuild ends.
+        let mut judged = Vec::new();
+        if !self.is_rebuilding() {
+            for team in key_teams(txn.as_mut()).await? {
+                judged.push(self.judge_team(txn.as_mut(), team).await?);
+            }
+        }
         self.put_session(txn.as_mut(), record).await?;
         // The approver's view replaces what a file with no anchor held, so the anchor stops owing it with this commit.
         txn.settle_keys(KeysSettled::Reapproved);
         txn.commit().await?;
+        for judged in &judged {
+            self.tell_judged(judged).await?;
+        }
         Ok(Merging::Merged(merged))
     }
 
@@ -514,6 +526,9 @@ impl KeyService {
         record.sent.cancel = true;
         record.sent.revoke_owed = true;
         self.save_session(record).await?;
+        // Read again, the session says why it ended rather than reading as one the person cancelled (0102).
+        self.taken_back()
+            .insert(record.request, SessionPhase::Refused { code: error.code() });
         if error == KeysError::Conflict {
             self.raise_notice(KeyNoticeKind::Conflict {
                 scope: ScopeName::Personal,
@@ -607,7 +622,18 @@ impl KeyService {
         Ok(())
     }
 
-    // The approval of this key device at the highest `av` whose four objects the device holds.
+    // N: whether a pull brought an approval of the key device this session asked under.
+    pub(super) async fn holds_approval_for(&self, record: &SessionRecord) -> Result<bool, SyncError> {
+        let held = self.device_keys().await?;
+        let Some(keys) = held.pending.filter(|keys| keys.key_device == record.n.key_device) else {
+            return Ok(false);
+        };
+        let mut txn = self.begin().await?;
+        Ok(self.find_approval(txn.as_mut(), &keys).await?.is_some())
+    }
+
+    // The approval at the highest `av` with an `account` wrap to this key device; None until the device holds all four
+    // of that `av`'s objects.
     async fn find_approval(&self, txn: &mut dyn StateTxn, n: &DeviceKeys) -> Result<Option<Found>, SyncError> {
         let account = self.account();
         let mut avs: Vec<Version> = self

@@ -1,202 +1,252 @@
+import Combine
+import Foundation
 @testable import TablePro
-import XCTest
+import TableProFFI
+import Testing
 
+// The presenters are WindowOpener.shared's, so one case at a time.
 @MainActor
-final class WindowOpenerTests: XCTestCase {
-    private var openedRequests: [ConnectionFormRequest] = []
-    private var openedSettings: [SettingsRequest] = []
+@Suite(.serialized)
+struct WindowOpenerTests {
+    @MainActor
+    private final class Opened {
+        var requests: [ConnectionFormRequest] = []
+        var settings: [SettingsRequest] = []
+    }
 
-    override func setUp() async throws {
-        try await super.setUp()
-        _ = WelcomeRouter.shared.consumePendingRequest()
-        openedRequests = []
-        openedSettings = []
+    private let opened = Opened()
+
+    init() {
+        let opened = opened
         WindowOpener.shared.setWelcomePresenter {}
-        WindowOpener.shared.setConnectionFormPresenter { [weak self] request, _ in
-            self?.openedRequests.append(request)
+        WindowOpener.shared.setConnectionFormPresenter { request, _ in
+            opened.requests.append(request)
         }
         WindowOpener.shared.setIntegrationsActivityPresenter {}
-        WindowOpener.shared.setSettingsPresenter { [weak self] request in
-            self?.openedSettings.append(request)
+        WindowOpener.shared.setSettingsPresenter { request in
+            opened.settings.append(request)
         }
     }
 
-    override func tearDown() async throws {
-        _ = WelcomeRouter.shared.consumePendingRequest()
-        try await super.tearDown()
+    private func draft(of request: ConnectionFormRequest?) -> ConnectionFormDraft? {
+        guard case .create(let draftId) = request else {
+            Issue.record("Expected a create request")
+            return nil
+        }
+        return ConnectionFormDraftStore.shared.consume(draftId)
     }
 
-    func testNewConnectionRoutesTheChooserInsteadOfOpeningAWindow() {
+    @Test("New Connection asks the presenter at once for an editor with nothing chosen, which opens at the engine step")
+    func newConnectionOpensTheEditorAtTheEngineStep() {
         WindowOpener.shared.openConnectionForm()
 
-        guard case .chooseDatabaseType(let payload) = WelcomeRouter.shared.pendingRequest else {
-            return XCTFail("New Connection must queue a chooser request even with no window open")
+        #expect(opened.requests.count == 1)
+        guard case .create = opened.requests.first else {
+            Issue.record("Expected a create request")
+            return
         }
-        XCTAssertNil(payload.initialType)
-        XCTAssertTrue(openedRequests.isEmpty)
+        #expect(draft(of: opened.requests.first) == nil)
     }
 
-    func testPresentTypeChooserCarriesTheInitialType() {
-        WindowOpener.shared.presentTypeChooser(initialType: .sqlite) { _ in }
-
-        guard case .chooseDatabaseType(let payload) = WelcomeRouter.shared.pendingRequest else {
-            return XCTFail("Expected a chooser request")
-        }
-        XCTAssertEqual(payload.initialType, .sqlite)
-    }
-
-    func testChoosingATypeStagesTheDraftWithoutOpeningTheWindow() {
+    @Test("Each New Connection is an editor of its own")
+    func eachNewConnectionIsItsOwnEditor() {
+        WindowOpener.shared.openConnectionForm()
         WindowOpener.shared.openConnectionForm()
 
-        guard case .chooseDatabaseType(let payload) = WelcomeRouter.shared.pendingRequest else {
-            return XCTFail("Expected a chooser request")
-        }
-        payload.onSelected(.mysql)
-
-        XCTAssertTrue(openedRequests.isEmpty, "The window must not open while the chooser sheet is still up")
-
-        WindowOpener.shared.openStagedConnectionForm()
-
-        XCTAssertEqual(openedRequests.count, 1)
-        guard let request = openedRequests.first, case .create(let draftId) = request else {
-            return XCTFail("Expected a create request")
-        }
-        XCTAssertEqual(ConnectionFormDraftStore.shared.consume(draftId)?.type, .mysql)
+        #expect(opened.requests.count == 2)
+        #expect(opened.requests.first != opened.requests.last)
     }
 
-    func testEachStagedDraftOpensItsOwnWindow() {
+    @Test("Each staged draft opens its own editor")
+    func eachStagedDraftOpensItsOwnEditor() {
         WindowOpener.shared.stageConnectionFormDraft(type: .mysql)
         WindowOpener.shared.openStagedConnectionForm()
         WindowOpener.shared.stageConnectionFormDraft(type: .postgresql)
         WindowOpener.shared.openStagedConnectionForm()
 
-        XCTAssertEqual(openedRequests.count, 2)
-        XCTAssertNotEqual(openedRequests.first, openedRequests.last)
+        #expect(opened.requests.count == 2)
+        #expect(opened.requests.first != opened.requests.last)
+        #expect(draft(of: opened.requests.first)?.type == .mysql)
+        #expect(draft(of: opened.requests.last)?.type == .postgresql)
     }
 
-    func testTheStagedURLReachesTheWindowOpenedForIt() {
-        guard case .success(let parsed) = ConnectionURLParser.parse("mysql://sam:secret@shop.example.com:3306/shop")
-        else {
-            return XCTFail("The fixture URL must parse")
-        }
+    @Test("The staged URL reaches the editor opened for it")
+    func theStagedURLReachesTheEditor() throws {
+        let parsed = try ConnectionURLParser.parse("mysql://sam:secret@shop.example.com:3306/shop").get()
 
         WindowOpener.shared.stageConnectionFormDraft(parsedURL: parsed)
         WindowOpener.shared.openStagedConnectionForm()
 
-        guard let request = openedRequests.first, case .create(let draftId) = request else {
-            return XCTFail("Expected a create request")
-        }
-        let draft = ConnectionFormDraftStore.shared.consume(draftId)
-        XCTAssertEqual(draft?.parsedURL?.host, "shop.example.com")
-        XCTAssertEqual(draft?.parsedURL?.database, "shop")
+        let draft = draft(of: opened.requests.first)
+        #expect(draft?.parsedURL?.host == "shop.example.com")
+        #expect(draft?.parsedURL?.database == "shop")
     }
 
-    func testOpeningWithNothingStagedDoesNothing() {
+    @Test("Opening with nothing staged does nothing")
+    func openingWithNothingStagedDoesNothing() {
         WindowOpener.shared.openStagedConnectionForm()
 
-        XCTAssertTrue(openedRequests.isEmpty)
+        #expect(opened.requests.isEmpty)
     }
 
-    func testAStagedDraftIsOpenedOnlyOnce() {
+    @Test("A staged draft is opened only once")
+    func aStagedDraftIsOpenedOnlyOnce() {
         WindowOpener.shared.stageConnectionFormDraft(type: .mysql)
         WindowOpener.shared.openStagedConnectionForm()
         WindowOpener.shared.openStagedConnectionForm()
 
-        XCTAssertEqual(openedRequests.count, 1)
+        #expect(opened.requests.count == 1)
+        _ = draft(of: opened.requests.first)
     }
 
-    func testStagingASecondDraftDiscardsTheFirst() {
+    @Test("Staging a second draft discards the first")
+    func stagingASecondDraftDiscardsTheFirst() {
         WindowOpener.shared.stageConnectionFormDraft(type: .mysql)
         WindowOpener.shared.stageConnectionFormDraft(type: .postgresql)
         WindowOpener.shared.openStagedConnectionForm()
 
-        XCTAssertEqual(openedRequests.count, 1)
-        guard let request = openedRequests.first, case .create(let draftId) = request else {
-            return XCTFail("Expected a create request")
-        }
-        XCTAssertEqual(ConnectionFormDraftStore.shared.consume(draftId)?.type, .postgresql)
+        #expect(opened.requests.count == 1)
+        #expect(draft(of: opened.requests.first)?.type == .postgresql)
     }
 
-    func testEditingAConnectionRequestsThatConnectionsWindow() {
+    @Test("Editing a connection asks for that connection's editor")
+    func editingAConnectionAsksForItsEditor() {
         let connectionId = UUID()
 
         WindowOpener.shared.openConnectionForm(editing: connectionId)
 
-        XCTAssertEqual(openedRequests, [.edit(connectionId: connectionId)])
+        #expect(opened.requests == [.edit(connectionId: connectionId)])
     }
 
-    func testACallMadeBeforeItsPresenterIsRegisteredRunsOnceItArrives() {
+    @Test("Editing the same connection twice asks for the same editor")
+    func editingTheSameConnectionTwiceAsksForTheSameEditor() {
+        let connectionId = UUID()
+
+        WindowOpener.shared.openConnectionForm(editing: connectionId)
+        WindowOpener.shared.openConnectionForm(editing: connectionId)
+
+        #expect(opened.requests.count == 2)
+        #expect(opened.requests.first == opened.requests.last)
+    }
+
+    @Test("A call made before its presenter is registered runs once it arrives")
+    func aQueuedCallRunsOnceItsPresenterArrives() {
         let opener = WindowOpener()
-        var opened: [ConnectionFormRequest] = []
+        var requests: [ConnectionFormRequest] = []
         let connectionId = UUID()
 
         opener.openConnectionForm(editing: connectionId)
-        XCTAssertTrue(opened.isEmpty, "No presenter yet, so the call has to wait")
+        #expect(requests.isEmpty, "No presenter yet, so the call has to wait")
 
-        opener.setConnectionFormPresenter { request, _ in opened.append(request) }
+        opener.setConnectionFormPresenter { request, _ in requests.append(request) }
 
-        XCTAssertEqual(opened, [.edit(connectionId: connectionId)])
+        #expect(requests == [.edit(connectionId: connectionId)])
     }
 
     // Lets the windows migrate to AppKit one at a time.
-    func testRegisteringOneWindowDoesNotDiscardAnotherWindowsQueuedCall() {
+    @Test("Registering one presenter does not discard another's queued call")
+    func registeringOnePresenterKeepsAnothersQueuedCall() {
         let opener = WindowOpener()
-        var opened: [ConnectionFormRequest] = []
+        var requests: [ConnectionFormRequest] = []
         let connectionId = UUID()
 
         opener.openConnectionForm(editing: connectionId)
         opener.setWelcomePresenter {}
-        XCTAssertTrue(opened.isEmpty, "The connection form still has no presenter")
+        #expect(requests.isEmpty, "The connection editor still has no presenter")
 
-        opener.setConnectionFormPresenter { request, _ in opened.append(request) }
+        opener.setConnectionFormPresenter { request, _ in requests.append(request) }
 
-        XCTAssertEqual(opened, [.edit(connectionId: connectionId)])
+        #expect(requests == [.edit(connectionId: connectionId)])
     }
 
-    func testTheRequestedSettingsPaneReachesThePresenter() {
+    @Test("The requested Settings pane reaches the presenter")
+    func theRequestedSettingsPaneReachesThePresenter() {
         WindowOpener.shared.openSettings(tab: .plugins)
 
-        XCTAssertEqual(openedSettings, [.open(.root(.plugins))])
+        #expect(opened.settings == [.open(.root(.plugins))])
     }
 
-    func testOpeningSettingsWithoutAPaneAsksForNone() {
+    @Test("Opening Settings without a pane asks for none")
+    func openingSettingsWithoutAPaneAsksForNone() {
         WindowOpener.shared.openSettings()
 
-        XCTAssertEqual(openedSettings, [.open(nil)])
+        #expect(opened.settings == [.open(nil)])
     }
 
     // The pane used to travel through UserDefaults, so a queued call opened on whatever was stored.
-    func testASettingsCallQueuedBeforeItsPresenterKeepsItsPane() {
+    @Test("A Settings call queued before its presenter keeps its pane")
+    func aQueuedSettingsCallKeepsItsPane() {
         let opener = WindowOpener()
-        var opened: [SettingsRequest] = []
+        var settings: [SettingsRequest] = []
 
         opener.openSettings(tab: .ai)
-        XCTAssertTrue(opened.isEmpty, "No presenter yet, so the call has to wait")
+        #expect(settings.isEmpty, "No presenter yet, so the call has to wait")
 
-        opener.setSettingsPresenter { opened.append($0) }
+        opener.setSettingsPresenter { settings.append($0) }
 
-        XCTAssertEqual(opened, [.open(.root(.ai))])
+        #expect(settings == [.open(.root(.ai))])
     }
 
-    func testASettingsLinkRoutesItsPaneToThePresenter() async {
-        await LaunchIntentRouter.shared.route(.openSettings(.root(.mcp)))
+    // MARK: - Sign-in entry points, each landing on the sign-in sheet over Settings > Account
 
-        XCTAssertEqual(openedSettings, [.open(.root(.mcp))])
+    @Test("Sign-in asks Settings for its sheet, on tablepro.app or at the company server address")
+    func signInAsksSettingsForTheSheet() {
+        WindowOpener.shared.openAccountSignIn()
+        WindowOpener.shared.openAccountSignIn(entersCompanyServer: true)
+
+        #expect(opened.settings == [.signIn(entersCompanyServer: false), .signIn(entersCompanyServer: true)])
     }
 
-    func testABareSettingsLinkAsksForNoPane() async {
+    @Test("A license notice's Sign In opens the sign-in sheet, from Welcome or a feature gate")
+    func licenseNoticeSignsIn() {
+        LicenseNoticeAction.signIn.perform(referrer: .welcome)
+        LicenseNoticeAction.signIn.perform(referrer: .gate(feature: "sync"))
+
+        #expect(opened.settings == [.signIn(entersCompanyServer: false), .signIn(entersCompanyServer: false)])
+    }
+
+    @Test("Get Started's Sign In… opens the sign-in sheet, and its theme item Settings > Appearance")
+    func getStartedSignsIn() {
+        WelcomeGetStartedItem.Kind.signIn.perform(openSample: {})
+        WelcomeGetStartedItem.Kind.theme.perform(openSample: {})
+
+        #expect(opened.settings == [.signIn(entersCompanyServer: false), .open(.root(.appearance))])
+    }
+
+    @Test("The support ask's Sign In opens the sign-in sheet")
+    func supportAskSignsIn() {
+        SupportAskCoordinator.Environment.live.signIn()
+
+        #expect(opened.settings == [.signIn(entersCompanyServer: false)])
+    }
+
+    @Test("The Share sheet's Sign In… opens the sign-in sheet over Settings, not over the Share sheet")
+    func shareSheetSignsIn() {
+        let model = ShareSheetModel(
+            request: .query(title: "Report", sql: "SELECT 1", dialect: "MySQL"),
+            service: FakeShareService(),
+            isSignedIn: { false },
+            signInChanges: Empty().eraseToAnyPublisher(),
+            copyToClipboard: { _ in }
+        )
+
+        model.signIn()
+
+        #expect(opened.settings == [.signIn(entersCompanyServer: false)])
+        model.close()
+    }
+
+    @Test("A Settings link routes its pane to the presenter")
+    func aSettingsLinkRoutesItsPane() async {
+        await LaunchIntentRouter.shared.route(.openSettings(.root(.ai)))
+
+        #expect(opened.settings == [.open(.root(.ai))])
+    }
+
+    @Test("A bare Settings link asks for no pane")
+    func aBareSettingsLinkAsksForNoPane() async {
         await LaunchIntentRouter.shared.route(.openSettings(nil))
 
-        XCTAssertEqual(openedSettings, [.open(nil)])
-    }
-
-    func testEditingTheSameConnectionTwiceRequestsTheSameWindow() {
-        let connectionId = UUID()
-
-        WindowOpener.shared.openConnectionForm(editing: connectionId)
-        WindowOpener.shared.openConnectionForm(editing: connectionId)
-
-        XCTAssertEqual(openedRequests.count, 2)
-        XCTAssertEqual(openedRequests.first, openedRequests.last)
+        #expect(opened.settings == [.open(nil)])
     }
 }

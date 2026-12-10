@@ -19,6 +19,7 @@ pub(crate) fn registry() -> DriverRegistry {
     registry.register(Arc::new(tablepro_driver_cassandra::CassandraDriver));
     registry.register(Arc::new(tablepro_driver_clickhouse::ClickhouseDriver));
     registry.register(Arc::new(tablepro_driver_duckdb::DuckDbDriver));
+    registry.register(Arc::new(tablepro_driver_hana::HanaDriver));
     registry.register(Arc::new(tablepro_driver_mongodb::MongoDriver));
     registry.register(Arc::new(tablepro_driver_mssql::MssqlDriver));
     registry.register(Arc::new(tablepro_driver_mysql::MysqlDriver));
@@ -139,7 +140,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_nine_engines_of_the_first_windows_release_are_linked_in() {
+    fn the_ten_engines_of_the_first_windows_release_are_linked_in() {
         let registry = registry();
         let mut ids: Vec<&str> = registry.iter().map(|driver| driver.id()).collect();
         ids.sort_unstable();
@@ -150,6 +151,7 @@ mod tests {
                 "cassandra",
                 "clickhouse",
                 "duckdb",
+                "hana",
                 "mongodb",
                 "mssql",
                 "mysql",
@@ -170,7 +172,7 @@ mod tests {
                 .map(|driver| DriverInfo::of(driver.as_ref()).category)
         };
 
-        for id in ["mssql", "mysql", "postgres", "sqlite"] {
+        for id in ["hana", "mssql", "mysql", "postgres", "sqlite"] {
             assert_eq!(category(id), Some(EngineCategoryTag::Relational), "{id}");
         }
         assert_eq!(category("mongodb"), Some(EngineCategoryTag::Document));
@@ -206,6 +208,7 @@ mod tests {
             ("cassandra", TlsModeTag::Disable),
             ("clickhouse", TlsModeTag::Disable),
             ("duckdb", TlsModeTag::Disable),
+            ("hana", TlsModeTag::VerifyFull),
             ("mongodb", TlsModeTag::Disable),
             ("mssql", TlsModeTag::VerifyFull),
             ("mysql", TlsModeTag::Prefer),
@@ -224,7 +227,7 @@ mod tests {
             );
             assert_eq!(
                 info.supported_tls_modes.contains(&TlsModeTag::Prefer),
-                matches!(info.id.as_str(), "mysql" | "postgres"),
+                matches!(info.id.as_str(), "hana" | "mysql" | "postgres"),
                 "{}",
                 info.id
             );

@@ -7,6 +7,7 @@
 )]
 
 mod approvals;
+mod destinations;
 mod epochs;
 mod fixtures;
 mod harness;
@@ -17,7 +18,10 @@ mod moves;
 mod parts;
 mod pass;
 mod rules;
+mod sealed;
 mod state_file;
 mod status;
 mod stop;
 mod teams_only;
+mod transfers;
+mod wake;

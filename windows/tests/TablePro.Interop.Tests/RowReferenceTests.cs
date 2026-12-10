@@ -58,7 +58,7 @@ public sealed class RowReferenceTests
         using var keys = await database.Session.ReadTableKeysAsync(Child, cancel);
 
         Assert.True(keys.GetRowReferences(children, 2, null).IsEmpty);
-        using var sorted = await children.SortedAsync(0, ascending: false);
+        using var sorted = await children.SortedAsync(0, ascending: false, cancel);
         var choice = Assert.Single(keys.GetRowReferences(sorted, 0, null).Referenced);
         var rows = Assert.IsType<FollowedReference.Rows>(keys.Follow(sorted, 0, choice));
         Assert.Equal(new FilterValue.One(string.Empty), rows.Filter.Rules[0].Value);

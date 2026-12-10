@@ -2,7 +2,8 @@
 // `ConnectionBundleExporter.teamShareableSettings`, read by `DatabaseConnection(importing:)`), so every platform maps a
 // team copy one way. The bundle's values are the CloudKit record's, in the bundle's names, with the defaults left out:
 // no tunnel unless it is on, no TLS while it is off, and no TOTP, remote file or Safe Mode member at its default. A team
-// copy never carries startup commands, a tunnel command or Local only, and reads none: a teammate's copy runs nothing.
+// copy never carries startup commands or Local only, and reads none. Its tunnel command is a kubectl or AWS SSM preset
+// only, never a command line or an executable path (0126): a teammate's copy runs nothing the person did not approve.
 // A driver field goes out and comes in only when this build knows it as one a file may carry
 // (`field_trust::portable_fields`), as the Mac's exporter keeps them: a field a newer build added may be a secret or a
 // command. Nor does a team copy carry the credential and trust material of the device that wrote it, both ways: SSH
@@ -15,7 +16,7 @@ use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
 use tablepro_storage::field_trust::{FieldTrust, field_trust, portable_fields};
-use tablepro_storage::{DeviceOnly, SavedConnection, SshProfile};
+use tablepro_storage::{AwsTargetKind, DeviceOnly, SavedConnection, SshProfile, TunnelCommand, TunnelCommandMethod};
 use uuid::Uuid;
 
 use super::connection::{self, DriverNames};
@@ -59,6 +60,12 @@ const HOP_MEMBERS: [(&str, &str); 4] = [
 ];
 
 const SSL_MEMBERS: [(&str, &str); 1] = [("mode", "mode")];
+
+// The Mac's `TunnelCommandMethod` and `SSMTargetKind` raw values.
+const KUBECTL: &str = "kubectl";
+const AWS_SSM: &str = "awsSSM";
+const INSTANCE: &str = "instance";
+const TAG: &str = "tag";
 
 // Path members the Mac's bundle decoder requires (`ExportableSSHConfig`, `ExportableJumpHost`), and the TLS ones it
 // writes, which a team copy carries empty.
@@ -165,7 +172,106 @@ pub fn team_bundle(saved: &SavedConnection, profile: Option<&SshProfile>, names:
     if !fields.is_empty() {
         out.insert("additionalFields".to_owned(), Value::Object(fields));
     }
+    if let Some(tunnel) = saved.device.tunnel_command.as_ref().and_then(tunnel_bundle) {
+        out.insert("tunnelCommand".to_owned(), tunnel);
+    }
     Value::Object(out)
+}
+
+// A custom command never goes to a team, and a preset goes without this device's command line or executable.
+fn tunnel_bundle(tunnel: &TunnelCommand) -> Option<Value> {
+    let (method, members): (&str, Vec<(&str, &str)>) = match (tunnel.method, tunnel.aws_target_kind) {
+        (TunnelCommandMethod::Kubectl, _) => (
+            KUBECTL,
+            vec![
+                ("kubernetesResource", tunnel.kubernetes_resource.as_str()),
+                ("kubernetesNamespace", tunnel.kubernetes_namespace.as_str()),
+                ("kubernetesContext", tunnel.kubernetes_context.as_str()),
+            ],
+        ),
+        (TunnelCommandMethod::AwsSsm, AwsTargetKind::Instance) => (
+            AWS_SSM,
+            vec![
+                ("awsTargetKind", INSTANCE),
+                ("awsTarget", tunnel.aws_target.as_str()),
+                ("awsProfile", tunnel.aws_profile.as_str()),
+                ("awsRegion", tunnel.aws_region.as_str()),
+            ],
+        ),
+        (TunnelCommandMethod::AwsSsm, AwsTargetKind::Tag) => (
+            AWS_SSM,
+            vec![
+                ("awsTargetKind", TAG),
+                ("awsTagKey", tunnel.aws_tag_key.as_str()),
+                ("awsTagValue", tunnel.aws_tag_value.as_str()),
+                ("awsProfile", tunnel.aws_profile.as_str()),
+                ("awsRegion", tunnel.aws_region.as_str()),
+            ],
+        ),
+        (TunnelCommandMethod::Custom, _) => return None,
+    };
+    let mut out = Map::new();
+    out.insert("method".to_owned(), Value::from(method));
+    for (key, value) in members.into_iter().filter(|(_, value)| !value.is_empty()) {
+        out.insert(key.to_owned(), Value::from(value));
+    }
+    Some(Value::Object(out))
+}
+
+// A custom command, an unknown method or an unknown SSM target kind reads as no tunnel.
+fn team_tunnel(bundle: &Value) -> Option<TunnelCommand> {
+    let tunnel = bundle.get("tunnelCommand")?;
+    let member = |key: &str| text(tunnel, key).unwrap_or_default().to_owned();
+    let mut read = TunnelCommand {
+        method: TunnelCommandMethod::Custom,
+        command: String::new(),
+        executable_path: String::new(),
+        kubernetes_namespace: String::new(),
+        kubernetes_resource: String::new(),
+        kubernetes_context: String::new(),
+        aws_target_kind: AwsTargetKind::Instance,
+        aws_target: String::new(),
+        aws_tag_key: String::new(),
+        aws_tag_value: String::new(),
+        aws_profile: String::new(),
+        aws_region: String::new(),
+        unknown: BTreeMap::new(),
+    };
+    match text(tunnel, "method")? {
+        KUBECTL => {
+            read.method = TunnelCommandMethod::Kubectl;
+            read.kubernetes_resource = member("kubernetesResource");
+            read.kubernetes_namespace = member("kubernetesNamespace");
+            read.kubernetes_context = member("kubernetesContext");
+        }
+        AWS_SSM => {
+            read.method = TunnelCommandMethod::AwsSsm;
+            read.aws_target_kind = ssm_target_kind(tunnel)?;
+            match read.aws_target_kind {
+                AwsTargetKind::Instance => read.aws_target = member("awsTarget"),
+                AwsTargetKind::Tag => {
+                    read.aws_tag_key = member("awsTagKey");
+                    read.aws_tag_value = member("awsTagValue");
+                }
+            }
+            read.aws_profile = member("awsProfile");
+            read.aws_region = member("awsRegion");
+        }
+        _ => return None,
+    }
+    Some(read)
+}
+
+// An SSM preset an earlier build published names no kind and is an instance target.
+fn ssm_target_kind(tunnel: &Value) -> Option<AwsTargetKind> {
+    match tunnel.get("awsTargetKind").filter(|kind| !kind.is_null()) {
+        None => Some(AwsTargetKind::Instance),
+        Some(kind) => match kind.as_str()? {
+            INSTANCE => Some(AwsTargetKind::Instance),
+            TAG => Some(AwsTargetKind::Tag),
+            _ => None,
+        },
+    }
 }
 
 // `PortableSSLMode(carrying:)`, in the CloudKit record's names; a mode no build names checks as Required, so a team copy
@@ -187,7 +293,7 @@ fn ssl_mode(raw: Option<&str>) -> &'static str {
 }
 
 // A team item's bundle as a connection with id `id`. What the bundle has no place for (tags, group, project, favourite,
-// credential profile, SSH profile and every device-only setting) reads as the default.
+// credential profile, SSH profile and every device-only setting but the tunnel preset) reads as the default.
 pub fn team_connection(id: Uuid, bundle: &Value, names: DriverNames) -> SavedConnection {
     let mut wire = renamed(bundle, &MEMBERS, false);
     if let Some(ssh) = bundle.get("sshConfig") {
@@ -269,7 +375,10 @@ pub fn team_connection(id: Uuid, bundle: &Value, names: DriverNames) -> SavedCon
     if saved.host.trim().is_empty() {
         "localhost".clone_into(&mut saved.host);
     }
-    saved.device = DeviceOnly::default();
+    saved.device = DeviceOnly {
+        tunnel_command: team_tunnel(bundle),
+        ..DeviceOnly::default()
+    };
     saved
 }
 

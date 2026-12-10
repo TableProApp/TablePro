@@ -60,8 +60,7 @@ struct CoordinatorQueryRoutingTests {
         #expect(tabManager.pendingFocusTabId == tabManager.tabs[1].id)
     }
 
-    /// Holds the first request it is asked about and refuses it, so the run stops at the gate with no
-    /// driver behind it.
+    // Refuses the first request, so the run stops at the gate with no driver behind it.
     private actor RunRecordingGate: ExecutionGate {
         private var requests: [OperationRequest] = []
         private var waiters: [CheckedContinuation<OperationRequest, Never>] = []
@@ -103,8 +102,39 @@ struct CoordinatorQueryRoutingTests {
         #expect(request.connectionId == coordinator.connectionId)
     }
 
-    /// The drawer lists other connections' queries once the scope widens, and running one of those
-    /// against whatever is in front of the user is worse than the dead click this replaced.
+    // Running another connection's query against the tab in front is worse than a dead click.
+    @Test("A saved query's Run in New Tab runs it in a second tab and leaves the front tab alone", .timeLimit(.minutes(1)))
+    @MainActor
+    func savedQueryRunInNewTabRuns() async {
+        let (coordinator, tabManager) = makeCoordinator()
+        defer { coordinator.teardown() }
+        let gate = RunRecordingGate()
+        coordinator.executionGate = gate
+        tabManager.addTab(initialQuery: "SELECT 1", databaseName: "testdb")
+
+        coordinator.runFavoriteInNewTab(SQLFavorite(name: "Genres", query: "SELECT * FROM Genre"))
+
+        #expect(tabManager.tabs.count == 2)
+        #expect(tabManager.tabs[0].content.query == "SELECT 1")
+        #expect(tabManager.selectedTab?.content.query == "SELECT * FROM Genre")
+        let request = await gate.firstRequest()
+        #expect(request.sql == "SELECT * FROM Genre")
+    }
+
+    @Test("Opening a saved query fills an empty query tab and runs nothing")
+    @MainActor
+    func openingASavedQueryNeverRuns() {
+        let (coordinator, tabManager) = makeCoordinator()
+        defer { coordinator.teardown() }
+        tabManager.addTab(initialQuery: "", databaseName: "testdb")
+
+        coordinator.openFavoriteInNewTab(SQLFavorite(name: "Genres", query: "SELECT * FROM Genre"))
+
+        #expect(tabManager.tabs.count == 1)
+        #expect(tabManager.tabs[0].content.query == "SELECT * FROM Genre")
+        #expect(!coordinator.isSelectedTabBusy)
+    }
+
     @Test("A query from another connection goes to that connection, never into this tab list")
     @MainActor
     func routesAForeignQueryToItsOwnConnection() {
@@ -131,10 +161,7 @@ struct CoordinatorQueryRoutingTests {
         #expect(opened?.tabType == .query)
     }
 
-    /// Deleting a connection deletes its history with it, so an id that resolves to nothing means
-    /// the two stores disagree. Opening a window onto a connection that is gone is not a recovery.
-    /// A connection opened without a default database records its queries against "", which is not
-    /// the name of a database any tab can be browsing.
+    // A connection opened without a default database records its queries against "", which no tab browses.
     @Test("An entry recorded with no database still fills the tab in front")
     @MainActor
     func treatsAnEmptyDatabaseAsUnset() {
@@ -157,8 +184,7 @@ struct CoordinatorQueryRoutingTests {
         #expect(opened == nil)
     }
 
-    /// The execution gate drops a dispatch while a confirmation is already up, so a tab opened
-    /// before that check would sit there carrying a query that never ran.
+    // The gate drops a dispatch while a confirmation is up, so a tab opened first would hold a query that never ran.
     @Test("Run in New Tab opens no tab while a confirmation is already up")
     @MainActor
     func opensNoTabWhileAPromptIsUp() {
@@ -185,7 +211,7 @@ struct CoordinatorQueryRoutingTests {
         coordinator.openTabInNewWindow = { opened = $0 }
         coordinator.connectionExists = { _ in false }
         var reportedErrors = 0
-        coordinator.presentError = { _, _, _ in reportedErrors += 1 }
+        coordinator.presentError = { _, _ in reportedErrors += 1 }
 
         coordinator.openQuery(
             "SELECT * FROM Genre",

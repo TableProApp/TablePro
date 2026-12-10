@@ -152,6 +152,41 @@ struct SavedQueryCoreMirrorTests {
         #expect(journal.dirtyIds(for: .favorite).isEmpty)
     }
 
+    // R3 17: the Swift store's whole record won, and took back the SQL another device had changed.
+    @Test("A saved query both sides changed takes each side's changed field, and the Swift store's where both changed one")
+    func bothSidesChangedMergeByField() async throws {
+        let report = favorite("Report", createdAt: Date(timeIntervalSince1970: 1_000))
+        #expect(await storage.addFavorite(report))
+        await manager.pushToCore()
+        var record = try #require(try await coreContents().queries.first)
+        record.sql = "SELECT 2"
+        record.keyword = "core"
+        _ = try await fixture.core.savedQueries().writeRecords(write: SavedQueryRecordWrite(
+            queries: [record],
+            folders: [],
+            removedQueries: [],
+            removedFolders: []
+        ))
+        var edited = report
+        edited.name = "Report, renamed here"
+        edited.keyword = "mine"
+        #expect(await storage.updateFavorite(edited).succeeded)
+
+        await manager.pushToCore()
+
+        let merged = try #require(try await coreContents().queries.first)
+        #expect(merged.name == "Report, renamed here")
+        #expect(merged.sql == "SELECT 2")
+        #expect(merged.keyword == "mine")
+        let stored = await storage.fetchFavorite(id: report.id)
+        #expect(stored?.name == "Report, renamed here")
+        #expect(stored?.query == "SELECT 2")
+        #expect(stored?.keyword == "mine")
+        await manager.pushToCore()
+        let again = try #require(try await coreContents().queries.first)
+        #expect([again.name, again.sql, again.keyword] == [merged.name, merged.sql, merged.keyword])
+    }
+
     @Test("A deletion that reached the core before a crash, then one on the previous stable, leaves both gone")
     func deletionsOnBothSidesStayDeleted() async throws {
         let first = favorite("First", createdAt: Date(timeIntervalSince1970: 1_000))

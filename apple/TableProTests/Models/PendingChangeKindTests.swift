@@ -8,6 +8,23 @@ import Foundation
 import Testing
 
 struct PendingChangeKindTests {
+    @Test("A first row edit on a table or query tab is when the unsaved edits tip shows", arguments: [TabType.table, .query])
+    func firstRowEditStartsUnsavedEdits(tabType: TabType) {
+        #expect(PendingChangeKind.startsUnsavedRowEdits(from: nil, to: .data, tabType: tabType))
+        #expect(PendingChangeKind.startsUnsavedRowEdits(from: .file, to: .data, tabType: tabType))
+        #expect(!PendingChangeKind.startsUnsavedRowEdits(from: .data, to: .data, tabType: tabType))
+        #expect(!PendingChangeKind.startsUnsavedRowEdits(from: .data, to: nil, tabType: tabType))
+        #expect(!PendingChangeKind.startsUnsavedRowEdits(from: nil, to: .structure, tabType: tabType))
+        #expect(!PendingChangeKind.startsUnsavedRowEdits(from: nil, to: .file, tabType: tabType))
+    }
+
+    @Test("Other tabs keep their own commit bars", arguments: [
+        TabType.createTable, .usersRoles, .erDiagram, .objectSource,
+    ])
+    func otherTabsNeverStartUnsavedRowEdits(tabType: TabType) {
+        #expect(!PendingChangeKind.startsUnsavedRowEdits(from: nil, to: .data, tabType: tabType))
+    }
+
     private static let contentKinds: [TabType] = [
         .query, .table, .erDiagram, .serverDashboard, .insights, .objectSource,
     ]
@@ -178,5 +195,53 @@ struct PendingChangeKindTests {
         #expect(!PendingChangeKind.offersPreview(of: .file, hasDataChanges: false, previewsSchemaChanges: false))
         #expect(!PendingChangeKind.offersPreview(of: .principals, hasDataChanges: false, previewsSchemaChanges: false))
         #expect(!PendingChangeKind.offersPreview(of: nil, hasDataChanges: false, previewsSchemaChanges: false))
+    }
+
+    @Test("The count is the rows and table operations Save writes")
+    func dataCountsRowsAndTableOperations() {
+        #expect(Self.count(of: .data, rows: 3) == 3)
+        #expect(Self.count(of: .data, rows: 2, tableOperations: 1) == 3)
+        #expect(Self.count(of: .data, tableOperations: 2) == 2)
+        #expect(Self.count(of: .data) == nil)
+    }
+
+    // The Structure view saves the session; the Data view saves the rows while any are staged, the session otherwise.
+    @Test("A structure count follows what Save commits from the view on screen")
+    func structureCountFollowsTheView() {
+        #expect(Self.count(of: .structure, structure: 4, showsStructure: true) == 4)
+        #expect(Self.count(of: .structure, rows: 2, structure: 4, showsStructure: true) == 4)
+        #expect(Self.count(of: .structure, rows: 2, structure: 4, showsStructure: false) == 2)
+        #expect(Self.count(of: .structure, structure: 4, showsStructure: false) == 4)
+    }
+
+    // A diagram or a type tab saves ahead of the session and counts nothing, so the title keeps the verb.
+    @Test("Edits with no count of their own leave the verb")
+    func uncountedEditsLeaveTheVerb() {
+        #expect(Self.count(of: .structure, structure: 4, showsStructure: true, uncounted: true) == nil)
+        #expect(Self.count(of: .data, rows: 3, uncounted: true) == nil)
+        #expect(Self.count(of: .structure) == nil)
+    }
+
+    @Test("Kinds that commit one thing have no count", arguments: [PendingChangeKind.createTable, .principals, .file])
+    func singleCommitKindsHaveNoCount(kind: PendingChangeKind) {
+        #expect(Self.count(of: kind, rows: 3, tableOperations: 1, structure: 2) == nil)
+    }
+
+    private static func count(
+        of kind: PendingChangeKind?,
+        rows: Int = 0,
+        tableOperations: Int = 0,
+        structure: Int = 0,
+        showsStructure: Bool = false,
+        uncounted: Bool = false
+    ) -> Int? {
+        PendingChangeKind.commitCount(
+            of: kind,
+            rowChanges: rows,
+            tableOperations: tableOperations,
+            structureChanges: structure,
+            showsStructure: showsStructure,
+            hasUncountedSchemaEdits: uncounted
+        )
     }
 }

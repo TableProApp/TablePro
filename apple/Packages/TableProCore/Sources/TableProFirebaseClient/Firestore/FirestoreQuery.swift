@@ -48,7 +48,7 @@ public struct FirestoreCollectionTarget: Sendable, Equatable {
     }
 
     private static func invalid(_ table: String) -> FirebaseError {
-        .configuration(String(format: String(localized: "\"%@\" is not a collection path."), table))
+        .configuration(String(format: String(localized: "“%@” is not a collection path."), table))
     }
 }
 

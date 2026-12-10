@@ -111,7 +111,8 @@ struct TransportCloudSQLRow: View {
                 text: store.binding(\.cloudSQLProxy.serviceAccountKeyJSON),
                 language: .json,
                 row: editorRow,
-                store: store
+                store: store,
+                title: String(localized: "Service Account Key")
             )
         case .cloudSQLIAMAuth:
             TransportToggle(

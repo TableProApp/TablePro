@@ -30,6 +30,10 @@
     <!-- The tablepro command, which the same cargo build links beside the library (core/crates/ffi/src/command_line). -->
     <CommandLineName Condition="$(CoreRuntimeIdentifier.StartsWith('win-'))">tablepro-cli.exe</CommandLineName>
     <CommandLinePath Condition="'$(CommandLineName)' != ''">$([MSBuild]::NormalizePath('$(CargoTargetDirectory)', '$(CargoTriple)', '$(CargoProfileDirectory)', '$(CommandLineName)'))</CommandLinePath>
+    <HanaArchitecture Condition="'$(CoreRuntimeIdentifier)' == 'win-x64'">x64</HanaArchitecture>
+    <HanaArchitecture Condition="'$(CoreRuntimeIdentifier)' == 'win-arm64'">arm64</HanaArchitecture>
+    <HanaHelperName Condition="'$(HanaArchitecture)' != ''">tablepro-hana-helper.exe</HanaHelperName>
+    <HanaHelperPath Condition="'$(HanaArchitecture)' != ''">$([MSBuild]::NormalizePath('$(RepositoryRoot)', 'windows', '_build', 'hana', 'win-$(HanaArchitecture)', '$(HanaHelperName)'))</HanaHelperPath>
     <!-- The hybrid CRT, as Native AOT and the Windows App SDK link it: no VC++ redistributable on the machine (docs/decisions/0005-distribution.md). -->
     <CoreRustFlags Condition="$(CargoTriple.EndsWith('-windows-msvc'))">-C target-feature=+crt-static -C link-arg=/NODEFAULTLIB:libucrt.lib -C link-arg=/DEFAULTLIB:ucrt.lib</CoreRustFlags>
     <CoreBuildEnvironment Condition="'$(CoreRustFlags)' != ''">RUSTFLAGS=$(RUSTFLAGS) $(CoreRustFlags)</CoreBuildEnvironment>
@@ -37,9 +41,16 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="TablePro.Interop.Tests" />
+    <!-- The model's tests build a team's copy as the core hands one over, with no core loaded. -->
+    <InternalsVisibleTo Include="TablePro.App.Model.Tests" />
     <None Include="$(CoreLibraryPath)" Link="$(CoreLibraryName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
     <None Include="$(CommandLinePath)" Condition="'$(CommandLinePath)' != ''" Link="$(CommandLineName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(HanaHelperPath)" Condition="'$(HanaHelperPath)' != ''" Link="$(HanaHelperName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
+
+  <Target Name="BuildHanaHelper" BeforeTargets="BeforeBuild" Condition="'$(HanaArchitecture)' != '' And '$(SkipHanaBuild)' != 'true'">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(RepositoryRoot)windows/scripts/build-hana.ps1&quot; -Architecture $(HanaArchitecture)" />
+  </Target>
 
   <!-- Cargo reports its own errors and exits non-zero; its output is not MSBuild's error format. -->
   <Target Name="BuildCore" BeforeTargets="BeforeBuild" Condition="'$(SkipCoreBuild)' != 'true'">

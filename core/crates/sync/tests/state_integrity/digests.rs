@@ -11,8 +11,9 @@ use tablepro_records::limits::MAX_RECORD_BYTES;
 use tablepro_sync::api::device_store::{DeviceItem, HostDeviceStore};
 use tablepro_sync::api::ids::{ChangeTag, EpochId, KindName, RecordKey, ScopeName};
 use tablepro_sync::api::state::{
-    BaseRow, DeletedHistoryRow, Holder, KeyComparisonRow, KeyDevicePinRow, KeyEnvelopeRow, KeyObjectRow, KeyPendingRow,
-    KeyPinRow, KeyVersionRow, KeyVersionState, PendingFlow, Provider, Row, RowKey, Served, StoppedCause,
+    BaseRow, DeletedHistoryRow, FloorCopy, Holder, KeyComparisonRow, KeyDevicePinRow, KeyEnvelopeRow, KeyObjectRow,
+    KeyPendingRow, KeyPinRow, KeyVersionRow, KeyVersionState, PendingFlow, Provider, Row, RowKey, SealedFloorRow,
+    SealedIdRow, SealedMarkRow, SentRecord, Served, StoppedCause, Table,
 };
 use tablepro_sync::state::integrity::{key_digest, sync_digest};
 use tablepro_sync::state::state_name;
@@ -148,6 +149,84 @@ fn the_key_digest_frames_each_table_its_rows_and_their_values_as_0054_writes_the
     assert_eq!(key_digest(Provider::Service, &rows), sha256(&input));
     // An iCloud file has no key tables, so its key digest covers none.
     assert_eq!(key_digest(Provider::ICloud, &rows), sha256(&[]));
+}
+
+// 0114: a sealed record's floor, a wire id and the mark frame as every sync table does, after the tables of format 2.
+#[test]
+fn the_sync_digest_frames_a_floor_a_wire_id_and_a_mark_after_the_tables_of_format_2() {
+    let key = RecordKey::new(ScopeName::Personal, Kind::Connection, "A");
+    let rows = vec![
+        Row::SealedMark(SealedMarkRow {
+            scope: ScopeName::Personal,
+            epoch: EpochId(Uuid::from_u128(5)),
+        }),
+        Row::SealedId(SealedIdRow {
+            wire_id: "~W".to_owned(),
+            kind: KindName::of(Kind::Connection),
+            local_id: "A".to_owned(),
+            root: v(1),
+        }),
+        Row::SealedFloor(SealedFloorRow {
+            key: key.clone(),
+            copy: Some(FloorCopy {
+                kv: v(2),
+                rv: v(3),
+                wrote: true,
+                deleted: false,
+                fields: Some(serde_json::json!({"name": "A"})),
+            }),
+            sent: Some(SentRecord {
+                kv: v(2),
+                rv: v(4),
+                digest: [7; 32],
+            }),
+        }),
+    ];
+    let mut input = Vec::new();
+    for table in Table::SYNC {
+        let name = table.name();
+        match name {
+            "sealed_floors" => {
+                input.extend(framed(name, 1));
+                input.extend(value(b"personal"));
+                input.extend(value(b"connection"));
+                input.extend(value(b"A"));
+                input.extend(value(&2_u64.to_be_bytes()));
+                input.extend(value(&3_u64.to_be_bytes()));
+                input.extend(value(&1_u64.to_be_bytes()));
+                input.extend(value(&0_u64.to_be_bytes()));
+                // `sent`: its `kv`, its `rv` and its digest, each a value of its own.
+                let sent = [
+                    value(&2_u64.to_be_bytes()),
+                    value(&4_u64.to_be_bytes()),
+                    value(&[7; 32]),
+                ]
+                .concat();
+                input.extend(value(&sent));
+                input.extend(value(br#"{"name":"A"}"#));
+            }
+            "sealed_ids" => {
+                input.extend(framed(name, 1));
+                input.extend(value(b"~W"));
+                input.extend(value(b"connection"));
+                input.extend(value(b"A"));
+                input.extend(value(&1_u64.to_be_bytes()));
+            }
+            "sealed_marks" => {
+                input.extend(framed(name, 1));
+                input.extend(value(b"personal"));
+                input.extend(value(Uuid::from_u128(5).as_bytes()));
+            }
+            _ => input.extend(framed(name, 0)),
+        }
+    }
+    let names: Vec<&str> = Table::SYNC.iter().map(|table| table.name()).collect();
+
+    assert_eq!(sync_digest(&rows), sha256(&input));
+    assert_eq!(
+        names[names.len() - 4..],
+        ["sealed_floors", "sealed_ids", "sealed_marks", "zone_deletions"]
+    );
 }
 
 #[test]

@@ -95,6 +95,71 @@ struct ColumnTypeEmptyValueTests {
         #expect(PluginCellValue.entered(nil, columnType: .text(rawType: nil)) == .null)
     }
 
+    @Test(
+        "The word NULL, trimmed and in any case, is NULL where the type cannot hold those letters",
+        arguments: [
+            (ColumnType.integer(rawType: "INT"), "NULL"),
+            (.decimal(rawType: "DECIMAL(10,2)"), "null"),
+            (.date(rawType: "DATE"), " Null "),
+            (.timestamp(rawType: "TIMESTAMP"), "NULL\n"),
+            (.boolean(rawType: "BOOLEAN"), "NULL"),
+            (.text(rawType: "uuid"), "NULL"),
+            (.array(rawType: "integer[]", element: .integer(rawType: "integer")), "NULL"),
+            (.json(rawType: "JSONB"), "NULL"),
+            (.json(rawType: "JSON"), "Null"),
+            (.set(rawType: "SET('a','b')", values: ["a", "b"]), "NULL"),
+            (.enumType(rawType: "ENUM('','a')", values: ["", "a"]), "NULL"),
+            (.enumType(rawType: "ENUM", values: nil), "NULL")
+        ]
+    )
+    func nullWordIsNull(_ columnType: ColumnType, _ text: String) {
+        #expect(PluginCellValue.entered(text, columnType: columnType) == .null)
+    }
+
+    @Test(
+        "A column that can hold the word NULL keeps it as typed",
+        arguments: [
+            (ColumnType.text(rawType: "VARCHAR(10)"), "NULL"),
+            (.text(rawType: nil), " null"),
+            (.blob(rawType: "BYTEA"), "NULL"),
+            (.json(rawType: "JSONB"), "null"),
+            (.json(rawType: "JSON"), " null "),
+            (.enumType(rawType: "ENUM('NULL','a')", values: ["NULL", "a"]), "NULL"),
+            (.set(rawType: "SET('null','b')", values: ["null", "b"]), "NULL"),
+            (.enumType(rawType: nil, values: [" NULL ", "a"]), " NULL "),
+            (.integer(rawType: "INT"), "NULLS"),
+            (.integer(rawType: "INT"), "'NULL'")
+        ]
+    )
+    func nullWordStaysText(_ columnType: ColumnType, _ text: String) {
+        #expect(PluginCellValue.entered(text, columnType: columnType) == .text(text))
+    }
+
+    @Test("The word NULL stays text when the column's type is unknown")
+    func nullWordWithoutTypeStaysText() {
+        #expect(PluginCellValue.entered("NULL", columnType: nil) == .text("NULL"))
+    }
+
+    @Test("NULL typed into a Redis key's TTL is NULL, which persists the key")
+    func redisTTLTakesTheNullWord() {
+        let ttl = ColumnTypeClassifier().classify(rawTypeName: "RedisInt")
+        #expect(PluginCellValue.entered("NULL", columnType: ttl) == .null)
+    }
+
+    @Test("A NOT NULL column refuses the word NULL where it would be NULL, and keeps it as text where it is text")
+    func notNullColumnRefusesTheNullWord() {
+        let tableRows = TableRows.from(
+            queryRows: [[.text("1"), .text("2"), .text("a")]],
+            columns: ["qty", "n", "name"],
+            columnTypes: [.integer(rawType: "INT"), .integer(rawType: "INT"), .text(rawType: "VARCHAR(10)")],
+            columnNullable: ["qty": false, "name": false]
+        )
+
+        #expect(tableRows.enteredValue("NULL", forColumn: 0) == nil)
+        #expect(tableRows.enteredValue("null", forColumn: 1) == .null)
+        #expect(tableRows.enteredValue("NULL", forColumn: 2) == .text("NULL"))
+    }
+
     @Test("A table's enum labels decide whether its column has an empty value")
     func tableRowsMergeEnumLabels() {
         let tableRows = TableRows.from(

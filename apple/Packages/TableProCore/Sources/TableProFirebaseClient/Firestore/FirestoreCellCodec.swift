@@ -115,7 +115,7 @@ public enum FirestoreCell {
         default: example = typeName
         }
         return .configuration(String(
-            format: String(localized: "\"%@\" is not a valid %@. Example: %@"), text, typeName, example
+            format: String(localized: "“%@” is not a valid %@. Example: %@"), text, typeName, example
         ))
     }
 }

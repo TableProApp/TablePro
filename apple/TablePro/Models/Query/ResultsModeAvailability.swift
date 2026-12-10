@@ -5,20 +5,10 @@
 
 import Foundation
 
-/// Which result modes a tab can offer.
-///
-/// Pure so the switcher's segment set is decided once and asserted in tests, rather than duplicated
-/// as two hand-written pickers that drifted apart and each carried its own hardcoded width.
+// Which result modes a tab can offer, decided once for the toolbar switcher and View > Result View.
 enum ResultsModeAvailability {
-    /// Map is the only mode gated on what the result holds rather than on what kind of tab it is.
-    ///
-    /// Chart is offered whenever there are columns and explains itself inside the view when none of
-    /// them is numeric, which is the cheaper shape. Map does not follow it, because a geometry
-    /// column is rare: a Map segment on every result in the app would be permanent chrome for a
-    /// pane that almost never has anything to draw.
-    ///
-    /// Output follows Map's rule for the same reason, and only a query tab offers it: a statement with no columns
-    /// shows its output under the success message instead, where no switcher is needed.
+    // Chart explains itself inside the view when no column is numeric. Map and Output are gated on what the result holds,
+    // because a segment on every result for a pane that is almost never there is permanent chrome.
     static func modes(
         tabType: TabType?,
         hasTableName: Bool,
@@ -34,13 +24,8 @@ enum ResultsModeAvailability {
         return [.data, .json, .chart] + (hasSpatialColumn ? [.map] : []) + (hasServerOutput ? [.output] : [])
     }
 
-    /// The mode a tab should be on, given what it can currently offer.
-    ///
-    /// A mode that leaves `availableModes` takes its own switcher segment and all four View menu
-    /// items with it, and those items carry no key equivalent, so nothing would be left to press.
-    /// That stranded a tab for good when the next statement returned no columns, which a
-    /// succeeding non-SELECT does on every run. Reconciling costs nothing when the mode is still
-    /// offered, which is the overwhelmingly common case.
+    // A mode that leaves the offered set takes its segment and menu item with it, which stranded a tab for good when the
+    // next statement returned no columns.
     static func reconcile(_ mode: ResultsViewMode, availableModes: [ResultsViewMode]) -> ResultsViewMode {
         guard !availableModes.isEmpty else { return .data }
         return availableModes.contains(mode) ? mode : .data
@@ -48,7 +33,7 @@ enum ResultsModeAvailability {
 }
 
 extension ResultsViewMode {
-    /// JSON stays untranslated: it names a format, not a part of the interface.
+    // JSON stays untranslated: it names a format, not a part of the interface.
     var displayName: String {
         switch self {
         case .data:
@@ -63,6 +48,58 @@ extension ResultsViewMode {
             return String(localized: "Map")
         case .output:
             return String(localized: "Output")
+        }
+    }
+
+    // The view switcher's segments are symbols, so their help tag says what each shows, verb first.
+    var helpTag: String {
+        switch self {
+        case .data:
+            return String(localized: "Show the rows")
+        case .structure:
+            return String(localized: "Show the columns, indexes and keys")
+        case .json:
+            return String(localized: "Show the rows as JSON")
+        case .chart:
+            return String(localized: "Show the rows as a chart")
+        case .map:
+            return String(localized: "Show the rows on a map")
+        case .output:
+            return String(localized: "Show what the server printed")
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .data:
+            return "tablecells"
+        case .structure:
+            return "list.bullet.rectangle"
+        case .json:
+            return "curlybraces"
+        case .chart:
+            return "chart.bar.xaxis"
+        case .map:
+            return "map"
+        case .output:
+            return "text.bubble"
+        }
+    }
+
+    var shortcutAction: ShortcutAction {
+        switch self {
+        case .data:
+            return .showDataView
+        case .structure:
+            return .showStructureView
+        case .json:
+            return .showJSONView
+        case .chart:
+            return .showChartView
+        case .map:
+            return .showMapView
+        case .output:
+            return .showOutputView
         }
     }
 }

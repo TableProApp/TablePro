@@ -35,10 +35,12 @@ struct DatabaseTreeRowContext {
     var rowSize: SidebarRowSize = .medium
     var isExternalSchema: @MainActor (String, String) -> Bool = { _, _ in false }
     var objectKindTitle: @MainActor (SidebarObjectKind) -> String = { $0.pluralDisplayName }
+    var objectKindCount: @MainActor (SidebarObjectKind) -> Int? = { _ in nil }
     // Bare name or signature depends on the other rows in the section, which only the node builder sees.
     var routineDisplayLabel: @MainActor (DatabaseTreeRoutineRef) -> String = { $0.routine.name }
     // Follows the setting that lists partitions, so hidden partitions leave no count on the parent.
     var showsPartitions: Bool = true
+    var showsRowCounts: Bool = false
     // The engine's schema rows are databases attached beside the opened file, never one to switch to.
     var listsAttachedSchemas: Bool = false
     var showsObjectIcons: Bool = true
@@ -50,6 +52,7 @@ struct DatabaseTreeRowView: View {
     let isFavorite: Bool
     let context: DatabaseTreeRowContext
     let actions: DatabaseTreeRowActions
+    var sectionCount: Int?
 
     @State private var isHovered = false
 
@@ -69,6 +72,10 @@ struct DatabaseTreeRowView: View {
     @ViewBuilder
     private var rowContent: some View {
         switch node.kind {
+        case .favoritesSection:
+            sectionHeader(String(localized: "Favorites"))
+        case .favoriteTable(let ref):
+            tableRow(ref)
         case .recentSection:
             sectionHeader(String(localized: "Recent"))
         case .recentTable(let ref):
@@ -120,7 +127,7 @@ struct DatabaseTreeRowView: View {
         case .status(let status):
             statusRow(status)
         case .objectKindSection(let kind):
-            sectionHeader(context.objectKindTitle(kind))
+            sectionHeader(context.objectKindTitle(kind), count: sectionCount)
         case .containerObjectKindSection(let group):
             objectGroupRow(group.kind)
         case .hierarchicalSchemaSection(let schema):
@@ -138,11 +145,19 @@ struct DatabaseTreeRowView: View {
     }
 
     // No icon: AppKit draws the group row and its collapse control, and a glyph here would compete with the rows'.
-    private func sectionHeader(_ text: String) -> some View {
-        Text(text)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
+    private func sectionHeader(_ text: String, count: Int? = nil) -> some View {
+        HStack(spacing: 6) {
+            Text(text)
+                .lineLimit(1)
+            if let count {
+                Spacer(minLength: 4)
+                Text(count, format: .number)
+                    .monospacedDigit()
+            }
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .combine)
     }
 
     private func folderRow(_ ref: DatabaseTreeFolderRef) -> some View {
@@ -195,6 +210,7 @@ struct DatabaseTreeRowView: View {
             isPendingDelete: context.pendingDeletes.contains(ref),
             isFavorite: isFavorite,
             showsPartitionCount: context.showsPartitions,
+            rowCount: context.showsRowCounts ? ref.table.rowCount : nil,
             onToggleFavorite: { actions.toggleFavorite(ref) }
         )
     }

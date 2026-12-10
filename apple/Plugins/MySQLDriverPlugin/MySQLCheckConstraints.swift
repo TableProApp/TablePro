@@ -93,6 +93,12 @@ internal enum MySQLCheckConstraints {
             """
     }
 
+    // A clause that does not decode stays as the catalog gave it, escaped, which an add or a rename then refuses.
+    static func expression(fromCatalog clause: String, flavor: MySQLServerFlavor) -> String {
+        guard flavor == .mysql else { return clause }
+        return mysqlCatalogCheckClause(clause) ?? clause
+    }
+
     static func parse(createTable sql: String) -> [PluginCheckConstraintInfo] {
         guard let body = MySQLCreateTableScanner.firstGroup(in: Substring(sql)) else { return [] }
         return MySQLCreateTableScanner.topLevelElements(of: body).compactMap(checkConstraint(in:))
@@ -135,10 +141,12 @@ internal enum MySQLCheckConstraints {
         return !MySQLServerVersion.isAtLeast((8, 0, 19), banner: banner)
     }
 
+    // Under ANSI_QUOTES the server prints the name in double quotes (measured on MariaDB 13.0.2).
     private static func checkConstraint(in element: Substring) -> PluginCheckConstraintInfo? {
         var rest = element
         guard MySQLCreateTableScanner.consume("CONSTRAINT", from: &rest),
-              let name = MySQLCreateTableScanner.consumeBacktickName(from: &rest),
+              let name = MySQLCreateTableScanner.consumeBacktickName(from: &rest)
+                ?? MySQLCreateTableScanner.consumeQuotedName(from: &rest, quote: "\""),
               MySQLCreateTableScanner.consume("CHECK", from: &rest)
         else { return nil }
         rest = rest.drop(while: \.isWhitespace)

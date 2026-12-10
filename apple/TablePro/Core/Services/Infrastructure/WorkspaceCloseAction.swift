@@ -389,9 +389,6 @@ internal enum WorkspaceCloseAction {
         coordinator: MainContentCoordinator?
     ) {
         if let window {
-            if let group = window.tabGroup, group.selectedWindow !== window {
-                group.selectedWindow = window
-            }
             window.makeKeyAndOrderFront(nil)
             (window.contentViewController as? MainSplitViewController)?
                 .workspaces.select(workspace.connectionId)

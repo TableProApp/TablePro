@@ -3,6 +3,13 @@ import Foundation
 import Testing
 
 struct WhatsNewContentTests {
+    @Test("The window heads the notes with the release they name, and the changelog pointer with its own title")
+    @MainActor
+    func headingNamesTheRelease() {
+        #expect(WhatsNewView.heading(for: "TablePro 0.90.0") == String(format: String(localized: "What's New in %@"), "TablePro 0.90.0"))
+        #expect(WhatsNewView.heading(for: WhatsNewContent.changelogPointer.title) == String(localized: "What's New"))
+    }
+
     @Test("Takes the title from the leading heading and keeps the rest as body")
     func parsesTitleAndBody() {
         let content = WhatsNewContent.parse("""
@@ -18,8 +25,6 @@ struct WhatsNewContentTests {
         #expect(String(content.paragraphs[1].characters).contains("Row-number gutter"))
     }
 
-    /// Each line is its own point, so a whole-document parse that merged them into one block
-    /// would be wrong.
     @Test("Keeps each line as its own paragraph")
     func keepsLinesSeparate() {
         let content = WhatsNewContent.parse("# T\n\nOne.\nTwo.\nThree.\n")

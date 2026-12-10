@@ -85,7 +85,7 @@ enum DataGridValueEditor: Equatable {
         case .editText:
             return .mode(mode)
         case .viewText(let value):
-            return CellInteractionResolver.editsInPopover(value) ? .mode(mode) : nil
+            return EditorKindResolver.editsInPopover(value) ? .mode(mode) : nil
         default:
             return nil
         }

@@ -5,11 +5,11 @@ import Testing
 struct SettingsNavigationTests {
     @Test("The sidebar has four sections in the agreed order")
     func sectionsFollowTheAgreedOrder() {
-        #expect(SettingsNavigation.sections.map { $0.id } == [.app, .workspace, .integrations, .account])
+        #expect(SettingsNavigation.sections.map { $0.id } == [.app, .editing, .services, .account])
         #expect(SettingsNavigation.orderedPanes == [
-            .general, .appearance, .notifications, .keyboard,
-            .connections, .profiles, .sidebar, .editor, .data,
-            .ai, .mcp, .plugins,
+            .general, .appearance, .notifications,
+            .editor, .data, .keyboard,
+            .connections, .ai, .plugins,
             .sync, .account,
         ])
     }
@@ -31,11 +31,10 @@ struct SettingsNavigationTests {
     @Test("Sync is titled Sync, since it holds iCloud and TablePro Sync, and every pane has its own symbol")
     func titlesAndSymbols() {
         #expect(SettingsPane.sync.title == String(localized: "Sync"))
-        #expect(SettingsPane.mcp.title == "MCP")
+        #expect(SettingsPane.plugins.title == String(localized: "Plugins"))
         let symbols = SettingsPane.allCases.map(\.symbol)
         #expect(Set(symbols).count == symbols.count)
         #expect(SettingsPane.connections.symbol == "cylinder.split.1x2")
-        #expect(SettingsPane.mcp.symbol == "point.3.connected.trianglepath.dotted")
     }
 
     @Test("A url identifier round-trips to its pane")
@@ -44,6 +43,9 @@ struct SettingsNavigationTests {
             #expect(SettingsNavigation.pane(forURLIdentifier: pane.urlIdentifier) == pane)
         }
         #expect(SettingsNavigation.pane(forURLIdentifier: "license") == .account)
+        #expect(SettingsNavigation.pane(forURLIdentifier: "mcp") == .ai)
+        #expect(SettingsNavigation.pane(forURLIdentifier: "sidebar") == .general)
+        #expect(SettingsNavigation.pane(forURLIdentifier: "profiles") == .connections)
         #expect(SettingsNavigation.pane(forURLIdentifier: "plugins") == .plugins)
         #expect(SettingsNavigation.pane(forURLIdentifier: "nope") == nil)
     }
@@ -57,9 +59,9 @@ struct SettingsNavigationTests {
 
     @Test("Search matches titles and keywords, case-insensitively")
     func searchMatchesTitlesAndKeywords() {
-        #expect(SettingsNavigation.panes(matching: "theme") == [.appearance])
+        #expect(SettingsNavigation.panes(matching: "theme") == [.appearance, .data])
         #expect(SettingsNavigation.panes(matching: "shortcut") == [.keyboard])
-        #expect(SettingsNavigation.panes(matching: "MCP") == [.mcp])
+        #expect(SettingsNavigation.panes(matching: "MCP") == [.ai])
         #expect(SettingsNavigation.panes(matching: "sql format") == [.editor])
         #expect(SettingsNavigation.panes(matching: "license") == [.account])
         #expect(SettingsNavigation.panes(matching: "zzzznomatch").isEmpty)
@@ -82,15 +84,18 @@ struct SettingsNavigationTests {
         ("line numbers", [.editor]),
         ("themes", [.appearance]),
         ("manage themes", [.appearance]),
-        ("strip", [.sidebar]),
-        ("default layout", [.sidebar]),
-        ("view options", [.sidebar]),
-        ("json", [.data]),
-        ("password", [.profiles, .sync]),
+        ("strip", [.general]),
+        ("default layout", [.general]),
+        ("view options", [.general]),
+        ("json", [.appearance, .data]),
+        ("password", [.connections, .sync]),
         ("debugger", [.plugins]),
         ("long-running", [.notifications]),
-        ("Sidebar & Tabs", [.sidebar]),
+        ("Sidebar & Tabs", [.general]),
+        ("Profiles", [.connections, .sync]),
+        ("Extensions", [.plugins]),
         ("Apple Intelligence", [.ai]),
+        ("editor font", [.appearance]),
     ]
 
     @Test("Each unit's keywords find their pane", arguments: unitKeywordCases)
@@ -101,7 +106,7 @@ struct SettingsNavigationTests {
     @Test("A label the pane shows finds that pane or page")
     func visibleLabelsFindTheirPaneOrPage() {
         #expect(SettingsNavigation.panes(matching: "Saved Queries").contains(.sync))
-        #expect(SettingsNavigation.panes(matching: "Approved connections").contains(.mcp))
+        #expect(SettingsNavigation.panes(matching: "Approved connections").contains(.ai))
 
         let connections = SettingsNavigation.results(matching: "Forget All").first { $0.pane == .connections }
         #expect(connections?.pages.contains { $0.location == SettingsLocation(page: .trustedLinks) } == true)
@@ -126,7 +131,37 @@ struct SettingsNavigationTests {
 
     @Test("A pane that matches only its keywords lists no pages")
     func paneKeywordMatchListsNoPages() {
-        #expect(SettingsNavigation.results(matching: "vim") == [SettingsSearchResult(pane: .editor, pages: [])])
+        #expect(SettingsNavigation.results(matching: "shortcut") == [SettingsSearchResult(pane: .keyboard, pages: [])])
+    }
+
+    @Test("A row's alias lists the row under its pane, opening it with the row as the anchor")
+    func rowAliasListsTheRow() {
+        let row = SettingsSearchResult.Page(title: SettingsRow.keyBindings.title, location: SettingsLocation(row: .keyBindings))
+        #expect(SettingsNavigation.results(matching: "vim") == [SettingsSearchResult(pane: .editor, pages: [row])])
+    }
+
+    @Test("Every row is found by its label and lands on itself")
+    func everyRowIsFoundByItsLabel() {
+        for row in SettingsRow.all {
+            let result = SettingsNavigation.results(matching: row.title).first { $0.pane == row.location.pane }
+            #expect(result?.pages.contains { $0.location == SettingsLocation(row: row) } == true, "\(row.id.rawValue)")
+        }
+    }
+
+    @Test("A row's footnote finds it")
+    func rowDetailsAreSearchable() {
+        let result = SettingsNavigation.results(matching: "information_schema").first { $0.pane == .general }
+        #expect(result?.pages.map(\.location) == [SettingsLocation(row: .showSystemContainers)])
+    }
+
+    @Test("Row ids are unique and every row sits on a pane root or a page of its pane")
+    func rowIdsAreUnique() {
+        let ids = SettingsRow.all.map(\.id)
+        #expect(Set(ids).count == ids.count)
+        for row in SettingsRow.all {
+            #expect(row.location.routes.allSatisfy { $0.pane == row.location.pane })
+            #expect(SettingsRow.row(for: row.id) == row)
+        }
     }
 
     @Test("Every page is found by its title")
@@ -198,7 +233,7 @@ struct SettingsNavigationTests {
             return nil
         }
         #expect(panes == SettingsNavigation.orderedPanes)
-        #expect(rows.filter { $0 == .spacer(before: .workspace) || $0 == .spacer(before: .integrations) || $0 == .spacer(before: .account) }.count == 3)
+        #expect(rows.filter { $0 == .spacer(before: .editing) || $0 == .spacer(before: .services) || $0 == .spacer(before: .account) }.count == 3)
         #expect(rows.count == SettingsNavigation.orderedPanes.count + 3)
         #expect(rows.first == .pane(.general))
     }
@@ -210,5 +245,24 @@ struct SettingsNavigationTests {
             .pane(.appearance),
             .page(title: SettingsPage.manageThemes.title, location: SettingsLocation(page: .manageThemes)),
         ])
+    }
+
+    @Test("A hidden row is left out of the results while its pane still matches by other entries")
+    func hiddenRowsAreLeftOut() {
+        let shown = SettingsNavigation.results(matching: "Maximum row limit")
+        #expect(shown.first { $0.pane == .ai }?.pages.map(\.location) == [SettingsLocation(row: .mcpMaxRowLimit)])
+
+        let hidden = SettingsNavigation.results(matching: "Maximum row limit", hiding: SettingsRow.mcpGated)
+        #expect(hidden.first { $0.pane == .ai }?.pages.isEmpty ?? true)
+    }
+
+    @Test("Labels outside the row definitions stay searchable", arguments: [
+        ("Add Provider", SettingsPane.ai),
+        ("Connect a Client", SettingsPane.ai),
+        ("Status", SettingsPane.ai),
+        ("Font size", SettingsPane.appearance),
+    ])
+    func labelsOutsideRowsStaySearchable(query: String, pane: SettingsPane) {
+        #expect(SettingsNavigation.panes(matching: query).contains(pane))
     }
 }

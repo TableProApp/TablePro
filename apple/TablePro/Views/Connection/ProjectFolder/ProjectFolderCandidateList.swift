@@ -19,7 +19,7 @@ struct ProjectFolderCandidateList: View {
                     .tag(candidate.id)
             }
         }
-        .listStyle(.bordered)
+        .listStyle(.bordered(alternatesRowBackgrounds: false))
     }
 }
 
@@ -39,49 +39,34 @@ struct ProjectFolderCandidateRow: View {
                     .truncationMode(.middle)
                     .help(helpText)
                 Text(verbatim: provenance)
-                    .font(.subheadline)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                if let notes = Self.notes(for: candidate) {
+                    Text(verbatim: notes)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
             }
 
             Spacer(minLength: 8)
-
-            accessories
         }
         .padding(.vertical, 2)
     }
 
-    @ViewBuilder
-    private var accessories: some View {
-        HStack(spacing: 4) {
-            if candidate.placeholderSuspected {
-                accessory(
-                    "questionmark.circle.fill",
-                    label: String(localized: "Looks like a placeholder value"),
-                    tint: .orange
-                )
-            }
-            if let warning = candidate.warnings.first {
-                accessory("exclamationmark.triangle.fill", label: warning, tint: .orange)
-            }
-            if candidate.hasPassword {
-                accessory("key.fill", label: String(localized: "Password found"), tint: nil)
-            }
+    // What the scan noticed, said in the row rather than as colored marks with their meaning in a tooltip.
+    static func notes(for candidate: ScannedConnectionCandidate) -> String? {
+        var notes: [String] = []
+        if candidate.hasPassword {
+            notes.append(String(localized: "Password found"))
         }
-    }
-
-    @ViewBuilder
-    private func accessory(_ systemName: String, label: String, tint: Color?) -> some View {
-        let symbol = Image(systemName: systemName)
-            .imageScale(.medium)
-            .help(label)
-            .accessibilityLabel(label)
-        if let tint {
-            symbol.selectionAwareForeground(tint)
-        } else {
-            symbol.foregroundStyle(.secondary)
+        if candidate.placeholderSuspected {
+            notes.append(String(localized: "Looks like a placeholder value"))
         }
+        notes += candidate.warnings.prefix(1)
+        return notes.isEmpty ? nil : ListFormatter.localizedString(byJoining: notes)
     }
 
     private var snapshot: PluginMetadataSnapshot? {

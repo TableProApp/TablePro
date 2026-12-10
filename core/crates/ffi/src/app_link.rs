@@ -20,6 +20,7 @@ pub enum AppLinkInfo {
     },
     OpenSettings {
         pane: Option<String>,
+        page: Option<String>,
     },
     StartMcpServer,
 }
@@ -47,7 +48,7 @@ pub fn parse_app_link(link: String) -> Result<AppLinkInfo, CoreError> {
             connection_id: id(connection),
             sql,
         },
-        AppLink::OpenSettings { pane } => AppLinkInfo::OpenSettings { pane },
+        AppLink::OpenSettings { pane, page } => AppLinkInfo::OpenSettings { pane, page },
         AppLink::StartMcpServer => AppLinkInfo::StartMcpServer,
     })
 }
@@ -67,6 +68,17 @@ mod tests {
                 database: Some("app".to_owned()),
                 schema: None,
                 table: "users".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_settings_link_names_the_page_after_the_pane() {
+        assert_eq!(
+            parse_app_link("tablepro://settings/editor/keyboard".to_owned()).ok(),
+            Some(AppLinkInfo::OpenSettings {
+                pane: Some("editor".to_owned()),
+                page: Some("keyboard".to_owned()),
             })
         );
     }

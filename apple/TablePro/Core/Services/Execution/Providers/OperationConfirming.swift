@@ -45,10 +45,23 @@ internal protocol OperationConfirming: Sendable {
     func confirm(_ request: OperationConfirmationRequest) async -> Bool
 }
 
-/// What the user is shown before a statement runs. Everything here is a pure function of the
-/// request so the wording can be tested without presenting anything.
+// Pure functions of the request, so the wording is tested without presenting anything.
 internal enum OperationConfirmationPrompt {
-    internal static let confirmTitle = String(localized: "Execute")
+    internal static let confirmTitle = String(localized: "Run")
+
+    // Explicit keys: `String(localized:)` ignores inflection markup in a string built in code.
+    internal static func runTitle(statementCount: Int, changesData: Bool) -> String {
+        switch (statementCount == 1, changesData) {
+        case (true, true):
+            String(localized: "Run 1 Statement That Changes Data?")
+        case (false, true):
+            String(format: String(localized: "Run %lld Statements That Change Data?"), Int64(statementCount))
+        case (true, false):
+            String(localized: "Run 1 Statement?")
+        case (false, false):
+            String(format: String(localized: "Run %lld Statements?"), Int64(statementCount))
+        }
+    }
 
     internal static func statement(of request: OperationConfirmationRequest) -> String? {
         guard let sql = request.sql?.trimmingCharacters(in: .whitespacesAndNewlines), !sql.isEmpty else {
@@ -86,20 +99,19 @@ internal enum OperationConfirmationPrompt {
         }
     }
 
-    /// The line under a confirmation's heading, for a sheet that confirms without going through
-    /// the gate's own prompt, the table rebuild review among them.
+    // Also read by sheets that confirm outside the gate, the table rebuild review among them.
     internal static func subtitle(connectionName: String?, caller: OperationCaller) -> String {
         let connection = connectionName?.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let client = clientName(for: caller) else {
             guard let connection, !connection.isEmpty else {
                 return String(localized: "Review this before it runs.")
             }
-            return String(format: String(localized: "Runs on '%@'."), connection)
+            return String(format: String(localized: "Runs on “%@”."), connection)
         }
         guard let connection, !connection.isEmpty else {
             return String(format: String(localized: "%@ wants to run this."), client)
         }
-        return String(format: String(localized: "%1$@ wants to run this on '%2$@'."), client, connection)
+        return String(format: String(localized: "%1$@ wants to run this on “%2$@”."), client, connection)
     }
 
     internal static var destructiveDataWarning: String {
@@ -110,23 +122,18 @@ internal enum OperationConfirmationPrompt {
         request.isDestructive ? destructiveDataWarning : nil
     }
 
-    /// A rename has no statement to show: the driver builds it from the names, and two engines
-    /// perform it without SQL at all. The review dialog would render an empty box, so this case
-    /// stays an alert, which is what an alert is for.
+    // A rename has no statement to show (two engines rename without SQL), so it stays an alert.
     @MainActor
     internal static func makeAlert(for request: OperationConfirmationRequest) -> NSAlert {
-        let alert = NSAlert()
-        alert.messageText = request.operationDescription
-        alert.informativeText = [subtitle(of: request), destructiveWarning(of: request)]
-            .compactMap { $0 }
-            .joined(separator: "\n\n")
-        alert.alertStyle = request.isDestructive ? .critical : .warning
-        AlertHelper.addConfirmAndCancel(
-            to: alert,
-            confirmButton: confirmTitle,
-            cancelButton: String(localized: "Cancel")
-        )
-        return alert
+        // A check by eye before a statement runs: nothing takes Return, and a destructive one is red.
+        AlertHelper.makeAlert(AlertContent(
+            title: request.operationDescription,
+            message: [subtitle(of: request), destructiveWarning(of: request)]
+                .compactMap { $0 }
+                .joined(separator: "\n\n"),
+            kind: .approval(allow: confirmTitle, decline: String(localized: "Cancel"), allowIsDestructive: request.isDestructive),
+            style: request.isDestructive ? .critical : .warning
+        ))
     }
 
     private static func clientName(for caller: OperationCaller) -> String? {
@@ -178,9 +185,8 @@ internal struct AlertOperationConfirming: OperationConfirming {
         )
     }
 
-    /// A run started from a sheet, Import or Transfer To, is asked about on that sheet. An alert
-    /// begun on the window queues behind the sheet, and the sheet is waiting on the answer. An alert
-    /// or a decision still waiting for its own answer is never the parent.
+    // A run started from a sheet asks on that sheet: an alert on the window would queue behind a sheet waiting on it.
+    // An alert or a decision still waiting for its own answer is never the parent.
     internal static func frontmostSheet(of window: NSWindow) -> NSWindow {
         var frontmost = window
         while let sheet = frontmost.attachedSheet, !(sheet is NSPanel), !(sheet is ModalDecisionWindow) {

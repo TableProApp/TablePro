@@ -15,21 +15,21 @@ use async_trait::async_trait;
 use tablepro_records::cloudkit::record_type_of;
 
 use super::{PushReport, Pusher, Waits, zone};
-use crate::adapters::approval::{self, Queue, Tally};
+use crate::adapters::approval::{self, Earlier, Queue, Tally};
 use crate::adapters::categories::DeviceCategories;
 use crate::api::adapter::LocalChange;
 use crate::api::adapter::RecordAdapter;
 use crate::api::cloudkit::{CloudKitFailure, CloudKitTransport};
 use crate::api::control::{
     HeldRecord, HeldRecordReason, NewIdentityChoice, NewIdentityPlan, PassReason, RecordApproval, SyncCategories,
-    SyncControl, SyncPhase, SyncStatus,
+    SyncControl, SyncPhase, SyncStatus, Unsynced,
 };
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey};
 use crate::api::legacy::LegacyMirror;
 use crate::api::state::{
-    BaseRow, MovePhase, MoveRow, Provider, PushWait, Row, RowKey, RowRange, Standing, StateFiles, StateIdentity,
-    StateStore, SyncTrust, Table,
+    BaseRow, HeldReason, MovePhase, MoveRow, Provider, PushWait, Row, RowKey, RowRange, Standing, StateFiles,
+    StateIdentity, StateStore, SyncTrust, Table,
 };
 use crate::cloudkit::fetch::{Categories, FetchReport, Fetcher, SCOPE, listed_key, read_everything_again};
 use crate::cloudkit::legacy::{Context, LegacyLink};
@@ -37,6 +37,7 @@ use crate::engine::{Adapters, Clock, EngineEvents, Journal, JournalEntry, Journa
 use crate::moves::MoveFence;
 
 const MOVED: &str = "sync with iCloud once this device's data moved to TablePro Sync";
+const CLOSED: &str = "use an iCloud engine the app closed";
 
 // The Swift engine's fallback timer, for changes no CloudKit push announced.
 const FALLBACK: Duration = Duration::from_secs(15 * 60);
@@ -50,6 +51,8 @@ pub struct IcloudCopy {
     pub listed: Option<BTreeSet<RecordKey>>,
     // The connections the file recorded kept off sync: what was theirs never reads as this device's deletion.
     pub kept_off: BTreeSet<uuid::Uuid>,
+    // The deletions the zone sent this device's passes, which a move with no listing reads (0086).
+    pub deleted: BTreeSet<RecordKey>,
 }
 
 pub struct CloudKitParts {
@@ -135,10 +138,14 @@ pub struct CloudKitSync {
     waiting_logged: Mutex<Waiting>,
     legacy: Option<LegacyLink>,
     stale_move_dropped: AtomicBool,
+    // The app is done with the engine: no state file opens for it again.
+    closed: AtomicBool,
 }
 
-// The bases a move meets the service with, and the connections the file recorded kept off sync.
-pub async fn copy_rows(state: &dyn StateStore) -> Result<(Vec<BaseRow>, BTreeSet<uuid::Uuid>), SyncError> {
+// What a move meets the service with from the state file: the bases, the connections the file recorded kept off sync
+// and the deletions the zone sent. The account and the listing are the caller's. `refill_begun`: the engine's pass
+// already started the refill a restored or replaced file owes, which the scope row then tracks.
+pub async fn copy_rows(state: &dyn StateStore, refill_begun: bool) -> Result<IcloudCopy, SyncError> {
     let mut txn = state.begin().await?;
     let bases = txn
         .scan(&RowRange::Scope(Table::Bases, SCOPE))
@@ -162,7 +169,28 @@ pub async fn copy_rows(state: &dyn StateStore) -> Result<(Vec<BaseRow>, BTreeSet
             _ => None,
         })
         .collect();
-    Ok((bases, kept_off))
+    // A restored or replaced file's rows may be older than a record saved again since, until a refill read the zone.
+    let refills = (state.opened().sync_tables == SyncTrust::Refill && !refill_begun)
+        || matches!(txn.get(&RowKey::Scope(SCOPE)).await?, Some(Row::Scope(scope)) if scope.refill);
+    let deleted = if refills {
+        BTreeSet::new()
+    } else {
+        txn.scan(&RowRange::Scope(Table::ZoneDeletions, SCOPE))
+            .await?
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::ZoneDeletion(row) => Some(row.key),
+                _ => None,
+            })
+            .collect()
+    };
+    Ok(IcloudCopy {
+        account: None,
+        bases,
+        listed: None,
+        kept_off,
+        deleted,
+    })
 }
 
 fn identity(account: &str) -> StateIdentity {
@@ -202,11 +230,13 @@ impl CloudKitSync {
                 conflicts: 0,
                 held: 0,
                 queued_changes: 0,
+                unsynced: Unsynced::NONE,
             }),
             approvals_mark: Mutex::new(approval::tally(std::iter::empty()).mark),
             waiting_logged: Mutex::default(),
             legacy: None,
             stale_move_dropped: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
         }
     }
 
@@ -273,9 +303,21 @@ impl CloudKitSync {
         self.run_locked(&mut session, why).await
     }
 
+    // The app is done with the engine: it stops, the pass in flight ends, and the state file goes, opened for it no
+    // more, once what the pass left of a change to it landed.
+    pub async fn close(&self) {
+        self.stop.stop();
+        self.closed.store(true, Ordering::SeqCst);
+        self.session.lock().await.state = None;
+        self.files.settled().await;
+    }
+
     // The state file of the account this engine syncs, opened if no pass opened it yet: a move reads and marks it
     // whether or not iCloud ran in this process.
     async fn move_file(&self, session: &Session) -> Result<Option<Arc<dyn StateStore>>, SyncError> {
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(SyncError::NotAllowed { what: CLOSED });
+        }
         let state = match (&session.state, &session.account) {
             (Some(state), _) => Arc::clone(state),
             (None, Some(account)) => self.files.open(identity(account)).await?,
@@ -303,8 +345,7 @@ impl CloudKitSync {
             phase,
         }))
         .await?;
-        let _held = fence.hold().await?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(fence.hold().await?)).await?;
         Ok(())
     }
 
@@ -325,6 +366,31 @@ impl CloudKitSync {
         let session = self.session.lock().await;
         if let Some(state) = self.move_file(&session).await? {
             self.mark_move(state.as_ref(), MovePhase::Done, fence).await?;
+        }
+        Ok(())
+    }
+
+    // The move to TablePro Sync this file holds ends without a move back, since the person chose another provider
+    // (`Mover::end_moves`).
+    pub(crate) async fn end_move(
+        &self,
+        held: &std::collections::HashSet<RecordKey>,
+        ending: crate::moves::Ending,
+    ) -> Result<(), SyncError> {
+        let session = self.session.lock().await;
+        let Some(state) = self.move_file(&session).await? else {
+            return Ok(());
+        };
+        let mut txn = state.begin().await?;
+        if let Some(Row::Move(MoveRow {
+            target: Provider::Service,
+            phase,
+            ..
+        })) = txn.get(&RowKey::Move).await?
+            && ending.ends(phase)
+        {
+            crate::moves::reopen_for_icloud(txn.as_mut(), held).await?;
+            txn.commit().await?;
         }
         Ok(())
     }
@@ -377,37 +443,46 @@ impl CloudKitSync {
         Ok(())
     }
 
-    async fn bases_of(state: Option<Arc<dyn StateStore>>) -> Result<(Vec<BaseRow>, BTreeSet<uuid::Uuid>), SyncError> {
-        let Some(state) = state else {
-            return Ok((Vec::new(), BTreeSet::new()));
+    async fn rows_of(state: Option<Arc<dyn StateStore>>, session: &Session) -> Result<IcloudCopy, SyncError> {
+        // While the session holds a file, `move_file` hands back that one, and `stale_handled` says a pass began the
+        // refill it owed.
+        let refill_begun = session.state.is_some() && session.stale_handled;
+        let copy = match state {
+            Some(state) => copy_rows(state.as_ref(), refill_begun).await?,
+            None => IcloudCopy {
+                account: None,
+                bases: Vec::new(),
+                listed: None,
+                kept_off: BTreeSet::new(),
+                deleted: BTreeSet::new(),
+            },
         };
-        copy_rows(state.as_ref()).await
+        Ok(IcloudCopy {
+            account: session.account.clone(),
+            ..copy
+        })
     }
 
     // What the move meets the service's copies with, once the engine stopped: this device's CloudKit bases, and every
     // record the zone lists now, read from a full fetch that writes nothing, so a deletion made on iCloud after another
-    // device moved still shows. A zone that is gone, or another account signed in, lists nothing the move can trust,
-    // and no deletion is inferred.
+    // device moved still shows. A zone that is gone, or another account signed in, lists nothing the move can trust:
+    // the deletions the zone sent this device's passes stand in for the listing.
     pub async fn copy_for_move(&self) -> Result<IcloudCopy, SyncError> {
         let session = self.session.lock().await;
-        let (bases, kept_off) = Self::bases_of(self.move_file(&session).await?).await?;
+        let copy = Self::rows_of(self.move_file(&session).await?, &session).await?;
         let signed_in = self.transport.account_status().await?.user_record_name;
         let listed = match &session.account {
             Some(account) if *account == signed_in && !session.zone_removed => self.listing(account).await?,
             _ => None,
         };
-        Ok(IcloudCopy {
-            account: session.account.clone(),
-            bases,
-            listed,
-            kept_off,
-        })
+        Ok(IcloudCopy { listed, ..copy })
     }
 
-    // The move's copy while iCloud traffic is forbidden (0055: TablePro Sync forced with iCloud not allowed): the engine
-    // stops with no last pass and the file is marked moved, and the move meets the service with the state file's
-    // CloudKit bases alone. No zone is read, so no deletion made on iCloud is inferred; only what this device's bases
-    // record goes.
+    // The move's copy with no iCloud call, while iCloud traffic is forbidden (0055: TablePro Sync forced with iCloud
+    // not allowed) or once the last pass cannot run and the person goes ahead: the engine stops with no last pass and
+    // the file is marked moved, and the move meets the service with the state file's CloudKit bases and the deletions
+    // the zone sent its earlier passes. No zone is read, so a deletion made on iCloud since this device's last pass is
+    // not known.
     pub(crate) async fn copy_without_icloud(&self, fence: &MoveFence<'_>) -> Result<IcloudCopy, SyncError> {
         self.stop.stop();
         let session = self.session.lock().await;
@@ -424,13 +499,7 @@ impl CloudKitSync {
                 self.mark_move(state.as_ref(), MovePhase::Open, fence).await?;
             }
         }
-        let (bases, kept_off) = Self::bases_of(state).await?;
-        Ok(IcloudCopy {
-            account: session.account.clone(),
-            bases,
-            listed: None,
-            kept_off,
-        })
+        Self::rows_of(state, &session).await
     }
 
     async fn listing(&self, account: &str) -> Result<Option<BTreeSet<RecordKey>>, SyncError> {
@@ -519,10 +588,10 @@ impl CloudKitSync {
         };
         let (state, switched_from) = self.open(session, &account).await?;
         self.check_legacy(session, state.as_ref(), &account).await?;
-        // A record new to the device that the person approved whole, which a crash kept out of its store, goes in first.
+        // What an earlier build kept waiting lands before anything reads the stores (0114, Approvals).
         self.stop.check()?;
         let adapters = Adapters::new(self.adapters.clone());
-        self.queue(&state, &adapters).finish_decided().await?;
+        self.queue(&state, &adapters).settle_personal(Earlier::Land).await?;
         let mut report = CloudKitReport {
             account: account.clone(),
             switched_from,
@@ -854,7 +923,7 @@ impl CloudKitSync {
     }
 
     // The records held by id and the values waiting for the person.
-    async fn counts(&self, session: &Session) -> Option<(u32, Tally, Waiting)> {
+    async fn counts(&self, session: &Session) -> Option<(u32, Tally, Waiting, Unsynced)> {
         let state = session.state.as_ref()?;
         let mut txn = state.begin().await.ok()?;
         let held = txn.scan(&RowRange::Scope(Table::Held, SCOPE)).await.ok()?;
@@ -865,12 +934,17 @@ impl CloudKitSync {
             _ => None,
         }));
         let waiting = Waiting::of(held.iter().chain(&approvals));
-        Some((u32::try_from(held.len()).unwrap_or(u32::MAX), tally, waiting))
+        Some((
+            u32::try_from(held.len()).unwrap_or(u32::MAX),
+            tally,
+            waiting,
+            unsynced(&held),
+        ))
     }
 
     // A decision changed the values waiting and maybe a store: the counts and the app follow.
     async fn decided(&self, session: &Session) {
-        if let Some((_, tally, _)) = self.counts(session).await {
+        if let Some((_, tally, _, _)) = self.counts(session).await {
             self.take_tally(tally);
         }
         if let Some(events) = &self.events {
@@ -928,11 +1002,12 @@ impl CloudKitSync {
                 };
             }
         }
-        if let Some((held, _, _)) = &held {
+        if let Some((held, _, _, unsynced)) = &held {
             status.held = *held;
+            status.unsynced = *unsynced;
         }
         drop(status);
-        if let Some((_, tally, waiting)) = held {
+        if let Some((_, tally, waiting, _)) = held {
             let mut logged = lock(&self.waiting_logged);
             waiting.log(&logged);
             *logged = waiting;
@@ -943,6 +1018,24 @@ impl CloudKitSync {
             events.status_changed();
         }
     }
+}
+
+// A wait, as a value for the person or a kind this build does not know, is not counted.
+fn unsynced(held: &[Row]) -> Unsynced {
+    let mut unsynced = Unsynced::NONE;
+    for row in held {
+        if let Row::Held(row) = row {
+            match row.reason {
+                HeldReason::Unreadable | HeldReason::RefusedInRefill => unsynced.unreadable += 1,
+                HeldReason::Collides => unsynced.other += 1,
+                HeldReason::UnknownKind
+                | HeldReason::AwaitingApproval
+                | HeldReason::AwaitingDeviceApproval
+                | HeldReason::AwaitingStore => {}
+            }
+        }
+    }
+    unsynced
 }
 
 #[async_trait]

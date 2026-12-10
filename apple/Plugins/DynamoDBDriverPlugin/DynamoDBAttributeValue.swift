@@ -112,7 +112,7 @@ indirect enum DynamoDBAttributeValue: Sendable, Equatable {
         }
         guard let type = DynamoDBAttributeType(rawValue: tag) else {
             throw DynamoDBError.invalidResponse(
-                String(format: String(localized: "Unknown attribute type \"%@\""), tag)
+                String(format: String(localized: "Unknown attribute type “%@”"), tag)
             )
         }
         self = try Self.decode(type: type, payload: payload)

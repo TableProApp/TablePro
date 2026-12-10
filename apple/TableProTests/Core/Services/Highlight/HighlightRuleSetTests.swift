@@ -92,7 +92,7 @@ struct HighlightRuleDescriptionTests {
     @Test("An operator without a value reads as its name")
     func valuelessTitle() {
         let rule = HighlightRule(columnName: "notes", filterOperator: .isNull)
-        #expect(HighlightRuleDescription.condition(of: rule) == "notes is NULL")
+        #expect(HighlightRuleDescription.condition(of: rule) == "notes has no value (NULL)")
     }
 
     @Test("A long value is truncated in menu titles only")

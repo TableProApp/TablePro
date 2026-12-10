@@ -1,4 +1,5 @@
 import AppKit
+import TableProTestSupport
 import Testing
 
 @testable import TablePro
@@ -19,6 +20,14 @@ struct TableCommandKeyTests {
         override func keyDown(with event: NSEvent) { keyDowns += 1 }
     }
 
+    private final class NewlineAnsweringView: NSView {
+        var keyDowns = 0
+        var newlines = 0
+
+        override func keyDown(with event: NSEvent) { keyDowns += 1 }
+        override func insertNewline(_ sender: Any?) { newlines += 1 }
+    }
+
     private final class RailController: NSViewController {
         var opened = 0
 
@@ -27,8 +36,14 @@ struct TableCommandKeyTests {
     }
 
     private final class Rows: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate, NSTableViewDataSource {
+        let count: Int
+
+        init(count: Int = 3) {
+            self.count = count
+        }
+
         func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
-            item == nil ? 3 : 0
+            item == nil ? count : 0
         }
 
         func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
@@ -41,11 +56,15 @@ struct TableCommandKeyTests {
             NSTableCellView(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
         }
 
-        func numberOfRows(in tableView: NSTableView) -> Int { 3 }
+        func numberOfRows(in tableView: NSTableView) -> Int { count }
+
+        func tableView(_ tableView: NSTableView, objectValueFor tableColumn: NSTableColumn?, row: Int) -> Any? {
+            "row \(row)"
+        }
     }
 
     private enum Key {
-        case returnKey, enter, delete, forwardDelete, down
+        case returnKey, enter, delete, forwardDelete, down, pageUp, pageDown
 
         var code: KeyCode {
             switch self {
@@ -54,6 +73,8 @@ struct TableCommandKeyTests {
             case .delete: .delete
             case .forwardDelete: .forwardDelete
             case .down: .downArrow
+            case .pageUp: .pageUp
+            case .pageDown: .pageDown
             }
         }
 
@@ -64,7 +85,31 @@ struct TableCommandKeyTests {
             case .delete: "\u{7F}"
             case .forwardDelete: "\u{F728}"
             case .down: "\u{F701}"
+            case .pageUp: "\u{F72C}"
+            case .pageDown: "\u{F72D}"
             }
+        }
+    }
+
+    enum PagedList: CaseIterable {
+        case sidebar, rail, fieldDriven, checkbox, queryPlan, privilegeScope
+
+        @MainActor
+        func make() -> NSTableView {
+            switch self {
+            case .sidebar: SidebarOutlineView()
+            case .rail: WorkspaceRailOutlineView(frame: .zero)
+            case .fieldDriven: Self.focusable(FieldDrivenTableView())
+            case .checkbox: CheckboxOutlineView()
+            case .queryPlan: QueryPlanOutline()
+            case .privilegeScope: PrivilegeScopeOutline()
+            }
+        }
+
+        @MainActor
+        private static func focusable(_ table: FieldDrivenTableView) -> FieldDrivenTableView {
+            table.acceptsFocus = true
+            return table
         }
     }
 
@@ -172,11 +217,45 @@ struct TableCommandKeyTests {
         _ = window
     }
 
+    // AppKit animates a page in an outline, so the clip is read once it settles.
+    @Test("Page Down and Page Up scroll the list a page and keep its selection", arguments: PagedList.allCases)
+    func pageKeysScroll(_ list: PagedList) async throws {
+        let rows = Rows(count: 200)
+        let table = list.make()
+        let window = mount(table, in: NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 120)), rows: rows)
+        let clip = try #require(table.enclosingScrollView?.contentView)
+        let start = clip.bounds.origin.y
+        let page = clip.bounds.height - (table.enclosingScrollView?.verticalPageScroll ?? 0)
+
+        try press(.pageDown, modifiers: .function, in: table)
+        try await waitUntil { clip.bounds.origin.y == start + page }
+
+        #expect(table.selectedRowIndexes == IndexSet(integer: 1))
+
+        try press(.pageUp, modifiers: .function, in: table)
+        try await waitUntil { clip.bounds.origin.y == start }
+        _ = window
+    }
+
+    @Test("A list that routes only the page keys passes Return up as a key")
+    func pageOnlyListKeepsReturnAKey() throws {
+        let rows = Rows()
+        let outline = CheckboxOutlineView()
+        let container = NewlineAnsweringView(frame: NSRect(x: 0, y: 0, width: 200, height: 120))
+        let window = mount(outline, in: container, rows: rows)
+
+        try press(.returnKey, in: outline)
+
+        #expect(container.keyDowns == 1)
+        #expect(container.newlines == 0)
+        _ = window
+    }
+
     @Test("Return on the connections strip reaches its controller")
     func railReturnReachesController() throws {
         let rows = Rows()
         let controller = RailController()
-        let table = WorkspaceRailTableView(frame: .zero)
+        let table = WorkspaceRailOutlineView(frame: .zero)
         let window = mount(table, in: controller.view, rows: rows)
 
         try press(.returnKey, in: table)

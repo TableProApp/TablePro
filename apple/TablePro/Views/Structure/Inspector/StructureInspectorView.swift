@@ -10,6 +10,7 @@ import SwiftUI
 struct StructureInspectorView: View {
     let source: StructureInspectorSource
     let tableMetadata: TableMetadata?
+    var server: ServerIdentityPresentation?
 
     var body: some View {
         switch source {
@@ -18,7 +19,8 @@ struct StructureInspectorView: View {
                 StructureTablePropertiesView(
                     session: session,
                     changeManager: session.changeManager,
-                    tableMetadata: tableMetadata
+                    tableMetadata: tableMetadata,
+                    server: server
                 )
             }
         case .createTable(let draft):

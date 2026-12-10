@@ -8,7 +8,7 @@ use tablepro_keys::keys::Ed25519Public;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{EpochId, ScopeName};
 use tablepro_sync::api::key_flows::{
-    AccountFlows, HeldRestart, KeyApplied, KeyArrival, KeyChangeSet, KeyNoticeKind, KeyState, LockCause,
+    AccountFlows, HeldEnvelope, HeldRestart, KeyApplied, KeyArrival, KeyChangeSet, KeyNoticeKind, KeyState, LockCause,
     MemberKeyStatus, MemberKeys, OpenedEnvelope, PushBackVerdict, RestoreFlows, Roster, StopAction, StopFlows,
     StoppedDevice, TeamFlows, TeamKeys,
 };
@@ -58,6 +58,9 @@ impl TeamFlows for FakeKeyFlows {
             stopped_cause: if held.ended { None } else { held.stopped_cause },
             rotation_due: held.rotation_due,
             holder: held.holder,
+            holders_known: held.version.is_some(),
+            // A team this fake holds came with its roster.
+            roster_known: true,
             members: held
                 .members
                 .iter()
@@ -220,8 +223,12 @@ impl TeamFlows for FakeKeyFlows {
         Ok(())
     }
 
-    async fn credentials_to_rotate(&self, scope: ScopeName) -> Result<Vec<EnvelopeId>, SyncError> {
-        let _ = scope;
+    async fn credentials_to_rotate(
+        &self,
+        scope: ScopeName,
+        held: Vec<HeldEnvelope>,
+    ) -> Result<Vec<EnvelopeId>, SyncError> {
+        let _ = (scope, held);
         Ok(self.lock().credentials.clone())
     }
 
@@ -265,12 +272,19 @@ impl TeamFlows for FakeKeyFlows {
         })
     }
 
+    // Each arrival already carried the version in force, and no version record is kept, so the replay goes no further.
+    async fn team_replay(&self, id: TeamId, from: Option<Version>) -> Result<Option<Version>, SyncError> {
+        let _ = id;
+        Ok(from)
+    }
+
     async fn seal_team_envelope(
         &self,
         id: TeamId,
         envelope: EnvelopeId,
         secret: SecretString,
         dest: Value,
+        since: Option<Version>,
     ) -> Result<Value, SyncError> {
         let mut model = self.lock();
         require_approved(&model, "seal a team secret")?;
@@ -292,7 +306,11 @@ impl TeamFlows for FakeKeyFlows {
             what: "seal before a team key",
         })?;
         let _ = envelope;
-        Ok(fake_seal(kv, &json!({"secret": secret.expose_secret(), "dest": dest})))
+        let since = since.map_or(kv, |since| since.min(kv)).get();
+        Ok(fake_seal(
+            kv,
+            &json!({"secret": secret.expose_secret(), "dest": dest, "since": since}),
+        ))
     }
 
     async fn open_team_envelope(

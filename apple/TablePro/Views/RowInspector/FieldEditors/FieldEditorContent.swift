@@ -5,14 +5,13 @@
 
 import SwiftUI
 
-/// Every switch here is exhaustive on purpose. Two `default`-armed siblings once decided the font
-/// and the height, disagreed with the editor switch and shipped two fonts in one pane.
+// Every switch here is exhaustive on purpose. Two `default`-armed siblings once decided the font
+// and the height, disagreed with the editor switch and shipped two fonts in one pane.
 internal struct FieldEditorContent: View {
     internal let context: FieldEditorContext
     internal let kind: FieldEditorKind
     internal var onSetNull: (() -> Void)?
     internal var onSetDefault: (() -> Void)?
-    internal var onPopOut: ((String) -> Void)?
     internal var isExpanded = false
     internal var onTabStopChange: ((Bool) -> Void)?
 
@@ -24,8 +23,8 @@ internal struct FieldEditorContent: View {
         }
     }
 
-    /// A picker shows its pending state as its own selection, so replacing it with a pill would
-    /// take away the control that changes it back.
+    // A picker shows its pending state as its own selection, so replacing it with a pill would
+    // take away the control that changes it back.
     private var isPicker: Bool {
         switch kind {
         case .boolean, .enumPicker, .setPicker, .arrayElements, .vector: return true
@@ -34,8 +33,8 @@ internal struct FieldEditorContent: View {
         }
     }
 
-    /// Only an editor that reads `isExpanded` gets the control: on a fixed-size one it flipped an
-    /// icon and resized nothing. A pending NULL or DEFAULT pill has no editor on screen to grow.
+    // Only an editor that reads `isExpanded` gets the control: on a fixed-size one it flipped an
+    // icon and resized nothing. A pending NULL or DEFAULT pill has no editor on screen to grow.
     internal static func canExpand(kind: FieldEditorKind, state: FieldValueState) -> Bool {
         guard !state.isPending else { return false }
         switch kind {
@@ -46,14 +45,23 @@ internal struct FieldEditorContent: View {
         }
     }
 
-    /// Only the pill takes a height from here. Every editor owns its own, and forcing one on the
-    /// resizable ones from outside would stop the drag handle shrinking them past this floor.
+    // The kinds a value window shows; the others are short enough to edit in place.
+    internal static func opensWindow(kind: FieldEditorKind) -> Bool {
+        switch kind {
+        case .json, .phpSerialized, .binaryValue, .multiLine, .geometry, .image: return true
+        case .blobHex, .boolean, .enumPicker, .setPicker, .arrayElements, .vector, .singleLine:
+            return false
+        }
+    }
+
+    // Only the pill takes a height from here. Every editor owns its own, and forcing one on the
+    // resizable ones from outside would stop the drag handle shrinking them past this floor.
     private static func pillHeight(for kind: FieldEditorKind) -> CGFloat? {
         switch kind {
         case .json, .phpSerialized, .binaryValue: return 80
         case .image: return 200
         case .blobHex: return 60
-        case .multiLine: return ResizableFieldMetrics.defaultTextHeight
+        case .multiLine: return ResizableFieldMetrics.textHeightRange.lowerBound
         case .geometry(let descriptor): return pillHeight(for: descriptor.textEditorKind)
         case .boolean, .enumPicker, .setPicker, .arrayElements, .vector, .singleLine:
             return nil
@@ -64,18 +72,17 @@ internal struct FieldEditorContent: View {
     private var editor: some View {
         switch kind {
         case .json:
-            JsonEditorView(context: context, onPopOut: onPopOut, isExpanded: isExpanded)
+            JsonEditorView(context: context, isExpanded: isExpanded)
         case .phpSerialized:
-            PhpSerializedFieldView(context: context, onPopOut: onPopOut, isExpanded: isExpanded)
+            PhpSerializedFieldView(context: context, isExpanded: isExpanded)
         case .binaryValue(let format):
-            BinaryValueFieldView(context: context, format: format, onPopOut: onPopOut, isExpanded: isExpanded)
+            BinaryValueFieldView(context: context, format: format, isExpanded: isExpanded)
         case .image(let format):
             ImageFieldView(context: context, format: format)
         case .geometry(let descriptor):
             GeometryFieldView(
                 context: context,
                 descriptor: descriptor,
-                onPopOut: onPopOut,
                 isExpanded: isExpanded,
                 onTabStopChange: onTabStopChange
             )
@@ -98,7 +105,7 @@ internal struct FieldEditorContent: View {
         case .vector:
             VectorFieldEditorView(context: context, onSetNull: onSetNull, onSetDefault: onSetDefault)
         case .multiLine:
-            MultiLineEditorView(context: context, onPopOut: onPopOut, isExpanded: isExpanded)
+            MultiLineEditorView(context: context, isExpanded: isExpanded)
         case .singleLine:
             SingleLineEditorView(context: context)
         }
@@ -106,8 +113,8 @@ internal struct FieldEditorContent: View {
 }
 
 internal extension GeometryFieldDescriptor {
-    /// The kind the field would be without its Map segment. Expanding, the pending pill and the
-    /// text window all follow it, so a geometry field behaves like the editor under Text.
+    // The kind the field would be without its Map segment. Expanding, the pending pill and the
+    // text window all follow it, so a geometry field behaves like the editor under Text.
     var textEditorKind: FieldEditorKind {
         switch textEditor {
         case .multiLine: return .multiLine
@@ -117,7 +124,7 @@ internal extension GeometryFieldDescriptor {
     }
 }
 
-/// What a field shows in place of its editor once the user has asked for NULL or DEFAULT.
+// What a field shows in place of its editor once the user has asked for NULL or DEFAULT.
 internal struct PendingStatePill: View {
     @ObservedObject private var themeEngine = ThemeEngine.shared
     internal let state: FieldValueState

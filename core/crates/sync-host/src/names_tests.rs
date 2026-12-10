@@ -1,0 +1,159 @@
+use tablepro_sync::api::DeviceRowId;
+use uuid::Uuid;
+
+// The key sheets name each key device by the account's row that holds it, this Mac's by its own row; a key device no
+// row holds keeps no row, which the Mac shows as removed with its keys not changed yet, under the name of the row that
+// asked for it when this Mac approved it.
+#[test]
+fn a_key_device_takes_the_name_platform_and_row_of_the_row_that_holds_it() {
+    use tablepro_keys::encoding::KeyDeviceId;
+    use tablepro_sync::api::key_flows::AccountDevice;
+
+    let (mine, other, gone) = (
+        KeyDeviceId(Uuid::from_u128(1)),
+        KeyDeviceId(Uuid::from_u128(2)),
+        KeyDeviceId(Uuid::from_u128(3)),
+    );
+    let row = |id: &str, name: &str, key_device: Option<KeyDeviceId>| tablepro_account::Device {
+        id: id.to_owned(),
+        machine_id: "0".repeat(64),
+        platform: "macos".to_owned(),
+        name: name.to_owned(),
+        app_version: "1.0.0".to_owned(),
+        os_version: "26.1".to_owned(),
+        last_seen_at: chrono::DateTime::from_timestamp(1_800_000_000, 0).unwrap(),
+        licensed_at: None,
+        offline_until: None,
+        key_device: key_device.map(KeyDeviceId::to_wire),
+    };
+    let rows = super::DeviceRows::of(vec![
+        row("dev_a", "Lab (a)", None),
+        row("dev_b", "Lab (b)", Some(other)),
+        row("dev_c", "Lab (c)", None),
+    ]);
+    let key = |key_device, device: Option<&str>, requested_by: Option<&str>| AccountDevice {
+        key_device,
+        device: device.map(|id| DeviceRowId(id.to_owned())),
+        requested_by: requested_by.map(|id| DeviceRowId(id.to_owned())),
+        name: None,
+        platform: None,
+        added_at_us: None,
+        this_device: device.is_some(),
+        compared: false,
+    };
+
+    let this = rows.name(key(mine, Some("dev_a"), None));
+    let approved = rows.name(key(other, None, Some("dev_c")));
+    let removed = rows.name(key(gone, None, None));
+    let signed_out = rows.name(key(gone, None, Some("dev_c")));
+
+    assert_eq!(this.name.as_deref(), Some("Lab (a)"));
+    assert_eq!(this.platform.as_deref(), Some("macos"));
+    assert_eq!(approved.device, Some(DeviceRowId("dev_b".to_owned())));
+    assert_eq!(approved.name.as_deref(), Some("Lab (b)"));
+    assert_eq!((removed.device, removed.name), (None, None));
+    assert_eq!(
+        (signed_out.device, signed_out.name.as_deref()),
+        (None, Some("Lab (c)")),
+        "a key device that waits to be removed is named by the row that asked for it, and keeps no row"
+    );
+}
+
+// E2E F32: g read h's row before removing it. The removal review reads the rows again with h's gone, and still names
+// h's key devices as the Devices list did: the one h held by that row, and the one from before h's sign-out by the row
+// that asked for it. Neither gets a row back, so both still read as removed.
+#[test]
+fn a_key_device_whose_row_was_removed_keeps_the_name_the_engine_read_before() {
+    use tablepro_keys::encoding::KeyDeviceId;
+    use tablepro_sync::api::key_flows::AccountDevice;
+
+    let (mine, held, before_sign_out) = (
+        KeyDeviceId(Uuid::from_u128(1)),
+        KeyDeviceId(Uuid::from_u128(2)),
+        KeyDeviceId(Uuid::from_u128(3)),
+    );
+    let row = |id: &str, name: &str, key_device: KeyDeviceId| tablepro_account::Device {
+        id: id.to_owned(),
+        machine_id: "0".repeat(64),
+        platform: "macos".to_owned(),
+        name: name.to_owned(),
+        app_version: "1.0.0".to_owned(),
+        os_version: "26.1".to_owned(),
+        last_seen_at: chrono::DateTime::from_timestamp(1_800_000_000, 0).unwrap(),
+        licensed_at: None,
+        offline_until: None,
+        key_device: Some(key_device.to_wire()),
+    };
+    let key = |key_device, requested_by: Option<&str>| AccountDevice {
+        key_device,
+        device: None,
+        requested_by: requested_by.map(|id| DeviceRowId(id.to_owned())),
+        name: None,
+        platform: None,
+        added_at_us: None,
+        this_device: false,
+        compared: true,
+    };
+    let seen = super::SeenRows::default();
+    let before = seen.with(super::DeviceRows::of(vec![
+        row("dev_g", "Lab (g)", mine),
+        row("dev_h", "Lab (h)", held),
+    ]));
+    let listed_before = before.name(key(held, None));
+
+    let after = seen.with(super::DeviceRows::of(vec![row("dev_g", "Lab (g)", mine)]));
+    let held_after = after.name(key(held, None));
+    let older_after = after.name(key(before_sign_out, Some("dev_h")));
+    let unseen = super::SeenRows::default()
+        .with(super::DeviceRows::of(vec![row("dev_g", "Lab (g)", mine)]))
+        .name(key(held, None));
+
+    assert_eq!(
+        (listed_before.device.clone(), listed_before.name.as_deref()),
+        (Some(DeviceRowId("dev_h".to_owned())), Some("Lab (h)"))
+    );
+    assert_eq!((held_after.device, held_after.name.as_deref()), (None, Some("Lab (h)")));
+    assert_eq!(
+        (older_after.device, older_after.name.as_deref()),
+        (None, Some("Lab (h)"))
+    );
+    assert_eq!((unseen.device, unseen.name), (None, None));
+}
+
+// A new device's request is named by the row that wrote it, as the server serves it beside the request; its key device
+// is on no row yet. A request served with no row stays unnamed.
+#[test]
+fn an_approval_request_takes_the_name_and_platform_of_the_row_that_wrote_it() {
+    use tablepro_keys::encoding::RequestId;
+    use tablepro_sync::api::key_flows::ApprovalRequest;
+
+    let rows = super::DeviceRows::of(vec![tablepro_account::Device {
+        id: "dev_n".to_owned(),
+        machine_id: "0".repeat(64),
+        platform: "macos".to_owned(),
+        name: "Lab (n)".to_owned(),
+        app_version: "1.0.0".to_owned(),
+        os_version: "26.1".to_owned(),
+        last_seen_at: chrono::DateTime::from_timestamp(1_800_000_000, 0).unwrap(),
+        licensed_at: None,
+        offline_until: None,
+        key_device: None,
+    }]);
+    let request = |device: Option<&str>| ApprovalRequest {
+        request: RequestId(Uuid::from_u128(7)),
+        device: device.map(|id| DeviceRowId(id.to_owned())),
+        device_name: None,
+        platform: None,
+        requested_at_us: 0,
+        expires_at_us: 600_000_000,
+    };
+
+    let named = rows.name_request(request(Some("dev_n")));
+    let unknown = rows.name_request(request(Some("dev_gone")));
+    let unwritten = rows.name_request(request(None));
+
+    assert_eq!(named.device_name.as_deref(), Some("Lab (n)"));
+    assert_eq!(named.platform.as_deref(), Some("macos"));
+    assert_eq!((unknown.device_name, unknown.platform), (None, None));
+    assert_eq!((unwritten.device_name, unwritten.platform), (None, None));
+}

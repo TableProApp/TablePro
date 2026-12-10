@@ -30,6 +30,7 @@ internal struct CustomValueContentView: View {
     internal let stringLiteralPrefix: String
     internal let onCommit: (String) -> Void
     internal let onDismiss: () -> Void
+    internal var onDraftChange: ((String) -> Void)?
 
     @State private var mode: Mode
     @State private var text: String
@@ -40,13 +41,15 @@ internal struct CustomValueContentView: View {
         escapeStringLiteral: @escaping (String) -> String,
         stringLiteralPrefix: String = "",
         onCommit: @escaping (String) -> Void,
-        onDismiss: @escaping () -> Void
+        onDismiss: @escaping () -> Void,
+        onDraftChange: ((String) -> Void)? = nil
     ) {
         self.initialValue = initialValue
         self.escapeStringLiteral = escapeStringLiteral
         self.stringLiteralPrefix = stringLiteralPrefix
         self.onCommit = onCommit
         self.onDismiss = onDismiss
+        self.onDraftChange = onDraftChange
         let initial = Self.initialMode(
             of: initialValue, escapeStringLiteral: escapeStringLiteral, stringLiteralPrefix: stringLiteralPrefix
         )
@@ -103,6 +106,7 @@ internal struct CustomValueContentView: View {
         .padding(12)
         .frame(width: 300)
         .onAppear { isFieldFocused = true }
+        .onChange(of: resolvedSQL) { sql in onDraftChange?(sql) }
     }
 
     private var placeholder: String {

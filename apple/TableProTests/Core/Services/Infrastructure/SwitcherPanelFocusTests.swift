@@ -42,7 +42,7 @@ struct SwitcherPanelFocusTests {
             window.contentViewController = nil
             workspace.teardown()
         }
-        try #require(ToolbarSwitcherPresenter.anchor(in: window, MainWindowToolbar.connection, hiddenBy: nil) == nil)
+        try #require(ToolbarSwitcherPresenter.anchor(in: window, MainWindowToolbar.activity, hiddenBy: nil) == nil)
         #expect(window.makeFirstResponder(field))
 
         controller.openConnectionSwitcher()

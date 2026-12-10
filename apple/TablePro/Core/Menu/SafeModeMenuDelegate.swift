@@ -4,14 +4,10 @@
 //
 
 import AppKit
+import TableProUIModels
 
-/// The safe-mode level list, filled when it opens so the checkmark names the level the window is
-/// actually on. One class serves both surfaces that offer it, the Database menu's submenu and the
-/// toolbar's own control, so the two cannot describe different levels.
-///
-/// Built on the same shape as `SchemaMenuDelegate`, including the responder-chain lookup that
-/// resolves the window the chosen level will apply to. `NSMenu.delegate` is weak, so whoever
-/// builds a menu keeps the delegate alive alongside it.
+// The picker's four choices and its switch as one menu, filled on open so the checkmarks follow the window's level.
+// The Database menu and the toolbar's control share it; `NSMenu.delegate` is weak, so each builder keeps one alive.
 @MainActor
 final class SafeModeMenuDelegate: NSObject, NSMenuDelegate {
     private static let action = #selector(MainSplitViewController.setSafeModeLevel(_:))
@@ -21,31 +17,57 @@ final class SafeModeMenuDelegate: NSObject, NSMenuDelegate {
         Self.populate(menu, with: controller?.safeModeStatus)
     }
 
-    /// The levels the floor allows and, under them, why the rest are not there. Agent mode raising
-    /// the floor used to be silent here: every level was listed, a weaker one could be picked, and
-    /// the level on screen did not move. With no status, which is a window with no session, every
-    /// level is listed and validation dims them.
-    internal static func populate(_ menu: NSMenu, with status: SafeModeStatus?) {
+    // A choice the floor rules out is left out, and its reason closes the list. Each item carries the level it sets,
+    // so validation and the write read the same value; nil there dims it.
+    internal static func populate(_ menu: NSMenu, with status: SafeModeStatus?, proof: DeviceOwnerProof = .recent) {
         menu.removeAllItems()
-        for level in status?.offeredLevels ?? SafeModeLevel.allCases {
-            menu.addItem(item(for: level, current: status?.level))
+        let current = status?.level.presentation
+        let options = SafeModeOptions(allowedStoredValues: (status?.offeredLevels ?? SafeModeLevel.allCases).map(\.rawValue))
+        let asksForEveryStatement = current?.asksForEveryStatement ?? false
+        for tile in SafeModeTile.allCases where options.offers(tile) {
+            let target = options.choosing(tile, asksForEveryStatement: asksForEveryStatement).map(SafeModeLevel.init)
+            menu.addItem(tileItem(tile, target: target, isCurrent: current?.tile == tile, everyStatement: asksForEveryStatement, proof: proof))
         }
+        menu.addItem(.separator())
+        menu.addItem(everyStatementItem(current: current, options: options))
         guard let explanation = status?.floor?.explanation else { return }
         menu.addItem(.separator())
         menu.addItem(MenuFootnote.item(explanation))
     }
 
-    private static func item(for level: SafeModeLevel, current: SafeModeLevel?) -> NSMenuItem {
-        let item = NSMenuItem(title: level.displayName, action: action, keyEquivalent: "")
+    private static func tileItem(
+        _ tile: SafeModeTile,
+        target: SafeModeLevel?,
+        isCurrent: Bool,
+        everyStatement: Bool,
+        proof: DeviceOwnerProof
+    ) -> NSMenuItem {
+        let item = NSMenuItem(title: tile.title(proof: proof), action: action, keyEquivalent: "")
         item.target = nil
-        item.representedObject = level.rawValue
-        item.state = level == current ? .on : .off
-        item.setInformativeImage(NSImage(systemSymbolName: level.iconName, accessibilityDescription: nil))
+        item.representedObject = target?.rawValue
+        item.state = isCurrent ? .on : .off
+        item.toolTip = tile.detail(asksForEveryStatement: tile.asks && everyStatement)
+        item.setInformativeImage(NSImage(systemSymbolName: tile.symbolName(proof: proof), accessibilityDescription: nil))
         return item
     }
 
-    /// Keeps AppKit's key-equivalent search from rebuilding the menu on every modified keystroke,
-    /// which would walk the responder chain for items that carry no key equivalent.
+    // Moves between the two levels of the chosen Ask tile, so it is open only where the floor allows both.
+    private static func everyStatementItem(current: SafeModePresentation?, options: SafeModeOptions) -> NSMenuItem {
+        let item = NSMenuItem(title: everyStatementTitle, action: action, keyEquivalent: "")
+        item.target = nil
+        item.state = current?.asksForEveryStatement == true ? .on : .off
+        if let current, options.offersEveryStatementSwitch(at: current) {
+            item.representedObject = options.settingEveryStatement(!current.asksForEveryStatement, at: current)
+                .map { SafeModeLevel($0).rawValue }
+        }
+        return item
+    }
+
+    internal static var everyStatementTitle: String {
+        String(localized: "Ask for Every Statement")
+    }
+
+    // Stops AppKit's key-equivalent search from rebuilding a menu whose items carry no key equivalent.
     func menuHasKeyEquivalent(
         _ menu: NSMenu,
         for event: NSEvent,

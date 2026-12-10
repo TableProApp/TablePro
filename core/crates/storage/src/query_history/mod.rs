@@ -7,6 +7,7 @@ mod favourites_migration_tests;
 mod fixtures;
 mod history_connection;
 mod history_cursor;
+mod history_filter;
 mod history_page;
 mod history_query;
 mod host_entries;
@@ -48,6 +49,7 @@ use crate::unix_time::{from_unix, to_unix};
 pub use entry::Entry;
 pub use history_connection::HistoryConnection;
 pub use history_cursor::HistoryCursor;
+pub use history_filter::{HistoryFilter, HistoryRange, HistoryScope};
 pub use history_page::{HistoryPage, HistoryPageRequest, MAX_PAGE_SIZE};
 pub use history_query::HistoryQuery;
 pub use new_entry::NewEntry;
@@ -167,9 +169,11 @@ impl QueryHistory {
             }
             split::move_out(&pool, paths).await?;
             split::compact_if_owed(&pool, &path).await;
+            // A new file part way through its migrations looks like an older build's to the saved queries' store,
+            // which would migrate it alongside.
+            schema::migrate(&pool).await?;
             pool
         };
-        schema::migrate(&pool).await?;
         // A database made before the stamp, or whose row a hand edit removed, starts a generation.
         sqlx::query(
             "INSERT INTO store_identity (id, generation, sequence) VALUES (1, ?, 0) ON CONFLICT (id) DO NOTHING",

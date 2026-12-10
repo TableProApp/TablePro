@@ -4,22 +4,17 @@
 //
 
 import SwiftUI
+import TableProUIModels
 
-// Every sheet and alert the editor raises on its window, each bound to the store state that asks for it.
+// Every sheet and alert the form raises over the editor sheet, each bound to the store state that asks for it. The
+// engine step is the editor sheet's own, not one of these.
 struct ConnectionEditorPresentations: ViewModifier {
     @ObservedObject var store: ConnectionEditorStore
 
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: $store.isChoosingType) {
-                DatabaseTypeChooserSheet(
-                    purpose: .changeType,
-                    initialType: store.draft.type,
-                    onSelected: { choose($0) },
-                    onCancel: { store.isChoosingType = false }
-                )
-            }
-            .sheet(item: $store.sshProfileSheet) { sheet in
+            // A move that came while the sheet was open is checked once it closes, saved or not.
+            .sheet(item: $store.sshProfileSheet, onDismiss: { store.clearSecretsReadingAsMissing() }) { sheet in
                 sshProfileEditor(sheet)
             }
             .sheet(item: $store.credentialProfileToSave) { profile in
@@ -35,8 +30,10 @@ struct ConnectionEditorPresentations: ViewModifier {
                     store.pluginDiagnostic = nil
                 }
             }
-            .pluginInstallPrompt(for: $store.pluginInstallConnection, type: \.type) { _ in
-                store.test()
+            .onChange(of: store.exportRequest?.id) { _ in
+                guard let request = store.exportRequest else { return }
+                store.exportRequest = nil
+                Task { await ConnectionExportFlow.run(request.connections, in: store.window) }
             }
             .alert(
                 retypeTitle,
@@ -56,37 +53,38 @@ struct ConnectionEditorPresentations: ViewModifier {
             } message: { proposal in
                 Text(proposal.dropped.formatted(.list(type: .and)))
             }
-            .alert(
-                String(localized: "Save Failed"),
-                isPresented: Binding(
-                    get: { Self.alertsSaveError(store.saveError) },
-                    set: { if !$0 { store.saveError = nil } }
-                ),
-                presenting: store.saveError
-            ) { _ in
-                Button(String(localized: "OK"), role: .cancel) {
-                    store.saveError = nil
-                }
-            } message: { error in
-                Text(error.errorDescription ?? "")
-            }
-            .alert(
-                String(localized: "Delete Failed"),
-                isPresented: Binding(
-                    get: { store.deleteError != nil },
-                    set: { if !$0 { store.deleteError = nil } }
-                ),
-                presenting: store.deleteError
-            ) { _ in
-                Button(String(localized: "OK"), role: .cancel) {
-                    store.deleteError = nil
-                }
-            } message: { error in
-                Text(error.errorDescription ?? "")
-            }
+            .errorAlert(Binding(
+                get: {
+                    guard Self.alertsSaveError(store.saveError), let error = store.saveError else { return nil }
+                    return ErrorPresentation(
+                        title: String(localized: "Couldn't Save the Connection"),
+                        message: error.errorDescription ?? "",
+                        losesData: true
+                    )
+                },
+                set: { if $0 == nil { store.saveError = nil } }
+            ))
+            .errorAlert(Binding(
+                get: {
+                    guard store.duplicateFailed else { return nil }
+                    return ErrorPresentation(
+                        title: String(localized: "Couldn't Duplicate the Connection"),
+                        message: String(localized: "The copy could not be saved. Check disk space and permissions, then try again.")
+                    )
+                },
+                set: { if $0 == nil { store.duplicateFailed = false } }
+            ))
+            .errorAlert(Binding(
+                get: {
+                    store.deleteError.map {
+                        ErrorPresentation(title: String(localized: "Couldn't Delete the Connection"), message: $0.errorDescription ?? "")
+                    }
+                },
+                set: { if $0 == nil { store.deleteError = nil } }
+            ))
     }
 
-    // An invalid field already has its place: Save focuses it and the commit bar names it.
+    // An invalid field already has its place: Save focuses it and the footer names it.
     static func alertsSaveError(_ error: ConnectionEditorSaveError?) -> Bool {
         guard let error else { return false }
         switch error {
@@ -98,15 +96,6 @@ struct ConnectionEditorPresentations: ViewModifier {
     private var retypeTitle: String {
         guard let proposal = store.pendingRetype else { return "" }
         return String(format: String(localized: "Changing to %@ removes:"), proposal.to.displayName)
-    }
-
-    // The same install question Welcome asks after its chooser, then the retype, which confirms what it drops.
-    private func choose(_ type: DatabaseType) {
-        store.isChoosingType = false
-        Task { @MainActor in
-            guard await DatabaseTypeInstallCheck.ensureInstalled(type, window: store.window) else { return }
-            store.requestRetype(to: type)
-        }
     }
 
     @ViewBuilder

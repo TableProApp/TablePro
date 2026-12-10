@@ -1,21 +1,15 @@
 import AppKit
 import SwiftUI
 
-/// The one owner of what a bottom status bar looks like, so every bar has the same height and material.
+// The one owner of what a bottom status bar looks like, so every bar has the same height and material.
 enum StatusBarChrome {
-    /// Measured off Finder's own status bar through the accessibility API.
+    // Measured off Finder's own status bar through the accessibility API.
     static let height: CGFloat = 28
     static let horizontalPadding: CGFloat = 10
     static let clusterSpacing: CGFloat = 8
-
-    /// A small bordered button takes its height from its glyph (18 to 21pt), so one box keeps every control in a bar at one height.
-    static func controlIconHeight(besideTitle: Bool) -> CGFloat {
-        besideTitle ? 12 : 14
-    }
 }
 
-/// `NSVisualEffectView` rather than a flat colour because a bar is window chrome: AppKit desaturates
-/// the material when the window stops being key, and a `Color` never does.
+// A material, not a flat color: AppKit desaturates it when the window stops being key, and a `Color` never does.
 private struct StatusBarMaterial: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
@@ -54,10 +48,5 @@ private struct StatusBarChromeModifier: ViewModifier {
 extension View {
     func statusBarChrome() -> some View {
         modifier(StatusBarChromeModifier())
-    }
-
-    /// Height only: the glyph keeps its size and its width, so no control gets wider or narrower.
-    func statusBarControlIcon(besideTitle: Bool) -> some View {
-        frame(height: StatusBarChrome.controlIconHeight(besideTitle: besideTitle))
     }
 }

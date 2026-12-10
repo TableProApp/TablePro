@@ -133,8 +133,8 @@ struct MultiRowEditStateFieldAbsenceTests {
 
         let identity = try #require(state.fields.first)
         let nick = try #require(state.fields.last)
-        #expect(!InspectorFieldListView.isFieldEditable(identity, kind: FieldEditorResolver.resolve(field: identity), rowIsEditable: true))
-        #expect(InspectorFieldListView.isFieldEditable(nick, kind: FieldEditorResolver.resolve(field: nick), rowIsEditable: true))
+        #expect(!InspectorFieldListView.isFieldEditable(identity, kind: EditorKindResolver.resolve(field: identity), rowIsEditable: true))
+        #expect(InspectorFieldListView.isFieldEditable(nick, kind: EditorKindResolver.resolve(field: nick), rowIsEditable: true))
     }
 
     @Test("The inspector's read-only columns are the generated ones and the ones the driver declares immutable")

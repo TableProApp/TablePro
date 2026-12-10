@@ -457,20 +457,9 @@ extension MCPConnectionBridge {
             )
         @unknown default:
             throw DatabaseAccessError.invalidArgument(
-                String(format: String(localized: "Unknown explain variant '%@'. This database offers: %@."),
+                String(format: String(localized: "Unknown explain variant “%@”. This database offers: %@."),
                        variant.id, variants.map(\.id).joined(separator: ", "))
             )
-        }
-    }
-
-    private static func runsStatement(_ variant: ExplainVariant) -> Bool {
-        switch variant.step {
-        case .sqlPrefix:
-            return variant.sqlPrefix.uppercased().contains("ANALYZE")
-        case .driver(let runsStatement):
-            return runsStatement
-        @unknown default:
-            return false
         }
     }
 
@@ -481,12 +470,12 @@ extension MCPConnectionBridge {
         first: ExplainVariant
     ) throws -> ExplainVariant {
         let offered = variants.map(\.id).joined(separator: ", ")
-        let running = variants.filter(runsStatement)
+        let running = variants.filter(\.runsStatement)
         let chosen: ExplainVariant
         if let id {
             guard let variant = variants.first(where: { $0.id == id }) else {
                 throw DatabaseAccessError.invalidArgument(
-                    String(format: String(localized: "Unknown explain variant '%@'. This database offers: %@."), id, offered)
+                    String(format: String(localized: "Unknown explain variant “%@”. This database offers: %@."), id, offered)
                 )
             }
             chosen = variant
@@ -507,7 +496,7 @@ extension MCPConnectionBridge {
         throw DatabaseAccessError.invalidArgument(
             String(
                 format: String(
-                    localized: "The '%1$@' variant does not run the statement. Leave 'analyze' off, or pass one that does: %2$@."
+                    localized: "The “%1$@” variant does not run the statement. Leave 'analyze' off, or pass one that does: %2$@."
                 ),
                 chosen.id,
                 running.map(\.id).joined(separator: ", ")
@@ -521,7 +510,7 @@ extension MCPConnectionBridge {
                 "id": .string(variant.id),
                 "label": .string(variant.label),
                 "sql_prefix": .string(variant.sqlPrefix),
-                "runs_statement": .bool(runsStatement(variant))
+                "runs_statement": .bool(variant.runsStatement)
             ])
         })
     }

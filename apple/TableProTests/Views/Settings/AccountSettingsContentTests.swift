@@ -1,5 +1,6 @@
 import Foundation
 @testable import TablePro
+import TableProFFI
 import Testing
 
 struct AccountSettingsContentTests {
@@ -121,6 +122,21 @@ struct AccountSettingsContentTests {
         #expect(!Self.make(AccountState()).removedFromAccount)
     }
 
+    // E2E 0.89.0-beta.4: nothing on the pane said the Mac signed in with its license key, or offered the account's own.
+    @Test("A license key's sign-in says so on the pane, and only once a token said it")
+    func signedInWithALicenseKey() {
+        let keyed = Self.make(AccountState(isSignedIn: true, entitlement: Self.entitlement(), signInMethod: .licenseKey))
+        let interactive = Self.make(AccountState(isSignedIn: true, entitlement: Self.entitlement(), signInMethod: .interactive))
+        let unread = Self.make(AccountState(isSignedIn: true, entitlement: Self.entitlement()))
+        let signedOut = Self.make(AccountState(signInMethod: .licenseKey))
+
+        #expect(keyed.signedInWithLicenseKey)
+        #expect(keyed.identity == .account(name: "Ada", email: "ada@m16.example", isSignedIn: true))
+        #expect(!interactive.signedInWithLicenseKey)
+        #expect(!unread.signedInWithLicenseKey)
+        #expect(!signedOut.signedInWithLicenseKey)
+    }
+
     @Test("A lifetime starter-tier license reads as Pro with a Lifetime status, owned personally, with the personal billing page")
     func starterLifetime() throws {
         let content = Self.make(AccountState(
@@ -136,7 +152,7 @@ struct AccountSettingsContentTests {
         #expect(plan.owner == "Personal")
         #expect(plan.status == .lifetime)
         #expect(plan.billing == URL(string: "http://account.localhost:5284/billing"))
-        #expect(!content.isFree)
+        #expect(content.freePlanPurchase == nil)
         #expect(content.notices.isEmpty)
         let verification = try #require(content.verification)
         #expect(verification.verifiedAt == Self.now.addingTimeInterval(-2 * 60 * 60))
@@ -200,11 +216,15 @@ struct AccountSettingsContentTests {
         #expect(try #require(online.plans.first).title == "Pro, Monthly")
     }
 
-    @Test("A signed-in account without licenses is on Free")
-    func free() {
-        let content = Self.make(AccountState(isSignedIn: true, entitlement: Self.entitlement([]), refresh: .succeeded(Self.now)))
+    @Test("A signed-in account without licenses is on Free, and its plan section offers Buy a License for Settings")
+    func free() throws {
+        let state = Self.withCoreGate(AccountState(isSignedIn: true, entitlement: Self.entitlement([]), refresh: .succeeded(Self.now)))
+        let content = Self.make(state)
 
-        #expect(content.isFree)
+        let purchase = try #require(content.freePlanPurchase)
+        #expect(purchase.referrer == .settings)
+        #expect(purchase.title == "Buy a License")
+        #expect(purchase.url == LicensePurchase.url(.settings, state: state))
         #expect(content.plans.isEmpty)
     }
 
@@ -344,7 +364,7 @@ struct AccountSettingsContentTests {
 
         #expect(content.notices == [.verificationFailed(message: AccountError.network("offline").friendlyDescription)])
         #expect(content.plans.isEmpty)
-        #expect(!content.isFree)
+        #expect(content.freePlanPurchase == nil)
     }
 
     @Test("device_limit_reached hides the plan and offers to choose a device")
@@ -353,7 +373,7 @@ struct AccountSettingsContentTests {
 
         #expect(content.notices == [.deviceLimit])
         #expect(content.plans.isEmpty)
-        #expect(!content.isFree)
+        #expect(content.freePlanPurchase == nil)
     }
 
     @Test("Plans, cycles, statuses and roles the app does not know read as neutral text")
@@ -481,7 +501,7 @@ struct AccountSettingsContentTests {
     func deviceDetail() {
         let lastSeen = Date().addingTimeInterval(-3 * Self.day)
         let thisMac = AccountDeviceText.detail(system: "macOS 27.0", lastSeenAt: lastSeen, isThisDevice: true)
-        #expect(thisMac == AccountDeviceText.detail(system: "This Mac · macOS 27.0", lastSeenAt: Date()))
+        #expect(thisMac == AccountDeviceText.detail(system: "This Mac, macOS 27.0", lastSeenAt: Date()))
 
         let other = AccountDeviceText.detail(system: "macOS 15.1", lastSeenAt: lastSeen, isThisDevice: false)
         #expect(other == AccountDeviceText.detail(system: "macOS 15.1", lastSeenAt: lastSeen))
@@ -504,6 +524,6 @@ struct AccountSettingsContentTests {
         let withoutLicenses = Self.make(AccountState(
             isSignedIn: true, entitlement: Self.entitlement([]), refresh: .succeeded(Self.now), server: Self.companyServer
         ))
-        #expect(!withoutLicenses.isFree)
+        #expect(withoutLicenses.freePlanPurchase == nil)
     }
 }

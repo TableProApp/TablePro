@@ -13,6 +13,7 @@ import SwiftUI
 import TableProEditorKit
 import TableProPluginKit
 import TableProSQLGrammar
+import TableProUIModels
 
 enum DiscardAction {
     case refresh
@@ -27,6 +28,24 @@ enum DiscardAction {
     case columnVisibility
     case run
     case containerChange
+
+    var consequence: String {
+        switch self {
+        case .refresh: String(localized: "Refresh reloads the rows.")
+        case .sort: String(localized: "Sorting reloads the rows.")
+        case .pagination: String(localized: "Another page replaces these rows.")
+        case .filter: String(localized: "Filtering reloads the rows.")
+        case .resultSwitch: String(localized: "Another result replaces this one.")
+        case .resultClose: String(localized: "Closing this result removes its rows.")
+        case .clearResults: String(localized: "Clearing removes the results.")
+        // Back and Forward both reach this guard, so it names neither.
+        case .navigation: String(localized: "Moving through this tab's history replaces what it shows.")
+        case .displayOrder: String(localized: "Changing which rows show replaces them.")
+        case .columnVisibility: String(localized: "Showing or hiding columns reloads the rows.")
+        case .run: String(localized: "Running the query replaces this result.")
+        case .containerChange: String(localized: "Moving this tab to another database or schema reloads it.")
+        }
+    }
 }
 
 struct DisplayFormatsCacheEntry {
@@ -61,7 +80,7 @@ enum ActiveSheet: Identifiable {
     // Carries its rows: Table Health exports the findings it lists, not a result set.
     case exportDataSource(DataSourceExportRequest)
     // Carries the right-clicked tables: the object browser may point elsewhere by the time the sheet appears.
-    case transferTables(tables: Set<String>, schema: String?)
+    case transferTables(TableTransferLaunch)
     // Carries the right-clicked databases, not the object browser's current one. Empty means the browse database.
     case backupDatabase(databases: Set<String>)
     case restoreDatabase(fileURL: URL)
@@ -77,7 +96,6 @@ enum ActiveSheet: Identifiable {
     case createSchema(database: String?)
     case editSchema(DatabaseContainerRef)
     // Carries the object's scope so the comment lands on the right-clicked object, not a same-named one the browser points at.
-    case editObjectComment(DatabaseObjectTarget)
     case setSequenceNextValue(DatabaseObjectTarget)
     case editSequence(DatabaseObjectTarget)
     // Carries the source database, schema and objects: the object browser may point elsewhere by the time the sheet appears.
@@ -87,10 +105,11 @@ enum ActiveSheet: Identifiable {
     // Carries the collection and database so the document is saved where it was read, not where the browser points on Save.
     case documentEditor(DocumentEditorRequest)
     case createUserType(database: String?, schema: String?)
-    case searchDatabase(DatabaseSearchSession)
     case joinBuilder(JoinBuilderLaunchRequest)
     case generateRows(RowGenerationSession)
     case share(ShareRequest)
+    // Carries the tab: the rules apply to the result it was opened over, whichever tab is selected later.
+    case highlightRules(tabId: UUID)
 
     var id: String {
         switch self {
@@ -101,8 +120,9 @@ enum ActiveSheet: Identifiable {
         case .rowImportBatch: "rowImportBatch"
         case .exportQueryResults: "exportQueryResults"
         case .exportDataSource: "exportDataSource"
-        case .transferTables(let tables, let schema):
-            "transferTables-\(schema ?? "")-\(tables.sorted().joined(separator: ","))"
+        case .transferTables(let launch):
+            "transferTables-\(launch.sourceDatabase ?? "")-\(launch.schema ?? "")-"
+                + "\(launch.tables.sorted().joined(separator: ","))-\(launch.destination?.connectionId.uuidString ?? "")"
         case .backupDatabase: "backupDatabase"
         case .restoreDatabase(let fileURL): "restoreDatabase-\(fileURL.path)"
         case .maintenance(let operation, let tableName, let database, let schema):
@@ -110,8 +130,6 @@ enum ActiveSheet: Identifiable {
         case .createDatabase: "createDatabase"
         case .createSchema(let database): "createSchema-\(database ?? "")"
         case .editSchema(let container): "editSchema-\(container.id)"
-        case .editObjectComment(let target):
-            "editObjectComment-\(target.scope.database)-\(target.scope.schema ?? "")-\(target.name)"
         case .setSequenceNextValue(let target):
             "setSequenceNextValue-\(target.scope.database)-\(target.scope.schema ?? "")-\(target.name)"
         case .editSequence(let target):
@@ -121,10 +139,10 @@ enum ActiveSheet: Identifiable {
         case .tableRebuildReview: "tableRebuildReview"
         case .documentEditor(let request): "documentEditor-\(request.id.uuidString)"
         case .createUserType(let database, let schema): "createUserType-\(database ?? "")-\(schema ?? "")"
-        case .searchDatabase(let session): "searchDatabase-\(session.id.uuidString)"
         case .joinBuilder(let launch): "joinBuilder-\(launch.id.uuidString)"
         case .generateRows(let session): "generateRows-\(session.id.uuidString)"
         case .share(let request): "share-\(request.id.uuidString)"
+        case .highlightRules(let tabId): "highlightRules-\(tabId.uuidString)"
         }
     }
 }
@@ -161,7 +179,7 @@ final class MainContentCoordinator: ObservableObject {
         tabManager.openingDatabase(browsing: browseDatabaseName)
     }
     var safeModeLevel: SafeModeLevel { toolbarState.safeModeLevel }
-    // The floor includes Agent mode's; the Safe Mode list offers levels from it and the toolbar tooltip explains it.
+    // The floor includes the Assistant's; the Safe Mode list offers levels from it and the toolbar tooltip explains it.
     var safeModeStatus: SafeModeStatus {
         SafeModeStatus(level: safeModeLevel, floor: AgentModeSafeModeFloor.effectiveFloor(for: connection))
     }
@@ -170,6 +188,9 @@ final class MainContentCoordinator: ObservableObject {
         toolbarState.safeModeLevel = services.databaseManager.session(for: connectionId)?.safeModeLevel ?? level
     }
     let selectionSummary = SelectionSummaryState()
+    var objectInspectors: [UUID: ObjectInspectorModel] = [:]
+    // Edit Comment… opens the object first; the comment field it names takes focus when it appears.
+    @Published var commentFocusRequest: CommentFocusRequest?
     let tabManager: QueryTabManager
     // This connection's catalog facts the main views read, so another connection's schema load wakes none of them.
     let catalogSnapshot: ConnectionCatalogSnapshot
@@ -204,10 +225,24 @@ final class MainContentCoordinator: ObservableObject {
 
     weak var sidebarViewModel: SidebarViewModel?
 
+    // The Queries navigator's model while it is on screen, which its Add menu in the window chrome creates through.
+    weak var queriesViewModel: FavoritesSidebarViewModel?
+
+    // Held here, not in the navigator, which is rebuilt on every navigator switch and would lose its pages and selection.
+    var historyNavigatorModelStorage: HistoryPanelViewModel?
+
+    func historyNavigatorModel() -> HistoryPanelViewModel {
+        if let historyNavigatorModelStorage { return historyNavigatorModelStorage }
+        let model = HistoryPanelViewModel(connectionId: connectionId, services: services)
+        historyNavigatorModelStorage = model
+        return model
+    }
+
     weak var usersRolesActions: UsersRolesActionHandler?
 
     // Not in the view: it dies on every tab and Data/Structure switch, and the close gate must see unseen tabs' staged work.
     @Published var structureSessions: [UUID: StructureEditingSession] = [:]
+    var structureKindRechecks: [UUID: AnyCancellable] = [:]
     @Published var createTableDrafts: [UUID: CreateTableDraft] = [:]
     // Kept here for the same reasons as `structureSessions`.
     @Published var userTypeEditors: [UUID: UserTypeEditorModel] = [:]
@@ -239,6 +274,9 @@ final class MainContentCoordinator: ObservableObject {
     // One grid model per data tab, outliving every mount of its grid.
     var dataGridEntries: [UUID: DataTabGridEntry] = [:]
     let gridCellsEdited = PassthroughSubject<Void, Never>()
+
+    // Work the toolbar's pending flag misses, such as a Create Table draft not yet ready to create.
+    let unsavedWorkChanged = PassthroughSubject<Void, Never>()
 
     // One-shot: set on an explicit open (Return, double-click), consumed by the grid to take focus. Never set on selection.
     var pendingGridFocusOnOpen = false
@@ -287,15 +325,24 @@ final class MainContentCoordinator: ObservableObject {
     @Published var exportPreselection: ExportPreselection?
     @Published var exportFormatId: String?
     // Kept after the sheet closes, so reopening Search Database after opening a result shows the results again.
-    var databaseSearchSession: DatabaseSearchSession?
+    // The Search navigator observes this holder, so a scoped launch replaces the session it shows.
+    let searchNavigator = SearchNavigatorModel()
+
+    var databaseSearchSession: DatabaseSearchSession? {
+        get { searchNavigator.session }
+        set { searchNavigator.session = newValue }
+    }
     var parkedTableLoad: ParkedTableLoad?
     var deferredRestoreLoadTabId: UUID?
 
     var displayFormatsCache: [UUID: DisplayFormatsCacheEntry] = [:]
     // One editor serves every query tab of the window, so each tab's undo history waits here while another is shown.
     let editorUndoHistories = EditorUndoHistories()
+    // Here rather than in the plan view: the inspector reads the selected step while the plan is on screen.
+    let queryPlanViewStates = QueryPlanViewStateStore()
     // Published because the inspector rebuilds its snapshot from it (load, comment refetch, rename).
     @Published var tableMetadataCache: [UUID: TableMetadataCacheEntry] = [:]
+    @Published var tableMetadataFailures: [UUID: TableMetadataFailure] = [:]
     // Bumped per Table Info invalidation so an in-flight read can't mark the cache current; per window, as it can precede a tab entry.
     var tableMetadataGeneration = 0
     var displayStateClock = 0
@@ -316,8 +363,8 @@ final class MainContentCoordinator: ObservableObject {
     var importFormatLookup = ImportFormatLookup.live
 
     // Injectable: `AlertHelper.present` goes app-modal with no window, and a unit test host has none, hanging the main thread.
-    var presentError: (String, String, NSWindow?) -> Void = { title, message, window in
-        AlertHelper.showErrorSheet(title: title, message: message, window: window)
+    var presentError: (ErrorPresentation, NSWindow?) -> Void = { presentation, window in
+        AlertHelper.showError(presentation, window: window)
     }
 
     // MARK: - Internal State
@@ -364,6 +411,7 @@ final class MainContentCoordinator: ObservableObject {
     // Sent once a saved rule has masked the rows on screen, so an open Share sheet reads them again.
     let maskingRulesApplied = PassthroughSubject<Void, Never>()
     private var browseContainerCancellable: AnyCancellable?
+    private var catalogKindObservation: AnyCancellable?
 
     @Published var fileConflictRequest: FileConflictRequest?
 
@@ -384,10 +432,21 @@ final class MainContentCoordinator: ObservableObject {
     // Guards re-entrant confirm dialogs (nested run loop during runModal).
     internal var isShowingConfirmAlert = false
 
+    // Tests answer the unsaved-changes prompt and the save it can start; the app shows the alert and runs the window's Save.
+    internal var answerDiscardPrompt: @MainActor (DiscardPrompt, NSWindow?) async -> DiscardDecision = { prompt, window in
+        await DiscardDecision.ask(prompt, window: window)
+    }
+    internal var saveBeforeDiscardableAction: (@MainActor (UUID?) async -> Bool)?
+    // Tests run staged object operations against a recorder; nil runs them on the server.
+    internal var stagedObjectOperationPerformer: (@MainActor (StagedObjectOperation) async throws -> Void)?
+    // A Save chosen inside a sheet runs once the sheet is gone: while it is attached the sheet gate refuses it.
+    internal var afterSheetDismissal: (@MainActor () -> Void)?
+
     // Lowered by whichever run raised it, so a table load it turned away is retried whatever path asked.
     internal var isShowingSafeModePrompt = false {
         didSet { safeModePromptDidChange(wasShowing: oldValue) }
     }
+    internal var safeModePromptLoweredWaiters: [CheckedContinuation<Void, Never>] = []
 
     var tableLoadTurnedAwayByPrompt: ParkedTableLoad?
 
@@ -648,6 +707,9 @@ final class MainContentCoordinator: ObservableObject {
         tabManager.onTabRetargeted = { [weak self] tabId in
             self?.retargetTab(tabId)
         }
+        catalogKindObservation = services.schemaService.onMainActorChange { [weak self] in
+            self?.adoptCatalogKinds()
+        }
 
         // Synchronous: queue .main satisfies assumeIsolated, and the write finishes before exit, unlike Task-based saves.
         terminationObserver = NotificationCenter.default.addObserver(
@@ -682,7 +744,11 @@ final class MainContentCoordinator: ObservableObject {
                     if let schema = self.services.databaseManager.session(for: self.connectionId)?.browseSchema {
                         self.toolbarState.currentSchema = schema
                     }
-                    await self.refreshTables()
+                    if self.keepsShownCatalog() {
+                        self.pruneStaleSidebarState()
+                    } else {
+                        await self.refreshTables()
+                    }
                 }
             }
 
@@ -828,20 +894,6 @@ final class MainContentCoordinator: ObservableObject {
         WindowManager.shared.openTab(payload: payload)
     }
 
-    func openObjectSourceInEditor(_ objectRef: DatabaseObjectRef, source: String) {
-        let resolved = objectRef.resolvingDatabase(browseDatabaseName)
-        let payload = EditorTabPayload(
-            connectionId: connectionId,
-            tabType: .query,
-            databaseName: resolved.database,
-            schemaName: resolved.isDatabaseScoped ? nil : resolved.schema,
-            initialQuery: source,
-            skipAutoExecute: true,
-            tabTitle: resolved.displayIdentity
-        )
-        WindowManager.shared.openTab(payload: payload)
-    }
-
     // Never from `onDisappear`: a workspace switch unparents panes the connection comes back to. Releases synchronously, not via deinit.
     // `endsTabSession` is false when only the session went: the workspace stays and reconnects into the same tab set.
     func teardown(endsTabSession: Bool = true) {
@@ -876,6 +928,7 @@ final class MainContentCoordinator: ObservableObject {
         sourceFileDiskChangeMonitor.cancel()
         schemaSwitchCancellable = nil
         browseContainerCancellable = nil
+        catalogKindObservation = nil
         fileWatcher?.stopWatching(connectionId: connectionId)
         fileWatcher = nil
         cancelAllQueryTasks()
@@ -895,6 +948,8 @@ final class MainContentCoordinator: ObservableObject {
         draftSaveTask = nil
         redisDatabaseSwitchTask?.cancel()
         redisDatabaseSwitchTask = nil
+        historyNavigatorModelStorage?.deactivate()
+        historyNavigatorModelStorage = nil
         databaseSearchSession?.stop()
         databaseSearchSession = nil
 
@@ -910,6 +965,7 @@ final class MainContentCoordinator: ObservableObject {
         discardTableHealthModels(Array(tableHealthModels.keys))
         displayFormatsCache.removeAll()
         tableMetadataCache.removeAll()
+        tableMetadataFailures.removeAll()
         schemaColumns.removeAll()
         columnScopeRequeryTask?.cancel()
         releaseImportFile()
@@ -992,7 +1048,8 @@ final class MainContentCoordinator: ObservableObject {
     func runQuery(
         onTab tabId: UUID,
         viewport: GridReloadIntent, trigger: TableLoadTrigger = .userInitiated,
-        bypassRowLimit: Bool = false, extraCapabilities: CallerCapabilities = []
+        bypassRowLimit: Bool = false, extraCapabilities: CallerCapabilities = [],
+        target: AIQueryTarget = .selectionOrStatementAtCursor
     ) {
         guard let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return }
         guard !tabExecution.isExecuting(tabId) else {
@@ -1012,10 +1069,10 @@ final class MainContentCoordinator: ObservableObject {
             flushEditorText(forTab: tabId)
             guard let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return }
             // The offset lets each result point back at its statement. Both paths pass untrimmed text and let the scanner trim.
-            let target = selectionOrStatementAtCursor(in: tab.content.query)
+            let resolved = editorText(for: target, in: tab.content.query)
             executeResolvedSQL(
-                target.sql, onTab: tabId, bypassRowLimit: bypassRowLimit,
-                sourceOffset: target.offset, extraCapabilities: extraCapabilities
+                resolved.sql, onTab: tabId, bypassRowLimit: bypassRowLimit,
+                sourceOffset: resolved.offset, extraCapabilities: extraCapabilities
             )
         }
     }
@@ -1075,8 +1132,11 @@ final class MainContentCoordinator: ObservableObject {
                 let reconciled = detectAndReconcileParameters(sql: combinedSQL, existing: tab.content.queryParameters)
                 tabManager.mutate(tabId: tabId) { $0.content.queryParameters = reconciled }
 
-                guard tab.content.isParameterPanelVisible else {
+                // Open the panel only when a value is still missing. A restored tab whose panel was closed
+                // but whose parameters already carry values runs on the first press, not the second.
+                guard tab.content.isParameterPanelVisible || !reconciled.contains(where: { $0.isAwaitingValue }) else {
                     tabManager.mutate(tabId: tabId) { $0.content.isParameterPanelVisible = true }
+                    inferParameterTypes(tabId: tabId, sql: combinedSQL)
                     return false
                 }
                 parameters = reconciled
@@ -1138,7 +1198,7 @@ final class MainContentCoordinator: ObservableObject {
                     kind: .readQuery,
                     caller: .userInterface,
                     capabilities: .interactiveUser,
-                    operationDescription: String(localized: "Execute Query"),
+                    operationDescription: OperationConfirmationPrompt.runTitle(statementCount: 1, changesData: false),
                     runsIn: askedScope
                 )
             )

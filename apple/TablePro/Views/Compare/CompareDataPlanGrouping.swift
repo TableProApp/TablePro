@@ -138,7 +138,7 @@ internal enum CompareDataPlanGrouping {
             case .differing: return String(localized: "Has Differences")
             case .identical: return String(localized: "Identical")
             case .notCompared: return String(localized: "Not Compared")
-            case .uncomparable: return String(localized: "Could Not Compare")
+            case .uncomparable: return String(localized: "Couldn't Compare")
             }
         }
 

@@ -11,6 +11,12 @@ import SwiftUI
 enum FilterCompletionSource {
     case staticValues([String])
     case sqlTokens(RawSQLFilterCompletionProvider)
+
+    // Brackets and quotes auto-pair only where the field holds a SQL condition, not a literal value.
+    var isSQLTokens: Bool {
+        if case .sqlTokens = self { return true }
+        return false
+    }
 }
 
 struct FilterFocusState: Equatable {
@@ -38,6 +44,7 @@ struct FilterValueTextField: NSViewRepresentable {
     var placeholder: String = ""
     var completionSource: FilterCompletionSource = .staticValues([])
     var allowsMultiLine: Bool = false
+    var isMonospaced: Bool = false
     var onSubmit: () -> Void = {}
     var onCancel: () -> Void = {}
     var onApplyAlone: (() -> Void)?
@@ -68,24 +75,116 @@ struct FilterValueTextField: NSViewRepresentable {
     enum SuggestionCommandOutcome: Equatable {
         case moveSelection(Int)
         case accept(submitting: Bool)
+        case acceptFirst
+        case consume
         case passThrough
     }
 
-    // Return already means "apply this filter", so the list owns a key only once a row is picked in it.
+    // Return means "apply this filter", so it accepts only a row the reader picked; Tab accepts the first
+    // match with nothing picked, as the query editor does. While a token request is still in flight the
+    // shown rows are from the previous keystroke: the list owns no key until they are fresh, so Tab and
+    // the arrows are consumed rather than acting on, or moving focus past, a stale popover.
     nonisolated static func suggestionCommandOutcome(
         for commandSelector: Selector,
+        itemsAreFresh: Bool,
         hasSelection: Bool,
+        hasFirstItem: Bool,
         submitsOnAccept: Bool
     ) -> SuggestionCommandOutcome {
         switch commandSelector {
-        case #selector(NSResponder.moveDown(_:)): return .moveSelection(1)
-        case #selector(NSResponder.moveUp(_:)): return .moveSelection(-1)
+        case #selector(NSResponder.moveDown(_:)):
+            return itemsAreFresh ? .moveSelection(1) : .consume
+        case #selector(NSResponder.moveUp(_:)):
+            return itemsAreFresh ? .moveSelection(-1) : .consume
         case #selector(NSResponder.insertNewline(_:)):
-            return hasSelection ? .accept(submitting: submitsOnAccept) : .passThrough
+            guard itemsAreFresh, hasSelection else { return .passThrough }
+            return .accept(submitting: submitsOnAccept)
         case #selector(NSResponder.insertTab(_:)):
-            return hasSelection ? .accept(submitting: false) : .passThrough
+            guard itemsAreFresh else { return .consume }
+            if hasSelection { return .accept(submitting: false) }
+            return hasFirstItem ? .acceptFirst : .passThrough
         default: return .passThrough
         }
+    }
+
+    enum CompletionCurrency: Equatable {
+        case current
+        // A newer request is in flight; the shown rows resolve when it lands, so hold the keys briefly.
+        case stalePending
+        // The caret left where the rows apply; the list is obsolete and the keys act normally.
+        case caretMoved
+    }
+
+    // A static list carries no caret, so only its generation counts; a token list is pinned to the caret
+    // it was computed for, so a move off it makes the list obsolete rather than merely in flight.
+    nonisolated static func completionCurrency(
+        presentedGeneration: Int?,
+        generation: Int,
+        presentedCaret: Int?,
+        currentCaret: Int?
+    ) -> CompletionCurrency {
+        guard presentedGeneration == generation else { return .stalePending }
+        guard let presentedCaret else { return .current }
+        return currentCaret == presentedCaret ? .current : .caretMoved
+    }
+
+    struct PairEdit: Equatable {
+        let range: NSRange
+        let replacement: String
+        let selection: NSRange
+    }
+
+    nonisolated private static let bracketPairs: [(open: String, close: String)] = [
+        ("(", ")"), ("[", "]"), ("{", "}"), ("\"", "\""), ("'", "'")
+    ]
+
+    // Pair and step over brackets and quotes the way a code editor does, for the raw-SQL field. Typing an
+    // opener inserts its closer, wrapping any selection; typing a closer, or a second quote, that already
+    // sits under the caret steps over it. Returns nil to let the keystroke insert normally.
+    nonisolated static func autoPair(in text: NSString, selection: NSRange, typed: String) -> PairEdit? {
+        guard typed.count == 1, selection.location != NSNotFound,
+              selection.location + selection.length <= text.length else { return nil }
+        let caretEnd = selection.location + selection.length
+        let next: String? = caretEnd < text.length
+            ? text.substring(with: NSRange(location: caretEnd, length: 1)) : nil
+
+        if selection.length == 0, next == typed, bracketPairs.contains(where: { $0.close == typed }) {
+            return PairEdit(
+                range: NSRange(location: selection.location, length: 0),
+                replacement: "",
+                selection: NSRange(location: selection.location + 1, length: 0)
+            )
+        }
+
+        guard let pair = bracketPairs.first(where: { $0.open == typed }) else { return nil }
+
+        if selection.length > 0 {
+            let selected = text.substring(with: selection)
+            return PairEdit(
+                range: selection,
+                replacement: pair.open + selected + pair.close,
+                selection: NSRange(location: selection.location + 1, length: selection.length)
+            )
+        }
+
+        return PairEdit(
+            range: NSRange(location: selection.location, length: 0),
+            replacement: pair.open + pair.close,
+            selection: NSRange(location: selection.location + 1, length: 0)
+        )
+    }
+
+    // Backspace that removes an empty pair whole: a caret between an opener and its own closer deletes both.
+    nonisolated static func deletePair(in text: NSString, selection: NSRange) -> PairEdit? {
+        guard selection.length == 0, selection.location > 0, selection.location < text.length else { return nil }
+        let before = text.substring(with: NSRange(location: selection.location - 1, length: 1))
+        let after = text.substring(with: NSRange(location: selection.location, length: 1))
+        guard bracketPairs.contains(where: { $0.open == before && $0.close == after }) else { return nil }
+        return PairEdit(
+            range: NSRange(location: selection.location - 1, length: 2),
+            replacement: "",
+            selection: NSRange(location: selection.location - 1, length: 0)
+        )
     }
 
     // Matches the query editor's panel: Down enters at the first row, Up at the last, both clamp.
@@ -154,9 +253,10 @@ struct FilterValueTextField: NSViewRepresentable {
 
     // SwiftUI sets a hosted control's size from the environment, so the font follows it rather than
     // keeping a fixed size that mismatched the pop-ups beside it.
-    private static func applyFont(to field: NSTextField, controlSize: NSControl.ControlSize) {
+    private static func applyFont(to field: NSTextField, controlSize: NSControl.ControlSize, isMonospaced: Bool = false) {
         field.controlSize = controlSize
-        field.font = .systemFont(ofSize: NSFont.systemFontSize(for: controlSize))
+        let size = NSFont.systemFontSize(for: controlSize)
+        field.font = isMonospaced ? .monospacedSystemFont(ofSize: size, weight: .regular) : .systemFont(ofSize: size)
     }
 
     private static func controlSize(of environment: EnvironmentValues) -> NSControl.ControlSize {
@@ -171,10 +271,11 @@ struct FilterValueTextField: NSViewRepresentable {
     func makeNSView(context: Context) -> NSTextField {
         let textField = SubstitutionDisabledTextField()
         textField.bezelStyle = .roundedBezel
-        Self.applyFont(to: textField, controlSize: Self.controlSize(of: context.environment))
+        Self.applyFont(to: textField, controlSize: Self.controlSize(of: context.environment), isMonospaced: isMonospaced)
         textField.placeholderString = placeholder
         textField.delegate = context.coordinator
         textField.stringValue = text
+        textField.setAutoPairsBrackets(completionSource.isSQLTokens)
 
         if allowsMultiLine, Self.roundedFieldWraps {
             textField.usesSingleLineMode = false
@@ -213,15 +314,22 @@ struct FilterValueTextField: NSViewRepresentable {
         context.coordinator.textField = textField
 
         let controlSize = Self.controlSize(of: context.environment)
-        if textField.font?.pointSize != NSFont.systemFontSize(for: controlSize) {
-            Self.applyFont(to: textField, controlSize: controlSize)
+        if textField.font?.pointSize != NSFont.systemFontSize(for: controlSize)
+            || textField.font?.fontDescriptor.symbolicTraits.contains(.monoSpace) != isMonospaced {
+            Self.applyFont(to: textField, controlSize: controlSize, isMonospaced: isMonospaced)
         }
         textField.placeholderString = placeholder
+        // The completion provider can arrive after the first layout, so resolve pairing on every update.
+        (textField as? SubstitutionDisabledTextField)?.setAutoPairsBrackets(completionSource.isSQLTokens)
 
         let fieldEditor = textField.currentEditor() as? NSTextView
         if fieldEditor?.hasMarkedText() != true,
            textField.stringValue != text {
-            textField.stringValue = text
+            if let field = textField as? SubstitutionDisabledTextField {
+                field.setExternalText(text)
+            } else {
+                textField.stringValue = text
+            }
         }
 
         context.coordinator.focusIfRequested()
@@ -266,6 +374,12 @@ struct FilterValueTextField: NSViewRepresentable {
         private let windowKeyObserver = OSAllocatedUnfairLock<(any NSObjectProtocol)?>(uncheckedState: nil)
         private var latestReplacementRange: NSRange?
         private var completionGeneration = 0
+        // The generation whose items the popover is currently showing, so a request in flight does not
+        // let Tab or the arrows act on rows from the previous keystroke.
+        private var presentedItemsGeneration: Int?
+        // The caret those items were computed for; a move away from it makes them stale (nil for a static
+        // list, where the whole value is replaced and the caret does not matter).
+        private var presentedCaret: Int?
         private var escapeDismissedPopup = false
         private static let completionDebounce: UInt64 = 50_000_000
 
@@ -393,12 +507,23 @@ struct FilterValueTextField: NSViewRepresentable {
         func popoverDidClose(_ notification: Notification) {
             guard let closed = notification.object as? NSPopover, closed === suggestionPopover else { return }
             suggestionPopover = nil
+            // A click elsewhere closes the popover without telling us; invalidate any in-flight request so
+            // it cannot reopen a popover the reader just dismissed.
+            completionGeneration &+= 1
         }
 
         private func handleSuggestionCommand(_ commandSelector: Selector) -> Bool {
+            // A list the caret has left is obsolete, not merely in flight: drop it and let the key act
+            // normally, rather than consuming Tab and the arrows until something else clears the popup.
+            if completionCurrency == .caretMoved {
+                dismissSuggestions()
+                return false
+            }
             switch FilterValueTextField.suggestionCommandOutcome(
                 for: commandSelector,
+                itemsAreFresh: itemsAreFresh,
                 hasSelection: suggestionState.selectedIndex != nil,
+                hasFirstItem: !suggestionState.items.isEmpty,
                 submitsOnAccept: submitsOnAccept
             ) {
             case .moveSelection(let delta):
@@ -407,10 +532,33 @@ struct FilterValueTextField: NSViewRepresentable {
             case .accept(let submitting):
                 acceptCurrentSelection(submitting: submitting)
                 return true
+            case .acceptFirst:
+                acceptItem(at: 0, submitting: false)
+                return true
+            case .consume:
+                return true
             case .passThrough:
                 return false
             }
         }
+
+        private var currentCaret: Int? {
+            let selection = (textField?.currentEditor() as? NSTextView)?.selectedRange()
+            return selection?.length == 0 ? selection?.location : nil
+        }
+
+        private var completionCurrency: FilterValueTextField.CompletionCurrency {
+            FilterValueTextField.completionCurrency(
+                presentedGeneration: presentedItemsGeneration,
+                generation: completionGeneration,
+                presentedCaret: presentedCaret,
+                currentCaret: currentCaret
+            )
+        }
+
+        // The shown rows apply only while the request that produced them is the latest and the caret is
+        // still where they apply, so neither Tab nor a click accepts into a range the caret has left.
+        private var itemsAreFresh: Bool { completionCurrency == .current }
 
         private func handleEscape() {
             switch FilterValueTextField.escapeOutcome(
@@ -457,7 +605,7 @@ struct FilterValueTextField: NSViewRepresentable {
                 return
             }
             let items = filtered.map { SuggestionItem(label: $0, insertText: $0) }
-            presentSuggestions(items, for: textField, replacementRange: nil)
+            presentSuggestions(items, for: textField, replacementRange: nil, caret: nil)
         }
 
         private func updateTokenSuggestions(for textField: NSTextField, provider: RawSQLFilterCompletionProvider) {
@@ -485,16 +633,21 @@ struct FilterValueTextField: NSViewRepresentable {
                 let items = result.items.map {
                     SuggestionItem(label: $0.label, insertText: $0.insertText, cursorOffset: $0.cursorOffset)
                 }
-                self.presentSuggestions(items, for: textField, replacementRange: result.replacementRange)
+                self.presentSuggestions(
+                    items, for: textField, replacementRange: result.replacementRange, caret: cursor
+                )
             }
         }
 
         private func presentSuggestions(
             _ items: [SuggestionItem],
             for textField: NSTextField,
-            replacementRange: NSRange?
+            replacementRange: NSRange?,
+            caret: Int?
         ) {
             latestReplacementRange = replacementRange
+            presentedItemsGeneration = completionGeneration
+            presentedCaret = caret
             if suggestionPopover != nil {
                 suggestionState.items = items
                 suggestionState.selectedIndex = nil
@@ -564,11 +717,30 @@ struct FilterValueTextField: NSViewRepresentable {
             commit(item: items[index], submitting: submitting)
         }
 
+        private func acceptItem(at index: Int, submitting: Bool) {
+            let items = suggestionState.items
+            guard index >= 0, index < items.count else {
+                dismissSuggestions()
+                return
+            }
+            commit(item: items[index], submitting: submitting)
+        }
+
         private func commit(item: SuggestionItem, submitting: Bool) {
+            // Clicking a row reaches here without the keyboard path's freshness check, so guard it too: a
+            // list the caret has left, or one a newer request has replaced, is dismissed, never spliced.
+            guard itemsAreFresh else {
+                dismissSuggestions()
+                return
+            }
             switch completionSource {
             case .staticValues:
                 text.wrappedValue = item.insertText
-                textField?.stringValue = item.insertText
+                if let field = textField as? SubstitutionDisabledTextField {
+                    field.commitCompletion(item.insertText)
+                } else {
+                    textField?.stringValue = item.insertText
+                }
             case .sqlTokens:
                 spliceTokenCompletion(item.insertText, cursorOffset: item.cursorOffset)
             }
@@ -589,8 +761,15 @@ struct FilterValueTextField: NSViewRepresentable {
             else { return }
 
             text.wrappedValue = spliced.text
-            textField.stringValue = spliced.text
-            (textField.currentEditor() as? NSTextView)?.selectedRange = NSRange(location: spliced.caret, length: 0)
+            // Through the field editor, so the splice is one undo step the reader can revert with ⌘Z while
+            // editing continues (it is not an external change, so the session's history is kept).
+            if let field = textField as? SubstitutionDisabledTextField,
+               let editor = field.currentEditor() as? FilterFieldEditor {
+                editor.replaceProgrammatically(range: range, with: insertText, caret: spliced.caret)
+            } else {
+                textField.stringValue = spliced.text
+                (textField.currentEditor() as? NSTextView)?.selectedRange = NSRange(location: spliced.caret, length: 0)
+            }
         }
 
         func dismissSuggestions() {
@@ -600,8 +779,47 @@ struct FilterValueTextField: NSViewRepresentable {
         }
     }
 
-    private final class SubstitutionDisabledTextField: NSTextField {
+    final class SubstitutionDisabledTextField: NSTextField {
         weak var owner: Coordinator?
+
+        // Its own field editor, so typing-undo lives in a manager apart from the window's (shared with the
+        // grid) and the raw-SQL field can pair brackets and quotes.
+        private(set) lazy var ownFieldEditor = FilterFieldEditor.make()
+
+        override class var cellClass: AnyClass? {
+            get { FilterTextFieldCell.self }
+            set { super.cellClass = newValue }
+        }
+
+        func setAutoPairsBrackets(_ enabled: Bool) {
+            ownFieldEditor.autoPairsBrackets = enabled
+        }
+
+        // A value set from outside the field (the binding changed elsewhere): replace it through the field
+        // editor so typing-undo is not left pointing into text that changed under it, then drop that undo,
+        // since an external change is not the user's typing to revert.
+        func setExternalText(_ text: String) {
+            replaceWholeValue(with: text)
+            (currentEditor() as? FilterFieldEditor)?.endUndoSession()
+        }
+
+        // A completion the user accepted with Tab or Return: one undo action, kept on the history so ⌘Z
+        // reverts the completion rather than the whole field going untouched.
+        func commitCompletion(_ text: String) {
+            replaceWholeValue(with: text)
+        }
+
+        private func replaceWholeValue(with text: String) {
+            if let editor = currentEditor() as? FilterFieldEditor {
+                editor.replaceProgrammatically(
+                    range: NSRange(location: 0, length: (editor.string as NSString).length),
+                    with: text,
+                    caret: (text as NSString).length
+                )
+            } else {
+                stringValue = text
+            }
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -615,12 +833,6 @@ struct FilterValueTextField: NSViewRepresentable {
 
         override func becomeFirstResponder() -> Bool {
             let result = super.becomeFirstResponder()
-            if result, let editor = currentEditor() as? NSTextView {
-                editor.isAutomaticQuoteSubstitutionEnabled = false
-                editor.isAutomaticDashSubstitutionEnabled = false
-                editor.isAutomaticTextReplacementEnabled = false
-                editor.isAutomaticSpellingCorrectionEnabled = false
-            }
             if result {
                 owner?.handleBecameFirstResponder()
             }
@@ -641,6 +853,134 @@ struct FilterValueTextField: NSViewRepresentable {
                 return true
             }
             return super.performKeyEquivalent(with: event)
+        }
+    }
+
+    // Holds no state: AppKit copies a cell bit for bit, so the field editor lives on the field.
+    private final class FilterTextFieldCell: NSTextFieldCell {
+        override func fieldEditor(for controlView: NSView) -> NSTextView? {
+            (controlView as? SubstitutionDisabledTextField)?.ownFieldEditor
+        }
+
+        override func setUpFieldEditorAttributes(_ textObj: NSText) -> NSText {
+            let editor = super.setUpFieldEditorAttributes(textObj)
+            if let textView = editor as? NSTextView {
+                textView.isAutomaticQuoteSubstitutionEnabled = false
+                textView.isAutomaticDashSubstitutionEnabled = false
+                textView.isAutomaticTextReplacementEnabled = false
+                textView.isAutomaticSpellingCorrectionEnabled = false
+            }
+            return editor
+        }
+
+        override func endEditing(_ textObj: NSText) {
+            (textObj as? FilterFieldEditor)?.endUndoSession()
+            super.endEditing(textObj)
+        }
+    }
+
+    // The window retargets Edit > Undo to the browse history (MainSplitViewController.undo). This editor is
+    // first responder while the field is edited, so its own undo:/redo: take ⌘Z and ⇧⌘Z first, scoped to
+    // the field; ChatComposerFieldEditor does the same. The session manager is cleared on end-editing, as a
+    // typing action recorded against text AppKit empties would raise on undo (measured in ValueTextField).
+    final class FilterFieldEditor: NSTextView {
+        var autoPairsBrackets = false
+        private let sessionUndoManager = UndoManager()
+
+        override var undoManager: UndoManager? { sessionUndoManager }
+
+        static func make() -> FilterFieldEditor {
+            let editor = FilterFieldEditor()
+            editor.isFieldEditor = true
+            editor.allowsUndo = true
+            editor.isAutomaticQuoteSubstitutionEnabled = false
+            editor.isAutomaticDashSubstitutionEnabled = false
+            editor.isAutomaticTextReplacementEnabled = false
+            editor.isAutomaticSpellingCorrectionEnabled = false
+            return editor
+        }
+
+        func endUndoSession() {
+            sessionUndoManager.removeAllActions()
+        }
+
+        @objc func undo(_ sender: Any?) {
+            sessionUndoManager.undo()
+        }
+
+        @objc func redo(_ sender: Any?) {
+            sessionUndoManager.redo()
+        }
+
+        override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+            switch menuItem.action {
+            case #selector(undo(_:)):
+                Self.setTitle(sessionUndoManager.undoMenuItemTitle, on: menuItem)
+                return sessionUndoManager.canUndo
+            case #selector(redo(_:)):
+                Self.setTitle(sessionUndoManager.redoMenuItemTitle, on: menuItem)
+                return sessionUndoManager.canRedo
+            default:
+                return super.validateMenuItem(menuItem)
+            }
+        }
+
+        // A title write re-lays out an open menu and cancels its tracking.
+        private static func setTitle(_ title: String, on menuItem: NSMenuItem) {
+            guard menuItem.title != title else { return }
+            menuItem.title = title
+        }
+
+        override func insertText(_ string: Any, replacementRange: NSRange) {
+            guard autoPairsBrackets, !hasMarkedText(),
+                  let typed = (string as? String) ?? (string as? NSAttributedString)?.string,
+                  let edit = FilterValueTextField.autoPair(
+                      in: self.string as NSString, selection: selectedRange(), typed: typed
+                  )
+            else {
+                super.insertText(string, replacementRange: replacementRange)
+                return
+            }
+            apply(edit)
+        }
+
+        override func deleteBackward(_ sender: Any?) {
+            guard autoPairsBrackets, !hasMarkedText(),
+                  let edit = FilterValueTextField.deletePair(in: self.string as NSString, selection: selectedRange())
+            else {
+                super.deleteBackward(sender)
+                return
+            }
+            apply(edit)
+        }
+
+        // Through the superclass editing path, so each pair is one undo step, the control's delegate
+        // (controlTextDidChange → the text binding) fires, and the begin-editing AppKit does inside
+        // insertText is not skipped. A step-over moves the caret; an empty pair deletes the selection.
+        private func apply(_ edit: FilterValueTextField.PairEdit) {
+            if edit.replacement.isEmpty {
+                if edit.range.length > 0 {
+                    setSelectedRange(edit.range)
+                    super.deleteBackward(nil)
+                }
+                setSelectedRange(edit.selection)
+                return
+            }
+            super.insertText(edit.replacement, replacementRange: edit.range)
+            setSelectedRange(edit.selection)
+        }
+
+        // A completion commit or external value: bypasses the pairing in insertText, one native edit.
+        func replaceProgrammatically(range: NSRange, with text: String, caret: Int) {
+            if text.isEmpty {
+                if range.length > 0 {
+                    setSelectedRange(range)
+                    super.deleteBackward(nil)
+                }
+            } else {
+                super.insertText(text, replacementRange: range)
+            }
+            setSelectedRange(NSRange(location: caret, length: 0))
         }
     }
 

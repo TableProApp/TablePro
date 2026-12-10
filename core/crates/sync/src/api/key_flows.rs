@@ -11,11 +11,12 @@ use tablepro_keys::KeysError;
 use tablepro_keys::encoding::{AccountId, HistoryId, KeyDeviceId, RequestId, ResetId, TeamId, Version};
 use tablepro_keys::envelope::EnvelopeId;
 use tablepro_keys::keys::Ed25519Public;
+use tablepro_keys::record::RecordIdKey;
 use uuid::Uuid;
 
 use super::error::SyncError;
-use super::ids::{DeviceRowId, EpochId, ScopeName};
-use super::scopes::{Role, ScopeInfo, StopReport, TeamMember};
+use super::ids::{DeviceRowId, EpochId, KindName, ScopeName};
+use super::scopes::{Role, ScopeInfo, SignInMethod, StopReport, TeamMember};
 use super::state::{KeyVersionState, PendingFlow, StoppedCause};
 use super::transport::{Change, ChangeOutcome, DpopKey, PulledPage, PulledRecord};
 
@@ -40,9 +41,15 @@ pub trait AccountFlows: Send + Sync {
         unimplemented("keys.key_state")
     }
 
-    // Whether the scopes body a pass just read lists the personal scope.
-    fn saw_personal_scope(&self, listed: bool) {
-        let _ = listed;
+    // Whether the scopes body a pass just read lists the personal scope, and how the sign-in it was served to was made.
+    fn saw_personal_scope(&self, listed: bool, served_to: Option<SignInMethod>) {
+        let _ = (listed, served_to);
+    }
+
+    // The last scopes body was served to a license key's sign-in, which writes no key object and no envelope (core ADR
+    // 0051, Interactive sign-in; 0112).
+    fn license_key_sign_in(&self) -> bool {
+        false
     }
 
     // Genesis step 1: R is made and shown, with the two groups the person types back before anything is pushed.
@@ -54,6 +61,11 @@ pub trait AccountFlows: Send + Sync {
     async fn finish_genesis(&self, draft: DraftId, typed: TypedBack) -> Result<GenesisOutcome, SyncError> {
         let _ = (draft, typed);
         unimplemented("keys.finish_genesis")
+    }
+
+    // A pass sends a genesis whose push was never answered again, the same objects, until the server answers it.
+    async fn resume_genesis(&self) -> Result<(), SyncError> {
+        unimplemented("keys.resume_genesis")
     }
 
     // The revoke when online, then the device keys and key device id erased; nothing rotates (D7).
@@ -69,8 +81,14 @@ pub trait AccountFlows: Send + Sync {
     }
 
     // `keep` is the own-device pins the person ticked, each one the draft could keep; every other device joins again
-    // by approval.
-    async fn finish_replace(&self, draft: DraftId, typed: TypedBack, keep: Vec<KeyDeviceId>) -> Result<(), SyncError> {
+    // by approval. A push never answered is queued: it goes up again on the next pass, and R' is the recovery key
+    // once it applies.
+    async fn finish_replace(
+        &self,
+        draft: DraftId,
+        typed: TypedBack,
+        keep: Vec<KeyDeviceId>,
+    ) -> Result<FinishOutcome, SyncError> {
         let _ = (draft, typed, keep);
         unimplemented("keys.finish_replace")
     }
@@ -155,6 +173,30 @@ pub trait AccountFlows: Send + Sync {
         unimplemented("keys.personal_envelope_version")
     }
 
+    // The key that names sealed personal records on TablePro Sync's wire, from the root of the PK chain this device holds
+    // (0114, Record ids on the wire). None while the device holds no PK.
+    async fn record_ids(&self) -> Result<Option<RecordIds>, SyncError> {
+        unimplemented("keys.record_ids")
+    }
+
+    // Personal records sealed whole under PK at `kv`, which must be the version they are written under now
+    // (`personal_envelope_version`), each with the digest of its plaintext (0114, Writing).
+    async fn seal_personal_records(
+        &self,
+        kv: Version,
+        records: Vec<RecordToSeal>,
+    ) -> Result<Vec<SealedOut>, SyncError> {
+        let _ = (kv, records);
+        unimplemented("keys.seal_personal_records")
+    }
+
+    // Each pulled copy opened under PK at its own `kv`, through the rings for an older one, its `id` checked against its
+    // wire id; one result per copy, in order. The floor and the order are the engine's to judge (0114, Reading).
+    async fn open_personal_records(&self, records: Vec<RecordToOpen>) -> Result<OpenedRecords, SyncError> {
+        let _ = records;
+        unimplemented("keys.open_personal_records")
+    }
+
     // A history entry encrypted at push time under the newest HK version.
     async fn seal_history_entry(&self, entry: HistoryId, plaintext: Value) -> Result<Value, SyncError> {
         let _ = (entry, plaintext);
@@ -232,14 +274,31 @@ pub trait ApprovalFlows: Send + Sync {
         let _ = request;
         unimplemented("keys.resume_approval")
     }
+
+    // N's own session runs, from its request until its approval merges or the session ends. Its steps and the approval
+    // arrive only in the personal scope, which a locked device reads for nothing else.
+    async fn asks_for_approval(&self) -> Result<bool, SyncError> {
+        Ok(false)
+    }
 }
 
 // K7-2: Rotation, Removing a device, Recovery.
 #[async_trait]
 pub trait DeviceFlows: Send + Sync {
-    // The account's key devices, as certificates, own-device pins and the server's device rows show them.
+    // The account's key devices, as certificates, own-device pins and the server's device rows show them. A read of
+    // the rows that fails fails the list, so a device is never shown on no row only because the read did not load.
     async fn account_devices(&self) -> Result<Vec<AccountDevice>, SyncError> {
         unimplemented("keys.account_devices")
+    }
+
+    // The key devices the account certifies, from what this device holds alone: what a pass tells the app it read.
+    async fn certified_key_devices(&self) -> Result<Vec<KeyDeviceId>, SyncError> {
+        Ok(self
+            .account_devices()
+            .await?
+            .into_iter()
+            .map(|device| device.key_device)
+            .collect())
     }
 
     // The key device the server says a device row holds now, None when it holds none. Read where a failure shows, so a
@@ -298,7 +357,8 @@ pub trait ResetFlows: Send + Sync {
         unimplemented("keys.pending_reset")
     }
 
-    // Kind 2 from an approved device, kind 3 from a sign-in whose device is not, after a step-up. R' is shown.
+    // Kind 2 from an approved device, kind 3 from one that needs approval or that a rotation left out (0106). A lock
+    // a new sign-in clears refuses as `Locked`. R' is shown.
     async fn begin_reset(&self, kind: ResetKind) -> Result<RecoveryKeyDraft, SyncError> {
         let _ = kind;
         unimplemented("keys.begin_reset")
@@ -315,8 +375,9 @@ pub trait ResetFlows: Send + Sync {
         unimplemented("keys.cancel_reset")
     }
 
-    // The activation change set, from the proposing device, once `held_until` passed.
-    async fn activate_reset(&self, reset: ResetId) -> Result<(), SyncError> {
+    // The activation change set, from the proposing device, once `held_until` passed. The reset is done once it
+    // applies: a team that did not take the new certificate is listed, and later passes send it again (0106).
+    async fn activate_reset(&self, reset: ResetId) -> Result<ResetActivated, SyncError> {
         let _ = reset;
         unimplemented("keys.activate_reset")
     }
@@ -327,6 +388,13 @@ pub trait ResetFlows: Send + Sync {
         unimplemented("keys.apply_reset_objects")
     }
 
+    // The teams where this account is the only owner or admin while another member holds the current key, which a
+    // reset would leave with no one to confirm it again (0106).
+    async fn teams_only_this_account_confirms(&self) -> Result<Vec<TeamId>, SyncError> {
+        unimplemented("keys.teams_only_this_account_confirms")
+    }
+
+    // A kind 3 proposal a restore lost answers `StepUpRequired` until the person steps up and calls again (0106).
     async fn resume_reset(&self, reset: ResetId) -> Result<(), SyncError> {
         let _ = reset;
         unimplemented("keys.resume_reset")
@@ -386,9 +454,14 @@ pub trait TeamFlows: Send + Sync {
         unimplemented("keys.accept_restart")
     }
 
-    // "Credentials to rotate": the envelopes a removed party could read (0056, Old data).
-    async fn credentials_to_rotate(&self, scope: ScopeName) -> Result<Vec<EnvelopeId>, SyncError> {
-        let _ = scope;
+    // "Credentials to rotate": the envelopes a removed party could read (0056, Old data), each judged by the value
+    // `held` gives it too, so a value sealed again under a later version stays listed (0101).
+    async fn credentials_to_rotate(
+        &self,
+        scope: ScopeName,
+        held: Vec<HeldEnvelope>,
+    ) -> Result<Vec<EnvelopeId>, SyncError> {
+        let _ = (scope, held);
         unimplemented("keys.credentials_to_rotate")
     }
 
@@ -405,6 +478,14 @@ pub trait TeamFlows: Send + Sync {
         unimplemented("keys.apply_team_objects")
     }
 
+    // Where the replay of the team's version records this device holds as the server served them reaches from `from`
+    // (0056, Rollback, In order). Past the version a pull left in force when that pull met a record it could not verify
+    // then, as one its own account signed before the approval brought the account's pin (0119).
+    async fn team_replay(&self, team: TeamId, from: Option<Version>) -> Result<Option<Version>, SyncError> {
+        let _ = (team, from);
+        unimplemented("keys.team_replay")
+    }
+
     // The version a team secret is sealed under now, refused for the reason a seal would be: the team due a rotation,
     // a role that writes no envelope, or no current version this account holds.
     async fn team_writing_version(&self, team: TeamId) -> Result<Version, SyncError> {
@@ -412,14 +493,17 @@ pub trait TeamFlows: Send + Sync {
         unimplemented("keys.team_writing_version")
     }
 
+    // `since` is the version a copy of the same value was first sealed under, when this seals that value again; a new
+    // value starts at the version written now (0101).
     async fn seal_team_envelope(
         &self,
         team: TeamId,
         envelope: EnvelopeId,
         secret: SecretString,
         dest: Value,
+        since: Option<Version>,
     ) -> Result<Value, SyncError> {
-        let _ = (team, envelope, secret, dest);
+        let _ = (team, envelope, secret, dest, since);
         unimplemented("keys.seal_team_envelope")
     }
 
@@ -458,7 +542,9 @@ pub trait RestoreFlows: Send + Sync {
         unimplemented("keys.push_back")
     }
 
-    // Every refusal is final: the scope ends on this device, or the account's devices lock.
+    // A refused account set locks the account's devices and a refused team version ends the team on this device. A
+    // wrap or `key.member` alone ends nothing, and a set refused only for `key_dependency` waits (0064). An account set
+    // refused only for kept devices that a row released after the plan read the rows is planned again (0087).
     async fn push_back_answered(
         &self,
         set: KeyChangeSet,
@@ -506,6 +592,9 @@ pub trait KeyHooks: Send + Sync {
 
     // A flow wrote something a pass should carry.
     fn pass_soon(&self);
+
+    // An open approval session waits on the other side's step, which only a pull of the personal scope brings.
+    fn approval_poll_soon(&self);
 }
 
 // A draft, review or other flow step this service holds between two calls.
@@ -524,6 +613,10 @@ pub enum KeyState {
     // The server lists no personal scope: the plan includes neither TablePro Sync nor a Team Library seat, and the
     // account has never written one, so it has no keys and can make none (0051, Gates).
     NotIncluded,
+    // The sign-in came from a license key, which the server lists no personal scope for and takes no key object from,
+    // and this device holds no keys of the account: the account's own sign-in is needed (0051, Interactive sign-in;
+    // 0112).
+    InteractiveSignInRequired,
     // The account has no `key.account`: genesis is offered.
     NoKeys,
     // The account has keys and this device holds none it can use: approval, recovery or reset is offered.
@@ -567,6 +660,16 @@ pub enum GenesisOutcome {
     Created,
     // The keys made here are discarded and the device asks for approval.
     AnotherDeviceWon,
+    // The push was never answered, so it may have applied: it goes up again on the next pass, never a new one (0102).
+    Queued,
+}
+
+// A key change the person finished: applied, or queued after a push that was never answered, which may have applied
+// and goes up again on the next pass, so it can no longer be taken back (0102).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FinishOutcome {
+    Applied,
+    Queued,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -678,12 +781,82 @@ pub struct RefusedObject {
     pub error: KeysError,
 }
 
+// NK and the PK version it came from.
+#[derive(Debug, Clone)]
+pub struct RecordIds {
+    pub root: Version,
+    pub key: std::sync::Arc<RecordIdKey>,
+}
+
+impl RecordIds {
+    pub fn wire_id(&self, kind: &KindName, local_id: &str) -> Result<String, SyncError> {
+        Ok(self.key.wire_id(kind.as_str(), local_id)?)
+    }
+}
+
+// A sealed record's plaintext body: the record's fields, its move marker included, or a deletion.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RecordBody {
+    Fields(Value),
+    Deleted,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecordToSeal {
+    pub kind: KindName,
+    pub wire_id: String,
+    pub local_id: String,
+    pub rv: Version,
+    pub body: RecordBody,
+}
+
+// The sealed body that goes in `fields`, and the SHA-256 of the plaintext it seals.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SealedOut {
+    pub fields: Value,
+    pub digest: [u8; 32],
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecordToOpen {
+    pub kind: KindName,
+    pub wire_id: String,
+    pub fields: Value,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenedRecord {
+    pub kv: Version,
+    pub rv: Version,
+    pub local_id: String,
+    pub body: RecordBody,
+    pub digest: [u8; 32],
+}
+
+#[derive(Debug)]
+pub struct OpenedRecords {
+    // The newest PK version the device holds as it opened them.
+    pub newest: Version,
+    pub records: Vec<Result<OpenedRecord, SyncError>>,
+}
+
 #[derive(Debug, Clone)]
 pub struct OpenedEnvelope {
     pub secret: SecretString,
     // The destination it was sealed for, which the record's current fields must match at use.
     pub dest: Value,
     pub kv: Version,
+    // The version this value was first sealed under (0101): a team envelope's `since`, never above `kv`; `kv` for one
+    // that carries none, as every personal envelope.
+    pub since: Version,
+}
+
+// A sealed copy of a team envelope this device holds: the one the server last gave it, or the one its Team Library store
+// keeps, which differ while a write of it waits to go up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldEnvelope {
+    pub id: EnvelopeId,
+    pub fields: Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -693,6 +866,8 @@ pub struct ApprovalRequest {
     pub device_name: Option<String>,
     pub platform: Option<String>,
     pub requested_at_us: i64,
+    // When the session ends unless chosen, as the server set it, so an app clears its notice then.
+    pub expires_at_us: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -715,6 +890,12 @@ pub enum SessionPhase {
     // Another approver holds the session: "being approved on Mac mini".
     TakenElsewhere,
     Cancelled { reason: SessionEnd },
+    // N: the approval applied and did not check out, for `code`'s reason. N took it back and keeps its keys as they
+    // were (0064, 0102). Both of these last only while the service runs; read after a restart the session is
+    // `Cancelled`.
+    Refused { code: &'static str },
+    // N: its person ended the session after the approval had applied, so N took it back (0102).
+    Withdrawn { reason: SessionEnd },
     Expired,
 }
 
@@ -801,6 +982,18 @@ pub struct PendingReset {
     pub held_until_us: i64,
 }
 
+// A reset that activated, with the teams that have not taken the account's new certificate yet.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ResetActivated {
+    pub teams_waiting: Vec<TeamWaiting>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TeamWaiting {
+    pub team: TeamId,
+    pub error: SyncError,
+}
+
 #[derive(Debug, Clone)]
 pub enum CancelWith {
     // A device certified at the current `av`.
@@ -818,9 +1011,30 @@ pub struct TeamKeys {
     pub rotation_due: bool,
     // This account holds the current version.
     pub holder: bool,
+    // The device read who holds the current version. False while it has the version, as an approval brings it, but not
+    // yet the key objects that say who holds it: no holder is left only once that is read (E2E W12).
+    pub holders_known: bool,
+    // The device read the team's roster in the epoch it syncs the team in. Until then it can tell neither whether the
+    // team has a key nor who is on it, and creating, confirming, rotating or restarting its key answers
+    // `sync.team_not_read` (E2E O5).
+    pub roster_known: bool,
     pub members: Vec<MemberKeys>,
     // The stop reports owners and admins see (0051, A stopped device).
     pub stopped: Vec<StoppedDevice>,
+}
+
+impl TeamKeys {
+    // `me` is the team's only owner or admin while another member holds the current version. After a reset of `me`,
+    // no one there could confirm it again, since only an owner or admin confirms, so the apps say to make another
+    // holder an admin (0106).
+    pub fn sole_confirmer(&self, me: AccountId) -> bool {
+        let others = || self.members.iter().filter(move |member| member.account != me);
+        self.members
+            .iter()
+            .any(|member| member.account == me && member.role.manages_keys())
+            && !others().any(|member| member.role.manages_keys())
+            && others().any(|member| member.status == MemberKeyStatus::Holder)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -900,10 +1114,12 @@ impl CaughtUp {
     }
 }
 
-// One change set as one push: only its own key objects, applied whole or not at all.
+// One change set as one push: only its own key objects, applied whole or not at all, in the epoch the push-back planned
+// it for, which its push names.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KeyChangeSet {
     pub scope: ScopeName,
+    pub epoch: EpochId,
     pub changes: Vec<Change>,
     pub proof: DpopKey,
 }
@@ -916,6 +1132,9 @@ pub enum PushBackVerdict {
     Ended { scope: ScopeName },
     // The account's own objects were refused: its devices lock.
     AccountEnded,
+    // An account set was refused only for kept devices whose rows released them after the plan: nothing applied, and
+    // the push-back is planned again without them.
+    Replan,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

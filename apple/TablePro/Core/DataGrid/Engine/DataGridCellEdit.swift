@@ -23,3 +23,9 @@ struct DataGridResolvedEdit: Equatable {
     let absence: FieldAbsence
     let isExpression: Bool
 }
+
+enum DataGridCommitOutcome: Equatable {
+    case committed
+    case unchanged
+    case refused
+}

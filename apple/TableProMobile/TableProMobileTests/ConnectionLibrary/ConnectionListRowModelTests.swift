@@ -78,6 +78,32 @@ struct ConnectionListRowModelTests {
         #expect(!idle.accessibilityLabel.contains(String(localized: "Transaction open")))
     }
 
+    @Test("The environment and the labels share one line of text, and VoiceOver hears the live session")
+    func environmentAndStatus() {
+        let connection = DatabaseConnection(
+            name: "Orders",
+            type: .postgresql,
+            host: "orders-db",
+            additionalFields: [ConnectionEnvironment.fieldKey: ConnectionEnvironment.production.rawValue],
+            tagIds: [prod.id]
+        )
+
+        let live = ConnectionListRowModel(
+            connection: connection,
+            section: .connections,
+            tags: [prod],
+            groups: [],
+            status: .connected
+        )
+        let closed = ConnectionListRowModel(connection: connection, section: .connections, tags: [prod], groups: [])
+
+        #expect(live.environment == .production)
+        #expect(live.captionText == [ConnectionEnvironment.production.displayName, "prod"].joined(separator: ", "))
+        #expect(live.accessibilityLabel.contains(ConnectionEnvironment.production.accessibilityName ?? "-"))
+        #expect(live.status == .connected)
+        #expect(live.accessibilityLabel != closed.accessibilityLabel)
+    }
+
     @Test("A row that opens only on a Mac is marked, and VoiceOver names the engine and the reason")
     func macOnlyRowIsMarked() {
         let cassandra = DatabaseConnection(name: "Events", type: .cassandra, host: "db.acme.io")

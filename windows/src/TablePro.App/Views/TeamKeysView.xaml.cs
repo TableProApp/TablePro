@@ -16,6 +16,7 @@ public sealed partial class TeamKeysView : UserControl
     private readonly Workbench _workbench;
     private readonly Dictionary<string, TeamKeysModel> _models = new(StringComparer.Ordinal);
     private string? _session;
+    private SharedKeysPass _pass;
     private bool _busy;
 
     internal TeamKeysView(Workbench workbench)
@@ -23,6 +24,7 @@ public sealed partial class TeamKeysView : UserControl
         _workbench = workbench;
         InitializeComponent();
         _session = workbench.SignInSession;
+        _pass = new SharedKeysPass(CallsFor(_session));
         Loaded += (_, _) =>
         {
             _workbench.TeamLibraryChanged -= OnTeamsChanged;
@@ -46,7 +48,7 @@ public sealed partial class TeamKeysView : UserControl
         FollowTeams();
         foreach (var model in _models.Values)
         {
-            _ = model.LoadAsync();
+            _ = model.RefreshAsync();
         }
 
         _workbench.RefreshTeamLibrary();
@@ -79,6 +81,7 @@ public sealed partial class TeamKeysView : UserControl
         }
 
         _session = _workbench.SignInSession;
+        _pass = new SharedKeysPass(CallsFor(_session));
         foreach (var model in _models.Values)
         {
             model.Changed -= OnModelChanged;
@@ -112,20 +115,19 @@ public sealed partial class TeamKeysView : UserControl
                 shown.Changed -= OnModelChanged;
             }
 
-            var session = _session;
-            var model = new TeamKeysModel(
-                keysTeam,
-                () => _workbench.SignInSession == session
-                    ? _workbench.Sync.GetTeamCallsAsync()
-                    : Task.FromException<ITeamCalls>(new TableProException(KeyErrors.Changed)),
-                _workbench.StepUp);
+            var model = new TeamKeysModel(keysTeam, CallsFor(_session), _workbench.StepUp, _pass);
             model.Changed += OnModelChanged;
             _models[team.TeamId] = model;
-            _ = model.LoadAsync();
+            _ = model.RefreshAsync();
         }
 
         Render();
     }
+
+    // A call made under a sign-in that ended reads as the change it was.
+    private Func<Task<ITeamCalls>> CallsFor(string? session) => () => _workbench.SignInSession == session
+        ? _workbench.Sync.GetTeamCallsAsync()
+        : Task.FromException<ITeamCalls>(new TableProException(KeyErrors.Changed));
 
     private void OnModelChanged(object? sender, EventArgs e) => Render();
 
@@ -211,8 +213,27 @@ public sealed partial class TeamKeysView : UserControl
             }
         }
 
+        if (model.ToRotate.Count > 0)
+        {
+            card.Items.Add(Card("TeamKeysToRotate", Strings.Get("TeamToRotateTitle"), Strings.Get("TeamToRotateExplain"), null));
+            foreach (var credential in model.ToRotate)
+            {
+                card.Items.Add(Card(
+                    "TeamKeysToRotateItem",
+                    credential.ConnectionName ?? TeamCopyName(model.Team.Id, credential) ?? Strings.Get("TeamToRotateUnnamed"),
+                    TeamText.SecretName(credential.Field),
+                    null));
+            }
+        }
+
         TeamsHost.Children.Add(card);
     }
+
+    // A team's copy is named by that team's library, which this computer never saves; another team's copy of the same
+    // connection keeps its id and may carry another name.
+    private string? TeamCopyName(string team, CredentialToRotate credential) => _workbench.TeamLibrary.Connections
+        .FirstOrDefault(row => row.Team == team
+            && string.Equals(row.Id, credential.ParentId, StringComparison.OrdinalIgnoreCase))?.Name;
 
     private static string Describe(TeamKeysModel model)
     {
@@ -226,6 +247,8 @@ public sealed partial class TeamKeysView : UserControl
         {
             TeamKeyStatus.NoKeys when model.Team.IsOwner => Strings.Get("TeamKeyStatus_NoKeysCreate"),
             TeamKeyStatus.NoHolderLeft when model.Team.IsOwner => Strings.Get("TeamKeyStatus_NoHolderLeftRestart"),
+            // The pass that reads the team failed, as offline.
+            TeamKeyStatus.ReadingKeys when model.LoadFailure is { } failure => Strings.Error(failure),
             TeamKeyStatus.Holder => Strings.Format("TeamKeyStatus_Holder", snapshot.Version ?? 0),
             _ => TeamText.KeyStatus(status),
         };
@@ -236,19 +259,21 @@ public sealed partial class TeamKeysView : UserControl
         if (model.Snapshot is not { } snapshot)
         {
             return model.LoadFailure is not null
-                ? ActionButton("TeamKeysTryAgain", "AccountTryAgain", model.LoadAsync)
+                ? ActionButton("TeamKeysTryAgain", "AccountTryAgain", model.RefreshAsync)
                 : null;
         }
 
         return TeamKeysModel.StatusOf(snapshot, model.Team) switch
         {
+            TeamKeyStatus.ReadingKeys when model.LoadFailure is not null =>
+                ActionButton("TeamKeysTryAgain", "AccountTryAgain", model.RefreshAsync),
             TeamKeyStatus.RestartHeld =>
                 ActionButton("TeamKeysCompare", "TeamCompareWords", () => TeamDialogs.HeldRestartAsync(this, _workbench, model)),
             TeamKeyStatus.NoKeys when model.Team.IsOwner =>
                 ActionButton("TeamKeysCreate", "TeamCreateKeys", model.CreateKeysAsync),
             TeamKeyStatus.NoHolderLeft when model.Team.IsOwner =>
                 ActionButton("TeamKeysRestart", "TeamStartOver", () => TeamDialogs.RestartAsync(this, _workbench, model)),
-            TeamKeyStatus.AwaitingConfirmation =>
+            TeamKeyStatus.AwaitingConfirmation or TeamKeyStatus.AwaitingAnotherAdmin =>
                 ActionButton("TeamKeysShowWords", "TeamShowMyWordsButton", () => TeamDialogs.OwnWordsAsync(this, _workbench)),
             TeamKeyStatus.RotationDue when model.Team.ManagesKeys =>
                 ActionButton("TeamKeysRotate", "TeamRotate", () => RotateAsync(model, "TeamRotateTitle", "TeamRotateMessage")),

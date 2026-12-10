@@ -68,7 +68,7 @@ enum CellFilterMenuBuilder {
         return item
     }
 
-    private static func matchesExactly(_ text: String, columnType: ColumnType, family: SQLTypeFamily?) -> Bool {
+    static func matchesExactly(_ text: String, columnType: ColumnType, family: SQLTypeFamily?) -> Bool {
         guard ColumnTypeSQLQuoting.hasEqualityOperator(columnType, family: family),
               (text as NSString).length <= maxValueLength,
               text == text.trimmingCharacters(in: .whitespaces) else { return false }

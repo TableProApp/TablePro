@@ -1,5 +1,6 @@
 import Foundation
 import os
+import TableProFFI
 import TableProImport
 import TableProPluginKit
 
@@ -62,6 +63,8 @@ internal enum DeeplinkParser {
             return parseSettings(url)
         case "share":
             return parseSharedLink(url)
+        case "acknowledgements":
+            return .success(.showAcknowledgements)
         default:
             return .failure(.unknownHost(host))
         }
@@ -81,7 +84,10 @@ internal enum DeeplinkParser {
     // Never fails, so a link to a pane or page added later still opens Settings on an older app.
     // It only navigates: opening a page performs nothing and grants nothing.
     private static func parseSettings(_ url: URL) -> Result<LaunchIntent, DeeplinkError> {
-        let segments = pathSegments(url)
+        var segments: [String] = []
+        if case .openSettings(let pane, let page)? = try? parseAppLink(link: url.absoluteString) {
+            segments = [pane, page].compactMap { $0 }
+        }
         let location = SettingsLocation(urlPathSegments: segments)
         if location == nil, let identifier = segments.first {
             logger.notice("Unknown settings pane id \(identifier, privacy: .public), opening the last-used pane")
@@ -89,127 +95,57 @@ internal enum DeeplinkParser {
         return .success(.openSettings(location))
     }
 
+    // The core reads the grammar (core ADR 0122); the app names what failed from the link itself.
     private static func parseConnect(_ url: URL) -> Result<LaunchIntent, DeeplinkError> {
-        let segments = pathSegments(url)
-        var cursor = PathCursor(segments: segments)
-
-        guard let firstRaw = cursor.next() else {
-            return .failure(.malformedPath(url.path))
+        let link: AppLinkInfo
+        do {
+            link = try parseAppLink(link: url.absoluteString)
+        } catch {
+            return .failure(connectFailure(error, url: url))
         }
-        guard let connectionId = UUID(uuidString: firstRaw) else {
-            return .failure(.invalidUUID(firstRaw))
-        }
-
-        guard let head = cursor.peek() else {
-            return .success(.openConnection(connectionId))
-        }
-
-        switch head {
-        case "table":
-            cursor.advance()
-            guard let table = cursor.next(), !table.isEmpty else {
-                return .failure(.malformedPath(url.path))
+        switch link {
+        case .openConnection(let connectionId):
+            return connection(connectionId).map { .openConnection($0) }
+        case .openTable(let connectionId, let database, let schema, let table):
+            return connection(connectionId).map {
+                .openTable(connectionId: $0, database: database, schema: schema, table: table, isView: false)
             }
-            guard cursor.atEnd else { return .failure(.malformedPath(url.path)) }
-            return .success(.openTable(
-                connectionId: connectionId,
-                database: nil,
-                schema: nil,
-                table: table,
-                isView: false
-            ))
-
-        case "database":
-            cursor.advance()
-            guard let database = cursor.next(), !database.isEmpty else {
-                return .failure(.malformedPath(url.path))
-            }
-            return parseDatabaseTail(
-                connectionId: connectionId, database: database, cursor: &cursor, fullPath: url.path
-            )
-
-        case "query":
-            cursor.advance()
-            guard cursor.atEnd else { return .failure(.malformedPath(url.path)) }
-            return parseQuery(url: url, connectionId: connectionId)
-
-        default:
+        case .openQuery(let connectionId, let sql):
+            return connection(connectionId).map { .openQuery(connectionId: $0, sql: sql) }
+        case .openSettings, .startMcpServer:
             return .failure(.malformedPath(url.path))
         }
     }
 
-    private static func parseDatabaseTail(
-        connectionId: UUID,
-        database: String,
-        cursor: inout PathCursor,
-        fullPath: String
-    ) -> Result<LaunchIntent, DeeplinkError> {
-        guard let next = cursor.next() else {
-            return .failure(.malformedPath(fullPath))
-        }
-        switch next {
-        case "schema":
-            guard let schema = cursor.next(), !schema.isEmpty else {
-                return .failure(.malformedPath(fullPath))
-            }
-            guard cursor.next() == "table",
-                  let table = cursor.next(), !table.isEmpty else {
-                return .failure(.malformedPath(fullPath))
-            }
-            guard cursor.atEnd else { return .failure(.malformedPath(fullPath)) }
-            return .success(.openTable(
-                connectionId: connectionId,
-                database: database,
-                schema: schema,
-                table: table,
-                isView: false
-            ))
+    private static func connection(_ id: String) -> Result<UUID, DeeplinkError> {
+        UUID(uuidString: id).map { .success($0) } ?? .failure(.invalidUUID(id))
+    }
 
-        case "table":
-            guard let table = cursor.next(), !table.isEmpty else {
-                return .failure(.malformedPath(fullPath))
-            }
-            guard cursor.atEnd else { return .failure(.malformedPath(fullPath)) }
-            return .success(.openTable(
-                connectionId: connectionId,
-                database: database,
-                schema: nil,
-                table: table,
-                isView: false
-            ))
-
+    private static func connectFailure(_ error: Error, url: URL) -> DeeplinkError {
+        guard case CoreError.Failed(let info) = error else { return .malformedPath(url.path) }
+        switch info.code {
+        case "link.invalid_id":
+            return .invalidUUID(pathSegments(url).first ?? "")
+        case "link.missing_sql":
+            return .missingRequiredParam("sql")
+        case "link.sql_too_long":
+            let sql = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "sql" }?.value ?? ""
+            return .sqlTooLong((sql as NSString).length, limit: sqlLengthLimit)
         default:
-            return .failure(.malformedPath(fullPath))
+            return .malformedPath(url.path)
         }
     }
 
-    private static func parseQuery(url: URL, connectionId: UUID) -> Result<LaunchIntent, DeeplinkError> {
-        guard let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
-              let rawSQL = queryItems.first(where: { $0.name == "sql" })?.value,
-              !rawSQL.isEmpty else {
-            return .failure(.missingRequiredParam("sql"))
-        }
-        let length = (rawSQL as NSString).length
-        guard length <= sqlLengthLimit else {
-            return .failure(.sqlTooLong(length, limit: sqlLengthLimit))
-        }
-        return .success(.openQuery(connectionId: connectionId, sql: rawSQL))
-    }
-
+    // Pairing stays the app's; the core reads start-mcp and refuses any other path.
     private static func parseIntegrations(_ url: URL) -> Result<LaunchIntent, DeeplinkError> {
-        let segments = pathSegments(url)
-        var cursor = PathCursor(segments: segments)
-        guard let action = cursor.next() else {
-            return .failure(.malformedPath(url.path))
-        }
-        switch action {
-        case "pair":
+        if pathSegments(url).first == "pair" {
             return parsePair(url)
-        case "start-mcp":
-            return .success(.startMCPServer)
-        default:
+        }
+        guard case .startMcpServer? = try? parseAppLink(link: url.absoluteString) else {
             return .failure(.malformedPath(url.path))
         }
+        return .success(.startMCPServer)
     }
 
     private static func parsePair(_ url: URL) -> Result<LaunchIntent, DeeplinkError> {
@@ -425,34 +361,6 @@ internal enum DeeplinkParser {
         url.pathComponents
             .filter { $0 != "/" }
             .compactMap { $0.removingPercentEncoding }
-    }
-}
-
-private struct PathCursor {
-    private let segments: [String]
-    private var index: Int = 0
-
-    init(segments: [String]) {
-        self.segments = segments
-    }
-
-    var atEnd: Bool {
-        index >= segments.count
-    }
-
-    func peek() -> String? {
-        guard index < segments.count else { return nil }
-        return segments[index]
-    }
-
-    mutating func advance() {
-        index += 1
-    }
-
-    mutating func next() -> String? {
-        guard index < segments.count else { return nil }
-        defer { index += 1 }
-        return segments[index]
     }
 }
 

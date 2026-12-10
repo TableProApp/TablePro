@@ -9,17 +9,18 @@ use tablepro_core::credentials::{SecretKind as StoredKind, SecretLookup};
 use tablepro_keys::encoding::{AccountId, Origin};
 use tablepro_session::runtime::Tasks;
 use tablepro_sync::api::{DeviceRowId, HostDeviceStore, StateFiles};
+use tablepro_sync_host::engines::ServiceLink;
 use tablepro_sync_testing::service::{Policies, ScopeOwner};
 use tablepro_sync_testing::{FakeDeviceStore, FakeServer, MemoryStateFiles};
 use uuid::Uuid;
 
-use super::super::engines::ServiceLink;
 use super::super::keys::{KeyStateInfo, SessionPhaseTag};
 use super::super::open::OpenParts;
+use super::super::profile_handover::ProfileHandover;
 use super::super::service::{
     HeldReasonTag, PassReasonTag, SyncCategoriesArg, SyncConfig, SyncListener, SyncPlatformTag, SyncService,
 };
-use super::{CoreSecrets, HostSyncedSecrets, SyncedSecretParentTag, SyncedSecretRef};
+use super::{HostSyncedSecrets, SyncedSecretParentTag, SyncedSecretRef, core_secrets};
 use crate::account::SyncProviderTag;
 use crate::core_handle::Core;
 use crate::host::{
@@ -117,6 +118,42 @@ impl HostSyncedSecrets for ProfileSecrets {
         self.0.lock().unwrap().remove(&(secret.parent_id, secret.kind));
         Ok(())
     }
+
+    fn writes(&self, _: SyncedSecretRef) -> Result<Option<u64>, HostSecretError> {
+        Ok(None)
+    }
+}
+
+// The Core's own store for the profiles' secrets where the app names none, with the kinds Windows keeps (0088).
+struct CoreKept(ProfileSecrets);
+
+impl HostSyncedSecrets for CoreKept {
+    fn kinds(&self, parent: SyncedSecretParentTag) -> Vec<String> {
+        crate::profile_secrets::kinds(parent)
+    }
+
+    fn load(&self, secret: SyncedSecretRef) -> Result<Option<SecretString>, HostSecretError> {
+        self.0.load(secret)
+    }
+
+    fn store(&self, secret: SyncedSecretRef, value: SecretString) -> Result<(), HostSecretError> {
+        self.0.store(secret, value)
+    }
+
+    fn delete(&self, secret: SyncedSecretRef) -> Result<(), HostSecretError> {
+        self.0.delete(secret)
+    }
+
+    fn writes(&self, secret: SyncedSecretRef) -> Result<Option<u64>, HostSecretError> {
+        self.0.writes(secret)
+    }
+}
+
+// Who keeps a device's profile secrets: the app, as on the Mac, or the Core, as on Windows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Keeper {
+    App,
+    Core,
 }
 
 struct Quiet;
@@ -169,12 +206,17 @@ fn record(name: &str, host: &str) -> ConnectionRecord {
         project_id: None,
         icon: None,
         order: 0,
+        local_only: None,
     }
 }
 
 impl Mac {
     // A Mac signed in to `account` on `row`, with TablePro Sync and its Passwords switch on.
     async fn open(tasks: &Tasks, server: &Arc<FakeServer>, account: AccountId, row: &str) -> Self {
+        Self::open_as(tasks, server, account, row, Keeper::App).await
+    }
+
+    async fn open_as(tasks: &Tasks, server: &Arc<FakeServer>, account: AccountId, row: &str, keeper: Keeper) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let keychain = Keychain::default();
         let profiles = ProfileSecrets::default();
@@ -188,11 +230,24 @@ impl Mac {
         .unwrap();
         let row = DeviceRowId(row.to_owned());
         let store = core.connection_store().unwrap();
-        let secrets = Arc::new(CoreSecrets::new(
+        let host: Arc<dyn HostSyncedSecrets> = match keeper {
+            Keeper::App => Arc::new(profiles.clone()),
+            Keeper::Core => Arc::new(CoreKept(profiles.clone())),
+        };
+        let handover = (keeper == Keeper::Core).then(|| {
+            ProfileHandover::new(
+                core.vault(),
+                store.clone(),
+                core.writes(),
+                Arc::clone(&host),
+                tasks.clone(),
+            )
+        });
+        let secrets = Arc::new(core_secrets(
             core.vault(),
             store.clone(),
             core.writes(),
-            Some(Arc::new(profiles.clone()) as Arc<dyn HostSyncedSecrets>),
+            Some(host),
             tasks.clone(),
         ));
         let parts = OpenParts {
@@ -229,6 +284,7 @@ impl Mac {
             listener: Arc::new(Quiet),
             team_library: None,
             secrets: Some(secrets),
+            handover,
         };
         let opener = tasks.clone();
         let service = tasks
@@ -251,7 +307,7 @@ impl Mac {
 
     // The server takes this Mac's device key as approved, as the real one does once the approval change set lands.
     async fn server_approves(&self, server: &FakeServer) {
-        let engine = self.service.service.now().unwrap();
+        let engine = self.service.host.slot().now().unwrap();
         let held = engine.keys.device_keys().await.unwrap();
         let dsk = held.current.unwrap().dsk.public().unwrap().0;
         server.approve(&self.row, dsk);
@@ -319,17 +375,6 @@ impl Mac {
             .choose_provider(SyncProviderTag::TableproSync)
             .await
             .unwrap();
-        self.pass().await;
-    }
-
-    // What waits for the person on this Mac, each record approved whole.
-    async fn approve_all(&self) {
-        for approval in self.service.approvals().await.unwrap() {
-            self.service
-                .decide_record_approval(approval.record, approval.digest, true)
-                .await
-                .unwrap();
-        }
         self.pass().await;
     }
 
@@ -417,10 +462,8 @@ async fn a_password_saved_on_one_mac_opens_on_the_next_one_and_never_reaches_the
     let sealed = stored_envelope(&server, account, &connection).expect("the envelope went up");
     let second = Mac::open(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww5").await;
     second.approved_by(&first, &server).await;
-    let before_approval = second.vault_password(&connection).await;
+    let opened = second.vault_password(&connection).await;
     let held = second.service.held_records().await.unwrap();
-    second.approve_all().await;
-    let after_approval = second.vault_password(&connection).await;
     second.pass().await;
     let unchanged = stored_envelope(&server, account, &connection);
 
@@ -428,14 +471,12 @@ async fn a_password_saved_on_one_mac_opens_on_the_next_one_and_never_reaches_the
     for member in ["suite", "kv", "nonce", "ct"] {
         assert!(sealed.get(member).is_some(), "{member}: {sealed}");
     }
-    // A new connection waits for the person, and its password with it.
-    assert_eq!(before_approval, None);
+    // A new connection lands with its password, with nothing for the person to approve (0114, Approvals).
+    assert_eq!(opened.as_deref(), Some("hunter2"));
     assert!(
-        held.iter()
-            .any(|held| held.record.kind == "secret_envelope" && held.reason == HeldReasonTag::AwaitingApproval),
+        held.iter().all(|held| held.reason != HeldReasonTag::AwaitingApproval),
         "{held:?}"
     );
-    assert_eq!(after_approval.as_deref(), Some("hunter2"));
     assert_eq!(
         second.keychain.password(&connection.to_lowercase()).as_deref(),
         Some("hunter2")
@@ -457,7 +498,7 @@ async fn a_password_changed_on_either_mac_reaches_the_other_and_a_removed_one_is
     first.first_upload(&server).await;
     let second = Mac::open(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww5").await;
     second.approved_by(&first, &server).await;
-    second.approve_all().await;
+    second.pass().await;
 
     second.save_password(&connection, "correct horse").await;
     second.pass().await;
@@ -483,7 +524,7 @@ async fn a_new_recovery_key_seals_every_password_again_under_the_new_key_and_bot
     let recovery = first.first_upload(&server).await;
     let second = Mac::open(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww5").await;
     second.approved_by(&first, &server).await;
-    second.approve_all().await;
+    second.pass().await;
     let before = stored_envelope(&server, account, &connection).unwrap();
 
     let draft = first.service.begin_replace_recovery_key(recovery).await.unwrap();
@@ -594,7 +635,7 @@ async fn a_profile_s_secret_goes_through_the_app_and_a_connection_s_through_this
         "dev_01k8d6wpggfd68tbhz818p4ww4",
     )
     .await;
-    let secrets = CoreSecrets::new(
+    let secrets = core_secrets(
         mac.core.vault(),
         mac.core.connection_store().unwrap(),
         mac.core.writes(),
@@ -685,9 +726,12 @@ async fn secrets_are_read_between_library_writes_never_during_one() {
     assert_eq!(after.secrets_to_seal, 1);
 }
 
-// The Mac's host for every secret it syncs, its connections' own among them.
+// The Mac's host for every secret it syncs, its connections' own among them, counting each item's writes.
 #[derive(Default, Clone)]
-struct EverySecret(Arc<Mutex<HashMap<(String, String), SecretString>>>);
+struct EverySecret(
+    Arc<Mutex<HashMap<(String, String), SecretString>>>,
+    Arc<Mutex<HashMap<(String, String), u64>>>,
+);
 
 impl HostSyncedSecrets for EverySecret {
     fn kinds(&self, parent: SyncedSecretParentTag) -> Vec<String> {
@@ -706,13 +750,28 @@ impl HostSyncedSecrets for EverySecret {
     }
 
     fn store(&self, secret: SyncedSecretRef, value: SecretString) -> Result<(), HostSecretError> {
-        self.0.lock().unwrap().insert((secret.parent_id, secret.kind), value);
+        let item = (secret.parent_id, secret.kind);
+        *self.1.lock().unwrap().entry(item.clone()).or_default() += 1;
+        self.0.lock().unwrap().insert(item, value);
         Ok(())
     }
 
     fn delete(&self, secret: SyncedSecretRef) -> Result<(), HostSecretError> {
-        self.0.lock().unwrap().remove(&(secret.parent_id, secret.kind));
+        let item = (secret.parent_id, secret.kind);
+        *self.1.lock().unwrap().entry(item.clone()).or_default() += 1;
+        self.0.lock().unwrap().remove(&item);
         Ok(())
+    }
+
+    fn writes(&self, secret: SyncedSecretRef) -> Result<Option<u64>, HostSecretError> {
+        Ok(Some(
+            self.1
+                .lock()
+                .unwrap()
+                .get(&(secret.parent_id, secret.kind))
+                .copied()
+                .unwrap_or_default(),
+        ))
     }
 }
 
@@ -735,7 +794,7 @@ async fn a_connection_secret_the_app_names_goes_through_the_app_and_never_this_c
     )
     .await;
     let host = EverySecret::default();
-    let secrets = CoreSecrets::new(
+    let secrets = core_secrets(
         mac.core.vault(),
         mac.core.connection_store().unwrap(),
         mac.core.writes(),
@@ -785,4 +844,360 @@ async fn a_connection_secret_the_app_names_goes_through_the_app_and_never_this_c
             .as_deref(),
         Some("tunnel")
     );
+    // The app counts the writes of what it keeps, and this Core's own store counts none.
+    assert_eq!(secrets.writes(&of(SecretKind::Password)).await.unwrap(), Some(1));
+    assert_eq!(secrets.writes(&of(SecretKind::SshPassword)).await.unwrap(), None);
+}
+
+impl Mac {
+    // A change to the library's credential profiles under the store's write lock, so a pass that writes the library
+    // meanwhile cannot make it stale.
+    async fn change_credential_profiles(&self, changes: Vec<tablepro_storage::LibraryChange>) {
+        let store = self.core.connection_store().unwrap();
+        runtime::tasks()
+            .unwrap()
+            .spawn_blocking_task(move || store.apply_synced_blocking(|_| changes))
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    fn profile_password(&self, profile: Uuid) -> Option<String> {
+        self.profiles
+            .0
+            .lock()
+            .unwrap()
+            .get(&(tablepro_records::record_id::uuid_id(profile), "password".to_owned()))
+            .map(|secret| secret.expose_secret().to_owned())
+    }
+
+    fn set_profile_password(&self, profile: Uuid, password: Option<&str>) {
+        let key = (tablepro_records::record_id::uuid_id(profile), "password".to_owned());
+        let mut held = self.profiles.0.lock().unwrap();
+        match password {
+            Some(password) => held.insert(key, SecretString::from(password.to_owned())),
+            None => held.remove(&key),
+        };
+    }
+}
+
+fn credential_profile(id: Uuid, name: &str) -> tablepro_storage::LibraryChange {
+    tablepro_storage::LibraryChange::CredentialProfile(tablepro_storage::CredentialProfile {
+        id,
+        name: name.to_owned(),
+        username: "app_reader".to_owned(),
+        password: tablepro_storage::CredentialPassword::Stored,
+        secure_field_ids: Vec::new(),
+        order: 0,
+        unknown: std::collections::BTreeMap::new(),
+    })
+}
+
+// A profile another device deleted leaves its password here for the app, which hands it to the connections here still
+// using the profile before it deletes it (`ConnectionStorage.handOverPulledProfileDeletions`); a password removed from a
+// profile that stays is removed here too.
+#[tokio::test]
+async fn a_pulled_profile_deletion_leaves_its_password_for_the_app_to_hand_over() {
+    let tasks = runtime::tasks().unwrap();
+    let server = server_now();
+    let account = AccountId(Uuid::new_v4());
+    let (kept, deleted) = (Uuid::new_v4(), Uuid::new_v4());
+    let first = Mac::open(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww4").await;
+    first
+        .change_credential_profiles(vec![
+            credential_profile(kept, "Reader"),
+            credential_profile(deleted, "Writer"),
+        ])
+        .await;
+    first.set_profile_password(kept, Some("reader-secret"));
+    first.set_profile_password(deleted, Some("writer-secret"));
+    first.first_upload(&server).await;
+    let second = Mac::open(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww5").await;
+    second.approved_by(&first, &server).await;
+    second.pass().await;
+    let landed = (second.profile_password(kept), second.profile_password(deleted));
+
+    first.set_profile_password(kept, None);
+    first
+        .change_credential_profiles(vec![tablepro_storage::LibraryChange::CredentialProfileGone(deleted)])
+        .await;
+    first.pass().await;
+    second.pass().await;
+    let profiles: Vec<String> = second
+        .core
+        .library()
+        .unwrap()
+        .library_contents()
+        .await
+        .unwrap()
+        .credential_profiles
+        .into_iter()
+        .map(|profile| profile.id)
+        .collect();
+
+    assert_eq!(
+        landed,
+        (Some("reader-secret".to_owned()), Some("writer-secret".to_owned()))
+    );
+    assert_eq!(profiles, [kept.to_string()]);
+    assert_eq!(second.profile_password(kept), None);
+    assert_eq!(second.profile_password(deleted).as_deref(), Some("writer-secret"));
+}
+
+impl Mac {
+    async fn save_tunneled(&self, name: &str, host: &str, password: &str) -> String {
+        let saved = self
+            .core
+            .library()
+            .unwrap()
+            .save(
+                ConnectionRecord {
+                    ssh: Some(bastion()),
+                    ..record(name, host)
+                },
+                ConnectionSecrets {
+                    database_password: Some(SecretString::from(password.to_owned())),
+                    ssh_password: None,
+                    ssh_passphrase: None,
+                },
+            )
+            .await
+            .unwrap();
+        saved.id.to_uppercase()
+    }
+
+    fn profile_secret(&self, profile: Uuid, kind: &str) -> Option<String> {
+        self.profiles
+            .0
+            .lock()
+            .unwrap()
+            .get(&(tablepro_records::record_id::uuid_id(profile), kind.to_owned()))
+            .map(|secret| secret.expose_secret().to_owned())
+    }
+
+    fn set_profile_secret(&self, profile: Uuid, kind: &str, value: &str) {
+        self.profiles.0.lock().unwrap().insert(
+            (tablepro_records::record_id::uuid_id(profile), kind.to_owned()),
+            SecretString::from(value.to_owned()),
+        );
+    }
+
+    async fn link(&self, connection: &str, ssh: Option<Uuid>, credentials: Option<Uuid>) {
+        let library = self.core.library().unwrap();
+        let details = library.connection_details(connection.to_owned()).await.unwrap();
+        library
+            .set_connection_details(
+                connection.to_owned(),
+                crate::library_details::ConnectionDetailsRecord {
+                    ssh_profile_id: ssh.map(|id| id.to_string()),
+                    credential_profile_id: credentials.map(|id| id.to_string()),
+                    ..details
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    async fn connection(&self, connection: &str) -> crate::library_contents::LibraryConnectionRecord {
+        self.core
+            .library()
+            .unwrap()
+            .library_contents()
+            .await
+            .unwrap()
+            .connections
+            .into_iter()
+            .find(|held| held.connection.id.eq_ignore_ascii_case(connection))
+            .expect("the connection is here")
+    }
+
+    fn connection_secret(&self, connection: &str, kind: SecretKindTag) -> Option<String> {
+        self.keychain
+            .0
+            .lock()
+            .unwrap()
+            .get(&(connection.to_lowercase(), kind))
+            .map(|secret| secret.expose_secret().to_owned())
+    }
+
+    // The handover runs on its own task once the pull's write lands, and deleting the profile's items is its last step.
+    async fn until_profile_secrets_gone(&self, profile: Uuid) {
+        let gone = async {
+            while self
+                .profiles
+                .0
+                .lock()
+                .unwrap()
+                .keys()
+                .any(|(parent, _)| *parent == tablepro_records::record_id::uuid_id(profile))
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(20), gone)
+            .await
+            .expect("the deleted profile's secrets stayed");
+    }
+}
+
+impl Mac {
+    async fn until_unlinked(&self, connection: &str) {
+        let unlinked = async {
+            loop {
+                let details = self.connection(connection).await.details;
+                if details.ssh_profile_id.is_none() && details.credential_profile_id.is_none() {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(20), unlinked)
+            .await
+            .expect("the connection kept its profile link");
+    }
+}
+
+fn bastion() -> crate::library::SshSettings {
+    crate::library::SshSettings {
+        host: "bastion.example.com".to_owned(),
+        port: Some(2222),
+        username: Some("deploy".to_owned()),
+        jump_hosts: Vec::new(),
+        auth: crate::library::SshAuthTag::Password,
+        enabled: Some(true),
+        options: None,
+    }
+}
+
+fn ssh_profile(id: Uuid, name: &str) -> tablepro_storage::LibraryChange {
+    let mut ssh =
+        tablepro_storage::SavedSshConfig::new("bastion.example.com", tablepro_storage::SavedSshAuth::Password);
+    ssh.port = Some(2222);
+    ssh.username = Some("deploy".to_owned());
+    tablepro_storage::LibraryChange::SshProfile(tablepro_storage::SshProfile {
+        id,
+        name: name.to_owned(),
+        ssh,
+    })
+}
+
+fn asking_profile(id: Uuid, name: &str) -> tablepro_storage::LibraryChange {
+    tablepro_storage::LibraryChange::CredentialProfile(tablepro_storage::CredentialProfile {
+        id,
+        name: name.to_owned(),
+        username: "app_reader".to_owned(),
+        password: tablepro_storage::CredentialPassword::Prompt,
+        secure_field_ids: Vec::new(),
+        order: 0,
+        unknown: std::collections::BTreeMap::new(),
+    })
+}
+
+// Where the Core keeps the profiles' secrets, as on Windows, a profile another device deleted hands its tunnel and its
+// secrets to each connection here still linked to it, then its own items go (0111).
+#[tokio::test]
+async fn a_pulled_ssh_profile_deletion_hands_its_tunnel_and_secrets_to_a_linked_connection_where_the_core_keeps_them() {
+    let tasks = runtime::tasks().unwrap();
+    let server = server_now();
+    let account = AccountId(Uuid::new_v4());
+    let profile = Uuid::new_v4();
+    let mac = Mac::open(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww4").await;
+    mac.change_credential_profiles(vec![ssh_profile(profile, "Bastion")])
+        .await;
+    mac.set_profile_secret(profile, "ssh_password", "tunnel-secret");
+    // A link goes up only with the tunnel on, as the Mac sends it.
+    let connection = mac.save_tunneled("prod", "db.internal", "hunter2").await;
+    mac.link(&connection, Some(profile), None).await;
+    mac.first_upload(&server).await;
+    let pc = Mac::open_as(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww5", Keeper::Core).await;
+    pc.approved_by(&mac, &server).await;
+    pc.pass().await;
+    let landed = (
+        pc.profile_secret(profile, "ssh_password"),
+        pc.connection(&connection).await.details.ssh_profile_id,
+    );
+
+    mac.change_credential_profiles(vec![tablepro_storage::LibraryChange::SshProfileGone(profile)])
+        .await;
+    mac.pass().await;
+    pc.pass().await;
+    pc.until_profile_secrets_gone(profile).await;
+    let handed = pc.connection(&connection).await;
+
+    assert_eq!(landed, (Some("tunnel-secret".to_owned()), Some(profile.to_string())));
+    assert_eq!(handed.details.ssh_profile_id, None);
+    assert!(
+        handed.device.ssh_profile_unlinked,
+        "the next pass sends the removed link"
+    );
+    let ssh = handed.connection.ssh.expect("the tunnel stays");
+    assert_eq!(
+        (ssh.host.as_str(), ssh.port, ssh.username.as_deref(), ssh.enabled),
+        ("bastion.example.com", Some(2222), Some("deploy"), Some(true))
+    );
+    assert_eq!(
+        pc.connection_secret(&connection, SecretKindTag::SshPassword).as_deref(),
+        Some("tunnel-secret")
+    );
+    assert_eq!(pc.vault_password(&connection).await.as_deref(), Some("hunter2"));
+}
+
+// The same for a credential profile: its user and stored password become the connection's own, and one that asks
+// leaves no password from before the link to sign in with.
+#[tokio::test]
+async fn a_pulled_credential_profile_deletion_hands_its_user_and_password_to_a_linked_connection_where_the_core_keeps_them()
+ {
+    let tasks = runtime::tasks().unwrap();
+    let server = server_now();
+    let account = AccountId(Uuid::new_v4());
+    let (kept, deleted, asking) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let mac = Mac::open(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww4").await;
+    mac.change_credential_profiles(vec![
+        credential_profile(kept, "Reader"),
+        credential_profile(deleted, "Writer"),
+        asking_profile(asking, "Ask"),
+    ])
+    .await;
+    mac.set_profile_password(kept, Some("reader-secret"));
+    mac.set_profile_password(deleted, Some("writer-secret"));
+    let (linked, other, prompted) = (
+        mac.save("prod", "db.internal", "hunter2").await,
+        mac.save("staging", "staging.internal", "swordfish").await,
+        mac.save("audit", "audit.internal", "old-secret").await,
+    );
+    mac.link(&linked, None, Some(deleted)).await;
+    mac.link(&other, None, Some(kept)).await;
+    mac.link(&prompted, None, Some(asking)).await;
+    mac.first_upload(&server).await;
+    let pc = Mac::open_as(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww5", Keeper::Core).await;
+    pc.approved_by(&mac, &server).await;
+    pc.pass().await;
+    let landed = (
+        pc.profile_secret(deleted, "password"),
+        pc.vault_password(&prompted).await,
+    );
+
+    mac.change_credential_profiles(vec![
+        tablepro_storage::LibraryChange::CredentialProfileGone(deleted),
+        tablepro_storage::LibraryChange::CredentialProfileGone(asking),
+    ])
+    .await;
+    mac.pass().await;
+    pc.pass().await;
+    pc.until_profile_secrets_gone(deleted).await;
+    pc.until_unlinked(&prompted).await;
+    let handed = pc.connection(&linked).await;
+    let untouched = pc.connection(&other).await;
+
+    assert_eq!(
+        landed,
+        (Some("writer-secret".to_owned()), Some("old-secret".to_owned()))
+    );
+    assert_eq!(handed.details.credential_profile_id, None);
+    assert_eq!(handed.connection.username, "app_reader");
+    assert_eq!(pc.vault_password(&linked).await.as_deref(), Some("writer-secret"));
+    assert_eq!(pc.vault_password(&prompted).await, None, "the connect asks");
+    assert_eq!(untouched.details.credential_profile_id, Some(kept.to_string()));
+    assert_eq!(pc.profile_secret(kept, "password").as_deref(), Some("reader-secret"));
+    assert_eq!(pc.vault_password(&other).await.as_deref(), Some("swordfish"));
 }

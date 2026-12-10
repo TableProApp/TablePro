@@ -7,37 +7,33 @@ import AppKit
 
 @MainActor
 enum QueryMenuBuilder {
+    static let explainVariantsIdentifier = NSUserInterfaceItemIdentifier("menu.query.explainWith")
+    private static let explainVariantDelegate = ExplainVariantMenuDelegate()
+    // Retained for the app's lifetime: `NSMenu.delegate` is unowned.
+    private static let conversationHistoryDelegate = ConversationHistoryMenuDelegate()
+
     static func build(keyboard: KeyboardSettings) -> NSMenuItem {
         MenuItemFactory.menu(String(localized: "Query"), items: [
+            MenuItemFactory.item(.executeQuery, action: #selector(MainSplitViewController.executeQuery(_:)), keyboard: keyboard),
             MenuItemFactory.item(
-                String(localized: "Execute Query"),
-                action: #selector(MainSplitViewController.executeQuery(_:)),
-                shortcut: .executeQuery,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Execute All Statements"),
+                .executeAllStatements,
                 action: #selector(MainSplitViewController.executeAllStatements(_:)),
-                shortcut: .executeAllStatements,
                 keyboard: keyboard
             ),
             MenuItemFactory.item(
-                String(localized: "Execute Query Without Limit"),
+                .executeQueryWithoutLimit,
                 action: #selector(MainSplitViewController.executeQueryWithoutLimit(_:)),
-                shortcut: .executeQueryWithoutLimit,
                 keyboard: keyboard
             ),
+            MenuItemFactory.item(.fetchAllRows, action: #selector(MainSplitViewController.fetchAllRows(_:)), keyboard: keyboard),
+            MenuItemFactory.item(.cancelQuery, action: #selector(MainSplitViewController.cancelQuery(_:)), keyboard: keyboard),
             MenuItemFactory.item(
-                String(localized: "Cancel Query"),
-                action: #selector(MainSplitViewController.cancelQuery(_:)),
-                shortcut: .cancelQuery,
+                .toggleQueryParameters,
+                action: #selector(MainSplitViewController.toggleQueryParameters(_:)),
                 keyboard: keyboard
             ),
             MenuItemFactory.separator,
-            /// Two commands because they are two effects. The editor's trash button did both under
-            /// the single name "Clear Query", so neither was announced for what it was and neither
-            /// had a menu-bar route, which is what the HIG requires before a toolbar item may carry
-            /// it. They take no default shortcut: both are destructive and infrequent.
+            // Two commands for two effects, both unbound: destructive and infrequent.
             MenuItemFactory.item(
                 String(localized: "Clear Query"),
                 action: #selector(MainSplitViewController.clearQuery(_:))
@@ -47,137 +43,126 @@ enum QueryMenuBuilder {
                 action: #selector(MainSplitViewController.clearResults(_:))
             ),
             MenuItemFactory.separator,
+            MenuItemFactory.item(.explainQuery, action: #selector(MainSplitViewController.explainQuery(_:)), keyboard: keyboard),
+            explainVariantsSubmenu(),
+            MenuItemFactory.item(.formatQuery, action: #selector(MainSplitViewController.formatQuery(_:)), keyboard: keyboard),
             MenuItemFactory.item(
-                String(localized: "Explain Query"),
-                action: #selector(MainSplitViewController.explainQuery(_:)),
-                shortcut: .explainQuery,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Format Query"),
-                action: #selector(MainSplitViewController.formatQuery(_:)),
-                shortcut: .formatQuery,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Remove Invisible Characters"),
+                .removeInvisibleCharacters,
                 action: #selector(MainSplitViewController.removeInvisibleCharacters(_:)),
-                shortcut: .removeInvisibleCharacters,
                 keyboard: keyboard
             ),
-            MenuItemFactory.item(
-                String(localized: "Preview SQL"),
-                action: #selector(MainSplitViewController.previewSQL(_:)),
-                shortcut: .previewSQL,
-                keyboard: keyboard
-            ),
+            MenuItemFactory.item(.previewSQL, action: #selector(MainSplitViewController.previewSQL(_:)), keyboard: keyboard),
             MenuItemFactory.separator,
             MenuItemFactory.item(
-                String(localized: "Previous Statement"),
+                .previousStatement,
                 action: #selector(MainSplitViewController.goToPreviousStatement(_:)),
-                shortcut: .previousStatement,
                 keyboard: keyboard
             ),
             MenuItemFactory.item(
-                String(localized: "Next Statement"),
+                .nextStatement,
                 action: #selector(MainSplitViewController.goToNextStatement(_:)),
-                shortcut: .nextStatement,
                 keyboard: keyboard
             ),
             MenuItemFactory.item(
-                String(localized: "Run Statement and Advance"),
+                .runStatementAndAdvance,
                 action: #selector(MainSplitViewController.runStatementAndAdvance(_:)),
-                shortcut: .runStatementAndAdvance,
                 keyboard: keyboard
             ),
             MenuItemFactory.separator,
-            MenuItemFactory.item(
-                String(localized: "Toggle Fold"),
-                action: #selector(MainSplitViewController.toggleFold(_:)),
-                shortcut: .toggleFold,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Fold All"),
-                action: #selector(MainSplitViewController.foldAll(_:)),
-                shortcut: .foldAll,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Unfold All"),
-                action: #selector(MainSplitViewController.unfoldAll(_:)),
-                shortcut: .unfoldAll,
-                keyboard: keyboard
-            ),
+            MenuItemFactory.item(.toggleFold, action: #selector(MainSplitViewController.toggleFold(_:)), keyboard: keyboard),
+            MenuItemFactory.item(.foldAll, action: #selector(MainSplitViewController.foldAll(_:)), keyboard: keyboard),
+            MenuItemFactory.item(.unfoldAll, action: #selector(MainSplitViewController.unfoldAll(_:)), keyboard: keyboard),
             MenuItemFactory.separator,
             MenuItemFactory.item(
-                String(localized: "Save as Favorite…"),
+                .saveAsFavorite,
                 action: #selector(MainSplitViewController.saveAsFavorite(_:)),
-                shortcut: .saveAsFavorite,
                 keyboard: keyboard
             ),
+            // Stays until Navigate has Go to Referenced Row.
             MenuItemFactory.item(
-                String(localized: "Open Value Editor"),
-                action: #selector(MainSplitViewController.openValueEditor(_:)),
-                shortcut: .openValueEditor,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Preview FK Reference"),
+                .previewFKReference,
                 action: #selector(MainSplitViewController.previewFKReference(_:)),
-                shortcut: .previewFKReference,
                 keyboard: keyboard
             ),
-            MenuItemFactory.separator
-        ] + pageItems(keyboard: keyboard) + [
             MenuItemFactory.separator,
+            resultsSubmenu(keyboard: keyboard),
+            MenuItemFactory.separator,
+            assistantSubmenu(keyboard: keyboard)
+        ])
+    }
+
+    // Shown only for an engine with several plans; Explain Query runs the first.
+    private static func explainVariantsSubmenu() -> NSMenuItem {
+        let container = MenuItemFactory.submenu(String(localized: "Explain With"), items: [])
+        container.identifier = explainVariantsIdentifier
+        container.submenu?.delegate = explainVariantDelegate
+        return container
+    }
+
+    private static func resultsSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {
+        MenuItemFactory.submenu(String(localized: "Results"), items: [
             MenuItemFactory.item(
-                String(localized: "Review with AI"),
-                action: #selector(MainSplitViewController.reviewQueryWithAI(_:)),
-                shortcut: .aiReviewQuery,
+                .previousResultTab,
+                action: #selector(MainSplitViewController.showPreviousResult(_:)),
                 keyboard: keyboard
             ),
             MenuItemFactory.item(
-                String(localized: "Explain with AI"),
-                action: #selector(MainSplitViewController.explainQueryWithAI(_:)),
-                shortcut: .aiExplainQuery,
+                .nextResultTab,
+                action: #selector(MainSplitViewController.showNextResult(_:)),
                 keyboard: keyboard
             ),
+            MenuItemFactory.item(.pinResultTab, action: #selector(MainSplitViewController.pinResult(_:)), keyboard: keyboard),
             MenuItemFactory.item(
-                String(localized: "Optimize with AI"),
-                action: #selector(MainSplitViewController.optimizeQueryWithAI(_:)),
-                shortcut: .aiOptimizeQuery,
+                String(localized: "Compare Result With…"),
+                action: #selector(MainSplitViewController.compareResult(_:))
+            ),
+            MenuItemFactory.item(
+                .closeResultTab,
+                action: #selector(MainSplitViewController.closeResultTab(_:)),
                 keyboard: keyboard
             )
         ])
     }
 
-    private static func pageItems(keyboard: KeyboardSettings) -> [NSMenuItem] {
-        [
+    private static func assistantSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {
+        MenuItemFactory.submenu(String(localized: "Assistant"), items: [
             MenuItemFactory.item(
-                String(localized: "First Page"),
-                action: #selector(MainSplitViewController.goToFirstPage(_:)),
-                shortcut: .firstPage,
+                .newAIConversation,
+                action: #selector(MainSplitViewController.newAIConversation(_:)),
+                keyboard: keyboard
+            ),
+            conversationHistorySubmenu(),
+            MenuItemFactory.item(
+                String(localized: "Delete Conversation…"),
+                action: #selector(MainSplitViewController.deleteAIConversation(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Clear Recents…"),
+                action: #selector(MainSplitViewController.clearAIConversations(_:))
+            ),
+            MenuItemFactory.separator,
+            MenuItemFactory.item(
+                .aiReviewQuery,
+                action: #selector(MainSplitViewController.reviewQueryWithAI(_:)),
                 keyboard: keyboard
             ),
             MenuItemFactory.item(
-                String(localized: "Previous Page"),
-                action: #selector(MainSplitViewController.goToPreviousPage(_:)),
-                shortcut: .previousPage,
+                .aiExplainQuery,
+                action: #selector(MainSplitViewController.explainQueryWithAI(_:)),
                 keyboard: keyboard
             ),
             MenuItemFactory.item(
-                String(localized: "Next Page"),
-                action: #selector(MainSplitViewController.goToNextPage(_:)),
-                shortcut: .nextPage,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Last Page"),
-                action: #selector(MainSplitViewController.goToLastPage(_:)),
-                shortcut: .lastPage,
+                .aiOptimizeQuery,
+                action: #selector(MainSplitViewController.optimizeQueryWithAI(_:)),
                 keyboard: keyboard
             )
-        ]
+        ])
+    }
+
+    // Filled when it opens, since the set changes with every reply.
+    private static func conversationHistorySubmenu() -> NSMenuItem {
+        let container = MenuItemFactory.submenu(String(localized: "Conversation History"), items: [])
+        container.submenu?.delegate = conversationHistoryDelegate
+        return container
     }
 }

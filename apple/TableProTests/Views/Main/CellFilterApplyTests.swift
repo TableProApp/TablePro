@@ -186,6 +186,27 @@ struct CellFilterApplyTests {
         #expect(after.content.query == before.content.query)
     }
 
+    // Each pick is a new row, so the identity test missed an unchanged pick and the discard alert came up for nothing.
+    @Test("Filter by Value with nothing changed asks nothing and reports it, so the popover closes")
+    func unchangedValuePickAsksNothing() throws {
+        let harness = makeHarness(editsFirstRowStatus: true)
+        defer { harness.coordinator.teardown() }
+        let index = try #require(harness.tabManager.tabs.firstIndex { $0.id == harness.tabId })
+        harness.tabManager.mutate(at: index) {
+            $0.filterState = TabFilterState.cellFilterState(
+                $0.filterState, adding: TableFilter(columnName: "status", filterOperator: .equal, value: "paid")
+            )
+        }
+        harness.coordinator.isShowingConfirmAlert = true
+
+        let same = TableFilter(columnName: "status", filterOperator: .equal, value: "paid")
+        let other = TableFilter(columnName: "status", filterOperator: .equal, value: "open")
+        #expect(!harness.coordinator.applyValueCondition(same, onColumn: "status", forTab: harness.tabId))
+        #expect(!harness.coordinator.applyValueCondition(nil, onColumn: "id", forTab: harness.tabId))
+        #expect(harness.coordinator.applyValueCondition(other, onColumn: "status", forTab: harness.tabId))
+        #expect(harness.coordinator.changeManager.hasChanges)
+    }
+
     @Test("A query result has no Filter item, because its rows have no table to filter")
     func queryTabHasNoItem() {
         let harness = makeHarness(tabType: .query)

@@ -5,8 +5,7 @@
 
 import SwiftUI
 
-/// The pieces of a floating panel's rows that every panel draws the same way: the bold run over the
-/// characters a fuzzy match hit, and the key glyph beside a footer label.
+// The bold run over the characters a fuzzy match hit, drawn the same way by every chooser.
 internal enum QuickSwitcherRowChrome {
     static func highlightedName(_ name: String, matchedIndices: [Int]) -> AttributedString {
         var attributed = AttributedString(name)
@@ -18,36 +17,5 @@ internal enum QuickSwitcherRowChrome {
             attributed[start..<end].font = .body.weight(.semibold)
         }
         return attributed
-    }
-}
-
-internal struct QuickSwitcherKeyHint: View {
-    enum Glyph {
-        case text(String)
-        case symbol(String)
-
-        // The system font has no U+21A9: its first draw in a process loads a fallback font, about 10 ms.
-        static let returnKey = Glyph.symbol("return")
-    }
-
-    let keys: [Glyph]
-    let label: String
-
-    var body: some View {
-        HStack(spacing: 4) {
-            HStack(spacing: 1) {
-                ForEach(keys.indices, id: \.self) { index in
-                    switch keys[index] {
-                    case .text(let text):
-                        Text(text)
-                    case .symbol(let name):
-                        Image(systemName: name)
-                    }
-                }
-            }
-            Text(label)
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
     }
 }

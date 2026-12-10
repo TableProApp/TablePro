@@ -60,9 +60,21 @@ enum ConnectionCoverageFixture {
             cloudflareTunnelMode: .inline(CloudflareConfiguration(accessHostname: "db.access.example.com")),
             cloudSQLProxyMode: .inline(CloudSQLProxyConfiguration(instanceConnectionName: "project:region:instance")),
             socksProxyMode: .inline(SOCKSProxyConfiguration(host: "proxy.internal", port: 1_080, username: "relay")),
-            tunnelCommandMode: .inline(
-                TunnelCommandConfiguration(kubernetesNamespace: "data", kubernetesResource: "svc/postgres")
-            ),
+            // Every field set, the inactive method's too, so a mapping that drops one shows up.
+            tunnelCommandMode: .inline(TunnelCommandConfiguration(
+                method: .awsSSM,
+                command: "forward {port}",
+                executablePath: "/opt/homebrew/bin/aws",
+                kubernetesNamespace: "data",
+                kubernetesResource: "svc/postgres",
+                kubernetesContext: "prod-eks",
+                awsTargetKind: .tag,
+                awsTarget: "i-0123456789abcdef0",
+                awsTagKey: "Name",
+                awsTagValue: "db-bastion",
+                awsProfile: "prod",
+                awsRegion: "eu-west-1"
+            )),
             safeModeLevel: .alertFull,
             aiPolicy: .askEachTime,
             aiRules: "Never drop tables",

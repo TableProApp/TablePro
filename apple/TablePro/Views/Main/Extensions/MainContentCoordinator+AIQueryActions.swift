@@ -77,7 +77,7 @@ extension MainContentCoordinator {
         let shownSessionId = assistant.session?.id
         guard let viewModel = assistant.activateIdleSession(connection: connection) else { return nil }
         if viewModel.sessionId != shownSessionId {
-            splitViewController?.repaintEveryWindow(hosting: connectionId)
+            splitViewController?.followDisplayedAssistantSession(hosting: connectionId)
         }
         trailingPaneProxy?.showAssistant()
         return viewModel

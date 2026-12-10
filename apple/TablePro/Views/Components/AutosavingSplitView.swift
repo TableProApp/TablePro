@@ -17,11 +17,7 @@ struct AutosavingSplitView<Primary: View, Secondary: View>: NSViewControllerRepr
     var primaryMaximum: CGFloat?
     var secondaryMinimum: CGFloat
 
-    /// The share of the width the primary pane takes before the user has ever dragged the divider.
-    /// `NSSplitViewItem.contentListWithViewController` sets 0.33 for a list beside a detail view,
-    /// "akin to Mail's message list", and caps automatic sizing at 576pt so a wide display grows
-    /// the detail pane rather than the list. Nil keeps the previous behaviour, where the first
-    /// layout fell out of the minimums.
+    // The first layout's share for the list, as `contentListWithViewController` sets 0.33 capped at 576 pt (Mail's list).
     var primaryThicknessFraction: CGFloat?
     var primaryAutomaticMaximum: CGFloat?
     var primaryHoldingPriority: NSLayoutConstraint.Priority = .splitPaneHolding
@@ -51,8 +47,7 @@ struct AutosavingSplitView<Primary: View, Secondary: View>: NSViewControllerRepr
 
         let primaryItem = NSSplitViewItem(viewController: primaryController)
         primaryItem.minimumThickness = primaryMinimum
-        /// Never by a drag: a collapsed outer pane loses its divider, so a list dragged shut has no
-        /// handle to come back by. The collapse while tight is set in code, which this does not stop.
+        // Never by a drag: a collapsed pane loses its divider, so a list dragged shut has no handle to come back by.
         primaryItem.canCollapse = false
         primaryItem.holdingPriority = primaryHoldingPriority
         if let primaryMaximum {
@@ -110,9 +105,9 @@ internal final class CollapsingSplitViewController: ResizeCursorSplitViewControl
         applyAutomaticCollapse()
     }
 
-    /// Collapsed exactly while the width cannot hold both minimums. Deciding from the width alone,
-    /// rather than undoing only a collapse made here, also reopens a list that an autosaved record
-    /// brought back collapsed.
+    // Collapsed exactly while the width cannot hold both minimums, which also reopens a list an autosave brought back
+    // collapsed. The width is the controller's view, the space SwiftUI gives: the split view inside it holds the two
+    // minimums and so never reads as tight, which left Users & Roles running past a 900 pt window.
     private func applyAutomaticCollapse() {
         guard collapsesPrimaryWhenTight, splitView.isVertical else { return }
         guard splitViewItems.count == 2 else { return }
@@ -120,7 +115,7 @@ internal final class CollapsingSplitViewController: ResizeCursorSplitViewControl
         let primaryItem = splitViewItems[0]
         let secondaryItem = splitViewItems[1]
 
-        let available = splitView.bounds.width
+        let available = view.bounds.width
         guard available > 0 else { return }
 
         let required = primaryItem.minimumThickness

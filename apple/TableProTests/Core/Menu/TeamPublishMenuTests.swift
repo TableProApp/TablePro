@@ -12,14 +12,18 @@ struct TeamPublishMenuTests {
         return try #require(built.bar.items.first { $0.title == String(localized: "File") }?.submenu)
     }
 
-    @Test("File > Publish Saved Queries to Team sits with the sharing commands and is filled when it opens")
+    private func shareMenu(in file: NSMenu) throws -> NSMenu {
+        try #require(file.items.first { $0.identifier == SharingMenuGroup.identifier }?.submenu)
+    }
+
+    @Test("File > Share > Publish Saved Queries to Team follows the link commands and is filled when it opens")
     func fileMenuPlacement() throws {
-        let file = try fileMenu()
-        let item = try #require(file.items.first { $0.identifier == TeamPublishMenuGroup.identifier })
-        let manage = try #require(file.items.firstIndex { $0.title == "Manage Shared Links…" })
+        let share = try shareMenu(in: try fileMenu())
+        let item = try #require(share.items.first { $0.identifier == TeamPublishMenuGroup.identifier })
+        let manage = try #require(share.items.firstIndex { $0.title == "Manage Shared Links…" })
 
         #expect(item.title == "Publish Saved Queries to Team")
-        #expect(file.items.firstIndex(of: item) == manage + 1)
+        #expect(share.items.firstIndex(of: item) == manage + 2)
         #expect(item.submenu?.delegate is TeamPublishMenuDelegate)
         #expect(item.submenu?.items.isEmpty == true)
     }
@@ -40,15 +44,15 @@ struct TeamPublishMenuTests {
     @Test("The submenu shows only while the account writes a team's library")
     func shownOnlyWithWritableTeams() throws {
         let file = try fileMenu()
-        let item = try #require(file.items.first { $0.identifier == TeamPublishMenuGroup.identifier })
+        let item = try #require(try shareMenu(in: file).items.first { $0.identifier == TeamPublishMenuGroup.identifier })
 
-        TeamPublishMenuGroup.update(in: file, teams: [])
+        SharingMenuGroup.apply(links: true, team: false, in: file)
         #expect(item.isHidden)
 
-        TeamPublishMenuGroup.update(in: file, teams: [design])
+        SharingMenuGroup.apply(links: true, team: true, in: file)
         #expect(!item.isHidden)
 
-        TeamPublishMenuGroup.update(in: file, teams: [])
+        SharingMenuGroup.apply(links: true, team: false, in: file)
         #expect(item.isHidden)
     }
 }

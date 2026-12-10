@@ -10,19 +10,12 @@ import TableProPluginKit
 nonisolated extension ClickHousePluginDriver {
     // MARK: - Schema Operations
 
-    /// Names the database rather than taking the session's, so a caller asking about another one is
-    /// answered about the one it asked about. The export tree asks for every database over the one
-    /// connection it holds, and answering all of them from `currentDatabase()` listed the same tables
-    /// under every name.
-    ///
-    /// The name is a literal, so it takes the driver's own escaper. A ClickHouse literal reads
-    /// backslash escapes as well as doubled quotes, and a name is free to hold either: measured on
-    /// 24.8.14.39, a database created as ``CREATE DATABASE `trail\\` `` ended the statement with
-    /// `Code 62 SYNTAX_ERROR` under quote-only escaping, and one created as ``q\\' OR 1=1 -- ``
-    /// closed the literal early and listed every table on the server.
-    static func tableListSQL(schema: String?) -> String {
+    // Names the database instead of using the session's: the export tree lists every database over one connection.
+    // The name goes through the driver's escaper, since a ClickHouse literal reads backslash escapes as well as doubled
+    // quotes (24.8.14.39 listed every table on the server for a database named `q\\' OR 1=1 -- `).
+    static func tableListSQL(schema: String?, readsComments: Bool) -> String {
         """
-        SELECT name, engine FROM system.tables
+        SELECT name, engine\(readsComments ? ", comment" : "") FROM system.tables
         WHERE database = \(databaseExpression(schema)) AND name NOT LIKE '.%'
         ORDER BY name
         """
@@ -39,12 +32,13 @@ nonisolated extension ClickHousePluginDriver {
     }
 
     func fetchTables(schema: String?) async throws -> [PluginTableInfo] {
-        let result = try await execute(query: Self.tableListSQL(schema: schema))
+        let sql = Self.tableListSQL(schema: schema, readsComments: serverProfile.hasTableComments)
+        let result = try await execute(query: sql)
         return result.rows.compactMap { row -> PluginTableInfo? in
             guard let name = row[safe: 0]?.asText else { return nil }
             let engine = row[safe: 1]?.asText
             let tableType = clickHouseTableType(forEngine: engine)
-            return PluginTableInfo(name: name, type: tableType)
+            return PluginTableInfo(name: name, type: tableType, comment: row[safe: 2]?.asText?.nilIfEmpty)
         }
     }
 
@@ -291,7 +285,7 @@ nonisolated extension ClickHousePluginDriver {
         let result = try await execute(query: sql)
         guard let row = result.rows.first else {
             throw ClickHouseError(message: String(
-                format: String(localized: "ClickHouse returned no definition for view '%@'."), view))
+                format: String(localized: "ClickHouse returned no definition for view “%@”."), view))
         }
 
         if row[safe: 0]?.asText == "MaterializedView" {
@@ -301,7 +295,7 @@ nonisolated extension ClickHousePluginDriver {
         guard let body = row[safe: 1]?.asText,
               !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ClickHouseError(message: String(
-                format: String(localized: "ClickHouse returned no definition for view '%@'."), view))
+                format: String(localized: "ClickHouse returned no definition for view “%@”."), view))
         }
         /// `as_select` is the view's `SELECT` alone, so it needs the header a dump replays. Written
         /// bare it made the restore run a query and create no view.

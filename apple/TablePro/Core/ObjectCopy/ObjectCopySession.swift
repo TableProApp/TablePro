@@ -19,11 +19,11 @@ import os
 import TableProPluginKit
 import TableProSQLGrammar
 
-/// Which of the sidebar's three commands opened the sheet.
+// Which of the sidebar's three commands opened the sheet.
 internal enum ObjectCopyMode: Hashable, Sendable {
-    /// Copy the chosen objects into a database that already exists, anywhere.
+    // Copy the chosen objects into a database that already exists, anywhere.
     case copyTo
-    /// Copy a whole database into a new one on the same connection.
+    // Copy a whole database into a new one on the same connection.
     case duplicateDatabase
 }
 
@@ -34,9 +34,9 @@ internal enum ObjectCopyStep: Hashable {
     case finished
 }
 
-/// Whether the destination's create-database options have arrived. A failure is kept as a failure:
-/// the request that follows needs the values, so "not loaded yet" and "cannot be loaded" are both
-/// reasons to hold Continue rather than to send an empty request.
+// Whether the destination's create-database options have arrived. A failure is kept as a failure:
+// the request that follows needs the values, so "not loaded yet" and "cannot be loaded" are both
+// reasons to hold Continue rather than to send an empty request.
 internal enum ObjectCopyFormState: Hashable {
     case loading
     case ready
@@ -56,22 +56,31 @@ internal final class ObjectCopySession: ObservableObject {
 
     // MARK: - Choices
 
-    @Published internal var target: DatabaseEndpoint?
+    // Pairs chosen for one destination's tables mean nothing for another's, so a new destination starts from the name match.
+    @Published internal var target: DatabaseEndpoint? {
+        didSet {
+            if oldValue?.scope != target?.scope { columnMappings = [:] }
+        }
+    }
     @Published internal var newDatabaseName = ""
     @Published internal var newDatabaseValues: [String: String] = [:]
     @Published internal var createDatabaseForm: CreateDatabaseFormSpec?
     @Published internal var createDatabaseFormState: ObjectCopyFormState = .loading
     @Published internal var content: ObjectCopyContent = .structureAndData
     @Published internal var existingPolicy: ObjectCopyExistingPolicy = .skip
+    @Published internal var emptiesExistingTables = false
+    // Source column to target column per table the copy adds rows to, set from the review step.
+    @Published internal private(set) var columnMappings: [String: [String: String]] = [:]
+    @Published internal var mappingStepId: String?
     @Published internal var errorHandling: ImportErrorHandling = .stopAndRollback
     @Published internal var searchText = ""
-    /// A `WHERE` and a row limit per table, keyed by the selection's own id so two overloads or two
-    /// same-named triggers cannot share one. Absent means every row, which is what a copy did
-    /// before this existed.
+    // A `WHERE` and a row limit per table, keyed by the selection's own id so two overloads or two
+    // same-named triggers cannot share one. Absent means every row, which is what a copy did
+    // before this existed.
     @Published internal var rowScopes: [String: PluginExportRowScope] = [:]
-    /// The table whose filter popover is open, if any. Held here rather than in the row, because a
-    /// row is rebuilt whenever the search text changes and a popover anchored to `@State` inside
-    /// one closes as soon as the list diffs under a keystroke.
+    // The table whose filter popover is open, if any. Held here rather than in the row, because a
+    // row is rebuilt whenever the search text changes and a popover anchored to `@State` inside
+    // one closes as soon as the list diffs under a keystroke.
     @Published internal var rowFilterObjectId: String?
 
     // MARK: - Catalog
@@ -111,7 +120,7 @@ internal final class ObjectCopySession: ObservableObject {
 
     // MARK: - Naming
 
-    /// The Finder's own convention for a duplicate, which is what a user expects to see prefilled.
+    // The Finder's own convention for a duplicate, which is what a user expects to see prefilled.
     internal static func suggestedCopyName(for name: String) -> String {
         guard !name.isEmpty else { return "" }
         return "\(name)_copy"
@@ -140,8 +149,8 @@ internal final class ObjectCopySession: ObservableObject {
         step == .copying
     }
 
-    /// The two list buttons act on what the search is showing, so they are offered only while
-    /// there is something in that view left to tick or untick.
+    // The two list buttons act on what the search is showing, so they are offered only while
+    // there is something in that view left to tick or untick.
     internal var canSelectAllFiltered: Bool {
         filteredObjects.contains { !selectedObjectIds.contains($0.id) }
     }
@@ -150,8 +159,8 @@ internal final class ObjectCopySession: ObservableObject {
         filteredObjects.contains { selectedObjectIds.contains($0.id) }
     }
 
-    /// Counted against every object the source has, not against the filter, because the copy
-    /// carries the whole selection and a search hides how much of it is out of view.
+    // Counted against every object the source has, not against the filter, because the copy
+    // carries the whole selection and a search hides how much of it is out of view.
     internal var selectionSummary: String {
         String(
             format: String(localized: "%1$@ of %2$@ selected"),
@@ -160,8 +169,8 @@ internal final class ObjectCopySession: ObservableObject {
         )
     }
 
-    /// Why Copy is unavailable, or nil when it is. Spelled as a reason rather than a bool so the
-    /// sheet can say what is missing instead of leaving a dead button.
+    // Why Copy is unavailable, or nil when it is. Spelled as a reason rather than a bool so the
+    // sheet can say what is missing instead of leaving a dead button.
     internal var reviewDisabledReason: String? {
         if selectedObjectIds.isEmpty {
             return String(localized: "Choose at least one object to copy.")
@@ -179,16 +188,7 @@ internal final class ObjectCopySession: ObservableObject {
             if let reason = ObjectCopyEligibility.sameObjectRefusal(source: source, target: target) {
                 return reason
             }
-            if let reason = ObjectCopyEligibility.engineRefusal(
-                from: source.databaseType,
-                to: target.databaseType,
-                sourceLanguage: PluginManager.shared.editorLanguage(for: source.databaseType),
-                targetLanguage: PluginManager.shared.editorLanguage(for: target.databaseType),
-                sourceSession: SQLLexicalResolver.sessionState(for: source.connectionId),
-                targetSession: SQLLexicalResolver.sessionState(for: target.connectionId)
-            ) {
-                return reason
-            }
+            if let reason = engineRefusal(to: target) { return reason }
         case .duplicateDatabase:
             let trimmed = newDatabaseName.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return String(localized: "Name the new database.") }
@@ -219,8 +219,8 @@ internal final class ObjectCopySession: ObservableObject {
             guard let target else { return nil }
             destination = .existing(target)
         case .duplicateDatabase:
-            /// A field the form is hiding holds a stale answer rather than a chosen one, so it
-            /// never reaches `CREATE DATABASE`.
+            // A field the form is hiding holds a stale answer rather than a chosen one, so it
+            // never reaches `CREATE DATABASE`.
             let values = createDatabaseForm.map {
                 CreateDatabaseFormRules.submissionValues(from: newDatabaseValues, spec: $0)
             } ?? newDatabaseValues
@@ -238,14 +238,48 @@ internal final class ObjectCopySession: ObservableObject {
             existingPolicy: existingPolicy,
             errorHandling: errorHandling,
             wrapEachTableInTransaction: true,
-            rowScopes: activeRowScopes
+            rowScopes: activeRowScopes,
+            columnMappings: activeColumnMappings,
+            emptiesExistingTables: addsRows && emptiesExistingTables
         )
+    }
+
+    // MARK: - Column mappings
+
+    private var addsRows: Bool {
+        existingPolicy == .appendData && content.includesData
+    }
+
+    private var activeColumnMappings: [String: [String: String]] {
+        guard addsRows else { return [:] }
+        let selected = Set(selectedObjects.filter(\.kind.carriesRows).map(\.id))
+        return columnMappings.filter { selected.contains($0.key) }
+    }
+
+    // The plan's columns, query and script all follow the mapping, so a change reads both databases again.
+    internal func setColumnMapping(_ mapping: [String: String]?, for selection: ObjectCopySelection) {
+        mappingStepId = nil
+        guard columnMappings[selection.id] != mapping else { return }
+        columnMappings[selection.id] = mapping
+        review()
+    }
+
+    private static func rememberMappings(of plan: ObjectCopyPlan) {
+        for step in plan.dataSteps {
+            guard let choices = step.columnChoices, choices.isMappedByHand else { continue }
+            ColumnMapping.remember(
+                fields: choices.sourceColumns,
+                columns: choices.targetColumns,
+                columnMapping: choices.mapping,
+                in: TableScope(table: step.targetTable, in: plan.request.target.scope)
+            )
+        }
     }
 
     // MARK: - Row filters
 
-    /// A filter narrows the rows a table contributes, so it means nothing for an object that has
-    /// none and nothing for a copy that is not carrying rows.
+    // A filter narrows the rows a table contributes, so it means nothing for an object that has
+    // none and nothing for a copy that is not carrying rows.
     internal func allowsRowFilter(for object: ObjectCopySelection) -> Bool {
         object.kind.carriesRows && content.includesData
     }
@@ -254,12 +288,7 @@ internal final class ObjectCopySession: ObservableObject {
         rowScopes[object.id] ?? .unrestricted
     }
 
-    /// Kept when it narrows something, and kept when it is refused.
-    ///
-    /// `isUnrestricted` answers yes to a filter the sanitizer threw out, because `sanitizedFilter`
-    /// is empty for text holding a second statement. Dropping the scope on that answer discarded
-    /// the very thing `rejectedFilterObject` exists to catch, so the copy went ahead over every row
-    /// of a table the user had tried to narrow.
+    // Kept when refused too: `isUnrestricted` says yes to a filter the sanitizer threw out, which `rejectedFilterObject` must see.
     internal func setRowScope(_ scope: PluginExportRowScope, for object: ObjectCopySelection) {
         guard isNarrowing(scope) else {
             rowScopes.removeValue(forKey: object.id)
@@ -268,8 +297,8 @@ internal final class ObjectCopySession: ObservableObject {
         rowScopes[object.id] = scope
     }
 
-    /// Whether this table's rows are narrowed, or an attempt at narrowing them is outstanding.
-    /// What the funnel is drawn from, so a refused filter is still findable.
+    // Whether this table's rows are narrowed, or an attempt at narrowing them is outstanding.
+    // What the funnel is drawn from, so a refused filter is still findable.
     internal func hasRowFilter(for object: ObjectCopySelection) -> Bool {
         isNarrowing(rowScope(for: object))
     }
@@ -278,9 +307,9 @@ internal final class ObjectCopySession: ObservableObject {
         !scope.isUnrestricted || scope.hasRejectedFilter
     }
 
-    /// Only the filters that belong to an object still selected, and only while rows are being
-    /// copied. A filter left behind by a deselected table would otherwise reach the planner, which
-    /// keys them by id and would silently narrow a different copy if that table were ticked again.
+    // Only the filters that belong to an object still selected, and only while rows are being
+    // copied. A filter left behind by a deselected table would otherwise reach the planner, which
+    // keys them by id and would silently narrow a different copy if that table were ticked again.
     private var activeRowScopes: [String: PluginExportRowScope] {
         guard content.includesData else { return [:] }
         var active: [String: PluginExportRowScope] = [:]
@@ -291,13 +320,8 @@ internal final class ObjectCopySession: ObservableObject {
         return active
     }
 
-    /// A filter the sanitizer refused, which is the one case the copy must not run: the text holds
-    /// a second statement, and dropping it silently would copy every row of a table the user meant
-    /// to narrow.
-    ///
-    /// Only while rows are being copied. A filter left behind by a switch to structure only reaches
-    /// no query, so holding Continue over it would be a dead button with no way to clear it: the
-    /// funnel that set it is not offered in that mode either.
+    // A refused filter holds a second statement, so the copy must not run. Only while rows are copied,
+    // or Continue would be stuck over a filter nothing reads.
     internal var rejectedFilterObject: ObjectCopySelection? {
         guard content.includesData else { return nil }
         return selectedObjects.first { rowScopes[$0.id]?.hasRejectedFilter == true }
@@ -322,13 +346,7 @@ internal final class ObjectCopySession: ObservableObject {
         }
     }
 
-    /// A right-click on one table preselects that table. A right-click on a database preselects
-    /// everything in it, which is what "copy this database" means.
-    ///
-    /// Matched on kind and name rather than on the name alone, and never falling back to the whole
-    /// catalog: the first version preselected every object sharing a name with the clicked one, and
-    /// when it matched nothing it selected the entire database. Followed by Replace, that acted on
-    /// objects the user had not chosen.
+    // Matched on kind and name, never falling back to the whole catalog, so Replace acts only on what the user chose.
     private func applyPreselection() {
         switch preselection {
         case .wholeScope:
@@ -343,22 +361,19 @@ internal final class ObjectCopySession: ObservableObject {
         }
     }
 
-    /// The sidebar knows the kind and the name; it does not know a routine's argument list. So the
-    /// match uses what both sides can agree on and leaves everything else unselected.
+    // The sidebar knows the kind and the name; it does not know a routine's argument list. So the
+    // match uses what both sides can agree on and leaves everything else unselected.
     private static func preselectionKey(_ selection: ObjectCopySelection) -> String {
         "\(selection.kind.rawValue)\u{1F}\(selection.name.lowercased())"
     }
 
-    /// The catalog read is the only caller in the app, and it is the one thing a test cannot drive
-    /// without a live connection.
+    // The catalog read is the only caller in the app, and it is the one thing a test cannot drive
+    // without a live connection.
     internal func applyPreselectionForTesting() {
         applyPreselection()
     }
 
-    /// The form is not decoration. MySQL's `createDatabase` requires a character set, so starting a
-    /// duplicate before this answers, or after it failed, sent a request with no values that was
-    /// guaranteed to be refused. A nil spec is also how a driver says it cannot create a database
-    /// at all, which is what keeps Duplicate off DuckDB, Trino and Teradata.
+    // MySQL's createDatabase needs a character set, and a nil spec is how a driver says it can't create one at all.
     internal func loadCreateDatabaseForm(catalog: ObjectCopyCatalog = ObjectCopyCatalog()) async {
         guard mode == .duplicateDatabase, createDatabaseFormState == .loading else { return }
         do {
@@ -379,8 +394,8 @@ internal final class ObjectCopySession: ObservableObject {
         setSelected(selection, !selectedObjectIds.contains(selection.id))
     }
 
-    /// What a checkbox writes. Stating the value rather than inverting the stored one is what keeps
-    /// a repeated write of the value already held from changing anything.
+    // What a checkbox writes. Stating the value rather than inverting the stored one is what keeps
+    // a repeated write of the value already held from changing anything.
     internal func setSelected(_ selection: ObjectCopySelection, _ isSelected: Bool) {
         guard isSelected else {
             selectedObjectIds.remove(selection.id)
@@ -389,9 +404,9 @@ internal final class ObjectCopySession: ObservableObject {
         selectedObjectIds.insert(selection.id)
     }
 
-    /// Adds what is on screen rather than replacing the whole selection, so a search that is hiding
-    /// already-ticked objects cannot silently untick them. None subtracts only the visible ones for
-    /// the same reason.
+    // Adds what is on screen rather than replacing the whole selection, so a search that is hiding
+    // already-ticked objects cannot silently untick them. None subtracts only the visible ones for
+    // the same reason.
     internal func selectAll() {
         selectedObjectIds.formUnion(Set(filteredObjects.map(\.id)))
     }
@@ -400,11 +415,40 @@ internal final class ObjectCopySession: ObservableObject {
         selectedObjectIds.subtract(Set(filteredObjects.map(\.id)))
     }
 
+    private func engineRefusal(to target: DatabaseEndpoint) -> String? {
+        ObjectCopyEligibility.engineRefusal(
+            from: source.databaseType,
+            to: target.databaseType,
+            sourceLanguage: PluginManager.shared.editorLanguage(for: source.databaseType),
+            targetLanguage: PluginManager.shared.editorLanguage(for: target.databaseType),
+            sourceSession: SQLLexicalResolver.sessionState(for: source.connectionId),
+            targetSession: SQLLexicalResolver.sessionState(for: target.connectionId)
+        )
+    }
+
+    // The row copy writes into existing tables between any two engines, so a pair the object copy refuses gets it instead.
+    internal var rowCopyRoute: ObjectCopyRowRoute? {
+        guard mode == .copyTo, let target,
+              ObjectCopyEligibility.targetRefusal(target) == nil,
+              ObjectCopyEligibility.sameObjectRefusal(source: source, target: target) == nil,
+              engineRefusal(to: target) != nil else { return nil }
+        let tables = selectedObjects.filter(\.kind.carriesRows)
+        guard !tables.isEmpty else { return nil }
+        let schemas = Set(tables.map { $0.schema ?? source.scope.schema })
+        guard schemas.count == 1 else { return .spansSchemas }
+        return .available(TableTransferLaunch(
+            tables: Set(tables.map(\.name)),
+            schema: schemas.first.flatMap { $0 },
+            sourceDatabase: source.scope.database,
+            destination: target.scope
+        ))
+    }
+
     // MARK: - Review
 
-    /// The step moves before the reads start, not after they finish. Leaving the sheet on its
-    /// configuring step while this ran let the user change the target and press Continue again,
-    /// and the plan that eventually arrived was the one built for the settings they had moved off.
+    // The step moves before the reads start, not after they finish. Leaving the sheet on its
+    // configuring step while this ran let the user change the target and press Continue again,
+    // and the plan that eventually arrived was the one built for the settings they had moved off.
     internal func review(planner: ObjectCopyPlanner = ObjectCopyPlanner()) {
         guard let request else { return }
         errorMessage = nil
@@ -416,7 +460,7 @@ internal final class ObjectCopySession: ObservableObject {
             do {
                 let built = try await planner.plan(request)
                 guard !Task.isCancelled else { return }
-                guard !built.isEmpty else {
+                guard !built.isEmpty || built.awaitsColumnPairing else {
                     self.errorMessage = String(
                         localized: "Nothing is left to copy once the target is taken into account."
                     )
@@ -433,8 +477,8 @@ internal final class ObjectCopySession: ObservableObject {
         }
     }
 
-    /// A copy that stopped part way has already created or replaced the objects before that point,
-    /// so every way out of a run reports the destination's catalog as changed.
+    // A copy that stopped part way has already created or replaced the objects before that point,
+    // so every way out of a run reports the destination's catalog as changed.
     private static func announceCatalogChange(for destination: ObjectCopyDestination) {
         let scope = destination.endpoint.scope
         let change = destination.createsDatabase
@@ -454,7 +498,7 @@ internal final class ObjectCopySession: ObservableObject {
     // MARK: - Run
 
     internal func start(runner: ObjectCopyRunner = ObjectCopyRunner()) {
-        guard let plan else { return }
+        guard let plan, !plan.isEmpty else { return }
         errorMessage = nil
         copiedRows = 0
         currentObject = ""
@@ -463,6 +507,7 @@ internal final class ObjectCopySession: ObservableObject {
         progress = runProgress
         step = .copying
 
+        Self.rememberMappings(of: plan)
         let reporter = ObjectCopyProgress(progress: runProgress)
         let target = plan.request.target
         let workId = RunningWorkRegistry.shared.begin(
@@ -527,9 +572,9 @@ internal final class ObjectCopySession: ObservableObject {
         } else if let failure = outcome.firstError {
             result = .failed(reason: failure)
         } else {
-            /// Rows only. `statementCount` reads out as "Ran N statements", and a copy's object
-            /// count is not a statement count: one table can be a DROP, a CREATE and a thousand
-            /// INSERTs.
+            // Rows only. `statementCount` reads out as "Ran N statements", and a copy's object
+            // count is not a statement count: one table can be a DROP, a CREATE and a thousand
+            // INSERTs.
             result = .succeeded(OperationSummary(rowsAffected: outcome.rowsCopied))
         }
         OperationCompletionReporter.shared.report(OperationCompletion(

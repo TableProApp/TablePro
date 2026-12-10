@@ -60,30 +60,31 @@ final class WelcomeConnectionListUITests: UITestCase {
         XCTAssertTrue(alpha.waitToExist(timeout: 15))
 
         let toolbar = welcome.toolbars.firstMatch
-        XCTAssertTrue(toolbar.buttons["New Connection"].waitToExist(timeout: 5), "The toolbar must offer New Connection")
-        XCTAssertTrue(toolbar.buttons["New Group"].exists, "The toolbar must offer New Group")
-        let viewOptions = toolbar.descendants(matching: .any).matching(identifier: "View Options").firstMatch
-        XCTAssertTrue(waitUntilHittable(viewOptions, timeout: 5), "The toolbar must offer View Options")
+        let sortBy = toolbar.descendants(matching: .any).matching(identifier: "Sort By").firstMatch
+        let tags = toolbar.descendants(matching: .any).matching(identifier: "Tags").firstMatch
+        XCTAssertTrue(waitUntilHittable(sortBy, timeout: 5), "The toolbar must offer Sort By")
+        XCTAssertTrue(waitUntilHittable(tags, timeout: 5), "The toolbar must offer Tags")
 
-        viewOptions.click()
+        sortBy.click()
         // View > Sort Connections By holds a closed copy of the item, so only the open menu's copy is hittable.
         XCTAssertTrue(
             waitForPredicate(timeout: 5) { self.contextMenuItem("Database Type", in: app).isHittable },
-            "View Options must list the sort orders"
+            "Sort By must list the sort orders"
         )
-        let production = contextMenuItem("production", in: app)
-        XCTAssertTrue(waitUntilHittable(production, timeout: 5), "View Options must list the tags in use")
-        production.click()
+        app.typeKey(.escape, modifierFlags: [])
 
-        let bar = welcome.descendants(matching: .any).matching(identifier: "welcome-tag-filter-bar").firstMatch
-        XCTAssertTrue(bar.waitToExist(timeout: 5), "A tag filter must show the filter bar")
+        tags.click()
+        let production = contextMenuItem("production", in: app)
+        XCTAssertTrue(waitUntilHittable(production, timeout: 5), "Tags must list the tags in use")
+        production.click()
         XCTAssertTrue(waitForPredicate(timeout: 5) { !alpha.exists }, "The tag filter must hide untagged rows")
         XCTAssertTrue(charlie.exists)
-        // A toggle button reads as a checkbox to accessibility.
-        let barTag = bar.checkBoxes["production"]
-        XCTAssertTrue(waitUntilHittable(barTag, timeout: 5))
-        barTag.click()
-        XCTAssertTrue(waitForPredicate(timeout: 5) { !bar.exists && alpha.exists }, "Clicking the tag must stop filtering")
+
+        tags.click()
+        let clear = contextMenuItem("Clear Filters", in: app)
+        XCTAssertTrue(waitUntilHittable(clear, timeout: 5), "An active tag filter must offer Clear Filters")
+        clear.click()
+        XCTAssertTrue(waitForPredicate(timeout: 5) { alpha.exists }, "Clear Filters must stop filtering")
 
         app.typeShortcut(.find)
         let search = welcome.searchFields["welcome-toolbar-search"]

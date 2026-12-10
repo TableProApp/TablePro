@@ -152,7 +152,39 @@ extension MainContentCommandActions {
         guard isShowing(tabId) else { return false }
         // The grid save writes the inspector's edits too: they are staged in the same change manager.
         if hasDataWork {
-            guard coordinator.admitsSheetCommand() else { return false }
+            guard await saveDataWorkAwaiting(onTab: tabId) else { return false }
+        } else if trailingPaneState.inspector.editState.hasEdits {
+            guard await saveInspectorEditsAwaiting(), isShowing(tabId) else { return false }
+        }
+        guard coordinator.tabManager.selectedTab?.content.isFileDirty == true else { return true }
+        return await saveSelectedFileAwaiting()
+    }
+
+    // The grid's edits and the sidebar's staged table operations, the part an unsaved-changes prompt asks to save first.
+    // Only the grid's rows, for a prompt that counted and would discard only them: the sidebar's staged drops wait.
+    func saveRowEditsAwaiting(onTab tabId: UUID?) async -> Bool {
+        guard let coordinator, isShowing(tabId) else { return false }
+        guard coordinator.changeManager.hasChanges else { return true }
+        guard coordinator.admitsSheetCommand() else { return false }
+        let saved = await withCheckedContinuation { continuation in
+            coordinator.saveCompletionContinuation = continuation
+            var truncates: Set<DatabaseTreeTableRef> = []
+            var deletes: Set<DatabaseTreeTableRef> = []
+            var options: [DatabaseTreeTableRef: TableOperationOptions] = [:]
+            coordinator.saveChanges(pendingTruncates: &truncates, pendingDeletes: &deletes, tableOperationOptions: &options)
+            coordinator.takeSaveCompletion()?.resume(returning: false)
+        }
+        return saved && isShowing(tabId)
+    }
+
+    // Rows and tables first, then the staged object changes, so a failed row save leaves every drop staged.
+    // False while anything is left to save, so a close that asked to save stops rather than drop a late change.
+    func saveDataWorkAwaiting(onTab tabId: UUID?) async -> Bool {
+        guard let coordinator, isShowing(tabId) else { return false }
+        guard hasDataWork else { return true }
+        guard coordinator.admitsSheetCommand() else { return false }
+        let objectBatch = coordinator.stagedObjectEntries
+        if hasRowOrTableWork {
             let saved = await withCheckedContinuation { continuation in
                 coordinator.saveCompletionContinuation = continuation
                 saveDataWork()
@@ -160,10 +192,8 @@ extension MainContentCommandActions {
                 coordinator.takeSaveCompletion()?.resume(returning: false)
             }
             guard saved, isShowing(tabId) else { return false }
-        } else if trailingPaneState.inspector.editState.hasEdits {
-            guard await saveInspectorEditsAwaiting(), isShowing(tabId) else { return false }
         }
-        guard coordinator.tabManager.selectedTab?.content.isFileDirty == true else { return true }
-        return await saveSelectedFileAwaiting()
+        guard await coordinator.saveStagedObjectOperations(objectBatch) else { return false }
+        return !hasDataWork && isShowing(tabId)
     }
 }

@@ -239,6 +239,26 @@ struct FakeAuthenticator: WebAuthenticating {
     }
 }
 
+// Holds the browser page open until cancel, as ASWebAuthenticationSession does.
+@MainActor
+final class OpenBrowser: WebAuthenticating {
+    private(set) var opened = 0
+    private var waiting: CheckedContinuation<Void, Never>?
+
+    var isOpen: Bool { waiting != nil }
+
+    func authenticate(url: URL, callbackScheme: String) async throws(AccountError) -> URL {
+        opened += 1
+        await withCheckedContinuation { waiting = $0 }
+        throw .canceled
+    }
+
+    func cancel() {
+        waiting?.resume()
+        waiting = nil
+    }
+}
+
 @MainActor
 struct AccountFixture {
     let server: FakeAccountServer

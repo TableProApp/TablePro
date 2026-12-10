@@ -8,6 +8,7 @@
 import AppKit
 import Foundation
 import TableProPluginKit
+import TableProUIModels
 
 extension MainContentCoordinator {
     // MARK: - Result Set Operations
@@ -307,8 +308,8 @@ extension MainContentCoordinator {
     /// Copies rows into another open connection. The tables the user right-clicked travel with the
     /// request rather than being read back from the object browser, which may have moved on by the
     /// time the sheet appears.
-    func openTableTransferSheet(preselectedTableNames: Set<String> = [], schema: String? = nil) {
-        activeSheet = .transferTables(tables: preselectedTableNames, schema: schema)
+    func openTableTransferSheet(_ launch: TableTransferLaunch = TableTransferLaunch()) {
+        activeSheet = .transferTables(launch)
     }
 
     func openExportQueryResultsDialog() {
@@ -317,12 +318,30 @@ extension MainContentCoordinator {
         activeSheet = .exportQueryResults
     }
 
-    /// The menu bar's Import Data…, the Actions pull-down's leaf of the same name, and ⇧⌘I. The
-    /// file decides the format, so every format this connection imports is offered and the sheet
-    /// follows what the user picked. Resolving a format first is what made the command a permanent
-    /// alias for SQL (#3047). Several files, or a folder, import as rows into a table each.
-    func openImportPanel() {
+    // Whether Import Data has anywhere to go, asked without the refusal alert the panel itself raises.
+    var canImportData: Bool {
+        !safeModeLevel.blocksAllWrites && importFormatLookup.supportsImport(connection.type)
+            && !importFormatLookup.offeredFormats(connection.type).isEmpty
+    }
+
+    // In a tab of its own: the import sheet's Open Table is a deliberate open, not a preview.
+    func openImportedTable(_ imported: DatabaseObjectChange) {
+        openTableTab(
+            imported.name,
+            schema: imported.scope.schema,
+            database: imported.scope.database.nilIfEmpty,
+            forceNonPreview: true
+        )
+    }
+
+    // The file decides the format: resolving one first made the command a permanent alias for SQL (#3047).
+    // A target table, from an empty table's Import Data, is where a file of rows lands unless the user picks another.
+    func openImportPanel(target: ImportTableTarget? = nil) {
         guard let options = offeredImportFormats() else { return }
+        if let target {
+            openImportPanel(into: target, options: options)
+            return
+        }
         let lookup = importFormatLookup
         let readsRows: (String) -> Bool = { lookup.requiresTargetTable($0) == true }
         Task { @MainActor [weak self] in
@@ -335,11 +354,25 @@ extension MainContentCoordinator {
             )
             if urls.count == 1, let url = urls.first, !ImportBatchFiles.isDirectory(url) {
                 guard case .format(let formatId) = ImportFileFormatResolver.match(url, among: options) else { return }
-                self.presentImportSheet(fileURL: url, formatId: formatId)
+                self.presentImportSheet(fileURL: url, formatId: formatId, target: target)
                 return
             }
             guard !urls.isEmpty else { return }
             self.presentRowImportBatch(ImportBatchFiles.resolve(urls, among: options, readsRows: readsRows))
+        }
+    }
+
+    // One file for one table: several files or a folder would each make a table of their own.
+    private func openImportPanel(into target: ImportTableTarget, options: [ImportFormatOption]) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let url = await ImportFilePanel.present(
+                matching: options,
+                message: String(format: String(localized: "Select a file to import into %@"), target.name),
+                in: self.contentWindow
+            )
+            guard let url, case .format(let formatId) = ImportFileFormatResolver.match(url, among: options) else { return }
+            self.presentImportSheet(fileURL: url, formatId: formatId, target: target)
         }
     }
 
@@ -372,9 +405,9 @@ extension MainContentCoordinator {
         return options.isEmpty ? nil : options
     }
 
-    private func presentImportSheet(fileURL: URL, formatId: String) {
+    private func presentImportSheet(fileURL: URL, formatId: String, target: ImportTableTarget? = nil) {
         guard let requiresTargetTable = importFormatLookup.requiresTargetTable(formatId) else { return }
-        importFile = ImportFileHandoff(url: fileURL, ownsFile: false)
+        importFile = ImportFileHandoff(url: fileURL, ownsFile: false, target: target)
         switch ImportRouting.route(formatId: formatId, requiresTargetTable: requiresTargetTable) {
         case .statement(let id): activeSheet = .importDialog(formatId: id)
         case .rowMapping(let id): activeSheet = .rowImport(formatId: id)
@@ -420,72 +453,62 @@ extension MainContentCoordinator {
     }
 
     // A scoped lease on the object's own database: a cross-database tab can pin the shared handle elsewhere.
-    func executeMaintenance(
+    func runMaintenance(
         operation: PluginMaintenanceOperation,
-        tableName: String,
+        tableName: String?,
         options: [String: String],
         database: String? = nil,
         schema: String? = nil
-    ) {
+    ) async -> MaintenanceOutcome {
         let statements = maintenancePreview(
             operation: operation, tableName: tableName, schema: schema, options: options
         )
-        guard !statements.isEmpty else { return }
+        let failureTitle = String(format: String(localized: "Couldn't Run %@"), operation.name)
         // Only a command that names no database falls back to where the browser is pointing.
-        guard let scope = services.databaseManager.resolvedScope(
-            database: database, schema: schema, for: connectionId
-        ) ?? browseScope else { return }
-
-        Task { [weak self] in
-            guard let self else { return }
-            let decision = await self.executionGate.authorize(
-                OperationRequest(
-                    connectionId: self.connectionId,
-                    databaseType: self.connection.type,
-                    sql: statements.joined(separator: "\n"),
-                    kind: .maintenance,
-                    caller: .userInterface,
-                    capabilities: .interactiveUser,
-                    operationDescription: operation.name
-                )
+        guard !statements.isEmpty,
+              let scope = services.databaseManager.resolvedScope(
+                  database: database, schema: schema, for: connectionId
+              ) ?? browseScope
+        else {
+            return .failed(ErrorPresentation(title: failureTitle, message: DatabaseObjectCommandError.notConnected.localizedDescription))
+        }
+        let decision = await executionGate.authorize(
+            OperationRequest(
+                connectionId: connectionId,
+                databaseType: connection.type,
+                sql: statements.joined(separator: "\n"),
+                kind: .maintenance,
+                caller: .userInterface,
+                capabilities: .interactiveUser,
+                operationDescription: operation.name
             )
-            guard case .authorized = decision else {
-                if let reason = decision.deniedReason {
-                    await AlertHelper.showErrorSheet(
-                        title: String(format: String(localized: "%@ failed"), operation.name),
-                        message: reason,
-                        window: self.contentWindow
-                    )
+        )
+        guard case .authorized = decision else {
+            guard let reason = decision.deniedReason else { return .cancelled }
+            return .failed(ErrorPresentation(title: failureTitle, message: reason))
+        }
+        let started = ContinuousClock.now
+        do {
+            var results: [QueryResult] = []
+            let route = DatabaseManager.shared.executionRoute(for: scope)
+            for sql in statements {
+                // A half-applied OPTIMIZE or REPAIR cannot be undone by retrying, so Stop never reaches it.
+                let result = try await DatabaseManager.shared.withScopedDriver(
+                    scope: scope,
+                    route: route,
+                    cancellation: .protectedWrite
+                ) { scopedDriver in
+                    try await scopedDriver.execute(query: sql)
                 }
-                return
+                results.append(result)
             }
-            do {
-                var results: [QueryResult] = []
-                let route = DatabaseManager.shared.executionRoute(for: scope)
-                for sql in statements {
-                    // A half-applied OPTIMIZE or REPAIR cannot be undone by retrying, so Stop never reaches it.
-                    let result = try await DatabaseManager.shared.withScopedDriver(
-                        scope: scope,
-                        route: route,
-                        cancellation: .protectedWrite
-                    ) { scopedDriver in
-                        try await scopedDriver.execute(query: sql)
-                    }
-                    results.append(result)
-                }
-                let title = String(format: String(localized: "%@ completed"), operation.name)
-                if let note = MaintenanceResultNote.note(from: results) {
-                    await AlertHelper.showInfoSheet(title: title, message: note, window: self.contentWindow)
-                } else {
-                    AccessibilityAnnouncement.post(title)
-                }
-            } catch {
-                await AlertHelper.showErrorSheet(
-                    title: String(format: String(localized: "%@ failed"), operation.name),
-                    message: error.localizedDescription,
-                    window: self.contentWindow
-                )
-            }
+            AccessibilityAnnouncement.post(String(format: String(localized: "%@ completed"), operation.name))
+            return .succeeded(note: MaintenanceResultNote.note(from: results), duration: started.duration(to: .now))
+        } catch {
+            return .failed(
+                ErrorPresentationMapper.presentation(for: error, title: failureTitle)
+                    ?? ErrorPresentation(title: failureTitle, message: error.localizedDescription)
+            )
         }
     }
 }

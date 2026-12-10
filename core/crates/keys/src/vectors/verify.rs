@@ -27,6 +27,10 @@ use crate::keys::{
     AccountKeys, AccountPublicKeys, Ed25519Public, Ed25519Seed, ScopeKey, Signature, X25519Public, X25519Secret,
 };
 use crate::padding;
+use crate::record::{
+    RecordBody, RecordIdKey, is_wire_id, open_record, record_aad, record_id_key, record_plaintext, record_subkey,
+    seal_record_plaintext,
+};
 use crate::record_id::KeyRecordId;
 use crate::recovery::{RecoveryKey, blob_aad};
 use crate::sas::{Comparison, SasDevice, Transcript};
@@ -756,7 +760,8 @@ pub(super) fn run(op: &str, input: &JsonValue) -> Result<Outputs, KeysError> {
             let sealed =
                 crate::envelope::seal_envelope_plaintext(&key, &origin, scope, &id, kv, plaintext.as_bytes(), nonce)?;
             let opened = open_envelope(&key, &origin, scope, &id, &sealed)?;
-            let rebuilt = crate::envelope::envelope_plaintext(opened.secret.expose_secret(), &opened.dest)?;
+            let rebuilt =
+                crate::envelope::envelope_plaintext(opened.secret.expose_secret(), &opened.dest, opened.since)?;
             assert!(crate::json::parse(rebuilt.as_bytes())?.same_as(&crate::json::parse(plaintext.as_bytes())?));
             let mut info = Frame::new(Label::EnvelopeKey);
             info.origin(&origin)
@@ -837,6 +842,97 @@ pub(super) fn run(op: &str, input: &JsonValue) -> Result<Outputs, KeysError> {
                 "entry",
                 open_history(&key, &origin, account, id, &sealed)?.expose().clone(),
             )]
+        }
+        "wire_id" => {
+            let origin = input.origin();
+            let account = input.account("account");
+            let root = ScopeKey::from_bytes(input.hex32("pk_root_hex"));
+            let kind = input.str("kind");
+            let local_id = input.str("local_id");
+            let ids = record_id_key(&root, &origin, account)?;
+            let wire_id = ids.wire_id(kind, local_id)?;
+            let mut info = Frame::new(Label::RecordId);
+            info.origin(&origin).scope(Scope::Personal(account));
+            let mut mac_input = Frame::empty();
+            mac_input.lp(kind.as_bytes()).lp(local_id.as_bytes());
+            let mac_input = mac_input.finish()?;
+            let mac = crypto::hmac_sha256(ids.expose(), &mac_input);
+            assert_eq!(
+                wire_id,
+                format!("~{}", base32::encode(&mac)),
+                "a wire id is `~` and the MAC's Base32"
+            );
+            assert!(is_wire_id(&wire_id));
+            vec![
+                ("nk_info_hex", h(&info.finish()?)),
+                ("nk_hex", h(ids.expose())),
+                ("mac_input_hex", h(&mac_input)),
+                ("mac_hex", h(&mac)),
+                ("wire_id", s(&wire_id)),
+            ]
+        }
+        "record" => {
+            let origin = input.origin();
+            let account = input.account("account");
+            let kind = input.str("kind");
+            let local_id = input.str("local_id");
+            let wire_id = input.str("wire_id");
+            let kv = input.version("kv");
+            let key = ScopeKey::from_bytes(input.hex32("key_hex"));
+            let ids = RecordIdKey::from_bytes(input.hex32("nk_hex"));
+            let plaintext = input.str("plaintext");
+            let nonce: [u8; 12] = input.hex("nonce_hex").try_into().expect("nonce");
+            assert_eq!(ids.wire_id(kind, local_id)?, wire_id, "the wire id is the local id's");
+            let sealed = seal_record_plaintext(&key, &origin, account, kind, wire_id, kv, plaintext.as_bytes(), nonce)?;
+            let opened = open_record(&key, &origin, account, kind, wire_id, &ids, &sealed)?;
+            let body = opened.fields().map_or(RecordBody::Deleted, RecordBody::Fields);
+            assert_eq!(
+                record_plaintext(opened.id(), opened.rv(), body)?.as_str(),
+                plaintext,
+                "the opened record writes the plaintext sealed"
+            );
+            let mut info = Frame::new(Label::RecordKey);
+            info.origin(&origin)
+                .scope(Scope::Personal(account))
+                .lp(kind.as_bytes())
+                .lp(wire_id.as_bytes());
+            vec![
+                ("subkey_info_hex", h(&info.finish()?)),
+                ("subkey_hex", h(&*record_subkey(&key, &origin, account, kind, wire_id)?)),
+                ("aad_hex", h(&record_aad(&origin, account, kind, wire_id, kv)?)),
+                ("plaintext_len", n(plaintext.len() as u64)),
+                ("padded_len", n(padding::padded_len(plaintext.len())? as u64)),
+                ("ct_hex", h(&sealed.ct)),
+                (
+                    "fields",
+                    crate::json::parse(crate::body::sealed_json(&sealed).as_bytes())?,
+                ),
+            ]
+        }
+        "open_record" => {
+            let origin = input.origin();
+            let account = input.account("account");
+            let kind = input.str("kind");
+            let wire_id = input.str("wire_id");
+            let key = ScopeKey::from_bytes(input.hex32("key_hex"));
+            let ids = RecordIdKey::from_bytes(input.hex32("nk_hex"));
+            let sealed = parse_sealed(input.value("fields").to_json().as_bytes())?;
+            if input.has("plaintext") {
+                let subkey = record_subkey(&key, &origin, account, kind, wire_id)?;
+                let aad = record_aad(&origin, account, kind, wire_id, sealed.kv)?;
+                let padded = crypto::aes_open(&subkey, &sealed.nonce, &aad, &sealed.ct).expect("the body opens");
+                assert_eq!(
+                    padding::unpad(&padded).expect("the padding"),
+                    input.str("plaintext").as_bytes(),
+                    "the body holds the plaintext the case shows"
+                );
+            }
+            let opened = open_record(&key, &origin, account, kind, wire_id, &ids, &sealed)?;
+            let body = match opened.fields() {
+                Some(fields) => ("fields", fields.clone()),
+                None => ("deleted", b(true)),
+            };
+            vec![("id", s(opened.id())), ("rv", n(u64::from(opened.rv().get()))), body]
         }
         "trust_plaintext" => {
             let text = input.str("text");

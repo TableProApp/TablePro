@@ -1,34 +1,68 @@
 import SwiftUI
 
-// What the Query menu runs, published by the key window's query editor while its tab shows.
+// What the Query menu runs, published by the key window's query editor while it shows.
 struct QueryEditorActions {
-    let runTitle: String
     let canRun: Bool
     let isExecuting: Bool
+    let canSave: Bool
     let run: () -> Void
     let runAll: () -> Void
     let stop: () -> Void
+    let save: () -> Void
     let clear: () -> Void
 
-    // A hidden tab and a row pushed over the editor both keep the editor alive, and its text is not what shows.
-    static func publishes(isOnScreen: Bool, selectedTab: ConnectedTab) -> Bool {
-        isOnScreen && selectedTab == .query
+    // A table in the detail column and a row pushed over the editor both keep the editor alive, and its text is not
+    // what shows.
+    static func publishes(isOnScreen: Bool, detail: ConnectionDetail?) -> Bool {
+        isOnScreen && detail == .queryEditor
     }
 }
 
-struct ConnectedTabActions {
-    let select: (ConnectedTab) -> Void
+struct ConnectionNavigatorActions {
+    let canShowQueryEditor: Bool
+    let select: (ConnectionNavigator) -> Void
+    let showQueryEditor: () -> Void
 }
 
-// A connection opens in a full-screen cover, and a focused value set inside that presentation never reaches the menu
-// bar (measured on iPadOS 27: every item stayed disabled), so views inside write here and the scene root publishes it.
+// The Data menu, published by the table on screen.
+struct TableMenuActions {
+    let canAddRow: Bool
+    let canDeleteSelection: Bool
+    let canRefresh: Bool
+    let canGoToPreviousPage: Bool
+    let canGoToNextPage: Bool
+    let canFind: Bool
+    let addRow: () -> Void
+    let deleteSelection: () -> Void
+    let refresh: () -> Void
+    let previousPage: () -> Void
+    let nextPage: () -> Void
+    let find: () -> Void
+}
+
+// The library's commands, which need no connection open.
+struct LibraryMenuActions {
+    let canEditLibrary: Bool
+    let offersSample: Bool
+    let canOpenConnection: Bool
+    let newConnection: () -> Void
+    let openSample: () -> Void
+    let welcomeTour: () -> Void
+    let settings: () -> Void
+}
+
+// A focused value set inside a full-screen cover never reached the menu bar (measured on iPadOS 27: every item stayed
+// disabled). The connection now sits in a split view column, untested on a keyboard, so the scene root still publishes.
 @MainActor
 @Observable
 final class SceneMenuState {
     private(set) var queryEditor: QueryEditorActions?
-    private(set) var tabs: ConnectedTabActions?
+    private(set) var navigators: ConnectionNavigatorActions?
+    private(set) var table: TableMenuActions?
+    private(set) var library: LibraryMenuActions?
     @ObservationIgnored private var queryEditorOwner: UUID?
-    @ObservationIgnored private var tabsOwner: UUID?
+    @ObservationIgnored private var navigatorsOwner: UUID?
+    @ObservationIgnored private var tableOwner: UUID?
 
     func publishQueryEditor(_ actions: QueryEditorActions?, from owner: UUID) {
         queryEditorOwner = owner
@@ -42,59 +76,123 @@ final class SceneMenuState {
         queryEditor = nil
     }
 
-    func publishTabs(_ actions: ConnectedTabActions, from owner: UUID) {
-        tabsOwner = owner
-        tabs = actions
+    func publishNavigators(_ actions: ConnectionNavigatorActions, from owner: UUID) {
+        navigatorsOwner = owner
+        navigators = actions
     }
 
-    func withdrawTabs(_ owner: UUID) {
-        guard tabsOwner == owner else { return }
-        tabsOwner = nil
-        tabs = nil
+    func withdrawNavigators(_ owner: UUID) {
+        guard navigatorsOwner == owner else { return }
+        navigatorsOwner = nil
+        navigators = nil
+    }
+
+    func publishTable(_ actions: TableMenuActions, from owner: UUID) {
+        tableOwner = owner
+        table = actions
+    }
+
+    func withdrawTable(_ owner: UUID) {
+        guard tableOwner == owner else { return }
+        tableOwner = nil
+        table = nil
+    }
+
+    // The library stays for the scene's life, so it has no owner to check.
+    func publishLibrary(_ actions: LibraryMenuActions) {
+        library = actions
     }
 }
 
 extension FocusedValues {
     @Entry var queryEditorActions: QueryEditorActions?
-    @Entry var connectedTabActions: ConnectedTabActions?
+    @Entry var connectionNavigatorActions: ConnectionNavigatorActions?
+    @Entry var tableMenuActions: TableMenuActions?
+    @Entry var libraryMenuActions: LibraryMenuActions?
 }
 
-// The iPadOS menu bar lists these with their shortcuts; on iPhone the shortcuts work from a hardware keyboard.
+// The iPadOS menu bar; on iPhone the shortcuts work from a hardware keyboard. Names and shortcuts follow the Mac's
+// command registry (`CommandRegistry.swift`). The app menu's Settings item stays the system's, which opens this app's
+// page in iPadOS Settings, and Command-comma stays with it.
 struct QueryCommands: Commands {
-    @FocusedValue(\.queryEditorActions) private var actions
-    @FocusedValue(\.connectedTabActions) private var tabs
+    @FocusedValue(\.queryEditorActions) private var editor
+    @FocusedValue(\.connectionNavigatorActions) private var navigators
+    @FocusedValue(\.tableMenuActions) private var table
+    @FocusedValue(\.libraryMenuActions) private var library
 
     var body: some Commands {
+        CommandGroup(after: .appSettings) {
+            Button("App Settings…") { library?.settings() }
+                .disabled(library == nil)
+        }
+        CommandGroup(after: .newItem) {
+            Button("New Connection…") { library?.newConnection() }
+                .keyboardShortcut("n", modifiers: .command)
+                .disabled(!(library?.canEditLibrary ?? false))
+            // One editor per connection, so Command-T shows it rather than starting another, as New Query Tab does on the Mac.
+            Button("Query Editor") { navigators?.showQueryEditor() }
+                .keyboardShortcut("t", modifiers: .command)
+                .disabled(!(navigators?.canShowQueryEditor ?? false))
+        }
+        CommandGroup(after: .textEditing) {
+            Button("Find…") { table?.find() }
+                .keyboardShortcut("f", modifiers: .command)
+                .disabled(!(table?.canFind ?? false))
+        }
         CommandGroup(before: .sidebar) {
             // One section: loose items placed before the sidebar group came out in reverse on iPadOS 27.
             Section {
-                Button("Tables") { tabs?.select(.tables) }
+                Button("Objects") { navigators?.select(.objects) }
                     .keyboardShortcut("1", modifiers: .command)
-                    .disabled(tabs == nil)
-                Button("Query") { tabs?.select(.query) }
+                    .disabled(navigators == nil)
+                Button("Queries") { navigators?.select(.queries) }
                     .keyboardShortcut("2", modifiers: .command)
-                    .disabled(tabs == nil)
-                Button("History") { tabs?.select(.history) }
+                    .disabled(navigators == nil)
+                Button("History") { navigators?.select(.history) }
                     .keyboardShortcut("3", modifiers: .command)
-                    .disabled(tabs == nil)
-                Button("Info") { tabs?.select(.info) }
-                    .keyboardShortcut("4", modifiers: .command)
-                    .disabled(tabs == nil)
+                    .disabled(navigators == nil)
             }
         }
         CommandMenu("Query") {
-            Button(actions?.runTitle ?? String(localized: "Run Statement")) { actions?.run() }
+            Button("Run") { editor?.run() }
                 .keyboardShortcut(.return, modifiers: .command)
-                .disabled(!(actions?.canRun ?? false))
-            Button("Run All Statements") { actions?.runAll() }
+                .disabled(!(editor?.canRun ?? false))
+            Button("Run All") { editor?.runAll() }
                 .keyboardShortcut(.return, modifiers: [.command, .shift])
-                .disabled(!(actions?.canRun ?? false))
-            Button("Stop") { actions?.stop() }
+                .disabled(!(editor?.canRun ?? false))
+            Button("Stop") { editor?.stop() }
                 .keyboardShortcut(".", modifiers: .command)
-                .disabled(!(actions?.isExecuting ?? false))
+                .disabled(!(editor?.isExecuting ?? false))
             Divider()
-            Button("Clear Query") { actions?.clear() }
-                .disabled(actions == nil)
+            Button("Save Query…") { editor?.save() }
+                .disabled(!(editor?.canSave ?? false))
+            Button("Clear Query") { editor?.clear() }
+                .disabled(editor == nil)
+        }
+        CommandMenu("Data") {
+            Button("Add Row") { table?.addRow() }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+                .disabled(!(table?.canAddRow ?? false))
+            Button("Delete Row") { table?.deleteSelection() }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(!(table?.canDeleteSelection ?? false))
+            Divider()
+            Button("Refresh") { table?.refresh() }
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(!(table?.canRefresh ?? false))
+            Divider()
+            Button("Previous Page") { table?.previousPage() }
+                .keyboardShortcut("[", modifiers: .command)
+                .disabled(!(table?.canGoToPreviousPage ?? false))
+            Button("Next Page") { table?.nextPage() }
+                .keyboardShortcut("]", modifiers: .command)
+                .disabled(!(table?.canGoToNextPage ?? false))
+        }
+        CommandGroup(after: .help) {
+            Button("Welcome Tour") { library?.welcomeTour() }
+                .disabled(!(library?.canEditLibrary ?? false))
+            Button("Open Sample Database") { library?.openSample() }
+                .disabled(!(library?.offersSample ?? false) || !(library?.canOpenConnection ?? false))
         }
     }
 }

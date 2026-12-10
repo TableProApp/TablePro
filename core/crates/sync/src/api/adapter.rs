@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 use serde_json::Value;
 use tablepro_records::Kind;
@@ -35,8 +37,31 @@ pub trait RecordAdapter: Send + Sync {
     // create-once kind the tombstones it keeps until they are pushed. A team library kind has one set per team.
     async fn records(&self, scope: ScopeName) -> Result<LocalRecords, AdapterError>;
 
+    // What `records` holds of these ids. A store too large to read whole for a pass that names a few records, as the
+    // history, reads them by id (0105).
+    async fn records_named(&self, scope: ScopeName, ids: &HashSet<String>) -> Result<LocalRecords, AdapterError> {
+        let mut local = self.records(scope).await?;
+        local.records.retain(|record| ids.contains(&record.record_id));
+        local.unreadable.retain(|id| ids.contains(id));
+        local.tombstones.retain(|id| ids.contains(id));
+        Ok(local)
+    }
+
     // Writes what a pull of `scope` settled, in one store write, and answers the identity after it.
     async fn apply(&self, scope: ScopeName, changes: Vec<LocalChange>) -> Result<StoreStamp, AdapterError>;
+
+    // As `apply`, keeping `held` until the write lands, even past a caller that was dropped: the policy read a Team
+    // Library write is checked under (0055).
+    async fn apply_holding(
+        &self,
+        scope: ScopeName,
+        changes: Vec<LocalChange>,
+        held: Box<dyn Send>,
+    ) -> Result<StoreStamp, AdapterError> {
+        let applied = self.apply(scope, changes).await;
+        drop(held);
+        applied
+    }
 
     // A create-once kind's tombstones the provider took, which the store drops.
     async fn tombstones_pushed(&self, scope: ScopeName, record_ids: Vec<String>) -> Result<(), AdapterError>;
@@ -45,6 +70,35 @@ pub trait RecordAdapter: Send + Sync {
     // writer the server names for the caller's role (0051, Pull). Only a store that shows it keeps it.
     async fn pulled_writers(&self, scope: ScopeName, writers: Vec<PulledWriter>) -> Result<(), AdapterError> {
         let _ = (scope, writers);
+        Ok(())
+    }
+
+    // Held by the pull from `parent_landing` through the record's store write to `parent_landed`, so the app saves no
+    // record or secret in between. The two calls take no hold of their own.
+    async fn landing_hold(&self) -> Option<Box<dyn Send>> {
+        None
+    }
+
+    // A pulled copy of a record whose secrets this store keeps is about to land with `fields`: each synced secret sealed
+    // for where the copy no longer points leaves the store first. An error holds the record, as a store refusal does
+    // (0114, A pulled destination does not take a stored secret).
+    async fn parent_landing(
+        &self,
+        scope: ScopeName,
+        kind: Kind,
+        record_id: &str,
+        fields: &Value,
+    ) -> Result<(), AdapterError> {
+        let _ = (scope, kind, record_id, fields);
+        Ok(())
+    }
+
+    // The record's store took the copy `parent_landing` was asked about, or refused it: a secret for where the record
+    // points now comes back, the one taken out or the one its envelope was sealed for. One for where it no longer points
+    // stays out, its envelope held back, until the record points there again (0117). An error keeps the secret out and
+    // its envelope held back until a later pass puts it back.
+    async fn parent_landed(&self, scope: ScopeName, kind: Kind, record_id: &str) -> Result<(), AdapterError> {
+        let _ = (scope, kind, record_id);
         Ok(())
     }
 }
@@ -100,7 +154,8 @@ pub trait HostSettings: Send + Sync {
     fn kind(&self) -> Kind;
 
     // Every category the host holds a value for. One its platform's registry does not name, such as a newer build's,
-    // comes back as it was applied, unchanged, so the diff never reads its absence as a deletion (0066, Rules).
+    // comes back as it was applied, unchanged, so the diff never reads its absence as a deletion (0066, Rules). One the
+    // host holds and cannot read comes back with no document, and the others still sync (0105).
     async fn categories(&self) -> Result<Vec<SettingsDocument>, AdapterError>;
 
     // None removes the category's synced document, as a deleted theme.
@@ -110,5 +165,5 @@ pub trait HostSettings: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsDocument {
     pub category: String,
-    pub document: Value,
+    pub document: Option<Value>,
 }

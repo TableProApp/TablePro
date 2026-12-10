@@ -80,7 +80,7 @@ final class DataFileSplitViewController: NSSplitViewController {
     }
 
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
-        guard let validation = validation(for: item.action) else {
+        guard let validation = validation(for: item.action, sender: item) else {
             return super.validateUserInterfaceItem(item)
         }
         if let menuItem = item as? NSMenuItem, let title = validation.title {

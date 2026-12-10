@@ -166,7 +166,48 @@ pub fn destination(parent: Kind, secret: &SecretKind, fields: &Value) -> Value {
         let steps: Vec<&str> = path.split('.').collect();
         copy(source, &mut dest, &steps);
     }
+    let preset = (parent == Kind::LibraryConnection && secret.belongs_to(parent) && !secret.is_ssh())
+        .then(|| tunnel_preset(fields))
+        .flatten();
+    if let (Value::Object(dest), Some(preset)) = (&mut dest, preset) {
+        dest.insert(TUNNEL_COMMAND.to_owned(), preset);
+    }
     dest
+}
+
+const TUNNEL_COMMAND: &str = "tunnelCommand";
+const TARGET_KIND: &str = "awsTargetKind";
+const KUBECTL_MEMBERS: &[&str] = &["kubernetesResource", "kubernetesNamespace", "kubernetesContext"];
+const SSM_INSTANCE_MEMBERS: &[&str] = &["awsTarget", "awsProfile", "awsRegion"];
+const SSM_TAG_MEMBERS: &[&str] = &["awsTagKey", "awsTagValue", "awsProfile", "awsRegion"];
+const SSM_MEMBERS: &[&str] = &["awsTarget", "awsTagKey", "awsTagValue", "awsProfile", "awsRegion"];
+
+// 0126: a preset decides where the secret goes; a custom command never runs from a team, so it leaves dest as it was.
+fn tunnel_preset(fields: &Value) -> Option<Value> {
+    let tunnel = fields.get(TUNNEL_COMMAND)?;
+    let method = tunnel.get("method")?;
+    let (kind, members) = match method.as_str()? {
+        "kubectl" => (None, KUBECTL_MEMBERS),
+        "awsSSM" => match tunnel.get(TARGET_KIND).filter(|kind| !kind.is_null()) {
+            None => (Some(Value::from("instance")), SSM_INSTANCE_MEMBERS),
+            Some(kind) if kind == "instance" => (Some(kind.clone()), SSM_INSTANCE_MEMBERS),
+            Some(kind) if kind == "tag" => (Some(kind.clone()), SSM_TAG_MEMBERS),
+            // A kind this build does not know may name its node with any member, so each one binds.
+            Some(kind) => (Some(kind.clone()), SSM_MEMBERS),
+        },
+        _ => return None,
+    };
+    let mut preset = serde_json::Map::new();
+    preset.insert("method".to_owned(), method.clone());
+    if let Some(kind) = kind {
+        preset.insert(TARGET_KIND.to_owned(), kind);
+    }
+    for member in members {
+        if let Some(value) = tunnel.get(*member) {
+            preset.insert((*member).to_owned(), value.clone());
+        }
+    }
+    Some(Value::Object(preset))
 }
 
 fn ai_provider<'a>(fields: &'a Value, provider: &str) -> Option<&'a Value> {
@@ -451,6 +492,166 @@ mod tests {
             destination(Kind::MacosSettings, &SecretKind::AiKey("C".to_owned()), &fields),
             json!({})
         );
+    }
+
+    fn team_row(tunnel: Value) -> Value {
+        json!({"name": "Shop", "type": "PostgreSQL", "host": "db.internal", "port": 5432, "username": "app",
+            "tunnelCommand": tunnel})
+    }
+
+    fn team_password(fields: &Value) -> Value {
+        destination(Kind::LibraryConnection, &SecretKind::Password, fields)
+    }
+
+    // 0126: only the active method's members join; the command line and the executable never do.
+    #[test]
+    fn a_team_password_is_sealed_for_the_tunnel_preset_it_goes_through() {
+        let kubectl = team_row(json!({
+            "method": "kubectl", "kubernetesResource": "svc/postgres", "kubernetesNamespace": "db",
+            "kubernetesContext": "prod", "command": "nc db 5432", "executablePath": "/usr/local/bin/kubectl",
+            "awsTarget": "i-0123456789abcdef0"
+        }));
+        let tag = team_row(json!({
+            "method": "awsSSM", "awsTargetKind": "tag", "awsTagKey": "Name", "awsTagValue": "bastion",
+            "awsTarget": "i-0123456789abcdef0", "awsProfile": "prod", "awsRegion": "eu-west-1",
+            "kubernetesResource": "svc/postgres"
+        }));
+
+        assert_eq!(
+            team_password(&kubectl)["tunnelCommand"],
+            json!({"method": "kubectl", "kubernetesResource": "svc/postgres", "kubernetesNamespace": "db",
+                "kubernetesContext": "prod"})
+        );
+        assert_eq!(
+            team_password(&tag)["tunnelCommand"],
+            json!({"method": "awsSSM", "awsTargetKind": "tag", "awsTagKey": "Name", "awsTagValue": "bastion",
+                "awsProfile": "prod", "awsRegion": "eu-west-1"})
+        );
+        for secret in [
+            SecretKind::SshPassword,
+            SecretKind::SshKeyPassphrase,
+            SecretKind::SshTotpSecret,
+        ] {
+            assert_eq!(
+                destination(Kind::LibraryConnection, &secret, &kubectl),
+                json!({}),
+                "{secret}"
+            );
+        }
+        for secret in [SecretKind::SslKeyPassphrase, SecretKind::Plugin("f".to_owned())] {
+            assert_eq!(
+                destination(Kind::LibraryConnection, &secret, &kubectl),
+                team_password(&kubectl),
+                "{secret}"
+            );
+        }
+        assert_eq!(
+            destination(Kind::Connection, &SecretKind::Password, &kubectl).get("tunnelCommand"),
+            None
+        );
+    }
+
+    // An earlier build's SSM row names no kind; it seals as `instance`, the one spelling a new build writes.
+    #[test]
+    fn an_ssm_preset_with_no_target_kind_is_sealed_as_an_instance_target() {
+        let instance = json!({"method": "awsSSM", "awsTarget": "i-0123456789abcdef0", "awsTagKey": "Name"});
+        let mut explicit = instance.clone();
+        explicit["awsTargetKind"] = json!("instance");
+
+        assert_eq!(team_password(&team_row(instance)), team_password(&team_row(explicit)));
+        assert_eq!(
+            team_password(&team_row(
+                json!({"method": "awsSSM", "awsTarget": "i-0123456789abcdef0"})
+            ))["tunnelCommand"],
+            json!({"method": "awsSSM", "awsTargetKind": "instance", "awsTarget": "i-0123456789abcdef0"})
+        );
+    }
+
+    // A custom or unknown method never runs from a team, so the row keeps the dest 0.91 and earlier sealed for.
+    #[test]
+    fn a_team_row_with_no_preset_keeps_the_destination_earlier_builds_sealed_for() {
+        let plain = json!({"name": "Shop", "type": "PostgreSQL", "host": "db.internal", "port": 5432,
+            "username": "app"});
+        let sealed = team_password(&plain);
+
+        for tunnel in [
+            json!({"method": "custom", "command": "/usr/bin/env TOKEN=x nc db ${LOCAL_PORT}"}),
+            json!({"method": "custom", "command": "nc db 5432", "executablePath": "/bin/nc",
+                "kubernetesResource": "svc/postgres"}),
+            json!({"method": "socat", "awsTarget": "i-0123456789abcdef0"}),
+            json!({"command": "nc db 5432"}),
+            json!({}),
+        ] {
+            assert_eq!(team_password(&team_row(tunnel.clone())), sealed, "{tunnel}");
+        }
+    }
+
+    // Each member of the active preset changes `dest`; a member the preset does not use does not.
+    #[test]
+    fn every_member_of_the_active_preset_changes_the_destination_and_no_other_does() {
+        let presets = [
+            (
+                json!({"method": "kubectl", "kubernetesResource": "svc/postgres", "kubernetesNamespace": "db",
+                    "kubernetesContext": "prod", "awsTarget": "i-0123456789abcdef0"}),
+                vec![
+                    "method",
+                    "kubernetesResource",
+                    "kubernetesNamespace",
+                    "kubernetesContext",
+                ],
+                vec!["awsTarget", "command", "executablePath"],
+            ),
+            (
+                json!({"method": "awsSSM", "awsTargetKind": "instance", "awsTarget": "i-0123456789abcdef0",
+                    "awsProfile": "prod", "awsRegion": "eu-west-1", "awsTagKey": "Name",
+                    "kubernetesResource": "svc/postgres"}),
+                vec!["method", "awsTargetKind", "awsTarget", "awsProfile", "awsRegion"],
+                vec!["awsTagKey", "kubernetesResource", "command", "executablePath"],
+            ),
+            (
+                json!({"method": "awsSSM", "awsTargetKind": "tag", "awsTagKey": "Name", "awsTagValue": "bastion",
+                    "awsProfile": "prod", "awsRegion": "eu-west-1", "awsTarget": "i-0123456789abcdef0"}),
+                vec![
+                    "method",
+                    "awsTargetKind",
+                    "awsTagKey",
+                    "awsTagValue",
+                    "awsProfile",
+                    "awsRegion",
+                ],
+                vec!["awsTarget", "command", "executablePath"],
+            ),
+        ];
+        for (preset, binding, inert) in presets {
+            let held = team_row(preset);
+            let sealed = team_password(&held);
+            for member in binding {
+                let mut moved = held.clone();
+                moved["tunnelCommand"][member] = json!("moved");
+                assert_ne!(team_password(&moved), sealed, "{member}");
+            }
+            for member in inert {
+                let mut moved = held.clone();
+                moved["tunnelCommand"][member] = json!("moved");
+                assert_eq!(team_password(&moved), sealed, "{member}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_preset_member_a_destination_names_is_a_member_of_the_team_tunnel() {
+        let tunnel = schema(Kind::LibraryConnection)
+            .field(TUNNEL_COMMAND)
+            .and_then(|field| nested(&field.ty))
+            .expect("the tunnel's members");
+        for member in std::iter::once(&TARGET_KIND)
+            .chain(KUBECTL_MEMBERS)
+            .chain(SSM_INSTANCE_MEMBERS)
+            .chain(SSM_TAG_MEMBERS)
+            .chain(SSM_MEMBERS)
+        {
+            assert!(tunnel.iter().any(|field| field.key == *member), "{member}");
+        }
     }
 
     #[test]

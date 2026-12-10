@@ -128,20 +128,6 @@ extension MainContentView {
         )
     }
 
-    // MARK: - Results View Mode Binding
-
-    var resultsViewModeBinding: Binding<ResultsViewMode> {
-        Binding(
-            get: { coordinator.tabManager.selectedTab?.display.resultsViewMode ?? .data },
-            set: { newValue in
-                if let index = coordinator.tabManager.selectedTabIndex {
-                    coordinator.commitActiveGridEdit()
-                    coordinator.tabManager.mutate(at: index) { $0.display.resultsViewMode = newValue }
-                }
-            }
-        )
-    }
-
     // MARK: - Current Tab Accessor
 
     var currentTab: QueryTab? {
@@ -159,7 +145,10 @@ extension MainContentView {
             inspectorRowSourceRevision: coordinator.inspectorRowSourceRevision,
             gridDisplayRevision: coordinator.gridDisplayRevision,
             structureEditor: coordinator.activeStructureEditor.map { ObjectIdentifier($0) },
-            isSaving: coordinator.isSavingSelectedTab
+            queryPlanResultSetId: currentTab?.display.activeExplainResult?.id,
+            isSaving: coordinator.isSavingSelectedTab,
+            objectInspector: currentTab.flatMap { coordinator.objectInspectorSource(for: $0) }?.identity,
+            commentFocusRequest: coordinator.commentFocusRequest?.id
         )
     }
 }
@@ -173,8 +162,14 @@ struct InspectorTrigger: Equatable {
     let gridDisplayRevision: Int
     // A structure session or Create Table draft appears after its view first mounts, which moves nothing else here.
     var structureEditor: ObjectIdentifier?
+    // A plan arrives in a result set of its own, which moves nothing else here.
+    var queryPlanResultSetId: UUID?
     // The fields go read-only while a save of this tab runs, and back when it ends.
     var isSaving = false
+    // An ER tab's diagram model arrives after its view first mounts, which moves nothing else here.
+    var objectInspector: ObjectIdentifier?
+    // Edit Comment… on a view whose tab is already open moves nothing else here.
+    var commentFocusRequest: UUID?
 }
 
 enum InspectorValueDisplayFormatResolver {
@@ -210,8 +205,13 @@ enum InspectorValueDisplayFormatResolver {
 // One value so a single `onChange` drives the toolbar badge across every pending-change source.
 struct PendingChangeTrigger: Equatable {
     let hasDataChanges: Bool
+    // Counts for the commit title. A grid records a change when a cell edit ends, never per keystroke.
+    var rowChangeCount = 0
+    var structureChangeCount = 0
+    var showsStructure = false
     let pendingTruncates: Set<DatabaseTreeTableRef>
     let pendingDeletes: Set<DatabaseTreeTableRef>
+    var stagedObjectCount = 0
     let hasStructureChanges: Bool
     // A diagram's edits are read from the selected tab's model, so a tab switch has to recompute too.
     var diagramEditsRevision = 0

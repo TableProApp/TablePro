@@ -4,27 +4,27 @@
 //
 
 import SwiftUI
+import TableProUIModels
 
-// The window's inspector: the selected row in one of two renderings, or a structure definition's form while a
-// Structure view or a Create Table tab is on screen. No navigation: a structured value grows in place and the
+// The window's inspector: the selected row in one of two renderings, a structure definition's form while a
+// Structure view or a Create Table tab is on screen, or the selected step while a query plan is. No navigation: a structured value grows in place and the
 // pop-out windows take anything larger.
 internal struct RowInspectorView: View {
     @ObservedObject private var state: RowInspectorState
     private let paneState: TrailingPaneState
-    private let contentMode: ConnectionWorkspaceContentMode
     private let connection: DatabaseConnection
 
     @Environment(\.commandActions) private var commandActions
 
-    internal init(
-        paneState: TrailingPaneState,
-        contentMode: ConnectionWorkspaceContentMode,
-        connection: DatabaseConnection
-    ) {
+    internal init(paneState: TrailingPaneState, connection: DatabaseConnection) {
         _state = ObservedObject(wrappedValue: paneState.inspector)
         self.paneState = paneState
-        self.contentMode = contentMode
         self.connection = connection
+    }
+
+    // Read on every render, so a driver that reconnected to another build shows it with the next refresh.
+    private var server: ServerIdentityPresentation? {
+        DatabaseManager.shared.driver(for: connection.id)?.serverIdentity.map(ServerIdentityPresentation.init)
     }
 
     private var context: RowInspectorContext { state.context }
@@ -33,16 +33,29 @@ internal struct RowInspectorView: View {
         VStack(spacing: 0) {
             TrailingPaneHeaderView(
                 surface: .inspector,
-                contentMode: contentMode,
                 paneState: paneState,
                 inspectorRendering: offeredRendering
             ) { section in
                 menuSection(section)
             }
-            if let structure = context.structure {
-                StructureInspectorView(source: structure, tableMetadata: context.tableMetadata)
+            if let history = state.historyInspection {
+                HistoryInspectorView(inspection: history)
+            } else if let structure = context.structure {
+                StructureInspectorView(source: structure, tableMetadata: context.tableMetadata, server: server)
+            } else if let queryPlan = context.queryPlan {
+                QueryPlanInspectorView(source: queryPlan)
+            } else if let object = context.object {
+                ObjectInspectorView(source: object, server: server)
             } else {
                 InspectorSubjectView(subject: context.subject)
+                if offeredRendering != nil {
+                    renderingSwitcher
+                }
+                if let failure = state.valueReadFailure, let presentation = state.shownValueReadFailure {
+                    ErrorNoticeBar(presentation: presentation) { action in
+                        perform(action) { commandActions?.retryInspectorValues(failure) }
+                    }
+                }
                 content
             }
         }
@@ -52,29 +65,40 @@ internal struct RowInspectorView: View {
     @ViewBuilder
     private func menuSection(_ section: TrailingPaneMenuSection) -> some View {
         switch section {
-        case .inspectorRendering:
-            renderingPicker
         case .jsonReading:
             JSONReadingCommands(viewModel: state.jsonViewModel)
-        case .conversations, .clearRecents, .resultView:
+        case .conversations, .clearRecents:
             EmptyView()
         }
     }
 
-    // Offered only while `offeredRendering` has a value, so the item it checks is the rendering on screen.
-    private var renderingPicker: some View {
-        Picker(String(localized: "Inspector View"), selection: $state.viewMode) {
-            ForEach(InspectorViewMode.allCases, id: \.self) { mode in
-                Text(mode.localizedTitle).tag(mode)
+    // Shown only while `offeredRendering` has a value, so the selected segment is the rendering on screen.
+    private var renderingSwitcher: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            Picker(String(localized: "Inspector View"), selection: $state.viewMode) {
+                ForEach(InspectorViewMode.allCases, id: \.self) { mode in
+                    Text(mode.localizedTitle).tag(mode)
+                }
             }
+            .labelsHidden()
+            .viewSwitcherStyle()
+            .fixedSize()
+            .accessibilityIdentifier("inspector-rendering")
+            Spacer(minLength: 0)
         }
-        .pickerStyle(.inline)
-        .labelsHidden()
+        .padding(.horizontal, InspectorMetrics.horizontalInset)
+        .padding(.vertical, 6)
+    }
+
+    private func perform(_ action: RecoveryAction, retry: @escaping @MainActor () -> Void) {
+        RecoveryActionPerformer.perform(action, connection: connection, retry: retry)
     }
 
     // Only a data row can be drawn both ways; a structure definition or a pane with no row offers no choice.
     private var offeredRendering: InspectorViewMode? {
-        guard context.structure == nil, context.hasRow, context.jsonRow != nil else { return nil }
+        guard state.historyInspection == nil, context.structure == nil, context.queryPlan == nil, context.object == nil,
+              context.hasRow, context.jsonRow != nil else { return nil }
         return showsFields ? .fields : .json
     }
 
@@ -97,7 +121,19 @@ internal struct RowInspectorView: View {
                 }
             }
         } else if let metadata = context.tableMetadata {
-            TableInfoView(metadata: metadata)
+            TableInfoView(metadata: metadata, server: server)
+        } else if let failure = context.tableInfoFailure {
+            StatePane(PaneState.failed(failure) { action in
+                perform(action) { commandActions?.retryTableInfo() }
+            })
+        } else if let server {
+            VStack(spacing: 0) {
+                InspectorServerSection(server: server)
+                    .padding(.horizontal, InspectorMetrics.horizontalInset)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                emptyState
+            }
         } else {
             emptyState
         }
@@ -112,7 +148,10 @@ internal struct RowInspectorView: View {
             editState: state.editState,
             isEditable: context.isEditable && !context.isRowDeleted,
             databaseType: connection.type,
-            onPopOut: popOut
+            onPopOut: popOut,
+            onFollowForeignKey: { value, info in
+                commandActions?.followForeignKey(value: value, info: info)
+            }
         )
     }
 
@@ -140,47 +179,91 @@ internal struct RowInspectorView: View {
         let isEditable = context.isEditable && !context.isRowDeleted && !field.isServerOwned
         // Held when it opens, not looked up per keystroke: the window outlives the selection and the tab it opened on.
         let session = isEditable ? InspectorPopOutSession(editState: state.editState, columnIndex: field.columnIndex) : nil
-        let commit: ((String) -> Void)? = session.map { session in { session.commit($0) } }
 
-        switch InspectorPopOutWindow.resolve(for: kind) {
-        case .json:
-            let window = JSONViewerWindowController.open(
-                text: text,
+        let subtitle = Self.windowSubtitle(for: context.subject)
+        switch InspectorPopOutWindow.resolve(for: kind, geometryShowsMap: Self.geometryShowsMap(text, kind: kind)) {
+        case .map(let source):
+            GeometryMapWindowController.open(text: text, source: source, columnName: field.columnName, subtitle: subtitle)
+        case .image(let format):
+            CellImageWindowController.open(
+                data: text.storedBytes,
+                format: format,
+                sourceKind: ImageFieldView.sourceKind(for: field.columnTypeEnum),
                 columnName: field.columnName,
-                isEditable: commit != nil,
-                onCommit: commit
+                subtitle: subtitle
+            )
+        case .json:
+            let stage: ((String) -> ValueStageResult)? = session.map { session in
+                // The session compares the draft with what it staged last; this keeps the layout the value opened with.
+                { draft in session.commit(JsonReindenter.staged(draft, keepingLayoutOf: text)) }
+            }
+            let window = JSONViewerWindowController.open(
+                session: ValueEditSession(value: text, format: .json, stage: stage),
+                columnName: field.columnName,
+                subtitle: subtitle
             )
             session?.attach(window, openedFrom: paneState)
         case .php:
-            PhpViewerWindowController.open(text: text, columnName: field.columnName)
+            PhpViewerWindowController.open(text: text, columnName: field.columnName, subtitle: subtitle)
         case .binary(let format):
             let holdsBytes = BinaryValueBytes.holdsBytes(columnType: field.columnTypeEnum, isBinaryValue: field.isBinaryValue)
             BinaryValueViewerWindowController.open(
                 data: BinaryValueBytes.data(of: text, holdsBytes: holdsBytes) ?? text.storedBytes,
                 format: format,
-                columnName: field.columnName
+                columnName: field.columnName,
+                subtitle: subtitle
             )
         case .text:
+            let stage: ((String) -> ValueStageResult)? = session.map { session in { session.commit($0) } }
             let window = TextViewerWindowController.open(
-                text: text,
+                session: ValueEditSession(value: text, format: .text, stage: stage),
                 columnName: field.columnName,
-                isEditable: commit != nil,
-                onCommit: commit
+                subtitle: subtitle
             )
             session?.attach(window, openedFrom: paneState)
         }
     }
+
+    // The field shows its map for a value that draws and its Text segment otherwise; a value too large to read here
+    // opens on the map window, which reads it off the main thread.
+    static func geometryShowsMap(_ text: String, kind: FieldEditorKind) -> Bool {
+        guard case .geometry(let descriptor) = kind else { return false }
+        guard GeometryFieldPreview.readsSynchronously(text) else { return true }
+        if case .drawable = GeometryFieldPreview.make(text: text, source: descriptor.source, state: .value(text)) {
+            return true
+        }
+        return false
+    }
+
+    static func windowSubtitle(for subject: InspectorSubject) -> String? {
+        switch subject {
+        case .tableRow(let table, let position):
+            return SecondaryWindowShell.locationSubtitle(table: table, row: position.map(\.index))
+        case .multipleRows(let table, _), .tableOnly(let table):
+            return SecondaryWindowShell.locationSubtitle(table: table, row: nil)
+        case .definition, .empty:
+            return nil
+        }
+    }
 }
 
-// A geometry field's map opens its own window; its Text segment goes where that editor's kind would.
+// A geometry field opens the window of the segment it shows: the map, or its Text editor's window.
 internal enum InspectorPopOutWindow: Equatable {
+    case map(GeometryFieldSource)
+    case image(CellImageFormat)
     case json
     case php
     case binary(BinaryValueFormat)
     case text
 
-    internal static func resolve(for kind: FieldEditorKind) -> InspectorPopOutWindow {
+    internal static func resolve(for kind: FieldEditorKind, geometryShowsMap: Bool = false) -> InspectorPopOutWindow {
+        // No text window edits bytes: it would write WKB back as text, so a binary geometry opens its map, read-only.
+        if case .geometry(let descriptor) = kind, geometryShowsMap || descriptor.textEditor == .hex {
+            return .map(descriptor.source)
+        }
         switch kind {
+        case .image(let format):
+            return .image(format)
         case .json:
             return .json
         case .phpSerialized:
@@ -189,7 +272,7 @@ internal enum InspectorPopOutWindow: Equatable {
             return .binary(format)
         case .geometry(let descriptor):
             return resolve(for: descriptor.textEditorKind)
-        case .multiLine, .singleLine, .blobHex, .image, .boolean, .enumPicker, .setPicker, .arrayElements, .vector:
+        case .multiLine, .singleLine, .blobHex, .boolean, .enumPicker, .setPicker, .arrayElements, .vector:
             return .text
         }
     }

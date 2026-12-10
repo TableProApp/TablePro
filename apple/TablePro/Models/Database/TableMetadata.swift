@@ -1,13 +1,5 @@
-//
-//  TableMetadata.swift
-//  TablePro
-//
-//  Model for table-level metadata
-//
-
 import Foundation
 
-/// Represents table-level metadata fetched from database
 struct TableMetadata: Equatable {
     let tableName: String
     let dataSize: Int64?
@@ -16,12 +8,12 @@ struct TableMetadata: Equatable {
     let avgRowLength: Int64?
     let rowCount: Int64?
     let comment: String?
-    let engine: String?          // MySQL/MariaDB only
-    let collation: String?       // MySQL/MariaDB only
+    // The table's own storage engine or access method (InnoDB, MergeTree, heap), never the product's name.
+    let engine: String?
+    let collation: String?
     let createTime: Date?
     let updateTime: Date?
 
-    /// Format a size in bytes to human readable format
     static func formatSize(_ bytes: Int64?) -> String {
         guard let bytes = bytes else { return "-" }
         if bytes == 0 { return "0 B" }

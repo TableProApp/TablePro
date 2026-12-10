@@ -102,6 +102,25 @@ struct DataGridCellAppearanceTests {
         #expect(empty.text == String(localized: "Empty"))
     }
 
+    @Test("A new row's empty required cell reads Required, drawn as a placeholder")
+    func requiredCellReadsRequired() {
+        let required = resolve(text: "", placeholder: .required)
+
+        #expect(required.text == "Required")
+        #expect(required.font == palette.italicFont)
+        #expect(required.textColor == .secondaryLabelColor)
+        #expect(required.isPlaceholder)
+    }
+
+    @Test("Only a NULL marked required becomes Required; a value, a default or an unmarked NULL stay as they were")
+    func requiredPlaceholderNeedsNullAndTheMark() {
+        #expect(DataGridCellContent.placeholder(for: .null, isRequired: true) == .required)
+        #expect(DataGridCellContent.placeholder(for: .null) == .null)
+        #expect(DataGridCellContent.placeholder(for: .text("x"), isRequired: true) == nil)
+        #expect(DataGridCellContent.placeholder(for: .text(""), isRequired: true) == .empty)
+        #expect(DataGridCellContent.placeholder(for: .columnDefault, isExpression: true, isRequired: true) == .defaultMarker)
+    }
+
     @Test("A server default draws in the medium font, tinted")
     func defaultMarker() {
         let appearance = resolve(text: "", placeholder: .defaultMarker)
@@ -165,6 +184,25 @@ struct DataGridCellAppearanceTests {
         #expect(appearance.text == pass.nullDisplayString)
         #expect(!appearance.text.isEmpty)
         #expect(appearance.font == pass.palette.italicFont)
+    }
+
+    // The cell draws the NULL display setting; VoiceOver says what that means.
+    @Test("VoiceOver reads a NULL cell as no value, with NULL beside it")
+    func nullCellIsReadAsNoValue() throws {
+        let owner = GridTestOwner(TableRows.from(
+            queryRows: [[.text("1"), .null]],
+            columns: ["id", "note"],
+            columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT")]
+        ))
+        defer { withExtendedLifetime(owner) {} }
+        let model = DataGridModel()
+        model.dataSource = owner
+        model.reloadRows()
+        let presenter = DataGridCellPresenter(model: model)
+        let row = try #require(model.row(at: 0))
+        let column = try #require(model.columns.column(at: 1))
+
+        #expect(presenter.accessibilityText(of: row, column: column) == "No value (NULL)")
     }
 
     @Test("A deleted row recolours its text and keeps no modified tint")

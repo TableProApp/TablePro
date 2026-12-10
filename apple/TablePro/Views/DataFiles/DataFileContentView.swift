@@ -13,7 +13,7 @@ struct DataFileContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             if controller.filterState.isVisible, controller.loadState == .loaded {
-                DataFileFilterPanel(controller: controller)
+                DataFileFilterBar(controller: controller)
                 Divider()
             }
             content

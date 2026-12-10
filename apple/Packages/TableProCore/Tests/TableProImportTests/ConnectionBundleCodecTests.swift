@@ -16,6 +16,26 @@ struct ConnectionBundleCodecTests {
         #expect(decoded == bundle)
     }
 
+    @Test("An SSM tag preset keeps its kind, key and value, and one written before them reads without")
+    func ssmTagPresetRoundTrips() throws {
+        let tunnel = ExportableTunnelCommand(
+            method: "awsSSM", command: nil, executablePath: nil,
+            kubernetesNamespace: nil, kubernetesResource: nil, kubernetesContext: nil,
+            awsTargetKind: "tag", awsTarget: nil, awsTagKey: "Name", awsTagValue: "db-bastion",
+            awsProfile: "prod", awsRegion: "eu-west-1"
+        )
+        #expect(try JSONDecoder().decode(ExportableTunnelCommand.self, from: JSONEncoder().encode(tunnel)) == tunnel)
+
+        let older = try JSONDecoder().decode(
+            ExportableTunnelCommand.self,
+            from: Data(#"{"method":"awsSSM","awsTarget":"i-0123456789abcdef0"}"#.utf8)
+        )
+        #expect(older.awsTargetKind == nil)
+        #expect(older.awsTagKey == nil)
+        #expect(older.awsTagValue == nil)
+        #expect(older.awsTarget == "i-0123456789abcdef0")
+    }
+
     @Test("Connection settings and link keys share one flat object")
     func connectionKeysAreFlat() throws {
         let object = try Self.jsonObject(ConnectionBundleCodec.encode(Self.fullBundle()))

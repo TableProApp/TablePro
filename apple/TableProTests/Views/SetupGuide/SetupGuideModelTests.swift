@@ -166,7 +166,7 @@ struct SetupGuideModelTests {
         #expect(model.ticked == ["alpha", "beta"])
     }
 
-    @Test("With nothing found the guide stays on origin")
+    @Test("With nothing found the guide stays on origin with the sample selected and nothing recorded")
     func probeFindsNothing() async {
         let recorder = Recorder()
         let model = Self.model(recorder)
@@ -176,6 +176,25 @@ struct SetupGuideModelTests {
         #expect(model.step == .origin)
         #expect(!model.canGoBack)
         #expect(!model.isWaitingForProbe)
+        #expect(model.origin == .sample)
+        #expect(model.recorded == nil)
+        #expect(model.foundApps.isEmpty)
+    }
+
+    @Test("Origin lists the sample first, then a new connection, then another app")
+    func originTileOrder() {
+        #expect(SetupGuideOriginStep.tiles == [.sample, .newConnection, .command(.otherApp)])
+    }
+
+    @Test("Skip on origin with the sample selected opens nothing: selecting is not choosing")
+    func selectedSampleIsOptional() async {
+        let recorder = Recorder()
+        let model = Self.model(recorder)
+        await model.start().value
+
+        model.skip()
+
+        #expect(recorder.endings == [.handOff(.stay)])
     }
 
     @Test("A probe answering after its limit leaves the guide on origin")
@@ -196,7 +215,7 @@ struct SetupGuideModelTests {
         await probe.value
 
         #expect(model.step == .origin)
-        #expect(model.origin == .newConnection, "An answer nobody waited for selects nothing")
+        #expect(model.origin == .sample, "An answer nobody waited for leaves the sample selected")
         #expect(model.foundApps.isEmpty)
     }
 
@@ -236,7 +255,59 @@ struct SetupGuideModelTests {
         await probe.value
 
         #expect(model.step == .origin)
-        #expect(model.origin == .newConnection)
+        #expect(model.origin == .sample)
+    }
+
+    // MARK: - Step numbers
+
+    @Test("The sample and a new connection count origin and options, the import path its two pages more")
+    func numbersFollowThePathTaken() async throws {
+        let recorder = Recorder()
+        let model = Self.model(recorder, rows: [Self.row("beta", connections: 0)])
+
+        #expect(model.path == [.origin, .options])
+        #expect(model.stepCount == 2)
+        model.primary()
+        #expect(model.step == .options)
+        #expect(model.position(of: .options) == 2, "The sample goes from Step 1 to Step 2, never to Step 4")
+
+        model.back()
+        model.choose(.newConnection)
+        #expect(model.path == [.origin, .options])
+
+        model.choose(.command(.otherApp))
+        #expect(model.path == [.origin, .import, .firstConnection, .options], "On origin the total follows the selection")
+        model.primary()
+        try await waitUntil { model.hasScanned }
+        #expect(model.position(of: .import) == 2)
+        model.primary()
+        #expect(model.step == .firstConnection)
+        #expect(model.position(of: .firstConnection) == 3)
+        model.recorded = .sample
+        model.primary()
+        #expect(model.position(of: .options) == 4)
+        #expect(model.stepCount == 4)
+    }
+
+    @Test("Every page the guide shows has a place in the path it is on")
+    func everyShownPageIsNumbered() async throws {
+        let recorder = Recorder()
+        let model = Self.model(recorder, rows: [Self.row("beta", connections: 0)])
+        var seen: [(SetupGuideStep, Int, Int)] = []
+        model.choose(.command(.otherApp))
+        seen.append((model.step, model.position(of: model.step), model.stepCount))
+        model.primary()
+        try await waitUntil { model.hasScanned }
+        while model.step != .options {
+            seen.append((model.step, model.position(of: model.step), model.stepCount))
+            model.primary()
+        }
+        seen.append((model.step, model.position(of: model.step), model.stepCount))
+
+        #expect(seen.map { $0.0 } == [.origin, .import, .firstConnection, .options])
+        #expect(seen.map { $0.1 } == [1, 2, 3, 4])
+        #expect(seen.allSatisfy { $0.2 == 4 })
+        #expect(SetupGuideHero.stepLabel(position: 2, count: 4) == String(format: String(localized: "Step %lld of %lld"), 2, 4))
     }
 
     // MARK: - Steps, Back, Skip

@@ -204,7 +204,8 @@ extension MainContentCoordinator {
             unloadedCells: fetchResult.unloadedCells,
             shape: phase1RowShape(
                 tabId: tabId, tableName: tableName, columns: fetchResult.columns, columnTypes: fetchResult.columnTypes
-            )
+            ),
+            store: fetchResult.store
         )
     }
 

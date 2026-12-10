@@ -12,67 +12,83 @@ import Testing
 internal struct ConnectionWindowToolbarTests {
     private static let pinnedWindowSize = CGSize(width: 1_512, height: 861)
 
+    // Save is not here: with nothing staged it leaves the titlebar.
     private static let buttonActions: [(NSToolbarItem.Identifier, String)] = [
         (.toggleSidebar, "toggleSidebar:"),
-        (MainWindowToolbar.connection, "performOpenConnectionSwitcher:"),
-        (MainWindowToolbar.refresh, "performRefresh:"),
-        (MainWindowToolbar.saveChanges, "performSaveChanges:"),
         (MainWindowToolbar.inspector, "toggleInspector:"),
     ]
 
-    @Test("The default toolbar draws its controls in the titlebar and carries no mode control")
+    @Test("The default toolbar draws its controls in the titlebar, the activity area and the view switcher among them")
     func defaultToolbarDrawsItsControls() throws {
         let fixture = try makeFixture(named: "Default toolbar")
         defer { fixture.tearDown() }
         let toolbar = try #require(fixture.window.toolbar)
 
         #expect(toolbar.items.map(\.itemIdentifier) == MainWindowToolbar.defaultItemIdentifiers)
-        #expect(!toolbar.items.contains { $0 is NSToolbarItemGroup || $0.view is NSSegmentedControl })
+        #expect(item(MainWindowToolbar.activity, in: toolbar) is ToolbarActivityItem)
+        #expect(item(MainWindowToolbar.viewSwitcher, in: toolbar)?.view is NSSegmentedControl)
+        #expect(!toolbar.items.contains { $0 is NSMenuToolbarItem }, "The Actions pull-down is gone")
 
         let drawn = Set((toolbar.visibleItems ?? []).map(\.itemIdentifier))
         for (identifier, action) in Self.buttonActions {
             #expect(drawn.contains(identifier), "\(identifier.rawValue) went to the overflow menu")
             #expect(drawnControl(sending: action, in: fixture) != nil, "\(identifier.rawValue) is not in the titlebar")
         }
-        for identifier in [MainWindowToolbar.actions, MainWindowToolbar.safeMode] {
-            #expect(item(identifier, in: toolbar) is NSMenuToolbarItem, "\(identifier.rawValue) is not a pull-down")
-            #expect(drawn.contains(identifier), "\(identifier.rawValue) went to the overflow menu")
-        }
+        #expect(drawn.contains(MainWindowToolbar.activity), "The activity area went to the overflow menu")
 
-        let database = try #require(item(MainWindowToolbar.database, in: toolbar))
         if #available(macOS 15.0, *) {
-            #expect(database.isHidden, "A file-based connection has no container to switch")
-            #expect(!drawn.contains(MainWindowToolbar.database))
-            let hidden = toolbar.items.filter { $0.isHidden }.map(\.itemIdentifier)
-            #expect(hidden == [MainWindowToolbar.database])
-        } else {
-            #expect(drawn.contains(MainWindowToolbar.database), "Below macOS 15 the container capsule stands")
+            let expected = ToolbarContextResolver.visibility(for: fixture.toolbarOwner.currentVisibilityKey()).hidden
+            let hidden = Set(toolbar.items.filter { $0.isHidden }.map(\.itemIdentifier))
+            #expect(hidden == expected)
+            #expect(hidden.isDisjoint(with: drawn))
+            #expect(hidden.contains(MainWindowToolbar.saveChanges), "Save stood with nothing to save")
         }
     }
 
     @available(macOS 15.0, *)
-    @Test("Refresh leaves the toolbar on a Create Table tab, and the commit control takes its verb")
-    func refreshLeavesTheToolbarOnACreateTableTab() async throws {
+    @Test("A staged change draws the commit control in the titlebar, and saving it takes the control away")
+    func stagedChangeDrawsTheCommitControl() async throws {
+        let fixture = try makeFixture(named: "Staged change")
+        defer { fixture.tearDown() }
+        let coordinator = try #require(fixture.workspace.sessionState?.coordinator)
+        #expect(drawnControl(sending: "performSaveChanges:", in: fixture) == nil)
+
+        coordinator.toolbarState.pendingChange = .data
+        #expect(
+            await settle(fixture) { drawnControl(sending: "performSaveChanges:", in: fixture) != nil },
+            "A staged change never brought Save into the titlebar"
+        )
+
+        coordinator.toolbarState.pendingChange = nil
+        #expect(
+            await settle(fixture) { drawnControl(sending: "performSaveChanges:", in: fixture) == nil },
+            "Save stayed after the change was saved"
+        )
+    }
+
+    @available(macOS 15.0, *)
+    @Test("Run and Stop leave the titlebar on a Create Table tab, and the commit control takes its verb")
+    func runLeavesTheToolbarOnACreateTableTab() async throws {
         let fixture = try makeFixture(named: "Create table toolbar")
         defer { fixture.tearDown() }
         let toolbar = try #require(fixture.window.toolbar)
-        let refresh = try #require(item(MainWindowToolbar.refresh, in: toolbar))
+        let run = try #require(item(MainWindowToolbar.run, in: toolbar))
+        let stop = try #require(item(MainWindowToolbar.stop, in: toolbar))
         let commit = try #require(item(MainWindowToolbar.saveChanges, in: toolbar))
 
         fixture.workspace.open(EditorTabPayload(connectionId: fixture.workspace.connectionId, intent: .newEmptyTab))
         #expect(
-            await settle(fixture) { fixture.toolbarOwner.currentVisibilityKey().tabKind == .query },
+            await settle(fixture) { fixture.toolbarOwner.currentVisibilityKey().tabKind == .query && !run.isHidden },
             "The toolbar never followed the query tab"
         )
-        #expect(!refresh.isHidden, "A query tab shows Refresh, or its absence below would prove nothing")
+        #expect(!stop.isHidden, "A query tab shows Run and Stop, or their absence below would prove nothing")
         #expect(commit.label == String(localized: "Save Changes"))
-
-        #expect(drawnControl(sending: "performRefresh:", in: fixture) != nil)
+        #expect(drawnControl(sending: "performRun:", in: fixture) != nil)
 
         fixture.workspace.open(EditorTabPayload(connectionId: fixture.workspace.connectionId, tabType: .createTable))
         #expect(
-            await settle(fixture) { refresh.isHidden && drawnControl(sending: "performRefresh:", in: fixture) == nil },
-            "An unsaved definition has nothing to reload, so Refresh leaves the titlebar"
+            await settle(fixture) { run.isHidden && stop.isHidden && drawnControl(sending: "performRun:", in: fixture) == nil },
+            "A definition has nothing to run, so Run and Stop leave the titlebar"
         )
         #expect(commit.label == String(localized: "Create Table"), "The commit control names the tab's verb")
         #expect(drawnControl(sending: "performSaveChanges:", in: fixture) != nil)

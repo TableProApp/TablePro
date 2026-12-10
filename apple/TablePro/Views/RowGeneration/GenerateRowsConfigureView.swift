@@ -16,7 +16,7 @@ internal struct GenerateRowsConfigureView: View {
             Divider()
             HStack(spacing: 0) {
                 GenerateRowsColumnList(session: session)
-                    .frame(width: 260)
+                    .frame(minWidth: 220, idealWidth: 260, maxWidth: 320)
                 Divider()
                 if let column = session.selectedColumn {
                     GenerateRowsColumnOptions(session: session, column: column)
@@ -31,7 +31,7 @@ internal struct GenerateRowsConfigureView: View {
             .frame(maxHeight: .infinity)
             Divider()
             GenerateRowsPreviewView(session: session)
-                .frame(height: 170)
+                .frame(minHeight: 120, idealHeight: 170)
         }
     }
 
@@ -42,7 +42,8 @@ internal struct GenerateRowsConfigureView: View {
                 TextField(String(localized: "Rows"), value: $session.settings.rowCount, format: .number)
                     .textFieldStyle(.roundedBorder)
                     .labelsHidden()
-                    .frame(width: 110)
+                    .frame(minWidth: 80, idealWidth: 110)
+                    .fixedSize()
                     .accessibilityLabel(String(localized: "Rows"))
                     .accessibilityIdentifier("generate-rows-count")
             }
@@ -51,7 +52,8 @@ internal struct GenerateRowsConfigureView: View {
                 TextField(String(localized: "Seed"), value: $session.settings.seed, format: .number.grouping(.never))
                     .textFieldStyle(.roundedBorder)
                     .labelsHidden()
-                    .frame(width: 110)
+                    .frame(minWidth: 80, idealWidth: 110)
+                    .fixedSize()
                     .accessibilityLabel(String(localized: "Seed"))
                     .accessibilityIdentifier("generate-rows-seed")
                 Button {

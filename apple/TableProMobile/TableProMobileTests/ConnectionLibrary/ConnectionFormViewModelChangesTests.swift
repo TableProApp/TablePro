@@ -105,7 +105,8 @@ struct ConnectionFormViewModelChangesTests {
             ("database", { $0.database = "analytics" }, { $0.database = "app" }),
             ("safe mode", { $0.safeModeLevel = .readOnly }, { $0.safeModeLevel = .off }),
             ("group", { $0.groupId = group }, { $0.groupId = nil }),
-            ("tag", { $0.tagId = tag }, { $0.tagId = nil }),
+            ("tags", { $0.tagIds = [tag] }, { $0.tagIds = [] }),
+            ("environment", { $0.environment = .staging }, { $0.environment = .none }),
             ("SSL mode", { $0.sslMode = .require }, { $0.sslMode = .verifyFull }),
             ("SSH", { $0.sshEnabled = true }, { $0.sshEnabled = false })
         ]

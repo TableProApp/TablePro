@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use serde::Serialize;
 use serde_json::value::RawValue;
 use tablepro_core::column::ResultColumn;
-use tablepro_core::{ResultEvent, ResultSink, SinkFlow, Truncation, Value};
+use tablepro_core::{ResultBatch, ResultEvent, ResultSink, SinkFlow, Truncation, Value};
 
 use crate::tool_error::ToolError;
 
@@ -136,7 +136,7 @@ impl ResultCollector {
                 }
             }
             ResultEvent::Rows(_) if state.sets_left_out => {}
-            ResultEvent::Rows(rows) => return self.keep_rows(&mut state, rows),
+            ResultEvent::Rows(batch) => return self.keep_rows(&mut state, batch),
             ResultEvent::RowLimitReached { .. } | ResultEvent::ByteLimitReached { .. } => {
                 if !state.sets_left_out
                     && let Some(set) = state.sets.last_mut()
@@ -172,11 +172,13 @@ impl ResultCollector {
         SinkFlow::Continue
     }
 
-    fn keep_rows(&self, state: &mut CollectedResults, rows: Vec<Vec<Value>>) -> SinkFlow {
+    fn keep_rows(&self, state: &mut CollectedResults, mut batch: ResultBatch) -> SinkFlow {
         let Some(set) = state.sets.last_mut() else {
             return SinkFlow::Continue;
         };
-        for mut row in rows {
+        // One row past the set's room is enough to see that it is cut.
+        batch.truncate(self.keep.rows.saturating_sub(set.rows.len()).saturating_add(1));
+        for mut row in batch.into_rows() {
             // A set keeps a prefix of its rows, so once one is left out none after it is kept.
             if set.truncated {
                 break;
@@ -368,8 +370,8 @@ mod tests {
         vec![ResultColumn::new("n", ColumnType::untyped_text("bigint"))].into()
     }
 
-    fn rows(count: i64) -> Vec<Vec<Value>> {
-        (0..count).map(|n| vec![Value::Int(n)]).collect()
+    fn rows(count: i64) -> ResultBatch {
+        ResultBatch::from_rows((0..count).map(|n| vec![Value::Int(n)]).collect())
     }
 
     fn text_columns(names: &[&str]) -> Arc<[ResultColumn]> {
@@ -455,10 +457,10 @@ mod tests {
         ]
         .into();
         sink.accept(ResultEvent::ResultSetStarted { columns }).await;
-        sink.accept(ResultEvent::Rows(vec![vec![
+        sink.accept(ResultEvent::Rows(ResultBatch::from_rows(vec![vec![
             Value::UInt(18_446_744_073_709_551_615),
             Value::Text("x".to_owned()),
-        ]]))
+        ]])))
         .await;
 
         let json = state
@@ -484,11 +486,11 @@ mod tests {
         .await;
 
         let flow = sink
-            .accept(ResultEvent::Rows(vec![vec![
+            .accept(ResultEvent::Rows(ResultBatch::from_rows(vec![vec![
                 Value::Text(text.clone()),
                 Value::Bytes(vec![0xab; MAX_VALUE_BYTES]),
                 Value::Text("kept".to_owned()),
-            ]]))
+            ]])))
             .await;
 
         assert_eq!(flow, SinkFlow::Continue);
@@ -522,9 +524,9 @@ mod tests {
         .await;
 
         let flow = sink
-            .accept(ResultEvent::Rows(
+            .accept(ResultEvent::Rows(ResultBatch::from_rows(
                 (0..100).map(|_| vec![long_text(MAX_VALUE_BYTES)]).collect(),
-            ))
+            )))
             .await;
 
         assert_eq!(flow, SinkFlow::ConsumerGone);
@@ -553,12 +555,14 @@ mod tests {
         .await;
 
         let first = sink
-            .accept(ResultEvent::Rows(
+            .accept(ResultEvent::Rows(ResultBatch::from_rows(
                 (0..100).map(|_| vec![long_text(MAX_VALUE_BYTES)]).collect(),
-            ))
+            )))
             .await;
         let second = sink
-            .accept(ResultEvent::Rows(vec![vec![Value::Text("small".to_owned())]]))
+            .accept(ResultEvent::Rows(ResultBatch::from_rows(vec![vec![Value::Text(
+                "small".to_owned(),
+            )]])))
             .await;
         sink.accept(ResultEvent::CommandCompleted {
             rows_affected: Some(100),
@@ -589,11 +593,11 @@ mod tests {
         .await;
 
         let flow = sink
-            .accept(ResultEvent::Rows(vec![
+            .accept(ResultEvent::Rows(ResultBatch::from_rows(vec![
                 vec![long_text(MAX_VALUE_BYTES + 1)],
                 vec![long_text(MAX_VALUE_BYTES + 1)],
                 vec![Value::Text("small".to_owned())],
-            ]))
+            ])))
             .await;
 
         assert_eq!(flow, SinkFlow::ConsumerGone);

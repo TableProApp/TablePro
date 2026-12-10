@@ -160,7 +160,7 @@ struct ValueFilterReloadTests {
         #expect(valueFilter(coordinator, tabId)?.isActive == true)
         let shown = try #require(coordinator.displayIDs(forTab: tabId))
         let tableRows = coordinator.tabSessionRegistry.tableRows(for: tabId)
-        #expect(shown.compactMap { tableRows.index(of: $0).map { tableRows.rows[$0][0].asText } } == ["2", "3"])
+        #expect(shown.compactMap { tableRows.index(of: $0).map { tableRows.value(at: $0, column: 0).asText } } == ["2", "3"])
     }
 
     @Test("Choosing the result already on screen changes nothing")

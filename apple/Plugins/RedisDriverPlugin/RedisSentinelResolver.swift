@@ -222,11 +222,11 @@ enum RedisSentinelErrorPresenter {
         case .primaryUnknown(let group, let tried, let monitored):
             let triedList = list(tried)
             if monitored.isEmpty {
-                let template = String(localized: "No Sentinel monitors a primary group named \"%@\". Tried %@.")
+                let template = String(localized: "No Sentinel monitors a primary group named “%@”. Tried %@.")
                 return String(format: template, group, triedList)
             }
             let template = String(
-                localized: "No Sentinel monitors a primary group named \"%@\". Tried %@, which monitor %@."
+                localized: "No Sentinel monitors a primary group named “%@”. Tried %@, which monitor %@."
             )
             return String(format: template, group, triedList, monitored.joined(separator: ", "))
         case .allSentinelsUnreachable(let tried):

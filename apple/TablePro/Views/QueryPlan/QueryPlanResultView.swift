@@ -50,8 +50,7 @@ enum QueryPlanViewMode: String, CaseIterable, Identifiable {
     }
 }
 
-/// What the pane can actually show for this result, resolved once so the view never has to
-/// guess whether a plan is missing because the driver returned nothing or because parsing failed.
+// Tells a driver that returned nothing apart from a plan that failed to parse.
 enum QueryPlanPresentation {
     case empty
     case parsed(QueryPlan)
@@ -94,16 +93,17 @@ struct QueryPlanResultView: View {
     let plan: QueryPlan?
     let planContext: QueryPlanContext?
     let serverOutput: PluginServerOutput
+    let analyze: QueryPlanAnalyzeOption?
+    let onAnalyze: ((ExplainVariant) -> Void)?
+    let onSelectStep: (() -> Void)?
 
-    @AppStorage(PreferenceKeys.queryPlanRawFontSize.name) private var fontSize: Double = 13
+    @AppStorage(CodeTextSize.key, store: AppStorageEnvironment.shared.defaults) private var fontSize = CodeTextSize.defaultSize
     @AppStorage(PreferenceKeys.queryPlanBarMetric.name) private var storedBarMetric: String = ""
     @ObservedObject var tabState: QueryPlanTabState
     @ObservedObject var planState: QueryPlanViewState
     @ObservedObject private var comparison: QueryPlanComparisonModel
 
-    /// Resolved once per plan rather than per body evaluation. Working it out costs a walk of the
-    /// whole tree for each metric, and the toolbar asks for it several times per render, which a
-    /// ten-thousand-node MySQL tree plan would feel.
+    // Once per plan: each metric walks the whole tree, which a ten-thousand-node plan would feel on every render.
     @State private var availableMetrics: [QueryPlanBarMetric] = []
 
     private var presentation: QueryPlanPresentation {
@@ -116,6 +116,9 @@ struct QueryPlanResultView: View {
         plan: QueryPlan?,
         planContext: QueryPlanContext? = nil,
         serverOutput: PluginServerOutput = .none,
+        analyze: QueryPlanAnalyzeOption? = nil,
+        onAnalyze: ((ExplainVariant) -> Void)? = nil,
+        onSelectStep: (() -> Void)? = nil,
         tabState: QueryPlanTabState,
         planState: QueryPlanViewState
     ) {
@@ -124,6 +127,9 @@ struct QueryPlanResultView: View {
         self.plan = plan
         self.planContext = planContext
         self.serverOutput = serverOutput
+        self.analyze = analyze
+        self.onAnalyze = onAnalyze
+        self.onSelectStep = onSelectStep
         self.tabState = tabState
         self.planState = planState
         _comparison = ObservedObject(wrappedValue: tabState.comparison)
@@ -158,6 +164,9 @@ struct QueryPlanResultView: View {
         .task(id: plan?.rootNode.id) {
             availableMetrics = plan.map(QueryPlanMetricIndex.availableMetrics) ?? []
         }
+        .onChange(of: planState.selectedNodeId) { selected in
+            if selected != nil { onSelectStep?() }
+        }
     }
 
     @ViewBuilder
@@ -167,12 +176,11 @@ struct QueryPlanResultView: View {
             ServerOutputView(output: serverOutput)
 
         case (_, .empty):
-            EmptyStateView(
-                icon: "chart.bar.doc.horizontal",
+            StatePane(.empty(PaneState.Empty(
                 title: String(localized: "No Plan Available"),
-                description: String(localized: "This database did not return a query plan for the statement.")
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                message: String(localized: "This database did not return a query plan for the statement."),
+                systemImage: "chart.bar.doc.horizontal"
+            )))
 
         case (_, .rawOnly(let text)):
             VStack(spacing: 0) {
@@ -229,12 +237,9 @@ struct QueryPlanResultView: View {
                 metricPicker
             }
 
-            if shownMode == .raw {
-                fontSizeStepper
-            }
-
-            if shownMode != .compare {
-                timings
+            if shownMode != .compare, shownMode != .output {
+                analyzeToggle
+                summary
             }
 
             Spacer()
@@ -252,9 +257,7 @@ struct QueryPlanResultView: View {
         .paneBarBackground(Color(nsColor: .controlBackgroundColor))
     }
 
-    /// Which earlier run this plan is measured against. It sits in the pane's own bar beside the
-    /// mode switch, where Xcode's comparison editor puts its revision chooser, so changing the
-    /// baseline never leaves the plan.
+    // Beside the mode switch, where Xcode's comparison editor puts its revision chooser.
     @ViewBuilder
     private var baselinePicker: some View {
         if comparison.baselines.isEmpty {
@@ -292,9 +295,7 @@ struct QueryPlanResultView: View {
         }
     }
 
-    /// Which metric the tree charts. The stored choice is only honoured when this plan reports it,
-    /// and a plan that does not is answered with a sensible default rather than by overwriting the
-    /// preference: opening one SQLite plan should not lose the metric chosen for PostgreSQL.
+    // A plan without the stored metric gets a default, so one SQLite plan never overwrites the PostgreSQL choice.
     private var barMetric: QueryPlanBarMetric? {
         if let stored = QueryPlanBarMetric(rawValue: storedBarMetric), availableMetrics.contains(stored) {
             return stored
@@ -302,7 +303,7 @@ struct QueryPlanResultView: View {
         return QueryPlanMetricIndex.defaultMetric(among: availableMetrics)
     }
 
-    /// Absent when the plan reports nothing to chart, which is four of the seven plan formats.
+    // Four of the seven plan formats report nothing to chart.
     @ViewBuilder
     private var metricPicker: some View {
         if availableMetrics.count > 1, let selected = barMetric {
@@ -327,44 +328,64 @@ struct QueryPlanResultView: View {
         return String(format: String(localized: "%1$@ (%2$@)"), stamp, duration)
     }
 
-    private var fontSizeStepper: some View {
-        HStack(spacing: 4) {
-            Button { fontSize = max(10, fontSize - 1) } label: {
-                Image(systemName: "textformat.size.smaller")
-                    .frame(width: 24, height: 24)
-            }
-            .accessibilityLabel(String(localized: "Decrease font size"))
-            Text("\(Int(fontSize))")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(width: 24)
-            Button { fontSize = min(24, fontSize + 1) } label: {
-                Image(systemName: "textformat.size.larger")
-                    .frame(width: 24, height: 24)
-            }
-            .accessibilityLabel(String(localized: "Increase font size"))
+    // Runs the plan's statement again with or without ANALYZE; the execution gate asks first, as for any run.
+    @ViewBuilder
+    private var analyzeToggle: some View {
+        if let analyze, let onAnalyze {
+            Toggle(String(localized: "Analyze"), isOn: Binding(
+                get: { analyze.isAnalyzed },
+                set: { isOn in
+                    guard isOn != analyze.isAnalyzed else { return }
+                    onAnalyze(analyze.counterpart)
+                }
+            ))
+            .toggleStyle(.button)
+            .controlSize(.small)
+            .help(analyze.isAnalyzed
+                ? String(localized: "Show the estimated plan without running the statement")
+                : String(localized: "Run the statement and show what each step measured"))
+            .accessibilityIdentifier("query-plan-analyze")
         }
-        .buttonStyle(.borderless)
     }
 
-    @ViewBuilder
-    private var timings: some View {
-        if let plan = presentation.plan {
-            if let planTime = plan.planningTime {
-                Text(String(format: String(localized: "Planning: %.3fms"), planTime))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if let execTime = plan.executionTime {
-                Text(String(format: String(localized: "Execution: %.3fms"), execTime))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        } else if let executionTime {
-            Text(formattedDuration(executionTime))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+    // A narrow bar drops the timings before the cost, and both before it wraps a figure onto two lines.
+    private var summary: some View {
+        ViewThatFits(in: .horizontal) {
+            summaryLine(includesTimings: true)
+            summaryLine(includesTimings: false)
+            Color.clear.frame(width: 0, height: 0)
         }
+    }
+
+    private func summaryLine(includesTimings: Bool) -> some View {
+        HStack(spacing: 12) {
+            if let plan = presentation.plan {
+                if let cost = plan.rootNode.estimatedTotalCost {
+                    summaryText(String(
+                        format: String(localized: "Total Cost %@", comment: "The plan's estimated total cost, as in Total Cost 42.5"),
+                        cost.formatted(.number.precision(.fractionLength(0 ... 2)))
+                    ))
+                    .monospacedDigit()
+                    .accessibilityIdentifier("query-plan-total-cost")
+                }
+                if includesTimings, let planTime = plan.planningTime {
+                    summaryText(String(format: String(localized: "Planning: %.3fms"), planTime))
+                }
+                if includesTimings, let execTime = plan.executionTime {
+                    summaryText(String(format: String(localized: "Execution: %.3fms"), execTime))
+                }
+            } else if let executionTime {
+                summaryText(formattedDuration(executionTime))
+            }
+        }
+    }
+
+    private func summaryText(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize()
     }
 
     private func copyText() {

@@ -26,6 +26,15 @@ extension MainSplitViewController {
         commandActions?.explainQuery()
     }
 
+    @objc func explainQueryVariant(_ sender: Any?) {
+        guard let id = (sender as? NSMenuItem)?.representedObject as? String else { return }
+        commandActions?.explainQuery(variantId: id)
+    }
+
+    @objc func toggleQueryParameters(_ sender: Any?) {
+        commandActions?.toggleQueryParameters()
+    }
+
     @objc func formatQuery(_ sender: Any?) {
         commandActions?.formatQuery()
     }
@@ -110,5 +119,19 @@ extension MainSplitViewController {
     @objc func selectNumberedTab(_ sender: Any?) {
         guard let item = sender as? NSMenuItem else { return }
         commandActions?.selectTab(number: item.tag)
+    }
+
+    @objc func selectLastEditorTab(_ sender: Any?) {
+        commandActions?.selectLastTab()
+    }
+}
+
+extension MainSplitViewController {
+    @objc func fetchAllRows(_ sender: Any?) {
+        commandActions?.fetchAllRows()
+    }
+
+    @objc func countRowsExactly(_ sender: Any?) {
+        commandActions?.countRowsExactly()
     }
 }

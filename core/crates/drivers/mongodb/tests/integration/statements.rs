@@ -638,6 +638,44 @@ async fn a_connection_that_never_read_the_fields_shows_json_fields_as_json() {
     assert_json(&read.result.rows[1][n], r#"{"$numberLong": "5"}"#);
 }
 
+// The server fails the read in a later batch, at the document whose divisor is 0: the documents before it still go.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_read_the_server_fails_partway_keeps_the_rows_before_it_in_a_set_with_no_end() {
+    let fixture = start().await;
+    let connection = connect(&fixture).await;
+    let session = editor(connection.as_ref()).await;
+    let collection = unique("failing");
+    let documents: Vec<String> = (1..=300).map(|id| format!("{{_id: {id}}}")).collect();
+    let (inserted, _) = run(
+        session.as_ref(),
+        &format!(
+            "db.getCollection('{collection}').insertMany([{}])",
+            documents.join(", ")
+        ),
+    )
+    .await;
+    assert_eq!(inserted.end, RunEnd::Completed);
+
+    let (failed, events) = run(
+        session.as_ref(),
+        &format!(
+            "db.getCollection('{collection}').aggregate([{{$sort: {{_id: 1}}}}, \
+             {{$project: {{x: {{$divide: [1, {{$subtract: ['$_id', 280]}}]}}}}}}])"
+        ),
+    )
+    .await;
+
+    assert!(matches!(failed.end, RunEnd::Failed(_)), "{:?}", failed.end);
+    assert!(!rows(&events).is_empty(), "{events:?}");
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, ResultEvent::ResultSetFinished { .. })),
+        "{events:?}"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker"]
 async fn a_projected_find_streams_its_rows_and_resolves_the_types_later_rows_bring() {

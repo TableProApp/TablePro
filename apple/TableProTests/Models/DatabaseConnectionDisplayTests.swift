@@ -83,6 +83,26 @@ struct DatabaseConnectionDisplayTests {
         #expect(connection.connectionSubtitle == "~/databases/app.sqlite")
     }
 
+    @Test("A file connection the editor saved with Host localhost shows its file")
+    func fileBasedIgnoresSavedHost() {
+        let path = (NSHomeDirectory() as NSString).appendingPathComponent("databases/app.sqlite")
+        let connection = DatabaseConnection(
+            name: "Local", host: "localhost", port: 0, database: path, type: .sqlite
+        )
+
+        #expect(connection.connectionSubtitle == "~/databases/app.sqlite")
+    }
+
+    @Test("A DuckDB Local File row shows its file, not the Host and database it stores")
+    func duckdbLocalShowsItsFile() {
+        let connection = DatabaseConnection(
+            name: "Warehouse", host: "localhost", port: 9_494, database: "analytics", type: .duckdb,
+            additionalFields: ["duckdbMode": "local", "duckdbFilePath": "/var/db/warehouse.duckdb"]
+        )
+
+        #expect(connection.connectionSubtitle == "/var/db/warehouse.duckdb")
+    }
+
     @Test("Unix socket host is abbreviated and keeps the database segment")
     func unixSocketHostAbbreviatesAndKeepsDatabase() {
         let socket = (NSHomeDirectory() as NSString).appendingPathComponent("run/mysql.sock")
@@ -269,6 +289,132 @@ struct DatabaseConnectionDisplayTests {
 
         #expect(!connection.connectionSubtitle.contains("bastion"))
         #expect(!connection.connectionSubtitle.contains("quack.internal"))
+    }
+
+    @Test("A libSQL Remote row shows its database URL's host, not the Host its editor saves")
+    func libsqlRemoteShowsItsURLHost() {
+        let connection = DatabaseConnection(
+            name: "Edge", host: "localhost", port: 0, type: .libsql,
+            additionalFields: ["libsqlMode": "remote", "databaseUrl": "libsql://shop-acme.turso.io"]
+        )
+
+        #expect(connection.connectionSubtitle == "shop-acme.turso.io")
+    }
+
+    @Test("A database URL keeps a port that is not its scheme's own")
+    func urlKeepsANonDefaultPort() {
+        let custom = DatabaseConnection(
+            name: "Self-hosted", host: "localhost", port: 0, type: .turso,
+            additionalFields: ["libsqlMode": "remote", "databaseUrl": "http://sqld.internal:8080"]
+        )
+        let standard = DatabaseConnection(
+            name: "Hosted", host: "localhost", port: 0, type: .turso,
+            additionalFields: ["libsqlMode": "remote", "databaseUrl": "https://shop-acme.turso.io:443"]
+        )
+
+        #expect(custom.connectionSubtitle == "sqld.internal:8080")
+        #expect(standard.connectionSubtitle == "shop-acme.turso.io")
+    }
+
+    @Test("A custom endpoint names the server before the region it signs for")
+    func dynamoDBEndpointBeforeRegion() {
+        let local = DatabaseConnection(
+            name: "Local", host: "localhost", port: 0, type: .dynamodb,
+            additionalFields: ["awsRegion": "us-east-1", "awsEndpointUrl": "http://localhost:8000"]
+        )
+        let aws = DatabaseConnection(
+            name: "AWS", host: "localhost", port: 0, type: .dynamodb,
+            additionalFields: ["awsRegion": "eu-west-1"]
+        )
+
+        #expect(local.connectionSubtitle == "localhost:8000")
+        #expect(aws.connectionSubtitle == "eu-west-1")
+    }
+
+    @Test("A Firebase emulator row shows the emulator, and a project row its project")
+    func firebaseShowsEmulatorOrProject() {
+        let emulator = DatabaseConnection(
+            name: "Emulator", host: "localhost", port: 0, type: .firestore,
+            additionalFields: ["fbAuthMethod": "emulator", "fbProjectId": "demo", "fbEmulatorHost": "127.0.0.1:8080"]
+        )
+        let project = DatabaseConnection(
+            name: "Prod", host: "localhost", port: 0, type: .firebaseRealtimeDatabase,
+            additionalFields: [
+                "fbAuthMethod": "adc", "fbProjectId": "acme-prod",
+                "fbDatabaseURL": "https://acme-prod-default-rtdb.firebaseio.com"
+            ]
+        )
+
+        #expect(emulator.connectionSubtitle == "127.0.0.1:8080")
+        #expect(project.connectionSubtitle == "acme-prod-default-rtdb.firebaseio.com")
+    }
+
+    @Test("A cloud warehouse shows its project or account, then the database")
+    func cloudShowsProjectThenDatabase() {
+        let bigQuery = DatabaseConnection(
+            name: "Warehouse", host: "localhost", port: 0, database: "analytics", type: .bigQuery,
+            additionalFields: ["bqProjectId": "acme-data"]
+        )
+        let snowflake = DatabaseConnection(
+            name: "Snow", host: "localhost", port: 443, type: .snowflake,
+            additionalFields: ["snowflakeAccount": "xy12345.us-east-1"]
+        )
+
+        #expect(bigQuery.connectionSubtitle == "acme-data/analytics")
+        #expect(snowflake.connectionSubtitle == "xy12345.us-east-1")
+    }
+
+    @Test("A Snowflake row that keeps its account in Host still shows it")
+    func snowflakeAccountInHost() {
+        let connection = DatabaseConnection(
+            name: "Snow", host: "myorg-myaccount", port: 443, type: .snowflake
+        )
+
+        #expect(connection.connectionSubtitle == "myorg-myaccount")
+    }
+
+    @Test("No engine that never dials Host shows the placeholder its editor saves", arguments: [
+        DatabaseType.libsql, .turso, .dynamodb, .bigQuery, .spanner, .snowflake, .bigtable, .firestore,
+        .firebaseRealtimeDatabase, .cloudflareD1, .cloudflareR2SQL, .duckdb, .sqlite
+    ])
+    func placeholderHostIsNeverShown(type: DatabaseType) {
+        let connection = DatabaseConnection(
+            name: "New", host: type.defaultHost ?? "localhost", port: type.defaultPort, type: type
+        )
+
+        #expect(!connection.connectionSubtitle.contains("localhost"))
+    }
+
+    @Test("DynamoDB Local names the emulator its driver dials when the endpoint is left empty")
+    func dynamoDBLocalNamesItsDefaultEmulator() {
+        let connection = DatabaseConnection(
+            name: "Local", host: "localhost", port: 0, type: .dynamodb,
+            additionalFields: ["awsAuthMethod": "local", "awsRegion": "us-east-1"]
+        )
+
+        #expect(connection.connectionSubtitle == "localhost:8000")
+    }
+
+    @Test("A URL that does not parse is never shown as typed, so its credentials stay hidden")
+    func unparsedURLIsNotShown() {
+        let connection = DatabaseConnection(
+            name: "Edge", host: "localhost", port: 0, type: .libsql,
+            additionalFields: ["libsqlMode": "remote", "databaseUrl": "https://alice:secret@db.example:bad/v1?token=abc"]
+        )
+
+        #expect(!connection.connectionSubtitle.contains("secret"))
+        #expect(!connection.connectionSubtitle.contains("token"))
+        #expect(DatabaseConnection.serverAddress(in: "alice:secret@db.example:8080") == nil)
+    }
+
+    @Test("Address parsing keeps host and port and never reads an account or region as one")
+    func serverAddressParsing() {
+        #expect(DatabaseConnection.serverAddress(in: "wss://db.example.com") == "db.example.com")
+        #expect(DatabaseConnection.serverAddress(in: "https://user:secret@db.example.com:8443/v1") == "db.example.com:8443")
+        #expect(DatabaseConnection.serverAddress(in: "localhost:9000") == "localhost:9000")
+        #expect(DatabaseConnection.serverAddress(in: "us-east-1") == nil)
+        #expect(DatabaseConnection.serverAddress(in: "md:analytics") == nil)
+        #expect(DatabaseConnection.serverAddress(in: "xy12345.us-east-1") == nil)
     }
 
     @Test("Unknown future type is treated like a database role")

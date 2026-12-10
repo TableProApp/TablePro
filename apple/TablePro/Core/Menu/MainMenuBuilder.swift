@@ -4,9 +4,10 @@
 //
 
 import AppKit
+import Carbon.HIToolbox
+import Combine
 
-/// AppKit adds items of its own to whichever menus are registered as the Services, Window and
-/// Help menus, so building keeps them apart and only `install` registers them.
+// AppKit adds its own items to the registered Services, Window and Help menus, so only `install` registers them.
 @MainActor
 struct BuiltMainMenu {
     let bar: NSMenu
@@ -15,7 +16,7 @@ struct BuiltMainMenu {
     let helpMenu: NSMenu?
 }
 
-// Menu order follows the macOS HIG: the app menu, File, Edit, View, the app's own menus, then Window and Help.
+// The HIG order: the app menu, File, Edit, View, the app's own menus, then Window and Help.
 @MainActor
 enum MainMenuBuilder {
     static func build(keyboard: KeyboardSettings) -> BuiltMainMenu {
@@ -32,8 +33,10 @@ enum MainMenuBuilder {
         bar.addItem(FileMenuBuilder.build(keyboard: keyboard))
         bar.addItem(EditMenuBuilder.build(keyboard: keyboard))
         bar.addItem(ViewMenuBuilder.build(keyboard: keyboard))
-        bar.addItem(DatabaseMenuBuilder.build(keyboard: keyboard, modules: modules))
+        bar.addItem(NavigateMenuBuilder.build(keyboard: keyboard))
         bar.addItem(QueryMenuBuilder.build(keyboard: keyboard))
+        bar.addItem(DataMenuBuilder.build(keyboard: keyboard))
+        bar.addItem(DatabaseMenuBuilder.build(keyboard: keyboard, modules: modules))
         if modules.contains(.routineDebugger) {
             bar.addItem(DebugMenuBuilder.build(keyboard: keyboard))
         }
@@ -78,11 +81,7 @@ enum MainMenuBuilder {
         }
     }
 
-    /// The menu bar's key equivalents are one global resource, so exactly one function
-    /// computes them, from the keyboard settings and the key window's text-focus state.
-    /// A rebind, a settings sync, a focus transition and a key-window change all route
-    /// here, so no two writers can disagree, and the result is idempotent: applying it
-    /// twice for the same inputs produces the same menu.
+    // One function computes the bar's equivalents: a rebind, a settings sync, a focus or key-window change and a layout switch all route here, so no two writers disagree.
     static func syncKeyEquivalents() {
         syncKeyEquivalents(keyboard: AppSettingsManager.shared.keyboard)
     }
@@ -99,9 +98,7 @@ enum MainMenuBuilder {
         )
     }
 
-    /// Every window, not only a connection window, changes which key equivalents hold. Settings and
-    /// the connection form hold no tabs of either kind, and a Control-Tab left bound there would
-    /// swallow the chord that moves focus out of their multi-line text fields.
+    // Settings and the connection form hold no tabs, and a Control-Tab left bound there would swallow the chord that leaves their text views.
     static func syncKeyEquivalentsOnKeyWindowChange() {
         NotificationCenter.default.addObserver(
             forName: NSWindow.didBecomeKeyNotification,
@@ -112,15 +109,24 @@ enum MainMenuBuilder {
         }
     }
 
-    /// `actions` is nil whenever the key window owns none (the welcome window, Settings,
-    /// a window that is still connecting, or no key window at all). Nothing yields then,
-    /// which restores every key equivalent a text field had stripped.
-    ///
-    /// The one exception is Control-Tab. It has something to switch only in a connection window or
-    /// in a window tab group; anywhere else it yields, because a disabled item still takes the
-    /// chord, and in a text view Control-Tab is the way to the next control. A connection window
-    /// counts whether or not its session is up yet: its command actions arrive with the session,
-    /// and nothing re-syncs the menu at that moment.
+    // A layout switch changes what every bound key types with no settings write, so the refresh a rebind runs has to run here too.
+    static func syncKeyEquivalentsOnKeyboardLayoutChange() {
+        DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                guard let source = KeyboardLayout.selectedInputSource(), KeyboardLayout.select(source) else { return }
+                syncKeyEquivalents()
+                AppEvents.shared.keyboardSettingsChanged.send(())
+                AppSettingsManager.shared.keyboardSlice.republish()
+            }
+        }
+    }
+
+    // With no `actions` nothing yields, restoring every equivalent a text field stripped. Control-Tab is the exception:
+    // a disabled item still takes it, so it yields outside a connection window or window tab group, session up or not.
     static func syncKeyEquivalents(
         keyboard: KeyboardSettings,
         actions: MainContentCommandActions?,

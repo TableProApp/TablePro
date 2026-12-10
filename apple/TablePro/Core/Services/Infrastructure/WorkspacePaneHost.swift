@@ -5,19 +5,8 @@
 
 import AppKit
 
-/// A stable container showing one connection's pane at a time, used by the split items and by the
-/// titlebar accessory that carries the editor tab strip.
-///
-/// `NSSplitViewItem.viewController` cannot be reassigned once the item is installed in an
-/// `NSSplitViewController`, so a window that hosts several connections cannot swap the item itself.
-/// It swaps the item's child instead, which is what lets every other connection's view tree stay
-/// alive rather than be rebuilt from scratch on each switch. A titlebar accessory has the same
-/// shape of problem: one accessory per window, one strip per connection.
-///
-/// The container publishes no size of its own: it owns no intrinsic content size and every pane it
-/// shows is an `NSHostingController` with `sizingOptions = []`. That is the firewall keeping tab
-/// content from pinning the window's split dividers (#1872), and `WorkspacePanes` is where it is
-/// applied.
+// One connection's pane at a time, for a split item or the tab bar, whose controller cannot be swapped once installed.
+// It publishes no size of its own (#1872); `WorkspacePanes` keeps every pane at `sizingOptions = []`.
 @MainActor
 internal final class WorkspacePaneHost: NSViewController {
     private(set) var shown: NSViewController?
@@ -26,9 +15,7 @@ internal final class WorkspacePaneHost: NSViewController {
         view = PaneContainerView()
     }
 
-    /// A pane can publish a height, which the editor tab strip does when it wraps onto more rows.
-    /// `NSViewController` only tells the immediate parent, so this container passes it on to
-    /// whatever is hosting it.
+    // `NSViewController` tells only the immediate parent, so a pane's preferred size is passed on.
     override internal func preferredContentSizeDidChange(for viewController: NSViewController) {
         super.preferredContentSizeDidChange(for: viewController)
         guard viewController === shown else { return }
@@ -73,9 +60,7 @@ internal final class WorkspacePaneHost: NSViewController {
         ])
     }
 
-    /// Takes down a pane whose connection is going away. Without this the container keeps the last
-    /// workspace's hosting controller as a child, and through it the `MainContentCoordinator` that
-    /// only leaves the app-wide coordinator registry when it deinits.
+    // A kept child would hold the closing connection's coordinator, which leaves the registry only on deinit.
     internal func discardIfShowing(_ controller: NSViewController) {
         guard shown === controller else { return }
         show(nil)

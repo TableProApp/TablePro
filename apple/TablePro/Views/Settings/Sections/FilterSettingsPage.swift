@@ -14,29 +14,39 @@ struct FilterSettingsPage: View {
     }
 
     var body: some View {
-        Form {
+        SettingsFormPage(identifier: SettingsPage.filters.pageIdentifier) {
             Section {
-                Picker("Default column", selection: settings.defaultColumn) {
+                Picker(selection: settings.defaultColumn) {
                     ForEach(FilterDefaultColumn.allCases) { option in
                         Text(option.displayName).tag(option)
                     }
+                } label: {
+                    SettingsRowLabel(.filterDefaultColumn)
                 }
+                .settingsRow(.filterDefaultColumn)
 
-                Picker("Default operator", selection: settings.defaultOperator) {
+                Picker(selection: settings.defaultOperator) {
                     ForEach(FilterDefaultOperator.allCases) { option in
                         Text(option.displayName).tag(option)
                     }
+                } label: {
+                    Text(verbatim: SettingsRow.filterDefaultOperator.title)
+                    Text(storage.settings.defaultOperator.settingsFooter)
                 }
+                .settingsRow(.filterDefaultOperator)
             } header: {
                 Text("New Rows")
             }
 
             Section {
-                Picker("Column order", selection: settings.columnOrder) {
+                Picker(selection: settings.columnOrder) {
                     ForEach(FilterColumnOrder.allCases) { option in
                         Text(option.displayName).tag(option)
                     }
+                } label: {
+                    SettingsRowLabel(.filterColumnOrder)
                 }
+                .settingsRow(.filterColumnOrder)
             } header: {
                 Text("Column Picker")
             }
@@ -47,17 +57,16 @@ struct FilterSettingsPage: View {
                         Text(option.displayName).tag(option)
                     }
                 } label: {
-                    Text("Saved filters")
+                    Text(verbatim: SettingsRow.savedFilters.title)
                     Text(storage.settings.restoreBehavior.settingsFooter)
                 }
+                .settingsRow(.savedFilters)
 
-                Toggle("Always show the filter bar", isOn: settings.alwaysShowPanel)
+                Toggle(isOn: settings.alwaysShowPanel) { SettingsRowLabel(.alwaysShowFilterBar) }
+                    .settingsRow(.alwaysShowFilterBar)
             } header: {
                 Text("Reopening a Table")
             }
         }
-        .formStyle(.grouped)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(SettingsPage.filters.pageIdentifier)
     }
 }

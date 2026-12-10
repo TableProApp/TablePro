@@ -92,7 +92,7 @@ struct MCPCompletionApprovalGateTests {
         #expect(await !policy.isAllowedWithoutPrompt(principal: principal, connectionId: connectionId))
     }
 
-    @Test("Always Allow and Never Ask pass the silent check")
+    @Test("Always Allow and Allow Without Asking pass the silent check")
     func openSettingsAreAllowed() async {
         let presenter = RecordingApprovalPresenter(answer: false)
         let alwaysAllow = makePolicy(approval: .everyTime, policy: .alwaysAllow, presenter: presenter)

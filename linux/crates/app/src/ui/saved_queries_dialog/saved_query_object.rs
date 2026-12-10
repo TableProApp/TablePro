@@ -35,6 +35,15 @@ impl SavedQueryObject {
         self.saved().map(SavedQuery::summary)
     }
 
+    pub(super) fn keyword(&self) -> Option<&str> {
+        self.saved().and_then(|saved| saved.keyword.as_deref())
+    }
+
+    // None for a query that shows in every connection.
+    pub(super) fn connection_id(&self) -> Option<Uuid> {
+        self.saved().and_then(|saved| saved.connection_id)
+    }
+
     pub(super) fn connection_name(&self) -> Option<&str> {
         self.saved().map(|saved| saved.connection_name.as_str())
     }

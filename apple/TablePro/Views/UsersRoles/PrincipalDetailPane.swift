@@ -64,39 +64,17 @@ struct PrincipalDetailPane: View {
     }
 }
 
-struct PendingChangesBar: View {
+// The principal count and the owned-object check in the tool's pane bar; Refresh is the scaffold's.
+struct UsersRolesPaneControls: View {
     @ObservedObject var viewModel: UsersRolesViewModel
 
     var body: some View {
-        HStack(spacing: 12) {
-            if viewModel.isResolvingDrop {
-                ProgressView()
-                    .controlSize(.small)
-                Text("Checking owned objects…")
-                    .foregroundStyle(.secondary)
-            } else {
-                Label(viewModel.pendingChangesTitle, systemImage: "square.and.pencil")
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
-
-            Button(String(localized: "Discard")) {
-                viewModel.discardChanges()
-            }
-            .disabled(!viewModel.hasChanges)
-            .accessibilityIdentifier("usersroles-discard")
-
-            Button(String(localized: "Review & Apply…")) {
-                viewModel.requestApply()
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(!viewModel.hasChanges)
-            .accessibilityIdentifier("usersroles-review")
+        if viewModel.isResolvingDrop {
+            StatusLine(String(localized: "Checking owned objects"))
+        } else if viewModel.lastLoadedAt != nil {
+            Text(viewModel.principalCountText)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
         }
-        .font(.subheadline)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .paneBarBackground(Color(nsColor: .controlBackgroundColor))
     }
 }

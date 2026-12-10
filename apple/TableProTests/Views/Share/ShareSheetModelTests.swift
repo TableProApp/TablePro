@@ -6,6 +6,7 @@
 import Combine
 import Foundation
 @testable import TablePro
+import TableProFFI
 import TableProPluginKit
 import TableProTestSupport
 import Testing
@@ -158,6 +159,87 @@ struct ShareSheetModelTests {
         #expect(draft.allowsDownload == nil)
     }
 
+    @Test("On Free each held-back option has its own note, and only that row's own message silences it")
+    func freePlanNotes() async {
+        let model = makeModel(service: FakeShareService(limits: .free()))
+        await model.load()
+        let expiryNote = formatted("%@ needs the Pro plan.", "“\(ShareExpiry.never.displayName)”")
+        let passwordNote = String(localized: "Needs the Pro plan.")
+        let downloadNote = String(localized: "Turning this off needs the Pro plan.")
+
+        #expect(model.expiryPlanNote == expiryNote)
+        #expect(model.passwordPlanNote == passwordNote)
+        #expect(model.downloadPlanNote == downloadNote)
+        #expect(model.showsPlansLink)
+
+        let allowedExpiry = model.expiry
+        model.expiry = .never
+        #expect(model.expiryMessage != nil)
+        #expect(model.expiryPlanNote == nil)
+        #expect(model.passwordPlanNote == passwordNote)
+        #expect(model.downloadPlanNote == downloadNote)
+        model.expiry = allowedExpiry
+
+        model.password = "secret"
+        #expect(model.passwordMessage != nil)
+        #expect(model.passwordPlanNote == nil)
+        #expect(model.expiryPlanNote == expiryNote)
+        #expect(model.downloadPlanNote == downloadNote)
+        model.password = ""
+
+        model.allowsDownload = false
+        #expect(model.downloadMessage != nil)
+        #expect(model.downloadPlanNote == nil)
+        #expect(model.expiryPlanNote == expiryNote)
+        #expect(model.passwordPlanNote == passwordNote)
+    }
+
+    @Test("Pro has no plan notes and no link to the plans")
+    func proHasNoPlanNotes() async {
+        let model = makeModel(service: FakeShareService(limits: .pro()))
+        await model.load()
+
+        #expect(model.phase == .form)
+        #expect(model.expiryPlanNote == nil)
+        #expect(model.passwordPlanNote == nil)
+        #expect(model.downloadPlanNote == nil)
+        #expect(!model.showsPlansLink)
+    }
+
+    @Test("The link to the plans shows on Free in the form and at the cap, and not once the link is made")
+    func plansLinkPlacement() async {
+        let capped = makeModel(service: FakeShareService(limits: .free(live: 5)))
+        await capped.load()
+        #expect(capped.phase == .atCap)
+        #expect(capped.showsPlansLink)
+
+        let model = makeModel(service: FakeShareService(limits: .free()))
+        await model.load()
+        #expect(model.showsPlansLink)
+
+        await model.create()
+        guard case .created = model.phase else {
+            Issue.record("expected the created phase, got \(model.phase)")
+            return
+        }
+        #expect(!model.showsPlansLink)
+    }
+
+    @Test("The link to the plans offers Buy a License for the share sheet, and Pro is offered none")
+    func plansLinkOffersThePurchase() async {
+        let state = AccountState(isSignedIn: true)
+        let model = makeModel(service: FakeShareService(limits: .free()))
+        await model.load()
+        let offer = model.purchaseOffer(state: state)
+        #expect(offer?.referrer == .share)
+        #expect(offer?.title == "Buy a License")
+        #expect(offer?.url == LicensePurchase.url(.share, state: state))
+
+        let pro = makeModel(service: FakeShareService(limits: .pro()))
+        await pro.load()
+        #expect(pro.purchaseOffer(state: state) == nil)
+    }
+
     @Test("A reload as Free keeps the typed password and Never, and holds Create until the person changes them")
     func downgradeKeepsChoices() async throws {
         let service = FakeShareService()
@@ -245,11 +327,11 @@ struct ShareSheetModelTests {
     func footer() async {
         let free = makeModel(service: FakeShareService(limits: .free(live: 3)))
         await free.load()
-        #expect(free.footer == formatted("Free · %1$lld of %2$lld links · first %3$lld rows", Int64(3), Int64(5), Int64(1_000)))
+        #expect(free.footer == formatted("Free: %1$lld of %2$lld links, first %3$lld rows", Int64(3), Int64(5), Int64(1_000)))
 
         let pro = makeModel(service: FakeShareService(limits: .pro(live: 12)))
         await pro.load()
-        #expect(pro.footer == formatted("Pro · %lld links", Int64(12)))
+        #expect(pro.footer == formatted("Pro: %lld links", Int64(12)))
     }
 
     @Test("A password over 128 characters and SQL over 262,144 characters block Create with a reason")
@@ -281,7 +363,7 @@ struct ShareSheetModelTests {
         #expect(model.teams.map(\.id) == ["team_acme", "team_closed"])
         model.target = .team("team_acme")
         #expect(try #require(model.makeDraft()).teamID == "team_acme")
-        #expect(model.footer == formatted("%1$@ · %2$lld of %3$lld links", "Acme", Int64(4), Int64(1_000)))
+        #expect(model.footer == formatted("%1$@: %2$lld of %3$lld links", "Acme", Int64(4), Int64(1_000)))
 
         model.target = .personal
         #expect(try #require(model.makeDraft()).teamID == nil)
@@ -857,7 +939,7 @@ struct ShareSheetModelTests {
     func countsAreGrouped() async {
         let free = makeModel(Self.resultRequest(rows: 1_200, total: 48_210), service: FakeShareService(limits: .free()))
         await free.load()
-        #expect(free.footer == formatted("Free · %1$lld of %2$lld links · first %3$lld rows", Int64(3), Int64(5), Int64(1_000)))
+        #expect(free.footer == formatted("Free: %1$lld of %2$lld links, first %3$lld rows", Int64(3), Int64(5), Int64(1_000)))
         #expect(free.footer?.contains(1_000.formatted()) == true)
         #expect(free.capNote?.contains(1_000.formatted()) == true)
         #expect(free.capNote?.contains(48_210.formatted()) == true)

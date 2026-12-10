@@ -32,7 +32,15 @@ struct ServerOutputView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             Divider()
-            ServerOutputTextView(text: text)
+            if output.lines.isEmpty {
+                StatePane(.empty(PaneState.Empty(
+                    title: String(localized: "No Output"),
+                    message: String(localized: "The statement printed nothing on the server."),
+                    systemImage: "text.alignleft"
+                )))
+            } else {
+                ServerOutputTextView(text: text)
+            }
             if output.isTruncated {
                 Divider()
                 Text("The output was cut short.")

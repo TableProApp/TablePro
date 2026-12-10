@@ -121,7 +121,7 @@ actor ResultChartProjector {
         var limits: [ResultChartProjection.Limit] = []
         var skippedRowCount = 0
 
-        rows: for (sourceIndex, row) in tableRows.rows.enumerated() {
+        rows: for sourceIndex in 0..<tableRows.count {
             if sourceIndex == Self.maximumInspectedRowCount {
                 limits.append(.inspectedRows(limit: Self.maximumInspectedRowCount))
                 break
@@ -129,6 +129,7 @@ actor ResultChartProjector {
             if sourceIndex.isMultiple(of: 256), Task.isCancelled {
                 throw CancellationError()
             }
+            guard let row = tableRows.materializedRow(at: sourceIndex) else { continue }
 
             let facet = attribution(of: row, column: configuration.facetColumn)
             let series = attribution(of: row, column: configuration.seriesColumn)

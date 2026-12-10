@@ -63,7 +63,7 @@ struct GeneralSettingsBoolSettingTests {
 
     static let settings = [
         BoolSetting(key: "shareAnalytics", defaultValue: true),
-        BoolSetting(key: "showRecentTables", defaultValue: false),
+        BoolSetting(key: "showRowCounts", defaultValue: false),
         BoolSetting(key: "showObjectComments", defaultValue: true),
         BoolSetting(key: "showObjectIcons", defaultValue: true),
         BoolSetting(key: "showSystemContainers", defaultValue: false),
@@ -96,11 +96,11 @@ struct GeneralSettingsBoolSettingTests {
     func decodesTheRetiredWelcomeVersionSwitch() throws {
         var object = try Self.encoded(.default)
         object["showWelcomeVersionInfo"] = false
-        object["showRecentTables"] = true
+        object["showRowCounts"] = true
 
         let decoded = try Self.decoded(object)
 
-        #expect(decoded.showRecentTables)
+        #expect(decoded.showRowCounts)
         #expect(try Self.encoded(decoded)["showWelcomeVersionInfo"] == nil)
     }
 

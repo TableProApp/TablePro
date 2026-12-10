@@ -181,6 +181,7 @@
                 <MenuFlyoutItem x:Uid="MenuSetupGuide" x:Name="MenuSetupGuide" AutomationProperties.AutomationId="MenuSetupGuide" Click="OnSetupGuide" />
                 <MenuFlyoutItem x:Uid="MenuSample" x:Name="MenuSample" AutomationProperties.AutomationId="MenuSample" Click="OnOpenSample" />
                 <MenuFlyoutSeparator />
+                <MenuFlyoutItem x:Uid="MenuSupportTablePro" x:Name="MenuSupportTablePro" AutomationProperties.AutomationId="MenuSupportTablePro" Click="OnSupportTablePro" />
                 <MenuFlyoutItem x:Name="MenuCheckForUpdates" AutomationProperties.AutomationId="MenuCheckForUpdates" Click="OnCheckForUpdates" />
                 <MenuFlyoutItem x:Uid="MenuAbout" x:Name="MenuAbout" Click="OnAbout" />
             </MenuBarItem>
@@ -195,27 +196,27 @@
                 Severity="Informational"
                 Closed="OnUpdateBarClosed" />
 
-            <!-- The license ask: inline, since nothing waits on its answer (docs/decisions/0023-license-ask-and-paid-feature-gate.md). -->
+            <!-- Another device asking for the account's keys (core ADR 0109); the close button is Not now. -->
             <InfoBar
-                x:Name="LicenseAskBar"
-                AutomationProperties.AutomationId="LicenseAskBar"
+                x:Name="ApprovalBar"
+                AutomationProperties.AutomationId="ApprovalBar"
                 IsOpen="False"
                 Severity="Informational"
-                Closed="OnLicenseAskClosed">
-                <InfoBar.Content>
-                    <StackPanel Margin="0,0,0,12" Orientation="Horizontal" Spacing="8">
-                        <Button
-                            x:Uid="LicenseAskBuy"
-                            AutomationProperties.AutomationId="LicenseAskBuy"
-                            Style="{StaticResource AccentButtonStyle}"
-                            Click="OnLicenseAskBuy" />
-                        <Button
-                            x:Uid="LicenseAskPersonal"
-                            AutomationProperties.AutomationId="LicenseAskPersonal"
-                            Click="OnLicenseAskPersonal" />
-                    </StackPanel>
-                </InfoBar.Content>
+                Closed="OnApprovalBarClosed">
+                <InfoBar.ActionButton>
+                    <Button
+                        x:Uid="ApprovalBarApprove"
+                        AutomationProperties.AutomationId="ApprovalBarApprove"
+                        Click="OnApprovalBarApprove" />
+                </InfoBar.ActionButton>
             </InfoBar>
+
+            <!-- Team Library edits a sign-in by another account deleted before they went up. -->
+            <InfoBar
+                x:Name="TeamDiscardedBar"
+                AutomationProperties.AutomationId="TeamDiscardedBar"
+                IsOpen="False"
+                Severity="Warning" />
         </StackPanel>
 
         <NavigationView
@@ -236,5 +237,23 @@
                 <NavigationViewItemSeparator x:Name="RailSeparator" />
             </NavigationView.MenuItems>
         </NavigationView>
+
+        <!-- The license ask: a tip, for an option nobody needs to take (docs/decisions/0032-support-ask-from-the-core.md). -->
+        <TeachingTip
+            x:Uid="LicenseAskTip"
+            x:Name="LicenseAskTip"
+            Grid.Row="3"
+            AutomationProperties.AutomationId="LicenseAskTip"
+            IsLightDismissEnabled="False"
+            PreferredPlacement="BottomRight"
+            PlacementMargin="12"
+            ActionButtonClick="OnLicenseAskBuy">
+            <HyperlinkButton
+                x:Uid="LicenseAskSignIn"
+                x:Name="LicenseAskSignIn"
+                AutomationProperties.AutomationId="LicenseAskSignIn"
+                Visibility="Collapsed"
+                Click="OnLicenseAskSignIn" />
+        </TeachingTip>
     </Grid>
 </Window>

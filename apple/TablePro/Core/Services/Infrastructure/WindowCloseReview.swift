@@ -81,24 +81,44 @@ internal final class WindowCloseReview {
     }
 
     private static func askModally(windowCount: Int, work: [RunningWork], anchor: NSWindow?) async -> Answer {
-        let alert = NSAlert()
-        alert.messageText = String(
-            format: String(localized: "You have %lld windows with unsaved changes. Do you want to review these changes before closing?"),
-            windowCount
-        )
-        alert.informativeText = RunningWorkPrompt.saveMessage(
-            String(localized: "If you don't review your windows, all your changes will be lost."),
-            action: .close,
-            alsoStopping: work
-        )
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: String(localized: "Review Changes…"))
-        AlertHelper.addCancelButton(to: alert, title: String(localized: "Cancel"))
-        let discard = alert.addButton(withTitle: String(localized: "Discard Changes"))
-        discard.hasDestructiveAction = true
-        discard.keyEquivalent = "d"
-        discard.keyEquivalentModifierMask = .command
-        switch await AlertHelper.response(to: alert, in: anchor) {
+        answer(to: await AlertHelper.response(to: makeAlert(windowCount: windowCount, action: .close, work: work), in: anchor))
+    }
+
+    // Quitting with two or more connection editors holding changes asks this first, as a document-based app does.
+    internal static func askBeforeQuitting(windowCount: Int, anchor: NSWindow?) async -> Answer {
+        // A quit can come from outside the app, and a background process has no Dock icon to reach the alert by.
+        AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
+        return answer(to: await AlertHelper.response(to: makeAlert(windowCount: windowCount, action: .quit, work: []), in: anchor))
+    }
+
+    // One question for closing every window and for quitting: Review Changes…, Cancel, Discard Changes.
+    internal static func makeAlert(windowCount: Int, action: RunningWorkAction, work: [RunningWork]) -> NSAlert {
+        let title = action == .close
+            ? String(
+                format: String(localized: "You have %lld windows with unsaved changes. Do you want to review these changes before closing?"),
+                windowCount
+            )
+            : String(
+                format: String(localized: "You have %lld windows with unsaved changes. Do you want to review these changes before quitting?"),
+                windowCount
+            )
+        // AppKit's Review Changes: review on Return, Cancel on Escape, and the loss red on Command-D.
+        return AlertHelper.makeAlert(AlertContent(
+            title: title,
+            message: RunningWorkPrompt.saveMessage(
+                String(localized: "If you don't review your windows, all your changes will be lost."),
+                action: action,
+                alsoStopping: work
+            ),
+            kind: .choice([
+                AlertChoice(String(localized: "Review Changes…"), isDefault: true),
+                AlertChoice(String(localized: "Discard Changes"), isDestructive: true, takesCommandD: true),
+            ])
+        ))
+    }
+
+    internal static func answer(to response: NSApplication.ModalResponse) -> Answer {
+        switch response {
         case .alertFirstButtonReturn: return .review
         case .alertThirdButtonReturn: return .discard
         default: return .cancel

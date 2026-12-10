@@ -65,7 +65,7 @@ struct MCPConnectionApprovalTests {
         )
     }
 
-    @Test("Never Ask reaches the connection without a prompt")
+    @Test("Allow Without Asking reaches the connection without a prompt")
     func neverAskSkipsThePrompt() async throws {
         let presenter = RecordingApprovalPresenter(answer: false)
         let policy = makePolicy(approval: .alwaysApprove, presenter: presenter)
@@ -77,7 +77,7 @@ struct MCPConnectionApprovalTests {
         )
 
         guard case .allowed = decision else {
-            Issue.record("Expected Never Ask to allow without asking, got \(decision)")
+            Issue.record("Expected Allow Without Asking to skip the prompt, got \(decision)")
             return
         }
         #expect(await presenter.askedCount == 0)
@@ -101,7 +101,7 @@ struct MCPConnectionApprovalTests {
         }
     }
 
-    @Test("Never Ask does not open a connection the user blocked for external clients")
+    @Test("Allow Without Asking does not open a connection the user blocked for external clients")
     func neverAskDoesNotOverrideBlocked() async throws {
         let policy = makePolicy(
             approval: .alwaysApprove,
@@ -120,7 +120,7 @@ struct MCPConnectionApprovalTests {
         }
     }
 
-    @Test("Never Ask does not open a connection whose AI policy is Never")
+    @Test("Allow Without Asking does not open a connection whose AI policy is Never")
     func neverAskDoesNotOverrideNeverPolicy() async throws {
         let policy = makePolicy(approval: .alwaysApprove, snapshot: makeSnapshot(policy: .never))
 

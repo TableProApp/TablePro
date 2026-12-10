@@ -36,15 +36,15 @@ public struct BigtableConnectionSettings: Sendable, Equatable {
             throw BigtableError.configuration(String(localized: "Enter a Project ID, or use a service account key that names one."))
         }
         guard isValidProjectId(projectId) else {
-            throw BigtableError.configuration(String(format: String(localized: "\"%@\" is not a Google Cloud project ID."), projectId))
+            throw BigtableError.configuration(String(format: String(localized: "“%@” is not a Google Cloud project ID."), projectId))
         }
         let instanceId = trimmed(database) ?? trimmed(fields[BigtableFieldID.instanceId])
         if let instanceId, !isValidResourceId(instanceId) {
-            throw BigtableError.configuration(String(format: String(localized: "\"%@\" is not a Bigtable instance ID."), instanceId))
+            throw BigtableError.configuration(String(format: String(localized: "“%@” is not a Bigtable instance ID."), instanceId))
         }
         let appProfileId = trimmed(fields[BigtableFieldID.appProfileId])
         if let appProfileId, !isValidResourceId(appProfileId) {
-            throw BigtableError.configuration(String(format: String(localized: "\"%@\" is not an app profile ID."), appProfileId))
+            throw BigtableError.configuration(String(format: String(localized: "“%@” is not an app profile ID."), appProfileId))
         }
         return BigtableConnectionSettings(projectId: projectId, instanceId: instanceId, appProfileId: appProfileId)
     }

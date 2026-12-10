@@ -36,7 +36,7 @@ internal enum TeamLibrarySavedQueriesPublishing {
             } catch {
                 outcome = .failed(error)
             }
-            TeamLibraryPublishing.present(outcome, showConflicts: showConflicts)
+            await TeamLibraryPublishing.present(outcome, showConflicts: showConflicts)
         }
     }
 
@@ -92,16 +92,7 @@ internal final class TeamPublishMenuDelegate: NSObject, NSMenuDelegate {
     }
 }
 
-// The File menu shows the submenu only while the account writes a team's library.
 @MainActor
 internal enum TeamPublishMenuGroup {
     internal static let identifier = NSUserInterfaceItemIdentifier("file.teamLibrary.publishSavedQueries")
-
-    internal static func update(in menu: NSMenu, teams: [TeamLibraryTeam] = TeamPublishMenuDelegate.writableTeams()) {
-        guard let item = menu.items.first(where: { $0.identifier == identifier }) else { return }
-        let hidden = teams.isEmpty
-        if item.isHidden != hidden {
-            item.isHidden = hidden
-        }
-    }
 }

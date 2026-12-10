@@ -2,7 +2,9 @@
 # Builds the shared Rust core as the static libraries the Apple apps link, and its Swift bindings from one of them,
 # into Packages/TableProFFI (core/docs/decisions/0010-macos-on-the-core.md). Neither is in git.
 #
-# Usage: build-core.sh [slice...]
+# Usage: build-core.sh [--no-lto] [slice...]
+#   --no-lto               no LTO and 16 codegen units, for a build only tests run: the shipped fat LTO with one codegen
+#                          unit took 19 to 25 minutes of a hosted runner on its own
 #   arm64, x86_64, both    the macOS slice for that architecture; both is the universal one the app ships
 #   ios                    the iOS slice, for the iPhone and iPad
 #   ios-simulator          the iOS Simulator slice, Apple silicon only like the other iOS libraries
@@ -18,15 +20,24 @@ source "$APPLE_DIR/scripts/lib/deployment-target.sh"
 source "$APPLE_DIR/scripts/lib/system-sqlite.sh"
 
 usage() {
-    echo "Usage: $0 [arm64|x86_64|both] [ios] [ios-simulator]" >&2
+    echo "Usage: $0 [--no-lto] [arm64|x86_64|both] [ios] [ios-simulator]" >&2
     exit 1
 }
+
+PROFILE=()
+SLICES=()
+for arg in "$@"; do
+    case "$arg" in
+        --no-lto) PROFILE=(CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16) ;;
+        *) SLICES+=("$arg") ;;
+    esac
+done
+[ ${#SLICES[@]} -gt 0 ] || SLICES=(both)
 
 MACOS_TRIPLES=()
 IOS=false
 IOS_SIMULATOR=false
-[ $# -gt 0 ] || set -- both
-for slice in "$@"; do
+for slice in "${SLICES[@]}"; do
     case "$slice" in
         arm64 | x86_64 | both)
             [ ${#MACOS_TRIPLES[@]} -eq 0 ] || usage
@@ -65,7 +76,7 @@ for triple in "${TRIPLES[@]}"; do
         *) minimum=(IPHONEOS_DEPLOYMENT_TARGET="$IOS_TARGET") ;;
     esac
     # The crate is a cdylib for Windows; the Apple apps link a static library, without the engines no slice moves yet.
-    env "${minimum[@]}" cargo rustc --locked -p tablepro-ffi --lib --release \
+    env "${minimum[@]}" ${PROFILE[@]+"${PROFILE[@]}"} cargo rustc --locked -p tablepro-ffi --lib --release \
         --no-default-features --target "$triple" --crate-type staticlib
 done
 
@@ -104,9 +115,27 @@ cargo run --locked --quiet -p tablepro-bindgen --bin uniffi-bindgen-swift -- \
     "$(archive "${TRIPLES[0]}")" "$BUILD_DIR/include"
 mv "$BUILD_DIR/include/TableProFFI.swift" "$PACKAGE_DIR/Sources/TableProFFI/TableProFFI.swift"
 
+# The window cursor ABI (core/crates/ffi/src/window_abi.rs) is raw extern "C", not UniFFI, so its hand-written header
+# joins the generated TableProFFIC module. The header is pinned to the Rust structs by window_abi.rs's layout test.
+cp "$PACKAGE_DIR/CHeaders/window_abi.h" "$BUILD_DIR/include/window_abi.h"
+awk '{ print } /header "TableProFFIC.h"/ { print "    header \"window_abi.h\"" }' \
+    "$BUILD_DIR/include/module.modulemap" > "$BUILD_DIR/include/module.modulemap.tmp"
+mv "$BUILD_DIR/include/module.modulemap.tmp" "$BUILD_DIR/include/module.modulemap"
+grep -q 'header "window_abi.h"' "$BUILD_DIR/include/module.modulemap" \
+    || { echo "build-core.sh: could not add window_abi.h to the TableProFFIC module map" >&2; exit 1; }
+
+# The column-batch sink ABI (core/crates/ffi/src/batch_sink.rs) is raw extern "C" too, so its hand-written header joins
+# the same module. Kept in step with the Rust by batch_sink.rs's behavior test.
+cp "$PACKAGE_DIR/CHeaders/batch_sink.h" "$BUILD_DIR/include/batch_sink.h"
+awk '{ print } /header "TableProFFIC.h"/ { print "    header \"batch_sink.h\"" }' \
+    "$BUILD_DIR/include/module.modulemap" > "$BUILD_DIR/include/module.modulemap.tmp"
+mv "$BUILD_DIR/include/module.modulemap.tmp" "$BUILD_DIR/include/module.modulemap"
+grep -q 'header "batch_sink.h"' "$BUILD_DIR/include/module.modulemap" \
+    || { echo "build-core.sh: could not add batch_sink.h to the TableProFFIC module map" >&2; exit 1; }
+
 XCFRAMEWORK_ARGS=()
 for library in "${LIBRARIES[@]}"; do
     XCFRAMEWORK_ARGS+=(-library "$library" -headers "$BUILD_DIR/include")
 done
 xcodebuild -create-xcframework "${XCFRAMEWORK_ARGS[@]}" -output "$BUILD_DIR/TableProFFIC.xcframework"
-echo "Built $BUILD_DIR/TableProFFIC.xcframework: $*"
+echo "Built $BUILD_DIR/TableProFFIC.xcframework: ${SLICES[*]}"

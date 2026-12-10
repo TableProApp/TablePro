@@ -790,11 +790,9 @@ struct FirstText {
 #[async_trait]
 impl ResultSink for FirstText {
     async fn accept(&mut self, event: ResultEvent) -> SinkFlow {
-        if let ResultEvent::Rows(rows) = event {
-            let text = rows
-                .into_iter()
-                .next()
-                .and_then(|row| row.into_iter().next())
+        if let ResultEvent::Rows(batch) = event {
+            let text = (!batch.is_empty())
+                .then(|| batch.value(0, 0))
                 .and_then(|value| match value {
                     Value::Text(text) => Some(text),
                     Value::Bytes(bytes) => String::from_utf8(bytes).ok(),

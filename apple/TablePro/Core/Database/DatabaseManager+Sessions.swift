@@ -24,7 +24,39 @@ extension DatabaseManager {
         adoptsSSHProfileEdits: Bool = false
     ) async throws {
         let connection = resolvedConnectionDefinition(for: requestedConnection)
+        // Through its SSH profile as it stands, as `pinSSHRoute` takes it for the dial.
+        let source = SSHProfileStorage.shared.refreshingLinkedProfile(connection)
+        var refused = false
+        while true {
+            let prompt = PasswordPromptRecord(refused: refused)
+            do {
+                try await PasswordPromptRecord.$current.withValue(prompt) {
+                    try await DialedSecrets.$source.withValue(source) {
+                        try await dialSession(
+                            connection,
+                            passwordOverride: incomingPasswordOverride,
+                            sshPasswordOverride: sshPasswordOverride,
+                            trigger: trigger,
+                            adoptsSSHProfileEdits: adoptsSSHProfileEdits
+                        )
+                    }
+                }
+                return
+            } catch {
+                // A password typed into the prompt and refused by the server asks again in place.
+                guard prompt.asked, ConnectionFailureClassifier.isAuthenticationFailure(error) else { throw error }
+                refused = true
+            }
+        }
+    }
 
+    private func dialSession(
+        _ connection: DatabaseConnection,
+        passwordOverride incomingPasswordOverride: String?,
+        sshPasswordOverride: String?,
+        trigger: ConnectTrigger,
+        adoptsSSHProfileEdits: Bool
+    ) async throws {
         // Reused only while it answers: a driver a reconnect gave up on would make Reconnect a no-op.
         if let existing = activeSessions[connection.id], existing.driver != nil, existing.liveness == .live {
             switchToSession(connection.id)
@@ -68,6 +100,8 @@ extension DatabaseManager {
             attempt: attempt
         )
 
+        let approvedSSHChain = try await reapprovedSSHChain(for: connection, trigger: trigger, attempt: attempt)
+
         let preparedConfiguration = try await prepareDriverConfiguration(
             for: resolvedConnection,
             attempt: attempt
@@ -83,6 +117,7 @@ extension DatabaseManager {
             effectiveConnection = try await buildEffectiveConnectionReportingStages(
                 for: dialledConnection,
                 sshPasswordOverride: sshPasswordOverride,
+                approvedSSHChain: approvedSSHChain,
                 pinnedSSHRoute: pinnedSSHRoute,
                 deadline: deadline,
                 attempt: (attempt, connection.id)
@@ -110,7 +145,8 @@ extension DatabaseManager {
                 timeoutEndpoint: timeoutEndpoint,
                 effectiveQueryTimeoutSeconds: effectiveQueryTimeoutSeconds,
                 preparedConfiguration: preparedConfiguration,
-                initialSchema: initialSchema(restoringLastSessionOf: connection, startupCommands: resolvedConnection.startupCommands)
+                initialSchema: initialSchema(restoringLastSessionOf: connection, startupCommands: resolvedConnection.startupCommands),
+                tunnelForwards: tunnelForwards(for: dialledConnection)
             )
         } catch {
             let cancelled = isAttemptCancelled(attempt, for: connection.id)
@@ -171,6 +207,9 @@ extension DatabaseManager {
                 // Only once it authenticated: a mistyped answer shared with the profile locked every connection out.
                 if promptsForPassword {
                     promptedPasswords[promptCacheKey] = passwordOverride
+                    if let record = PasswordPromptRecord.current, record.remember, let typedFor = record.destination {
+                        rememberPromptedPassword(passwordOverride, for: connection, typedFor: typedFor)
+                    }
                 }
             }
             setSession(session, for: connection.id)
@@ -228,11 +267,18 @@ extension DatabaseManager {
 
         let isApiOnly = pluginManager.connectionMode(for: connection.type) == .apiOnly
         reportStage(.awaitingCredentials, attempt: attempt, for: connection.id)
-        guard let prompted = await PasswordPromptHelper.prompt(
+        let record = PasswordPromptRecord.current
+        let request = PasswordPromptHelper.request(
             connectionName: connection.name,
+            user: connection.username,
+            host: connection.host,
             isAPIToken: isApiOnly,
-            window: NSApp.keyWindow
-        ) else {
+            refused: record?.refused ?? false,
+            offersRemember: Self.offersRememberingPassword(for: connection)
+        )
+        record?.asked = true
+        record?.destination = connection.dialedDestination.digest
+        guard let answer = await PasswordPromptHelper.ask(request, window: WindowManager.shared.window(for: connection.id)) else {
             finalizeConnectionFailure(
                 for: connection.id,
                 cancelled: isAttemptCancelled(attempt, for: connection.id),
@@ -240,7 +286,30 @@ extension DatabaseManager {
             )
             throw CancellationError()
         }
-        return (prompted, promptsForPassword, promptCacheKey)
+        record?.remember = answer.remember
+        return (answer.password, promptsForPassword, promptCacheKey)
+    }
+
+    // Only a connection of the library's own that asks for itself: a profile's answer is shared by every connection on it.
+    static func offersRememberingPassword(for connection: DatabaseConnection) -> Bool {
+        connection.credentialMode == .inline
+            && connection.promptForPassword
+            && ConnectionStorage.shared.loadConnections().contains { $0.id == connection.id }
+    }
+
+    // The person ticked Remember in Keychain and the server took the password. It is kept only while the saved record
+    // still dials where the prompt said it was signing in, since sync, another window or an SSH profile edit can repoint
+    // it while the connect runs, and the prompt stays on unless the Keychain took the password.
+    func rememberPromptedPassword(_ password: String, for dialed: DatabaseConnection, typedFor destination: String) {
+        let storage = ConnectionStorage.shared
+        guard let stored = storage.loadConnections().first(where: { $0.id == dialed.id }),
+              stored.promptForPassword,
+              stored.credentialMode == .inline,
+              stored.username == dialed.username,
+              stored.dialedDestination.digest == destination,
+              storage.savePassword(password, for: dialed.id)
+        else { return }
+        storage.mutateConnections(ids: [dialed.id]) { $0.promptForPassword = false }
     }
 
     // A profile set to ask every time asks once for every connection on it. Any other answer is kept per
@@ -458,9 +527,6 @@ extension DatabaseManager {
         }
     }
 
-    /// The schema a connect can land on while it signs in, which the post-connect restore then finds it on: the one
-    /// the last session browsed, for an engine that restores it. None when the user's startup commands run, since
-    /// one of them may move the search path after the driver set it.
     func initialSchema(restoringLastSessionOf connection: DatabaseConnection, startupCommands: String?) -> String? {
         guard !Self.hasStartupCommands(startupCommands) else { return nil }
         let actions = PluginMetadataRegistry.shared.snapshot(for: connection.type)?.postConnectActions ?? []
@@ -475,10 +541,6 @@ extension DatabaseManager {
     // MARK: - Database / Schema Switching
 
     func switchDatabase(to database: String, for connectionId: UUID, persist: Bool = true) async throws {
-        /// An engine that browses no database has nothing to switch to, and asking anyway reached
-        /// the driver and surfaced its own "does not support database switching" as an alert on
-        /// every table click (#2262). Refusing rather than reporting success, because the caller
-        /// writes the toolbar's database on success.
         guard !database.isEmpty else {
             throw DatabaseError.unsupportedOperation
         }
@@ -526,6 +588,7 @@ extension DatabaseManager {
                     session.browseSchema = schema
                 }
             }
+            showBrowsedCatalog(connectionId)
             if persist, browsesSchemas {
                 appSettingsStorage.saveLastSchema(schema, for: connectionId)
             }
@@ -544,24 +607,12 @@ extension DatabaseManager {
         AppEvents.shared.browseContainerChanged.send(connectionId)
     }
 
-    /// Browses `database` on its own connection, for an engine that cannot change database on a live
-    /// connection but can open a second one to the same server.
-    ///
-    /// The connection being left is parked, not closed, so its transaction, temp tables and settings
-    /// stay where the user left them, and coming back to it is a swap rather than a connect. Only a
-    /// database never browsed before opens a connection, and that open happens before anything moves:
-    /// a server that refuses it (no access, too many connections) leaves the session as it was.
-    ///
-    /// `connection.database` follows the browsed database, as it did when a switch reconnected, so
-    /// every reconnect path keeps dialing the database on screen.
     private func moveBrowsingOntoLane(_ database: String, for connectionId: UUID) async throws {
         guard let session = session(for: connectionId), let leavingDriver = session.driver else {
             throw DatabaseError.notConnected
         }
         let leavingDatabase = session.resolvedBrowseDatabase
         guard database != leavingDatabase else { return }
-        /// A transport being rebuilt ends every connection dialed through it, the one this would
-        /// promote included, so the switch waits for the connection to come back.
         guard !MetadataConnectionPool.shared.isReplacingTransport(for: connectionId) else {
             throw DatabaseError.connectionFailed(Self.reconnectingSwitchMessage)
         }
@@ -597,8 +648,6 @@ extension DatabaseManager {
 
         _ = sessionLanes.unpark(database: database, for: connectionId)
         sessionLanes.park(leavingDriver, database: leavingDatabase, for: connectionId)
-        /// A parked connection may have died while nobody used it, so the first turn on it asks the
-        /// server again rather than trusting the answer the previous browsed connection earned.
         if freshlyOpened {
             lastVerifiedAt[connectionId] = Date()
         } else {
@@ -613,13 +662,9 @@ extension DatabaseManager {
             session.driver = target
             session.status = .connected
         }
-        /// The connection on screen is now one that answered, whatever the check on the database
-        /// just left concluded about that one.
         if freshlyOpened || sessionLanes.isFresh(target) {
             markSessionLive(connectionId)
         }
-        /// The saved schema is what the next launch restores on this connection, and the one on
-        /// file belongs to the database just left.
         appSettingsStorage.saveLastSchema(targetSchema, for: connectionId)
         showBrowsedCatalog(connectionId)
         Self.logger.info(
@@ -666,24 +711,6 @@ extension DatabaseManager {
         localized: "The connection is reconnecting. Switch databases again once it is back."
     )
 
-    /// Reopens the connection on `database`, for an engine that cannot change database on a live
-    /// connection.
-    ///
-    /// The session has to be pointed at the target before the attempt, because the reconnect
-    /// builds its connection from those very fields. A failed attempt therefore has to put them
-    /// back: leaving them on a database the connection never reached aims the next reconnect, and
-    /// the next launch, at a database the user only tried once and could not open.
-    ///
-    /// The whole move holds the session driver gate, as the in-place switch does. Those fields name
-    /// the target from the first line while the old driver stays installed until the reconnect
-    /// replaces it, so a lease that ran in between took a driver still on the previous database, or
-    /// one the reconnect was about to disconnect. Counting it as an operation keeps the monitor's
-    /// ping and a waiting lease's verification off the driver while it is being replaced.
-    ///
-    /// A switch can now wait for its turn. A disconnect fails every caller still waiting for one,
-    /// and the session the switch was asked on is checked again once the turn comes: a connection
-    /// closed and opened again is a new session, and moving it would switch, or disconnect, a
-    /// session nobody asked this of.
     private func reconnectOntoDatabase(_ database: String, for connectionId: UUID) async throws {
         let sessionStartedAt = session(for: connectionId)?.connectedAt
         try await sessionDriverGate.withExclusiveAccess(connectionId) {
@@ -760,16 +787,11 @@ extension DatabaseManager {
         )
     }
 
-    /// In the same turn as the session's browse cursor, so nothing reads one database's catalog under
-    /// another's name.
     private func showBrowsedCatalog(_ connectionId: UUID) {
         guard let session = session(for: connectionId), let scope = browseScope(for: connectionId) else { return }
         SchemaService.shared.show(scope: scope, type: session.connection.type)
     }
 
-    /// Moves the driver to the engine's default schema after a database switch.
-    /// Writing the session's schema without moving the driver leaves object listings
-    /// (driver schema) and table queries (session schema) on different schemas.
     private func resetSchema(on driver: any SchemaSwitchable, to defaultSchemaName: String?) async {
         guard let defaultSchemaName, !defaultSchemaName.isEmpty else { return }
         do {
@@ -788,10 +810,6 @@ extension DatabaseManager {
             throw DatabaseError.unsupportedOperation
         }
 
-        /// Counted as an operation, like every other turn on the session driver, so a scheduled
-        /// ping skips at its `queriesInFlight` guard instead of entering a driver that is not
-        /// thread-safe alongside this. Holding `sessionDriverGate` is not enough on its own: the
-        /// ping never asks for that gate.
         let gateKey = browsedGateKey(for: connectionId)
         try await sessionDriverGate.withExclusiveAccess(gateKey) {
             try await trackOperation(sessionId: connectionId) {
@@ -799,8 +817,6 @@ extension DatabaseManager {
                 guard session(for: connectionId)?.connectedAt == sessionStartedAt else {
                     throw CancellationError()
                 }
-                /// A database switch while this waited moved the browsed connection to another
-                /// database, whose schema this was never asked to change.
                 if let database = gateKey.database, session(for: connectionId)?.resolvedBrowseDatabase != database {
                     throw CancellationError()
                 }
@@ -812,6 +828,11 @@ extension DatabaseManager {
         }
         updateSession(connectionId) { session in
             session.browseSchema = schema
+        }
+        // Only a by-schema catalog is keyed by its schema; elsewhere the switch moves nothing the sidebar shows.
+        if let type = session(for: connectionId)?.connection.type,
+           pluginManager.databaseGroupingStrategy(for: type) == .bySchema {
+            showBrowsedCatalog(connectionId)
         }
         appSettingsStorage.saveLastSchema(schema, for: connectionId)
         AppEvents.shared.currentSchemaChanged.send(connectionId)
@@ -826,9 +847,6 @@ extension DatabaseManager {
         }
     }
 
-    /// Ends a session. The window that was showing it stays open, so the tabs are written to disk
-    /// first: `MainContentCoordinator.teardown()` clears them from memory and only the window-close
-    /// path saves on its way out, which is how a disconnect used to take a window's tabs with it.
     func disconnectSession(_ sessionId: UUID, origin: SessionDisconnectOrigin = .appManaged) async {
         // Before the lookup: closing the window of a connect that failed has no session to end, only the route.
         dialedConnections[sessionId] = nil
@@ -839,8 +857,6 @@ extension DatabaseManager {
             )
             return
         }
-        /// Two disconnects for one session would both run the whole teardown, and the second one's
-        /// tail would land after the user had already reconnected, tearing the new session down.
         guard !disconnectsInFlight.contains(sessionId) else {
             lifecycleLogger.info(
                 "[close] disconnectSession: already in flight connId=\(sessionId, privacy: .public)"
@@ -957,7 +973,6 @@ extension DatabaseManager {
         setSession(session, for: sessionId)
     }
 
-    /// Hides the login warning in every window on this session, until the next connect brings it back.
     func dismissConnectionWarning(for connectionId: UUID) {
         updateSession(connectionId) { $0.connectionWarning = nil }
     }
@@ -981,17 +996,6 @@ extension DatabaseManager {
         }
     }
 
-    /// Carries the fields a live session only ever *displays* across from storage, and nothing else.
-    ///
-    /// This used to reconcile `safeModeLevel` alone, so everything else stayed frozen at connect
-    /// time. `WorkspaceRailStore.resolve` reads `session.connection` for any live session, which
-    /// made a rename, a recolour or a new icon invisible in the rail until the next reconnect.
-    ///
-    /// The allowlist is deliberately narrow, and adopting the whole stored record instead would be
-    /// unsafe: `reconnectOntoDatabase` builds its reconnect from `session.connection`, so letting
-    /// an edited host, port, username or SSH config reach a live session would let the health
-    /// monitor silently reconnect an open window, with its tabs, to a different server. An edit to
-    /// those fields belongs to the next connect the user asks for, not to the one already running.
     private func adoptDisplayFields(
         from stored: DatabaseConnection,
         into session: ConnectionSession,
@@ -1029,13 +1033,7 @@ extension DatabaseManager {
         return adopted
     }
 
-    /// The user picking a level from the toolbar or the Database menu.
-    ///
-    /// Judged against the floor Agent mode raises as well as the connection's own, which the menu
-    /// offers from. The connection's own floor cannot see the mode, so a weaker level picked in Agent
-    /// mode used to be stored while the session was held at Alert: the pick changed nothing on
-    /// screen and came back as the user's level once the mode ended. `SafeModeStatus.accepts` is
-    /// the rule, and every choice it takes moves the level in force.
+    // Judged against the Assistant's floor too, or a weaker pick would be stored and change nothing on screen.
     func chooseSafeModeLevel(_ level: SafeModeLevel, for connectionId: UUID) {
         guard let connection = activeSessions[connectionId]?.connection,
               AgentModeSafeModeFloor.status(for: connection).accepts(level)
@@ -1043,11 +1041,7 @@ extension DatabaseManager {
         setSafeModeLevel(level, for: connectionId)
     }
 
-    /// Recomputes the level in force without touching the user's own choice.
-    ///
-    /// Agent mode raises a floor, and a floor is never written into the stored setting: leaving the
-    /// mode hands the user's level back with nothing to undo. The session's cached level is what the
-    /// execution gate reads, so it is the one thing that has to be refreshed.
+    // A floor is never written into the stored setting, so lowering the Assistant's level hands the user's back.
     func refreshSafeModeFloor(for connectionId: UUID) {
         guard var session = activeSessions[connectionId] else { return }
         let resolved = AgentModeSafeModeFloor.level(for: session.connection)
@@ -1084,10 +1078,7 @@ extension DatabaseManager {
     }
 
     internal func setSession(_ session: ConnectionSession, for connectionId: UUID) {
-        /// A session created while a window is already in Agent mode takes the level stored on the
-        /// connection, which is the user's own and may be Silent. Applying the floor only when the
-        /// mode is toggled therefore missed every session that appeared after the toggle, which is
-        /// the ordinary case: Agent mode is reachable while the connection is still dialling.
+        // A session that connects under an open Assistant conversation takes the floor here, not only on a level change.
         var session = session
         let floored = AgentModeSafeModeFloor.level(for: session.connection)
         if session.safeModeLevel != floored {
@@ -1102,10 +1093,6 @@ extension DatabaseManager {
         )
     }
 
-    /// Seeds the session entry before a window opens, so a window can resolve its connection and
-    /// show the connecting surface for an attempt it does not own. A connection opened from a
-    /// link or a database file is never in storage, so this is the only way the window can name
-    /// what it is connecting to.
     internal func registerPendingSession(_ connection: DatabaseConnection) {
         guard activeSessions[connection.id] == nil else { return }
         TransientConnectionLedger().recordIfTransient(connection, library: connectionStorage)
@@ -1121,10 +1108,6 @@ extension DatabaseManager {
         setSession(session, for: connection.id)
     }
 
-    /// Records the step and announces it, refusing both to an attempt that has been superseded.
-    /// A driver blocked in a C call outlives the attempt that started it and reports its steps
-    /// late, and a late step written over a newer attempt's is what a joining window would seed
-    /// itself from.
     internal func reportStage(_ stage: ConnectionStage, attempt: Int, for connectionId: UUID) {
         guard connectionAttempts.isCurrent(attempt, for: connectionId) else { return }
         connectionStages[connectionId] = stage
@@ -1133,23 +1116,16 @@ extension DatabaseManager {
         )
     }
 
-    /// Preparing the session is the app's own work and says nothing a reader can act on, with one
-    /// exception: it is also where their startup commands run, and a statement that hangs there
-    /// hangs the connect. Naming that case is the difference between a bar with no explanation and
-    /// one the reader knows to blame their own SQL for.
     private static func preparingSessionStage(for connection: DatabaseConnection) -> ConnectionStage {
         let commands = connection.startupCommands?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !commands.isEmpty else { return .preparingSession }
         return .custom(String(localized: "Waiting for your startup commands"))
     }
 
-    /// The step an in-flight connect last reported, or nil when none is running.
     internal func currentStage(for connectionId: UUID) -> ConnectionStage? {
         connectionStages[connectionId]
     }
 
-    /// Ends the record with the attempt. A settled connect has no step, and leaving the last one
-    /// behind would seed the next window that opens on this connection with a stale one.
     internal func clearConnectionStage(for connectionId: UUID) {
         connectionStages.removeValue(forKey: connectionId)
     }
@@ -1174,6 +1150,29 @@ extension DatabaseManager {
             let dialled = try await resolvingRDSEndpointAlias(of: resolved, trigger: trigger)
             guard !isAttemptCancelled(attempt, for: connection.id) else { throw CancellationError() }
             return (resolved, dialled)
+        } catch {
+            finalizeConnectionFailure(
+                for: connection.id,
+                cancelled: isAttemptCancelled(attempt, for: connection.id),
+                error: error,
+                attempt: attempt
+            )
+            throw error
+        }
+    }
+
+    // Checked again after the script and the password prompts, which can each take a while: a shared row's tunnel dials
+    // the SSH chain this approves, and a chain or SSH profile that changed since the first check asks again.
+    private func reapprovedSSHChain(
+        for connection: DatabaseConnection,
+        trigger: ConnectTrigger,
+        attempt: Int
+    ) async throws -> ResolvedSSHChain? {
+        guard connection.isSharedRow else { return nil }
+        do {
+            let chain = try await localCredentialConsent.check(connection, trigger: trigger)
+            guard !isAttemptCancelled(attempt, for: connection.id) else { throw CancellationError() }
+            return chain
         } catch {
             finalizeConnectionFailure(
                 for: connection.id,
@@ -1226,6 +1225,7 @@ extension DatabaseManager {
     private func buildEffectiveConnectionReportingStages(
         for resolvedConnection: DatabaseConnection,
         sshPasswordOverride: String?,
+        approvedSSHChain: ResolvedSSHChain?,
         pinnedSSHRoute: ConnectionDestination.Tunnel,
         deadline: ConnectionDeadline,
         attempt: (number: Int, connectionId: UUID)
@@ -1236,6 +1236,7 @@ extension DatabaseManager {
             try await buildEffectiveConnection(
                 for: resolvedConnection,
                 sshPasswordOverride: sshPasswordOverride,
+                approvedSSHChain: approvedSSHChain,
                 pinnedSSHRoute: pinnedSSHRoute,
                 deadline: deadline,
                 ownsAttempt: { !self.isAttemptCancelled(attempt.number, for: attempt.connectionId) }
@@ -1243,8 +1244,6 @@ extension DatabaseManager {
         }
     }
 
-    /// Handed to a driver, so it is called from whatever thread the handshake runs on and has
-    /// to hop back before touching the main-actor event bus.
     internal func stageReporter(for connectionId: UUID, attempt: Int) -> ConnectionStageReporter {
         { stage in
             Task { @MainActor in
@@ -1323,9 +1322,6 @@ extension DatabaseManager {
     }
 
     #if DEBUG
-    /// Stands in for a completed connect, so it stamps what a completed connect stamps. Without
-    /// the timestamp every injected session reads as never having answered, and the first scoped
-    /// operation in a test pays a check that production would never make.
     internal func injectSession(_ session: ConnectionSession, for connectionId: UUID) {
         setSession(session, for: connectionId)
         markSessionVerified(connectionId)
@@ -1335,4 +1331,19 @@ extension DatabaseManager {
         removeSessionEntry(for: connectionId)
     }
     #endif
+}
+
+// What the connect-time password prompt did in one dial, so a refusal can ask again and a success can remember it.
+internal final class PasswordPromptRecord: @unchecked Sendable {
+    @TaskLocal static var current: PasswordPromptRecord?
+
+    let refused: Bool
+    var asked = false
+    var remember = false
+    // Where the connection dialed when the prompt asked, the place the password was typed for.
+    var destination: String?
+
+    init(refused: Bool) {
+        self.refused = refused
+    }
 }

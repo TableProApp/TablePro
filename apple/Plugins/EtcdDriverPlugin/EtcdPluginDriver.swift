@@ -48,6 +48,10 @@ final class EtcdPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         lock.withLock { _serverVersion }
     }
 
+    var serverIdentity: PluginServerIdentity? {
+        lock.withLock { _httpClient == nil ? nil : PluginServerIdentity(product: "etcd", version: _serverVersion) }
+    }
+
     var supportsTransactions: Bool { false }
 
     var capabilities: PluginCapabilities {
@@ -392,10 +396,7 @@ final class EtcdPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     func fetchTableMetadata(table: String, schema: String?) async throws -> PluginTableMetadata {
-        PluginTableMetadata(
-            tableName: table,
-            engine: "etcd v3"
-        )
+        PluginTableMetadata(tableName: table)
     }
 
     func fetchDatabases() async throws -> [String] {
@@ -681,7 +682,7 @@ final class EtcdPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             )
         case .targetExists:
             throw EtcdGuardedWriteRefusal(message: String(
-                format: String(localized: "A key named '%@' already exists."),
+                format: String(localized: "A key named “%@” already exists."),
                 EtcdCommandText.text(key) ?? EtcdCommandText.quoted(key)
             ))
         case .sourceChanged:

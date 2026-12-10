@@ -523,10 +523,10 @@ struct QuickSwitcherViewModelTests {
         #expect(vm.selectedItem()?.name == "Track")
     }
 
-    /// The previous selection surviving the refilter is not evidence that it is still wanted. Here
-    /// it survives on its own name, and in the Connections scope it survives on the connection path
-    /// every subtitle carries, which is what shipped: the list ranked Invoice first while the
-    /// highlight stayed on the row typed before it, and Return opened that one.
+    // The previous selection surviving the refilter is not evidence that it is still wanted. Here
+    // it survives on its own name, and in the Connections scope it survives on the connection path
+    // every subtitle carries, which is what shipped: the list ranked Invoice first while the
+    // highlight stayed on the row typed before it, and Return opened that one.
     @Test("A new query moves the selection off a row that still matches")
     func newQueryMovesSelectionOffAStillMatchingRow() async throws {
         let target = QuickSwitcherTarget(
@@ -557,9 +557,9 @@ struct QuickSwitcherViewModelTests {
         #expect(vm.selectedItem()?.name == "Invoice")
     }
 
-    /// The counterpart guard. A catalog that reloads underneath an open panel refilters with the
-    /// same query, and taking the user's arrow keys back to the top of the list on every reload
-    /// would make the panel unusable while connections are still loading.
+    // The counterpart guard. A catalog that reloads underneath an open panel refilters with the
+    // same query, and taking the user's arrow keys back to the top of the list on every reload
+    // would make the panel unusable while connections are still loading.
     @Test("A refilter with the same query keeps the selection")
     func refilterWithSameQueryKeepsSelection() async throws {
         let target = QuickSwitcherTarget(
@@ -990,86 +990,21 @@ struct QuickSwitcherViewModelTests {
         #expect(vm.selectedItemId == vm.flatItems.first?.id)
     }
 
-    @Test("listHeight is zero when there are no items")
-    func listHeightZeroWhenEmpty() async {
-        let vm = makeViewModel(items: [])
-        await vm.flushPendingFilter()
-        #expect(vm.listHeight(rowHeight: 30, headerHeight: 28, maxVisibleRows: 9) == 0)
-    }
-
-    @Test("listHeight for a single filtered result is one row")
-    func listHeightSingleFilteredRow() async throws {
-        let vm = makeViewModel(items: [QuickSwitcherItem(frecencyKey: "t1", name: "users", kind: .table, subtitle: "")])
-        vm.searchText = "users"
-        await vm.flushPendingFilter()
-        #expect(vm.groups.first?.header == nil)
-        #expect(vm.listHeight(rowHeight: 30, headerHeight: 28, maxVisibleRows: 9) == 30)
-    }
-
-    @Test("listHeight at the row cap shows every row")
-    func listHeightAtCap() async throws {
-        var items: [QuickSwitcherItem] = []
-        for index in 0..<9 {
-            items.append(QuickSwitcherItem(frecencyKey: "t\(index)", name: "tbl_\(index)", kind: .table, subtitle: ""))
-        }
-        let vm = makeViewModel(items: items)
-        vm.searchText = "tbl"
-        await vm.flushPendingFilter()
-        #expect(vm.flatItems.count == 9)
-        #expect(vm.listHeight(rowHeight: 30, headerHeight: 28, maxVisibleRows: 9) == 270)
-    }
-
-    @Test("listHeight caps at maxVisibleRows when results overflow")
-    func listHeightCapsWhenOverflowing() async throws {
-        var items: [QuickSwitcherItem] = []
-        for index in 0..<20 {
-            items.append(QuickSwitcherItem(frecencyKey: "t\(index)", name: "tbl_\(index)", kind: .table, subtitle: ""))
-        }
-        let vm = makeViewModel(items: items)
-        vm.searchText = "tbl"
-        await vm.flushPendingFilter()
-        #expect(vm.flatItems.count == 20)
-        #expect(vm.listHeight(rowHeight: 30, headerHeight: 28, maxVisibleRows: 9) == 270)
-    }
-
-    @Test("listHeight for a browse scope counts section headers")
-    func listHeightCountsSectionHeaders() async {
-        let vm = makeViewModel(items: sampleItems())
-        vm.scope = .tables
-        await vm.flushPendingFilter()
-        #expect(vm.groups.filter { $0.header != nil }.count == 2)
-        #expect(vm.flatItems.count == 3)
-        #expect(vm.listHeight(rowHeight: 30, headerHeight: 28, maxVisibleRows: 9) == 146)
-    }
-
     @Test("A recorded selection adds a Recent header and row to the empty-query view")
-    func listHeightIncludesRecentHeader() async {
+    func recordedSelectionAddsRecentSection() async {
         let suite = makeDefaults()
         let connectionId = UUID()
         let items = sampleItems()
         let vm = makeViewModel(items: items, connectionId: connectionId, defaults: suite)
         await vm.flushPendingFilter()
-        #expect(vm.listHeight(rowHeight: 30, headerHeight: 28, maxVisibleRows: 100) == 0)
+        #expect(vm.groups.isEmpty)
         vm.recordSelection(items[0])
 
         let vm2 = QuickSwitcherViewModel(connectionId: connectionId, services: .live, defaults: suite)
         vm2.allItems = items
         await vm2.flushPendingFilter()
-        #expect(vm2.listHeight(rowHeight: 30, headerHeight: 28, maxVisibleRows: 100) == 58)
-    }
-
-    @Test("listHeight clamps to the cap when sections and rows overflow")
-    func listHeightClampsWithHeaders() async {
-        var items: [QuickSwitcherItem] = []
-        for index in 0..<30 {
-            items.append(QuickSwitcherItem(frecencyKey: "t\(index)", name: "table_\(index)", kind: .table, subtitle: ""))
-            items.append(QuickSwitcherItem(frecencyKey: "v\(index)", name: "view_\(index)", kind: .view, subtitle: "View"))
-        }
-        let vm = makeViewModel(items: items)
-        vm.scope = .tables
-        await vm.flushPendingFilter()
-        #expect(vm.groups.filter { $0.header != nil }.count >= 2)
-        #expect(vm.listHeight(rowHeight: 30, headerHeight: 28, maxVisibleRows: 9) == 270)
+        #expect(vm2.groups.map(\.header) == [String(localized: "Recent")])
+        #expect(vm2.flatItems.map(\.id) == [items[0].id])
     }
 
     @Test("isLoading is true until the first load finishes")
@@ -1078,8 +1013,8 @@ struct QuickSwitcherViewModelTests {
         #expect(vm.isLoading)
     }
 
-    /// The panel used to state `No results for "us"` for the whole catalog fetch, because
-    /// `isLoading` had no reader and an empty result set reads the same either way.
+    // The panel used to state `No results for "us"` for the whole catalog fetch, because
+    // `isLoading` had no reader and an empty result set reads the same either way.
     @Test("A search typed before the catalog arrives reports loading, not no results")
     func searchDuringInitialLoadReportsLoading() {
         let vm = QuickSwitcherViewModel(connectionId: UUID(), services: .live, defaults: makeDefaults())
@@ -1088,9 +1023,9 @@ struct QuickSwitcherViewModelTests {
         #expect(vm.isLoadingResults)
     }
 
-    /// The All scope with an empty search shows only Recent, which is resolved against the catalog,
-    /// and the user has not asked for anything yet, so a spinner there would fire on every
-    /// presentation for a list nobody is waiting on.
+    // The All scope with an empty search shows only Recent, which is resolved against the catalog,
+    // and the user has not asked for anything yet, so a spinner there would fire on every
+    // presentation for a list nobody is waiting on.
     @Test("An empty search in the All scope reports no loading while the catalog arrives")
     func emptySearchInAllScopeReportsNoLoading() {
         let vm = QuickSwitcherViewModel(connectionId: UUID(), services: .live, defaults: makeDefaults())
@@ -1098,9 +1033,9 @@ struct QuickSwitcherViewModelTests {
         #expect(!vm.isLoadingResults)
     }
 
-    /// A scope other than All lists its whole contents with an empty search, so it does wait.
-    /// Every narrowed scope, not just the first one: the carve-out is All's alone, and nothing else
-    /// would catch a future change that special-cases another scope beside it.
+    // A scope other than All lists its whole contents with an empty search, so it does wait.
+    // Every narrowed scope, not just the first one: the carve-out is All's alone, and nothing else
+    // would catch a future change that special-cases another scope beside it.
     @Test("An empty search in a narrowed scope reports loading")
     func emptySearchInNarrowedScopeReportsLoading() {
         let vm = QuickSwitcherViewModel(connectionId: UUID(), services: .live, defaults: makeDefaults())
@@ -1110,8 +1045,8 @@ struct QuickSwitcherViewModelTests {
         }
     }
 
-    /// Whitespace is not a search. Trimming has to happen before the emptiness test or a stray
-    /// space opens the result surface with a spinner in it.
+    // Whitespace is not a search. Trimming has to happen before the emptiness test or a stray
+    // space opens the result surface with a spinner in it.
     @Test("A whitespace-only search in the All scope reports no loading")
     func whitespaceSearchInAllScopeReportsNoLoading() {
         let vm = QuickSwitcherViewModel(connectionId: UUID(), services: .live, defaults: makeDefaults())
@@ -1119,8 +1054,8 @@ struct QuickSwitcherViewModelTests {
         #expect(!vm.isLoadingResults)
     }
 
-    /// Ranking runs off the main actor behind a debounce, so the catalog arriving is not the same
-    /// moment the results do. That gap showed the same wrong "no results" message.
+    // Ranking runs off the main actor behind a debounce, so the catalog arriving is not the same
+    // moment the results do. That gap showed the same wrong "no results" message.
     @Test("The sort that follows the catalog is still reported as loading")
     func filteringAfterCatalogArrivesReportsLoading() async {
         let vm = makeViewModel(items: sampleItems())
@@ -1131,8 +1066,8 @@ struct QuickSwitcherViewModelTests {
         await vm.flushPendingFilter()
         #expect(!vm.isFiltering)
         #expect(!vm.isLoadingResults)
-        /// Without this the assertions after the flush are the same as the genuine-miss test below,
-        /// so the case would pass vacuously if `sampleItems()` ever stopped matching "user".
+        // Without this the assertions after the flush are the same as the genuine-miss test below,
+        // so the case would pass vacuously if `sampleItems()` ever stopped matching "user".
         #expect(!vm.flatItems.isEmpty, "the query this test is about does match something")
     }
 

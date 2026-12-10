@@ -384,7 +384,9 @@ nonisolated final class ImportRun: @unchecked Sendable {
         ) {
             return reason
         }
-        guard liveLevel.requiresConfirmation, !request.safeModeLevel.requiresConfirmation else { return nil }
+        let asksMore = (liveLevel.requiresConfirmation && !request.safeModeLevel.requiresConfirmation)
+            || (liveLevel.asksForProof && !request.safeModeLevel.asksForProof)
+        guard asksMore else { return nil }
         return String(localized: "Safe Mode on this connection changed. Start the import again.")
     }
 

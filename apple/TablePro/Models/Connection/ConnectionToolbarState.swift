@@ -101,6 +101,13 @@ final class ConnectionToolbarState: ObservableObject {
         queryTimings[tabId]
     }
 
+    // A Run expands the results pane, which is usually already open, so the unguarded write woke the
+    // whole toolbar on every Run for no change.
+    func expandResults() {
+        guard isResultsCollapsed else { return }
+        isResultsCollapsed = false
+    }
+
     /// Closing a tab takes its duration with it, or the dictionary grows for the window's life.
     func forgetQueryTimings(keeping openTabIds: Set<UUID>) {
         queryTimings = queryTimings.filter { openTabIds.contains($0.key) }
@@ -126,6 +133,9 @@ final class ConnectionToolbarState: ObservableObject {
     /// stays as the answer to "is anything staged" that its thirty-odd readers already ask; this is
     /// the same question answered with the kind attached, written by the same one function.
     @Published var pendingChange: PendingChangeKind?
+
+    // How many changes Save writes, when that is one number; nil keeps the plain verb.
+    @Published var pendingChangeCount: Int?
 
     /// Whether there are pending data grid changes (for SQL preview button)
     @Published var hasDataPendingChanges: Bool = false

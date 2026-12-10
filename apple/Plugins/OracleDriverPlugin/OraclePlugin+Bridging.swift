@@ -50,6 +50,20 @@ nonisolated extension OracleRawResult {
     }
 }
 
+nonisolated extension DriverConnectionConfig {
+    var oracleListenerRedirects: OracleListenerRedirects {
+        OracleListenerRedirects.forDial(
+            throughTunnel: tunneledServerName != nil,
+            openForward: openForward.map { open in
+                { @Sendable host, port in
+                    let endpoint = try await open(host, port)
+                    return (endpoint.host, endpoint.port)
+                }
+            }
+        )
+    }
+}
+
 nonisolated extension SSLConfiguration {
     func oracleTLSDescription(serverName: String?) -> OracleTLSDescription {
         OracleTLSDescription(

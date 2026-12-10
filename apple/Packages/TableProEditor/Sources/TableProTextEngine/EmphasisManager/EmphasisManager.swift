@@ -61,7 +61,22 @@ public final class EmphasisManager {
         }
     }
 
+    /// A group whose emphases are kept as a sorted range set, with a layer built only for the ones overlapping the
+    /// laid-out region. A document can hold tens of thousands of search matches; a layer for each, walked on every
+    /// layout pass, is what this group exists to avoid.
+    private final class WindowedEmphasisGroup {
+        /// Sorted by `range.location`, non-overlapping.
+        var emphases: [Emphasis]
+        /// The materialized layers, keyed by their emphasis's index in ``emphases``.
+        var layers: [Int: EmphasisLayer] = [:]
+
+        init(_ emphases: [Emphasis]) {
+            self.emphases = emphases
+        }
+    }
+
     private var emphasisGroups: [String: [EmphasisLayer]] = [:]
+    private var windowedGroups: [String: WindowedEmphasisGroup] = [:]
     private static let activeColor: NSColor = .findHighlightColor
     private static let activeTextColor: NSColor = .black
     private static let inactiveColor: NSColor = .unemphasizedSelectedTextBackgroundColor
@@ -150,6 +165,28 @@ public final class EmphasisManager {
         replaceEmphases(newEmphases, for: id)
     }
 
+    /// Installs a large set of emphases as a windowed group.
+    ///
+    /// Layers are built only for the emphases overlapping the laid-out region and recycled as it moves, so the cost
+    /// of showing them tracks the viewport, not the match count. Used for search matches; the per-layer calls above
+    /// are for the handful of emphases that are all on screen at once.
+    /// - Parameters:
+    ///   - emphases: The emphases to show, sorted by `range.location` and non-overlapping.
+    ///   - id: The group identifier.
+    public func setWindowedEmphases(_ emphases: [Emphasis], for id: String) {
+        removeEmphases(for: id)
+        guard !emphases.isEmpty else { return }
+
+        if originalSelectionColor == nil {
+            originalSelectionColor = textView?.selectionManager.selectionBackgroundColor ?? .selectedTextBackgroundColor
+        }
+
+        let group = WindowedEmphasisGroup(emphases)
+        windowedGroups[id] = group
+        handleSelections(for: emphases)
+        reconcileWindow(group)
+    }
+
     /// Removes all emphases for the given group.
     /// - Parameter id: The group identifier
     public func removeEmphases(for id: String) {
@@ -159,13 +196,22 @@ public final class EmphasisManager {
         }
         emphasisGroups[id] = nil
 
+        if let windowed = windowedGroups[id] {
+            windowed.layers.values.forEach { layer in
+                toolTips.unregister(layer.layer, in: textView)
+                layer.removeLayers()
+            }
+            windowedGroups[id] = nil
+        }
+
         textView?.layer?.layoutIfNeeded()
     }
 
     /// Removes all emphases for all groups.
     public func removeAllEmphases() {
-        emphasisGroups.keys.forEach { removeEmphases(for: $0) }
+        Set(emphasisGroups.keys).union(windowedGroups.keys).forEach { removeEmphases(for: $0) }
         emphasisGroups.removeAll()
+        windowedGroups.removeAll()
 
         // Restore original selection emphasizing
         if let originalColor = originalSelectionColor {
@@ -178,17 +224,22 @@ public final class EmphasisManager {
     /// - Parameter id: The group identifier
     /// - Returns: Array of emphases in the group
     public func getEmphases(for id: String) -> [Emphasis] {
-        emphasisGroups[id, default: []].map(\.emphasis)
+        if let windowed = windowedGroups[id] {
+            return windowed.emphases
+        }
+        return emphasisGroups[id, default: []].map(\.emphasis)
     }
 
     /// Every emphasis holds its colors resolved for one appearance, so they are resolved again when the text view's
     /// appearance, accent, highlight or contrast changes.
     public func refreshColors() {
         withoutImplicitAnimations {
-            forEachEmphasisLayer { emphasisLayer in
-                applyColors(of: emphasisLayer.emphasis, to: emphasisLayer.layer)
-                refreshTextLayer(of: emphasisLayer)
+            let recolor = { (emphasisLayer: EmphasisLayer) in
+                self.applyColors(of: emphasisLayer.emphasis, to: emphasisLayer.layer)
+                self.refreshTextLayer(of: emphasisLayer)
             }
+            forEachEmphasisLayer(recolor)
+            forEachWindowedLayer(recolor)
         }
     }
 
@@ -236,6 +287,10 @@ public final class EmphasisManager {
             }
             hasPendingGeometryUpdates = pendingRemains
         }
+        for group in windowedGroups.values {
+            group.layers.values.forEach { $0.needsGeometryUpdate = true }
+            reconcileWindow(group)
+        }
     }
 
     /// Brings the emphasis layers a layout pass moved back over their text.
@@ -247,7 +302,15 @@ public final class EmphasisManager {
     func layoutDidUpdate(_ update: TextLayoutUpdate) {
         if let invalidatedRange = update.invalidatedRange {
             markNeedsGeometryUpdate(in: invalidatedRange)
+            markWindowedStale(in: invalidatedRange)
         }
+
+        // Windowed groups keep no per-layer pending flag at this level: a scroll lays out newly exposed lines and
+        // their matches enter the window here, with no invalidation. Reconcile is an interval query, not a walk.
+        for group in windowedGroups.values {
+            reconcileWindow(group)
+        }
+
         guard hasPendingGeometryUpdates else { return }
 
         withoutImplicitAnimations {
@@ -293,6 +356,106 @@ public final class EmphasisManager {
             }
         }
     }
+
+    private func forEachWindowedLayer(_ body: (EmphasisLayer) -> Void) {
+        for group in windowedGroups.values {
+            for emphasisLayer in group.layers.values {
+                body(emphasisLayer)
+            }
+        }
+    }
+
+    // MARK: - Windowed Groups
+
+    /// Brings a windowed group's layers into step with the laid-out region: a layer for each emphasis now in the
+    /// window, none for those outside it, and fresh geometry for any marked stale. One interval query, no walk of
+    /// the whole set.
+    private func reconcileWindow(_ group: WindowedEmphasisGroup) {
+        let visible = windowRange().map { windowedIndices(group, overlapping: $0) } ?? 0..<group.emphases.count
+        withoutImplicitAnimations {
+            for index in Array(group.layers.keys) where !visible.contains(index) {
+                if let layer = group.layers[index] {
+                    toolTips.unregister(layer.layer, in: textView)
+                    layer.removeLayers()
+                }
+                group.layers[index] = nil
+            }
+            for index in visible {
+                if let layer = group.layers[index] {
+                    if layer.needsGeometryUpdate {
+                        updateGeometry(of: layer)
+                    }
+                } else {
+                    group.layers[index] = createEmphasisLayer(for: group.emphases[index])
+                }
+            }
+        }
+    }
+
+    private func markWindowedStale(in range: NSRange) {
+        for group in windowedGroups.values {
+            for (index, layer) in group.layers where group.emphases[index].range.overlaps(range) {
+                layer.needsGeometryUpdate = true
+            }
+        }
+    }
+
+    /// The document span a windowed group's layers are kept for: the visible rect, padded by the layout padding so a
+    /// small scroll finds its highlights already built. `nil` when there is no viewport to read, which makes the
+    /// caller fall back to the whole set.
+    private func windowRange() -> NSRange? {
+        guard let textView, let layoutManager = textView.layoutManager, textView.textStorage.length > 0 else {
+            return nil
+        }
+        var rect = textView.visibleRect
+        if rect.isEmpty {
+            rect = textView.bounds
+        }
+        guard !rect.isEmpty else { return nil }
+        rect = rect.insetBy(dx: 0, dy: -layoutManager.verticalLayoutPadding)
+        // Fragments, not whole logical lines: one line wrapped across many screens would otherwise window to the whole
+        // line and build a layer for every match on it. Same result as `textRange` for a line with one fragment.
+        return layoutManager.fragmentTextRange(covering: rect)
+    }
+
+    /// The contiguous slice of a sorted, non-overlapping emphasis array that overlaps `range`.
+    private func windowedIndices(_ group: WindowedEmphasisGroup, overlapping range: NSRange) -> Range<Int> {
+        let emphases = group.emphases
+        guard !emphases.isEmpty else { return 0..<0 }
+
+        // First emphasis whose end is past the range's start.
+        var low = 0
+        var high = emphases.count
+        while low < high {
+            let mid = (low + high) / 2
+            if NSMaxRange(emphases[mid].range) <= range.location {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        let start = low
+
+        // First emphasis whose start is at or past the range's end.
+        let rangeEnd = NSMaxRange(range)
+        high = emphases.count
+        while low < high {
+            let mid = (low + high) / 2
+            if emphases[mid].range.location < rangeEnd {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        return start..<low
+    }
+
+#if DEBUG
+    /// The number of materialized layers in a windowed group, so a test can prove only the viewport is built.
+    func windowedLayerCount(for id: String) -> Int {
+        windowedGroups[id]?.layers.count ?? 0
+    }
+#endif
 
     /// Runs `body` with Core Animation's implicit actions off.
     ///

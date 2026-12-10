@@ -459,6 +459,16 @@
 		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key>
+			<string>com.tablepro.dashboard-tile</string>
+			<key>UTTypeDescription</key>
+			<string>TablePro Dashboard Tile</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
 			<string>com.tablepro.beancount</string>
 			<key>UTTypeDescription</key>
 			<string>Beancount Ledger</string>

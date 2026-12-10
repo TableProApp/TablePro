@@ -9,13 +9,15 @@
 //
 
 import Foundation
+import os
 import TableProPluginKit
 import TableProPostgreSQLCore
 
 final class CockroachPluginDriver: LibPQBackedDriver, @unchecked Sendable {
     let core: LibPQDriverCore
 
-    private var cachedServerVersion: String?
+    // Written by the connect's probe and read on the main thread.
+    private let reportedVersion = OSAllocatedUnfairLock<String?>(initialState: nil)
 
     /// CockroachDB's `pg_catalog` is a compatibility shim and `aclexplode` only became a builtin in
     /// v22.2, so the schema ACL is not read here. The owner and the comment still are.
@@ -53,12 +55,22 @@ final class CockroachPluginDriver: LibPQBackedDriver, @unchecked Sendable {
     private func probeServerVersion() async {
         if let result = try? await core.executeCatalogRead("SELECT pg_catalog.version()"),
            let version = result.rows.first?.first?.asText {
-            cachedServerVersion = version
+            reportedVersion.withLock { $0 = version }
         }
     }
 
     var serverVersion: String? {
-        cachedServerVersion ?? core.serverVersion
+        reportedVersion.withLock { $0 } ?? core.serverVersion
+    }
+
+    var serverIdentity: PluginServerIdentity? {
+        guard core.serverVersionNumber > 0 else { return nil }
+        let reported = reportedVersion.withLock { $0 }
+        return PluginServerIdentity(
+            product: "CockroachDB",
+            version: reported.flatMap(PostgreSQLServerRelease.cockroachVersion(fromVersionText:)),
+            report: reported
+        )
     }
 
     // MARK: - Schema
@@ -178,8 +190,10 @@ final class CockroachPluginDriver: LibPQBackedDriver, @unchecked Sendable {
     }
 
     func fetchTableMetadata(table: String, schema: String?) async throws -> PluginTableMetadata {
-        let comment = try await fetchRelationComment(table: table, schema: schema ?? core.currentSchema)
-        return PluginTableMetadata(tableName: table, comment: comment, engine: "CockroachDB")
+        let result = try await catalogRead(
+            CockroachRelationSQL.relationCommentQuery(name: table, schema: schema ?? core.currentSchema)
+        )
+        return PluginTableMetadata(tableName: table, comment: result.rows.first?.first?.asText?.nilIfEmpty)
     }
 
     // COMMENT ON names no VIEW: https://docs.cockroachlabs.com/docs/stable/comment-on

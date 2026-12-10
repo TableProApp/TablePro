@@ -21,14 +21,20 @@ internal struct AccountState: Equatable, Sendable {
     var serverLicense: AccountServerLicense?
     // The core's gate for each feature, as it answered at the last change.
     var features: [ProFeature: ProFeatureAccess] = [:]
+    // The plan code the server's catalog says unlocks each feature, which a gate names.
+    var plans: [ProFeature: String] = [:]
     // When this Mac last heard from the server that the entitlement holds.
     var verifiedAt: Date?
     // False until the core has read the last run's sign-in: a change before then is no sign-in or server change.
     var isRestored = false
     // The core's id of the sign-in; what the app keeps for a sign-in goes with it.
     var sessionID: String?
+    // Nil signed out, and after a launch until the first refresh says it.
+    var signInMethod: AccountSignInMethod?
     // Why the last sign-in ended when the person did not end it; nil once signed in again.
     var signedOutBy: AccountSignOutCause?
+    // The core's answer, which losing the network, a lapsed plan or the device limit cannot undo.
+    var hasPaid = false
 }
 
 // Whether the person in front of the app has paid, which losing the network cannot undo.
@@ -80,19 +86,17 @@ internal final class FeatureAccess: ObservableObject {
         state.entitlement.flatMap { $0.isValid(at: now()) ? $0 : nil }
     }
 
+    // TablePro Sync's server lists a license key's sign-in no personal scope and takes no key from it, whatever the plan
+    // includes (core/docs/decisions/0112-a-license-key-s-sign-in-says-so-and-the-account-sign-in-replaces-it.md).
     nonisolated static func resolve(_ feature: ProFeature, state: AccountState) -> ProFeatureAccess {
-        state.features[feature] ?? (state.isSignedIn ? .refreshFailed : .signedOut)
+        let access = state.features[feature] ?? (state.isSignedIn ? .refreshFailed : .signedOut)
+        if feature == .serviceSync, access == .available, state.signInMethod == .licenseKey {
+            return .interactiveSignInRequired
+        }
+        return access
     }
 
-    // A lapsed entitlement still names its licenses: someone offline past expiry has still paid. A company server's
-    // people are covered by its organization's license.
     nonisolated static func resolveSupportAudience(state: AccountState) -> SupportAudience {
-        if !state.server.isProduction {
-            return .supporter
-        }
-        if let entitlement = state.entitlement, !entitlement.licenses.isEmpty {
-            return .supporter
-        }
-        return .prospect
+        state.hasPaid ? .supporter : .prospect
     }
 }

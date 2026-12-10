@@ -8,7 +8,6 @@ internal struct DataSettingsEntry: View {
             dataGrid: context.settings.dataGridSlice,
             valueColors: context.settings.valueColorsSlice,
             editor: context.settings.editorSlice,
-            typography: context.settings.typographySlice,
             history: context.settings.historySlice
         )
     }

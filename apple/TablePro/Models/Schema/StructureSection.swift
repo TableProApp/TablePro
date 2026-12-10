@@ -22,15 +22,43 @@ enum StructureSection: String, CaseIterable, Hashable {
     }
 }
 
+// The Structure view's second-level switcher: one item per kind of definition, each a full-height grid, then the
+// read-only panes.
 enum StructurePane: String, CaseIterable, Hashable {
-    case definition
+    case columns
+    case indexes
+    case foreignKeys
+    case checkConstraints
     case triggers
     case ddl
     case parts
 
+    init(_ section: StructureSection) {
+        switch section {
+        case .columns: self = .columns
+        case .indexes: self = .indexes
+        case .foreignKeys: self = .foreignKeys
+        case .checkConstraints: self = .checkConstraints
+        }
+    }
+
+    // The definitions this item edits, nil for a read-only pane.
+    var section: StructureSection? {
+        switch self {
+        case .columns: .columns
+        case .indexes: .indexes
+        case .foreignKeys: .foreignKeys
+        case .checkConstraints: .checkConstraints
+        case .triggers, .ddl, .parts: nil
+        }
+    }
+
     var displayName: String {
         switch self {
-        case .definition: String(localized: "Definition")
+        case .columns: String(localized: "Columns")
+        case .indexes: String(localized: "Indexes")
+        case .foreignKeys: String(localized: "Foreign Keys")
+        case .checkConstraints: String(localized: "Checks")
         case .triggers: String(localized: "Triggers")
         case .ddl: "DDL"
         case .parts: "Parts"

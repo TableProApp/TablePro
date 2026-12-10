@@ -70,6 +70,7 @@ internal final class TeamKeysModel: ObservableObject {
     private var changeObserver: AnyCancellable?
     // A load still out when a newer one starts lands nowhere, so a slow answer never overwrites a newer one.
     private var generation = 0
+    private var passing = false
 
     init(team: TeamKeysTeam, service: any TeamKeysService, changes: AnyPublisher<Void, Never>) {
         self.team = team
@@ -132,6 +133,23 @@ internal final class TeamKeysModel: ObservableObject {
         } catch {
             Self.logger.error("Could not read the credentials to rotate: \(error.publicLogShape, privacy: .public)")
         }
+    }
+
+    // As the page opens, and its Try Again: what this Mac holds, then one pass while it has not read the team, as right
+    // after the web portal made it, so the page offers no key action it would refuse (E2E O5). One pass at a time.
+    func refresh() async {
+        await load()
+        guard snapshot?.rosterKnown == false, !passing else { return }
+        passing = true
+        defer { passing = false }
+        do {
+            try await service.syncKeysNow()
+        } catch {
+            Self.logger.notice("The pass for the team keys page did not run: \(error.publicLogShape, privacy: .public)")
+            loadFailure = TeamKeysFailureText.message(error)
+            return
+        }
+        await load()
     }
 
     func createKeys() async {

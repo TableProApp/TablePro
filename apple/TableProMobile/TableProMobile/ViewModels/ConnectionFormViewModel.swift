@@ -28,6 +28,7 @@ final class ConnectionFormViewModel {
         let message: String
         let recovery: String?
         var suggestedOracleMode: OracleConnectionOptions.IdentifierMode?
+        var serverVersion: String?
     }
 
     nonisolated enum PendingDatabaseFile: Equatable, Sendable {
@@ -79,7 +80,8 @@ final class ConnectionFormViewModel {
 
     // Organization
     var groupId: UUID?
-    var tagId: UUID?
+    var tagIds: [UUID] = []
+    var environment: ConnectionEnvironment = .none
     var iconName: String?
     var safeModeLevel: SafeModeLevel = .off
 
@@ -188,7 +190,8 @@ final class ConnectionFormViewModel {
         // The SSH section is hidden for an engine dialed some other way, where a synced tunnel could not be turned off.
         sshEnabled = conn.sshEnabled && hasNetworkTransport
         groupId = conn.groupId
-        tagId = conn.tagId
+        tagIds = conn.tagIds
+        environment = ConnectionEnvironment.stored(in: conn.additionalFields)
         iconName = conn.iconName
         safeModeLevel = conn.safeModeLevel
         if let ssh = conn.sshConfiguration {
@@ -327,7 +330,8 @@ final class ConnectionFormViewModel {
             username: isAPIOnly ? "" : username,
             database: database,
             groupId: groupId,
-            tagId: tagId,
+            tagIds: tagIds,
+            environment: environment,
             iconName: LibrarySymbolCatalog.normalizedName(iconName),
             safeModeLevel: safeModeLevel,
             sslMode: effectiveSSLMode,
@@ -393,7 +397,7 @@ final class ConnectionFormViewModel {
         return Self.redisPreferredForcesTLSMessage
     }
 
-    private var effectiveSSLMode: SSLModeChoice? {
+    var effectiveSSLMode: SSLModeChoice? {
         guard hasNetworkTransport else { return nil }
         return switch type {
         case .mssql: mssqlSSLMode
@@ -754,12 +758,14 @@ final class ConnectionFormViewModel {
             if let scratchPath = try await scratchDatabasePath(in: scratchDirectory) {
                 testConn.database = scratchPath
             }
-            _ = try await manager.connect(testConn, prompter: prompts)
+            let session = try await manager.connect(testConn, prompter: prompts)
+            let serverVersion = session.driver.serverVersion.flatMap { $0.isEmpty ? nil : $0 }
             await manager.disconnect(tempId)
             testResult = TestResult(
                 success: true,
                 message: String(localized: "Connection successful"),
-                recovery: nil
+                recovery: nil,
+                serverVersion: serverVersion
             )
         } catch {
             let context = ErrorContext(

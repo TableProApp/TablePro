@@ -35,11 +35,11 @@ struct CLIFailureTests {
         #expect(CLIFailure.fromRpcError(code: code, message: "m").exitCode == expected)
     }
 
-    @Test("A server that is on but failed to start sends the reader to Settings > MCP, said once")
+    @Test("A server that is on but failed to start sends the reader to Settings > AI, said once")
     func failedStartNamesSettings() {
         let failure = CLILive.failure(acquiring: MCPHandshakeAcquisitionError.serverFailedToStart)
         #expect(failure.exitCode == .failure)
-        #expect(failure.message.contains("Settings > MCP"))
+        #expect(failure.message.contains("Settings > AI"))
         #expect(!failure.message.contains("did not start its MCP server:"))
     }
 

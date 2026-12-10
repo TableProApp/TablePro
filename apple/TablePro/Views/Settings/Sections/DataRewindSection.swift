@@ -13,7 +13,7 @@ struct DataRewindPage: View {
 
     var body: some View {
         let isAvailable = featureAccess.isAvailable(.dataRewind)
-        Form {
+        SettingsFormPage(identifier: SettingsPage.dataRewind.pageIdentifier) {
             if !isAvailable {
                 Section {
                     LicenseGateRow(feature: .dataRewind)
@@ -22,11 +22,11 @@ struct DataRewindPage: View {
 
             Section {
                 Toggle(isOn: Self.keepBinding($history.value, isAvailable: isAvailable)) {
-                    Text("Keep saved changes for restoring")
-                    Text("Keeps what rows looked like before each save, for 7 days, on this Mac only. Encrypted and never synced.")
+                    SettingsRowLabel(.keepSavedChanges)
                 }
                 .disabled(!isAvailable)
                 .accessibilityIdentifier("rewind-keep-toggle")
+                .settingsRow(.keepSavedChanges)
             }
 
             // Never license gated: saved changes from a lapsed license can still be cleared.
@@ -36,14 +36,11 @@ struct DataRewindPage: View {
                         .disabled(isClearing)
                         .accessibilityIdentifier("rewind-clear-button")
                 } label: {
-                    Text("Clear saved changes")
-                    Text("Committed saves stay committed. Their previous values can no longer be restored.")
+                    SettingsRowLabel(.clearSavedChanges)
                 }
+                .settingsRow(.clearSavedChanges)
             }
         }
-        .formStyle(.grouped)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(SettingsPage.dataRewind.pageIdentifier)
     }
 
     static func isOn(_ settings: HistorySettings, isAvailable: Bool) -> Bool {
@@ -61,13 +58,12 @@ struct DataRewindPage: View {
     private func confirmClear() {
         let context = context
         Task { @MainActor in
-            let confirmed = await AlertHelper.confirmDestructive(
+            let confirmed = await AlertHelper.confirm(
                 title: String(localized: "Clear Saved Changes?"),
                 message: String(
                     localized: "Saves already committed stay committed. You will not be able to restore their previous values."
                 ),
-                confirmButton: String(localized: "Clear"),
-                cancelButton: String(localized: "Cancel")
+                confirmButton: String(localized: "Clear")
             )
             guard confirmed else { return }
             isClearing = true

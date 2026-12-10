@@ -412,7 +412,7 @@ struct DataGridRowMenuTests {
         let titles = CommandRows.titles(grid.rowMenu(row: 0, displayColumn: nil))
 
         #expect(titles.contains(String(localized: "Copy")))
-        #expect(titles.contains(String(localized: "Copy as")))
+        #expect(titles.contains(String(localized: "Copy Special")))
         #expect(titles.contains(String(localized: "Show Row as JSON")))
         #expect(titles.contains(String(localized: "Delete")))
         #expect(!titles.contains(String(localized: "Copy Cell Value")))
@@ -777,7 +777,7 @@ struct DataGridHeaderMenuTests {
     @Test("Value filter items follow the command, and Clear Value Filter clears that column")
     func valueFilterItems() throws {
         let plain = CommandGrid(CommandRows.people)
-        #expect(!CommandRows.titles(plain.headerMenu("name")).contains(String(localized: "Filter Values…")))
+        #expect(!CommandRows.titles(plain.headerMenu("name")).contains(String(localized: "Filter by Value…")))
 
         var configuration = CommandGrid.editable()
         configuration.commands.insert(.valueFilter)
@@ -786,7 +786,7 @@ struct DataGridHeaderMenuTests {
         filter.set(ColumnValueFilter(selectedValues: ["Bob"], includesNull: false), columnName: "name", forColumn: 1)
         grid.model.setValueFilter(filter)
         let titles = CommandRows.titles(grid.headerMenu("name"))
-        #expect(titles.contains(String(localized: "Filter Values…")))
+        #expect(titles.contains(String(localized: "Filter by Value…")))
         #expect(titles.contains(String(localized: "Clear All Value Filters")))
 
         grid.perform(try #require(CommandRows.item(String(localized: "Clear Value Filter"), in: grid.headerMenu("name"))))
@@ -913,6 +913,43 @@ struct DataGridHeaderMenuTests {
         #expect(grid.owner.staged(2, 1)?.value == .text("x"))
     }
 
+    // G4b reuses one grid controller across tabs, so a Fill Column sheet confirmed after an MCP-driven tab
+    // switch must drop rather than fill the tab now on screen. confirmFillColumn carries the adoption epoch.
+    @Test("A Fill Column confirm from before an adopt() fills neither model; a current one fills the grid on screen")
+    func fillColumnConfirmHonorsTheAdoptionEpoch() throws {
+        let grid = CommandGrid(TableRows.from(
+            queryRows: [[.text("1"), .text("old")]],
+            columns: ["id", "body"],
+            columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT")]
+        ))
+        grid.host()
+        defer { grid.close() }
+        let outgoingColumnID = try #require(grid.model.columns.column(at: 1)).id
+        let staleEpoch = grid.controller.adoptionEpoch
+
+        let otherOwner = CommandGridOwner(TableRows.from(
+            queryRows: [[.text("1"), .text("other")]],
+            columns: ["id", "body"],
+            columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT")]
+        ))
+        let other = DataGridModel(configuration: CommandGrid.editable())
+        other.dataSource = otherOwner
+        other.actions = otherOwner
+        otherOwner.model = other
+        other.reloadRows()
+        grid.controller.adopt(other)
+
+        grid.controller.confirmFillColumn(columnID: outgoingColumnID, choice: .value, text: "filled", epoch: staleEpoch)
+        #expect(grid.owner.commits.isEmpty)
+        #expect(otherOwner.commits.isEmpty)
+
+        let currentColumnID = try #require(other.columns.column(at: 1)).id
+        grid.controller.confirmFillColumn(columnID: currentColumnID, choice: .value, text: "filled", epoch: grid.controller.adoptionEpoch)
+        #expect(grid.owner.commits.isEmpty)
+        #expect(!otherOwner.commits.isEmpty)
+        withExtendedLifetime(otherOwner) {}
+    }
+
     @Test("Freeze Up to This Column and Unfreeze Columns write the frozen count")
     func freezeColumns() throws {
         var configuration = CommandGrid.editable()
@@ -964,22 +1001,22 @@ extension GlobalStateSuites {
             return grid
         }
 
-        @Test("The cell menu offers Copy Sum and Copy Average right after Copy as, as plain text")
+        @Test("The cell menu offers Copy Sum and Copy Average right after Copy Special, as plain text")
         func cellMenuCopiesTheSummary() async throws {
             let grid = try await summarized(column: 0)
             defer { grid.close() }
             let menu = grid.rowMenu(row: 0, displayColumn: 0)
             let titles = CommandRows.titles(menu)
-            let copyAs = try #require(titles.firstIndex(of: String(localized: "Copy as")))
-            #expect(Array(titles.dropFirst(copyAs + 1).prefix(2)) == [
+            let copySpecial = try #require(titles.firstIndex(of: String(localized: "Copy Special")))
+            #expect(Array(titles.dropFirst(copySpecial + 1).prefix(2)) == [
                 String(localized: "Copy Sum"),
                 String(localized: "Copy Average"),
             ])
 
             let clipboard = try #require(RecordingClipboard.current)
-            grid.perform(try #require(menu?.items[copyAs + 1]))
+            grid.perform(try #require(menu?.items[copySpecial + 1]))
             #expect(clipboard.text == "6")
-            grid.perform(try #require(menu?.items[copyAs + 2]))
+            grid.perform(try #require(menu?.items[copySpecial + 2]))
             #expect(clipboard.text == "2")
         }
 
@@ -1105,12 +1142,13 @@ extension GlobalStateSuites {
         }
 
         @Test("Copy from the row numbers copies the row even with a cell selected", .appSettings { $0.dataGrid.rowCopyFormat = .rows })
-        func rowNumberCopyCopiesTheRow() throws {
+        func rowNumberCopyCopiesTheRow() async throws {
             let clipboard = try #require(RecordingClipboard.current)
             let grid = CommandGrid(CommandRows.people)
             grid.selectCell(0, 1)
 
             grid.controller.copy(grid.contextItem(row: 0, displayColumn: nil))
+            await GridRowsCopy.drainForTesting()
 
             #expect(clipboard.text == "1\tAlice")
             #expect(clipboard.gridRows?.rows.count == 1)
@@ -1149,6 +1187,44 @@ extension GlobalStateSuites {
 
             #expect(grid.owner.loadRequests.count == 1)
             #expect(clipboard.text == nil)
+        }
+
+        // The grid reuses one controller across tabs (G4b), so a load in flight when the user switches would otherwise
+        // complete against the newly adopted model and copy its cells.
+        @Test("A deferred load that finishes after the grid adopts another model is dropped, not run against it")
+        func deferredLoadAfterAdoptIsDropped() throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            let grid = CommandGrid(TableRows.from(
+                queryRows: [[.text("1"), .null]],
+                columns: ["id", "body"],
+                columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT")],
+                unloadedCells: [0: [1: 2_000_000]]
+            ))
+            grid.host()
+            defer { grid.close() }
+            grid.owner.loadableValues = [.existing(0): [1: .text("A body")]]
+            grid.owner.defersLoads = true
+            grid.selectCell(0, 1)
+            grid.controller.copy(nil)
+            #expect(clipboard.text == nil)
+
+            let otherOwner = CommandGridOwner(TableRows.from(
+                queryRows: [[.text("1"), .text("B body")]],
+                columns: ["id", "body"],
+                columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT")]
+            ))
+            let other = DataGridModel(configuration: CommandGrid.editable())
+            other.dataSource = otherOwner
+            other.actions = otherOwner
+            otherOwner.model = other
+            other.reloadRows()
+            other.setSelection(GridSelectionReducer.single(GridCoord(row: 0, displayColumn: 1)))
+            grid.controller.adopt(other)
+
+            grid.owner.finishLoads()
+
+            #expect(clipboard.text == nil)
+            withExtendedLifetime(otherOwner) {}
         }
 
         @Test("Copy Column Values copies every displayed value of the column, NULL spelled out")

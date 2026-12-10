@@ -114,16 +114,4 @@ struct ColumnJumpViewModelTests {
         viewModel.moveSelection(by: 50)
         #expect(viewModel.selectedId == "column-1")
     }
-
-    @Test("The list height budgets one row for no matches and caps at the visible maximum")
-    func listHeight() {
-        let entries = (0..<20).map { entry("c\($0)", dataIndex: $0, position: $0 + 1) }
-        let viewModel = ColumnJumpViewModel(entries: entries)
-
-        #expect(viewModel.listHeight(rowHeight: 10, maxVisibleRows: 9) == 90)
-        viewModel.searchText = "zzz"
-        #expect(viewModel.matches.isEmpty)
-        #expect(viewModel.listHeight(rowHeight: 10, maxVisibleRows: 9) == 10)
-        #expect(viewModel.presentedColumnCount == 20)
-    }
 }

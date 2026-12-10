@@ -219,8 +219,7 @@ public extension ExportableConnection {
     }
 }
 
-/// The only exported field that describes a process TablePro would start. Import keeps it only after the user
-/// confirms; a deeplink and the team library drop it before anyone is asked.
+// Starts a process: an import keeps it after consent, a link or Team Catalog folder drops it, Team Library keeps a preset.
 public struct ExportableTunnelCommand: Codable, Sendable, Equatable {
     public var method: String
     public var command: String?
@@ -228,7 +227,11 @@ public struct ExportableTunnelCommand: Codable, Sendable, Equatable {
     public var kubernetesNamespace: String?
     public var kubernetesResource: String?
     public var kubernetesContext: String?
+    // "instance" or "tag"; missing reads as "instance", which is all a build before tag targets wrote.
+    public var awsTargetKind: String?
     public var awsTarget: String?
+    public var awsTagKey: String?
+    public var awsTagValue: String?
     public var awsProfile: String?
     public var awsRegion: String?
 
@@ -239,7 +242,10 @@ public struct ExportableTunnelCommand: Codable, Sendable, Equatable {
         kubernetesNamespace: String?,
         kubernetesResource: String?,
         kubernetesContext: String?,
+        awsTargetKind: String? = nil,
         awsTarget: String?,
+        awsTagKey: String? = nil,
+        awsTagValue: String? = nil,
         awsProfile: String?,
         awsRegion: String?
     ) {
@@ -249,7 +255,10 @@ public struct ExportableTunnelCommand: Codable, Sendable, Equatable {
         self.kubernetesNamespace = kubernetesNamespace
         self.kubernetesResource = kubernetesResource
         self.kubernetesContext = kubernetesContext
+        self.awsTargetKind = awsTargetKind
         self.awsTarget = awsTarget
+        self.awsTagKey = awsTagKey
+        self.awsTagValue = awsTagValue
         self.awsProfile = awsProfile
         self.awsRegion = awsRegion
     }

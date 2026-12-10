@@ -27,15 +27,15 @@ extension View {
         modifier(EditorFocusRequestModifier(rows: [row], store: store, perform: perform))
     }
 
-    // On a facet's Form, whose rows carry `.id(row)`: a Form builds the rows it shows, so the requested one is
+    // On a pane's Form, whose rows carry `.id(row)`: a Form builds the rows it shows, so the requested one is
     // scrolled to first and takes the focus once it is built.
-    func scrollsToEditorFocus(_ facet: ConnectionFacet, store: ConnectionEditorStore) -> some View {
-        modifier(EditorFacetScrollModifier(facet: facet, store: store))
+    func scrollsToEditorFocus(_ pane: ConnectionEditorPane, store: ConnectionEditorStore) -> some View {
+        modifier(EditorFacetScrollModifier(facets: Set(pane.facets), store: store))
     }
 }
 
 private struct EditorFacetScrollModifier: ViewModifier {
-    let facet: ConnectionFacet
+    let facets: Set<ConnectionFacet>
     @ObservedObject var store: ConnectionEditorStore
 
     @State private var handledToken: UUID?
@@ -48,12 +48,18 @@ private struct EditorFacetScrollModifier: ViewModifier {
         }
     }
 
-    // Deferred a turn, as the focus is: a facet built for this request is not laid out yet when it lands.
+    // Deferred a turn, as the focus is: a pane built for this request is not laid out yet when it lands. A request
+    // that names only a facet is spent here, since no row takes the keyboard for it.
     private func scroll(_ proxy: ScrollViewProxy, to request: FocusRequest?) {
-        guard let request, request.facet == facet, request.token != handledToken else { return }
+        guard let request, facets.contains(request.facet), request.token != handledToken else { return }
         handledToken = request.token
         DispatchQueue.main.async {
-            proxy.scrollTo(request.row)
+            if request.movesFocus {
+                proxy.scrollTo(request.row)
+            } else {
+                proxy.scrollTo(request.row, anchor: .top)
+                store.didApplyFocus(request)
+            }
         }
     }
 }
@@ -73,7 +79,7 @@ private struct EditorFocusRequestModifier: ViewModifier {
 
     // Deferred a turn: a facet built for this request is not in the window yet when it lands.
     private func apply(_ request: FocusRequest?) {
-        guard let request, rows.contains(request.row), request.token != handledToken else { return }
+        guard let request, request.movesFocus, rows.contains(request.row), request.token != handledToken else { return }
         handledToken = request.token
         DispatchQueue.main.async {
             perform()

@@ -86,9 +86,9 @@ struct IntegrationsConnectedClientsPane: View {
         case .starting:
             String(localized: "Clients can connect once the MCP server is running.")
         case .stopped:
-            String(localized: "Clients can connect while the MCP server is on. Turn it on in Settings > MCP.")
+            String(localized: "Clients can connect while the MCP server is on. Turn it on in Settings > AI.")
         case .failed:
-            String(localized: "Clients cannot connect until it runs. Open Settings > MCP to see why and try again.")
+            String(localized: "Clients cannot connect until it runs. Open Settings > AI to see why and try again.")
         }
     }
 

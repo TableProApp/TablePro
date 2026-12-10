@@ -5,44 +5,47 @@
 
 import SwiftUI
 
+// The grid's JSON popover. Its draft lives in the session, so a click outside stages it and only Cancel drops it.
 struct JSONEditorContentView: View {
-    let initialValue: String?
-    let columnName: String?
-    let onCommit: (String) -> Void
+    @ObservedObject var session: ValueEditSession
+    let heading: PopoverEditorHeading
     let onDismiss: () -> Void
-    var onPopOut: ((String) -> Void)?
+    var onOpenInWindow: ((String) -> Void)?
 
-    @State private var text: String
+    private let openingText: String
 
     init(
-        initialValue: String?,
-        columnName: String? = nil,
-        onCommit: @escaping (String) -> Void,
+        session: ValueEditSession,
+        heading: PopoverEditorHeading,
         onDismiss: @escaping () -> Void,
-        onPopOut: ((String) -> Void)? = nil
+        onOpenInWindow: ((String) -> Void)? = nil
     ) {
-        self.initialValue = initialValue
-        self.columnName = columnName
-        self.onCommit = onCommit
+        self.session = session
+        self.heading = heading
         self.onDismiss = onDismiss
-        self.onPopOut = onPopOut
-        self._text = State(initialValue: initialValue ?? "")
+        self.onOpenInWindow = onOpenInWindow
+        self.openingText = session.draft
     }
 
     var body: some View {
         JSONViewerView(
-            text: $text,
+            text: .constant(openingText),
             isEditable: true,
-            onDismiss: onDismiss,
-            onCommit: { newValue in
-                if newValue.isEmpty && initialValue == nil { return }
-                if JsonReindenter.normalize(newValue) != JsonReindenter.normalize(initialValue ?? "") {
-                    onCommit(JsonReindenter.staged(newValue, keepingLayoutOf: initialValue))
-                }
+            chrome: .popover(heading, onOpenInWindow: onOpenInWindow),
+            onDismiss: {
+                session.cancel()
+                onDismiss()
             },
-            onPopOut: onPopOut
+            onCommit: { text in
+                session.draft = text
+                session.commit()
+            },
+            onDraftChange: { session.draft = $0 },
+            footerNotice: session.refusedClose
+                ? String(localized: "Not valid JSON. Fix it, or press Cancel to drop the change.")
+                : nil
         )
         .frame(width: 560)
-        .frame(minHeight: 200, maxHeight: 480)
+        .frame(minHeight: 240, idealHeight: 420, maxHeight: 520)
     }
 }

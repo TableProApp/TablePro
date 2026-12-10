@@ -171,21 +171,22 @@ extension GlobalStateSuites {
             await host.tearDown()
         }
 
-        @Test("A stored MCP pane restores the window titled MCP")
-        func storedMCPPaneRestoresTheMCPTitle() async throws {
+        @Test("A stored MCP pane of an earlier build restores the window on AI, where MCP now lives")
+        func storedMCPPaneRestoresTheAIPane() async throws {
             let host = try Host()
             AppStorageEnvironment.shared.defaults.set("mcp", forKey: PreferenceKeys.selectedSettingsPane.name)
             let (_, window) = host.makeSplit()
-            #expect(window.title == "MCP")
+            #expect(window.title == SettingsPane.ai.title)
             await host.tearDown()
         }
 
         // The rawValue is the persisted pane and the deep-link id, so it outlives any title.
         @Test("Pane identifiers survive title changes")
         func paneIdentifiersSurviveTitleChanges() {
-            #expect(SettingsPane.mcp.rawValue == "mcp")
+            #expect(SettingsPane.ai.rawValue == "ai")
+            #expect(SettingsPane.plugins.rawValue == "plugins")
             #expect(SettingsPane.account.rawValue == "account")
-            #expect(SettingsPane.account.urlIdentifier == "license")
+            #expect(SettingsPane.account.urlIdentifier == "account")
         }
 
         // Replaces "Navigating with no pane reads the stored pane": Cmd-, on an open window only brings it forward.
@@ -232,6 +233,75 @@ extension GlobalStateSuites {
             await host.tearDown()
         }
 
+        @Test("A sign-in asked for from anywhere opens Settings > Account with its sign-in sheet")
+        func signInOpensOnAccount() async throws {
+            let host = try Host()
+            let (controller, window) = try host.makeController()
+            controller.prepareToShow(.root(.general))
+            let account = controller.split.models.account
+
+            #expect(controller.requestSignIn(entersCompanyServer: true))
+
+            #expect(window.title == SettingsPane.account.title)
+            #expect(account.signInRequest?.entersCompanyServer == true)
+            account.signInRequest = nil
+            await host.tearDown()
+        }
+
+        @Test("Under a sheet already up, sign-in waits and opens once that sheet closes, never on top of it")
+        func signInWaitsForTheSheet() async throws {
+            let host = try Host()
+            let (controller, window) = try host.makeController()
+            controller.prepareToShow(.root(.general))
+            window.orderFront(nil)
+            let account = controller.split.models.account
+            let sheet = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 240, height: 120),
+                styleMask: [.titled],
+                backing: .buffered,
+                defer: false
+            )
+            sheet.isReleasedWhenClosed = false
+            controller.split.model.select(.data)
+            window.beginSheet(sheet, completionHandler: nil)
+            try await waitUntil { window.attachedSheet === sheet }
+
+            #expect(!controller.requestSignIn(entersCompanyServer: false))
+            #expect(window.title == SettingsPane.data.title)
+            #expect(account.signInRequest == nil)
+
+            window.endSheet(sheet)
+            try await waitUntil { account.signInRequest != nil }
+            #expect(window.title == SettingsPane.account.title)
+            #expect(account.signInRequest?.entersCompanyServer == false)
+            account.signInRequest = nil
+            await host.tearDown()
+        }
+
+        @Test("A location asked for under a sheet opens once the sheet closes")
+        func locationWaitsForTheSheet() async throws {
+            let host = try Host()
+            let (controller, window) = try host.makeController()
+            controller.prepareToShow(.root(.general))
+            window.orderFront(nil)
+            let sheet = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 240, height: 120),
+                styleMask: [.titled],
+                backing: .buffered,
+                defer: false
+            )
+            sheet.isReleasedWhenClosed = false
+            window.beginSheet(sheet, completionHandler: nil)
+            try await waitUntil { window.attachedSheet === sheet }
+
+            #expect(!controller.open(.root(.ai)))
+            #expect(window.title == SettingsPane.general.title)
+
+            window.endSheet(sheet)
+            try await waitUntil { window.title == SettingsPane.ai.title }
+            await host.tearDown()
+        }
+
         @Test("A programmatic jump does not clobber the persisted pane")
         func programmaticJumpDoesNotClobberThePersistedPane() async throws {
             let host = try Host()
@@ -244,8 +314,8 @@ extension GlobalStateSuites {
             #expect(host.persistedPane == SettingsPane.editor.rawValue)
 
             // A pick in the sidebar, by contrast, persists.
-            split.model.select(.mcp)
-            #expect(host.persistedPane == SettingsPane.mcp.rawValue)
+            split.model.select(.connections)
+            #expect(host.persistedPane == SettingsPane.connections.rawValue)
             await host.tearDown()
         }
 

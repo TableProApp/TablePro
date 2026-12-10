@@ -156,7 +156,16 @@ final class DatabaseSwitcherViewModel: ObservableObject {
             }
             return try await tree.databaseNames(connectionId: connectionId, databaseType: databaseType)
         case .schema:
-            return try await services.databaseManager.withBrowseMetadataDriver(connectionId: connectionId) { driver in
+            // A query tab in another database picks among that database's schemas.
+            let manager = services.databaseManager
+            if let activeDatabase, !activeDatabase.isEmpty,
+               activeDatabase != manager.browseScope(for: connectionId)?.database {
+                let scope = DatabaseScope(connectionId: connectionId, database: activeDatabase, schema: nil)
+                return try await manager.withMetadataRead(scope: scope, workload: .interactive) { driver in
+                    try await driver.fetchSchemas()
+                }
+            }
+            return try await manager.withBrowseMetadataDriver(connectionId: connectionId) { driver in
                 try await driver.fetchSchemas()
             }
         }
@@ -182,7 +191,7 @@ final class DatabaseSwitcherViewModel: ObservableObject {
         let request = CreateDatabaseRequest(name: name, values: values)
         let entity = services.pluginManager.containerEntityName(for: databaseType)
         try await services.databaseManager.runContainerOperation(
-            description: String(format: String(localized: "Create %1$@ \"%2$@\""), entity, name),
+            description: String(format: String(localized: "Create %1$@ “%2$@”"), entity, name),
             kind: .schemaMutation,
             scope: scope,
             databaseType: databaseType,

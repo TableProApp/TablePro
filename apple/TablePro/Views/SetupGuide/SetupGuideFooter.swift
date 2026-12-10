@@ -40,7 +40,8 @@ internal struct SetupGuideFooter: View {
             Button { model.back() } label: {
                 label(String(localized: "Back"))
             }
-            .modifier(FooterButtonStyle(isProminent: false))
+            .secondaryActionStyle()
+            .heroControlSize()
             .transition(.opacity)
             .accessibilityIdentifier("setup-guide-back")
         }
@@ -61,20 +62,23 @@ internal struct SetupGuideFooter: View {
             Button { model.skipCurrentSource() } label: {
                 label(String(localized: "Skip This App"))
             }
-            .modifier(FooterButtonStyle(isProminent: false))
+            .secondaryActionStyle()
+            .heroControlSize()
             .keyboardShortcut(.cancelAction)
             .accessibilityIdentifier("setup-guide-skip-app")
             Button { chooseFile(for: row) } label: {
                 label(String(localized: "Choose File…"))
             }
-            .modifier(FooterButtonStyle(isProminent: true))
+            .primaryActionStyle()
+            .heroControlSize()
             .keyboardShortcut(.defaultAction)
             .accessibilityIdentifier("setup-guide-choose-file")
         case .reading:
             Button { model.skipCurrentSource() } label: {
                 label(String(localized: "Cancel"))
             }
-            .modifier(FooterButtonStyle(isProminent: false))
+            .secondaryActionStyle()
+            .heroControlSize()
             .keyboardShortcut(.cancelAction)
             .accessibilityIdentifier("setup-guide-reading-cancel")
         }
@@ -84,7 +88,8 @@ internal struct SetupGuideFooter: View {
         Button { model.skip() } label: {
             label(String(localized: "Skip"))
         }
-        .modifier(FooterButtonStyle(isProminent: false))
+        .secondaryActionStyle()
+        .heroControlSize()
         .keyboardShortcut(.cancelAction)
         .accessibilityIdentifier("setup-guide-skip")
     }
@@ -95,7 +100,8 @@ internal struct SetupGuideFooter: View {
                 .contentTransition(.numericText())
                 .motionAnimation(.easeInOut(duration: 0.2), value: model.primaryTitle)
         }
-        .modifier(FooterButtonStyle(isProminent: true))
+        .primaryActionStyle()
+        .heroControlSize()
         .keyboardShortcut(.defaultAction)
         .accessibilityIdentifier("setup-guide-primary")
     }
@@ -117,25 +123,6 @@ internal struct SetupGuideFooter: View {
         panel.presentAsSheet(for: NSApp.keyWindow) { url in
             guard let url else { return }
             model.fileChosen(url)
-        }
-    }
-}
-
-// Liquid Glass belongs on controls, so the footer is the one place the guide uses it.
-private struct FooterButtonStyle: ViewModifier {
-    let isProminent: Bool
-
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            if isProminent {
-                content.buttonStyle(.glassProminent).controlSize(.extraLarge)
-            } else {
-                content.buttonStyle(.glass).controlSize(.extraLarge)
-            }
-        } else if isProminent {
-            content.buttonStyle(.borderedProminent).controlSize(.large)
-        } else {
-            content.buttonStyle(.bordered).controlSize(.large)
         }
     }
 }

@@ -1,20 +1,20 @@
 import SwiftUI
 import TableProMCP
 
+// The MCP Server sections of the AI pane. Tokens show while the server is off too; Access and Server only while it is on.
 struct MCPSection: View {
     @Binding var settings: MCPSettings
     @ObservedObject var model: MCPSettingsModel
-    let onChangeAIPolicy: () -> Void
 
     @State private var showsClientSetup = false
 
     var body: some View {
         Section {
             Toggle(isOn: $settings.enabled) {
-                Text("MCP server")
-                Text("Lets AI apps such as Claude and Cursor work with your connections through TablePro.")
+                SettingsRowLabel(.mcpServer)
             }
             .accessibilityIdentifier("mcp-enable-server-toggle")
+            .settingsRow(.mcpServer)
 
             if settings.enabled {
                 MCPStatusRow(configuredPort: settings.port)
@@ -25,9 +25,9 @@ struct MCPSection: View {
                     }
                     .accessibilityIdentifier("mcp-connect-client")
                 } label: {
-                    Text("Clients")
-                    Text("Add TablePro to Claude, Cursor and other apps on this Mac.")
+                    SettingsRowLabel(.mcpClients)
                 }
+                .settingsRow(.mcpClients)
 
                 LabeledContent {
                     Button(String(localized: "View Activity…")) {
@@ -35,10 +35,15 @@ struct MCPSection: View {
                     }
                     .accessibilityIdentifier("mcp-view-activity")
                 } label: {
-                    Text("Activity")
-                    Text("Requests, approvals and connected clients.")
+                    SettingsRowLabel(.mcpActivity)
                 }
+                .settingsRow(.mcpActivity)
             }
+
+            SettingsDrillRow(route: SettingsRoute.page(.mcpTokens), title: "Tokens", value: tokensValue)
+                .settingsRow(.drill(.mcpTokens))
+        } header: {
+            Text("MCP Server")
         }
         .sheet(isPresented: $showsClientSetup) {
             MCPClientSetupSheet()
@@ -57,11 +62,12 @@ struct MCPSection: View {
                     Text(approval.displayName).tag(approval)
                 }
             } label: {
-                Text("Approval")
+                Text(verbatim: SettingsRow.mcpApproval.title)
                 Text(settings.connectionApproval.explanation)
             }
             .pickerStyle(.menu)
             .accessibilityIdentifier("mcp-approval-picker")
+            .settingsRow(.mcpApproval)
 
             SettingsDrillRow(
                 route: SettingsRoute.page(.mcpApprovals),
@@ -71,17 +77,15 @@ struct MCPSection: View {
                     ? "Used only with Ask Once for Each Connection."
                     : nil
             )
-
-            SettingsDrillRow(route: SettingsRoute.page(.mcpTokens), title: "Tokens", value: tokensValue)
-
-            MCPDefaultAIPolicyRow(onChange: onChangeAIPolicy)
+            .settingsRow(.drill(.mcpApprovals))
 
             Toggle(isOn: $settings.allowsHiddenConnectionListing) {
-                Text("Allow apps to list connections hidden from AI")
+                Text(verbatim: SettingsRow.mcpHiddenListing.title)
                 // swiftlint:disable:next line_length
                 Text("A paired app, such as a launcher, can ask when it pairs to show connections whose AI Policy is Never, with their user names. It still cannot query them. Turning this off stops every app at once.")
             }
             .accessibilityIdentifier("mcp-hidden-connection-listing-toggle")
+            .settingsRow(.mcpHiddenListing)
 
             // swiftlint:disable:next line_length
             SettingsHelpRow("Approval is separate from what a client may reach. A connection blocked for external clients stays blocked, a read-only one stays read only, and Safe Mode still confirms destructive statements.")
@@ -104,6 +108,7 @@ struct MCPSection: View {
                 )),
                 identifier: "mcp-port-field"
             )
+            .settingsRow(.mcpPort)
 
             SettingsNumberField(
                 "Default row limit",
@@ -115,6 +120,7 @@ struct MCPSection: View {
                 width: 72,
                 identifier: "mcp-default-row-limit-field"
             )
+            .settingsRow(.mcpDefaultRowLimit)
 
             SettingsNumberField(
                 "Maximum row limit",
@@ -126,6 +132,7 @@ struct MCPSection: View {
                 width: 72,
                 identifier: "mcp-max-row-limit-field"
             )
+            .settingsRow(.mcpMaxRowLimit)
 
             SettingsNumberField(
                 "Query timeout",
@@ -136,9 +143,11 @@ struct MCPSection: View {
                 width: 56,
                 identifier: "mcp-query-timeout-field"
             )
+            .settingsRow(.mcpQueryTimeout)
 
-            Toggle("Log MCP queries in history", isOn: $settings.logQueriesInHistory)
+            Toggle(isOn: $settings.logQueriesInHistory) { SettingsRowLabel(.mcpLogQueries) }
                 .accessibilityIdentifier("mcp-log-queries-toggle")
+                .settingsRow(.mcpLogQueries)
         } header: {
             Text("Server")
         }
@@ -158,8 +167,8 @@ struct MCPSection: View {
     }
 
     private var tokensValue: String? {
-        guard model.tokenStore != nil else { return String(localized: "Unavailable") }
         guard model.hasLoadedTokens else { return nil }
+        if model.tokensUnreadable { return String(localized: "Unavailable") }
         if model.tokens.isEmpty { return String(localized: "None") }
         return String(format: String(localized: "%lld active"), model.activeTokenCount)
     }
@@ -187,26 +196,6 @@ private struct MCPStatusRow: View {
                 Text(verbatim: detail)
                     .textSelection(.enabled)
             }
-        }
-    }
-}
-
-// Read only: the policy belongs to AI, and MCP enforces it for connections without their own.
-private struct MCPDefaultAIPolicyRow: View {
-    @ObservedObject private var ai = AppSettingsManager.shared.aiSlice
-    let onChange: () -> Void
-
-    var body: some View {
-        LabeledContent {
-            HStack(spacing: 8) {
-                Text(ai.value.defaultConnectionPolicy.displayName)
-                    .foregroundStyle(.secondary)
-                Button(String(localized: "Change…"), action: onChange)
-                    .accessibilityIdentifier("mcp-default-ai-policy-change")
-            }
-        } label: {
-            Text("Default AI policy")
-            Text("Connections without their own AI Policy use it. Clients cannot query a connection set to Never.")
         }
     }
 }

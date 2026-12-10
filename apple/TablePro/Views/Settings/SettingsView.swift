@@ -2,22 +2,29 @@ import Foundation
 
 // The rawValue is the stored last-used pane, so it never follows a title.
 enum SettingsPane: String, CaseIterable, Sendable {
-    case general, sidebar, connections, appearance, editor, data, keyboard, profiles, notifications, ai, mcp, plugins, sync, account
+    case general, appearance, notifications, editor, data, keyboard, connections, ai, plugins, sync, account
+
+    // Earlier builds stored the panes that folded into another one.
+    init?(storedValue: String) {
+        switch storedValue {
+        case "sidebar": self = .general
+        case "profiles": self = .connections
+        case "mcp": self = .ai
+        default: self.init(rawValue: storedValue)
+        }
+    }
 
     var title: String {
         switch self {
         case .general: String(localized: "General")
-        case .sidebar: String(localized: "Sidebar & Tabs")
-        case .connections: String(localized: "Connections")
         case .appearance: String(localized: "Appearance")
+        case .notifications: String(localized: "Notifications")
         case .editor: String(localized: "Editor")
         case .data: String(localized: "Data")
         case .keyboard: String(localized: "Keyboard")
-        case .profiles: String(localized: "Profiles")
-        case .notifications: String(localized: "Notifications")
+        case .connections: String(localized: "Connections")
         case .ai: String(localized: "AI")
-        case .mcp: "MCP"
-        case .plugins: String(localized: "Extensions")
+        case .plugins: String(localized: "Plugins")
         case .sync: String(localized: "Sync")
         case .account: String(localized: "Account")
         }
@@ -26,16 +33,13 @@ enum SettingsPane: String, CaseIterable, Sendable {
     var symbol: String {
         switch self {
         case .general: "gearshape"
-        case .sidebar: "sidebar.left"
-        case .connections: "cylinder.split.1x2"
         case .appearance: "circle.lefthalf.filled"
+        case .notifications: "bell"
         case .editor: "square.and.pencil"
         case .data: "tablecells"
         case .keyboard: "keyboard"
-        case .profiles: "person.badge.key"
-        case .notifications: "bell"
+        case .connections: "cylinder.split.1x2"
         case .ai: "sparkles"
-        case .mcp: "point.3.connected.trianglepath.dotted"
         case .plugins: "puzzlepiece.extension"
         case .sync: "arrow.triangle.2.circlepath"
         case .account: "person.crop.circle"

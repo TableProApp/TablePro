@@ -1,9 +1,10 @@
 import Foundation
 
+// The sidebar's groups have no titles; spacing alone separates them, as in System Settings.
 enum SettingsSectionID: String, CaseIterable, Sendable {
     case app
-    case workspace
-    case integrations
+    case editing
+    case services
     case account
 }
 
@@ -28,7 +29,7 @@ struct SettingsSearchResult: Hashable, Sendable {
     let pages: [Page]
 }
 
-// A root location matches its pane; any other location lists as a page row under it.
+// A pane's root matches its pane; a page, or a row with its anchor, lists as a result under it.
 struct SettingsSearchEntry: Hashable, Sendable {
     let title: String
     let keywords: [String]
@@ -43,9 +44,9 @@ struct SettingsSearchEntry: Hashable, Sendable {
 
 enum SettingsNavigation {
     static let sections: [SettingsSection] = [
-        SettingsSection(id: .app, panes: [.general, .appearance, .notifications, .keyboard]),
-        SettingsSection(id: .workspace, panes: [.connections, .profiles, .sidebar, .editor, .data]),
-        SettingsSection(id: .integrations, panes: [.ai, .mcp, .plugins]),
+        SettingsSection(id: .app, panes: [.general, .appearance, .notifications]),
+        SettingsSection(id: .editing, panes: [.editor, .data, .keyboard]),
+        SettingsSection(id: .services, panes: [.connections, .ai, .plugins]),
         SettingsSection(id: .account, panes: [.sync, .account]),
     ]
 
@@ -57,27 +58,37 @@ enum SettingsNavigation {
         SettingsPane(urlIdentifier: identifier)
     }
 
-    // Dynamic entries are names only the running app knows: plugin names, AI provider names.
-    static func results(matching query: String, adding dynamicEntries: [SettingsSearchEntry] = []) -> [SettingsSearchResult] {
-        index(adding: dynamicEntries).results(matching: query)
+    // Dynamic entries are names only the running app knows: plugin names, AI provider names. Hidden rows are the ones a
+    // pane does not draw right now, so a result never points at a row that is not there.
+    static func results(
+        matching query: String,
+        adding dynamicEntries: [SettingsSearchEntry] = [],
+        hiding hiddenRows: Set<SettingsRowID> = []
+    ) -> [SettingsSearchResult] {
+        index(adding: dynamicEntries).results(matching: query, hiding: hiddenRows)
     }
 
     static func panes(matching query: String, adding dynamicEntries: [SettingsSearchEntry] = []) -> [SettingsPane] {
         results(matching: query, adding: dynamicEntries).map(\.pane)
     }
 
-    static func rows(matching query: String, adding dynamicEntries: [SettingsSearchEntry] = []) -> [SettingsSidebarRow] {
+    static func rows(
+        matching query: String,
+        adding dynamicEntries: [SettingsSearchEntry] = [],
+        hiding hiddenRows: Set<SettingsRowID> = []
+    ) -> [SettingsSidebarRow] {
         guard SettingsSearchIndex.isFiltering(query) else {
             return sections.enumerated().flatMap { offset, section -> [SettingsSidebarRow] in
                 let spacer: [SettingsSidebarRow] = offset == 0 ? [] : [.spacer(before: section.id)]
                 return spacer + section.panes.map { .pane($0) }
             }
         }
-        return results(matching: query, adding: dynamicEntries).flatMap { result -> [SettingsSidebarRow] in
+        return results(matching: query, adding: dynamicEntries, hiding: hiddenRows).flatMap { result -> [SettingsSidebarRow] in
             [.pane(result.pane)] + result.pages.map { .page(title: $0.title, location: $0.location) }
         }
     }
 
+    // Rows come from the same definitions the panes draw, so search finds what is on screen and lands on it.
     static var standardEntries: [SettingsSearchEntry] {
         let panes = SettingsPane.allCases.map {
             SettingsSearchEntry(title: $0.title, keywords: $0.searchKeywords, location: .root($0))
@@ -85,7 +96,14 @@ enum SettingsNavigation {
         let pages = SettingsPage.allCases.map {
             SettingsSearchEntry(title: $0.title, keywords: $0.searchKeywords, location: SettingsLocation(page: $0))
         }
-        return panes + pages
+        let rows = SettingsRow.all.map { row in
+            SettingsSearchEntry(
+                title: row.title,
+                keywords: [row.detail].compactMap { $0 } + row.keywords + row.aliases,
+                location: SettingsLocation(row: row)
+            )
+        }
+        return panes + pages + rows
     }
 
     private static let standardIndex = SettingsSearchIndex(entries: standardEntries)
@@ -123,7 +141,7 @@ struct SettingsSearchIndex: Sendable {
         SettingsSearchIndex(locale: locale, prepared: prepared + entries.map { Self.prepare($0, locale: locale) })
     }
 
-    func results(matching query: String) -> [SettingsSearchResult] {
+    func results(matching query: String, hiding hiddenRows: Set<SettingsRowID> = []) -> [SettingsSearchResult] {
         let terms = Self.terms(in: query, locale: locale)
         guard !terms.isEmpty else {
             return SettingsNavigation.orderedPanes.map { SettingsSearchResult(pane: $0, pages: []) }
@@ -132,7 +150,8 @@ struct SettingsSearchIndex: Sendable {
         var pages: [SettingsPane: [SettingsSearchResult.Page]] = [:]
         for item in prepared where item.matches(terms) {
             let location = item.entry.location
-            if location.isRoot {
+            if let anchor = location.anchor, hiddenRows.contains(anchor) { continue }
+            if location.isRoot, location.anchor == nil {
                 matchedPanes.insert(location.pane)
             } else if pages[location.pane]?.contains(where: { $0.location == location }) != true {
                 pages[location.pane, default: []].append(.init(title: item.entry.title, location: location))
@@ -180,7 +199,8 @@ struct SettingsSearchIndex: Sendable {
 }
 
 extension SettingsPane {
-    // Visible labels in the user's language, then English terms that stay searchable in every language.
+    // Panes drawn from row definitions are found through their rows. These are the words of the rest, earlier names in
+    // the user's language, then English terms that stay searchable in every language.
     var searchKeywords: [String] {
         localizedSearchKeywords + searchAliases
     }
@@ -188,142 +208,18 @@ extension SettingsPane {
     private var localizedSearchKeywords: [String] {
         switch self {
         case .general:
-            [
-                String(localized: "Language"),
-                String(localized: "When TablePro starts"),
-                String(localized: "Privacy"),
-                String(localized: "Share usage data"),
-                String(localized: "Reset all settings"),
-            ]
-        case .appearance:
-            [
-                String(localized: "Themes"),
-                String(localized: "Light theme"),
-                String(localized: "Dark theme"),
-            ]
-        case .notifications:
-            [
-                String(localized: "Show notifications"),
-                String(localized: "Treat work as long-running after"),
-            ]
+            [String(localized: "Sidebar & Tabs"), String(localized: "Privacy")]
+        case .appearance, .notifications, .editor, .data:
+            []
         case .keyboard:
-            [
-                String(localized: "Restore Defaults…"),
-            ]
+            [String(localized: "Restore Defaults…")]
         case .connections:
-            [
-                String(localized: "Check open connections"),
-                String(localized: "Query timeout"),
-                String(localized: "Recent Connections"),
-                String(localized: "Show recent connections"),
-                String(localized: "Connection history"),
-                String(localized: "Clear Recent"),
-            ]
-        case .profiles:
-            [
-                String(localized: "Credential Profiles"),
-                String(localized: "SSH Profiles"),
-            ]
-        case .sidebar:
-            [
-                String(localized: "Sidebar"),
-                String(localized: "Objects"),
-                String(localized: "Tabs"),
-                String(localized: "Show connections"),
-                String(localized: "Show recent tables"),
-                String(localized: "Default layout"),
-                String(localized: "Show icons"),
-                String(localized: "Show comments"),
-                String(localized: "Show system databases and schemas"),
-                String(localized: "Show partitions"),
-                String(localized: "Row size"),
-                String(localized: "Enable preview tabs"),
-            ]
-        case .editor:
-            [
-                String(localized: "Font"),
-                String(localized: "Size"),
-                String(localized: "Display"),
-                String(localized: "Gutter"),
-                String(localized: "Editing"),
-                String(localized: "Highlight current line"),
-                String(localized: "Highlight current statement"),
-                String(localized: "Show invisible characters"),
-                String(localized: "Word wrap"),
-                String(localized: "Show line numbers"),
-                String(localized: "Code folding"),
-                String(localized: "Run button beside each statement"),
-                String(localized: "Key bindings"),
-                String(localized: "Tab width"),
-                String(localized: "Keyword case"),
-                String(localized: "Query parameters"),
-            ]
-        case .data:
-            [
-                String(localized: "Grid"),
-                String(localized: "Font"),
-                String(localized: "Font size"),
-                String(localized: "Row height"),
-                String(localized: "Show alternate row backgrounds"),
-                String(localized: "Show row numbers"),
-                String(localized: "Wrap text in cells"),
-                String(localized: "Show invisible characters"),
-                String(localized: "Show inspector when a row is selected"),
-                String(localized: "Values"),
-                String(localized: "Date format"),
-                String(localized: "NULL display"),
-                String(localized: "Color values by type"),
-                String(localized: "Smart value detection"),
-                String(localized: "Default JSON view"),
-                String(localized: "Sorting"),
-                String(localized: "Default sort"),
-                String(localized: "Sort direction"),
-                String(localized: "Copying"),
-                String(localized: "Copy rows as"),
-                String(localized: "Pages and Limits"),
-                String(localized: "Page size"),
-                String(localized: "Exact row count"),
-                String(localized: "Query result limit"),
-                String(localized: "Results kept per run"),
-            ]
+            [String(localized: "Profiles")]
         case .ai:
-            [
-                String(localized: "Enable AI features"),
-                String(localized: "Active provider"),
-                String(localized: "Providers"),
-                String(localized: "Add Provider"),
-                AppleIntelligenceAvailability.displayName,
-                String(localized: "Inline Suggestions"),
-                String(localized: "Suggest SQL while typing"),
-                String(localized: "Agent"),
-                String(localized: "Tool call limit"),
-                String(localized: "Context"),
-                String(localized: "Maximum tables"),
-                String(localized: "Default AI policy"),
-                String(localized: "Privacy"),
-            ]
-        case .mcp:
-            [
-                String(localized: "MCP server"),
-                String(localized: "Status"),
-                String(localized: "Clients"),
-                String(localized: "Connect a Client…"),
-                String(localized: "Activity"),
-                String(localized: "Access"),
-                String(localized: "Approval"),
-                String(localized: "Approved connections"),
-                String(localized: "Allow apps to list connections hidden from AI"),
-                String(localized: "Server"),
-                String(localized: "Port"),
-                String(localized: "Default row limit"),
-                String(localized: "Maximum row limit"),
-                String(localized: "Query timeout"),
-                String(localized: "Log MCP queries in history"),
-                String(localized: "Outside MCP Servers"),
-                String(localized: "Add Server…"),
-            ]
+            ["MCP", String(localized: "Add Provider"), String(localized: "Outside MCP Servers")]
         case .plugins:
             [
+                String(localized: "Extensions"),
                 String(localized: "Modules"),
                 String(localized: "Database Drivers"),
                 String(localized: "Export Formats"),
@@ -354,7 +250,7 @@ extension SettingsPane {
                 String(localized: "Plan"),
                 String(localized: "Sign In"),
                 String(localized: "Sign Out…"),
-                String(localized: "Upgrade…"),
+                LicensePurchase.title,
             ]
         }
     }
@@ -363,54 +259,21 @@ extension SettingsPane {
     private var searchAliases: [String] {
         switch self {
         case .general:
-            ["language", "startup", "launch", "privacy", "analytics", "telemetry", "reset", "relaunch"]
+            ["general", "sidebar and tabs", "sidebar", "tabs", "relaunch"]
         case .appearance:
-            [
-                "theme", "themes", "dark", "light", "dark mode", "light mode", "appearance mode", "system", "color",
-                "colour", "import theme", "export theme", "custom theme", "vs code",
-            ]
+            ["theme", "themes", "dark", "light", "font", "fonts", "import theme", "export theme", "custom theme", "vs code"]
         case .notifications:
-            ["alert", "notify", "notification", "banner", "long-running", "threshold", "duration", "permission", "agent"]
+            ["alert", "notify", "notification", "permission"]
         case .keyboard:
             ["shortcut", "shortcuts", "key", "keys", "binding", "bindings", "hotkey", "key equivalent", "chord", "menu"]
         case .connections:
-            [
-                "connection", "recent", "recent connections", "clear recent", "welcome", "switcher", "last connected",
-                "history", "health check", "keep alive", "heartbeat", "ping", "serverless", "idle", "query timeout", "timeout",
-            ]
-        case .profiles:
-            [
-                "credential", "credentials", "ssh", "ssh servers", "password", "profile", "bastion", "vault", "keychain",
-                "tunnel", "jump host", "totp", "pgpass", "private key",
-            ]
-        case .sidebar:
-            [
-                "sidebar", "tabs", "preview tabs", "show connections", "strip", "recent tables", "default layout", "tree",
-                "list", "object icons", "object comments", "system databases", "schemas", "partitions", "row size",
-                "density", "view options",
-            ]
+            ["connection", "profiles", "credential", "credentials", "ssh", "password", "bastion", "tunnel", "jump host"]
         case .editor:
-            [
-                "font", "sql", "format", "formatter", "formatting", "indent", "gutter", "code", "vim", "emacs",
-                "key bindings", "line numbers", "word wrap", "wrap", "invisible", "folding", "run button", "tab width",
-                "keyword case", "uppercase", "lowercase", "parameters", "family", "size", "preview",
-            ]
+            ["sql", "code", "formatter", "formatting"]
         case .data:
-            [
-                "grid", "results", "rows", "pagination", "null", "page size", "font", "date", "json", "sort", "copy",
-                "csv", "tsv", "markdown", "wrap", "invisible", "inspector", "limit", "cap", "count", "row height",
-                "timestamp", "uuid",
-            ]
+            ["grid", "results", "rows", "filters", "history"]
         case .ai:
-            [
-                "assistant", "model", "provider", "chat", "copilot", "claude", "codex", "openai", "anthropic", "ollama",
-                "gemini", "api key", "slash command", "agent", "completion", "suggestion", "ai policy", "llm",
-            ]
-        case .mcp:
-            [
-                "mcp", "server", "token", "client", "integration", "port", "claude desktop", "cursor", "pairing",
-                "approval", "outside servers", "remote server", "row limit", "model context protocol",
-            ]
+            ["assistant", "model", "provider", "mcp", "model context protocol", "claude", "cursor", "api key", "agent"]
         case .plugins:
             [
                 "extension", "extensions", "plugin", "plugins", "driver", "drivers", "module", "install", "uninstall",
@@ -437,11 +300,13 @@ extension SettingsPage {
         localizedSearchKeywords + searchAliases
     }
 
+    // Pages drawn from row definitions are found through their rows; these list the words of the rest.
     private var localizedSearchKeywords: [String] {
         switch self {
-        case .softwareUpdate: [String(localized: "Update channel"), String(localized: "What's New")]
-        case .commandLineTool: []
-        case .manageThemes: []
+        case .softwareUpdate: [String(localized: "What's New")]
+        case .commandLineTool, .manageThemes, .filters, .queryHistory, .dataRewind, .mcpApprovals: []
+        case .credentialProfiles: [String(localized: "Add Credential Profile…")]
+        case .sshProfiles: [String(localized: "Add SSH Profile…")]
         case .linkedFolders: [String(localized: "Add Folder…"), String(localized: "Show in Finder")]
         case .trustedLinks: [String(localized: "Forget All…")]
         case .sqlFormatting:
@@ -454,19 +319,9 @@ extension SettingsPage {
                 String(localized: "Join condition"),
                 String(localized: "Align column aliases"),
             ]
-        case .filters:
-            [
-                String(localized: "Default column"),
-                String(localized: "Default operator"),
-                String(localized: "Column order"),
-                String(localized: "Saved filters"),
-                String(localized: "Always show the filter bar"),
-            ]
-        case .queryHistory: [String(localized: "Clear query history")]
-        case .dataRewind: [String(localized: "Clear saved changes")]
         case .slashCommands: [String(localized: "Add Command…")]
-        case .mcpApprovals: []
         case .mcpTokens: [String(localized: "Generate Token")]
+        case .mcpOutsideServers: [String(localized: "Add Server…")]
         case .accountFeatures, .accountDevices, .accountTeams, .accountOffline: []
         case .accountEncryption:
             [String(localized: "Recovery key"), String(localized: "Replace…"), String(localized: "Devices With Your Keys")]
@@ -475,18 +330,21 @@ extension SettingsPage {
 
     private var searchAliases: [String] {
         switch self {
-        case .softwareUpdate: ["update", "updates", "beta", "channel", "sparkle", "version", "automatic updates"]
+        case .softwareUpdate: ["update", "updates", "version", "sparkle"]
         case .commandLineTool: ["cli", "command line", "terminal", "tablepro command", "shell"]
         case .manageThemes: ["theme library", "import theme", "export theme", "custom theme", "theme editor", "vs code"]
+        case .credentialProfiles: ["credential", "credentials", "password", "profile", "vault", "keychain", "pgpass"]
+        case .sshProfiles: ["ssh", "ssh servers", "profile", "bastion", "tunnel", "jump host", "totp", "private key"]
         case .linkedFolders: ["linked folders", "watched folder", "shared connections", "shared folder", "team folder"]
         case .trustedLinks: ["trusted", "links", "url", "deep link", "forget"]
         case .sqlFormatting: ["formatter", "format", "beautify", "pretty print", "indent", "uppercase", "lowercase"]
-        case .filters: ["filter", "filter bar", "where", "restore filters", "default column", "default operator"]
-        case .queryHistory: ["history", "cleanup", "retention", "clear history", "max entries"]
+        case .filters: ["filter", "filter bar", "where"]
+        case .queryHistory: ["history", "cleanup", "retention"]
         case .dataRewind: ["rewind", "undo", "saved changes", "restore"]
         case .slashCommands: ["slash command", "command", "prompt", "template"]
-        case .mcpApprovals: ["approved", "approval", "grants", "forget"]
-        case .mcpTokens: ["token", "tokens", "access token", "revoke", "bearer"]
+        case .mcpApprovals: ["approved", "approval", "grants", "forget", "mcp"]
+        case .mcpTokens: ["token", "tokens", "access token", "revoke", "bearer", "mcp"]
+        case .mcpOutsideServers: ["outside servers", "remote server", "mcp", "tools"]
         case .accountFeatures: ["pro features", "plan features"]
         case .accountDevices: ["device", "this mac", "machine", "activation"]
         case .accountTeams: ["team", "organization", "members"]

@@ -17,7 +17,8 @@ use tablepro_core::{
     CallOptions, ColumnInfo, CommitResolution, CommitToken, Connection, DriverError, EditorSession,
     EditorSessionOptions, FileEndpoint, FileOpenMode, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LossPhase,
     OwnedCalls, QueryResult, ReadOnlyRefusal, ReadStatement, ResultSink, RowLimit, ServerInfo, StreamSummary,
-    TimeoutPhase, WorkspaceSettings, WriteAtomicity, WriteBatch, WriteKind, WriteLedger, WriteReport, deadline_elapsed,
+    TimeoutPhase, WorkspaceSettings, WriteAtomicity, WriteBatch, WriteKind, WriteLedger, WriteReport, bridged_sink,
+    deadline_elapsed,
 };
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -32,7 +33,7 @@ use crate::errors::{map_error, map_open_error};
 use crate::interrupt::{InterruptFlag, SqliteStop};
 use crate::metadata;
 use crate::open::connect_options;
-use crate::result_stream::{StreamOutcome, collect, count, run_bound, run_script};
+use crate::result_stream::{StreamOutcome, collect, count, run_bound, run_script, stream_bound as stream_bound_rows};
 use crate::sqlite_pooled::SqlitePooled;
 use crate::sqlite_standalone::SqliteStandalone;
 use crate::write_batch;
@@ -108,7 +109,7 @@ impl SqliteConnection {
                 return Err(error);
             }
         };
-        let server_info = ServerInfo::new(
+        let server_info = ServerInfo::library(
             "SQLite",
             version.to_string(),
             version.major,
@@ -500,6 +501,39 @@ impl Connection for SqliteConnection {
         let statement = statement.clone();
         self.read(options, move |connection| {
             Box::pin(async move { collect(connection, &statement, Some(limit)).await })
+        })
+        .await
+    }
+
+    // sqlx hands each row over as it decodes it, so the rows stream into the sink in batches as they
+    // arrive instead of a whole page being collected and replayed. The sink bounds what one batch of
+    // large values keeps, and a gone sink ends the read. The read holds the call's own interrupt flag
+    // so a sink that stops stops the statement, not just the stream.
+    async fn stream_bound(
+        &self,
+        statement: &Statement,
+        limit: RowLimit,
+        sink: &mut dyn ResultSink,
+        options: CallOptions,
+    ) -> Result<(), DriverError> {
+        let options = self.statement_bounded(options);
+        let pooled = self.acquire(&options).await?;
+        let statement = statement.clone();
+        let lock_timeout = self.settings.lock_timeout;
+        let flag = InterruptFlag::new();
+        let stop = Arc::new(SqliteStop::new(flag.clone()));
+        bridged_sink(sink, |relay| {
+            self.calls
+                .run_read(options, pooled, stop, move |mut pooled, _request| async move {
+                    let mut relay = relay;
+                    let result = match flag.install(pooled.connection(), lock_timeout).await {
+                        Ok(()) => {
+                            stream_bound_rows(pooled.connection(), &statement, limit, relay.as_mut(), &flag).await
+                        }
+                        Err(error) => Err(error),
+                    };
+                    (pooled, result)
+                })
         })
         .await
     }

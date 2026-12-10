@@ -8,16 +8,15 @@ import os
 import SwiftUI
 import TableProPluginKit
 
-// Rows only, into tables that exist: creating them means translating one engine's DDL into another's.
+// Copy To for an engine the object copy cannot read: rows only, into tables that exist, since creating them means
+// translating one engine's DDL into another's.
 struct TableTransferSheet: View {
     @ObservedObject private var databaseManager = DatabaseManager.shared
     private static let logger = Logger(subsystem: "com.TablePro", category: "TableTransferSheet")
 
     @Binding var isPresented: Bool
     let sourceConnection: DatabaseConnection
-    let preselectedTables: Set<String>
-    // Without it the sheet listed whichever schema the session was browsing and matched the bare names there.
-    var preselectedSchema: String?
+    let launch: TableTransferLaunch
     var sheetWork: SheetWorkScope?
 
     @StateObject private var service = TableTransferService()
@@ -29,6 +28,7 @@ struct TableTransferSheet: View {
     @State private var destinationSchema = ""
     // Loads of the destination's databases and schemas still running: until they end, the scope is not known.
     @State private var resolvingDestination = 0
+    @State private var destinationFailure: String?
     @State private var sourceTables: [ExportObjectItem] = []
     @State private var deleteExistingRows = false
     @State private var wrapInTransaction = true
@@ -46,7 +46,8 @@ struct TableTransferSheet: View {
     // Read before anything is written, so the sheet can show what will map.
     @State private var sourceColumns: [String: [String]] = [:]
     @State private var destinationColumns: [String: [String]] = [:]
-    @State private var overrides: [String: [String: String?]] = [:]
+    // Source column to destination column, per table the user paired by hand. Absent means the name match.
+    @State private var mappings: [String: [String: String]] = [:]
     @State private var inspectedTable: String?
     @State private var isMatching = false
 
@@ -65,24 +66,45 @@ struct TableTransferSheet: View {
     }
 
     private var canTransfer: Bool {
-        !isRunning && !selectedTables.isEmpty && destinationScope != nil && !hasContestedMapping
+        !isRunning && !selectedTables.isEmpty && destinationScope != nil && destinationFailure == nil
     }
 
-    /// Two source columns mapped to one destination column build an INSERT naming it twice, which
-    /// the server refuses only after "Delete existing rows first" has emptied the table.
-    private var hasContestedMapping: Bool {
-        selectedTables.contains { !resolvedMatch(for: $0.name).contestedDestinations.isEmpty }
+    private var stage: TransferStage {
+        switch phase {
+        case .form: return .form
+        case .running: return .running
+        case .finished: return .finished
+        }
     }
 
-    // A ZStack, not a Group, whose modifiers reach each phase view: a phase switch must not run onDisappear.
     var body: some View {
-        ZStack {
-            switch phase {
-            case .form:
-                formView
-            case .running:
-                TransferProgressSheet(progress: transferProgress, onStop: { service.cancel() })
-            case .finished(let result):
+        TransferScaffold(
+            String(localized: "Copy To"),
+            lead: String(localized: "Rows are copied into tables that already exist on the destination."),
+            stage: stage
+        ) {
+            formContent
+                .frame(minWidth: 480, idealWidth: 520, minHeight: 380, idealHeight: 440)
+        } status: {
+            if let message = errorMessage ?? destinationFailure {
+                TransferStatusText(message, severity: .error)
+            } else if selectedTables.isEmpty, !isLoading {
+                TransferStatusText(String(localized: "Choose at least one table to copy."))
+            } else if destinationConnection == nil, !isLoading {
+                TransferStatusText(String(localized: "Choose where to copy to."))
+            }
+        } actions: {
+            Button(String(localized: "Cancel")) { isPresented = false }
+                .keyboardShortcut(.cancelAction)
+                .secondaryActionStyle()
+            Button(String(localized: "Copy")) { Task { await runTransfer() } }
+                .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
+                .disabled(!canTransfer)
+        } running: {
+            TransferProgressSheet(progress: transferProgress, onStop: { service.cancel() })
+        } finished: {
+            if case .finished(let result) = phase {
                 TransferResultView(result, onDone: { isPresented = false })
             }
         }
@@ -92,61 +114,45 @@ struct TableTransferSheet: View {
         .task { await load() }
         // Stop owns Escape while the transfer runs.
         .onExitCommand {
-            switch phase {
-            case .form, .finished:
-                isPresented = false
-            case .running:
-                break
-            }
+            guard !isRunning else { return }
+            isPresented = false
         }
     }
 
-    private var formView: some View {
-        VStack(spacing: 0) {
-            header
-
-            Divider()
-
-            if isLoading {
-                loadingView
-            } else {
-                content
-                    .disabled(isRunning)
-            }
-
-            Divider()
-
-            footer
-        }
-        .frame(minWidth: 460, minHeight: 420, idealHeight: 460, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Transfer Tables")
-                .font(.headline)
-            Text("Rows are copied into tables that already exist on the destination.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-    }
-
-    private var loadingView: some View {
-        VStack {
-            Spacer()
+    @ViewBuilder
+    private var formContent: some View {
+        if isLoading {
             ProgressView()
                 .controlSize(.small)
-            Spacer()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            Form {
+                destinationSection
+                Section(String(localized: "Tables")) {
+                    ForEach(sourceTables) { table in
+                        HStack(spacing: 6) {
+                            Toggle(table.name, isOn: binding(for: table))
+                                .toggleStyle(.checkbox)
+                            Spacer(minLength: 4)
+                            if table.isSelected {
+                                mappingSummary(for: table.name)
+                            }
+                        }
+                    }
+                }
+                Section {
+                    Toggle(String(localized: "Delete existing rows first"), isOn: $deleteExistingRows)
+                    Toggle(String(localized: "Wrap each table in a transaction"), isOn: $wrapInTransaction)
+                }
+            }
+            .formStyle(.grouped)
+            .disabled(isRunning)
         }
-        .frame(maxWidth: .infinity)
     }
 
-    private var content: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Picker("Destination", selection: $destinationConnectionId) {
+    private var destinationSection: some View {
+        Section(String(localized: "Destination")) {
+            Picker(String(localized: "Connection"), selection: $destinationConnectionId) {
                 Text("Choose a connection").tag(UUID?.none)
                 ForEach(availableDestinations) { connection in
                     Text(connection.name).tag(UUID?.some(connection.id))
@@ -156,14 +162,12 @@ struct TableTransferSheet: View {
                 resolvingDestination += 1
                 Task {
                     defer { resolvingDestination -= 1 }
-                    await loadDestinationDatabases()
-                    await loadDestinationSchemas()
-                    await reloadDestinationColumns()
+                    await resolveDestination()
                 }
             }
 
             if !destinationDatabases.isEmpty {
-                Picker("Database", selection: Binding(
+                Picker(String(localized: "Database"), selection: Binding(
                     get: { destinationDatabase },
                     set: { database in
                         destinationDatabase = database
@@ -182,7 +186,7 @@ struct TableTransferSheet: View {
             }
 
             if !destinationSchemas.isEmpty {
-                Picker("Schema", selection: Binding(
+                Picker(String(localized: "Schema"), selection: Binding(
                     get: { destinationSchema },
                     set: { schema in
                         destinationSchema = schema
@@ -194,71 +198,7 @@ struct TableTransferSheet: View {
                     }
                 }
             }
-
-            Text("Tables")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-
-            List {
-                ForEach(sourceTables) { table in
-                    HStack(spacing: 6) {
-                        Toggle(table.name, isOn: binding(for: table))
-                            .toggleStyle(.checkbox)
-
-                        Spacer(minLength: 4)
-
-                        if table.isSelected {
-                            mappingSummary(for: table.name)
-                        }
-                    }
-                }
-            }
-            .listStyle(.bordered)
-            .frame(maxHeight: .infinity)
-
-            Toggle("Delete existing rows first", isOn: $deleteExistingRows)
-                .toggleStyle(.checkbox)
-            Toggle("Wrap each table in a transaction", isOn: $wrapInTransaction)
-                .toggleStyle(.checkbox)
-
-            if let errorMessage {
-                Label {
-                    RevealedTextView(errorMessage)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: NoticeSeverity.error.symbolName)
-                        .foregroundStyle(NoticeSeverity.error.tint)
-                        .accessibilityHidden(true)
-                }
-                .font(.subheadline)
-            }
         }
-        .padding(16)
-    }
-
-    private var footer: some View {
-        DialogFooter {
-            if hasContestedMapping {
-                NoticeLabel(TableTransferMappingEditor.contestedMappingMessage, severity: .error)
-                    .font(.caption)
-                    .lineLimit(2)
-            }
-        } actions: {
-            Button(String(localized: "Cancel")) {
-                isPresented = false
-            }
-            .disabled(isRunning)
-
-            Button("Transfer") {
-                Task { await runTransfer() }
-            }
-            .buttonStyle(.borderedProminent)
-            .keyboardShortcut(.defaultAction)
-            .disabled(!canTransfer)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
     }
 
     private var transferProgress: TransferProgress {
@@ -275,71 +215,66 @@ struct TableTransferSheet: View {
     // A table whose columns match nothing is called out here rather than failing on its first batch.
     @ViewBuilder
     private func mappingSummary(for table: String) -> some View {
-        let match = resolvedMatch(for: table)
-        let cannotTransfer = match.isEmpty || !match.contestedDestinations.isEmpty
         if isMatching, destinationColumns[table] == nil {
             ProgressView()
                 .controlSize(.mini)
-        } else if destinationColumns[table] == nil {
+        } else if let columns = destinationColumns[table], let destinationScope {
+            let mapping = resolvedMapping(for: table)
+            if mapping.isEmpty {
+                NoticeLabel(String(localized: "No columns match"), severity: .error)
+                    .font(.caption)
+            } else {
+                Text(mappingLabel(mapping, fields: sourceColumns[table] ?? []))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Button(String(localized: "Columns…")) { inspectedTable = table }
+                .controlSize(.small)
+                .help(String(localized: "Choose which source column writes each destination column"))
+                .popover(isPresented: Binding(
+                    get: { inspectedTable == table },
+                    set: { if !$0, inspectedTable == table { inspectedTable = nil } }
+                ), arrowEdge: .trailing) {
+                    ColumnMappingPopover(
+                        title: String(format: String(localized: "Columns for %@"), table),
+                        tableName: table,
+                        sourceTitle: table,
+                        fields: sourceColumns[table] ?? [],
+                        columns: columns,
+                        current: mapping,
+                        scope: TableScope(table: table, in: destinationScope),
+                        onApply: { chosen in
+                            mappings[table] = chosen
+                            inspectedTable = nil
+                        },
+                        onCancel: { inspectedTable = nil }
+                    )
+                }
+        } else {
             NoticeLabel(String(localized: "No such table"), severity: .error)
                 .font(.caption)
-        } else {
-            Button {
-                inspectedTable = table
-            } label: {
-                HStack(spacing: 3) {
-                    Text(mappingLabel(match))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    if cannotTransfer {
-                        Image(systemName: NoticeSeverity.error.symbolName)
-                            .font(.caption)
-                            .foregroundStyle(NoticeSeverity.error.tint)
-                            .accessibilityHidden(true)
-                    }
-                    Image(systemName: "arrow.left.arrow.right")
-                        .font(.caption)
-                }
-            }
-            .buttonStyle(.borderless)
-            .popover(isPresented: Binding(
-                get: { inspectedTable == table },
-                set: { if !$0 { inspectedTable = nil } }
-            )) {
-                TableTransferMappingEditor(
-                    tableName: table,
-                    sourceColumns: sourceColumns[table] ?? [],
-                    destinationColumns: destinationColumns[table] ?? [],
-                    overrides: overrides[table] ?? [:],
-                    onChange: { overrides[table] = $0 },
-                    dismiss: { inspectedTable = nil }
-                )
-            }
         }
     }
 
-    private func mappingLabel(_ match: TableColumnMatcher.Match) -> String {
-        guard !match.isEmpty else { return String(localized: "No columns match") }
-        let contested = match.contestedDestinations
-        guard contested.isEmpty else {
-            return String(
-                format: String(localized: "%@ mapped more than once"),
-                contested.joined(separator: ", "))
-        }
-        guard match.unmatchedSource.isEmpty else {
+    private func mappingLabel(_ mapping: [String: String], fields: [String]) -> String {
+        let skipped = fields.filter { mapping[$0] == nil }.count
+        guard skipped == 0 else {
             return String(
                 format: String(localized: "%1$lld mapped, %2$lld skipped"),
-                Int64(match.mapping.count),
-                Int64(match.unmatchedSource.count))
+                Int64(mapping.count),
+                Int64(skipped))
         }
-        return String(format: String(localized: "%lld mapped"), Int64(match.mapping.count))
+        return String(format: String(localized: "%lld mapped"), Int64(mapping.count))
     }
 
-    private func resolvedMatch(for table: String) -> TableColumnMatcher.Match {
-        TableColumnMatcher.match(
-            source: sourceColumns[table] ?? [],
-            destination: destinationColumns[table] ?? [],
-            overrides: overrides[table] ?? [:])
+    // A pairing made by hand keeps only what both tables still have; without one, the columns pair by name.
+    private func resolvedMapping(for table: String) -> [String: String] {
+        let fields = sourceColumns[table] ?? []
+        let columns = destinationColumns[table] ?? []
+        guard let chosen = mappings[table] else {
+            return ImportColumnMatcher.nameMapping(fields: fields, columns: columns)
+        }
+        return chosen.filter { fields.contains($0.key) && columns.contains($0.value) }
     }
 
     private func binding(for table: ExportObjectItem) -> Binding<Bool> {
@@ -356,10 +291,7 @@ struct TableTransferSheet: View {
 
     // MARK: - Loading
 
-    /// A transfer needs two live sessions, so only connections that are already open are offered.
-    /// Opening one from here would mean a connect, a possible prompt and a possible failure inside
-    /// a sheet that is about to start writing rows. A read-only destination is left out rather than
-    /// offered and then refused by the execution gate.
+    // Only open connections, so the sheet never connects mid-flow; read-only ones are left out rather than refused later.
     @MainActor
     private func load() async {
         availableDestinations = databaseManager.activeSessions.values
@@ -367,6 +299,10 @@ struct TableTransferSheet: View {
             .map { $0.effectiveConnection ?? $0.connection }
             .filter { !$0.safeModeLevel.blocksAllWrites }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        if let destination = launch.destination,
+           availableDestinations.contains(where: { $0.id == destination.connectionId }) {
+            destinationConnectionId = destination.connectionId
+        }
         do {
             let scope = sourceScope
             let tables = try await DatabaseManager.shared.withMetadataDriver(
@@ -378,14 +314,28 @@ struct TableTransferSheet: View {
                 ExportObjectItem(
                     name: table.name,
                     kind: PluginExportObjectKind.from(tableType: table.type.rawValue),
-                    isSelected: preselectedTables.contains(table.name)
+                    isSelected: launch.tables.contains(table.name)
                 )
             }
             .filter { $0.kind.carriesRows }
         } catch {
             errorMessage = error.localizedDescription
         }
+        // The picker's onChange is not attached yet and never fires for its first value, so a handed-over
+        // destination resolves here, before the form shows it.
+        if destinationConnectionId != nil {
+            resolvingDestination += 1
+            await resolveDestination()
+            resolvingDestination -= 1
+        }
         isLoading = false
+    }
+
+    @MainActor
+    private func resolveDestination() async {
+        await loadDestinationDatabases()
+        await loadDestinationSchemas()
+        await reloadDestinationColumns()
     }
 
     @MainActor
@@ -394,13 +344,23 @@ struct TableTransferSheet: View {
         destinationDatabase = ""
         guard let destinationConnection else { return }
         guard let driver = DatabaseManager.shared.driver(for: destinationConnection.id) else { return }
+        let handedOver = launch.destination?.connectionId == destinationConnection.id
+            ? launch.destination?.database
+            : nil
         do {
-            destinationDatabases = try await driver.fetchDatabases()
-            destinationDatabase = destinationDatabases.contains(destinationConnection.database)
-                ? destinationConnection.database
-                : (destinationDatabases.first ?? "")
+            let databases = try await driver.fetchDatabases()
+            // A connection picked while this read ran owns the pickers now.
+            guard destinationConnectionId == destinationConnection.id else { return }
+            destinationDatabases = databases
+            destinationDatabase = [handedOver, destinationConnection.database]
+                .compactMap { $0 }
+                .first { databases.contains($0) }
+                ?? (databases.first ?? "")
         } catch {
             Self.logger.warning("Failed to list destination databases: \(error.localizedDescription)")
+            // Some drivers list no databases, so this falls back to the connection's own, or the one handed over.
+            guard destinationConnectionId == destinationConnection.id else { return }
+            destinationDatabase = handedOver ?? ""
         }
     }
 
@@ -409,6 +369,7 @@ struct TableTransferSheet: View {
     private func loadDestinationSchemas() async {
         destinationSchemas = []
         destinationSchema = ""
+        destinationFailure = nil
         guard let destinationConnection,
               PluginManager.shared.supportsSchemaSwitching(for: destinationConnection.type) else { return }
         let database = destinationDatabase.isEmpty ? destinationConnection.database : destinationDatabase
@@ -421,7 +382,12 @@ struct TableTransferSheet: View {
             }
             guard destinationConnectionId == scope.connectionId, destinationDatabaseName == database else { return }
             destinationSchemas = schemas
-            destinationSchema = Self.defaultDestinationSchema(
+            let handedOver = launch.destination.flatMap { destination in
+                destination.connectionId == scope.connectionId && destination.database == database
+                    ? destination.schema
+                    : nil
+            }
+            destinationSchema = handedOver.flatMap { schemas.contains($0) ? $0 : nil } ?? Self.defaultDestinationSchema(
                 source: sourceScope.schema,
                 current: DatabaseManager.shared.resolvedScope(
                     database: database, schema: nil, for: destinationConnection.id
@@ -431,6 +397,12 @@ struct TableTransferSheet: View {
             )
         } catch {
             Self.logger.warning("Failed to list destination schemas: \(error.localizedDescription)")
+            guard destinationConnectionId == scope.connectionId, destinationDatabaseName == database else { return }
+            // With no schema the writes would land in the session's default one, so Copy waits for a schema.
+            destinationFailure = String(
+                format: String(localized: "Could not list the schemas of %@: %@"),
+                destinationConnection.name, error.localizedDescription
+            )
         }
     }
 
@@ -450,6 +422,7 @@ struct TableTransferSheet: View {
     @MainActor
     private func reloadDestinationColumns() async {
         destinationColumns = [:]
+        mappings = [:]
         await loadColumnsForSelection(on: Self.destinationScope(
             connection: destinationConnection,
             database: destinationDatabase,
@@ -460,26 +433,26 @@ struct TableTransferSheet: View {
 
     private func transferTitle(destination: DatabaseConnection) -> String {
         let template = selectedTables.count == 1
-            ? String(localized: "Transfer %1$lld table into %2$@?")
-            : String(localized: "Transfer %1$lld tables into %2$@?")
+            ? String(localized: "Copy %1$lld table into %2$@?")
+            : String(localized: "Copy %1$lld tables into %2$@?")
         return String(format: template, Int64(selectedTables.count), destination.name)
     }
 
-    /// Emptying the destination's tables cannot be undone, so it is confirmed here in words that say
-    /// so. Every other confirmation a transfer needs is the execution gate's, from Safe Mode.
+    // Emptying the destination's tables cannot be undone, so it is confirmed here in words that say
+    // so. Every other confirmation a transfer needs is the execution gate's, from Safe Mode.
     @MainActor
     private func confirmDeletingExistingRows(destination: DatabaseConnection) async -> Bool {
-        await AlertHelper.confirmCritical(
+        await AlertHelper.confirm(
             title: transferTitle(destination: destination),
             message: String(localized: "Every row in each destination table is deleted first. This cannot be undone."),
-            confirmButton: String(localized: "Transfer"),
+            confirmButton: String(localized: "Copy"),
             window: hostWindow
         )
     }
 
-    /// Reads the columns on both sides for every ticked table, so the sheet can say what will map
-    /// before anything is written. Only the ticked ones, because a database of four hundred tables
-    /// would otherwise pay for four hundred column reads to open a sheet.
+    // Reads the columns on both sides for every ticked table, so the sheet can say what will map
+    // before anything is written. Only the ticked ones, because a database of four hundred tables
+    // would otherwise pay for four hundred column reads to open a sheet.
     @MainActor
     private func loadColumnsForSelection(on destinationScope: DatabaseScope?) async {
         let tables = selectedTables.map(\.name)
@@ -520,15 +493,15 @@ struct TableTransferSheet: View {
         }
     }
 
-    /// An explicit schema wins over the session's current one in `resolvedScope`, which is what
-    /// makes the sheet list the rows the user actually right-clicked.
+    // An explicit schema wins over the session's current one in `resolvedScope`, which is what
+    // makes the sheet list the rows the user actually right-clicked.
     private var sourceScope: DatabaseScope {
         DatabaseManager.shared.resolvedScope(
-            database: sourceConnection.database, schema: preselectedSchema, for: sourceConnection.id
+            database: sourceConnection.database, schema: launch.schema, for: sourceConnection.id
         ) ?? DatabaseScope(
             connectionId: sourceConnection.id,
             database: sourceConnection.database,
-            schema: preselectedSchema
+            schema: launch.schema
         )
     }
 
@@ -605,19 +578,27 @@ struct TableTransferSheet: View {
             schema: destinationSchema,
             isResolving: false
         ) == destinationScope else {
-            errorMessage = String(localized: "The destination changed while the transfer started. Check it and transfer again.")
+            errorMessage = String(localized: "The destination changed while the copy started. Check it and copy again.")
             return
         }
 
-        var mappings: [String: [String: String]] = [:]
+        var resolved: [String: [String: String]] = [:]
         var unmapped: [String] = []
         for table in selectedTables.map(\.name) {
-            let match = resolvedMatch(for: table)
-            guard !match.isEmpty else {
+            let mapping = resolvedMapping(for: table)
+            guard !mapping.isEmpty else {
                 unmapped.append(table)
                 continue
             }
-            mappings[table] = match.mapping
+            resolved[table] = mapping
+            if mappings[table] != nil {
+                ColumnMapping.remember(
+                    fields: sourceColumns[table] ?? [],
+                    columns: destinationColumns[table] ?? [],
+                    columnMapping: mapping,
+                    in: TableScope(table: table, in: destinationScope)
+                )
+            }
         }
         guard unmapped.isEmpty else {
             errorMessage = String(
@@ -631,7 +612,7 @@ struct TableTransferSheet: View {
             sourceType: sourceConnection.type,
             destinationType: destinationConnection.type,
             destinationSchema: destinationScope.schema,
-            columnMapping: mappings,
+            columnMapping: resolved,
             sourceColumns: sourceColumns,
             deleteExistingRows: deleteExistingRows,
             wrapInTransaction: wrapInTransaction
@@ -696,4 +677,14 @@ struct TableTransferSheet: View {
             )
         )
     }
+}
+
+// What the row copy starts from: the tables right-clicked in the sidebar, or the ones the object copy handed over.
+struct TableTransferLaunch: Hashable, Sendable {
+    var tables: Set<String> = []
+    // Without it the sheet listed whichever schema the session was browsing and matched the bare names there.
+    var schema: String?
+    // The database the object copy read from; nil means the one the window is browsing.
+    var sourceDatabase: String?
+    var destination: DatabaseScope?
 }

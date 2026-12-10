@@ -111,6 +111,23 @@ extension DataGridViewController {
         return true
     }
 
+    // A value window keeps its draft when the model refuses it (a row marked for deletion, a tab that is saving).
+    static func stageEnteredText(_ text: String?, to target: DataGridEditTarget, in model: DataGridModel?) -> DataGridCommitOutcome {
+        guard let model else { return .refused }
+        if refusesEntry(text, for: target, in: model) {
+            NSSound.beep()
+            return .refused
+        }
+        let outcome = model.commitOutcome(
+            [DataGridCellEdit(rowID: target.rowID, columnID: target.columnID, value: .enteredText(text))],
+            actionName: String(localized: "Edit Cell")
+        )
+        if outcome == .refused {
+            NSSound.beep()
+        }
+        return outcome
+    }
+
     @discardableResult
     static func commitValue(_ value: PluginCellValue, to target: DataGridEditTarget, in model: DataGridModel?) -> Bool {
         guard let model else { return false }
@@ -150,8 +167,10 @@ extension DataGridViewController {
             return false
         }
         let target = cell.target
+        // The grid may adopt another tab's model while the load is in flight; a stale completion must not reach it.
+        let originatingModel = model
         actions.gridLoadUnloadedValues(rowIDs: [target.rowID], columns: IndexSet(integer: cell.column.dataIndex)) { [weak self] loaded in
-            guard let self else { return }
+            guard let self, self.model === originatingModel else { return }
             guard loaded, let current = self.editCell(for: target), !current.isUnloaded else {
                 NSSound.beep()
                 return
@@ -174,7 +193,7 @@ extension DataGridViewController {
         guard loadsUnloadedValue(of: cell, then: { $0.openEditor(for: target) }) else { return }
         // A checkbox cell is its mark: a field over it would type text into a flag.
         guard !model.configuration.checkboxColumns.contains(cell.column.dataIndex) else { return }
-        present(CellInteractionResolver().resolve(cellContext(for: cell)), for: cell)
+        present(EditorKindResolver.interaction(for: cellContext(for: cell)), for: cell)
     }
 
     func present(_ mode: CellInteractionMode, for cell: DataGridEditCell) {
@@ -212,7 +231,7 @@ extension DataGridViewController {
             refuseEdit(of: cell.column)
             return false
         }
-        if CellInteractionResolver.editsInPopover(original) {
+        if EditorKindResolver.editsInPopover(original) {
             return beginTextPopoverEditing(cell, text: original, original: original, selection: nil)
         }
         return beginFieldEditing(cell, text: original, original: original, selection: nil, reveals: true)

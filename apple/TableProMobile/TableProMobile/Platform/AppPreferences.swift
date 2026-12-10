@@ -7,6 +7,8 @@ nonisolated enum AppPreferences {
     static let syncPasswordsKey = "com.TablePro.settings.syncPasswords"
     static let defaultPageSizeKey = "com.TablePro.settings.defaultPageSize"
     static let defaultSafeModeKey = "com.TablePro.settings.defaultSafeMode"
+    // The previous stable reads only the key above and has three levels, so the level goes here too.
+    static let exactDefaultSafeModeKey = "com.TablePro.settings.defaultSafeModeLevel"
     static let hideQueryPreviewInActivityKey = "com.TablePro.settings.hideQueryPreviewInActivity"
     static let rowLayoutKey = "com.TablePro.settings.rowLayout"
 
@@ -27,9 +29,19 @@ nonisolated enum AppPreferences {
     }
 
     static var defaultSafeMode: SafeModeLevel {
-        guard let raw = UserDefaults.standard.string(forKey: defaultSafeModeKey),
-              let level = SafeModeLevel(rawValue: raw) else { return .off }
-        return level
+        defaultSafeMode(
+            stored: UserDefaults.standard.string(forKey: defaultSafeModeKey),
+            exact: UserDefaults.standard.string(forKey: exactDefaultSafeModeKey)
+        )
+    }
+
+    // The exact level counts only while the first key still holds its spelling: the previous stable writes only that one.
+    static func defaultSafeMode(stored: String?, exact: String?) -> SafeModeLevel {
+        guard let stored else { return .off }
+        let level = SafeModeLevel(wireValue: stored, isReadOnly: false)
+        guard let exact else { return level }
+        let exactLevel = SafeModeLevel(wireValue: exact, isReadOnly: false)
+        return exactLevel.previousStableValue == stored ? exactLevel : level
     }
 
     static var hidesQueryPreviewInActivity: Bool {

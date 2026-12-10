@@ -14,6 +14,10 @@ pub const TOKEN_TYPE: &str = "tablepro-entitlement+jwt";
 const AUDIENCE: &str = "tablepro-app";
 // For a local clock that runs behind the server's.
 pub const NOT_BEFORE_LEEWAY: TimeDelta = TimeDelta::seconds(300);
+// The longest a server issues an entitlement for, online and as an offline file (tablepro-cloud's api.md, Entitlement
+// token): a longer one was not made by the server's rules.
+const ONLINE_LIFETIME: TimeDelta = TimeDelta::days(14);
+const OFFLINE_LIFETIME: TimeDelta = TimeDelta::days(366);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EntitlementError {
@@ -23,6 +27,10 @@ pub enum EntitlementError {
     Algorithm(String),
     #[error("the token is not an entitlement (typ {0:?})")]
     Type(Option<String>),
+    #[error("the entitlement names header extensions this build does not understand (crit)")]
+    Critical,
+    #[error("the entitlement is signed with a revoked key ({0})")]
+    Revoked(String),
     #[error("the entitlement is signed with a key this build does not have ({0:?})")]
     UnknownKey(Option<String>),
     #[error("the entitlement's signature does not verify")]
@@ -37,6 +45,8 @@ pub enum EntitlementError {
     NotYetValid(DateTime<Utc>),
     #[error("the entitlement expired at {0}")]
     Expired(DateTime<Utc>),
+    #[error("the entitlement lasts longer than a server issues one for")]
+    Lifetime,
 }
 
 // Licenses and the account are for display; only `features` unlocks anything.
@@ -96,6 +106,14 @@ pub(crate) struct Header {
     pub alg: String,
     pub typ: Option<String>,
     pub kid: Option<String>,
+    // RFC 7515 section 4.1.11: a `crit` member, whatever its value, names extensions a recipient must understand, and
+    // these verifiers understand none.
+    #[serde(default, deserialize_with = "present")]
+    pub crit: bool,
+}
+
+fn present<'de, D: serde::Deserializer<'de>>(value: D) -> Result<bool, D::Error> {
+    serde::de::IgnoredAny::deserialize(value).map(|_| true)
 }
 
 impl Entitlement {
@@ -115,6 +133,12 @@ impl Entitlement {
         if header.typ.as_deref() != Some(TOKEN_TYPE) {
             return Err(EntitlementError::Type(header.typ));
         }
+        if header.crit {
+            return Err(EntitlementError::Critical);
+        }
+        if let Some(kid) = header.kid.as_deref().filter(|kid| keys.is_revoked(kid)) {
+            return Err(EntitlementError::Revoked(kid.to_owned()));
+        }
         let key = header
             .kid
             .as_deref()
@@ -132,12 +156,23 @@ impl Entitlement {
             return Err(EntitlementError::Machine);
         }
         let not_before = timestamp(claims.nbf)?;
-        if not_before > now + NOT_BEFORE_LEEWAY {
-            return Err(EntitlementError::NotYetValid(not_before));
+        let issued_at = timestamp(claims.iat)?;
+        if let Some(ahead) = [not_before, issued_at]
+            .into_iter()
+            .find(|at| *at > now + NOT_BEFORE_LEEWAY)
+        {
+            return Err(EntitlementError::NotYetValid(ahead));
         }
         let expires_at = timestamp(claims.exp)?;
         if now >= expires_at {
             return Err(EntitlementError::Expired(expires_at));
+        }
+        let longest = match claims.offline {
+            true => OFFLINE_LIFETIME,
+            false => ONLINE_LIFETIME,
+        };
+        if expires_at - issued_at > longest {
+            return Err(EntitlementError::Lifetime);
         }
         Ok(Self {
             token: token.to_owned(),
@@ -255,9 +290,14 @@ mod tests {
     #[derive(Deserialize)]
     struct Vectors {
         key: VectorKey,
+        // The current key, the next and a retired one, which `revoked_kids` lists.
+        keys: Vec<VectorKey>,
+        revoked_kids: Vec<String>,
+        issuer: String,
         machine_id: String,
         now: i64,
         valid: Vec<Valid>,
+        valid_next_key: Vec<Valid>,
         invalid: Vec<Invalid>,
     }
 
@@ -289,11 +329,26 @@ mod tests {
         (vectors, keys, now)
     }
 
+    // Every key the vectors name, with their revocations, as a release that trusts the next key holds them.
+    fn all_keys(vectors: &Vectors) -> EntitlementKeys {
+        let keys = vectors.revoked_kids.iter().fold(
+            EntitlementKeys::from_public_keys(vectors.keys.iter().map(|key| key.x.as_str()))
+                .expect("the vectors' keys"),
+            |keys, kid| keys.revoking(kid),
+        );
+        for key in &vectors.keys {
+            assert!(keys.get(&key.kid).is_some(), "{}", key.kid);
+        }
+        keys
+    }
+
     fn check(error: &EntitlementError) -> &'static str {
         match error {
             EntitlementError::Malformed(_) => "malformed",
             EntitlementError::Algorithm(_) => "alg",
             EntitlementError::Type(_) => "typ",
+            EntitlementError::Critical => "crit",
+            EntitlementError::Revoked(_) => "revoked",
             EntitlementError::UnknownKey(_) => "kid",
             EntitlementError::Signature => "signature",
             EntitlementError::Audience => "aud",
@@ -301,6 +356,7 @@ mod tests {
             EntitlementError::Machine => "mid",
             EntitlementError::NotYetValid(_) => "nbf",
             EntitlementError::Expired(_) => "exp",
+            EntitlementError::Lifetime => "cap",
         }
     }
 
@@ -309,7 +365,7 @@ mod tests {
         let (vectors, keys, now) = vectors();
 
         for vector in &vectors.valid {
-            let entitlement = Entitlement::verify(&vector.token, &keys, ISSUER, &vectors.machine_id, now)
+            let entitlement = Entitlement::verify(&vector.token, &keys, &vectors.issuer, &vectors.machine_id, now)
                 .unwrap_or_else(|error| panic!("{}: {error}", vector.name));
 
             let decoded = serde_json::to_value(entitlement.claims()).expect("the claims as JSON");
@@ -319,31 +375,125 @@ mod tests {
     }
 
     #[test]
+    fn a_token_the_next_key_signed_passes_once_the_build_holds_that_key() {
+        let (vectors, alone, now) = vectors();
+        let keys = all_keys(&vectors);
+
+        for vector in &vectors.valid_next_key {
+            let entitlement = Entitlement::verify(&vector.token, &keys, &vectors.issuer, &vectors.machine_id, now)
+                .unwrap_or_else(|error| panic!("{}: {error}", vector.name));
+            let without = Entitlement::verify(&vector.token, &alone, &vectors.issuer, &vectors.machine_id, now);
+
+            let decoded = serde_json::to_value(entitlement.claims()).expect("the claims as JSON");
+            assert_eq!(decoded, vector.claims, "{}", vector.name);
+            assert!(
+                matches!(without, Err(EntitlementError::UnknownKey(_))),
+                "{}: {without:?}",
+                vector.name
+            );
+        }
+    }
+
+    #[test]
     fn every_invalid_vector_fails_the_check_it_names() {
-        let (vectors, keys, now) = vectors();
+        let (vectors, _, now) = vectors();
+        let keys = all_keys(&vectors);
 
         for vector in &vectors.invalid {
-            let error =
-                Entitlement::verify(&vector.token, &keys, ISSUER, &vectors.machine_id, now).expect_err(&vector.name);
+            let error = Entitlement::verify(&vector.token, &keys, &vectors.issuer, &vectors.machine_id, now)
+                .expect_err(&vector.name);
 
             assert_eq!(check(&error), vector.check, "{}: {error}", vector.name);
         }
     }
 
     #[test]
-    fn the_vectors_cover_alg_typ_kid_signature_exp_and_nbf() {
+    fn the_vectors_cover_every_check() {
         let (vectors, ..) = vectors();
         let checks: Vec<&str> = vectors.invalid.iter().map(|vector| vector.check.as_str()).collect();
 
-        for named in ["alg", "typ", "kid", "signature", "aud", "mid", "nbf", "exp"] {
+        for named in [
+            "alg",
+            "typ",
+            "crit",
+            "revoked",
+            "kid",
+            "signature",
+            "iss",
+            "aud",
+            "mid",
+            "nbf",
+            "exp",
+            "cap",
+        ] {
             assert!(checks.contains(&named), "{named}");
         }
+    }
+
+    // RFC 7515 section 4.1.11: the member names extensions to understand, so even a null or empty one is refused,
+    // before any key is looked up.
+    #[test]
+    fn any_crit_header_is_refused_before_the_key() {
+        for crit in ["null", "[]", r#"["exp"]"#, r#""b64""#] {
+            let header = format!(r#"{{"alg":"EdDSA","typ":"{TOKEN_TYPE}","kid":"unknown","crit":{crit}}}"#);
+            let token = format!("{}.e30.c2ln", URL_SAFE_NO_PAD.encode(header));
+
+            let refused = Entitlement::verify(&token, &keys(), ISSUER, MACHINE, Utc::now());
+
+            assert_eq!(refused, Err(EntitlementError::Critical), "{crit}");
+        }
+    }
+
+    #[test]
+    fn iat_may_be_up_to_five_minutes_ahead_and_no_further() {
+        let now = Utc::now();
+        let issued_ahead = |seconds| {
+            let mut ahead = claims(now, TimeDelta::days(14), &[]);
+            ahead.iat = (now + TimeDelta::seconds(seconds)).timestamp();
+            sign(&ahead)
+        };
+
+        let inside = Entitlement::verify(&issued_ahead(300), &keys(), ISSUER, MACHINE, now);
+        let beyond = Entitlement::verify(&issued_ahead(301), &keys(), ISSUER, MACHINE, now);
+
+        assert!(inside.is_ok(), "{inside:?}");
+        assert!(matches!(beyond, Err(EntitlementError::NotYetValid(_))), "{beyond:?}");
+    }
+
+    #[test]
+    fn an_entitlement_lasts_at_most_14_days_and_an_offline_file_366() {
+        let now = DateTime::from_timestamp(Utc::now().timestamp(), 0).expect("now");
+        let lasting = |days, offline| {
+            let mut lasting = claims(now, TimeDelta::days(days), &[]);
+            lasting.offline = offline;
+            Entitlement::verify(&sign(&lasting), &keys(), ISSUER, MACHINE, now)
+        };
+
+        assert!(lasting(14, false).is_ok());
+        assert_eq!(lasting(15, false), Err(EntitlementError::Lifetime));
+        assert!(lasting(366, true).is_ok());
+        assert_eq!(lasting(367, true), Err(EntitlementError::Lifetime));
+    }
+
+    #[test]
+    fn a_revoked_key_is_refused_though_the_build_holds_it() {
+        let now = Utc::now();
+        let token = sign(&claims(now, TimeDelta::days(14), &[]));
+        let revoked = keys().revoking(crate::fakes::KID);
+
+        let refused = Entitlement::verify(&token, &revoked, ISSUER, MACHINE, now);
+
+        assert_eq!(refused, Err(EntitlementError::Revoked(crate::fakes::KID.to_owned())));
     }
 
     #[test]
     fn nbf_may_be_up_to_five_minutes_ahead_and_no_further() {
         let now = Utc::now();
-        let ahead = |seconds| sign(&claims(now + TimeDelta::seconds(seconds), TimeDelta::days(14), &[]));
+        let ahead = |seconds| {
+            let mut ahead = claims(now, TimeDelta::days(14), &[]);
+            ahead.nbf = (now + TimeDelta::seconds(seconds)).timestamp();
+            sign(&ahead)
+        };
 
         let inside = Entitlement::verify(&ahead(300), &keys(), ISSUER, MACHINE, now);
         let beyond = Entitlement::verify(&ahead(301), &keys(), ISSUER, MACHINE, now);

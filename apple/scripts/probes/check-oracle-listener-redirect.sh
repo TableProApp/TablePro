@@ -7,7 +7,8 @@
 # an Oracle Free container into a SCAN-style rig: a second listener on <redirect port> serves the instance, and the
 # default listener on 1521 only knows it as a remote listener, so every connect to 1521 is redirected to
 # 127.0.0.1:<redirect port>. It then connects through the same OracleCoreConnection the app uses and checks that the
-# redirect is followed, that a tunneled connect refuses it and names the target, and that a refused port fails at once.
+# redirect is followed, that a tunnel carrying one address refuses it and names the target, that a tunnel opening
+# forwards is asked for one to the target and the hop dials it, and that a refused port fails at once.
 #
 # Usage:
 #   scripts/probes/check-oracle-listener-redirect.sh [container] [listener port] [redirect port]
@@ -101,21 +102,32 @@ let redirectPort = Int(arguments[2]) ?? 15_212
 
 var disagreements = 0
 
+final class RecordedTargets: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [String] = []
+
+    var values: [String] { lock.withLock { stored } }
+
+    func append(_ value: String) {
+        lock.withLock { stored.append(value) }
+    }
+}
+
 @MainActor
 func check(_ holds: Bool, _ claim: String) {
     print("\(holds ? "ok  " : "FAIL") \(claim)")
     if !holds { disagreements += 1 }
 }
 
-func options(port: Int, follows: Bool = true) -> OracleConnectionOptions {
+func options(port: Int, redirects: OracleListenerRedirects = .dialTarget) -> OracleConnectionOptions {
     OracleConnectionOptions(
         host: "127.0.0.1", port: port, user: "probe", password: "probe_pw",
         identifierMode: .service, serviceName: "FREEPDB1", loginTimeoutSeconds: 15,
-        followsListenerRedirects: follows
+        listenerRedirects: redirects
     )
 }
 
-let tunneled = OracleCoreConnection(options: options(port: listenerPort, follows: false))
+let tunneled = OracleCoreConnection(options: options(port: listenerPort, redirects: .notFollowed))
 do {
     try await tunneled.connect()
     check(false, "the listener on \(listenerPort) redirects (it accepted the connect instead)")
@@ -137,6 +149,24 @@ do {
     followed.disconnect()
 } catch {
     check(false, "the redirect is followed: \((error as? OracleCoreError)?.errorDescription ?? "\(error)")")
+}
+
+// The redirect port is published on this Mac under the same number, so the forward the tunnel would open is that port.
+let asked = RecordedTargets()
+let forwarded = OracleCoreConnection(options: options(port: listenerPort, redirects: .forwardThroughTunnel { host, port in
+    asked.append("\(host):\(port)")
+    return ("127.0.0.1", redirectPort)
+}))
+do {
+    try await forwarded.connect()
+    let answer = try? await forwarded.executeQuery("SELECT 'forwarded' FROM DUAL")
+    check(
+        answer?.rows.first?.first?.stringValue == "forwarded" && asked.values == ["127.0.0.1:\(redirectPort)"],
+        "a tunnel that opens forwards is asked for one to the target, and the session answers through it"
+    )
+    forwarded.disconnect()
+} catch {
+    check(false, "the redirect is followed through a forward: \((error as? OracleCoreError)?.errorDescription ?? "\(error)")")
 }
 
 let refused = OracleCoreConnection(options: options(port: 1))

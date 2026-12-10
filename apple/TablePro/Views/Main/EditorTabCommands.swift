@@ -32,6 +32,8 @@ internal struct EditorTabCommands {
     internal let canTearOff: (UUID) -> Bool
     internal let receiveTab: (UUID, Int) -> Bool
     internal let isOverTabStrip: (NSPoint) -> Bool
+    // Where a dragged tab is on screen, nil once the drag ends.
+    internal let dragMoved: (NSPoint?) -> Void
     internal let moveToConnection: (UUID) -> Void
     internal let offersMoveToConnection: (UUID) -> Bool
     internal let canMoveToConnection: (UUID) -> Bool

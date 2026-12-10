@@ -51,7 +51,7 @@ struct StructureEditGate {
             return nil
         }
         return String(
-            format: String(localized: "\"%@\" is an attached database. Change its tables' structure from a connection that opens it."),
+            format: String(localized: "“%@” is an attached database. Change its tables' structure from a connection that opens it."),
             schema
         )
     }

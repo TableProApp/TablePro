@@ -62,7 +62,6 @@ async fn the_shared_merge_fixtures_land_in_the_store_through_a_fetch() {
         if let Some(base) = &base {
             rig.save_elsewhere(kind, &id, base);
             rig.fetch().await.unwrap();
-            rig.approve_everything().await;
         }
         match &local {
             Some(local) => rig.store(kind).put(&id, local.clone()),
@@ -74,7 +73,6 @@ async fn the_shared_merge_fixtures_land_in_the_store_through_a_fetch() {
         }
 
         rig.fetch().await.unwrap();
-        rig.approve_everything().await;
 
         let label = case["name"].as_str().unwrap();
         let expected = merge(
@@ -254,7 +252,6 @@ async fn a_profile_the_zone_lost_is_not_deleted_by_a_rebase() {
     let rig = Rig::new().await;
     rig.save_elsewhere(Kind::SshProfile, A, &json!({"name": "bastion", "host": "jump"}));
     rig.fetch().await.unwrap();
-    rig.approve_everything().await;
     rig.delete_elsewhere(Kind::SshProfile, A);
 
     let rebased = rig

@@ -384,6 +384,20 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "Usage data names the account once you sign in, so it is not anonymous."
     severity: error
+  # A surface's model hands its buy control a LicensePurchaseOffer, which only LicensePurchase makes.
+  purchase_label_home:
+    name: "Purchase Label Home"
+    included: ['.*/apple/TablePro/']
+    regex: '"Buy a License"|SupportLinks\.pricing\('
+    excluded: ['.*/apple/TablePro/Core/Services/SupportLinks\.swift$']
+    message: "Offer a purchase through LicensePurchase.offer(_:state:), so every place reads Buy a License and a signed-in account buys through its checkout."
+    severity: error
+  retired_purchase_label:
+    name: "Retired Purchase Label"
+    included: ['.*/apple/TablePro/']
+    regex: '"(?:Purchase License|Upgrade Plan|Upgrade to %@|Upgrade…|View Plans…|See Plans)"'
+    message: "Every purchase reads Buy a License, from LicensePurchase."
+    severity: error
   count_before_inflected_span:
     name: "Count Before Inflected Span"
     regex: '\\\([^()\n]*\)\s*\^\['

@@ -73,7 +73,9 @@ final class ConnectionEditorStore: ObservableObject {
     @Published var isLibraryUnreadable = false
 
     @Published var testState: ConnectionTestState = .idle
-    @Published var pluginInstallConnection: DatabaseConnection?
+    // An install or a browser sign-in a failed Test offered, run in place under the footer.
+    let recoveryActivity = ConnectionPaneActivity()
+    var pendingSignIn: PendingSignIn?
     @Published var pluginDiagnostic: PluginDiagnosticItem?
 
     @Published var isChoosingType = false
@@ -82,8 +84,11 @@ final class ConnectionEditorStore: ObservableObject {
     // Made once per presentation: the sheet saves, retries and leases Test Source's user under this id.
     @Published var credentialProfileToSave: CredentialProfile?
     @Published var saveError: ConnectionEditorSaveError?
-    @Published var isPublishingTeamCopy = false
+    // A quit waits on it, so a Save it asked for finishes before the app goes.
+    @Published var teamPublish: Task<TeamLibraryPublishOutcome, Never>?
     @Published var deleteError: ConnectionEditorDeleteError?
+    @Published var exportRequest: ConnectionExportRequest?
+    @Published var duplicateFailed = false
 
     @Published var cloudflaredDetection: BinaryDetection = .notChecked
     @Published var cloudSQLProxyDetection: BinaryDetection = .notChecked
@@ -104,12 +109,16 @@ final class ConnectionEditorStore: ObservableObject {
     // Keys a load could not read are never deleted; values it read are not written back unchanged.
     var unreadableSecretKeys: Set<String> = []
     var loadedSecrets: [String: String] = [:]
+    // The secrets a connect checks against where it dials, as a read put them in the draft, with where the library
+    // pointed the connection then.
+    var secretReadings: [SecretWritePlan.Item: SecretReading] = [:]
 
     var testRun: TestRun?
     var lastTestedFingerprint: ConnectionEditorEngine.TestFingerprint?
     var pendingTestReceipts: [UUID: TestSecretReceipt] = [:]
-    var pendingPastedURL: (parsed: ParsedConnectionURL, snapshot: ConnectionDraft)?
-    var pastedURLSnapshot: ConnectionDraft?
+    // Applied once the person confirms the retype it needs, over the form as it stands then.
+    var pendingPastedURL: ParsedConnectionURL?
+    var pastedURLSnapshot: EditState?
     var isApplyingPaste = false
     var pgpassLookup: PgpassLookup?
     var cloudflareLogin: CloudflareAccessLogin?
@@ -120,8 +129,17 @@ final class ConnectionEditorStore: ObservableObject {
 
     weak var window: NSWindow?
     weak var undoManager: UndoManager?
-    var dismissAction: (() -> Void)?
+    // How the editor ended, for whatever hosts it to close it.
+    var finishAction: ((ConnectionEditorOutcome) -> Void)?
     var connectAction: (DatabaseConnection) -> Void = { ConnectionEditorStore.connectToDatabase($0) }
+    var openEditorAction: (UUID) -> Void = { WindowOpener.shared.openConnectionForm(editing: $0) }
+    // Set by the sheet that hosts the editor, which closes for New Group and returns with the group chosen.
+    var newGroupAction: (() -> Void)?
+    var presentTeamPublishOutcome: (TeamLibraryPublishOutcome) async -> Void = { outcome in
+        await TeamLibraryPublishing.present(outcome) {
+            WelcomeRouter.shared.route(.resolveTeamLibraryConflicts)
+        }
+    }
 
     var storage: ConnectionStorage { services.connectionStorage }
 
@@ -186,8 +204,9 @@ final class ConnectionEditorStore: ObservableObject {
     }
 
     func commit(_ next: ConnectionDraft) {
-        let normalized = ConnectionEditorEngine.normalized(next, traits)
+        let normalized = ConnectionEditorEngine.normalized(next, traits, context)
         if normalized != draft {
+            forgetSecretReadings(changedFrom: draft, to: normalized)
             draft = normalized
             if pastedURLSnapshot != nil, !isApplyingPaste {
                 dismissPastedURLNotice()
@@ -220,9 +239,15 @@ final class ConnectionEditorStore: ObservableObject {
         refreshPgpassStatus()
     }
 
+    // A field the store cleared counts as it loaded while it stays empty.
     func dirtyFingerprint() -> ConnectionEditorEngine.TestFingerprint {
+        var compared = draft
+        for item in context.clearedSecrets where ConnectionEditorEngine.secretValue(item, in: draft).isEmpty {
+            let loaded = ConnectionEditorEngine.secretValue(item, in: baseline)
+            ConnectionEditorEngine.setSecretValue(item, to: loaded, in: &compared)
+        }
         let edits = ConnectionEditorEngine.edits(draft, traits, originalTraits: originalTraits, context)
-        let secrets = ConnectionEditorEngine.testFingerprint(draft, traits, originalTraits: originalTraits, context).secrets
+        let secrets = ConnectionEditorEngine.testFingerprint(compared, traits, originalTraits: originalTraits, context).secrets
         return ConnectionEditorEngine.TestFingerprint(edits: edits, secrets: secrets)
     }
 
@@ -258,6 +283,11 @@ final class ConnectionEditorStore: ObservableObject {
         issues.contains { $0.facet == facet && $0.blocksSave && isRevealed($0) }
     }
 
+    // What a pane's tab marks: the errors shown in its rows.
+    func revealedErrors(in pane: ConnectionEditorPane) -> [FieldIssue] {
+        issues.filter { $0.facet.pane == pane && $0.blocksSave && isRevealed($0) }
+    }
+
     func noteEdited(_ row: EditorRow) {
         guard !revealsAllIssues, !revealedRows.contains(row) else { return }
         revealedRows.insert(row)
@@ -287,7 +317,12 @@ final class ConnectionEditorStore: ObservableObject {
         )
     }
 
+    var isPublishingTeamCopy: Bool { teamPublish != nil }
+
     var canSave: Bool { !isRecordMissing && !isPublishingTeamCopy && firstBlockingIssue == nil }
+
+    // Save and Connect stay on while a field blocks them: pressing one goes to the field.
+    var canCommit: Bool { !isRecordMissing && !isPublishingTeamCopy }
 
     var canTest: Bool { !isTesting && !isRecordMissing && !issues.contains(where: \.blocksTest) }
 
@@ -298,6 +333,21 @@ final class ConnectionEditorStore: ObservableObject {
     func focus(facet: ConnectionFacet, row: EditorRow) {
         selectedFacet = facet
         focusRequest = FocusRequest(facet: facet, row: row, token: UUID())
+    }
+
+    var selectedPane: ConnectionEditorPane { selectedFacet.pane }
+
+    // The shown tab keeps its facet; another opens at its first.
+    func select(_ pane: ConnectionEditorPane) {
+        guard selectedFacet.pane != pane, let first = layout.facets(in: pane).first else { return }
+        selectedFacet = first.facet
+    }
+
+    // Opens the facet's pane at the facet, leaving the keyboard where it is.
+    func show(_ facet: ConnectionFacet) {
+        guard let row = layout.facet(facet)?.sections.first?.rows.first else { return }
+        selectedFacet = facet
+        focusRequest = FocusRequest(facet: facet, row: row, token: UUID(), movesFocus: false)
     }
 
     func focusFirstIssue() {
@@ -334,10 +384,23 @@ final class ConnectionEditorStore: ObservableObject {
 
     // A team's copy names who last changed it, so the person sees whose version they edit.
     var windowSubtitle: String {
-        guard let original = teamCopy?.original,
-              let lastChange = WelcomeRowPresentation.lastChangeLine(by: original.lastWriter, at: original.lastChangedAt)
-        else { return traits.displayName }
-        return lastChange
+        teamCopyLastChange ?? traits.displayName
+    }
+
+    var teamCopyLastChange: String? {
+        guard let original = teamCopy?.original else { return nil }
+        return WelcomeRowPresentation.lastChangeLine(by: original.lastWriter, at: original.lastChangedAt)
+    }
+
+    // "PostgreSQL on db.example.com", from the record the form would save, so a file, socket or host list reads as
+    // the connection list shows it. The engine alone while nothing names where it goes.
+    var headerSubtitle: String {
+        let edits = ConnectionEditorEngine.edits(draft, traits, originalTraits: originalTraits, context)
+        let record = loadedRecord.map { edits.applied(to: $0, since: baselineEdits) }
+            ?? edits.applied(to: DatabaseConnection(id: connectionId, name: ""))
+        let endpoint = record.endpointDescription.trimmingCharacters(in: .whitespaces)
+        guard !endpoint.isEmpty, endpoint != record.type.rawValue else { return traits.displayName }
+        return String(format: String(localized: "%1$@ on %2$@"), traits.displayName, endpoint)
     }
 
     var namePrompt: String {
@@ -349,7 +412,7 @@ final class ConnectionEditorStore: ObservableObject {
     }
 
     func cancel() {
-        dismissAction?()
+        finishAction?(.cancelled)
     }
 
     // Closing the window reaps a running test's staged secrets, which only its own completion deletes otherwise.
@@ -362,4 +425,15 @@ final class ConnectionEditorStore: ObservableObject {
         cloudflareLogin = nil
         cancellables.removeAll()
     }
+}
+
+enum ConnectionEditorOutcome: Equatable {
+    case saved(connecting: Bool)
+    case deleted
+    case cancelled
+}
+
+struct ConnectionExportRequest: Identifiable {
+    let id = UUID()
+    let connections: [DatabaseConnection]
 }

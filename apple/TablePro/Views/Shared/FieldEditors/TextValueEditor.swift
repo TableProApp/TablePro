@@ -1,16 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// A scrolling plain-text view for a stored value.
-///
-/// `TextField` is an `NSTextField` at every `axis` setting, so it clips instead of scrolling, and
-/// `TextEditor` leaves AppKit's quote, dash and text substitutions on with no API to reach them,
-/// which would rewrite a value on its way to the database.
+// `TextField` clips instead of scrolling, and `TextEditor` keeps substitutions that would rewrite a stored value.
 internal struct TextValueEditor: NSViewRepresentable {
     internal enum Style {
-        /// The system text colors.
+        // The system text colors.
         case plain
-        /// The editor's colors while the active theme sets them.
+        // The editor's colors while the active theme sets them.
         case code
     }
 
@@ -26,6 +22,7 @@ internal struct TextValueEditor: NSViewRepresentable {
     var drawsBackground: Bool?
     // A new one is another document: the view shows it from the top, with no undo left from the one before.
     var documentID: AnyHashable?
+    var accessibilityLabel: String?
 
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSTextView.scrollableTextView()
@@ -87,9 +84,7 @@ internal struct TextValueEditor: NSViewRepresentable {
         textView.allowsUndo = true
     }
 
-    /// AppKit substitutes typed quotes, dashes and text by default, the window's shared field editor
-    /// included. A stored value has to reach the database as the user typed it, so every
-    /// substitution is off.
+    // A stored value reaches the database as typed, so every substitution is off, the shared field editor's too.
     static func disableSubstitutions(in textView: NSTextView) {
         textView.isRichText = false
         textView.isAutomaticQuoteSubstitutionEnabled = false
@@ -123,6 +118,10 @@ internal struct TextValueEditor: NSViewRepresentable {
         if textView.isEditable != isEditable {
             textView.isEditable = isEditable
         }
+        // A SwiftUI label would land on the scroll view, and VoiceOver reads the text view.
+        if let accessibilityLabel, textView.accessibilityLabel() != accessibilityLabel {
+            textView.setAccessibilityLabel(accessibilityLabel)
+        }
         if !textView.isSelectable {
             textView.isSelectable = true
         }
@@ -152,9 +151,7 @@ internal struct TextValueEditor: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextViewDelegate {
         var text: Binding<String>
         var movesFocusOnTab: Bool
-        /// What the text view was last given. Comparing against it answers "has the binding
-        /// moved" without bridging the whole NSString back, which costs 45ms on a 1 MB value and
-        /// would run on every SwiftUI update pass.
+        // Skips bridging the whole NSString back on every update pass, 45 ms on a 1 MB value.
         var lastAppliedText: String = ""
         var documentID: AnyHashable?
         var themeStyle: ThemeTextViewStyle?

@@ -9,10 +9,6 @@ internal extension Bundle {
         (object(forInfoDictionaryKey: "CFBundleVersion") as? String).flatMap { Int($0) } ?? 0
     }
 
-    var isPrerelease: Bool {
-        appVersion.contains("-")
-    }
-
     var displayVersion: String {
         "\(appVersion) (\(buildNumber))"
     }

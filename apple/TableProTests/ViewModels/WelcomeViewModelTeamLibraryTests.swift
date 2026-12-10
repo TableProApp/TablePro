@@ -32,6 +32,40 @@ struct WelcomeViewModelTeamLibraryTests {
         #expect(fixture.engine.connectionPublishes.isEmpty)
     }
 
+    @Test("A connection whose tunnel teammates would refuse is named and nothing goes, before any confirmation")
+    func refusedTunnelPublishesNothing() async throws {
+        let fixture = try await TeamLibraryFixture()
+        try await fixture.start()
+        var typo = DatabaseConnection(name: "Bastion")
+        var config = TunnelCommandConfiguration()
+        config.method = .awsSSM
+        config.awsTarget = "i-0123"
+        typo.tunnelCommandMode = .inline(config)
+        var custom = DatabaseConnection(name: "Custom")
+        var command = TunnelCommandConfiguration()
+        command.method = .custom
+        command.command = "ssh -N -L {port}:{host}:{remotePort} bastion"
+        custom.tunnelCommandMode = .inline(command)
+        var refused: [String] = []
+        var confirmed = false
+
+        let outcome = await WelcomeViewModel.publishConnections(
+            [DatabaseConnection(name: "Prod"), typo, custom],
+            to: fixture.library.destination(TeamLibraryFixture.team),
+            through: fixture.library,
+            confirm: { _ in
+                confirmed = true
+                return true
+            },
+            refuse: { connections in refused = connections.map(\.name) }
+        )
+
+        #expect(refused == ["Bastion"])
+        #expect(!confirmed)
+        #expect(outcome == .declined)
+        #expect(fixture.engine.connectionPublishes.isEmpty)
+    }
+
     @Test("A sign-in that ends while the confirmation is open sends nothing, though the next one has the same team")
     func switchWhileConfirmingPublishesNothing() async throws {
         let fixture = try await TeamLibraryFixture()
@@ -124,10 +158,10 @@ struct WelcomeViewModelTeamLibraryTests {
         let syncing = WelcomeViewModel.teamLibraryPublishConfirmationMessage(syncsPasswords: true)
         let off = WelcomeViewModel.teamLibraryPublishConfirmationMessage(syncsPasswords: false)
 
-        #expect(syncing.contains("SSH settings"))
+        #expect(syncing.contains("SSH and tunnel settings"))
         #expect(syncing.contains("encrypted"))
         #expect(!syncing.contains("not included"))
-        #expect(off.contains("SSH settings"))
+        #expect(off.contains("SSH and tunnel settings"))
         #expect(off.contains("not included"))
         #expect(!syncing.contains("replaces"))
     }
@@ -146,5 +180,21 @@ struct WelcomeViewModelTeamLibraryTests {
         #expect(try TeamLibrary.result(of: TeamPublishInfo(edits: 1, conflicts: 0, unsent: 0, problem: nil)) == .published(1))
         #expect(TeamLibraryPublishing.message(for: .publishedWithoutPasswords(1, .notConfirmed)) != nil)
         #expect(TeamLibraryPublishing.message(for: .published(1)) == nil)
+    }
+
+    // E2E 0.89.0-beta.4: a license key's sign-in was told to wait for an owner or admin, who could never confirm it.
+    @Test("Passwords a license key's sign-in left here name its sign-in, not a confirmation that never comes")
+    func licenseKeySignInLeavesPasswordsForItsSignIn() throws {
+        let keyed = TeamPublishInfo(
+            edits: 1, conflicts: 0, unsent: 0, problem: nil, secretsLeftOut: "sync.team_library.interactive_sign_in_required"
+        )
+
+        #expect(try TeamLibrary.result(of: keyed) == .publishedWithoutPasswords(1, .licenseKeySignIn))
+        let text = TeamLibraryPublishing.passwordsText(.licenseKeySignIn)
+        #expect(text.contains("license key"))
+        #expect(text != TeamLibraryPublishing.passwordsText(.notConfirmed))
+        #expect(TeamLibraryFailure(code: "sync.interactive_sign_in_required") == .licenseKeySignIn)
+        #expect(TeamLibraryFailure(code: "sync.signed_out") == .signedOut)
+        #expect(!TeamLibraryFailure.licenseKeySignIn.isRetryable)
     }
 }

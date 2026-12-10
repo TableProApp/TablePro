@@ -158,7 +158,7 @@ internal final class ConnectionTileView: NSView {
         glyph.contentTintColor
     }
 
-    internal var fillsWithIdentity: Bool {
+    internal var tintsGlyphWithIdentity: Bool {
         identityColor != nil
     }
 
@@ -198,22 +198,21 @@ internal final class ConnectionTileView: NSView {
         needsDisplay = true
     }
 
-    // Resolved on every draw, so a dynamic system colour follows the appearance it is drawn in.
+    // Resolved on every draw to follow the appearance; the tile stays neutral and a connection's color tints only its symbol.
     private var fillColor: NSColor {
-        if let identityColor { return NSColor(identityColor.color) }
-        return isEmphasized
+        isEmphasized
             ? NSColor.alternateSelectedControlTextColor.withAlphaComponent(0.2)
             : .quaternaryLabelColor
     }
 
     private func applyTint() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            if let identityColor {
-                glyph.contentTintColor = NSColor(Color.legibleForeground(on: identityColor.color))
+            if isEmphasized {
+                glyph.contentTintColor = .alternateSelectedControlTextColor
+            } else if let identityColor {
+                glyph.contentTintColor = NSColor(identityColor.color)
             } else {
-                glyph.contentTintColor = isEmphasized
-                    ? .alternateSelectedControlTextColor
-                    : ConnectionTileMetrics.glyphColor(brand: brandColor)
+                glyph.contentTintColor = ConnectionTileMetrics.glyphColor(brand: brandColor)
             }
         }
     }

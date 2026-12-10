@@ -231,7 +231,7 @@ struct ConnectionSwitcherSectionsTests {
             active: [], saved: saved, groups: [acme], isFiltering: false
         )
 
-        #expect(titles(sections) == ["ACTIVE CONNECTIONS", "ACME", "UNGROUPED"])
+        #expect(titles(sections) == ["Active Connections", "Acme", "Ungrouped"])
         #expect(names(sections) == [[], ["acme-local", "acme-prod"], ["scratch"]])
     }
 
@@ -297,7 +297,7 @@ struct ConnectionSwitcherSectionsTests {
             active: [], saved: [connection("scratch")], groups: [], isFiltering: false
         )
 
-        #expect(titles(sections) == ["ACTIVE CONNECTIONS", "SAVED CONNECTIONS"])
+        #expect(titles(sections) == ["Active Connections", "Saved Connections"])
     }
 
     /// The group draws no header once its only connection is open, so the connections beside it
@@ -314,7 +314,7 @@ struct ConnectionSwitcherSectionsTests {
             isFiltering: false
         )
 
-        #expect(titles(sections) == ["ACTIVE CONNECTIONS", "SAVED CONNECTIONS"])
+        #expect(titles(sections) == ["Active Connections", "Saved Connections"])
     }
 
     @Test("A nested group names its whole path, under the parent that has connections of its own")
@@ -330,7 +330,7 @@ struct ConnectionSwitcherSectionsTests {
             active: [], saved: saved, groups: [acme, europe], isFiltering: false
         )
 
-        #expect(titles(sections) == ["ACTIVE CONNECTIONS", "ACME", "ACME / EUROPE"])
+        #expect(titles(sections) == ["Active Connections", "Acme", "Acme / Europe"])
         #expect(names(sections).last == ["eu-prod"])
     }
 
@@ -345,7 +345,7 @@ struct ConnectionSwitcherSectionsTests {
             active: [], saved: saved, groups: [acme, europe], isFiltering: false
         )
 
-        #expect(titles(sections) == ["ACTIVE CONNECTIONS", "ACME / EUROPE"])
+        #expect(titles(sections) == ["Active Connections", "Acme / Europe"])
     }
 
     @Test("Favorites and recent connections come before the groups and are not repeated in them")
@@ -364,7 +364,7 @@ struct ConnectionSwitcherSectionsTests {
             recent: [recent]
         )
 
-        #expect(titles(sections) == ["ACTIVE CONNECTIONS", "FAVORITES", "RECENT", "ACME"])
+        #expect(titles(sections) == ["Active Connections", "Favorites", "Recent", "Acme"])
         #expect(names(sections) == [[], ["acme-prod"], ["acme-staging"], ["acme-local"]])
     }
 
@@ -391,7 +391,7 @@ struct ConnectionSwitcherSectionsTests {
             isFiltering: false
         )
 
-        #expect(titles(sections) == ["ACTIVE CONNECTIONS", "FAVORITES", "RECENT", "ACME"])
+        #expect(titles(sections) == ["Active Connections", "Favorites", "Recent", "Acme"])
         #expect(names(sections) == [[], ["acme-prod"], ["acme-qa", "acme-staging"], ["acme-local"]])
     }
 
@@ -412,7 +412,7 @@ struct ConnectionSwitcherSectionsTests {
             isFiltering: false
         )
 
-        #expect(titles(sections) == ["ACTIVE CONNECTIONS", "ACME"])
+        #expect(titles(sections) == ["Active Connections", "Acme"])
         #expect(names(sections) == [[], ["acme-staging", "acme-local"]])
     }
 
@@ -445,7 +445,7 @@ struct ConnectionSwitcherSectionsTests {
             active: [], saved: saved, groups: [acme], isFiltering: true
         )
 
-        #expect(titles(sections) == ["ACTIVE CONNECTIONS", "SAVED CONNECTIONS"])
+        #expect(titles(sections) == ["Active Connections", "Saved Connections"])
         #expect(names(sections).last == ["acme-prod", "scratch"])
     }
 
@@ -504,7 +504,7 @@ struct ConnectionSwitcherSectionsTests {
             excluding: source.id
         )
 
-        #expect(!titles(sections).contains("FAVORITES"))
+        #expect(!titles(sections).contains("Favorites"))
         #expect(ids(sections) == [other.id])
     }
 
@@ -525,7 +525,7 @@ struct ConnectionSwitcherSectionsTests {
             active: [], library: request, isFiltering: false, excluding: source.id
         )
 
-        let recent = sections.first { $0.title == "RECENT" }?.items.map(\.id)
+        let recent = sections.first { $0.title == "Recent" }?.items.map(\.id)
         #expect(recent == [older.id])
         #expect(!ids(sections).contains(source.id))
     }
@@ -541,7 +541,7 @@ struct ConnectionSwitcherSectionsTests {
             active: [], saved: [source, sibling], groups: [acme, solo], isFiltering: false, excluding: source.id
         )
 
-        #expect(titles(sections) == ["ACTIVE CONNECTIONS", "ACME"])
+        #expect(titles(sections) == ["Active Connections", "Acme"])
         #expect(ids(sections) == [sibling.id])
     }
 
@@ -566,7 +566,7 @@ struct ConnectionSwitcherSectionsTests {
             active: [openEntry(source)], saved: [other], groups: [], isFiltering: true, excluding: source.id
         )
 
-        #expect(titles(sections) == ["ACTIVE CONNECTIONS", "SAVED CONNECTIONS"])
+        #expect(titles(sections) == ["Active Connections", "Saved Connections"])
         #expect(ids(sections) == [other.id])
     }
 

@@ -135,7 +135,7 @@ struct GridFindEngineTests {
     @Test("A NULL cell is never read")
     func nullNeverRead() {
         let source = self.source()
-        let row = Self.people.rows[0]
+        let row = Self.people.materializedRow(at: 0)!
         let column = source.columns.column(id: Self.remark)
 
         #expect(column.flatMap { GridFindEngine.searchableText(in: row, column: $0, source: source) } == nil)
@@ -567,7 +567,7 @@ private final class FindGridOwner: DataGridDataSource, DataGridActions {
         commits.append((edits, actionName))
         for edit in edits {
             guard let index = tableRows.index(of: edit.rowID) else { continue }
-            tableRows.rows[index].values[edit.dataIndex] = edit.newValue
+            tableRows.edit(row: index, column: edit.dataIndex, value: edit.newValue)
         }
         return true
     }
@@ -598,11 +598,12 @@ struct DataGridModelFindTests {
     }
 
     private func mount(
+        rows: TableRows = Self.companies,
         _ configure: (inout DataGridConfiguration) -> Void = { _ in }
     ) -> (DataGridModel, FindGridOwner) {
         var configuration = DataGridConfiguration()
         configure(&configuration)
-        let owner = FindGridOwner(Self.companies)
+        let owner = FindGridOwner(rows)
         let model = DataGridModel(configuration: configuration)
         model.dataSource = owner
         model.actions = owner
@@ -670,7 +671,7 @@ struct DataGridModelFindTests {
         model.setSelection(cell(2, 0))
         await search(model, "acme")
 
-        owner.tableRows.rows[0].values[2] = .text("Acme Town")
+        owner.tableRows.edit(row: 0, column: 2, value: .text("Acme Town"))
         model.reloadRows()
         model.refreshFind()
         await model.findSearchSettled()
@@ -714,6 +715,54 @@ struct DataGridModelFindTests {
         #expect(owner.commits.first?.actionName == String(localized: "Replace All"))
         #expect(owner.commits.first?.edits.map { $0.newValue } == [.text("Umbrella"), .text("Umbrella Corp")])
         #expect(model.find.matches.count == 2)
+    }
+
+    private static let quantities = TableRows.from(
+        queryRows: [["5", "5"]],
+        columns: ["qty", "spare"],
+        columnTypes: [.integer(rawType: "INT"), .integer(rawType: "INT")],
+        columnNullable: ["qty": false, "spare": true]
+    )
+
+    @Test("Replace All counts only the cells it wrote, and the ones that refused the new text apart")
+    func replaceAllCountsWrittenCells() async throws {
+        let (model, owner) = mount(rows: Self.quantities) { $0.isEditable = true }
+        await search(model, "5")
+        model.find.replacement = "NULL"
+
+        let outcome = try #require(model.replaceAllMatches())
+
+        #expect(outcome.cells == 1)
+        #expect(outcome.replacements == 1)
+        #expect(outcome.refusedCells == 1)
+        #expect(owner.commits.count == 1)
+        #expect(owner.commits.first?.edits.map { $0.newValue } == [.null])
+    }
+
+    @Test("Replace All that every cell refuses writes nothing and counts no cell")
+    func replaceAllEveryCellRefuses() async throws {
+        let (model, owner) = mount(rows: Self.quantities) {
+            $0.isEditable = true
+            $0.lockedColumns = ["spare"]
+        }
+        await search(model, "5")
+        model.find.replacement = "NULL"
+
+        let outcome = try #require(model.replaceAllMatches())
+
+        #expect(outcome.cells == 0)
+        #expect(outcome.refusedCells == 1)
+        #expect(owner.commits.isEmpty)
+    }
+
+    @Test("Replace says when the cell refused the new text")
+    func replaceReportsARefusal() async {
+        let (model, owner) = mount(rows: Self.quantities) { $0.isEditable = true }
+        await search(model, "5")
+        model.find.replacement = "NULL"
+
+        #expect(model.replaceCurrentMatch() == false)
+        #expect(owner.commits.isEmpty)
     }
 
     @Test("A read-only grid offers no replace")
@@ -805,10 +854,10 @@ struct DataGridModelFindTests {
         let (model, owner) = mount()
         await search(model, "acme")
 
-        owner.tableRows.rows[2].values[1] = .text("Umbrella")
+        owner.tableRows.edit(row: 2, column: 1, value: .text("Umbrella"))
         model.apply(.cellChanged(row: 2, column: 1))
-        owner.tableRows.rows[0].values[2] = .text("Acme Heights")
-        owner.tableRows.rows[1].values[2] = .text("Falls")
+        owner.tableRows.edit(row: 0, column: 2, value: .text("Acme Heights"))
+        owner.tableRows.edit(row: 1, column: 2, value: .text("Falls"))
         model.apply(.cellsChanged([CellPosition(row: 0, column: 2), CellPosition(row: 1, column: 2)]))
 
         #expect(model.find.matches == [match(0, Self.city), match(3, Self.company), match(3, Self.city)])
@@ -852,14 +901,14 @@ struct DataGridModelFindTests {
         await search(model, "acme")
         #expect(model.find.matches == [match(1, Self.city), match(2, Self.company), match(3, Self.company), match(3, Self.city)])
 
-        owner.tableRows.rows[2].values[2] = .text("Lyon")
+        owner.tableRows.edit(row: 2, column: 2, value: .text("Lyon"))
         model.apply(.cellChanged(row: 2, column: 2))
         let firstRow = owner.tableRows.appendInsertedRow(values: [.text("5"), .text("Nova"), .text("Oslo")])
         model.apply(firstRow)
         #expect(model.displayIndex(of: .existing(2)) == nil)
         let firstRowID = owner.tableRows.rows[4].id
         model.apply(owner.tableRows.remove(rowIDs: [firstRowID]))
-        owner.tableRows.rows[2].values[2] = .text("Paris")
+        owner.tableRows.edit(row: 2, column: 2, value: .text("Paris"))
         model.apply(.cellChanged(row: 2, column: 2))
         let secondRow = owner.tableRows.appendInsertedRow(values: [.text("6"), .text("Vega"), .text("Oslo")])
         model.apply(secondRow)
@@ -875,7 +924,7 @@ struct DataGridModelFindTests {
         await search(model, "acme")
 
         model.find.term = "paris"
-        owner.tableRows.rows[0].values[2] = .text("Paris")
+        owner.tableRows.edit(row: 0, column: 2, value: .text("Paris"))
         model.apply(.cellChanged(row: 3, column: 1))
         await model.findSearchSettled()
 

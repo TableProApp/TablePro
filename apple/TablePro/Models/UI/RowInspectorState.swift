@@ -5,9 +5,8 @@
 
 import Combine
 import Foundation
+import TableProUIModels
 
-/// The inspector surface's own state: which rendering of the row is showing, what the row is, and
-/// the two models that draw it.
 @MainActor
 internal final class RowInspectorState: ObservableObject {
     private let connectionId: UUID?
@@ -20,11 +19,7 @@ internal final class RowInspectorState: ObservableObject {
         }
     }
 
-    /// The JSON model is fed here rather than from the JSON view's own `onChange`.
-    ///
-    /// A view's `onChange` runs after the render that already observed the new value, so the view
-    /// drew one frame of the previous record's tree before the model caught up and moving between
-    /// rows flickered. Writing both in the same turn means every render sees one consistent row.
+    // Fed here, not from the JSON view's `onChange`, which ran a render late and flickered the previous row's tree.
     @Published internal var context: RowInspectorContext = .empty {
         didSet {
             guard context != oldValue else { return }
@@ -32,15 +27,18 @@ internal final class RowInspectorState: ObservableObject {
         }
     }
 
-    /// Whether the window draws this connection's inspector right now. `MainSplitViewController` is the only writer.
+    // `MainSplitViewController` is the only writer.
     @Published internal private(set) var isOnScreen = false
 
-    /// Still genuinely multi-row: a selection of several rows edits one field across all of them,
-    /// and each field reports whether they disagree.
+    @Published internal var valueReadFailure: InspectorValueReadFailure?
+
+    // The History navigator's selection, shown over the row until a row, a tab or another navigator is picked.
+    @Published internal var historyInspection: HistoryInspection?
+
+    // A selection of several rows edits one field across all of them; each field says whether they disagree.
     internal let editState = MultiRowEditState()
 
-    /// Held here rather than as the JSON view's own `@State` so switching to fields and back keeps
-    /// the reader's expansions and the rows already fetched for them.
+    // Held here so switching to Fields and back keeps the reader's expansions and fetched rows.
     internal let jsonViewModel = JSONRowInspectorViewModel()
 
     internal init(connectionId: UUID? = nil, defaults: UserDefaults = AppStorageEnvironment.shared.defaults) {
@@ -64,9 +62,26 @@ internal final class RowInspectorState: ObservableObject {
         jsonViewModel.releaseData()
         editState.releaseData()
         context = .empty
+        valueReadFailure = nil
+    }
+
+    // Only over the row it was read for: the failure outlives a selection of several rows, which reads nothing.
+    internal var shownValueReadFailure: ErrorPresentation? {
+        guard let failure = valueReadFailure,
+              editState.tabId == failure.tabId,
+              editState.rowIDs == [failure.rowID] else { return nil }
+        return failure.presentation
     }
 
     internal static func viewModeKey(_ connectionId: UUID) -> String {
         "com.TablePro.inspector.viewMode.\(connectionId.uuidString)"
     }
+}
+
+internal struct InspectorValueReadFailure: Equatable {
+    internal let tabId: UUID
+    internal let rowID: RowID
+    // Row IDs are positional, so the failure also names the rows it was about.
+    internal let contentEpoch: Int
+    internal let presentation: ErrorPresentation
 }

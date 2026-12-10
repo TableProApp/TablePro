@@ -48,7 +48,7 @@ extension MainContentCoordinator {
                 pendingDeletes: pendingDeletes,
                 tableOperationOptions: tableOperationOptions
             )
-            toolbarState.previewStatements = plan.displayStatements
+            toolbarState.previewStatements = plan.displayStatements + stagedObjectStatements()
         } catch {
             toolbarState.previewStatements = [
                 String(format: String(localized: "-- Error generating SQL: %@"), error.localizedDescription)
@@ -57,14 +57,8 @@ extension MainContentCoordinator {
         activeSheet = .sqlPreview
     }
 
-    /// Hands the rebuild script to a query tab so the user can read, edit and run it themselves.
-    ///
-    /// The rebuild reproduces the table from what the server will describe, so a table using
-    /// something the catalog queries do not reach is better rebuilt by hand from a script the user
-    /// owns than by a button that reports success.
-    /// Opened on the scope the plan was built against, not on whatever the connection is browsing.
-    /// The script names its table without a database, and PostgreSQL has no way to qualify one, so
-    /// running it against another database would rebuild the same-named table there.
+    // A table using what the catalog queries miss is better rebuilt by hand than by a button that reports success.
+    // Opened on the plan's scope: the script names no database, so elsewhere it rebuilds a same-named table.
     func openTableRebuildScriptInEditor(_ request: TableRebuildReviewRequest) {
         let script = request.scriptStatements
             .map { $0.hasSuffix(";") ? $0 : $0 + ";" }
@@ -94,9 +88,7 @@ extension MainContentCoordinator {
         let hasPendingTableOps = !pendingTruncates.isEmpty || !pendingDeletes.isEmpty
         var steps: [DataWriteStep] = []
 
-        /// The foreign-key toggles are not steps. A step runs inside the transaction, and
-        /// `PRAGMA foreign_keys` is a no-op there on every SQLite-derived engine, so the option
-        /// would silently do nothing. They travel as the plan's prologue and epilogue instead.
+        // Prologue and epilogue, not steps: `PRAGMA foreign_keys` is a no-op inside the transaction on SQLite engines.
         let needsDisableFK = PluginManager.shared.supportsForeignKeyDisable(for: dbType)
             && pendingTruncates.union(pendingDeletes).contains { ref in
                 tableOperationOptions[ref]?.ignoreForeignKeys == true
@@ -112,8 +104,7 @@ extension MainContentCoordinator {
         var rowOperations: [RowWriteOperation] = []
         let viewTarget = changeManager.hasChanges ? activeViewWriteTarget : nil
         if changeManager.hasChanges {
-            /// The scope's schema, not the tab's: the scope has already fallen back to the session's
-            /// browse schema, and a record stored under one spelling is never found under the other.
+            // The scope's schema, not the tab's: a record stored under one spelling is never found under the other.
             let rowWrite = try changeManager.buildRowWrites(
                 database: scope.database,
                 schema: scope.schema,
@@ -169,7 +160,7 @@ extension MainContentCoordinator {
         )
     }
 
-    /// Assembles all pending SQL statements (cell edits + table operations) in execution order.
+    // In execution order.
     func assemblePendingStatements(
         pendingTruncates: Set<DatabaseTreeTableRef>,
         pendingDeletes: Set<DatabaseTreeTableRef>,

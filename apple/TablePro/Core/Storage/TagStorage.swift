@@ -91,6 +91,26 @@ internal final class TagStorage {
         notifyChanged()
     }
 
+    // A read-modify-write of one tag, so a rename or a color set in this window never reverts one made elsewhere.
+    internal func updateTag(_ id: UUID, _ change: (inout ConnectionTag) -> Void) throws {
+        var tags = loadTags()
+        guard let index = tags.firstIndex(where: { $0.id == id }) else { return }
+        var edited = tags[index]
+        change(&edited)
+        // Only a rename is normalized: a color change keeps a name an import spelled its own way.
+        if edited.name != tags[index].name {
+            edited.name = edited.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !edited.name.isEmpty else { return }
+            if tags.contains(where: { $0.id != id && $0.name.lowercased() == edited.name }) {
+                throw TagStorageError.duplicateName(edited.name)
+            }
+        }
+        guard edited != tags[index] else { return }
+        tags[index] = edited
+        guard saveTags(tags) else { throw TagStorageError.storeUnreadable }
+        notifyChanged()
+    }
+
     internal func deleteTag(_ tag: ConnectionTag) {
         guard !tag.isPreset else { return }
         var tags = loadTags()

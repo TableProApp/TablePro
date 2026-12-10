@@ -71,16 +71,48 @@ struct CoreAccountMappingTests {
 
     @Test("A sign-in the core kept stands when what followed it failed; a refusal that left the old session does not")
     func keptSignIns() {
-        func status(_ state: AccountStateTag, _ account: String?) -> AccountStatusInfo {
-            AccountStatusInfo(
-                state: state, accountId: account, email: nil, name: nil, features: [], licenses: [],
-                entitlementExpiresAtSecs: nil, offlineFile: false, sessionId: nil, problem: nil, remembered: true
-            )
-        }
-        #expect(CoreAccountMapping.keptSignIn(before: status(.signedOut, nil), after: status(.signedIn, nil)))
-        #expect(CoreAccountMapping.keptSignIn(before: status(.signedIn, "acct_a"), after: status(.signedIn, nil)))
-        #expect(!CoreAccountMapping.keptSignIn(before: status(.signedIn, "acct_a"), after: status(.signedIn, "acct_a")))
-        #expect(!CoreAccountMapping.keptSignIn(before: status(.signedOut, nil), after: status(.signedOut, nil)))
+        #expect(CoreAccountMapping.keptSignIn(before: Self.status(.signedOut, nil), after: Self.status(.signedIn, nil)))
+        #expect(CoreAccountMapping.keptSignIn(before: Self.status(.signedIn, "acct_a"), after: Self.status(.signedIn, nil)))
+        #expect(!CoreAccountMapping.keptSignIn(before: Self.status(.signedIn, "acct_a"), after: Self.status(.signedIn, "acct_a")))
+        #expect(!CoreAccountMapping.keptSignIn(before: Self.status(.signedOut, nil), after: Self.status(.signedOut, nil)))
+    }
+
+    private static func status(
+        _ state: AccountStateTag,
+        _ account: String?,
+        session: String? = nil,
+        method: SignInMethodTag? = nil
+    ) -> AccountStatusInfo {
+        AccountStatusInfo(
+            state: state, accountId: account, email: nil, name: nil, features: [], licenses: [],
+            entitlementExpiresAtSecs: nil, offlineFile: false, sessionId: session, problem: nil, remembered: true,
+            hasPaid: false, signInMethod: method
+        )
+    }
+
+    @Test("Each way the core reads a sign-in was made maps to the app's")
+    func signInMethods() {
+        #expect(CoreAccountMapping.signInMethod(.interactive) == .interactive)
+        #expect(CoreAccountMapping.signInMethod(.licenseKey) == .licenseKey)
+        #expect(CoreAccountMapping.signInMethod(.deviceCode) == .deviceCode)
+        #expect(CoreAccountMapping.snapshot(Self.status(.signedIn, "acct_a")).signInMethod == nil)
+    }
+
+    // The renewal keeps the session, so only the method says its tokens were adopted.
+    @Test("A renewal stands once the same session reads as the account's own sign-in, and only then")
+    func keptRenewals() {
+        let keyed = Self.status(.signedIn, "acct_a", session: "s1", method: .licenseKey)
+        let renewed = Self.status(.signedIn, "acct_a", session: "s1", method: .interactive)
+        let unread = Self.status(.signedIn, "acct_a", session: "s1", method: nil)
+
+        #expect(CoreAccountMapping.keptRenewal(before: keyed, after: renewed))
+        #expect(CoreAccountMapping.keptRenewal(before: unread, after: renewed))
+        #expect(!CoreAccountMapping.keptRenewal(before: keyed, after: keyed))
+        #expect(!CoreAccountMapping.keptRenewal(before: renewed, after: renewed))
+        #expect(!CoreAccountMapping.keptRenewal(
+            before: keyed, after: Self.status(.signedIn, "acct_a", session: "s2", method: .interactive)
+        ))
+        #expect(!CoreAccountMapping.keptRenewal(before: keyed, after: Self.status(.signedOut, nil)))
     }
 
     @Test("A sign-in the server refused for another reason says so instead of closing quietly")
@@ -99,17 +131,39 @@ struct CoreAccountMappingTests {
     @Test("A refusal the core passes on by its server code keeps that code, which the device page words")
     func serverCodesPassThrough() {
         let error = CoreAccountMapping.error(Self.failure("account.refused", server: "offline_file_active"), during: .other)
-        #expect(error.deviceRemovalDescription == AccountError.server(status: 409, code: "offline_file_active").deviceRemovalDescription)
+        #expect(error.deviceRemovalDescription(signedInWith: nil) == AccountError.server(status: 409, code: "offline_file_active").deviceRemovalDescription(signedInWith: nil))
         #expect(Self.mapped("account.unreachable") == .network(""))
         #expect(Self.mapped("account.signed_out") == .signedOut)
+    }
+
+    // E2E F41: a confirmation left open in the browser until the wait ran out read "Could not reach the license server".
+    @Test("A browser page left unfinished reads as timed out, for a sign-in and a step-up each, never as the network")
+    func browserTimeoutsAreTheirOwn() {
+        let signIn = Self.mapped("account.sign_in_timed_out", .signIn)
+        let stepUp = Self.mapped("account.step_up_timed_out")
+
+        #expect(signIn == .signInTimedOut)
+        #expect(stepUp == .stepUpTimedOut)
+        let offline = AccountError.network("").friendlyDescription
+        #expect(signIn.friendlyDescription != offline)
+        #expect(stepUp.friendlyDescription != offline)
+        #expect(signIn.friendlyDescription != stepUp.friendlyDescription)
     }
 
     // E2E F38: the core passes the refusal on as device_not_approved, which read "Try again in a moment".
     @Test("A removal refused because the account has end-to-end keys says where a device is removed")
     func keyedRemovalRefusalIsWorded() {
         let error = CoreAccountMapping.error(Self.failure("account.device_not_approved", server: "device_not_approved"), during: .other)
-        #expect(error.deviceRemovalDescription == AccountKeysText.removalNeedsKeys)
-        #expect(error.deviceRemovalDescription != AccountError.server(status: 0, code: nil).deviceRemovalDescription)
+        #expect(error.deviceRemovalDescription(signedInWith: nil) == AccountKeysText.removalNeedsKeys)
+        #expect(error.deviceRemovalDescription(signedInWith: nil) != AccountError.server(status: 0, code: nil).deviceRemovalDescription(signedInWith: nil))
+        #expect(error.deviceRemovalDescription(signedInWith: .interactive) == AccountKeysText.removalNeedsKeys)
+    }
+
+    // A license key's sign-in can never be approved for the keys, so the refusal points at the account's own sign-in.
+    @Test("A removal a license key's sign-in can't make asks for the account's own sign-in, not an approval")
+    func keyedRemovalRefusalUnderALicenseKey() {
+        let error = CoreAccountMapping.error(Self.failure("account.device_not_approved", server: "device_not_approved"), during: .other)
+        #expect(error.deviceRemovalDescription(signedInWith: .licenseKey) == AccountKeysText.removalNeedsAccountSignIn)
     }
 
     @Test("An offline file the core refuses says why, by the reason the core gave")
@@ -135,7 +189,7 @@ struct CoreAccountMappingTests {
         let status = AccountStatusInfo(
             state: .signedIn, accountId: "acct_1", email: "ada@example.com", name: "Ada", features: ["icloud_sync"],
             licenses: [], entitlementExpiresAtSecs: 1_800_000_000, offlineFile: true, sessionId: "session-1",
-            problem: .deviceLimitReached(devices: [holder]), remembered: true
+            problem: .deviceLimitReached(devices: [holder]), remembered: true, hasPaid: true, signInMethod: .licenseKey
         )
 
         let snapshot = CoreAccountMapping.snapshot(status)
@@ -146,6 +200,8 @@ struct CoreAccountMappingTests {
         #expect(snapshot.expiresAt == Date(timeIntervalSince1970: 1_800_000_000))
         #expect(snapshot.isOfflineFile)
         #expect(snapshot.sessionID == "session-1")
+        #expect(snapshot.signInMethod == .licenseKey)
+        #expect(snapshot.hasPaid)
         guard case .deviceLimitReached(let holders) = snapshot.problem else {
             Issue.record("Expected the device limit")
             return

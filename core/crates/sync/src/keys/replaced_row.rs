@@ -5,9 +5,12 @@
 
 use std::sync::Arc;
 
+use tablepro_keys::encoding::{AccountId, Origin};
+
 use super::{KeyService, KeyServiceParts, SystemClock};
 use crate::api::device_store::HostDeviceStore;
 use crate::api::error::{StateError, SyncError};
+use crate::api::ids::DeviceRowId;
 use crate::api::state::{StateFiles, StateIdentity, StateStore};
 use crate::api::transport::ServiceTransport;
 use crate::engine::{EngineHooks, Wake};
@@ -36,20 +39,62 @@ pub async fn open_service_state(
         return Err(StateError::WrongIdentity.into());
     };
     let state = files.open(left).await?;
-    let keys = KeyService::new(KeyServiceParts {
+    left_keys(&state, origin, account, left_row, device_store, transport)
+        .erase_replaced_row()
+        .await?;
+    state.move_to_row(device_row.clone()).await?;
+    drop(state);
+    Ok(files.open(identity).await?)
+}
+
+// The keys another account or server left on this device go once a sign-in of another one opens, as Sign Out takes
+// them and with no revoke, since this sign-in proves nothing for that row (0056, Erasing; 0107): what Sign Out Anyway
+// or a sign-out the server caused kept. `state` is that sign-in's file, which keeps its sync tables for the person's
+// choice of what it held.
+pub async fn erase_left_sign_in(
+    state: &Arc<dyn StateStore>,
+    left: &StateIdentity,
+    device_store: &Arc<dyn HostDeviceStore>,
+    transport: &Arc<dyn ServiceTransport>,
+) -> Result<(), SyncError> {
+    let StateIdentity::Service {
         origin,
         account,
-        device_row: left_row,
-        state: Arc::clone(&state),
+        device_row,
+        ..
+    } = left
+    else {
+        return Ok(());
+    };
+    left_keys(
+        state,
+        origin.clone(),
+        *account,
+        device_row.clone(),
+        device_store,
+        transport,
+    )
+    .erase_replaced_row()
+    .await
+}
+
+fn left_keys(
+    state: &Arc<dyn StateStore>,
+    origin: Origin,
+    account: AccountId,
+    device_row: DeviceRowId,
+    device_store: &Arc<dyn HostDeviceStore>,
+    transport: &Arc<dyn ServiceTransport>,
+) -> KeyService {
+    KeyService::new(KeyServiceParts {
+        origin,
+        account,
+        device_row,
+        state: Arc::clone(state),
         device_store: Arc::clone(device_store),
         // Never called: the erase sends nothing.
         transport: Arc::clone(transport),
         hooks: Arc::new(EngineHooks::new(Wake::new(), None)),
         clock: Arc::new(SystemClock),
-    });
-    keys.erase_replaced_row().await?;
-    drop(keys);
-    state.move_to_row(device_row.clone()).await?;
-    drop(state);
-    Ok(files.open(identity).await?)
+    })
 }

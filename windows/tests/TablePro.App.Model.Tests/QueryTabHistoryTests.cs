@@ -41,6 +41,28 @@ public sealed class QueryTabHistoryTests
     }
 
     [Fact]
+    public async Task ARunIsKeptWithTheDatabaseItRanIn()
+    {
+        _session.Database = "shop";
+
+        await _tab.RunAsync();
+
+        Assert.Equal("shop", Assert.Single(_history.Runs).Database);
+    }
+
+    [Fact]
+    public async Task ARunInTheDatabaseTheTabPickedIsKeptThere()
+    {
+        _session.Layout = DatabaseLayout.AsSchemas;
+        _session.Database = "shop";
+        await _tab.PickDatabaseAsync("inventory");
+
+        await _tab.RunAsync();
+
+        Assert.Equal("inventory", Assert.Single(_history.Runs).Database);
+    }
+
+    [Fact]
     public async Task AReadIsKeptWithNoRowsAffected()
     {
         await _tab.RunAsync();

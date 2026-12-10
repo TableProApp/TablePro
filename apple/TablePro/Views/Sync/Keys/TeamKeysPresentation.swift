@@ -15,8 +15,13 @@ internal enum TeamKeyStatus: Equatable {
     case restoreWait
     case restartHeld
     case noKeys(canCreate: Bool)
+    // This Mac has not read the team's roster yet, or has the version but not yet who holds it, so no key action is
+    // offered (core ADR 0118, 0120).
+    case readingKeys
     case noHolderLeft(canRestart: Bool)
     case awaitingConfirmation
+    // This account waits while it is the team's only owner or admin, so a holder must be made an admin first.
+    case awaitingAnotherAdmin
     case rotationDue
     case holder(version: UInt32)
 }
@@ -52,15 +57,23 @@ internal enum TeamKeysPresentation {
         case .ok:
             break
         }
+        // Before the roster is read, no version can mean a team with no keys or one this Mac has not pulled yet.
+        guard snapshot.rosterKnown else {
+            return .readingKeys
+        }
         guard let version = snapshot.version else {
             return .noKeys(canCreate: team.role == .owner)
+        }
+        // A restart before this Mac read who holds the version would replace a key the account may hold.
+        if !snapshot.holdersKnown {
+            return .readingKeys
         }
         // 0056, Teams, No holder left: only an owner restarts, and only while no one on the roster holds the key.
         if !snapshot.holder, !snapshot.members.contains(where: { $0.status == .holder }) {
             return .noHolderLeft(canRestart: team.role == .owner)
         }
         if !snapshot.holder {
-            return .awaitingConfirmation
+            return snapshot.soleConfirmer ? .awaitingAnotherAdmin : .awaitingConfirmation
         }
         return snapshot.rotationDue ? .rotationDue : .holder(version: version)
     }
@@ -217,6 +230,7 @@ internal enum TeamKeysFailureText {
         if let stepUp = StepUpRetry.failure(error) {
             switch stepUp {
             case .canceled: return nil
+            case .timedOut: return StepUpRetry.timedOutMessage
             case .failed(let message): return message
             }
         }
@@ -245,8 +259,10 @@ internal enum TeamKeysFailureText {
             return String(localized: "TablePro couldn't reach the server. Check your connection and try again.")
         case "sync.server", "sync.rate_limited", "sync.restore_check_unavailable", "sync.idempotency_in_progress":
             return String(localized: "The server couldn't take this right now. Try again in a moment.")
-        case "sync.signed_out", "sync.interactive_sign_in_required":
+        case "sync.signed_out":
             return String(localized: "Sign in to your TablePro account again, then try again.")
+        case "sync.interactive_sign_in_required":
+            return String(localized: "This Mac signed in with a license key. Sign in to your TablePro account in Settings > Account, then try again.")
         case "sync.device_removed":
             return String(localized: "This Mac was removed from your account. Sign in again to use your keys.")
         case "sync.device_not_approved":
@@ -255,6 +271,8 @@ internal enum TeamKeysFailureText {
             return String(localized: "This Mac is locked. Approve it again from another of your devices.")
         case "sync.not_allowed":
             return String(localized: "This Mac can't do that right now.")
+        case "sync.team_not_read":
+            return String(localized: "This Mac is still reading the team from the server. Try again in a moment.")
         case "sync.typed_back_wrong":
             return String(localized: "The groups you typed don't match the recovery key. Check them and try again.")
         case "sync.unknown":
@@ -267,6 +285,8 @@ internal enum TeamKeysFailureText {
             return String(localized: "The server offered a key that differs from one this Mac already checked, so nothing changed.")
         case "keys.recovery_key":
             return String(localized: "That isn't a valid recovery key. Check it and try again.")
+        case "sync.wrong_recovery_key":
+            return String(localized: "That isn't your account's current recovery key. If you replaced it, enter the new one.")
         default:
             if code.hasPrefix("keys.") {
                 return String(localized: "The keys the server sent didn't check out, so nothing changed.")

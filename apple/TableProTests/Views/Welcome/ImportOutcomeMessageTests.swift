@@ -61,7 +61,7 @@ struct ImportOutcomeMessageTests {
     func savedQueriesFailedAlone() {
         let message = ImportOutcomeMessage(ImportOutcome(failure: .savedQueriesNotSaved))
 
-        #expect(message.title == String(localized: "Import Failed"))
+        #expect(message.title == String(localized: "Couldn't Import"))
         #expect(message.message == String(localized: "The saved queries could not be saved."))
     }
 
@@ -104,7 +104,7 @@ struct ImportOutcomeMessageTests {
     func storeFailures(failure: ImportFailure) {
         let message = ImportOutcomeMessage(ImportOutcome(failure: failure))
 
-        #expect(message.title == String(localized: "Import Failed"))
+        #expect(message.title == String(localized: "Couldn't Import"))
         let expected = failure == .libraryUnreadable
             ? String(localized: "TablePro could not read your connection library, so nothing was imported.")
             : String(localized: "The connections could not be saved.")

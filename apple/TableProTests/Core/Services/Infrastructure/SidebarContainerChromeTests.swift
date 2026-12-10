@@ -3,9 +3,6 @@ import AppKit
 import TableProTestSupport
 import Testing
 
-/// The filter field belongs to the window, not to the connection under it. It used to be hidden
-/// until a session arrived, so the sidebar was a bare column for the length of every connect and
-/// the field appeared alongside the object list.
 @MainActor
 struct SidebarContainerChromeTests {
     @Test("The filter field stands before a connection is up, dimmed")
@@ -18,8 +15,6 @@ struct SidebarContainerChromeTests {
         #expect(!controller.isFilterEnabled)
     }
 
-    /// `syncFromState` is the only writer of the field's text and it cannot run without a state, so
-    /// a field left standing would keep the filter the previous connection was showing.
     @Test("Losing the session clears the filter it was showing")
     func filterTextDoesNotOutliveItsConnection() {
         let controller = SidebarContainerViewController()
@@ -74,8 +69,8 @@ struct SidebarContainerChromeTests {
         }
     }
 
-    @Test("Focusing the filter on Tables marks a search started, and ending the edit clears it")
-    func tablesFocusIsMarkedUntilEditingEnds() {
+    @Test("Focusing the filter on Objects marks a search started, and ending the edit clears it")
+    func objectsFocusIsMarkedUntilEditingEnds() {
         let state = SharedSidebarState()
         let host = FilterHost(state: state)
         defer { host.tearDown() }
@@ -88,10 +83,10 @@ struct SidebarContainerChromeTests {
         #expect(!state.isFilterFieldFocused)
     }
 
-    @Test("Focusing the filter on Favorites marks nothing, since that list never reads the all-schema listing")
-    func favoritesFocusIsNotMarked() {
+    @Test("Focusing the filter on Queries marks nothing, since that list never reads the all-schema listing")
+    func queriesFocusIsNotMarked() {
         let state = SharedSidebarState()
-        state.selectedSidebarTab = .favorites
+        state.selectedNavigator = .queries
         let host = FilterHost(state: state)
         defer { host.tearDown() }
 
@@ -101,30 +96,30 @@ struct SidebarContainerChromeTests {
         #expect(!state.isFilterFieldFocused)
     }
 
-    @Test("Flipping to Tables while the field edits marks the search, so the first keystroke does not start the listing")
-    func flipToTablesMarksTheEditingField() async throws {
+    @Test("Flipping to Objects while the field edits marks the search, so the first keystroke does not start the listing")
+    func flipToObjectsMarksTheEditingField() async throws {
         let state = SharedSidebarState()
-        state.selectedSidebarTab = .favorites
+        state.selectedNavigator = .queries
         let host = FilterHost(state: state)
         defer { host.tearDown() }
         host.controller.focusSearchField()
         #expect(!state.isFilterFieldFocused)
 
-        state.selectedSidebarTab = .tables
+        state.selectedNavigator = .objects
 
         try await waitUntil { state.isFilterFieldFocused }
         #expect(host.isFilterEditing)
     }
 
-    @Test("Flipping to Favorites while the field edits clears the mark Tables set")
-    func flipToFavoritesClearsTheMark() async throws {
+    @Test("Flipping to Queries while the field edits clears the mark Objects set")
+    func flipToQueriesClearsTheMark() async throws {
         let state = SharedSidebarState()
         let host = FilterHost(state: state)
         defer { host.tearDown() }
         host.controller.focusSearchField()
         #expect(state.isFilterFieldFocused)
 
-        state.selectedSidebarTab = .favorites
+        state.selectedNavigator = .queries
 
         try await waitUntil { !state.isFilterFieldFocused }
         #expect(host.isFilterEditing)

@@ -2,26 +2,27 @@
 //  AIChatMessageView.swift
 //  TablePro
 //
-//  Individual chat message view with native macOS inspector styling.
-//
 
 import AppKit
 import SwiftUI
 
+// A message is content with system controls on it: no accent bubble, its actions in a context menu and as small
+// borderless buttons, and the model and token counts in help and Show Details rather than under every reply.
 struct AIChatMessageView: View, Equatable {
-    private static let userBubbleTintOpacity: Double = 0.08
-
     @ObservedObject var message: ChatTurn
-    var onRetry: (() -> Void)?
+    // The last turn of one reply, which a tool round trip splits over several turns, carries the reply's actions.
+    var endsReply = true
     var onRegenerate: (() -> Void)?
     var onEdit: (() -> Void)?
     var onContinue: (() -> Void)?
     var onAdjustToolLimit: (() -> Void)?
     var pausedToolCallCount: Int?
 
+    @State private var showsDetails = false
+
     static func == (lhs: AIChatMessageView, rhs: AIChatMessageView) -> Bool {
         lhs.message === rhs.message
-            && (lhs.onRetry == nil) == (rhs.onRetry == nil)
+            && lhs.endsReply == rhs.endsReply
             && (lhs.onRegenerate == nil) == (rhs.onRegenerate == nil)
             && (lhs.onEdit == nil) == (rhs.onEdit == nil)
             && (lhs.onContinue == nil) == (rhs.onContinue == nil)
@@ -36,125 +37,178 @@ struct AIChatMessageView: View, Equatable {
         }
     }
 
+    private var isStreaming: Bool {
+        message.blocks.contains { $0.isStreaming }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if message.role == .user {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Spacer(minLength: 0)
-                        Text("You")
-                            .fontWeight(.medium)
-                        Text(message.timestamp, style: .time)
-                    }
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-
-                    if !attachedContextItems.isEmpty {
-                        AIChatContextChipStrip(items: attachedContextItems)
-                            .padding(.bottom, 2)
-                    }
-
-                    MarkdownView(source: message.plainText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                    if let onEdit {
-                        HStack {
-                            Spacer(minLength: 0)
-                            Button { onEdit() } label: {
-                                Image(systemName: "pencil")
-                                    .font(.caption2)
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.tertiary)
-                            .help(String(localized: "Edit message"))
-                            .accessibilityLabel(String(localized: "Edit message"))
-                        }
-                    }
-                }
-                .padding(8)
-                .background(Color.accentColor.opacity(Self.userBubbleTintOpacity))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                userMessage
             } else {
-                roleHeader
                 messageContent
-            }
-
-            if message.role == .assistant {
-                HStack(spacing: 8) {
-                    if let onRegenerate {
-                        Button { onRegenerate() } label: {
-                            Label("Regenerate", systemImage: "arrow.clockwise")
-                                .font(.caption2)
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                    }
-                    if let modelId = message.modelId, !modelId.isEmpty {
-                        Text(modelId)
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                    Spacer()
-                    if let usage = message.usage {
-                        Text("\(usage.inputTokens) in, \(usage.outputTokens) out")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                            .monospacedDigit()
-                    }
-                }
-                .padding(.horizontal, 8)
-
+                    .contextMenu { menuItems }
                 if let limit = message.outputLimit {
-                    Label(limit.note, systemImage: "exclamationmark.triangle")
+                    Label(limit.note, systemImage: limit.systemImage)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 8)
+                        .accessibilityIdentifier("chat-output-limit")
+                }
+                if showsActionRow {
+                    actionRow
                 }
             }
-
-            if let onRetry {
-                Button {
-                    onRetry()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "exclamationmark.circle")
-                            .foregroundStyle(.red)
-                        Text("Generation failed.")
-                            .foregroundStyle(.secondary)
-                        Text("Retry")
-                            .fontWeight(.medium)
-                            .foregroundStyle(Color.accentColor)
-                    }
-                    .font(.caption)
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 8)
-            }
-
             toolLimitPauseRow
         }
+    }
+
+    private var userMessage: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
+                if !attachedContextItems.isEmpty {
+                    AIChatContextTokens(items: attachedContextItems)
+                }
+                MarkdownView(source: message.plainText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(8)
+            .background(.quaternary, in: ContentWell.shape)
+            .help(Text(message.timestamp, style: .time))
+            .contextMenu { menuItems }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(String(localized: "You"))
+
+            actionRow
+        }
+    }
+
+    // Small borderless buttons with help, the commands the context menu has.
+    private var actionRow: some View {
+        HStack(spacing: 2) {
+            Button {
+                copyMessage()
+            } label: {
+                Label(String(localized: "Copy"), systemImage: "doc.on.doc")
+            }
+            .help(String(localized: "Copy"))
+
+            if let onEdit {
+                Button(action: onEdit) {
+                    Label(String(localized: "Edit"), systemImage: "pencil")
+                }
+                .help(String(localized: "Edit Message"))
+            }
+
+            if let onRegenerate {
+                Button(action: onRegenerate) {
+                    Label(String(localized: "Regenerate"), systemImage: "arrow.clockwise")
+                }
+                .help(String(localized: "Regenerate"))
+            }
+
+            if message.role == .assistant, hasDetails {
+                Button {
+                    showsDetails = true
+                } label: {
+                    Label(String(localized: "Show Details"), systemImage: "info.circle")
+                }
+                .help(detailsSummary)
+                .popover(isPresented: $showsDetails, arrowEdge: .bottom) {
+                    detailsPopover
+                }
+            }
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .padding(.horizontal, message.role == .user ? 0 : 4)
+    }
+
+    @ViewBuilder
+    private var menuItems: some View {
+        Button(String(localized: "Copy")) { copyMessage() }
+        if let onEdit {
+            Button(String(localized: "Edit Message"), action: onEdit)
+        }
+        if let onRegenerate {
+            Button(String(localized: "Regenerate"), action: onRegenerate)
+        }
+        // Only where the details button is drawn: the popover hangs from it. Every turn's help carries the same facts.
+        if message.role == .assistant, hasDetails, showsActionRow {
+            Divider()
+            Button(String(localized: "Show Details")) { showsDetails = true }
+        }
+    }
+
+    private var showsActionRow: Bool {
+        message.role == .assistant && endsReply && !isStreaming && !message.plainText.isEmpty
+    }
+
+    private func copyMessage() {
+        ClipboardService.shared.writeText(message.plainText)
+        AccessibilityAnnouncement.post(String(localized: "Copied to clipboard"))
+    }
+
+    private var hasDetails: Bool {
+        !(message.modelId ?? "").isEmpty || message.usage != nil
+    }
+
+    private struct DetailRow: Identifiable {
+        let label: String
+        let value: String
+        var id: String { label }
+    }
+
+    private var detailRows: [DetailRow] {
+        var rows: [DetailRow] = []
+        if let modelId = message.modelId, !modelId.isEmpty {
+            rows.append(DetailRow(label: String(localized: "Model"), value: modelId))
+        }
+        if let usage = message.usage {
+            rows.append(DetailRow(label: String(localized: "Input Tokens"), value: usage.inputTokens.formatted()))
+            rows.append(DetailRow(label: String(localized: "Output Tokens"), value: usage.outputTokens.formatted()))
+        }
+        rows.append(DetailRow(label: String(localized: "Time"), value: message.timestamp.formatted(date: .omitted, time: .shortened)))
+        return rows
+    }
+
+    private var detailsSummary: String {
+        detailRows.map { "\($0.label): \($0.value)" }.joined(separator: "\n")
+    }
+
+    private var detailsPopover: some View {
+        Form {
+            ForEach(detailRows) { row in
+                LabeledContent(row.label) {
+                    Text(row.value)
+                        .monospacedDigit()
+                        .textSelection(.enabled)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .fixedSize()
     }
 
     @ViewBuilder
     private var toolLimitPauseRow: some View {
         if let onContinue, let onAdjustToolLimit, let pausedToolCallCount {
-            HStack(spacing: 8) {
-                Image(systemName: "pause.circle")
+            VStack(alignment: .leading, spacing: 6) {
+                Label(pausedDescription(count: pausedToolCallCount), systemImage: "pause.circle")
                     .foregroundStyle(.secondary)
-                Text(pausedDescription(count: pausedToolCallCount))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                Button(String(localized: "Adjust Limit")) { onAdjustToolLimit() }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.accentColor)
-                    .help(String(localized: "Open AI settings to change the tool call limit."))
-                Button(String(localized: "Continue")) { onContinue() }
-                    .controlSize(.small)
-                    .help(String(localized: "Resume with a fresh tool call budget."))
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    Button(String(localized: "Adjust Limit…")) { onAdjustToolLimit() }
+                        .secondaryActionStyle()
+                        .help(String(localized: "Open AI settings to change the tool call limit."))
+                    Button(String(localized: "Continue")) { onContinue() }
+                        .primaryActionStyle()
+                        .help(String(localized: "Resume with a fresh tool call budget."))
+                }
+                .controlSize(.small)
             }
-            .font(.caption)
+            .font(.callout)
             .padding(.horizontal, 8)
             .padding(.top, 2)
         }
@@ -162,17 +216,6 @@ struct AIChatMessageView: View, Equatable {
 
     private func pausedDescription(count: Int) -> String {
         String(format: String(localized: "Paused after %d tool calls."), count)
-    }
-
-    private var roleHeader: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "sparkles")
-                .font(.caption2)
-            Text(message.timestamp, style: .time)
-        }
-        .font(.caption2)
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 8)
     }
 
     @ViewBuilder
@@ -198,20 +241,22 @@ struct AIChatMessageView: View, Equatable {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
         } else {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 ForEach(visibleBlocks) { block in
                     AIChatBlockView(block: block)
                         .equatable()
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 6)
+            .padding(.vertical, 4)
+            .help(detailsSummary)
         }
     }
 }
 
 private struct AIChatBlockView: View, Equatable {
     @ObservedObject var block: ChatContentBlock
+    @Environment(\.chatToolCalls) private var toolCalls
 
     static func == (lhs: AIChatBlockView, rhs: AIChatBlockView) -> Bool {
         lhs.block === rhs.block
@@ -223,7 +268,7 @@ private struct AIChatBlockView: View, Equatable {
             MarkdownView(source: text, isStreaming: block.isStreaming)
                 .padding(.horizontal, 8)
         case .toolUse(let useBlock):
-            AIChatToolUseBlockView(block: useBlock)
+            AIChatToolUseBlockView(block: useBlock, result: toolCalls.result(answering: block.id))
         case .toolResult(let resultBlock):
             AIChatToolResultBlockView(block: resultBlock)
         case .attachment:
@@ -241,8 +286,6 @@ private struct AIChatBlockView: View, Equatable {
     }
 }
 
-/// The system's own progress indicator rather than three bouncing dots, which read as decoration
-/// rather than as the app waiting on a reply, and which no other surface in the app uses.
 struct ChatTypingIndicatorView: View {
     var body: some View {
         ProgressView()
@@ -253,13 +296,22 @@ struct ChatTypingIndicatorView: View {
     }
 }
 
-private extension ChatOutputLimit {
+extension ChatOutputLimit {
     var note: String {
         switch self {
         case .outputTokens:
             return String(localized: "The response stopped at the model's output token limit.")
         case .contextWindow:
             return String(localized: "The response stopped because the conversation filled the model's context window.")
+        case .stopped:
+            return String(localized: "Stopped")
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .outputTokens, .contextWindow: "exclamationmark.triangle"
+        case .stopped: "stop.circle"
         }
     }
 }

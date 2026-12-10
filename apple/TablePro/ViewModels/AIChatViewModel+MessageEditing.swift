@@ -76,6 +76,8 @@ extension AIChatViewModel {
             return nil
         case .queryContext(let attachment):
             return attachment.rendered
+        case .walkthroughStep(let step):
+            return step.rendered
         }
     }
 

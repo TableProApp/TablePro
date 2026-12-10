@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
-use super::json::{Object, loose_f64, object};
+use super::json::{Object, loose_f64, object, read, whole_number};
 use super::tree;
 use crate::plan::{QueryPlan, QueryPlanNode};
 
@@ -25,7 +25,7 @@ fn parse_json(raw_text: &str) -> Option<QueryPlan> {
     if !trimmed.starts_with('{') {
         return None;
     }
-    let root: Object = serde_json::from_str(trimmed).ok()?;
+    let root: Object = read(trimmed)?;
     let query_block = object(root.get("query_block")?)?;
     let cost = block_cost(&query_block);
 
@@ -113,9 +113,9 @@ fn table_cost(table: &Object) -> Option<f64> {
 fn parse_table(table: &Object) -> QueryPlanNode {
     let rows = table
         .get("rows")
-        .and_then(Value::as_i64)
-        .or_else(|| table.get("rows_examined_per_scan").and_then(Value::as_i64))
-        .or_else(|| table.get("rows_produced_per_join").and_then(Value::as_i64));
+        .and_then(whole_number)
+        .or_else(|| table.get("rows_examined_per_scan").and_then(whole_number))
+        .or_else(|| table.get("rows_produced_per_join").and_then(whole_number));
 
     let mut properties = BTreeMap::new();
     if let Some(key) = table.get("key").and_then(Value::as_str) {

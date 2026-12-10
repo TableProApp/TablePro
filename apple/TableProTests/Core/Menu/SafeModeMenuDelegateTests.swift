@@ -5,44 +5,85 @@
 
 import AppKit
 @testable import TablePro
+import TableProUIModels
 import Testing
 
-/// The Safe Mode list, which the Database menu's submenu and the toolbar control both open.
-///
-/// It used to list every level whatever held the connection, with nothing saying why a weaker one
-/// changed nothing: Agent mode raised the floor to Alert silently, and a pick of Silent was stored
-/// while the level on screen stayed put.
 @MainActor
 struct SafeModeMenuDelegateTests {
     private static let agentFloor = SafeModeFloor(level: .alert, reason: .agentMode)
+    private static let touchID = DeviceOwnerProof(biometry: .touchID, secret: .password)
 
-    private static func levelItems(in menu: NSMenu) -> [NSMenuItem] {
-        menu.items.filter { $0.action == #selector(MainSplitViewController.setSafeModeLevel(_:)) }
-    }
-
-    @Test("Under a floor the list offers only the levels the floor allows")
-    func listOffersOnlyAllowedLevels() {
+    private static func populate(_ status: SafeModeStatus?) -> NSMenu {
         let menu = NSMenu()
-
-        SafeModeMenuDelegate.populate(menu, with: SafeModeStatus(level: .alert, floor: Self.agentFloor))
-
-        let offered = Self.levelItems(in: menu).compactMap { ($0.representedObject as? String).flatMap(SafeModeLevel.init) }
-        #expect(offered == SafeModeFloor.levels(allowedBy: Self.agentFloor))
-        #expect(!offered.contains(.silent))
+        SafeModeMenuDelegate.populate(menu, with: status, proof: touchID)
+        return menu
     }
 
-    @Test("The checkmark is on the level in force")
+    private static func tileItems(in menu: NSMenu) -> [NSMenuItem] {
+        let titles = Set(SafeModeTile.allCases.map { $0.title(proof: touchID) })
+        return menu.items.filter { titles.contains($0.title) }
+    }
+
+    private static func switchItem(in menu: NSMenu) -> NSMenuItem? {
+        menu.items.first { $0.title == SafeModeMenuDelegate.everyStatementTitle }
+    }
+
+    @Test("The menu lists the picker's four choices, then the every-statement switch")
+    func listsTheTilesThenTheSwitch() {
+        let menu = Self.populate(SafeModeStatus(level: .silent, floor: nil))
+
+        #expect(Self.tileItems(in: menu).map { $0.title } == SafeModeTile.allCases.map { $0.title(proof: Self.touchID) })
+        #expect(menu.items.count == SafeModeTile.allCases.count + 2)
+        #expect(menu.items[SafeModeTile.allCases.count].isSeparatorItem)
+        #expect(menu.items.last?.title == SafeModeMenuDelegate.everyStatementTitle)
+    }
+
+    @Test("Under a floor the menu offers only the choices the floor allows")
+    func listOffersOnlyAllowedTiles() {
+        let menu = Self.populate(SafeModeStatus(level: .alert, floor: Self.agentFloor))
+
+        #expect(Self.tileItems(in: menu).map { $0.title } == [SafeModeTile.askFirst, .askWithProof, .readOnly].map { $0.title(proof: Self.touchID) })
+    }
+
+    @Test("A choice keeps the switch's position, so picking it sets the level it names", arguments: [
+        (SafeModeLevel.alert, [SafeModeLevel.silent, .alert, .safeMode, .readOnly]),
+        (.alertFull, [.silent, .alertFull, .safeModeFull, .readOnly]),
+    ])
+    func tilesKeepTheSwitch(current: SafeModeLevel, targets: [SafeModeLevel]) {
+        let menu = Self.populate(SafeModeStatus(level: current, floor: nil))
+
+        #expect(Self.tileItems(in: menu).compactMap { ($0.representedObject as? String).flatMap(SafeModeLevel.init) } == targets)
+    }
+
+    @Test("The checkmark is on the choice in force")
     func checkmarkFollowsTheLevelInForce() {
-        let menu = NSMenu()
+        let menu = Self.populate(SafeModeStatus(level: .safeModeFull, floor: Self.agentFloor))
 
-        SafeModeMenuDelegate.populate(menu, with: SafeModeStatus(level: .safeMode, floor: Self.agentFloor))
-
-        let checked = Self.levelItems(in: menu).filter { $0.state == .on }
-        #expect(checked.map(\.title) == [SafeModeLevel.safeMode.displayName])
+        let checked = Self.tileItems(in: menu).filter { $0.state == .on }
+        #expect(checked.map { $0.title } == [SafeModeTile.askWithProof.title(proof: Self.touchID)])
+        #expect(Self.switchItem(in: menu)?.state == .on)
     }
 
-    /// The floor's reason used to be written in exactly one place, the connection form's Options
-    /// pane, so a window in Agent mode never said why its level would not go down.
+    @Test("The switch moves between the two levels of the choice in force", arguments: [
+        (SafeModeLevel.alert, SafeModeLevel.alertFull), (.alertFull, .alert), (.safeMode, .safeModeFull), (.safeModeFull, .safeMode),
+    ])
+    func switchTogglesWithinTheTile(current: SafeModeLevel, target: SafeModeLevel) {
+        let menu = Self.populate(SafeModeStatus(level: current, floor: nil))
+
+        #expect(Self.switchItem(in: menu)?.representedObject as? String == target.rawValue)
+    }
+
+    @Test("The switch sets nothing on a choice that never asks, or where the floor rules out the other level", arguments: [
+        SafeModeStatus(level: .silent, floor: nil),
+        SafeModeStatus(level: .readOnly, floor: nil),
+        SafeModeStatus(level: .alertFull, floor: SafeModeFloor(level: .alertFull, reason: .managedPolicy)),
+    ])
+    func switchIsDimmedWhereItCannotMove(status: SafeModeStatus) {
+        let menu = Self.populate(status)
+
+        #expect(Self.switchItem(in: menu)?.representedObject == nil)
+    }
+
     @Test("The floor's reason closes the list as a disabled footnote", arguments: [
         SafeModeFloor(level: .alert, reason: .agentMode),
         SafeModeFloor(level: .readOnly, reason: .readOnlyEngine),
@@ -50,9 +91,7 @@ struct SafeModeMenuDelegateTests {
         SafeModeFloor(level: .safeMode, reason: .managedPolicy),
     ])
     func floorReasonIsTheFootnote(floor: SafeModeFloor) throws {
-        let menu = NSMenu()
-
-        SafeModeMenuDelegate.populate(menu, with: SafeModeStatus(level: floor.level, floor: floor))
+        let menu = Self.populate(SafeModeStatus(level: floor.level, floor: floor))
 
         let footnote = try #require(menu.items.last)
         #expect(menu.items.dropLast().last?.isSeparatorItem == true)
@@ -61,26 +100,13 @@ struct SafeModeMenuDelegateTests {
         #expect(Self.unwrapped(footnote) == floor.explanation)
     }
 
-    @Test("With no floor every level is listed and nothing is explained")
-    func noFloorListsEveryLevel() {
-        let menu = NSMenu()
+    @Test("With no session every choice is listed, unchecked, and the switch sets nothing")
+    func noSessionListsEveryTileUnchecked() {
+        let menu = Self.populate(nil)
 
-        SafeModeMenuDelegate.populate(menu, with: SafeModeStatus(level: .silent, floor: nil))
-
-        #expect(Self.levelItems(in: menu).count == SafeModeLevel.allCases.count)
-        #expect(menu.items.count == SafeModeLevel.allCases.count)
-    }
-
-    /// A window with no session behind it has no level to check and no floor to explain, and the
-    /// window's validation dims the entries.
-    @Test("With no session every level is listed, unchecked")
-    func noSessionListsEveryLevelUnchecked() {
-        let menu = NSMenu()
-
-        SafeModeMenuDelegate.populate(menu, with: nil)
-
-        #expect(Self.levelItems(in: menu).count == SafeModeLevel.allCases.count)
-        #expect(Self.levelItems(in: menu).allSatisfy { $0.state == .off })
+        #expect(Self.tileItems(in: menu).count == SafeModeTile.allCases.count)
+        #expect(Self.tileItems(in: menu).allSatisfy { $0.state == .off })
+        #expect(Self.switchItem(in: menu)?.representedObject == nil)
     }
 
     @Test("Opening the list again rebuilds it rather than appending")
@@ -88,15 +114,13 @@ struct SafeModeMenuDelegateTests {
         let menu = NSMenu()
         let status = SafeModeStatus(level: .alert, floor: Self.agentFloor)
 
-        SafeModeMenuDelegate.populate(menu, with: status)
+        SafeModeMenuDelegate.populate(menu, with: status, proof: Self.touchID)
         let first = menu.items.count
-        SafeModeMenuDelegate.populate(menu, with: status)
+        SafeModeMenuDelegate.populate(menu, with: status, proof: Self.touchID)
 
         #expect(menu.items.count == first)
     }
 
-    /// A menu item's plain title is one line however long it is, so the reason is broken into lines
-    /// the width of the list rather than widening the list to fit one.
     @Test("The footnote wraps to the list's width instead of widening it")
     func footnoteWraps() throws {
         let explanation = SafeModeFloor(level: .readOnly, reason: .remoteDatabaseFile).explanation

@@ -14,57 +14,58 @@ struct RoutineDebugToolbarTests {
 
     private static func hidden(
         tabKind: TabType?,
-        contentMode: ConnectionWorkspaceContentMode = .browse,
         showsDebugItems: Bool = true
     ) -> Set<NSToolbarItem.Identifier> {
         let context = ToolbarContext(
             tabKind: tabKind,
-            contentMode: contentMode,
-            pane: .content,
             isConnected: true,
             hasSelectedWorkspace: true,
-            supportsContainerSwitching: true,
             showsDebugItems: showsDebugItems
         )
         return ToolbarContextResolver.visibility(for: context.visibilityKey).hidden
     }
 
-    @Test("Continue and Stop sit ahead of the Actions pull-down, and only while the module is on")
+    @Test("Continue and Stop sit ahead of the view switcher, and only while the module is on")
     func defaultSetPlacesThePair() throws {
         let withDebug = MainWindowToolbar.defaultItems(includingDebugItems: true)
-        let actions = try #require(withDebug.firstIndex(of: MainWindowToolbar.actions))
+        let switcher = try #require(withDebug.firstIndex(of: MainWindowToolbar.viewSwitcher))
 
-        #expect(Array(withDebug[(actions - 2)..<actions]) == MainWindowToolbar.debugDefaultItemIdentifiers)
+        #expect(Array(withDebug[(switcher - 2)..<switcher]) == MainWindowToolbar.debugDefaultItemIdentifiers)
         #expect(MainWindowToolbar.defaultItems(includingDebugItems: false) == MainWindowToolbar.defaultItemIdentifiers)
     }
 
-    @Test("Every other tab kind and Agent mode take the debug pair out of the titlebar", arguments: [
+    @Test("Every other tab kind takes the debug pair out of the titlebar", arguments: [
         TabType.query, .table, .createTable, .erDiagram, .serverDashboard, .usersRoles, .insights, .tableHealth,
         .objectSource, .versionHistory, .tableListing,
     ])
     func otherKindsHideThePair(tabKind: TabType) {
         #expect(Self.hidden(tabKind: tabKind).isSuperset(of: Self.pair))
-        #expect(Self.hidden(tabKind: .routineDebug, contentMode: .agent).isSuperset(of: Self.pair))
     }
 
-    @Test("A debug tab shows its pair in place of Refresh and the commit control")
+    @Test("A debug tab shows its pair in place of the view switcher, Run, Stop and the commit control")
     func debugTabSwapsTheContentRun() {
         let hidden = Self.hidden(tabKind: .routineDebug)
 
         #expect(hidden.isDisjoint(with: Self.pair))
-        #expect(hidden.contains(MainWindowToolbar.refresh))
-        #expect(hidden.contains(MainWindowToolbar.saveChanges))
+        #expect(hidden.isSuperset(of: [
+            MainWindowToolbar.viewSwitcher, MainWindowToolbar.saveChanges, MainWindowToolbar.run, MainWindowToolbar.stop,
+        ]))
     }
 
-    @Test("A debug tab stays within the titlebar's eight hit targets")
+    @Test("A debug tab draws seven items: sidebar, history, activity, New Tab, the pair and the inspector")
     func debugTabKeepsTheCeiling() {
         let hidden = Self.hidden(tabKind: .routineDebug)
-        let targets: [NSToolbarItem.Identifier] = [
-            .toggleSidebar, MainWindowToolbar.connection, MainWindowToolbar.database, MainWindowToolbar.refresh,
-            MainWindowToolbar.saveChanges, MainWindowToolbar.actions, MainWindowToolbar.safeMode, MainWindowToolbar.inspector,
-        ] + MainWindowToolbar.debugDefaultItemIdentifiers
+        var spacing: Set<NSToolbarItem.Identifier> = [.flexibleSpace, .space, .sidebarTrackingSeparator]
+        if #available(macOS 14.0, *) {
+            spacing.insert(.inspectorTrackingSeparator)
+        }
+        let drawn = MainWindowToolbar.defaultItems(includingDebugItems: true).filter {
+            !spacing.contains($0) && !hidden.contains($0)
+        }
 
-        #expect(targets.filter { !hidden.contains($0) }.count <= 8)
+        #expect(drawn == [
+            .toggleSidebar, MainWindowToolbar.backForwardGroup, MainWindowToolbar.activity, MainWindowToolbar.newTab,
+        ] + MainWindowToolbar.debugDefaultItemIdentifiers + [MainWindowToolbar.inspector])
     }
 
     @Test("With the module off nothing of the debugger is hidden, because nothing of it is there")
@@ -79,7 +80,6 @@ struct RoutineDebugToolbarTests {
     func controlsFollowTheRun() {
         let context = ToolbarContext(
             tabKind: .routineDebug,
-            pane: .content,
             isConnected: true,
             hasSelectedWorkspace: true,
             showsDebugItems: true,
@@ -106,10 +106,7 @@ struct RoutineDebugToolbarTests {
         owner.debugItemsEnabled = { moduleOn }
         owner.debugItemsRecord = record
         owner.isInWindow = { true }
-        let placed = [
-            MainWindowToolbar.connection, MainWindowToolbar.database, MainWindowToolbar.refresh,
-            MainWindowToolbar.saveChanges,
-        ] + extra + [MainWindowToolbar.actions, MainWindowToolbar.safeMode]
+        let placed = [MainWindowToolbar.activity] + extra + MainWindowToolbar.trailingCommandIdentifiers
         for (index, identifier) in placed.enumerated() {
             toolbar.insertItem(withItemIdentifier: identifier, at: index)
         }
@@ -126,9 +123,9 @@ struct RoutineDebugToolbarTests {
         owner.reconcileDebugItems()
 
         let identifiers = toolbar.items.map { $0.itemIdentifier }
-        let actions = identifiers.firstIndex(of: MainWindowToolbar.actions) ?? 0
-        #expect(actions >= 2)
-        #expect(Array(identifiers[max(0, actions - 2)..<actions]) == MainWindowToolbar.debugDefaultItemIdentifiers)
+        let switcher = identifiers.firstIndex(of: MainWindowToolbar.viewSwitcher) ?? 0
+        #expect(switcher >= 2)
+        #expect(Array(identifiers[max(0, switcher - 2)..<switcher]) == MainWindowToolbar.debugDefaultItemIdentifiers)
         #expect(ToolbarDebugItemsRecord(defaults: storage.defaults).isApplied)
 
         let (laterOwner, laterToolbar) = Self.restoredToolbar(moduleOn: true, record: record)
@@ -153,14 +150,13 @@ struct RoutineDebugToolbarTests {
         #expect(!record.isApplied)
     }
 
-    @Test("Step controls added from the palette leave the titlebar off a debug tab and in Agent mode")
+    @Test("Step controls added from the palette leave the titlebar off a debug tab")
     func paletteStepsHideOffDebugTabs() {
         let steps: Set<NSToolbarItem.Identifier> = [
             MainWindowToolbar.debugStepOver, MainWindowToolbar.debugStepInto, MainWindowToolbar.debugStepOut,
         ]
 
         #expect(Self.hidden(tabKind: .table).isSuperset(of: steps))
-        #expect(Self.hidden(tabKind: .routineDebug, contentMode: .agent).isSuperset(of: steps))
         #expect(Self.hidden(tabKind: .routineDebug).isDisjoint(with: steps))
         #expect(Self.hidden(tabKind: .table, showsDebugItems: false).isDisjoint(with: steps))
     }

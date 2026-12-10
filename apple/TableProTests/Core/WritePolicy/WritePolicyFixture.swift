@@ -167,6 +167,7 @@ final class WritePolicyRig {
     let driver = WritePolicyDriver()
     let prompts: WritePolicyPrompts
     let authPolicy: MCPAuthPolicy
+    private let live: Bool
     private let savedBefore: [DatabaseConnection]?
 
     // Not live: only the auth policy knows the connection, so a call the gates pass stops at the tool's lookup.
@@ -181,6 +182,7 @@ final class WritePolicyRig {
     ) {
         self.connection = connection
         self.prompts = prompts
+        self.live = live
 
         let snapshotSource = [connection]
         authPolicy = MCPAuthPolicy(
@@ -210,8 +212,12 @@ final class WritePolicyRig {
             return
         }
         let saved = ConnectionStorage.shared.loadConnections()
-        savedBefore = saved
-        ConnectionStorage.shared.saveConnections(saved + [connection])
+        if saved.contains(where: { $0.id == connection.id }) {
+            savedBefore = nil
+        } else {
+            savedBefore = saved
+            ConnectionStorage.shared.saveConnections(saved + [connection])
+        }
         let session = ConnectionSession(
             connection: connection,
             driver: sessionDriver ?? PluginDriverAdapter(connection: connection, pluginDriver: driver)
@@ -220,9 +226,22 @@ final class WritePolicyRig {
     }
 
     func tearDown() {
-        guard let savedBefore else { return }
+        guard live else { return }
         DatabaseManager.shared.removeSession(for: connection.id)
-        ConnectionStorage.shared.saveConnections(savedBefore)
+        if let savedBefore {
+            ConnectionStorage.shared.saveConnections(savedBefore)
+        }
+    }
+
+    // A matrix saves its connections in one write: a library write takes about 40 ms on a hosted runner, and a rig
+    // that saves its own writes twice.
+    static func saving<T>(_ connections: [DatabaseConnection], during body: @MainActor () async -> T) async -> T {
+        guard !connections.isEmpty else { return await body() }
+        let saved = ConnectionStorage.shared.loadConnections()
+        ConnectionStorage.shared.saveConnections(saved + connections)
+        let result = await body()
+        ConnectionStorage.shared.saveConnections(saved)
+        return result
     }
 
     static func connection(

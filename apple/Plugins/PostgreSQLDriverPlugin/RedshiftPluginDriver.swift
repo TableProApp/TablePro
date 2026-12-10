@@ -19,6 +19,7 @@ final class RedshiftPluginDriver: LibPQBackedDriver, @unchecked Sendable {
 
     private let externalSchemaLock = NSLock()
     private var externalSchemaCache: Set<String>?
+    private let reportedVersion = OSAllocatedUnfairLock<String?>(initialState: nil)
 
     /// Redshift forked PostgreSQL at 8.0.2 and `aclexplode` arrived in 8.4, so the schema ACL is
     /// the one thing the shared schema-management extension cannot read here.
@@ -47,7 +48,24 @@ final class RedshiftPluginDriver: LibPQBackedDriver, @unchecked Sendable {
         )
         core.onPostConnect = { [weak self] in
             await self?.probeExternalSchemas()
+            await self?.probeVersion()
         }
+    }
+
+    var serverIdentity: PluginServerIdentity? {
+        guard core.serverVersionNumber > 0 else { return nil }
+        let reported = reportedVersion.withLock { $0 }
+        return PluginServerIdentity(
+            product: "Redshift",
+            version: reported.flatMap(PostgreSQLServerRelease.redshiftVersion(fromVersionText:)),
+            report: reported
+        )
+    }
+
+    // `server_version` answers 8.0.2, the PostgreSQL release Redshift forked from. A failed read leaves no version.
+    private func probeVersion() async {
+        let text = try? await catalogRead("SELECT pg_catalog.version()").rows.first?.first?.asText
+        reportedVersion.withLock { $0 = text }
     }
 
     // MARK: - Schema
@@ -177,8 +195,7 @@ final class RedshiftPluginDriver: LibPQBackedDriver, @unchecked Sendable {
             dataSize: totalSize,
             totalSize: totalSize,
             rowCount: rowCount,
-            comment: comment,
-            engine: "Redshift"
+            comment: comment
         )
     }
 

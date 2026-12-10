@@ -5,68 +5,45 @@
 
 import AppKit
 import SwiftUI
+import TableProUIModels
 
 internal struct GenerateRowsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject internal var session: RowGenerationSession
-    @State private var scriptError: String?
+    @State private var scriptError: ErrorPresentation?
 
     internal init(session: RowGenerationSession) {
         self.session = session
     }
 
     internal var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            Divider()
+        DialogScaffold(
+            String(localized: "Generate Rows"),
+            lead: String(format: String(localized: "%1$@ in %2$@"), session.tableName, session.scopeDescription)
+        ) {
             content
-            Divider()
-            footer
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } auxiliary: {
+            leadingFooter
+        } actions: {
+            actionButtons
         }
-        .frame(width: 820, height: 640)
+        .fittedSheet(minWidth: 760, idealWidth: 820, minHeight: 480, idealHeight: 640)
         .interactiveDismissDisabled(session.phase == .running)
         .task { await session.loadIfNeeded() }
-        .alert(
-            String(localized: "Could Not Write the Statements"),
-            isPresented: Binding(get: { scriptError != nil }, set: { if !$0 { scriptError = nil } })
-        ) {
-            Button(String(localized: "OK"), role: .cancel) {}
-        } message: {
-            Text(scriptError ?? "")
-        }
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(String(localized: "Generate Rows"))
-                .font(.title3.weight(.semibold))
-            Text(String(format: String(localized: "%1$@ in %2$@"), session.tableName, session.scopeDescription))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
+        .errorAlert($scriptError)
     }
 
     @ViewBuilder
     private var content: some View {
         switch session.phase {
         case .loading:
-            ProgressView(String(localized: "Reading the table…"))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            StatePane(.loading(PaneState.Loading(title: String(localized: "Reading the table…"))))
         case .loadFailed(let message):
-            VStack(spacing: 8) {
-                Text(String(localized: "Could not read the table."))
-                    .font(.headline)
-                Text(message)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .textSelection(.enabled)
-            }
-            .padding(20)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            StatePane(.failed(PaneState.Failure(
+                title: String(localized: "Couldn't Read the Table"),
+                message: message
+            )))
         case .configuring:
             GenerateRowsConfigureView(session: session)
         case .running:
@@ -83,7 +60,7 @@ internal struct GenerateRowsSheet: View {
             ProgressView(value: session.progressFraction)
                 .progressViewStyle(.linear)
                 .accessibilityIdentifier("generate-rows-progress")
-            Text(String(localized: "The rows go in as one transaction. Cancel rolls it back."))
+            Text(String(localized: "The rows go in as one transaction. Stop rolls it back."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
@@ -91,31 +68,32 @@ internal struct GenerateRowsSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var footer: some View {
-        DialogFooter {
-            statusText
-        } actions: {
-            actionButtons
-        }
-        .padding(20)
-    }
-
+    // The secondary command leads the footer, apart from Cancel and Generate (DialogFooter's leading slot).
     @ViewBuilder
-    private var statusText: some View {
-        if session.phase == .configuring, let issue = session.issues.first {
-            Label(issue.message, systemImage: "exclamationmark.triangle")
+    private var leadingFooter: some View {
+        if session.phase == .configuring {
+            Button(String(localized: "Open in Query Editor")) {
+                commitEditing()
+                openScript()
+            }
+            .secondaryActionStyle()
+            .disabled(!session.canOpenScript)
+            .accessibilityIdentifier("generate-rows-open-script")
+            if let issue = session.issues.first {
+                Label(issue.message, systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .accessibilityIdentifier("generate-rows-issue")
+            } else if !session.canOpenScript, session.canGenerate {
+                Text(String(
+                    format: String(localized: "Open in Query Editor takes up to %@ rows."),
+                    RowGenerationSession.scriptRowLimit.formatted(.number.grouping(.automatic))
+                ))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
-                .accessibilityIdentifier("generate-rows-issue")
-        } else if session.phase == .configuring, !session.canOpenScript, session.canGenerate {
-            Text(String(
-                format: String(localized: "Open in Query Editor takes up to %@ rows."),
-                RowGenerationSession.scriptRowLimit.formatted(.number.grouping(.automatic))
-            ))
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .lineLimit(2)
+            }
         }
     }
 
@@ -123,33 +101,33 @@ internal struct GenerateRowsSheet: View {
     private var actionButtons: some View {
         switch session.phase {
         case .loading, .loadFailed:
-            Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
+            Button(String(localized: "Cancel")) { dismiss() }
                 .keyboardShortcut(.cancelAction)
+                .secondaryActionStyle()
         case .configuring:
-            Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
+            Button(String(localized: "Cancel")) { dismiss() }
                 .keyboardShortcut(.cancelAction)
-            Button(String(localized: "Open in Query Editor")) {
-                commitEditing()
-                openScript()
-            }
-                .disabled(!session.canOpenScript)
-                .accessibilityIdentifier("generate-rows-open-script")
+                .secondaryActionStyle()
             Button(String(localized: "Generate")) {
                 commitEditing()
                 session.start()
             }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!session.canGenerate)
-                .accessibilityIdentifier("generate-rows-start")
+            .keyboardShortcut(.defaultAction)
+            .primaryActionStyle()
+            .disabled(!session.canGenerate)
+            .accessibilityIdentifier("generate-rows-start")
         case .running:
-            Button(String(localized: "Cancel")) { session.cancel() }
+            Button(String(localized: "Stop")) { session.cancel() }
                 .keyboardShortcut(.cancelAction)
+                .secondaryActionStyle()
                 .accessibilityIdentifier("generate-rows-cancel")
         case .finished:
             Button(String(localized: "Edit Settings")) { session.editSettings() }
+                .secondaryActionStyle()
                 .accessibilityIdentifier("generate-rows-edit")
             Button(String(localized: "Done")) { dismiss() }
                 .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
                 .accessibilityIdentifier("generate-rows-done")
         }
     }
@@ -163,7 +141,10 @@ internal struct GenerateRowsSheet: View {
         do {
             try session.openScript()
         } catch {
-            scriptError = error.localizedDescription
+            scriptError = ErrorPresentation(
+                title: String(localized: "Couldn't Write the Statements"),
+                message: error.localizedDescription
+            )
         }
     }
 }
@@ -176,7 +157,7 @@ internal struct GenerateRowsResultView: View {
     internal var body: some View {
         VStack(spacing: 10) {
             Image(systemName: symbol)
-                .font(.system(size: 32))
+                .font(.largeTitle)
                 .foregroundStyle(.secondary)
             title
                 .font(.headline)

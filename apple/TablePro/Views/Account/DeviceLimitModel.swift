@@ -5,13 +5,14 @@ import Foundation
 // Settings > Account). The app stays on the free tier until one is removed here or in the portal.
 @MainActor
 internal final class DeviceLimitModel: ObservableObject {
-    struct Row: Equatable, Identifiable {
-        let id: String
-        let name: String
-        let system: String
-        let lastSeenAt: Date
-        // Set while the device's offline file is valid: the server refuses to remove it until then.
-        let offlineUntil: Date?
+    // Never this Mac: the server names the other devices holding the slots.
+    typealias Row = AccountSettingsContent.DeviceRow
+
+    // Where Manage Devices goes: the account portal, or Settings > Account > Devices for an account with end-to-end
+    // keys, whose devices the portal does not remove.
+    enum DevicesPlace: Equatable {
+        case accountDevices
+        case portal(URL)
     }
 
     @Published private(set) var rows: [Row] = []
@@ -71,6 +72,10 @@ internal final class DeviceLimitModel: ObservableObject {
         pendingRemoval = row
     }
 
+    func devicesPlace() async -> DevicesPlace {
+        await keys.accountHasKeys() ? .accountDevices : .portal(services.portal.portalDevices)
+    }
+
     func remove(_ row: Row) async {
         pendingRemoval = nil
         failure = nil
@@ -79,7 +84,7 @@ internal final class DeviceLimitModel: ObservableObject {
         do throws(AccountError) {
             try await services.removeDevice(row.id)
         } catch {
-            failure = error.deviceRemovalDescription
+            failure = error.deviceRemovalDescription(signedInWith: services.access.state.signInMethod)
             return
         }
         if case .failed(let error) = services.access.state.refresh {
@@ -108,6 +113,7 @@ internal final class DeviceLimitModel: ObservableObject {
                 name: device.name,
                 system: AccountCodes.systemName(platform: device.platform, osVersion: device.osVersion),
                 lastSeenAt: device.lastSeenAt,
+                isThisDevice: false,
                 offlineUntil: device.offlineFileValid(at: now) ? device.offlineUntil : nil
             )
         }

@@ -33,9 +33,7 @@ struct ConnectionImportSheet: View {
         Group {
             switch phase {
             case .loading:
-                ProgressView()
-                    .controlSize(.large)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                StatePane(.loading(PaneState.Loading(title: String(localized: "Reading the file…"))))
             case .passphrase:
                 passphraseView
             case .review(let preview):
@@ -61,66 +59,41 @@ struct ConnectionImportSheet: View {
     }
 
     private func errorView(_ message: String) -> some View {
-        VStack(spacing: 12) {
-            Spacer()
-            Image(systemName: "exclamationmark.triangle")
-                .font(.title)
-                .foregroundStyle(.secondary)
-            Text(verbatim: message)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Spacer()
-            HStack {
-                Spacer()
-                Button(String(localized: "OK")) { onCancel() }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-            }
-            .padding(12)
-        }
-        .padding(.horizontal)
+        StatePane(.failed(PaneState.Failure(
+            title: String(localized: "Couldn't Read the File"),
+            message: message,
+            primary: PaneAction(String(localized: "Close"), identifier: "import-file-close") { onCancel() }
+        )))
     }
 
+    // A secret the file needs, asked on the sheet's own scaffold: the step before its review.
     private var passphraseView: some View {
-        VStack(spacing: 16) {
-            Spacer()
-
-            Image(systemName: "lock.fill")
-                .font(.title)
-                .foregroundStyle(.secondary)
-
-            Text("This file is encrypted")
-                .font(.body.weight(.semibold))
-
-            Text("Enter the passphrase to decrypt and import connections.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-
-            SecureField(String(localized: "Passphrase"), text: $passphrase)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 260)
-                .onSubmit { requestDecrypt() }
-
-            if let passphraseError {
-                NoticeLabel(passphraseError)
-                    .font(.subheadline)
+        DialogScaffold(
+            String(localized: "Enter the File’s Password"),
+            lead: String(
+                format: String(localized: "“%@” is encrypted. Enter the password it was exported with."),
+                LoadableExtensionPrompt.singleLine(fileURL.lastPathComponent)
+            ),
+            primary: DialogAction(
+                String(localized: "Decrypt"),
+                isEnabled: !passphrase.isEmpty && !isDecrypting,
+                identifier: "import-file-decrypt",
+                perform: requestDecrypt
+            ),
+            cancel: DialogAction(String(localized: "Cancel")) { onCancel() }
+        ) {
+            Form {
+                SecureField(String(localized: "Password:"), text: $passphrase)
+                    .onSubmit { requestDecrypt() }
+                    .accessibilityIdentifier("import-file-password")
+                if let passphraseError {
+                    NoticeLabel(passphraseError, severity: .error)
+                        .font(.callout)
+                }
             }
-
-            Spacer()
-
-            HStack {
-                Spacer()
-                Button(String(localized: "Cancel")) { onCancel() }
-                    .keyboardShortcut(.cancelAction)
-                Button(String(localized: "Decrypt")) { requestDecrypt() }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(passphrase.isEmpty || isDecrypting)
-            }
-            .padding(12)
+            .formStyle(.columns)
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal)
     }
 
     private func requestDecrypt() {

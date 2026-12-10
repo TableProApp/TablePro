@@ -1,28 +1,22 @@
 import Combine
 import Foundation
+import TableProFFI
 
 @MainActor
 final class HistoryPanelState: ObservableObject {
     let connectionId: UUID
 
-    /// Every one of these is `@Published`, because each is read from a SwiftUI body and a plain
-    /// `var` on an `ObservableObject` announces nothing. `isVisible` shipped as the one that shows:
-    /// Cmd+Y wrote it, `MainEditorContentView` never re-evaluated, and the drawer stayed shut until
-    /// some unrelated change redrew the window. Driving the same command from the menu bar hid it,
-    /// because menu tracking itself forces that redraw.
-    @Published var isVisible: Bool { didSet { persistIfChanged(oldValue != isVisible) } }
+    // Published: each is read from a SwiftUI body, and a plain `var` on an `ObservableObject` announces nothing.
     @Published var showsAllConnections: Bool { didSet { persistIfChanged(oldValue != showsAllConnections) } }
     @Published var pinnedConnectionId: UUID? { didSet { persistIfChanged(oldValue != pinnedConnectionId) } }
     @Published var sources: Set<QueryHistorySource> { didSet { persistIfChanged(oldValue != sources) } }
     @Published var dateRange: HistoryDateRange { didSet { persistIfChanged(oldValue != dateRange) } }
     @Published var outcome: QueryHistoryOutcome { didSet { persistIfChanged(oldValue != outcome) } }
 
-    /// Search text is deliberately not persisted: a stale query on relaunch reads as an empty
-    /// history rather than as a filter the user forgot they left behind.
+    // Not persisted: a stale search on relaunch reads as an empty history, not as a filter left behind.
     @Published var searchText: String = ""
 
-    /// Device-local and shared by every connection, because pausing is a decision about this Mac
-    /// rather than about one database.
+    // Device-local and shared by every connection: pausing is a decision about this Mac, not one database.
     var isCapturePaused: Bool {
         get { QueryHistoryCaptureState.shared.isPaused }
         set { QueryHistoryCaptureState.shared.isPaused = newValue }
@@ -34,7 +28,6 @@ final class HistoryPanelState: ObservableObject {
     private init(connectionId: UUID) {
         self.connectionId = connectionId
         let preferences = HistoryPanelPreferencesStorage.load(for: connectionId)
-        isVisible = preferences.isVisible
         showsAllConnections = preferences.showsAllConnections
         pinnedConnectionId = preferences.pinnedConnectionId
         sources = preferences.sources
@@ -65,14 +58,19 @@ final class HistoryPanelState: ObservableObject {
         )
     }
 
-    /// Measured against the filter the panel opens with, not against "everything selected".
-    /// The source filter starts narrowed to the user's own queries, so comparing it to the full
-    /// set would report an untouched panel as filtered and show the wrong empty state.
+    // The core's History pane filter decides what counts as untouched, so every app shows the same empty state.
     var hasNarrowingFilter: Bool {
-        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || dateRange != HistoryPanelPreferences.default.dateRange
-            || outcome != HistoryPanelPreferences.default.outcome
-            || sources != HistoryPanelPreferences.default.sources
+        (try? historyPaneFilterIsDefault(filter: paneFilter)) == false
+    }
+
+    var paneFilter: HistoryPaneFilter {
+        HistoryPaneFilter(
+            text: searchText,
+            connectionId: nil,
+            sources: sources.map(CoreHistoryMapping.sourceTag),
+            status: outcome.statusTag,
+            range: dateRange.rangeTag
+        )
     }
 
     func resetFilters() {
@@ -87,7 +85,6 @@ final class HistoryPanelState: ObservableObject {
         guard changed else { return }
         HistoryPanelPreferencesStorage.save(
             HistoryPanelPreferences(
-                isVisible: isVisible,
                 showsAllConnections: showsAllConnections,
                 pinnedConnectionId: pinnedConnectionId,
                 sources: sources,
@@ -109,5 +106,27 @@ final class HistoryPanelState: ObservableObject {
 
     static func removeConnection(_ id: UUID) {
         registry.removeValue(forKey: id)
+    }
+}
+
+extension QueryHistoryOutcome {
+    var statusTag: HistoryStatusTag {
+        switch self {
+        case .any: .any
+        case .succeeded: .succeeded
+        case .failed: .failed
+        }
+    }
+}
+
+extension HistoryDateRange {
+    var rangeTag: HistoryRangeTag {
+        switch self {
+        case .lastHour: .lastHour
+        case .today: .today
+        case .week: .lastSevenDays
+        case .month: .lastFourWeeks
+        case .all: .allTime
+        }
     }
 }

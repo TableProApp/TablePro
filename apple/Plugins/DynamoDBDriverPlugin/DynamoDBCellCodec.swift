@@ -89,7 +89,7 @@ enum DynamoDBCellCodec {
             guard DynamoDBNumber.isValid(trimmed) else {
                 throw DynamoDBError.invalidValue(
                     attribute: attribute,
-                    reason: String(format: String(localized: "\"%@\" is not a DynamoDB number"), text)
+                    reason: String(format: String(localized: "“%@” is not a DynamoDB number"), text)
                 )
             }
             return .number(trimmed)
@@ -100,7 +100,7 @@ enum DynamoDBCellCodec {
             default:
                 throw DynamoDBError.invalidValue(
                     attribute: attribute,
-                    reason: String(format: String(localized: "\"%@\" is not true or false"), text)
+                    reason: String(format: String(localized: "“%@” is not true or false"), text)
                 )
             }
         case .null:
@@ -156,7 +156,7 @@ enum DynamoDBCellCodec {
             guard DynamoDBNumber.isValid(text) else {
                 throw DynamoDBError.invalidValue(
                     attribute: attribute,
-                    reason: String(format: String(localized: "\"%@\" is not a DynamoDB number"), text)
+                    reason: String(format: String(localized: "“%@” is not a DynamoDB number"), text)
                 )
             }
             return .number(text)

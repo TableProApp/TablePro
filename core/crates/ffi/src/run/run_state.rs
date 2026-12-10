@@ -1,7 +1,9 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
 
+use tablepro_core::ui_model::{RunEndKind, RunOutcomeSummary};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
@@ -22,6 +24,8 @@ struct Queue {
     events: Vec<RunEvent>,
     // A released set keeps its slot, so every later set keeps its index.
     sets: Vec<Slot>,
+    // Kept apart from the events, so a drain does not take it.
+    summary: RunOutcomeSummary,
 }
 
 enum Slot {
@@ -81,6 +85,7 @@ impl RunState {
 
     fn enqueue(&self, event: RunEvent) {
         let mut queue = self.lock();
+        tally(&mut queue.summary, &event);
         match (queue.events.last_mut(), &event) {
             (
                 Some(RunEvent::RowsAppended {
@@ -132,12 +137,41 @@ impl RunState {
         self.wake();
     }
 
+    pub(crate) fn summary(&self) -> RunOutcomeSummary {
+        self.lock().summary
+    }
+
     pub(crate) fn outcome(&self) -> watch::Receiver<Option<RunOutcome>> {
         self.outcome.subscribe()
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Queue> {
         self.queue.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+// A set's rows are every row its statement produced, where the engine counted past the limit.
+fn tally(summary: &mut RunOutcomeSummary, event: &RunEvent) {
+    match event {
+        RunEvent::ResultSetFinished {
+            row_count, total_rows, ..
+        } => summary.result_set_finished(total_rows.unwrap_or(*row_count)),
+        RunEvent::CommandCompleted { rows_affected } => summary.command_completed(*rows_affected),
+        RunEvent::Finished { outcome, .. } => match outcome {
+            RunOutcome::Completed { elapsed_ms } => {
+                summary.finished(RunEndKind::Completed, Some(Duration::from_millis(*elapsed_ms)));
+            }
+            RunOutcome::Failed { .. } => summary.finished(RunEndKind::Failed, None),
+            RunOutcome::Cancelled => summary.finished(RunEndKind::Cancelled, None),
+            RunOutcome::TimedOut { .. } => summary.finished(RunEndKind::TimedOut, None),
+        },
+        RunEvent::ResultSetStarted { .. }
+        | RunEvent::ColumnsResolved { .. }
+        | RunEvent::RowsAppended { .. }
+        | RunEvent::RowLimitReached { .. }
+        | RunEvent::ByteLimitReached { .. }
+        | RunEvent::Notice { .. }
+        | RunEvent::NoticeLimitReached { .. } => {}
     }
 }
 
@@ -159,6 +193,33 @@ mod tests {
 
     fn rows(set_index: u32, row_count: u64) -> RunEvent {
         RunEvent::RowsAppended { set_index, row_count }
+    }
+
+    #[test]
+    fn the_summary_counts_what_finished_and_outlives_a_drain() {
+        let state = RunState::new(Box::new(CountingListener::default()));
+
+        state.post(rows(0, 500));
+        state.post(RunEvent::ResultSetFinished {
+            set_index: 0,
+            row_count: 500,
+            total_rows: Some(1_200),
+            truncation: crate::run::TruncationTag::ReadPastLimit,
+        });
+        state.post(RunEvent::CommandCompleted { rows_affected: Some(3) });
+        state.drain();
+        state.finish(RunOutcome::Completed { elapsed_ms: 42 }, TransactionStateTag::Idle);
+
+        assert_eq!(
+            state.summary(),
+            RunOutcomeSummary {
+                result_sets: 1,
+                rows: 1_200,
+                rows_affected: Some(3),
+                elapsed: Some(Duration::from_millis(42)),
+                end: Some(RunEndKind::Completed),
+            }
+        );
     }
 
     #[test]

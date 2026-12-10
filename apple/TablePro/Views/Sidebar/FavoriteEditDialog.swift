@@ -7,7 +7,6 @@ import AppKit
 import SwiftUI
 import TableProAutocomplete
 
-/// Wrapper for `.sheet(item:)` to ensure the query is passed reliably
 internal struct FavoriteDialogQuery: Identifiable {
     let id = UUID()
     let query: String
@@ -35,30 +34,23 @@ internal struct FavoriteEditDialog: View {
     @FocusState private var focusedField: FocusField?
 
     private var isEditing: Bool { favorite != nil }
+    private var databaseType: DatabaseType {
+        DatabaseManager.shared.session(for: connectionId)?.connection.type ?? .postgresql
+    }
     private var effectiveFolders: [SQLFavoriteFolder] { loadedFolders ?? (folders.isEmpty ? nil : folders) ?? [] }
     private var scopeConnectionId: UUID? { isGlobal ? nil : connectionId }
 
-    /// The folders this query is allowed to go in, which are the ones no narrower than the scope
-    /// chosen above. Offering the rest is what let a global query be saved into a folder belonging
-    /// to one connection, where no other connection could draw it.
-    ///
-    /// The folder the query arrived in stays on the list while it is still the selection, so
-    /// opening a query saved before that rule existed and pressing Save never moves it. Once the
-    /// scope changes and the selection clears, it goes, and cannot be chosen again.
     private var selectableFolders: [SQLFavoriteFolder] {
-        var result = effectiveFolders.filter {
-            SQLFavoriteScopeRule.folder($0.connectionId, canHold: scopeConnectionId)
-        }
-        if let originalFolder,
-           originalFolder.id == selectedFolderId,
-           !result.contains(where: { $0.id == originalFolder.id }) {
-            result.append(originalFolder)
-        }
-        return result
+        SaveQueryFolders.selectable(
+            from: effectiveFolders,
+            scope: scopeConnectionId,
+            original: originalFolder,
+            selected: selectedFolderId
+        )
     }
 
     private var hidesFoldersForScope: Bool {
-        effectiveFolders.contains { !SQLFavoriteScopeRule.folder($0.connectionId, canHold: scopeConnectionId) }
+        SaveQueryFolders.hidesFolders(effectiveFolders, scope: scopeConnectionId)
     }
 
     private var draft: SQLFavoriteEditDraft {
@@ -80,12 +72,8 @@ internal struct FavoriteEditDialog: View {
         )
     }
 
-    /// Seeded here rather than from `onAppear`, the way `FilterSettingsPopover` seeds its settings.
-    ///
-    /// Populating in `onAppear` makes the scope of the record being edited a *change* to `isGlobal`,
-    /// and SwiftUI runs `onChange` for it after the view has already taken the folder. So opening a
-    /// global query that sits in a folder belonging to this connection cleared the folder before the
-    /// user touched anything, and Save moved it to the root.
+    // Seeded here, not in `onAppear`: there the record's scope arrives as a change to `isGlobal`, whose `onChange`
+    // cleared a folder of this connection from a global query before anything was touched.
     init(
         connectionId: UUID,
         favorite: SQLFavorite? = nil,
@@ -111,23 +99,24 @@ internal struct FavoriteEditDialog: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            titleRow
-
-            Divider()
-
+        DialogScaffold(
+            isEditing ? String(localized: "Edit Saved Query") : String(localized: "Save Query"),
+            lead: lead,
+            primary: DialogAction(
+                isEditing ? String(localized: "Save") : String(localized: "Save Query"),
+                isEnabled: isValid && !isSaving,
+                identifier: "save-query-save",
+                perform: save
+            ),
+            cancel: DialogAction(String(localized: "Cancel")) { dismiss() }
+        ) {
             Form {
                 identitySection
                 querySection
-                optionsSection
             }
             .formStyle(.grouped)
-
-            Divider()
-
-            buttonBar
         }
-        .frame(width: 560, height: 580)
+        .fittedSheet(minWidth: 480, idealWidth: 560, minHeight: 460, idealHeight: 580)
         .onAppear {
             populateKeyword()
             focusedField = .name
@@ -140,60 +129,56 @@ internal struct FavoriteEditDialog: View {
         }
     }
 
-    private var titleRow: some View {
-        HStack {
-            Text(isEditing ? String(localized: "Edit Favorite") : String(localized: "New Favorite"))
-                .font(.headline)
-            Spacer()
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
+    private var lead: String {
+        isGlobal
+            ? String(localized: "Available in every connection")
+            : String(localized: "Available in this connection")
     }
 
-    @ViewBuilder
     private var identitySection: some View {
         Section {
-            TextField("Name", text: $name)
+            TextField(String(localized: "Name"), text: $name, prompt: Text(String(localized: "Revenue by status")))
                 .focused($focusedField, equals: .name)
+                .accessibilityIdentifier("save-query-name")
 
-            if !selectableFolders.isEmpty {
-                Picker("Folder", selection: $selectedFolderId) {
-                    Text(String(localized: "None")).tag(nil as UUID?)
-                    ForEach(selectableFolders) { folder in
-                        Text(folder.name).tag(folder.id as UUID?)
-                    }
+            Picker(String(localized: "Folder"), selection: $selectedFolderId) {
+                Text(String(localized: "None")).tag(nil as UUID?)
+                if !selectableFolders.isEmpty {
+                    Divider()
                 }
-
-                if isGlobal && hidesFoldersForScope {
-                    Text("Only folders available in all connections can hold a global query.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                ForEach(selectableFolders) { folder in
+                    Text(folder.name).tag(folder.id as UUID?)
                 }
             }
-        }
-    }
+            .accessibilityIdentifier("save-query-folder")
 
-    private var querySection: some View {
-        Section {
-            TextValueEditor(
-                text: $query,
-                font: .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
-                textContainerInset: .zero,
-                style: .code
-            )
-            .frame(minHeight: 180)
-            .overlay(
-                RoundedRectangle(cornerRadius: 4)
-                    .stroke(Color(nsColor: .separatorColor))
-            )
-            .accessibilityLabel(String(localized: "Query"))
+            if isGlobal && hidesFoldersForScope {
+                Text("Only folders available in every connection can hold a global query.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
 
-            if let message = draft.sizeValidation.displayText {
-                NoticeLabel(message, severity: .error)
+            TextField(String(localized: "Keyword"), text: $keywordField.keyword, prompt: Text(String(localized: "Optional")))
+                .focused($focusedField, equals: .keyword)
+                .onChange(of: keywordField.keyword) { _ in
+                    revalidateKeyword()
+                }
+                .accessibilityIdentifier("save-query-keyword")
+
+            if let message = keywordField.validation.displayText {
+                NoticeLabel(message, severity: keywordField.validation.isWarning ? .warning : .error)
                     .font(.callout)
             }
-        } header: {
-            Text("Query")
+
+            Toggle(isOn: $isGlobal) {
+                Text("Global")
+                Text(String(localized: "Available in every connection"))
+            }
+            .toggleStyle(.switch)
+            .onChange(of: isGlobal) { _ in
+                revalidateKeyword()
+                resolveFolderSelection()
+            }
         } footer: {
             Text(String(
                 format: String(
@@ -202,71 +187,53 @@ internal struct FavoriteEditDialog: View {
                 "${1:name}",
                 SQLSnippetMarker.token
             ))
-            .font(.caption)
+            .font(.callout)
             .foregroundStyle(.secondary)
         }
     }
 
-    private var optionsSection: some View {
-        Section {
-            TextField("Keyword", text: $keywordField.keyword)
-                .focused($focusedField, equals: .keyword)
-                .onChange(of: keywordField.keyword) { _ in
-                    revalidateKeyword()
-                }
+    // A statement saved from a tab or from history shows as it will be saved; the tab is where it is edited (SC-12).
+    // A saved query opened for editing, or one started from the Queries navigator, keeps an editable statement, since
+    // no tab saves back to a saved query.
+    private var showsStatementReadOnly: Bool {
+        !isEditing && !(initialQuery ?? "").isEmpty
+    }
 
-            if let message = keywordField.validation.displayText {
-                NoticeLabel(message, severity: keywordField.validation.isWarning ? .warning : .error)
+    @ViewBuilder
+    private var querySection: some View {
+        Section(String(localized: "Query")) {
+            if !showsStatementReadOnly {
+                TextValueEditor(
+                    text: $query,
+                    font: .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
+                    textContainerInset: .zero,
+                    style: .code
+                )
+                .frame(minHeight: 160)
+                .accessibilityLabel(String(localized: "Query"))
+            } else {
+                CodeViewer(
+                    query,
+                    databaseType: databaseType,
+                    layout: .preview(maxLines: 12),
+                    accessibilityIdentifier: "save-query-sql"
+                )
+            }
+
+            if let message = draft.sizeValidation.displayText {
+                NoticeLabel(message, severity: .error)
                     .font(.callout)
             }
-
-            Toggle(isOn: $isGlobal) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Global")
-                    Text(String(localized: "Available in all connections"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .toggleStyle(.checkbox)
-            .onChange(of: isGlobal) { _ in
-                revalidateKeyword()
-                resolveFolderSelection()
-            }
         }
     }
 
-    private var buttonBar: some View {
-        HStack {
-            Spacer()
-
-            Button(String(localized: "Cancel")) {
-                dismiss()
-            }
-            .keyboardShortcut(.cancelAction)
-
-            Button(isEditing ? String(localized: "Save") : String(localized: "Add")) {
-                save()
-            }
-            .keyboardShortcut(.defaultAction)
-            .disabled(!isValid || isSaving)
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-    }
-
-    /// Everything else is seeded in `init`. The keyword field is an observable object of its own, so
-    /// it has nothing to trigger and can be filled once the view is on screen.
+    // The keyword field is an observable object of its own, so it has nothing to trigger and fills once on screen.
     private func populateKeyword() {
         keywordField.keyword = favorite?.keyword ?? ""
     }
 
-    /// The folder the query is in, read without a scope filter.
-    ///
-    /// `fetchFolders(connectionId:)` answers what this connection can see, and a query saved before
-    /// the containment rule can name a folder belonging to another connection. Without this the
-    /// Picker would have no row matching its own selection, show nothing, and save that nothing
-    /// over a placement the owning connection still draws.
+    // Read without the scope filter: a query saved before the containment rule can sit in another connection's
+    // folder, and a picker with no row for its selection would save that nothing over the placement.
     private func loadOriginalFolder() async {
         guard let folderId = selectedFolderId else { return }
         if let known = effectiveFolders.first(where: { $0.id == folderId }) {

@@ -111,7 +111,8 @@ extension ConnectionDraft {
     private func keepTransport(into next: inout ConnectionDraft, newTraits: ConnectionTypeTraits) {
         // A path only Remote File reads would otherwise ride into the saved SSH configuration.
         next.ssh.remoteFilePath = ""
-        guard let transport, ConnectionEditorEngine.availableTransports(next, newTraits).contains(transport) else { return }
+        // What the new type can dial; the store's commit narrows it to what its window offers.
+        guard let transport, ConnectionEditorEngine.availableTransports(next, newTraits, EditorContext()).contains(transport) else { return }
         next.transport = transport
         if transport == .ssh, newTraits.socketForwardApplies {
             next.sshForwardUnixSocketPath = sshForwardUnixSocketPath

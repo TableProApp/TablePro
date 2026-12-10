@@ -51,16 +51,16 @@ struct ShortcutUniquenessTests {
     func unboundActionsAreListed() {
         let listed: Set<ShortcutAction> = [
             .manageConnections,
-            .copyRelativePath, .removeInvisibleCharacters,
+            .copyRelativePath, .removeInvisibleCharacters, .toggleQueryParameters,
             .copyCellValue, .copyAsCsv, .copyAsCsvWithHeaders, .copyAsMarkdown, .copyAsInClause, .copyAsInsert, .copyAsUpdate,
-            .clearSelection, .setValueEmpty, .setValueNull, .setValueDefault, .generateUUIDv4, .generateUUIDv7,
+            .clearSelection, .setValueEmpty, .setValueDefault, .generateUUIDv4, .generateUUIDv7,
             .setCellsToValue, .restorePreviousValues,
-            .closeOtherTabs, .closeTabsForOtherDatabases, .closeAllTabs, .pinTab, .renameTab,
-            .showTablesList, .showFavoritesList,
-            .newAgentSession, .openAgentSession, .closeAgentSession, .deleteAgentSession, .newAIConversation,
-            .showPreviousWindowTab, .showNextWindowTab,
+            .closeOtherTabs, .closeTabsForOtherDatabases, .closeAllTabs, .pinTab, .renameTab, .keepTabOpen,
+            .newAIConversation,
+            .showPreviousWindowTab, .showNextWindowTab, .toggleTabBar,
             .toggleBreakpoint,
             .commitTransaction, .rollbackTransaction,
+            .fetchAllRows, .countRowsExactly,
         ]
         let unbound = Set(ShortcutAction.allCases.filter { KeyboardSettings.defaultShortcuts[$0] == nil })
         let unlisted = unbound.subtracting(listed).map(\.rawValue).sorted()
@@ -74,10 +74,11 @@ struct ShortcutUniquenessTests {
 
     // Each is a new row in Settings; the exhaustive switches force an arm, this holds that it names something.
     @Test("Each newly rebindable command is listed under a category with a name", arguments: [
-        ShortcutAction.showTablesList, .showFavoritesList, .restorePreviousValues,
-        .newAgentSession, .openAgentSession, .closeAgentSession, .deleteAgentSession, .newAIConversation,
-        .copyPath, .copyRelativePath, .setCellsToValue, .pinTab, .renameTab,
+        ShortcutAction.showObjectsNavigator, .showQueriesNavigator, .showHistoryNavigator, .showSearchNavigator,
+        .restorePreviousValues, .newAIConversation,
+        .copyPath, .copyRelativePath, .setCellsToValue, .pinTab, .renameTab, .keepTabOpen,
         .showServerDashboard, .showQueryInsights, .exportResults,
+        .fetchAllRows, .countRowsExactly, .toggleQueryParameters,
     ])
     func newlyRebindableCommandsAreListable(action: ShortcutAction) {
         #expect(!action.displayName.isEmpty)
@@ -89,8 +90,8 @@ struct ShortcutUniquenessTests {
     @Test("Export Tables and Export Results are separate rows, each on its own key")
     func exportCommandsAreSeparateRows() {
         #expect(ShortcutAction.export.rawValue == "export")
-        #expect(ShortcutAction.export.displayName == String(localized: "Export Tables"))
-        #expect(ShortcutAction.exportResults.displayName == String(localized: "Export Results"))
+        #expect(ShortcutAction.export.displayName == String(localized: "Export Tables…"))
+        #expect(ShortcutAction.exportResults.displayName == String(localized: "Export Results…"))
         #expect(ShortcutAction.exportResults.category == ShortcutAction.export.category)
         #expect(ShortcutAction.exportResults.context == .global)
         #expect(

@@ -180,26 +180,29 @@ fn unwritable(kind: Kind, record: &LocalRecord) -> &'static str {
     }
 }
 
-// The diff's copy and the save's both take the base's value in each member the approval queue holds.
+// The diff's copy and the save's both take the base's value in each member the approval queue still holds back.
 pub(in crate::cloudkit) fn at_base(
     kind: &KindName,
-    waiting: &BTreeMap<(KindName, String), BTreeSet<String>>,
+    waiting: &approval::Held,
     bases: &[BaseRow],
     local: &mut LocalRecords,
     kept: &mut BTreeMap<String, LocalRecord>,
 ) {
     for base in bases {
         let id = &base.key.record_id;
-        let Some(members) = waiting.get(&(kind.clone(), id.clone())) else {
+        if !waiting.contains(kind, id) {
             continue;
-        };
+        }
+        // Judged on the store's own copy, the one a fetch took the held-back value from, never on what iCloud carries
+        // of it.
+        let members = waiting.members(kind, id, kept.get(id).map(|record| &record.fields));
         let copies = local
             .records
             .iter_mut()
             .filter(|record| record.record_id == *id)
             .chain(kept.get_mut(id));
         for copy in copies {
-            for pointer in members {
+            for pointer in &members {
                 set(&mut copy.fields, pointer, get(base.fields.as_ref(), pointer).cloned());
             }
         }
@@ -550,18 +553,21 @@ impl<'p> Pusher<'p> {
         }
         if let (Some(local), false) = (&connections, counting) {
             let mut wrote = false;
-            for id in kept_off_connections(local, &bases) {
-                let wire = tablepro_records::record_id::uuid_id(id);
-                let Some(record) = local.records.iter().find(|record| record.record_id == wire) else {
-                    continue;
-                };
-                if recorded.get(&wire) != Some(&record.standing) {
+            let kept: HashSet<String> = kept_off_connections(local, &bases)
+                .into_iter()
+                .map(tablepro_records::record_id::uuid_id)
+                .collect();
+            // A row follows its connection's standing, so one that syncs again stops counting as kept off even before a
+            // fetch reads the store.
+            for record in &local.records {
+                let held = recorded.get(&record.record_id);
+                if (kept.contains(&record.record_id) || held.is_some()) && held != Some(&record.standing) {
                     txn.put(Row::Standing(StandingRow {
-                        key: RecordKey::new(SCOPE, name.clone(), wire.clone()),
+                        key: RecordKey::new(SCOPE, name.clone(), record.record_id.clone()),
                         standing: record.standing,
                     }))
                     .await?;
-                    recorded.insert(wire, record.standing);
+                    recorded.insert(record.record_id.clone(), record.standing);
                     wrote = true;
                 }
             }
@@ -626,7 +632,7 @@ impl<'p> Pusher<'p> {
         pending: Pending,
         kept: &BTreeMap<String, LocalRecord>,
     ) -> Result<Item, (RecordKey, &'static str)> {
-        let Pending { key, base, op } = pending;
+        let Pending { key, base, op, .. } = pending;
         let Some(name) = record_name(kind, &key.record_id) else {
             return Err((key, "records.bad_record_name"));
         };

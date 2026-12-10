@@ -5,7 +5,7 @@ use futures_util::StreamExt;
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptToken};
 use tablepro_core::sql_syntax::{SourceTable, SqlGrammar, turns_read_write};
 use tablepro_core::{
-    DriverError, ReadOnlyRefusal, ResultEvent, ResultSink, RowBatch, RowLimit, RunEnd, SinkFlow, Truncation, Value,
+    DriverError, ReadOnlyRefusal, ResultBatch, ResultEvent, ResultSink, RowLimit, RunEnd, SinkFlow, Truncation, Value,
 };
 use tokio_postgres::{SimpleQueryMessage, SimpleQueryStream};
 use tracing::debug;
@@ -58,7 +58,7 @@ struct ResultSet {
     open: bool,
     retained: u64,
     total: u64,
-    batch: RowBatch,
+    batch: ResultBatch,
     limit_reported: bool,
 }
 
@@ -460,6 +460,8 @@ impl<'a> Run<'a> {
                     .iter()
                     .map(|name| text_column(name).with_origin(origins.next().flatten()))
                     .collect();
+                // The batch defaults to zero width; the editor learns its columns only here.
+                set.batch.set_width(names.len());
                 self.send(ResultEvent::ResultSetStarted { columns }).await;
             }
             SimpleQueryMessage::Row(row) => {
@@ -471,7 +473,7 @@ impl<'a> Run<'a> {
                             None => Value::Null,
                         })
                         .collect();
-                    let full = set.batch.push(values);
+                    let full = set.batch.push_row(values);
                     set.retained += 1;
                     if full {
                         self.flush(set).await;

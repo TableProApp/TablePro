@@ -11,13 +11,13 @@ import TableProPluginKit
 
 internal extension MySQLPluginDriver {
     var checkConstraintRefusal: String? {
-        let identity = serverIdentity
+        let identity = bannerAndFlavor
         return MySQLCheckConstraints.refusal(banner: identity.banner, flavor: identity.flavor)
     }
 
     /// One of the `MySQLServerVersion` floors, asked of the banner and flavor `connect()` wrote together.
     func holdsForServer(_ floor: (String?, MySQLServerFlavor) -> Bool) -> Bool {
-        let identity = serverIdentity
+        let identity = bannerAndFlavor
         return floor(identity.banner, identity.flavor)
     }
 
@@ -50,7 +50,7 @@ internal extension MySQLPluginDriver {
 
     // Built per call, so each read sees the banner, flavor and database of the session it runs on.
     var exportCatalog: MySQLExportCatalog {
-        let identity = serverIdentity
+        let identity = bannerAndFlavor
         return MySQLExportCatalog(
             banner: identity.banner,
             flavor: identity.flavor,

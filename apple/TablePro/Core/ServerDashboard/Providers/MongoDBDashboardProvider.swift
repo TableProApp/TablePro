@@ -126,7 +126,8 @@ struct MongoDBDashboardProvider: ServerDashboardQueryProvider {
                 duration: isActive ? DurationFormatting.string(seconds: secs) : "",
                 query: String(value(row, at: col["command"]).prefix(Self.queryTextLimit)),
                 canKill: false,
-                canCancel: isActive && !opid.isEmpty
+                canCancel: isActive && !opid.isEmpty,
+                activity: isActive ? .running : .idle
             )
         }
     }

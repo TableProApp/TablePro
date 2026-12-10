@@ -43,7 +43,8 @@ pub(crate) struct Entry {
 pub(crate) struct Settles {
     rebuilt: bool,
     reapproved: bool,
-    // Sign Out cleared the key tables: the device joins again as a new device would.
+    // Sign Out, or a new row taking the file over, cleared the key tables: the device joins again as a new device
+    // would.
     cleared: bool,
 }
 

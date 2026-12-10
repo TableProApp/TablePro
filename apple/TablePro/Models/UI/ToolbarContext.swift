@@ -11,8 +11,6 @@ internal struct ToolbarContext: Equatable {
     // A newly opened window can have no selected tab.
     internal let tabKind: TabType?
     internal let resultsMode: ResultsViewMode?
-    internal let contentMode: ConnectionWorkspaceContentMode
-    internal let pane: ConnectionWindowPane
 
     // A running query does not make the session unavailable.
     internal let isConnected: Bool
@@ -30,12 +28,15 @@ internal struct ToolbarContext: Equatable {
     internal let canNavigateBack: Bool
     internal let canNavigateForward: Bool
 
-    internal let isFileBased: Bool
-    internal let supportsContainerSwitching: Bool
-    internal let supportsImport: Bool
-    internal let supportsServerDashboard: Bool
+    internal let hasQueryText: Bool
+    // The selected tab's run, which is the one Run and Stop act on.
+    internal let isQueryExecuting: Bool
+    internal let isQueryStoppable: Bool
 
-    internal let isAIEnabled: Bool
+    internal let supportsImport: Bool
+
+    // A table tab whose rows this session may insert into, which is where Add Row stands.
+    internal let acceptsNewRows: Bool
 
     // A type's tab queues changes the commit control saves; every other object tab only reads.
     internal let stagesObjectChanges: Bool
@@ -47,40 +48,33 @@ internal struct ToolbarContext: Equatable {
     internal let canStopDebugging: Bool
     internal let isPresentingSheet: Bool
 
-    // Only these stable facts may change the toolbar layout or labels.
+    // Only these facts may change the toolbar layout or labels. The results mode is here so a switch re-reads the view
+    // switcher at once. Whether anything is staged is the one transient fact: the commit control shows only then.
     internal struct VisibilityKey: Equatable {
         internal let tabKind: TabType?
         internal let resultsMode: ResultsViewMode?
-        internal let contentMode: ConnectionWorkspaceContentMode
-        internal let isFileBased: Bool
-        internal let supportsContainerSwitching: Bool
         internal let supportsImport: Bool
-        internal let supportsServerDashboard: Bool
-        internal let isAIEnabled: Bool
+        internal var acceptsNewRows = false
         internal var stagesObjectChanges = false
         internal var showsDebugItems = false
+        internal var hasPendingChange = false
     }
 
     internal var visibilityKey: VisibilityKey {
         VisibilityKey(
             tabKind: tabKind,
             resultsMode: resultsMode,
-            contentMode: contentMode,
-            isFileBased: isFileBased,
-            supportsContainerSwitching: supportsContainerSwitching,
             supportsImport: supportsImport,
-            supportsServerDashboard: supportsServerDashboard,
-            isAIEnabled: isAIEnabled,
+            acceptsNewRows: acceptsNewRows,
             stagesObjectChanges: stagesObjectChanges,
-            showsDebugItems: showsDebugItems
+            showsDebugItems: showsDebugItems,
+            hasPendingChange: pendingChange != nil
         )
     }
 
     internal init(
         tabKind: TabType? = nil,
         resultsMode: ResultsViewMode? = nil,
-        contentMode: ConnectionWorkspaceContentMode = .browse,
-        pane: ConnectionWindowPane = .empty,
         isConnected: Bool = false,
         hasSelectedWorkspace: Bool = false,
         canToggleTrailingPane: Bool = false,
@@ -91,11 +85,11 @@ internal struct ToolbarContext: Equatable {
         canRestorePreviousValues: Bool = false,
         canNavigateBack: Bool = false,
         canNavigateForward: Bool = false,
-        isFileBased: Bool = false,
-        supportsContainerSwitching: Bool = false,
+        hasQueryText: Bool = false,
+        isQueryExecuting: Bool = false,
+        isQueryStoppable: Bool = false,
         supportsImport: Bool = false,
-        supportsServerDashboard: Bool = false,
-        isAIEnabled: Bool = false,
+        acceptsNewRows: Bool = false,
         stagesObjectChanges: Bool = false,
         showsDebugItems: Bool = false,
         debugCommands: Set<PluginDebugCommand> = [],
@@ -104,8 +98,6 @@ internal struct ToolbarContext: Equatable {
     ) {
         self.tabKind = tabKind
         self.resultsMode = resultsMode
-        self.contentMode = contentMode
-        self.pane = pane
         self.isConnected = isConnected
         self.hasSelectedWorkspace = hasSelectedWorkspace
         self.canToggleTrailingPane = canToggleTrailingPane
@@ -116,11 +108,11 @@ internal struct ToolbarContext: Equatable {
         self.canRestorePreviousValues = canRestorePreviousValues
         self.canNavigateBack = canNavigateBack
         self.canNavigateForward = canNavigateForward
-        self.isFileBased = isFileBased
-        self.supportsContainerSwitching = supportsContainerSwitching
+        self.hasQueryText = hasQueryText
+        self.isQueryExecuting = isQueryExecuting
+        self.isQueryStoppable = isQueryStoppable
         self.supportsImport = supportsImport
-        self.supportsServerDashboard = supportsServerDashboard
-        self.isAIEnabled = isAIEnabled
+        self.acceptsNewRows = acceptsNewRows
         self.stagesObjectChanges = stagesObjectChanges
         self.showsDebugItems = showsDebugItems
         self.debugCommands = debugCommands
@@ -131,7 +123,6 @@ internal struct ToolbarContext: Equatable {
     // Over a key the caller already computed, so the slow-moving facts are read once per context.
     internal init(
         key: VisibilityKey,
-        pane: ConnectionWindowPane,
         isConnected: Bool,
         hasSelectedWorkspace: Bool,
         canToggleTrailingPane: Bool,
@@ -142,6 +133,9 @@ internal struct ToolbarContext: Equatable {
         canRestorePreviousValues: Bool,
         canNavigateBack: Bool,
         canNavigateForward: Bool,
+        hasQueryText: Bool = false,
+        isQueryExecuting: Bool = false,
+        isQueryStoppable: Bool = false,
         debugCommands: Set<PluginDebugCommand> = [],
         canStopDebugging: Bool = false,
         isPresentingSheet: Bool = false
@@ -149,8 +143,6 @@ internal struct ToolbarContext: Equatable {
         self.init(
             tabKind: key.tabKind,
             resultsMode: key.resultsMode,
-            contentMode: key.contentMode,
-            pane: pane,
             isConnected: isConnected,
             hasSelectedWorkspace: hasSelectedWorkspace,
             canToggleTrailingPane: canToggleTrailingPane,
@@ -161,11 +153,11 @@ internal struct ToolbarContext: Equatable {
             canRestorePreviousValues: canRestorePreviousValues,
             canNavigateBack: canNavigateBack,
             canNavigateForward: canNavigateForward,
-            isFileBased: key.isFileBased,
-            supportsContainerSwitching: key.supportsContainerSwitching,
+            hasQueryText: hasQueryText,
+            isQueryExecuting: isQueryExecuting,
+            isQueryStoppable: isQueryStoppable,
             supportsImport: key.supportsImport,
-            supportsServerDashboard: key.supportsServerDashboard,
-            isAIEnabled: key.isAIEnabled,
+            acceptsNewRows: key.acceptsNewRows,
             stagesObjectChanges: key.stagesObjectChanges,
             showsDebugItems: key.showsDebugItems,
             debugCommands: debugCommands,

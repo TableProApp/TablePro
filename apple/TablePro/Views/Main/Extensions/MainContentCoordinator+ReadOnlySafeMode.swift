@@ -3,7 +3,7 @@
 //  TablePro
 //
 
-import Foundation
+import AppKit
 import TableProSQLGrammar
 
 extension MainContentCoordinator {
@@ -37,6 +37,29 @@ extension MainContentCoordinator {
         return expressions.contains { ReadOnlyFunctionCalls.callsUnlistedFunction($0, databaseType: connection.type) }
     }
 
+    // A Cancel in the confirmation is the user's own answer, so it leaves the tab as it was.
+    func reportRunDenial(_ reason: String, cause: OperationDenialCause, statement: String?, onTab tabId: UUID) {
+        switch cause {
+        case .cancelledByUser:
+            return
+        case .readOnly:
+            tabManager.mutate(tabId: tabId) {
+                $0.execution.readOnlyRefusal = ReadOnlyRefusal(statement: statement ?? "", reason: reason)
+            }
+        case .policy:
+            tabManager.mutate(tabId: tabId) { $0.execution.errorMessage = reason }
+        }
+    }
+
+    // The Database menu's and the activity area's list, so a level is only ever picked by the user, never set for them.
+    func showSafeModeLevels() {
+        guard let window = contentWindow, let view = window.contentView else { return }
+        let menu = NSMenu()
+        SafeModeMenuDelegate.populate(menu, with: safeModeStatus)
+        let location = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        menu.popUp(positioning: nil, at: location, in: view)
+    }
+
     func rawFilterRequest(sql: String, canPrompt: Bool, scope: DatabaseScope?) -> OperationRequest {
         OperationRequest(
             connectionId: connectionId,
@@ -45,7 +68,7 @@ extension MainContentCoordinator {
             kind: .readQuery,
             caller: .userInterface,
             capabilities: canPrompt ? .interactiveUser : CallerCapabilities.interactiveUser.union(.cannotPrompt),
-            operationDescription: String(localized: "Execute Query"),
+            operationDescription: OperationConfirmationPrompt.runTitle(statementCount: 1, changesData: false),
             runsIn: scope
         )
     }

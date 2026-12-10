@@ -4,6 +4,8 @@
 //
 
 import AppKit
+import os
+import PDFKit
 import SwiftUI
 import TableProFFI
 
@@ -30,6 +32,8 @@ internal struct AccountRecoveryKeySheet: View {
             typeBack
         case .anotherDeviceWon:
             anotherDeviceWon
+        case .queued:
+            queued
         case .done:
             done
         }
@@ -93,21 +97,7 @@ internal struct AccountRecoveryKeySheet: View {
         ) {
             VStack(spacing: 16) {
                 if flow.hasKey {
-                    AccountRecoveryKeyGrid(groups: flow.groups)
-
-                    HStack(spacing: 8) {
-                        Button(String(localized: "Copy")) {
-                            copySecret(flow.keyText)
-                            AccessibilityAnnouncement.post(String(localized: "Copied to clipboard"))
-                        }
-                        .accessibilityLabel(Text("Copy recovery key"))
-                        .accessibilityIdentifier("account-recovery-key-copy")
-
-                        Button(String(localized: "Print…")) {
-                            AccountRecoveryKeyPrinter.print(groups: flow.groups)
-                        }
-                        .accessibilityIdentifier("account-recovery-key-print")
-                    }
+                    AccountRecoveryKeyPanel(groups: flow.groups, copySecret: copySecret)
                 } else if flow.isWorking {
                     AccountKeysLoadingRow(label: String(localized: "Making your recovery key"))
                 } else if flow.failure != nil {
@@ -190,6 +180,25 @@ internal struct AccountRecoveryKeySheet: View {
         }
     }
 
+    // The key stays on screen: it is the one the account takes once the push goes through.
+    private var queued: some View {
+        AccountKeysSheetLayout(
+            title: String(localized: "Waiting to Reach the Server"),
+            message: isReplace
+                ? String(localized: "This Mac couldn't reach the server. Your new recovery key takes effect once it does, and the current one stops working then.")
+                : String(localized: "This Mac couldn't reach the server. Your recovery key takes effect once it does. Keep it somewhere safe."),
+            identifier: "account-recovery-key-queued"
+        ) {
+            AccountRecoveryKeyPanel(groups: flow.groups, copySecret: copySecret)
+                .padding(.horizontal)
+            .padding(.bottom)
+        } actions: {
+            Button(String(localized: "Done"), action: onClose)
+                .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("account-recovery-key-queued-done")
+        }
+    }
+
     private var done: some View {
         AccountKeysSheetLayout(
             title: isReplace ? String(localized: "Recovery Key Replaced") : String(localized: "Recovery Key Set Up"),
@@ -209,6 +218,7 @@ internal struct AccountRecoveryKeySheet: View {
     private var cancelButton: some View {
         Button(String(localized: "Cancel"), action: onClose)
             .keyboardShortcut(.cancelAction)
+            .disabled(!flow.canCancel)
     }
 
     private func continueButton(_ title: String) -> some View {
@@ -253,10 +263,22 @@ internal struct AccountKeepDeviceToggle: View {
         return String(localized: "Asks for approval again")
     }
 
+    static func detail(_ reviewed: ReviewedDeviceInfo) -> String {
+        let device = reviewed.device
+        guard !device.thisDevice, let platform = AccountKeysText.platform(device.platform) else { return subtitle(reviewed) }
+        if reviewed.canKeep {
+            return String(format: String(localized: "%@, you compared words with it"), platform)
+        }
+        if device.device == nil {
+            return String(format: String(localized: "%@, removed"), platform)
+        }
+        return String(format: String(localized: "%@, asks for approval again"), platform)
+    }
+
     var body: some View {
         Toggle(isOn: isOn) {
             Text(verbatim: AccountKeysText.deviceName(device.name))
-            Text(verbatim: [AccountKeysText.platform(device.platform), Self.subtitle(reviewed)].compactMap { $0 }.joined(separator: " · "))
+            Text(verbatim: Self.detail(reviewed))
         }
         .disabled(!isEnabled)
         .accessibilityIdentifier("account-keep-device-\(device.keyDevice)")
@@ -266,20 +288,45 @@ internal struct AccountKeepDeviceToggle: View {
 // The key on paper: what the ADR names as one of the two places to keep it.
 @MainActor
 internal enum AccountRecoveryKeyPrinter {
+    private static let logger = Logger(subsystem: "com.TablePro", category: "AccountRecoveryKeyPrinter")
+
     static func print(groups: [String]) {
-        let page = NSHostingView(rootView: AccountRecoveryKeyPrintPage(groups: groups))
-        page.frame = NSRect(origin: .zero, size: page.fittingSize)
         let info = NSPrintInfo.shared.copy() as? NSPrintInfo ?? NSPrintInfo()
-        info.horizontalPagination = .fit
-        info.verticalPagination = .automatic
-        info.isHorizontallyCentered = true
-        let operation = NSPrintOperation(view: page, printInfo: info)
-        operation.jobTitle = String(localized: "TablePro Recovery Key")
+        guard let operation = printOperation(groups: groups, printInfo: info) else {
+            logger.error("Could not make the recovery key page to print")
+            NSSound.beep()
+            return
+        }
         if let window = NSApp.keyWindow {
             operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
         } else {
             operation.run()
         }
+    }
+
+    static func printOperation(groups: [String], printInfo: NSPrintInfo) -> NSPrintOperation? {
+        guard let page = pageData(groups: groups),
+              let document = PDFDocument(data: page),
+              let operation = document.printOperation(for: printInfo, scalingMode: .pageScaleDownToFit, autoRotate: false)
+        else { return nil }
+        operation.jobTitle = String(localized: "TablePro Recovery Key")
+        return operation
+    }
+
+    // An NSHostingView handed to NSPrintOperation prints blank: SwiftUI draws it through layers the print context never sees.
+    static func pageData(groups: [String]) -> Data? {
+        let data = NSMutableData()
+        ImageRenderer(content: AccountRecoveryKeyPrintPage(groups: groups)).render { size, draw in
+            var mediaBox = CGRect(origin: .zero, size: size)
+            guard let consumer = CGDataConsumer(data: data as CFMutableData),
+                  let context = CGContext(consumer: consumer, mediaBox: &mediaBox, nil)
+            else { return }
+            context.beginPDFPage(nil)
+            draw(context)
+            context.endPDFPage()
+            context.closePDF()
+        }
+        return data.length > 0 ? data as Data : nil
     }
 }
 

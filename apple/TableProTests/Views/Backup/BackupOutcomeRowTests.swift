@@ -21,8 +21,8 @@ struct BackupOutcomeRowTests {
         )
     }
 
-    /// The reported case: a folder ending in `New/` above a database called `Music` read as the one
-    /// path `/Users/Nick/Music/New/Music` once both were text in the same block (#3046).
+    // The reported case: a folder ending in `New/` above a database called `Music` read as the one
+    // path `/Users/Nick/Music/New/Music` once both were text in the same block (#3046).
     @Test("A failed database is its own row, never text joined to the folder")
     func failedRowStandsAlone() throws {
         let rows = BackupOutcomeRow.rows(for: [
@@ -37,8 +37,8 @@ struct BackupOutcomeRowTests {
         #expect(!row.database.contains("/"))
     }
 
-    /// `pg_dump` ends a refused connection with the generic hint and a permission failure with the
-    /// query it was running, so keeping the last line alone threw the diagnosis away.
+    // `pg_dump` ends a refused connection with the generic hint and a permission failure with the
+    // query it was running, so keeping the last line alone threw the diagnosis away.
     @Test("Every line of the tool's output is kept")
     func multilineErrorSurvives() throws {
         let stderr = """
@@ -68,11 +68,11 @@ struct BackupOutcomeRowTests {
         #expect(row.state == .cancelled)
         #expect(row.size == nil)
         #expect(row.errorDetail == nil)
-        #expect(BackupResultSheet.stateLabel(for: row) == String(localized: "Cancelled"))
+        #expect(BackupOutcomeList.stateLabel(for: row) == String(localized: "Cancelled"))
     }
 
-    /// A run where one of three failed keeps the other two visible, which is the whole reason the
-    /// batch reports per database rather than one verdict.
+    // A run where one of three failed keeps the other two visible, which is the whole reason the
+    // batch reports per database rather than one verdict.
     @Test("Every database in the run gets a row, in the order it ran")
     func everyDatabaseIsReported() {
         let rows = BackupOutcomeRow.rows(for: [

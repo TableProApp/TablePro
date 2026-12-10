@@ -36,7 +36,7 @@ extension ConnectionEditorEngine {
         originalTraits: ConnectionTypeTraits?,
         _ context: EditorContext
     ) -> ConnectionFormEdits {
-        let draft = normalized(draft, traits)
+        let draft = normalized(draft, traits, context)
         let secretIds = secretFieldIds(traits, originalTraits: originalTraits)
         var fields = draft.fieldValues.filter { !secretIds.contains($0.key) }
         // Validation reads a number field trimmed, so the driver gets the number it approved.

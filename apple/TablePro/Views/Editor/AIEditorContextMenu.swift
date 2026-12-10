@@ -2,22 +2,24 @@
 //  AIEditorContextMenu.swift
 //  TablePro
 //
-//  Context menu for the SQL editor with AI integration features.
-//
 
 import AppKit
 
-/// Context menu for the SQL editor that adds AI features alongside standard editing items
-final class AIEditorContextMenu: NSMenu, NSMenuDelegate {
+final class AIEditorContextMenu: NSMenu, NSMenuDelegate, NSMenuItemValidation {
     var fullText: (() -> String?)?
     var selection: (() -> EditorContextSelection)?
+    // Live, not captured at setup: the tab's run and connection change while the menu stays installed.
+    var canRun: (() -> Bool)?
+    var onRun: (() -> Void)?
+    var supportsExplain: (() -> Bool)?
+    var onExplain: (() -> Void)?
     var aiAvailability: (() -> AIQueryActionAvailability)?
     var onAIAction: ((AIQueryAction) -> Void)?
     var onSaveAsFavorite: ((String) -> Void)?
     var onShareQuery: ((String) -> Void)?
     var onFormatSQL: ((NSRange) -> Void)?
     var canFormatSQL: (() -> Bool)?
-    /// Whether the cursor sits inside a collapsed fold. `nil` when there is no fold at the cursor.
+    // Nil when there is no fold at the cursor.
     var foldStateAtCursor: (() -> Bool?)?
     var onToggleFold: (() -> Void)?
 
@@ -31,10 +33,8 @@ final class AIEditorContextMenu: NSMenu, NSMenuDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
-    // MARK: - NSMenuDelegate
-
     func menuNeedsUpdate(_ menu: NSMenu) {
-        let groups = [editingItems, [selectAllItem], formattingItems, favoriteItems, aiItems]
+        let groups = [runItems, editingItems, [selectAllItem], formattingItems, favoriteItems, aiItems]
             .filter { !$0.isEmpty }
         menu.items = groups.enumerated().flatMap { index, group in
             index == 0 ? group : [NSMenuItem.separator()] + group
@@ -43,6 +43,37 @@ final class AIEditorContextMenu: NSMenu, NSMenuDelegate {
 
     private var hasText: Bool {
         fullText?()?.isEmpty == false
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(handleRun), #selector(handleExplain):
+            canRun?() ?? false
+        default:
+            true
+        }
+    }
+
+    // Titled by what runs: the selection when there is one, else the statement under the click.
+    private var runItems: [NSMenuItem] {
+        guard hasText else { return [] }
+        var items: [NSMenuItem] = []
+        if onRun != nil {
+            let title = effectiveSelection.length > 0
+                ? String(localized: "Run Selection")
+                : String(localized: "Run Statement")
+            let item = NSMenuItem(title: title, action: #selector(handleRun), keyEquivalent: "")
+            item.target = self
+            item.image = NSImage(systemSymbolName: "play", accessibilityDescription: nil)
+            items.append(item)
+        }
+        if onExplain != nil, supportsExplain?() ?? true {
+            let item = NSMenuItem(title: String(localized: "Explain"), action: #selector(handleExplain), keyEquivalent: "")
+            item.target = self
+            item.image = NSImage(systemSymbolName: "list.bullet.indent", accessibilityDescription: nil)
+            items.append(item)
+        }
+        return items
     }
 
     private var editingItems: [NSMenuItem] {
@@ -89,7 +120,7 @@ final class AIEditorContextMenu: NSMenu, NSMenuDelegate {
         var items: [NSMenuItem] = []
         if onSaveAsFavorite != nil {
             let item = NSMenuItem(
-                title: String(localized: "Save as Favorite…"),
+                title: String(localized: "Save Query…"),
                 action: #selector(handleSaveAsFavorite),
                 keyEquivalent: ""
             )
@@ -128,7 +159,13 @@ final class AIEditorContextMenu: NSMenu, NSMenuDelegate {
         selection?().effectiveRange ?? NSRange(location: 0, length: 0)
     }
 
-    // MARK: - AI Actions
+    @objc private func handleRun() {
+        onRun?()
+    }
+
+    @objc private func handleExplain() {
+        onExplain?()
+    }
 
     @objc private func handleAIAction(_ sender: NSMenuItem) {
         guard let rawValue = sender.representedObject as? String,

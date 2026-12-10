@@ -234,7 +234,9 @@ struct TableClickFocusTests {
 
     @Test("A table the app defines is left to its own mouseDown, even where it hands the click to a cell")
     func appTableIsLeftAlone() throws {
-        let stage = stage(WorkspaceRailTableView(frame: .zero), tiles: true, selectedRow: 1)
+        let table = FieldDrivenTableView()
+        table.acceptsFocus = true
+        let stage = stage(table, tiles: true, selectedRow: 1)
         try #require(try stage.hitView(atRow: 1) is Tile)
 
         TableClickFocus().handle(try stage.event(.leftMouseDown, row: 1))

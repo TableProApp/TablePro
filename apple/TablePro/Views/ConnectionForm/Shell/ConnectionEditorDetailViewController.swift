@@ -6,50 +6,31 @@
 import AppKit
 import SwiftUI
 
-struct ConnectionEditorFacetPage: View {
-    let store: ConnectionEditorStore
-    let facet: ConnectionFacet
-
-    var body: some View {
-        switch facet {
-        case .general: GeneralFacetView(store: store)
-        case .sshAndProxies: SSHAndProxiesFacetView(store: store)
-        case .sslTLS: SSLFacetView(store: store)
-        case .appearance: AppearanceFacetView(store: store)
-        case .safeMode: SafeModeFacetView(store: store)
-        case .aiAndMCP: AIAndMCPFacetView(store: store)
-        case .startup: StartupFacetView(store: store)
-        case .advanced: AdvancedFacetView(store: store)
-        }
-    }
-}
-
-// One hosting controller per visited facet, kept while the window is open: rebuilding a facet on every
-// sidebar click drops its scroll position and @State, as it did in Settings. Only the shown one is in the
-// window: a hidden hosting view still re-renders on every store change, which made a keystroke cost one
-// render per visited facet.
+// One hosting controller per visited pane, kept while the editor is open: rebuilding a pane on every tab change drops
+// its scroll position and @State. Only the shown one is in the window: a hidden hosting view still re-renders on every
+// store change, which made a keystroke cost one render per visited pane.
 @MainActor
 final class ConnectionEditorDetailViewController: NSViewController {
     enum Content: Equatable {
-        case facet(ConnectionFacet)
+        case pane(ConnectionEditorPane)
         case recordMissing
     }
 
     private let store: ConnectionEditorStore
     private let onCloseMissingRecord: () -> Void
-    private let makePage: @MainActor (ConnectionFacet) -> AnyView
-    private var facetHosts: [ConnectionFacet: NSHostingController<AnyView>] = [:]
+    private let makePage: @MainActor (ConnectionEditorPane) -> AnyView
+    private var paneHosts: [ConnectionEditorPane: NSHostingController<AnyView>] = [:]
     private var recordMissingHost: NSHostingController<ConnectionEditorRecordMissingView>?
     private(set) var shownContent: Content?
 
     init(
         store: ConnectionEditorStore,
         onCloseMissingRecord: @escaping () -> Void,
-        makePage: (@MainActor (ConnectionFacet) -> AnyView)? = nil
+        makePage: (@MainActor (ConnectionEditorPane) -> AnyView)? = nil
     ) {
         self.store = store
         self.onCloseMissingRecord = onCloseMissingRecord
-        self.makePage = makePage ?? { AnyView(ConnectionEditorFacetPage(store: store, facet: $0)) }
+        self.makePage = makePage ?? { AnyView(ConnectionEditorPaneView(store: store, pane: $0)) }
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -62,8 +43,8 @@ final class ConnectionEditorDetailViewController: NSViewController {
         view = NSView()
     }
 
-    var visitedFacets: Set<ConnectionFacet> {
-        Set(facetHosts.keys)
+    var visitedPanes: Set<ConnectionEditorPane> {
+        Set(paneHosts.keys)
     }
 
     func show(_ content: Content) {
@@ -71,13 +52,14 @@ final class ConnectionEditorDetailViewController: NSViewController {
         guard content != shownContent else { return }
         let shown: NSViewController
         switch content {
-        case .facet(let facet):
-            shown = facetHosts[facet] ?? makeFacetHost(facet)
+        case .pane(let pane):
+            shown = paneHosts[pane] ?? makePaneHost(pane)
         case .recordMissing:
             shown = recordMissingHost ?? makeRecordMissingHost()
         }
-        for child in children where child !== shown && child.view.superview != nil {
-            child.view.removeFromSuperview()
+        let hosts: [NSViewController] = Array(paneHosts.values) + [recordMissingHost].compactMap { $0 }
+        for host in hosts where host !== shown && host.view.superview != nil {
+            host.view.removeFromSuperview()
         }
         shown.view.frame = view.bounds
         shown.view.autoresizingMask = [.width, .height]
@@ -87,14 +69,14 @@ final class ConnectionEditorDetailViewController: NSViewController {
         shownContent = content
     }
 
-    func host(for facet: ConnectionFacet) -> NSViewController? {
-        facetHosts[facet]
+    func host(for pane: ConnectionEditorPane) -> NSViewController? {
+        paneHosts[pane]
     }
 
-    private func makeFacetHost(_ facet: ConnectionFacet) -> NSHostingController<AnyView> {
-        let host = NSHostingController(rootView: makePage(facet))
+    private func makePaneHost(_ pane: ConnectionEditorPane) -> NSHostingController<AnyView> {
+        let host = NSHostingController(rootView: makePage(pane))
         install(host)
-        facetHosts[facet] = host
+        paneHosts[pane] = host
         return host
     }
 
@@ -106,10 +88,10 @@ final class ConnectionEditorDetailViewController: NSViewController {
     }
 
     private func install<Root: View>(_ host: NSHostingController<Root>) {
-        // A split item's hosting controller fixes its fitting size as a required minimum unless this is cleared.
+        // The pane fills a sized container; its fitting size must not become a required minimum of the editor.
         host.sizingOptions = []
         if #available(macOS 14.0, *) {
-            // The window title belongs to the shell; a facet's navigation title must not reach it.
+            // The editor's title belongs to its header; a pane's navigation title must not reach the window.
             host.sceneBridgingOptions = []
         }
         addChild(host)

@@ -16,7 +16,7 @@ internal enum SSHTunnelOpener {
     // checks the destination with the channel the first client will use.
     static func open(
         connectionId: UUID,
-        config: SSHConfiguration,
+        chain: ResolvedSSHChain,
         credentials: SSHTunnelCredentials,
         destination: SSHForwardDestination,
         sessions: SSHSessions,
@@ -24,7 +24,7 @@ internal enum SSHTunnelOpener {
         deadline: ConnectionDeadline,
         onDeath: @escaping @Sendable (LibSSH2Tunnel) -> Void
     ) async throws -> LibSSH2Tunnel {
-        let route = try await SSHSessionRoute.resolve(config: config, credentials: credentials, destination: destination)
+        let route = try SSHSessionRoute(chain: chain, credentials: credentials, destination: destination)
         // A session other connections already use can have died a moment before the keep-alive noticed; its first
         // open then fails on the transport, and one fresh session is worth trying before reporting anything.
         var mayRetryOnFreshSession = true
@@ -35,7 +35,7 @@ internal enum SSHTunnelOpener {
                 lease = try await acquireSession(
                     route: route,
                     connectionId: connectionId,
-                    config: config,
+                    chain: chain,
                     credentials: credentials,
                     sessions: sessions,
                     deadline: deadline
@@ -71,17 +71,28 @@ internal enum SSHTunnelOpener {
         }
     }
 
+    // Another destination on the tunnel's own session: no route is resolved and nothing signs in again.
+    static func addForward(
+        on tunnel: LibSSH2Tunnel,
+        destination: SSHForwardDestination,
+        localPortCandidates: [Int],
+        deadline: ConnectionDeadline
+    ) async throws -> Int {
+        let listener = try LibSSH2TunnelFactory.bindLocalListener(candidates: localPortCandidates)
+        return try await tunnel.addForward(destination: destination, listener: listener, deadline: deadline)
+    }
+
     // A sign-in this connection joined runs under the deadline of the connection that started it. When that one
     // runs out first, this connection still has time of its own and starts the sign-in again.
     private static func acquireSession(
         route: SSHSessionRoute,
         connectionId: UUID,
-        config: SSHConfiguration,
+        chain: ResolvedSSHChain,
         credentials: SSHTunnelCredentials,
         sessions: SSHSessions,
         deadline: ConnectionDeadline
     ) async throws -> SSHSessions.Lease {
-        let endpoint = LibSSH2TunnelFactory.timeoutEndpoint(host: config.host, port: config.port ?? 22)
+        let endpoint = LibSSH2TunnelFactory.timeoutEndpoint(host: chain.config.host, port: chain.config.port ?? 22)
         while true {
             do {
                 return try await sessions.acquire(
@@ -90,7 +101,7 @@ internal enum SSHTunnelOpener {
                     timedOut: { deadline.timeoutError(for: endpoint) }
                 ) {
                     let session = try await LibSSH2TunnelFactory.createSharedSession(
-                        config: config,
+                        chain: chain,
                         credentials: credentials,
                         deadline: deadline,
                         label: connectionId.uuidString

@@ -1,6 +1,6 @@
 import Foundation
 
-public struct OracleConnectionOptions: Sendable, Equatable {
+public struct OracleConnectionOptions: Sendable {
     public enum IdentifierMode: String, Sendable, Equatable, Codable, CaseIterable {
         case service
         case sid
@@ -55,8 +55,7 @@ public struct OracleConnectionOptions: Sendable, Equatable {
     public var tls: OracleTLSDescription
     public var networkEncryption: NetworkEncryption
     public var loginTimeoutSeconds: Double
-    // Off when the dial is a tunnel's forward: the address a listener redirects to is one only the far side reaches.
-    public var followsListenerRedirects: Bool
+    public var listenerRedirects: OracleListenerRedirects
 
     public init(
         host: String,
@@ -71,7 +70,7 @@ public struct OracleConnectionOptions: Sendable, Equatable {
         tls: OracleTLSDescription = OracleTLSDescription(),
         networkEncryption: NetworkEncryption = .accepted,
         loginTimeoutSeconds: Double = OracleConnectionOptions.defaultLoginTimeoutSeconds,
-        followsListenerRedirects: Bool = true
+        listenerRedirects: OracleListenerRedirects = .dialTarget
     ) {
         self.host = host
         self.port = port
@@ -85,7 +84,7 @@ public struct OracleConnectionOptions: Sendable, Equatable {
         self.tls = tls
         self.networkEncryption = networkEncryption
         self.loginTimeoutSeconds = loginTimeoutSeconds
-        self.followsListenerRedirects = followsListenerRedirects
+        self.listenerRedirects = listenerRedirects
     }
 
     public var identifier: String {

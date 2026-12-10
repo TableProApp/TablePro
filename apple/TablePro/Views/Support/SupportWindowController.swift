@@ -5,6 +5,7 @@
 
 import AppKit
 import SwiftUI
+import TableProFFI
 
 /// Hosts the support screen. One instance is kept for the app's lifetime, the same shape
 /// `AcknowledgementsWindowController` uses for the other utility windows.
@@ -17,16 +18,19 @@ import SwiftUI
 internal final class SupportWindowController: NSWindowController {
     private static var shared: SupportWindowController?
 
-    internal static func present() {
-        let controller = shared ?? SupportWindowController()
+    // One window serves every entry, so each opening hands it the referrer its purchase link reports.
+    internal static func present(from referrer: SupportReferrerArg) {
+        let controller = shared ?? SupportWindowController(referrer: referrer)
         shared = controller
+        (controller.window?.contentViewController as? NSHostingController<SupportView>)?.rootView =
+            SupportView(referrer: referrer)
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
         AppActivationPolicyController.shared.activate()
     }
 
-    private convenience init() {
-        let hosting = NSHostingController(rootView: SupportView())
+    private convenience init(referrer: SupportReferrerArg) {
+        let hosting = NSHostingController(rootView: SupportView(referrer: referrer))
         hosting.sizingOptions = [.preferredContentSize]
 
         let window = NSWindow.titled(String(localized: "Support TablePro"), contentViewController: hosting)

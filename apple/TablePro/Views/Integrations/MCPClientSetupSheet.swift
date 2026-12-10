@@ -9,14 +9,21 @@ struct MCPClientSetupSheet: View {
     @State private var removeCandidate: MCPClientRow?
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            content
-            Divider()
-            footer
+        DialogScaffold(
+            String(localized: "Connect a Client"),
+            lead: String(localized: "Install adds TablePro to a client on this Mac. Select a client to see its settings and set it up by hand.")
+        ) {
+            VStack(alignment: .leading, spacing: 8) {
+                notices
+                content
+            }
+        } actions: {
+            Button(String(localized: "Done")) { dismiss() }
+                .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
+                .accessibilityIdentifier("mcp-client-setup-done")
         }
-        .frame(width: 680, height: sheetHeight)
+        .fittedSheet(minWidth: 600, idealWidth: 680, minHeight: 480, idealHeight: sheetHeight)
         .onExitCommand { dismiss() }
         .task { await service.refresh() }
         // The sheet says "<Client> connected" from the client list, which updates only while a view polls it.
@@ -37,25 +44,16 @@ struct MCPClientSetupSheet: View {
         }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(String(localized: "Connect a Client"))
-                .font(.title2.weight(.semibold))
-            Text(String(localized: "Install adds TablePro to a client on this Mac. Select a client to see its settings and set it up by hand."))
+    @ViewBuilder
+    private var notices: some View {
+        if service.isAppOnReadOnlyVolume {
+            NoticeLabel(String(localized: "TablePro is running from a disk image or a temporary location. Move it to the Applications folder first, then open it from there."))
                 .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if service.isAppOnReadOnlyVolume {
-                NoticeLabel(String(localized: "TablePro is running from a disk image or a temporary location. Move it to the Applications folder first, then open it from there."))
-                    .font(.callout)
-            }
-            if isServerDown {
-                NoticeLabel(String(localized: "The MCP server is not running, so clients you add cannot connect yet. Turn it on in Settings > MCP."))
-                    .font(.callout)
-            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
+        if isServerDown {
+            NoticeLabel(String(localized: "The MCP server is not running, so clients you add cannot connect yet. Turn it on in Settings > AI."))
+                .font(.callout)
+        }
     }
 
     @ViewBuilder
@@ -209,17 +207,7 @@ struct MCPClientSetupSheet: View {
         }
     }
 
-    private var footer: some View {
-        HStack {
-            Spacer()
-            Button(String(localized: "Done")) { dismiss() }
-                .keyboardShortcut(.defaultAction)
-                .accessibilityIdentifier("mcp-client-setup-done")
-        }
-        .padding(16)
-    }
-
-    // A SwiftUI sheet on macOS opens at its minimum size, so the size is fixed here and kept inside a short screen.
+    // The ideal height, kept inside a short screen; the list takes what the window gives it.
     private var sheetHeight: CGFloat {
         let available = (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame.height ?? 760
         return min(760, max(480, available - 80))

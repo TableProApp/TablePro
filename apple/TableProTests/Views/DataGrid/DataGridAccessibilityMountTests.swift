@@ -13,7 +13,7 @@ private final class FlippedPage: NSView {
     override var isFlipped: Bool { true }
 }
 
-// A fitsRows grid on a page that scrolls, placed by hand the way the Definition page places it.
+// A fitsRows grid on a page that scrolls, placed by hand.
 @MainActor
 private final class FittedGridOnPage {
     let grid: HostedDataGrid

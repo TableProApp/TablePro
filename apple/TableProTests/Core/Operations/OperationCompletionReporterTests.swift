@@ -25,6 +25,8 @@ private final class FakeNotificationPresenter: UserNotificationPresenting {
     func post(_ request: UNNotificationRequest) async throws { posted.append(request) }
 
     func removeDelivered(identifiers: [String]) { removedIdentifiers.append(contentsOf: identifiers) }
+
+    func deliveredIdentifiers() async -> [String] { [] }
 }
 
 /// The real notification centre has no authorization on CI and drops everything silently, so a

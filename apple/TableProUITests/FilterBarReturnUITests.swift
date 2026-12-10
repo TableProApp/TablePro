@@ -2,16 +2,20 @@ import XCTest
 
 // #2927: the completion list over a filter field preselected its first row, so Return took a suggestion
 // and left the filter unapplied. #3066: a cell's menu filters the table by the clicked value.
-// Turn Off proves a filter ran: it is enabled only while one is applied.
+// The bar's status reads "Not applied" until the filter runs, and says nothing once it does.
 final class FilterBarReturnUITests: UITestCase {
     func testFilteringFromACellAndFromTheFilterBar() throws {
         let (launch, grid) = try launchWithFixtureTable("album")
         let window = launch.window
         let app = launch.app
-        let turnOff = window.buttons["Turn Off"].firstMatch
+        let status = window.staticTexts.matching(identifier: "filter-status").firstMatch
 
         app.typeShortcut(.toggleFilters)
-        // A raw SQL row wraps its text, so its field is not assumed to be a single-line text field.
+        // The bar opens on Conditions, Default Column's default, with its SQL mode one click away. The clause
+        // field wraps its text, so it is not assumed to be a single-line text field.
+        let sqlMode = window.radioGroups["filter-mode"].radioButtons["SQL"].firstMatch
+        XCTAssertTrue(waitUntilHittable(sqlMode, timeout: 15), "The filter bar offers its SQL mode beside Conditions")
+        sqlMode.click()
         let whereField = window.descendants(matching: .any)
             .matching(NSPredicate(
                 format: "label == %@ AND (elementType == %lu OR elementType == %lu)",
@@ -22,7 +26,7 @@ final class FilterBarReturnUITests: UITestCase {
             .firstMatch
         XCTAssertTrue(
             waitForPredicate(timeout: 15) { self.holdsKeyboardFocus(whereField) },
-            "The filter bar must open on a raw SQL row with the keyboard in it"
+            "Picking SQL must put the keyboard in the WHERE field"
         )
         let filter = "artist_id > 2 AND title IS NOT NULL"
         app.typeText(filter)
@@ -31,13 +35,17 @@ final class FilterBarReturnUITests: UITestCase {
             "The typed filter must reach the WHERE field"
         )
         XCTAssertTrue(
+            waitForPredicate(timeout: 10) { status.exists && ((status.value as? String) ?? status.label) == "Not applied" },
+            "A typed clause must read as not applied"
+        )
+        XCTAssertTrue(
             window.popovers.firstMatch.waitToExist(timeout: 10),
             "The completion list must be open on the NULL keyword when Return is pressed"
         )
         app.typeKey(.return, modifierFlags: [])
 
         XCTAssertTrue(
-            waitForPredicate(timeout: 15) { turnOff.exists && turnOff.isEnabled },
+            waitForPredicate(timeout: 15) { !status.exists },
             "Return must apply the filter while the completion list is open"
         )
         XCTAssertTrue(
@@ -69,6 +77,9 @@ final class FilterBarReturnUITests: UITestCase {
             "Choosing the condition must narrow the table to the clicked row"
         )
         XCTAssertEqual(grid.value(row: 1, column: 2), "West", "The row that was clicked must stay")
-        XCTAssertTrue(turnOff.isEnabled, "The filter bar must report a filter applied")
+        XCTAssertTrue(
+            waitForPredicate(timeout: 10) { !whereField.exists && !status.exists },
+            "The cell's condition must show in the bar's Conditions, applied, in place of the clause"
+        )
     }
 }

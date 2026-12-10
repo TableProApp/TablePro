@@ -7,5 +7,5 @@ mod parse;
 mod variant;
 
 pub use model::{QueryPlan, QueryPlanMissingIndex, QueryPlanNode};
-pub use parse::parse;
+pub use parse::{parse, parse_then};
 pub use variant::{ExplainPlanFormat, ExplainStep, ExplainVariant};

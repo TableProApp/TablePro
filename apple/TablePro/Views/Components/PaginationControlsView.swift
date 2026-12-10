@@ -1,5 +1,27 @@
 import SwiftUI
 
+// "1 of 3"; an estimated total is marked, so a page count nobody can trust never looks exact.
+struct PageLabel: Equatable {
+    let text: String
+    let accessibilityValue: String
+
+    init(pagination: PaginationState) {
+        let current = pagination.currentPage
+        let total = pagination.totalPages
+        if pagination.hasExactRowCount {
+            text = String(localized: "\(current) of \(total)")
+        } else if pagination.hasRowCountTotal {
+            text = String(localized: "\(current) of ~\(total)")
+        } else {
+            text = String(format: String(localized: "Page %d"), current)
+        }
+        accessibilityValue = pagination.hasRowCountTotal
+            ? String(format: String(localized: "Page %d of %d"), current, total)
+            : String(format: String(localized: "Page %d"), current)
+    }
+}
+
+// Previous and Next around the page label, whose menu holds rows per page and Go to Page. First and Last live in Data > Page.
 struct PaginationControlsView: View {
     @ObservedObject private var keyboard = AppSettingsManager.shared.keyboardSlice
     let pagination: PaginationState
@@ -7,18 +29,8 @@ struct PaginationControlsView: View {
     // Not displayed: a change discards a half-typed page number so it cannot be submitted against the next tab.
     let tabId: UUID?
     var showsPageNavigation = true
-    // The Query menu carries all four page commands, so First and Last go first when the bar runs out of room.
-    var showsEdgePageButtons = true
-    // Rows-per-page has no menu-bar home, so a narrow bar folds it into the page menu rather than dropping it.
-    var pageSizeIsInline = true
     var maximumPageSize: Int?
-    let onFirst: () -> Void
-    let onPrevious: () -> Void
-    let onNext: () -> Void
-    let onLast: () -> Void
-    let onPageSizeChange: (Int) -> Void
-    let onShowAll: () -> Void
-    let onGoToPage: (Int) -> Void
+    let callbacks: PaginationCallbacks
 
     @State private var showJumpPopover = false
     @State private var showCustomPopover = false
@@ -41,18 +53,26 @@ struct PaginationControlsView: View {
         min(maximumPageSize ?? Self.maximumPageSize, Self.maximumPageSize)
     }
 
-    // An engine that cannot seek has no page indicator to fold rows-per-page into.
-    private var showsInlinePageSize: Bool {
-        pageSizeIsInline || !showsPageNavigation
-    }
-
     var body: some View {
-        HStack(spacing: 6) {
-            if showsInlinePageSize {
-                pageSizeMenu
-            }
+        HStack(spacing: 0) {
             if showsPageNavigation {
-                navigationCluster
+                navButton(
+                    "chevron.backward",
+                    label: String(localized: "Previous page"),
+                    enabled: pagination.hasPreviousPage,
+                    action: callbacks.onPrevious,
+                    shortcut: .previousPage
+                )
+                pageMenu
+                navButton(
+                    "chevron.forward",
+                    label: String(localized: "Next page"),
+                    enabled: pagination.canGoToNextPage(loadedRowCount: loadedRowCount),
+                    action: callbacks.onNext,
+                    shortcut: .nextPage
+                )
+            } else {
+                pageSizeMenu
             }
         }
         .onChange(of: tabId) { _ in
@@ -63,7 +83,7 @@ struct PaginationControlsView: View {
         }
     }
 
-    // Bordered: a borderless `NSPopUpButton` ignores `controlSize` and sat shorter than the controls beside it.
+    // An engine that cannot seek has no page to name, so its one control is rows per page.
     private var pageSizeMenu: some View {
         Menu {
             pageSizeMenuItems
@@ -84,7 +104,40 @@ struct PaginationControlsView: View {
         }
     }
 
-    // Shared, so rows-per-page offers the same choices whichever control carries it.
+    private var pageMenu: some View {
+        let label = PageLabel(pagination: pagination)
+        return Menu {
+            Button(String(localized: "Go to Page…")) {
+                jumpPage = pagination.currentPage
+                showJumpPopover = true
+            }
+            .disabled(!pagination.hasRowCountTotal)
+
+            Divider()
+
+            pageSizeMenuItems
+        } label: {
+            Text(verbatim: label.text)
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.borderless)
+        .fixedSize()
+        .disabled(pagination.isLoading)
+        .help(String(localized: "Rows per page and Go to Page"))
+        .accessibilityValue(label.accessibilityValue)
+        .accessibilityIdentifier("pagination-page-indicator")
+        .menuAccessibilityLabel(String(localized: "Page"))
+        .popover(isPresented: $showJumpPopover, arrowEdge: .top) {
+            jumpPopover
+        }
+        .popover(isPresented: $showCustomPopover, arrowEdge: .top) {
+            customPageSizePopover
+        }
+    }
+
     @ViewBuilder
     private var pageSizeMenuItems: some View {
         Picker(String(localized: "Rows per page"), selection: pageSizeBinding) {
@@ -97,7 +150,7 @@ struct PaginationControlsView: View {
         Divider()
 
         if showsPageNavigation {
-            Button(String(localized: "All rows…")) { onShowAll() }
+            Button(String(localized: "All rows…")) { callbacks.onShowAll() }
                 .disabled(!pagination.hasExactRowCount)
         }
         Button(String(localized: "Custom…")) {
@@ -107,50 +160,10 @@ struct PaginationControlsView: View {
     }
 
     private var pageSizeBinding: Binding<Int> {
-        Binding(get: { pagination.pageSize }, set: { onPageSizeChange($0) })
+        Binding(get: { pagination.pageSize }, set: { callbacks.onPageSizeChange($0) })
     }
 
-    // No progress indicator here: it would push the nav buttons sideways on every page load.
-    private var navigationCluster: some View {
-        HStack(spacing: 0) {
-            if showsEdgePageButtons {
-                navButton(
-                    "chevron.backward.to.line",
-                    label: String(localized: "First page"),
-                    enabled: pagination.hasPreviousPage,
-                    action: onFirst,
-                    shortcut: .firstPage
-                )
-            }
-            navButton(
-                "chevron.backward",
-                label: String(localized: "Previous page"),
-                enabled: pagination.hasPreviousPage,
-                action: onPrevious,
-                shortcut: .previousPage
-            )
-
-            pageIndicator
-
-            navButton(
-                "chevron.forward",
-                label: String(localized: "Next page"),
-                enabled: pagination.canGoToNextPage(loadedRowCount: loadedRowCount),
-                action: onNext,
-                shortcut: .nextPage
-            )
-            if showsEdgePageButtons {
-                navButton(
-                    "chevron.forward.to.line",
-                    label: String(localized: "Last page"),
-                    enabled: pagination.hasExactRowCount && pagination.currentPage != pagination.totalPages,
-                    action: onLast,
-                    shortcut: .lastPage
-                )
-            }
-        }
-    }
-
+    // No progress indicator here: it would push the buttons sideways on every page load.
     private func navButton(
         _ symbol: String,
         label: String,
@@ -164,84 +177,7 @@ struct PaginationControlsView: View {
             .frame(width: 20, height: 20)
             .buttonStyle(.borderless)
             .disabled(!enabled || pagination.isLoading)
-            .help(helpText(label, for: shortcut))
-    }
-
-    private func helpText(_ label: String, for shortcut: ShortcutAction) -> String {
-        keyboard.value.shortcutHint(label, for: shortcut)
-    }
-
-    // A menu once rows-per-page has no control of its own, so it stays reachable on a narrow bar.
-    @ViewBuilder
-    private var pageIndicator: some View {
-        if showsInlinePageSize {
-            Button {
-                jumpPage = pagination.currentPage
-                showJumpPopover = true
-            } label: {
-                pageIndicatorLabel
-            }
-            .buttonStyle(.plain)
-            .disabled(!pagination.hasRowCountTotal || pagination.isLoading)
-            .help(String(localized: "Go to page"))
-            .pageIndicatorAccessibility(value: pageIndicatorAccessibilityValue)
-            .popover(isPresented: $showJumpPopover, arrowEdge: .top) {
-                jumpPopover
-            }
-        } else {
-            Menu {
-                // The catalog's existing spelling: a new string would fall back to English where this menu is the only route.
-                Button(String(localized: "Go to page")) {
-                    jumpPage = pagination.currentPage
-                    showJumpPopover = true
-                }
-                .disabled(!pagination.hasRowCountTotal)
-
-                Divider()
-
-                pageSizeMenuItems
-            } label: {
-                pageIndicatorLabel
-            }
-            .menuStyle(.button)
-            .buttonStyle(.borderless)
-            .disabled(pagination.isLoading)
-            .help(String(localized: "Go to page"))
-            .pageIndicatorAccessibility(value: pageIndicatorAccessibilityValue)
-            .popover(isPresented: $showJumpPopover, arrowEdge: .top) {
-                jumpPopover
-            }
-            .popover(isPresented: $showCustomPopover, arrowEdge: .top) {
-                customPageSizePopover
-            }
-        }
-    }
-
-    private var pageIndicatorLabel: some View {
-        pageIndicatorText
-            .font(.caption)
-            .monospacedDigit()
-            .foregroundStyle(.secondary)
-            .frame(minWidth: 44)
-    }
-
-    // An estimated total is marked, so a page count the user cannot trust never looks exact.
-    @ViewBuilder
-    private var pageIndicatorText: some View {
-        if pagination.hasExactRowCount {
-            Text("\(pagination.currentPage) / \(pagination.totalPages)")
-        } else if pagination.hasRowCountTotal {
-            Text("\(pagination.currentPage) / ~\(pagination.totalPages)")
-        } else {
-            Text("\(pagination.currentPage)")
-        }
-    }
-
-    private var pageIndicatorAccessibilityValue: String {
-        guard pagination.hasRowCountTotal else {
-            return String(format: String(localized: "Page %d"), pagination.currentPage)
-        }
-        return String(format: String(localized: "Page %d of %d"), pagination.currentPage, pagination.totalPages)
+            .help(keyboard.value.shortcutHint(label, for: shortcut))
     }
 
     private var jumpPopover: some View {
@@ -256,7 +192,7 @@ struct PaginationControlsView: View {
             fieldAccessibilityLabel: String(localized: "Page number"),
             buttonTitle: String(localized: "Go"),
             onSubmit: { page in
-                onGoToPage(page)
+                callbacks.onGoToPage(page)
                 showJumpPopover = false
             }
         )
@@ -273,7 +209,7 @@ struct PaginationControlsView: View {
             fieldAccessibilityLabel: String(localized: "Rows per page"),
             buttonTitle: String(localized: "Apply"),
             onSubmit: { size in
-                onPageSizeChange(size)
+                callbacks.onPageSizeChange(size)
                 showCustomPopover = false
             }
         )
@@ -286,26 +222,19 @@ struct PaginationControlsView: View {
             pagination: PaginationState(totalRowCount: 5_000, pageSize: 1_000, currentPage: 3, currentOffset: 2_000),
             loadedRowCount: 1_000,
             tabId: nil,
-            onFirst: {}, onPrevious: {}, onNext: {}, onLast: {},
-            onPageSizeChange: { _ in }, onShowAll: {}, onGoToPage: { _ in }
+            callbacks: PaginationCallbacks(
+                onPrevious: {}, onNext: {}, onPageSizeChange: { _ in }, onShowAll: {}, onGoToPage: { _ in }
+            )
         )
 
         PaginationControlsView(
             pagination: PaginationState(totalRowCount: nil, pageSize: 1_000, currentPage: 2, currentOffset: 1_000),
             loadedRowCount: 1_000,
             tabId: nil,
-            onFirst: {}, onPrevious: {}, onNext: {}, onLast: {},
-            onPageSizeChange: { _ in }, onShowAll: {}, onGoToPage: { _ in }
+            callbacks: PaginationCallbacks(
+                onPrevious: {}, onNext: {}, onPageSizeChange: { _ in }, onShowAll: {}, onGoToPage: { _ in }
+            )
         )
     }
     .padding()
-}
-
-private extension View {
-    // XCUITest keys on the identifier, and the control is a button or a menu depending on the room.
-    func pageIndicatorAccessibility(value: String) -> some View {
-        accessibilityLabel(String(localized: "Page"))
-            .accessibilityValue(value)
-            .accessibilityIdentifier("pagination-page-indicator")
-    }
 }

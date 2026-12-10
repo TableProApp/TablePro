@@ -25,8 +25,12 @@ final class AIChatViewModel: ObservableObject {
     let composerDraft = ChatComposerDraft()
     @Published var streamingState: StreamingState = .idle
     @Published var errorMessage: String?
+    // The fix the failure row offers beside Try Again, for a failure a setting causes.
+    @Published var errorFix: AIChatErrorFix?
     @Published var conversations: [AIConversation] = []
     @Published var activeConversationID: UUID?
+    // What the open conversation may run. A new one starts at the level chosen last.
+    @Published private(set) var permission: AIChatMode
     @Published var showAIAccessConfirmation = false
     @Published var selectedProviderId: UUID?
     @Published var selectedModel: String?
@@ -186,6 +190,7 @@ final class AIChatViewModel: ObservableObject {
         self.services = services
         self.sessionId = sessionId
         self.conversationToRestore = conversationId
+        self.permission = services.appSettings.ai.chatMode
         self.queryContextMetadata = services.databaseManager
         observeSavedQueryUpdates()
         observeAISettingsChanges()
@@ -312,8 +317,14 @@ final class AIChatViewModel: ObservableObject {
            let idx = messages.firstIndex(where: { $0.id == assistantID }) {
             let turn = messages[idx]
             turn.finishStreamingTextBlock()
+            // A reasoning block left streaming stayed open and read "Reasoning…" after Stop.
+            for block in turn.blocks where block.isStreaming {
+                block.finishStreaming()
+            }
             if turn.blocks.isEmpty {
                 messages.remove(at: idx)
+            } else if turn.outputLimit == nil {
+                turn.outputLimit = .stopped
             }
         }
         streamingState = .idle
@@ -331,6 +342,7 @@ final class AIChatViewModel: ObservableObject {
 
         streamingState = .idle
         errorMessage = nil
+        errorFix = nil
         startStreaming()
     }
 
@@ -354,6 +366,7 @@ final class AIChatViewModel: ObservableObject {
 
     func clearError() {
         errorMessage = nil
+        errorFix = nil
         onDeviceRefusal = nil
         if case .failed = streamingState {
             streamingState = .idle
@@ -367,7 +380,20 @@ final class AIChatViewModel: ObservableObject {
         conversationToRestore = nil
         messages.removeAll()
         activeConversationID = nil
+        permission = services.appSettings.ai.chatMode
         clearError()
+    }
+
+    // Also the level the next new conversation starts at. A turn keeps the level it started at, so stepping down ends
+    // it rather than leaving it to run above the new one.
+    func setPermission(_ level: AIChatMode) {
+        if level.isBelow(permission), isBusy || streamingTask != nil {
+            cancelStream()
+        }
+        permission = level
+        if services.appSettings.ai.chatMode != level {
+            services.appSettings.ai.chatMode = level
+        }
     }
 
     // The transcript on screen stays until the chosen one lands, and when its file is gone or a turn started.
@@ -411,6 +437,7 @@ final class AIChatViewModel: ObservableObject {
               let index = conversations.firstIndex(where: { $0.id == activeConversationID })
         else { return }
         conversations[index].messages = messages.map { $0.wireSnapshot }
+        conversations[index].permission = permission
     }
 
     // Nil when no transcript was found: the one on screen stays.
@@ -418,8 +445,15 @@ final class AIChatViewModel: ObservableObject {
         conversationToRestore = nil
         guard let conversation else { return }
         activeConversationID = conversation.id
+        permission = AIChatMode.reopened(stored: conversation.permission, current: services.appSettings.ai.chatMode)
         // A stored card can never be answered, and older builds saved some still waiting.
         messages = ChatToolCallRepair.settlingPendingApprovals(conversation.messages).map { ChatTurn(wire: $0) }
+    }
+
+    // A conversation picked from history never runs above the level chosen now. A reply still running keeps its own.
+    func capPermissionForReopen() {
+        guard !isBusy, streamingTask == nil else { return }
+        permission = AIChatMode.reopened(stored: permission, current: services.appSettings.ai.chatMode)
     }
 
     // For a session no window shows; the next restore reads back what is written here.

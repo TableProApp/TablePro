@@ -48,7 +48,7 @@ internal enum SQLFavoriteKeywordValidator {
         }
         guard !SavedQueryKeyword.shadowsSQLKeyword(trimmedKeyword) else {
             return .warning(String(
-                format: String(localized: "Shadows the SQL keyword '%@'"),
+                format: String(localized: "Shadows the SQL keyword “%@”"),
                 trimmedKeyword.uppercased()
             ))
         }

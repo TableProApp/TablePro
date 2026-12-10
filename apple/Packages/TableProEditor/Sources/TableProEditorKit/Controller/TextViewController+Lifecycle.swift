@@ -28,8 +28,8 @@ extension TextViewController {
     }
 
     override public func loadView() { // swiftlint:disable:this prohibited_super_call
-        /// macOS 13 raises out of `super.loadView()` for a controller with no nib. See
-        /// `PlainControllerView`, which is what `super` builds on 14.
+        // macOS 13 raises out of `super.loadView()` for a controller with no nib. See
+        // `PlainControllerView`, which is what `super` builds on 14.
         if #available(macOS 14.0, *) {
             super.loadView()
         } else {
@@ -51,12 +51,12 @@ extension TextViewController {
         gutterView.updateWidthIfNeeded()
         scrollView.addFloatingSubview(gutterView, for: .horizontal)
 
-        let findViewController = FindViewController(target: self, childView: scrollView)
+        let findViewController = FindViewController(childView: scrollView)
         addChild(findViewController)
         self.findViewController = findViewController
         self.view.addSubview(findViewController.view)
         findViewController.view.viewDidMoveToSuperview()
-        self.findViewController = findViewController
+        setUpTextFinder()
 
         if let editorUndoManager {
             textView.setUndoManager(editorUndoManager)
@@ -129,7 +129,7 @@ extension TextViewController {
         ) { [weak self] _ in
             guard let self else { return }
             self.gutterView.frame.size.height = self.textView.frame.height + 10
-            self.gutterView.frame.origin.y = self.textView.frame.origin.y - self.scrollView.contentInsets.top
+            self.gutterView.frame.origin.y = self.gutterOriginY
             self.gutterView.needsDisplay = true
             self.gutterView.foldingRibbon.needsDisplay = true
             self.scrollView.needsLayout = true
@@ -158,14 +158,14 @@ extension TextViewController {
 
                     // Reset content insets and gutter position when appearance changes
                     self.styleScrollView()
-                    self.gutterView.frame.origin.y = self.textView.frame.origin.y - self.scrollView.contentInsets.top
+                    self.gutterView.frame.origin.y = self.gutterOriginY
                 }
             }
             .store(in: &cancellables)
     }
 
-    /// A Highlight color or Increase Contrast change reaches no view's `viewDidChangeEffectiveAppearance`, and the
-    /// editor's system colors are only resolved when drawn, so it redraws what holds them.
+    // A Highlight color or Increase Contrast change reaches no view's `viewDidChangeEffectiveAppearance`, and the
+    // editor's system colors are only resolved when drawn, so it redraws what holds them.
     func setUpSystemColorsObserver() {
         NotificationCenter.default.publisher(for: NSColor.systemColorsDidChangeNotification)
             .merge(
@@ -200,11 +200,11 @@ extension TextViewController {
         setUpSystemColorsObserver()
     }
 
-    /// Asked before any link of any editor's chain, whichever of its views holds focus, for a key
-    /// session the app holds open across a whole window, such as a Control-Tab still held down. A
-    /// session with a monitor of its own would race this one, because AppKit runs same-mask local
-    /// monitors in no defined order, and the editor's find field or Vim could take its Escape.
-    /// Returning true claims the key.
+    // Asked before any link of any editor's chain, whichever of its views holds focus, for a key
+    // session the app holds open across a whole window, such as a Control-Tab still held down. A
+    // session with a monitor of its own would race this one, because AppKit runs same-mask local
+    // monitors in no defined order, and the editor's find field or Vim could take its Escape.
+    // Returning true claims the key.
     public static var precedingKeyDownClaim: (@MainActor (NSEvent) -> Bool)?
 
     func setUpKeyBindings(eventMonitor: inout Any?) {
@@ -216,24 +216,20 @@ extension TextViewController {
         }
     }
 
-    /// The editor's only key-down entry point.
-    ///
-    /// `NSEvent.addLocalMonitorForEvents` gives same-mask monitors no defined order, so anything
-    /// that wants a key in this editor is consulted from here in a fixed order rather than
-    /// installing a monitor of its own.
+    // The editor's only key-down entry point.
+    //
+    // `NSEvent.addLocalMonitorForEvents` gives same-mask monitors no defined order, so anything
+    // that wants a key in this editor is consulted from here in a fixed order rather than
+    // installing a monitor of its own.
     func dispatchKeyDown(_ event: NSEvent) -> NSEvent? {
         guard view.window?.isKeyWindow == true else { return event }
-        return claimKeyDown(
-            event,
-            textViewHasFocus: view.window?.firstResponder === textView,
-            findPanelHasFocus: findPanelHoldsFocus
-        )
+        return claimKeyDown(event, textViewHasFocus: view.window?.firstResponder === textView)
     }
 
-    /// The chain, with the two focus questions answered by the caller so a test can drive the order
-    /// without a key window. Links, in order: the app-wide preceding claim, the app's coordinators,
-    /// the completion list, the find panel, and the editor's own commands.
-    func claimKeyDown(_ event: NSEvent, textViewHasFocus: Bool, findPanelHasFocus: Bool) -> NSEvent? {
+    // The chain, with the two focus questions answered by the caller so a test can drive the order
+    // without a key window. Links, in order: the app-wide preceding claim, the app's coordinators,
+    // the completion list, and the editor's own commands. AppKit's find bar takes its own keys as a responder.
+    func claimKeyDown(_ event: NSEvent, textViewHasFocus: Bool) -> NSEvent? {
         if let precedingClaim = Self.precedingKeyDownClaim, precedingClaim(event) { return nil }
 
         if textViewHasFocus {
@@ -244,25 +240,8 @@ extension TextViewController {
             if isShowingCompletions, SuggestionController.shared.handleKeyDown(event) == nil { return nil }
         }
 
-        if let findViewController, findViewController.viewModel.isShowingFindPanel,
-           textViewHasFocus || findPanelHasFocus,
-           let findPanel = findViewController.findPanel,
-           findPanel.handleKeyDown(event) == nil {
-            return nil
-        }
-
         guard textViewHasFocus else { return event }
         return handleEvent(event: event)
-    }
-
-    /// Whether the find panel's own search field holds focus. A focused `NSTextField` puts the
-    /// window's shared field editor in the responder chain, and that editor is a descendant of the
-    /// field, so the view test covers both. Only the find panel reads this; every other link stays
-    /// behind `textViewHasFocus` so a chord typed into the search field cannot edit the document.
-    private var findPanelHoldsFocus: Bool {
-        guard let panel = findViewController?.findPanel,
-              let responder = view.window?.firstResponder as? NSView else { return false }
-        return responder.isDescendant(of: panel)
     }
 
     func handleEvent(event: NSEvent) -> NSEvent? {
@@ -320,21 +299,21 @@ extension TextViewController {
         return nil
     }
 
-    /// Escape reaching here means no earlier link in ``claimKeyDown(_:textViewHasFocus:findPanelHasFocus:)``
-    /// claimed it. Xcode opens code completion on Escape and this editor follows it.
+    // Escape reaching here means no earlier link in ``claimKeyDown(_:textViewHasFocus:)``
+    // claimed it. Xcode opens code completion on Escape and this editor follows it.
     private func handleEscape(_ event: NSEvent) -> NSEvent? {
         handleShowCompletions(event)
     }
 
-    /// Handles the tab key event.
-    /// If the Shift key is pressed, it handles unindenting. If no modifier key is pressed, it checks if multiple lines
-    /// are highlighted and handles indenting accordingly.
-    ///
-    /// A Tab chord that holds Control or Command is never an edit. Control-Tab moves focus or switches
-    /// tabs and Command-Tab switches apps, so both pass on to the menu bar and the key-view loop
-    /// instead of indenting a multi-line selection.
-    ///
-    /// - Returns: The original event if it should be passed on, or `nil` to indicate handling within the method.
+    // Handles the tab key event.
+    // If the Shift key is pressed, it handles unindenting. If no modifier key is pressed, it checks if multiple lines
+    // are highlighted and handles indenting accordingly.
+    //
+    // A Tab chord that holds Control or Command is never an edit. Control-Tab moves focus or switches
+    // tabs and Command-Tab switches apps, so both pass on to the menu bar and the key-view loop
+    // instead of indenting a multi-line selection.
+    //
+    // - Returns: The original event if it should be passed on, or `nil` to indicate handling within the method.
     func handleTab(event: NSEvent, modifierFlags: UInt) -> NSEvent? {
         let shiftKey = NSEvent.ModifierFlags.shift.rawValue
         let chordKeys = NSEvent.ModifierFlags([.control, .command]).rawValue

@@ -112,4 +112,18 @@ struct SqlWalkthroughPresentationTests {
 
         #expect(first == second)
     }
+
+    @Test("The unified count is in unified lines of the capped pairs the diff view draws")
+    func unifiedCountFollowsTheDrawnPairs() {
+        let count = SqlWalkthroughPresentation.maxDisplayedLines + 100
+        let before = (0..<count).map { "a\($0)" }.joined(separator: "\n")
+        let after = (0..<count).map { "b\($0)" }.joined(separator: "\n")
+        let presentation = SqlWalkthroughPresentation(beforeSQL: before, afterSQL: after)
+        let pairs = DiffComputer.computeSplit(before: SqlNormalizer.lines(before), after: SqlNormalizer.lines(after))
+        let drawn = Array(pairs.prefix(SqlWalkthroughPresentation.maxDisplayedLines))
+        let hiddenUnified = DiffComputer.computeUnified(from: pairs).count - DiffComputer.computeUnified(from: drawn).count
+        #expect(presentation.hiddenLinesDrawnFromPairs(for: .split) == pairs.count - drawn.count)
+        #expect(presentation.hiddenLinesDrawnFromPairs(for: .unified) == hiddenUnified)
+        #expect(hiddenUnified > pairs.count - drawn.count)
+    }
 }

@@ -1,7 +1,8 @@
 // Each member of a record by the class that rules it (0044, Fields a pull applies only with approval; 0061): a walk
 // over a record's wire schema to the members a class decides, named by a JSON Pointer (RFC 6901). An object the schema
 // describes is walked into, so its own members decide; an entries list is judged by entry, a settings record by
-// option, and anything else as one value. A member the schema does not name waits for approval.
+// option, and anything else as one value. Only a team's changes wait (0114, Approvals): the personal scope, on TablePro
+// Sync and on iCloud, takes a pulled change on pull. In a team a member the schema does not name waits.
 
 use std::collections::BTreeSet;
 
@@ -26,11 +27,23 @@ impl Rule {
     fn of(class: Class, scope: ScopeName) -> Self {
         match class {
             Class::Inert => Self::Applies,
-            Class::Approval(approval) => Self::Waits(approval),
+            Class::Approval(approval) => Self::waits(approval, scope),
             Class::DeviceOnly | Class::Dropped => Self::Stays,
             // Which entry a driver keeps on the device is the adapter's to leave out; on the wire each one waits.
             Class::ByEntry => Rule::of(entry_class(scope.records_scope(), None), scope),
         }
+    }
+
+    fn waits(approval: Approval, scope: ScopeName) -> Self {
+        match scope {
+            ScopeName::Team(_) => Self::Waits(approval),
+            ScopeName::Personal | ScopeName::History => Self::Applies,
+        }
+    }
+
+    // A member no schema or registry names.
+    fn unnamed(scope: ScopeName) -> Self {
+        Self::waits(Approval::Always, scope)
     }
 }
 
@@ -39,8 +52,6 @@ pub struct Member {
     pub pointer: String,
     pub rule: Rule,
 }
-
-const ALWAYS: Rule = Rule::Waits(Approval::Always);
 
 // The members of `kind` either copy holds, each once, in a stable order.
 pub fn members(kind: Kind, scope: ScopeName, a: Option<&Value>, b: Option<&Value>) -> Vec<Member> {
@@ -67,7 +78,10 @@ fn walk_object(
         let pointer = format!("{prefix}/{}", escape(&name));
         let (left, right) = (a.and_then(|a| a.get(&name)), b.and_then(|b| b.get(&name)));
         let Some(field) = fields.iter().find(|field| field.key == name) else {
-            out.push(Member { pointer, rule: ALWAYS });
+            out.push(Member {
+                pointer,
+                rule: Rule::unnamed(scope),
+            });
             continue;
         };
         let rule = Rule::of(field.class, scope);
@@ -121,7 +135,7 @@ fn walk_entries(scope: ScopeName, a: Option<&Value>, b: Option<&Value>, prefix: 
 
 // A driver's field by the trust the core gives its id (`field_trust`, the Mac's `ConnectionFieldTrust`): a secret or
 // a value the host sets never comes from a pull, a field for the person's own devices is dropped in a team, and any
-// other field waits.
+// other field waits in a team.
 fn entry_rule(scope: ScopeName, id: &str) -> Rule {
     let trust = field_trust(id).map(|trust| match trust {
         FieldTrust::Secret => "secret",
@@ -150,7 +164,7 @@ fn keyed(value: Option<&Value>) -> bool {
 }
 
 // A settings record's options by the class its platform's registry gives each one in the record's category; an
-// option or a category nobody has classed waits (0061, 6).
+// option or a category nobody has classed is judged as a member no schema names (0061, 6).
 #[expect(
     clippy::too_many_arguments,
     reason = "both copies of the record and of its options, with where they sit"
@@ -177,7 +191,7 @@ fn walk_options(
         Some(Document::List(fields)) if keyed(a) && keyed(b) => walk_list(kind, scope, fields, a, b, prefix, out),
         _ => out.push(Member {
             pointer: prefix.to_owned(),
-            rule: ALWAYS,
+            rule: Rule::unnamed(scope),
         }),
     }
 }
@@ -378,76 +392,83 @@ mod tests {
             .map(|member| member.rule)
     }
 
+    const ALWAYS: Rule = Rule::Waits(Approval::Always);
+
     #[test]
-    fn nested_members_take_their_own_class() {
+    fn nested_members_take_their_own_class_in_a_team() {
         let record = json!({
             "name": "Prod",
             "host": "db",
-            "ssh_config": {"host": "bastion", "totp_digits": 6, "future": 1},
-            "local_only": true,
+            "sshConfig": {"host": "bastion", "totpDigits": 6, "future": 1},
+            "localOnly": true,
+            "future": 1,
         });
+        let rule = |pointer| rule_of(Kind::LibraryConnection, ScopeName::Team(team()), &record, pointer);
 
-        assert_eq!(
-            rule_of(Kind::Connection, ScopeName::Personal, &record, "/name"),
-            Some(Rule::Applies)
-        );
-        assert_eq!(
-            rule_of(Kind::Connection, ScopeName::Personal, &record, "/host"),
-            Some(ALWAYS)
-        );
-        assert_eq!(
-            rule_of(
-                Kind::Connection,
-                ScopeName::Personal,
-                &record,
-                "/ssh_config/totp_digits"
-            ),
-            Some(Rule::Applies)
-        );
-        assert_eq!(
-            rule_of(Kind::Connection, ScopeName::Personal, &record, "/ssh_config/host"),
-            Some(ALWAYS)
-        );
-        assert_eq!(
-            rule_of(Kind::Connection, ScopeName::Personal, &record, "/ssh_config/future"),
-            Some(ALWAYS)
-        );
-        assert_eq!(
-            rule_of(Kind::Connection, ScopeName::Personal, &record, "/local_only"),
-            Some(Rule::Stays)
-        );
+        assert_eq!(rule("/name"), Some(Rule::Applies));
+        assert_eq!(rule("/host"), Some(ALWAYS));
+        assert_eq!(rule("/sshConfig/totpDigits"), Some(Rule::Applies));
+        assert_eq!(rule("/sshConfig/host"), Some(ALWAYS));
+        assert_eq!(rule("/sshConfig/future"), Some(ALWAYS));
+        assert_eq!(rule("/localOnly"), Some(Rule::Stays));
+        assert_eq!(rule("/future"), Some(ALWAYS));
+    }
+
+    // 0114, Approvals: the person's own devices write the personal scope, so nothing in it waits.
+    #[test]
+    fn nothing_waits_in_the_personal_scope_and_device_only_members_still_stay() {
+        let record = json!({
+            "host": "db",
+            "startup_commands": "SET x = 1",
+            "ssh_config": {"host": "bastion", "future": 1},
+            "additional_fields": [{"id": "useSSL", "value": "true"}],
+            "local_only": true,
+            "future": 1,
+        });
+        let rule = |pointer| rule_of(Kind::Connection, ScopeName::Personal, &record, pointer);
+
+        for pointer in [
+            "/host",
+            "/startup_commands",
+            "/ssh_config/host",
+            "/ssh_config/future",
+            "/additional_fields/useSSL",
+            "/future",
+        ] {
+            assert_eq!(rule(pointer), Some(Rule::Applies), "{pointer}");
+        }
+        assert_eq!(rule("/local_only"), Some(Rule::Stays));
     }
 
     #[test]
-    fn the_ai_options_0061_names_wait_and_an_unclassed_option_waits() {
+    fn the_ai_options_0061_names_and_an_unclassed_option_apply_in_the_personal_scope() {
         let record = json!({"category": "ai", "options": {
             "chatMode": "agent",
             "maxSchemaTables": 500,
             "inlineSuggestionDebounceMs": 300,
             "somethingNew": true,
         }});
+        let unclassed = json!({"category": "somethingNew", "options": {"a": 1}});
 
-        for option in ["chatMode", "maxSchemaTables", "somethingNew"] {
-            assert!(
-                matches!(
-                    rule_of(
-                        Kind::MacosSettings,
-                        ScopeName::Personal,
-                        &record,
-                        &format!("/options/{option}")
-                    ),
-                    Some(Rule::Waits(_))
+        for option in [
+            "chatMode",
+            "maxSchemaTables",
+            "inlineSuggestionDebounceMs",
+            "somethingNew",
+        ] {
+            assert_eq!(
+                rule_of(
+                    Kind::MacosSettings,
+                    ScopeName::Personal,
+                    &record,
+                    &format!("/options/{option}")
                 ),
+                Some(Rule::Applies),
                 "{option}"
             );
         }
         assert_eq!(
-            rule_of(
-                Kind::MacosSettings,
-                ScopeName::Personal,
-                &record,
-                "/options/inlineSuggestionDebounceMs"
-            ),
+            rule_of(Kind::MacosSettings, ScopeName::Personal, &unclassed, "/options"),
             Some(Rule::Applies)
         );
     }
@@ -455,7 +476,6 @@ mod tests {
     #[test]
     fn a_team_drops_startup_sql_and_entries_go_one_by_one() {
         let library = json!({"startupCommands": "DROP TABLE x", "additionalFields": {"a": "1"}});
-        let personal = json!({"additional_fields": [{"id": "useSSL", "value": "true"}]});
 
         assert_eq!(
             rule_of(
@@ -475,15 +495,6 @@ mod tests {
             ),
             Some(ALWAYS)
         );
-        assert_eq!(
-            rule_of(
-                Kind::Connection,
-                ScopeName::Personal,
-                &personal,
-                "/additional_fields/useSSL"
-            ),
-            Some(ALWAYS)
-        );
     }
 
     #[test]
@@ -494,14 +505,13 @@ mod tests {
         ]});
         let missing = json!({"additional_fields": [{"value": "evil"}]});
 
-        assert_eq!(
-            rule_of(Kind::Connection, ScopeName::Personal, &repeated, "/additional_fields"),
-            Some(ALWAYS)
-        );
-        assert_eq!(
-            rule_of(Kind::Connection, ScopeName::Personal, &missing, "/additional_fields"),
-            Some(ALWAYS)
-        );
+        for record in [&repeated, &missing] {
+            let pointers: Vec<String> = members(Kind::Connection, ScopeName::Personal, Some(record), None)
+                .into_iter()
+                .map(|member| member.pointer)
+                .collect();
+            assert_eq!(pointers, ["/additional_fields"]);
+        }
     }
 
     #[test]
@@ -528,7 +538,7 @@ mod tests {
                 &personal,
                 "/additional_fields/beancountRunLedgerPlugins"
             ),
-            Some(ALWAYS)
+            Some(Rule::Applies)
         );
         assert_eq!(
             rule_of(

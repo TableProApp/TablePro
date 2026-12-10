@@ -138,10 +138,14 @@ struct ToolPaneBarThemeTests {
         try expectDropsFill(view, at: CGPoint(x: 0.004, y: 0.99), native: Color(nsColor: .controlBackgroundColor))
     }
 
-    @Test("The Query Insights toolbar keeps its material until the theme colors the window")
-    func queryInsightsToolbar() throws {
-        let viewModel = QueryInsightsViewModel(connectionId: UUID(), history: QueryHistoryManager.shared)
-        try expectDropsFill(QueryInsightsToolbar(viewModel: viewModel), at: CGPoint(x: 0.004, y: 0.5), native: .bar)
+    @Test("A server tool's bar keeps its material until the theme colors the window")
+    func serverToolBar() throws {
+        let bar = ToolPaneBar(
+            scope: "shop",
+            refresh: ToolRefresh(isRefreshing: false, lastUpdated: nil, identifier: "tool-refresh", perform: {}),
+            controls: { EmptyView() }
+        )
+        try expectDropsFill(bar, at: CGPoint(x: 0.004, y: 0.5), native: .bar)
     }
 }
 

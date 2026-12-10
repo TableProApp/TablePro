@@ -16,11 +16,11 @@ struct ConnectionDeleteConfirmation: Equatable {
     var message: String {
         if deletesLinkedSavedQueries {
             return String(
-                format: String(localized: "Are you sure you want to delete \"%@\"? Saved queries linked to this connection will also be deleted."),
+                format: String(localized: "Are you sure you want to delete “%@”? Saved queries linked to this connection will also be deleted."),
                 connectionName
             )
         }
-        return String(format: String(localized: "Are you sure you want to delete \"%@\"?"), connectionName)
+        return String(format: String(localized: "Are you sure you want to delete “%@”?"), connectionName)
     }
 }
 
@@ -81,7 +81,7 @@ extension ConnectionEditorStore {
             LibraryOrdering.favoritesOrder(listPreferences.favoritesOrder, removing: [connectionId])
         )
         hasUnsavedChanges = false
-        dismissAction?()
+        finishAction?(.deleted)
         services.appEvents.connectionUpdated.send(connectionId)
         return .success(())
     }

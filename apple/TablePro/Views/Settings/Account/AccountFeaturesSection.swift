@@ -1,10 +1,12 @@
 import SwiftUI
+import TableProFFI
 
 internal struct AccountFeaturesPage: View {
     @ObservedObject var access: FeatureAccess
 
-    private var offersPurchase: Bool {
-        access.state.server.isProduction && !access.state.isSignedIn && access.state.entitlement == nil
+    nonisolated static func purchaseOffer(state: AccountState) -> LicensePurchaseOffer? {
+        guard state.server.isProduction, !state.isSignedIn, state.entitlement == nil else { return nil }
+        return LicensePurchase.offer(.settings, state: state)
     }
 
     var body: some View {
@@ -20,13 +22,12 @@ internal struct AccountFeaturesPage: View {
             }
 
             Section {
-                if offersPurchase {
+                if let offer = Self.purchaseOffer(state: access.state) {
                     LabeledContent {
-                        Link(String(localized: "View Plans…"), destination: SupportLinks.pricing(.licenseSettings))
+                        LicensePurchaseLink(offer: offer)
                             .buttonStyle(.bordered)
                             .fixedSize()
-                            .countsUpgradeClicks(from: .licenseSettings)
-                            .accessibilityIdentifier("account-view-plans")
+                            .accessibilityIdentifier("account-buy-license")
                     } label: {
                         Text("Paid plans")
                         Text("Compare what each plan includes.")

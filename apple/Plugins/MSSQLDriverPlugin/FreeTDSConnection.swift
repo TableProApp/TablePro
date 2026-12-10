@@ -672,6 +672,72 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
         return try reader.read()
     }
 
+    // Sink twin of executeQuery(_:rowCap:): the bounded read, each cell written straight into `sink` from db-lib's buffer.
+    func executeBoundedQuery(_ query: String, rowCap: Int, into sink: PluginColumnBatchSink) async throws -> MSSQLSinkReadout {
+        try await readIntoSink(query, plan: .boundedQuery(rowCap: rowCap), displayCap: nil, sink: sink)
+    }
+
+    // Sink twin of executeQuery(_:): reads the first result set to its end, writes the first `displayCap` rows into
+    // `sink` and counts the rest, so the shown rows, the truncation flag and the row count match the row path's trim.
+    func executeQuery(_ query: String, displayCap: Int?, into sink: PluginColumnBatchSink) async throws -> MSSQLSinkReadout {
+        try await readIntoSink(query, plan: .singleResult, displayCap: displayCap, sink: sink)
+    }
+
+    private func readIntoSink(
+        _ query: String,
+        plan: FreeTDSReadPlan,
+        displayCap: Int?,
+        sink: PluginColumnBatchSink
+    ) async throws -> MSSQLSinkReadout {
+        let queryToRun = String(query)
+        let call = requestGate.enqueue()
+        return try await withTaskCancellationHandler {
+            try await freetdsDispatchAsync(on: queue) { [self] in
+                try self.readSyncIntoSink(queryToRun, call: call, plan: plan, displayCap: displayCap, sink: sink)
+            }
+        } onCancel: { [weak self] in
+            self?.cancelCurrentQuery()
+        }
+    }
+
+    // readSync's twin: the same request gate, session ending and command, reading into the column-batch sink. A server
+    // error fails the call, as singleResult does, so the host never shows a partial sink.
+    private func readSyncIntoSink(
+        _ query: String,
+        call: UInt64,
+        plan: FreeTDSReadPlan,
+        displayCap: Int?,
+        sink: PluginColumnBatchSink
+    ) throws -> MSSQLSinkReadout {
+        guard let proc = dbproc else {
+            throw MSSQLCoreError.notConnected
+        }
+
+        try requestGate.beginRequest(call)
+        defer { requestGate.endRequest() }
+
+        let mayStopEarly = plan.endsRequestAtRowCap
+        let ending = try mayStopEarly ? sessionRequestEnding(proc, call: call) : MSSQLRequestEnding.readRest
+
+        freetdsClearError(for: proc)
+        if dbcmd(proc, query) == FAIL {
+            throw MSSQLCoreError.queryFailed("Failed to prepare query")
+        }
+        var reader = FreeTDSBatchReader(
+            proc: proc,
+            plan: plan,
+            sink: .columnBatch(sink, displayCap: displayCap),
+            ending: ending,
+            userCancelled: { [requestGate] in requestGate.isCancelled(call) },
+            consumerStopped: { false }
+        )
+        let readout = try reader.read()
+        if let error = readout.errors.first {
+            throw MSSQLCoreError.queryFailed(error.message.text)
+        }
+        return reader.sinkReadout(rowsAffected: readout.rowsAffected, resultSetsReadPast: readout.resultSetsReadPast)
+    }
+
     /// One round trip, about a millisecond against a local server, the same as `SELECT 1`. A server error in the answer
     /// reads the rest rather than trusting it.
     private func sessionRequestEnding(
@@ -884,6 +950,18 @@ nonisolated private struct FreeTDSReadPlan: Sendable {
 nonisolated private enum FreeTDSRowSink {
     case buffer
     case stream(AsyncThrowingStream<MSSQLStreamElement, Error>.Continuation)
+    // The #4523 column-batch sink: each cell goes straight into the core store, no `[[MSSQLRawCell]]`. `displayCap`
+    // bounds the rows written for the row path's post-read trim; nil writes every row the read keeps.
+    case columnBatch(PluginColumnBatchSink, displayCap: Int?)
+}
+
+// The shape and run of a sink-filled read, the rows already in the sink. The row count is the first result set's,
+// before any trim, so it reads back as the row path's `rowsAffected`.
+nonisolated struct MSSQLSinkReadout: Sendable {
+    let columns: [MSSQLColumnDescriptor]
+    let rowsAffected: Int
+    let isTruncated: Bool
+    let resultSetsNotShown: Int
 }
 
 /// Reads one request to its end, or ends it early, so the connection is never left with results nobody will read.
@@ -929,6 +1007,14 @@ nonisolated private struct FreeTDSBatchReader {
     private var absorbedMessageCount = 0
     private var headerStreamed = false
     private var countsSkipped = 0
+
+    // Column-batch sink state. `sinkColumns` empty means no result set carried columns, so the readout reports the
+    // request's affected-row count, as singleResult does for a result-less request.
+    private var sinkColumns: [MSSQLColumnDescriptor] = []
+    private var sinkRowsWritten = 0
+    private var sinkRowCount = 0
+    private var sinkTruncated = false
+    private var sinkDidBegin = false
 
     /// Set when the read stopped keeping results early in a session that may not be sent an attention, so it reads
     /// past the rest of the request instead.
@@ -996,6 +1082,7 @@ nonisolated private struct FreeTDSBatchReader {
             }
         }
 
+        finishColumnBatch()
         try failIfConnectionEnded()
         finishCountOnlyStream()
         return MSSQLBatchReadout(
@@ -1004,6 +1091,26 @@ nonisolated private struct FreeTDSBatchReader {
             errors: errors,
             errorsNotKept: droppedErrorCount,
             resultSetsReadPast: readPastCount
+        )
+    }
+
+    // Ends the sink once the request is read. A request with no result set (DML) never began it, so it begins an empty
+    // one here, as the row path hands back an empty result.
+    private mutating func finishColumnBatch() {
+        guard case .columnBatch(let batchSink, _) = sink else { return }
+        if !sinkDidBegin {
+            batchSink.begin(columns: [], columnTypeNames: [], columnKinds: nil)
+            sinkDidBegin = true
+        }
+        _ = batchSink.endBatch()
+    }
+
+    func sinkReadout(rowsAffected: Int, resultSetsReadPast: Int) -> MSSQLSinkReadout {
+        MSSQLSinkReadout(
+            columns: sinkColumns,
+            rowsAffected: sinkColumns.isEmpty ? rowsAffected : sinkRowCount,
+            isTruncated: sinkTruncated,
+            resultSetsNotShown: sinkColumns.isEmpty ? 0 : resultSetsReadPast
         )
     }
 
@@ -1016,6 +1123,17 @@ nonisolated private struct FreeTDSBatchReader {
         if case .stream(let continuation) = sink {
             _ = PluginRowStream.deliverBlocking(.header(columns: descriptors), to: continuation, stops: readerStopped)
             headerStreamed = true
+        }
+        if case .columnBatch(let batchSink, _) = sink, !sinkDidBegin {
+            // Untyped columns (columnKinds nil): the store reads every cell back verbatim, so sort, filter and display
+            // match the row path byte for byte.
+            batchSink.begin(
+                columns: descriptors.map(\.name),
+                columnTypeNames: descriptors.map { $0.type.canonicalName },
+                columnKinds: nil
+            )
+            sinkDidBegin = true
+            sinkColumns = descriptors
         }
 
         var rows: [[MSSQLRawCell]] = []
@@ -1047,7 +1165,18 @@ nonisolated private struct FreeTDSBatchReader {
                 try skipRows()
                 break
             }
-            rows.append(readRow(descriptors, tokens: tokens, buffer: buffer))
+            switch sink {
+            case .columnBatch(let batchSink, let displayCap):
+                // Rows past the display cap are counted but not written, so the readout reports the full count and the
+                // sink holds only the shown rows, as the row path reads to the end then trims.
+                if sinkRowsWritten < (displayCap ?? Int.max) {
+                    writeRow(descriptors, tokens: tokens, buffer: buffer, into: batchSink)
+                    _ = batchSink.endRow()
+                    sinkRowsWritten += 1
+                }
+            case .buffer, .stream:
+                rows.append(readRow(descriptors, tokens: tokens, buffer: buffer))
+            }
             rowCount += 1
             rowsKept += 1
             streamIfFull(&rows)
@@ -1059,6 +1188,10 @@ nonisolated private struct FreeTDSBatchReader {
         keptCount += 1
         if case .buffer = sink {
             kept.append(MSSQLRawResult(columns: descriptors, rows: rows, affectedRows: rows.count, isTruncated: isTruncated))
+        }
+        if case .columnBatch(_, let displayCap) = sink {
+            sinkRowCount = rowCount
+            sinkTruncated = isTruncated || (displayCap.map { rowCount > $0 } ?? false)
         }
         return end
     }
@@ -1152,6 +1285,60 @@ nonisolated private struct FreeTDSBatchReader {
                 buffer: buffer
             ) else { return .null }
             return .string(text)
+        }
+    }
+
+    // writeRow/writeCell are readRow/readCell's sink twins: each cell goes straight into the sink with the bytes
+    // `MSSQLRawCell` -> `asPluginCell` produces, with no cell held as an `MSSQLRawCell` or a `PluginCellValue`.
+    private func writeRow(
+        _ descriptors: [MSSQLColumnDescriptor],
+        tokens: [Int32],
+        buffer: UnsafeMutableBufferPointer<BYTE>,
+        into sink: PluginColumnBatchSink
+    ) {
+        for offset in descriptors.indices {
+            writeCell(offset, type: descriptors[offset].type, token: tokens[offset], buffer: buffer, into: sink)
+        }
+    }
+
+    private func writeCell(
+        _ offset: Int,
+        type: MSSQLColumnType,
+        token: Int32,
+        buffer: UnsafeMutableBufferPointer<BYTE>,
+        into sink: PluginColumnBatchSink
+    ) {
+        let column = Int32(offset + 1)
+        let pointer = dbdata(proc, column)
+        let length = dbdatlen(proc, column)
+        let reading = MSSQLCellReading(type: type, hasData: pointer != nil, length: Int(length))
+        guard let pointer else {
+            sink.appendNull(column: offset)
+            return
+        }
+        switch reading {
+        case .null, .unreadable:
+            sink.appendNull(column: offset)
+        case .emptyText:
+            // `.string("")` -> `.text("")`.
+            sink.appendText(column: offset, utf8: "")
+        case .bytes:
+            // `.bytes(Data(ptr, len))`; the same bytes, copied once from db-lib's buffer.
+            sink.appendBytes(column: offset, UnsafeRawBufferPointer(start: pointer, count: Int(length)))
+        case .text:
+            guard let text = FreeTDSConnection.columnValueAsString(
+                proc: proc,
+                ptr: pointer,
+                srcToken: token,
+                srcLen: length,
+                type: type,
+                buffer: buffer
+            ) else {
+                sink.appendNull(column: offset)
+                return
+            }
+            // `.string(text)` -> `.text(text)`; the decoded or formatted String's UTF-8, which `columnValueAsString` owns.
+            sink.appendText(column: offset, utf8: text)
         }
     }
 

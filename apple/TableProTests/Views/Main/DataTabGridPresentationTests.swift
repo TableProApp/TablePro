@@ -193,4 +193,91 @@ struct DataTabGridPresentationTests {
             return !firstModel.isMounted
         }
     }
+
+    // MARK: - One controller across tabs (G4b)
+
+    @Test("Switching the hosted grid between tabs moves one controller to the new model, never a fresh mount")
+    func hostedSwitchReusesOneController() async throws {
+        let fixture = fixtures.make()
+        let first = addTab(fixture, named: "A", primaryKey: "id", select: true)
+        let second = addTab(fixture, named: "B", primaryKey: "code")
+        let coordinator = fixture.coordinator
+        let firstModel = coordinator.gridModel(forTab: first.id)
+        let secondModel = coordinator.gridModel(forTab: second.id)
+        func grid(_ id: UUID) throws -> AnyView {
+            AnyView(DataTabGrid(
+                coordinator: coordinator,
+                model: coordinator.gridModel(forTab: id),
+                presentation: coordinator.gridPresentation(for: try tab(id, in: fixture))
+            ))
+        }
+        let host = NSHostingView(rootView: try grid(first.id))
+        host.frame = NSRect(x: 0, y: 0, width: 600, height: 300)
+        let window = GridTestWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.orderOut(nil) }
+        try await waitUntil {
+            host.layoutSubtreeIfNeeded()
+            return firstModel.isMounted
+        }
+        let controller = try #require(firstModel.mountedView as? DataGridViewController)
+
+        fixture.tabManager.selectedTabId = second.id
+        host.rootView = try grid(second.id)
+        try await waitUntil {
+            host.layoutSubtreeIfNeeded()
+            return secondModel.isMounted
+        }
+
+        #expect(secondModel.mountedView === controller)
+        #expect(!firstModel.isMounted)
+    }
+
+    // MARK: - Focus on open
+
+    @Test("A grid already hosted gives a pending focus to the tab it switched to, not the outgoing one")
+    func hostedSwitchClaimsPendingFocus() async throws {
+        let fixture = fixtures.make()
+        let first = addTab(fixture, named: "A", primaryKey: "id", select: true)
+        let second = addTab(fixture, named: "B", primaryKey: "code")
+        let coordinator = fixture.coordinator
+        let firstModel = coordinator.gridModel(forTab: first.id)
+        let secondModel = coordinator.gridModel(forTab: second.id)
+        func grid(_ id: UUID) throws -> AnyView {
+            AnyView(DataTabGrid(
+                coordinator: coordinator,
+                model: coordinator.gridModel(forTab: id),
+                presentation: coordinator.gridPresentation(for: try tab(id, in: fixture))
+            ))
+        }
+        let host = NSHostingView(rootView: try grid(first.id))
+        host.frame = NSRect(x: 0, y: 0, width: 600, height: 300)
+        let window = GridTestWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.orderOut(nil) }
+        try await waitUntil {
+            host.layoutSubtreeIfNeeded()
+            return firstModel.isMounted
+        }
+
+        // An explicit open of B asks the grid to take focus as it comes on screen; the view is reused, so onAppear never fires.
+        coordinator.pendingGridFocusOnOpen = true
+        fixture.tabManager.selectedTabId = second.id
+        host.rootView = try grid(second.id)
+        try await waitUntil {
+            host.layoutSubtreeIfNeeded()
+            return secondModel.isMounted
+        }
+        let controller = try #require(secondModel.mountedView as? DataGridViewController)
+
+        // The destination grid takes first responder, not the outgoing A that onChange's closure captured.
+        try await waitUntil {
+            host.layoutSubtreeIfNeeded()
+            guard !coordinator.pendingGridFocusOnOpen else { return false }
+            guard let responder = window.firstResponder as? NSView else { return false }
+            return responder.isDescendant(of: controller.view)
+        }
+    }
 }

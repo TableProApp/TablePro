@@ -70,11 +70,7 @@ struct LibraryRecordMappingTests {
     func everyFieldRoundTrips() {
         let connection = fullConnection()
         let record = LibraryRecordMapping.record(connection, keeping: nil)
-        let read = LibraryRecordMapping.connection(
-            record,
-            isFavorite: true,
-            flags: ConnectionDeviceFlags(of: [connection])
-        )
+        let read = LibraryRecordMapping.connection(record, isFavorite: true)
 
         #expect(read == connection)
         #expect(record.details.redisDatabase == 3)
@@ -84,9 +80,9 @@ struct LibraryRecordMappingTests {
     @Test("A write of what was read keeps every value only the Mac or the core holds")
     func storedValuesSurviveAnUntouchedWrite() throws {
         let stored = try #require(LibraryRecordMapping.record(fullConnection(), keeping: nil).withMacOnlyValues())
-        let read = LibraryRecordMapping.connection(stored, isFavorite: false, flags: ConnectionDeviceFlags())
+        let read = LibraryRecordMapping.connection(stored, isFavorite: false)
 
-        #expect(read.safeModeLevel == .confirmWrites)
+        #expect(read.safeModeLevel == .confirmAll)
         #expect(read.sslConfiguration?.mode == .verifyFull)
         #expect(read.color == .none)
         #expect(LibraryRecordMapping.record(read, keeping: stored) == stored)
@@ -95,7 +91,7 @@ struct LibraryRecordMappingTests {
     @Test("An edit writes the value iOS shows, and keeps what it does not touch")
     func editReplacesOnlyWhatChanged() throws {
         let stored = try #require(LibraryRecordMapping.record(fullConnection(), keeping: nil).withMacOnlyValues())
-        var read = LibraryRecordMapping.connection(stored, isFavorite: false, flags: ConnectionDeviceFlags())
+        var read = LibraryRecordMapping.connection(stored, isFavorite: false)
         read.safeModeLevel = .readOnly
         read.name = "Renamed"
 
@@ -110,18 +106,54 @@ struct LibraryRecordMappingTests {
         #expect(written.device.origin == "imported")
     }
 
-    @Test("Each Safe Mode level reads as the iOS level that runs it, and a Mac level stays until iOS changes it")
+    @Test("Each Safe Mode level the core stores reads as its own level and writes back as the same tag")
     func safeModeLevels() {
         let expected: [(SafeModeTag, SafeModeLevel)] = [
-            (.silent, .off), (.alert, .confirmWrites), (.alertFull, .confirmWrites),
-            (.safeMode, .confirmWrites), (.safeModeFull, .confirmWrites), (.readOnly, .readOnly)
+            (.silent, .off), (.alert, .confirmWrites), (.alertFull, .confirmAll),
+            (.safeMode, .confirmWritesWithProof), (.safeModeFull, .confirmAllWithProof), (.readOnly, .readOnly)
         ]
         for (tag, level) in expected {
             #expect(LibraryRecordMapping.safeMode(tag) == level)
-            #expect(LibraryRecordMapping.safeModeTag(level, keeping: tag) == tag)
+            #expect(LibraryRecordMapping.safeModeTag(level) == tag)
         }
-        #expect(LibraryRecordMapping.safeModeTag(.off, keeping: .safeModeFull) == .silent)
-        #expect(LibraryRecordMapping.safeModeTag(.confirmWrites, keeping: nil) == .alert)
+        let levels = Set(expected.map(\.1))
+        #expect(levels == Set(SafeModeLevel.allCases))
+    }
+
+    @Test("A previous stable's Confirm Writes keeps the asking level the core holds", arguments: [
+        (SafeModeTag.alertFull, SafeModeLevel.confirmAll),
+        (.safeMode, .confirmWritesWithProof),
+        (.safeModeFull, .confirmAllWithProof),
+        (.alert, .confirmWrites)
+    ])
+    func previousStableCopyKeepsStoredAskingLevel(_ tag: SafeModeTag, _ level: SafeModeLevel) {
+        var stored = LibraryRecordMapping.record(fullConnection(), keeping: nil)
+        stored.connection.safeMode = tag
+        var copy = fullConnection()
+        copy.safeModeLevel = .confirmWrites
+
+        #expect(LibraryRecordMapping.keepingStoredSafeMode(copy, stored: stored).safeModeLevel == level)
+    }
+
+    @Test("A previous stable's other levels replace what the core holds", arguments: [SafeModeLevel.off, .readOnly])
+    func previousStableCopyOtherLevelsWin(_ level: SafeModeLevel) {
+        var stored = LibraryRecordMapping.record(fullConnection(), keeping: nil)
+        stored.connection.safeMode = .safeModeFull
+        var copy = fullConnection()
+        copy.safeModeLevel = level
+
+        #expect(LibraryRecordMapping.keepingStoredSafeMode(copy, stored: stored).safeModeLevel == level)
+    }
+
+    @Test("A previous stable's Confirm Writes over a non-asking stored level stays Confirm Writes")
+    func previousStableConfirmWritesOverSilent() {
+        var stored = LibraryRecordMapping.record(fullConnection(), keeping: nil)
+        stored.connection.safeMode = .silent
+        var copy = fullConnection()
+        copy.safeModeLevel = .confirmWrites
+
+        #expect(LibraryRecordMapping.keepingStoredSafeMode(copy, stored: stored).safeModeLevel == .confirmWrites)
+        #expect(LibraryRecordMapping.keepingStoredSafeMode(copy, stored: nil).safeModeLevel == .confirmWrites)
     }
 
     @Test("The Mac's Preferred and an older build's require keep what each says through the core")
@@ -169,8 +201,8 @@ struct LibraryRecordMappingTests {
         ssh.jumpHosts = [SshJumpHostRecord(id: nil, host: "typed", port: nil, username: nil, auth: nil, keyPath: nil)]
         record.connection.ssh = ssh
 
-        let first = LibraryRecordMapping.connection(record, isFavorite: false, flags: ConnectionDeviceFlags())
-        let second = LibraryRecordMapping.connection(record, isFavorite: false, flags: ConnectionDeviceFlags())
+        let first = LibraryRecordMapping.connection(record, isFavorite: false)
+        let second = LibraryRecordMapping.connection(record, isFavorite: false)
 
         #expect(first.sshConfiguration?.jumpHosts.map(\.id) == second.sshConfiguration?.jumpHosts.map(\.id))
         #expect(LibraryRecordMapping.record(first, keeping: record).connection.ssh == record.connection.ssh)
@@ -178,7 +210,7 @@ struct LibraryRecordMappingTests {
 }
 
 private extension LibraryConnectionRecord {
-    // What a Mac writes that iOS has no case for.
+    // What a Mac writes that iOS shows differently or has no case for.
     func withMacOnlyValues() -> LibraryConnectionRecord? {
         var record = self
         record.connection.safeMode = .alertFull

@@ -5,6 +5,7 @@
 
 import SwiftUI
 import TableProPluginKit
+import TableProUIModels
 
 struct FilterRowView: View {
     @Binding var filter: TableFilter
@@ -12,11 +13,9 @@ struct FilterRowView: View {
     let completions: [String]
     var caseMatching: FilterCaseMatching = .engine(.unsupported)
     var enumValuesByColumn: [String: [String]] = [:]
-    var rawSQLCompletionProvider: RawSQLFilterCompletionProvider?
     var fieldPaths: [PluginFieldPath] = []
     var columnOrder: FilterColumnOrder = .table
-    var offersRawFilter = true
-    var rawFilterLabel = String(localized: "Raw SQL")
+    var offersAnyColumn = false
     var reservesElementScope = false
     var isAppliedAlone = false
     let onAdd: () -> Void
@@ -51,22 +50,22 @@ struct FilterRowView: View {
         2 * valueFieldMinimumWidth + 2 * spacing + FilterControlMetrics.textWidth(String(localized: "and"))
     }
 
-    private var pickerEligibleOperators: Set<FilterOperator> {
-        [.equal, .notEqual]
+    private var conditionRow: ConditionRow {
+        let op = filter.filterOperator
+        return ConditionRow(
+            subject: filter.matchesAnyColumn ? .anyColumn : .column(filter.columnName),
+            arity: op.requiresSecondValue ? .pair : (op.requiresValue ? .single : .none),
+            comparesEquality: op == .equal || op == .notEqual,
+            choices: enumValuesByColumn[filter.columnName] ?? []
+        )
     }
 
-    private var rawSQLCompletionSource: FilterCompletionSource {
-        if let rawSQLCompletionProvider {
-            return .sqlTokens(rawSQLCompletionProvider)
-        }
-        return .staticValues(completions)
+    private var anyColumnLabel: String {
+        String(localized: "Any Column")
     }
 
-    private var allowedValuesForCurrentColumn: [String]? {
-        guard !filter.isRawSQL,
-              let values = enumValuesByColumn[filter.columnName],
-              !values.isEmpty else { return nil }
-        return values
+    private var subjectLabel: String {
+        filter.matchesAnyColumn ? anyColumnLabel : filter.columnName
     }
 
     var body: some View {
@@ -84,14 +83,14 @@ struct FilterRowView: View {
 
                 elementScopeSlot
 
-                if filter.isRawSQL {
-                    // The condition covers the operator's slot, so the column before it stays on the grid.
-                    Color.clear
-                        .frame(width: 1, height: 1)
-                        .accessibilityHidden(true)
-                        .filterRowRole(.spannedByFill(operatorCellWidth, minimum: operatorCellMinimumWidth))
-                } else {
+                if conditionRow.offersOperatorChoice {
                     operatorPicker
+                } else {
+                    // A search over every column always tests contains, so the operator reads as text.
+                    Text(FilterOperator.contains.displayName)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .filterRowRole(.reserved(operatorCellWidth, minimum: operatorCellMinimumWidth))
                 }
 
                 HStack(alignment: .filterRowLine, spacing: Self.spacing) {
@@ -118,10 +117,7 @@ struct FilterRowView: View {
         }
         .contextMenu { rowContextMenu }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(String(
-            format: String(localized: "Filter on %@"),
-            filter.isRawSQL ? rawFilterLabel : filter.columnName
-        ))
+        .accessibilityLabel(String(format: String(localized: "Filter on %@"), subjectLabel))
         .accessibilityActions {
             if canMoveUp {
                 Button(String(localized: "Move Filter Up"), action: onMoveUp)
@@ -147,14 +143,10 @@ struct FilterRowView: View {
 
     private var dragPreview: some View {
         HStack(spacing: 4) {
-            Text(filter.isRawSQL ? rawFilterLabel : filter.columnName)
+            Text(subjectLabel)
 
-            if !filter.isRawSQL {
-                Text(filter.filterOperator.symbol.isEmpty
-                    ? filter.filterOperator.displayName
-                    : filter.filterOperator.symbol)
-                    .foregroundStyle(.secondary)
-            }
+            Text(filter.filterOperator.displayName)
+                .foregroundStyle(.secondary)
 
             Text(previewValue)
                 .foregroundStyle(.secondary)
@@ -167,7 +159,7 @@ struct FilterRowView: View {
     }
 
     private var previewValue: String {
-        guard filter.isRawSQL || filter.filterOperator.requiresValue else { return "" }
+        guard filter.filterOperator.requiresValue else { return "" }
         return filter.value
     }
 
@@ -187,7 +179,7 @@ struct FilterRowView: View {
 
     // A restored filter can name a path not loaded yet, and a Picker matching no tag renders blank.
     private var driftedColumn: String? {
-        guard !filter.isRawSQL, !filter.columnName.isEmpty else { return nil }
+        guard !filter.matchesAnyColumn, !filter.columnName.isEmpty else { return nil }
         return columnMenu.contains(filter.columnName) ? nil : filter.columnName
     }
 
@@ -197,17 +189,17 @@ struct FilterRowView: View {
             .filterRowRole(.reserved(columnCellWidth, minimum: FilterControlMetrics.popUpMinimumWidth))
     }
 
-    // Sized from the items every row shares, so a row with a drifted or raw item lines up with the rest.
+    // Sized from the items every row shares, so a row with a drifted item lines up with the rest.
     private var columnCellWidth: CGFloat {
         let paths = columnMenu.groups.flatMap { $0.paths.map(\.path) }
-        let titles = (offersRawFilter ? [rawFilterLabel] : []) + columnMenu.columns + paths
+        let titles = (offersAnyColumn ? [anyColumnLabel] : []) + columnMenu.columns + paths
         return min(FilterControlMetrics.popUpWidth(titles: titles), Self.columnPickerMaximumWidth)
     }
 
     private var columnMenuPicker: some View {
         Picker(String(localized: "Filter column"), selection: columnSelection) {
-            if offersRawFilter || filter.isRawSQL {
-                Text(rawFilterLabel).tag(String?.none)
+            if offersAnyColumn || filter.matchesAnyColumn {
+                Text(anyColumnLabel).tag(String?.none)
                 Divider()
             }
             ForEach(columnMenu.columns, id: \.self) { column in
@@ -226,16 +218,16 @@ struct FilterRowView: View {
         }
         .pickerStyle(.menu)
         .labelsHidden()
-        .accessibilityValue(filter.isRawSQL ? rawFilterLabel : filter.columnName)
+        .accessibilityValue(subjectLabel)
         .help(String(localized: "Select filter column"))
     }
 
-    // Nil is the raw condition, so a table column that shares the raw row's name stays a column.
+    // Nil is every column, so a real column with an empty name stays a column.
     private var columnSelection: Binding<String?> {
         Binding(
-            get: { filter.isRawSQL ? nil : filter.columnName },
+            get: { filter.matchesAnyColumn ? nil : filter.columnName },
             set: { name in
-                filter = name.map(filter.selectingColumn) ?? filter.selectingRawCondition()
+                filter = name.map(filter.selectingColumn) ?? filter.selectingAnyColumn()
             }
         )
     }
@@ -297,8 +289,8 @@ struct FilterRowView: View {
     }
 
     private var arrayPrefix: String? {
-        guard !filter.isRawSQL else { return nil }
-        return FilterColumnMenu.elementScope(for: filter.columnName, in: fieldPaths)
+        guard let column = conditionRow.columnName else { return nil }
+        return FilterColumnMenu.elementScope(for: column, in: fieldPaths)
     }
 
     private var elementScopeBinding: Binding<String> {
@@ -331,13 +323,7 @@ struct FilterRowView: View {
 
     private var operatorMenu: some View {
         Menu {
-            Picker(String(localized: "Filter operator"), selection: operatorSelection) {
-                ForEach(FilterOperator.allCases) { op in
-                    OperatorMenuLabel(op: op).tag(op)
-                }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
+            FilterOperatorChoices(selection: operatorSelection)
 
             if casePresentation.showsControl {
                 Divider()
@@ -397,61 +383,44 @@ struct FilterRowView: View {
 
     @ViewBuilder
     private var valueFields: some View {
-        if filter.isRawSQL {
-            FilterValueTextField(
-                text: $filter.value,
-                focusedId: $focusedFilterId,
-                identity: filter.id,
-                placeholder: "e.g. id = 1",
-                completionSource: rawSQLCompletionSource,
-                allowsMultiLine: true,
-                onSubmit: onSubmit,
-                onCancel: onCancel,
-                onApplyAlone: applyAloneFromKeyboard
+        switch conditionRow.operand {
+        case .none:
+            EmptyView()
+        case .choice(let values):
+            IdealWidthCap {
+                enumValuePicker(allowedValues: values)
+            }
+        case .text, .clause:
+            valueField(text: $filter.value, identity: filter.id, label: String(localized: "Filter value"))
+        case .range:
+            valueField(text: $filter.value, identity: filter.id, label: String(localized: "Filter value"))
+
+            Text("and")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize()
+
+            valueField(
+                text: secondValueBinding,
+                identity: FilterValueTextField.secondFieldIdentity(for: filter.id),
+                label: String(localized: "Second filter value")
             )
-            .alignmentGuide(.filterRowLine) { _ in FilterValueTextField.singleLineHeight(for: .small) / 2 }
-            .accessibilityLabel(String(localized: "WHERE clause"))
-        } else if filter.filterOperator.requiresValue {
-            if let allowedValues = allowedValuesForCurrentColumn,
-               pickerEligibleOperators.contains(filter.filterOperator) {
-                IdealWidthCap {
-                    enumValuePicker(allowedValues: allowedValues)
-                }
-            } else {
-                FilterValueTextField(
-                    text: $filter.value,
-                    focusedId: $focusedFilterId,
-                    identity: filter.id,
-                    placeholder: String(localized: "Value"),
-                    completionSource: .staticValues(completions),
-                    onSubmit: onSubmit,
-                    onCancel: onCancel,
-                    onApplyAlone: applyAloneFromKeyboard
-                )
-                .frame(minWidth: Self.valueFieldMinimumWidth)
-                .accessibilityLabel(String(localized: "Filter value"))
-            }
-
-            if filter.filterOperator.requiresSecondValue {
-                Text("and")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-
-                FilterValueTextField(
-                    text: secondValueBinding,
-                    focusedId: $focusedFilterId,
-                    identity: FilterValueTextField.secondFieldIdentity(for: filter.id),
-                    placeholder: String(localized: "Value"),
-                    completionSource: .staticValues(completions),
-                    onSubmit: onSubmit,
-                    onCancel: onCancel,
-                    onApplyAlone: applyAloneFromKeyboard
-                )
-                .frame(minWidth: Self.valueFieldMinimumWidth)
-                .accessibilityLabel(String(localized: "Second filter value"))
-            }
         }
+    }
+
+    private func valueField(text: Binding<String>, identity: UUID, label: String) -> some View {
+        FilterValueTextField(
+            text: text,
+            focusedId: $focusedFilterId,
+            identity: identity,
+            placeholder: String(localized: "Value"),
+            completionSource: .staticValues(completions),
+            onSubmit: onSubmit,
+            onCancel: onCancel,
+            onApplyAlone: applyAloneFromKeyboard
+        )
+        .frame(minWidth: Self.valueFieldMinimumWidth)
+        .accessibilityLabel(label)
     }
 
     private var secondValueBinding: Binding<String> {
@@ -570,14 +539,5 @@ struct FilterRowView: View {
         }
         .pickerStyle(.menu)
         .labelsHidden()
-    }
-
-    private struct OperatorMenuLabel: View {
-        let op: FilterOperator
-
-        var body: some View {
-            Text(op.symbol.isEmpty ? op.displayName : "\(op.symbol)  \(op.displayName)")
-                .accessibilityLabel(op.displayName)
-        }
     }
 }

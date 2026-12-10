@@ -118,6 +118,9 @@ final class SQLEditorCoordinator: ObservableObject, TextViewCoordinator, TextVie
     var onSelectAdjacentTab: ((Int) -> Void)?
     var tabCount: (() -> Int)?
     var onRunStatement: ((String, Int) -> Bool)?
+    var canRunQuery: (() -> Bool)?
+    var onRunTarget: ((AIQueryTarget) -> Void)?
+    var onExplainTarget: ((AIQueryTarget) -> Void)?
     var currentAIAvailability: (() -> AIQueryActionAvailability)?
     var onAIAction: ((AIQueryAction, AIQueryTarget) -> Void)?
     var onSaveAsFavorite: ((String) -> Void)?
@@ -333,6 +336,9 @@ final class SQLEditorCoordinator: ObservableObject, TextViewCoordinator, TextVie
         onSelectAdjacentTab = nil
         tabCount = nil
         onRunStatement = nil
+        canRunQuery = nil
+        onRunTarget = nil
+        onExplainTarget = nil
         statementRunController.onRun = nil
         statementRunController.clear(in: controller)
         diagnosticsController.clear(in: controller)
@@ -466,6 +472,14 @@ final class SQLEditorCoordinator: ObservableObject, TextViewCoordinator, TextVie
         menu.selection = { [weak controller] in
             Self.contextSelection(of: controller?.textView)
         }
+        menu.canRun = { [weak self] in self?.canRunQuery?() ?? false }
+        menu.onRun = { [weak self, weak controller] in
+            self?.onRunTarget?(Self.aiTarget(for: controller?.textView))
+        }
+        menu.supportsExplain = { [weak self] in self?.onExplainTarget != nil }
+        menu.onExplain = { [weak self, weak controller] in
+            self?.onExplainTarget?(Self.aiTarget(for: controller?.textView))
+        }
         menu.aiAvailability = { [weak self] in self?.currentAIAvailability?() ?? .hidden }
         menu.onAIAction = { [weak self, weak controller] action in
             self?.onAIAction?(action, Self.aiTarget(for: controller?.textView))
@@ -566,9 +580,9 @@ final class SQLEditorCoordinator: ObservableObject, TextViewCoordinator, TextVie
     }
 
     private func showFormatError(_ error: Error, in window: NSWindow?) {
-        AlertHelper.showErrorSheet(
+        AlertHelper.showError(
+            error,
             title: String(localized: "Couldn't Format Query"),
-            message: error.localizedDescription,
             window: window
         )
     }

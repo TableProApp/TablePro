@@ -11,6 +11,16 @@ public enum GenesisOutcome
 
     // Another device set the account's keys up first, so this one asks it for approval instead.
     AnotherDeviceWon,
+
+    // The push went unanswered: it goes up again on the next pass, and the key shown is the account's once it applies.
+    Queued,
+}
+
+// Queued: the push went unanswered, so it goes up again on the next pass and can no longer be taken back.
+public enum FinishOutcome
+{
+    Applied,
+    Queued,
 }
 
 public enum KeysSignOutOutcome
@@ -54,7 +64,8 @@ public sealed record ApprovalRequest(
     string? Device,
     string? DeviceName,
     string? Platform,
-    DateTimeOffset RequestedAt);
+    DateTimeOffset RequestedAt,
+    DateTimeOffset ExpiresAt);
 
 public enum ApprovalRole
 {
@@ -106,6 +117,12 @@ public abstract record ApprovalPhase
 
     public sealed record Cancelled(ApprovalEnd Reason) : ApprovalPhase;
 
+    // This PC turned down an approval that had applied, for the reason Code names, and took it back.
+    public sealed record Refused(string Code) : ApprovalPhase;
+
+    // This PC's person ended the session after the approval had applied, so it was taken back.
+    public sealed record Withdrawn(ApprovalEnd Reason) : ApprovalPhase;
+
     public sealed record Expired : ApprovalPhase
     {
         public static Expired Instance { get; } = new();
@@ -141,7 +158,21 @@ public sealed record PendingReset(
     DateTimeOffset TakenAt,
     DateTimeOffset HeldUntil);
 
+// A finished reset, with each team that has not taken the account's new certificate yet; the core sends it there again
+// on later passes (core ADR 0106).
+public sealed record ResetActivation(IReadOnlyList<TeamWaiting> TeamsWaiting);
+
+// Code is the core's: sync.seat_required for a team this account has no seat in.
+public sealed record TeamWaiting(string Team, string? TeamName, string Code);
+
+// A team where this account is the only owner or admin while another member holds the key: after a reset no one there
+// could confirm it again (core ADR 0106).
+public sealed record ResetTeam(string Team, string? TeamName);
+
 public sealed record KeyFingerprint(IReadOnlyList<string> Words, string Qr);
+
+// Row by row from the top left with no quiet zone, so the app draws the light margin at its own scale (core ADR 0110).
+public sealed record QrModules(int Size, IReadOnlyList<bool> Dark);
 
 // An account whose identity key changed from the one pinned here: the two to compare before the new one is trusted.
 public sealed record KeyChange(string Account, KeyFingerprint Pinned, KeyFingerprint Offered, string OfferedIdentityKey);
@@ -160,6 +191,9 @@ public abstract record KeyNoticeKind
     }
 
     public sealed record RecoveryKeyReplaced(string Account) : KeyNoticeKind;
+
+    // This account's own recovery key was replaced, from this PC or another device of the account.
+    public sealed record OwnRecoveryKeyReplaced : KeyNoticeKind;
 
     public sealed record KeysChanged(string Account) : KeyNoticeKind;
 
@@ -203,7 +237,12 @@ public sealed partial class TableProSync
         ArgumentNullException.ThrowIfNull(typed);
         var groups = typed.ToArray();
         var outcome = await CoreCall.RunAsync(() => _service.FinishGenesis(draft, groups)).ConfigureAwait(false);
-        return outcome == Native.GenesisOutcomeTag.AnotherDeviceWon ? GenesisOutcome.AnotherDeviceWon : GenesisOutcome.Created;
+        return outcome switch
+        {
+            Native.GenesisOutcomeTag.AnotherDeviceWon => GenesisOutcome.AnotherDeviceWon,
+            Native.GenesisOutcomeTag.Queued => GenesisOutcome.Queued,
+            _ => GenesisOutcome.Created,
+        };
     }
 
     // A sheet closed: its draft goes, and the recovery key it held with it.
@@ -229,13 +268,18 @@ public sealed partial class TableProSync
     }
 
     // Keep holds the key device ids the person ticked.
-    public Task FinishReplaceRecoveryKeyAsync(string draft, IReadOnlyList<string> typed, IReadOnlyList<string> keep)
+    public async Task<FinishOutcome> FinishReplaceRecoveryKeyAsync(
+        string draft,
+        IReadOnlyList<string> typed,
+        IReadOnlyList<string> keep)
     {
         ArgumentException.ThrowIfNullOrEmpty(draft);
         ArgumentNullException.ThrowIfNull(typed);
         ArgumentNullException.ThrowIfNull(keep);
         var (groups, kept) = (typed.ToArray(), keep.ToArray());
-        return CoreCall.RunAsync(() => _service.FinishReplaceRecoveryKey(draft, groups, kept));
+        var outcome = await CoreCall.RunAsync(() => _service.FinishReplaceRecoveryKey(draft, groups, kept))
+            .ConfigureAwait(false);
+        return outcome == Native.FinishOutcomeTag.Queued ? FinishOutcome.Queued : FinishOutcome.Applied;
     }
 
     public async Task<IReadOnlyList<KeyNotice>> GetKeyNoticesAsync() =>
@@ -375,11 +419,17 @@ public sealed partial class TableProSync
         return CoreCall.RunAsync(() => _service.CancelReset(reset, recoveryKey));
     }
 
-    public Task ActivateResetAsync(string reset)
+    public async Task<ResetActivation> ActivateResetAsync(string reset)
     {
         ArgumentException.ThrowIfNullOrEmpty(reset);
-        return CoreCall.RunAsync(() => _service.ActivateReset(reset));
+        return Mapping.Activation(await CoreCall.RunAsync(() => _service.ActivateReset(reset)).ConfigureAwait(false));
     }
+
+    public async Task<IReadOnlyList<ResetTeam>> GetTeamsOnlyYouConfirmAsync() =>
+    [
+        .. (await CoreCall.RunAsync(() => _service.TeamsOnlyThisAccountConfirms()).ConfigureAwait(false))
+            .Select(team => new ResetTeam(team.Team, team.TeamName)),
+    ];
 
     // A reset a server restore lost, proposed again after a fresh step-up, as the ResetWaitsForStepUp notice asks.
     public Task ResumeResetAsync(string reset)

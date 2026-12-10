@@ -319,11 +319,8 @@ final class QueryTabManager: ObservableObject {
         Self.nextQueryTitle(existingTabs: globalTabsProvider() + tabs)
     }
 
-    // The strip is hidden with one tab, so there is nowhere to type the name.
     func canRenameTab(id: UUID) -> Bool {
-        let strip = visibleTabs
-        guard strip.count >= 2, let tab = strip.first(where: { $0.id == id }) else { return false }
-        return tab.canBeRenamed
+        visibleTabs.first(where: { $0.id == id })?.canBeRenamed ?? false
     }
 
     func renameTab(id: UUID, to text: String) {
@@ -796,18 +793,38 @@ final class QueryTabManager: ObservableObject {
 
     @discardableResult
     func mutate(tabId: UUID, _ block: (inout QueryTab) -> Void) -> Bool {
-        guard let index = tabs.firstIndex(where: { $0.id == tabId }) else {
-            return false
-        }
-        block(&tabs[index])
+        rebuildTabIndexMapIfNeeded()
+        guard let index = _tabIndexMap[tabId], _tabs.indices.contains(index) else { return false }
+        applyInPlace(at: index, block)
         return true
     }
 
     @discardableResult
     func mutate(at index: Int, _ block: (inout QueryTab) -> Void) -> Bool {
-        guard tabs.indices.contains(index) else { return false }
-        block(&tabs[index])
+        guard _tabs.indices.contains(index) else { return false }
+        applyInPlace(at: index, block)
         return true
+    }
+
+    // Writes one element of `_tabs` in place, not through the `tabs` computed setter, which copies the
+    // whole buffer and runs every structure pass on each write. An element write never changes ids or
+    // order, so the index map stays valid and the structure-version, prune and session-registry passes
+    // are skipped. The rail reloads and the window follows only when the tab's container moved, which is
+    // all `WorkspaceAnchoring.anchors` reads (its database or schema).
+    private func applyInPlace(at index: Int, _ block: (inout QueryTab) -> Void) {
+        let before = _tabs[index]
+        objectWillChange.send()
+        block(&_tabs[index])
+        let after = _tabs[index]
+        // The cache holds whole-tab values, so any field read through it after an edit would be stale.
+        _visibleTabs = nil
+        if before.tableContext.databaseName != after.tableContext.databaseName
+            || before.tableContext.schemaName != after.tableContext.schemaName {
+            AppEvents.shared.workspaceTabsChanged.send()
+            reconcileVisibleContainer()
+        }
+        TabInvalidationSignposts.shared.record(.managerPublish)
+        notePersistedStateChange()
     }
 
     // In place and silent unless a fact drawn from the text flips: a keystroke moves no id, anchor or container.

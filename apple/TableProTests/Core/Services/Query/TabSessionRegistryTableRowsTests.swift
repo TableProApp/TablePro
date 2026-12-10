@@ -1,6 +1,7 @@
 import Foundation
 import TableProPluginKit
 import Testing
+import TableProTestSupport
 
 @testable import TablePro
 
@@ -127,5 +128,38 @@ struct TabSessionRegistryTableRowsTests {
 
         #expect(store.existingTableRows(for: id1) == nil)
         #expect(store.existingTableRows(for: id2) == nil)
+    }
+
+    @Test("Replacing a store-backed result hands the outgoing one to the reaper")
+    func replacingReapsTheOutgoingResult() {
+        final class Recorder: @unchecked Sendable { var reaped: [TableRows] = [] }
+        let recorder = Recorder()
+        let store = TabSessionRegistry(reaper: ResultReaper { recorder.reaped.append($0) })
+        let tabId = UUID()
+
+        store.setTableRows(
+            TableRows.from(queryRows: [["1"]], columns: ["c"], columnTypes: [.text(rawType: nil)]),
+            for: tabId
+        )
+        store.setTableRows(
+            TableRows.from(queryRows: [["2"]], columns: ["c"], columnTypes: [.text(rawType: nil)]),
+            for: tabId
+        )
+
+        #expect(recorder.reaped.contains { $0.store != nil })
+    }
+
+    @Test("The off-main reaper frees a store-backed result and ignores a storeless one")
+    func offMainReaperFreesStoreBackedResults() async throws {
+        ResultReaper.offMain.reap(TableRows(columns: ["c"], columnTypes: [.text(rawType: nil)]))
+
+        weak var weakStore: StoredResult?
+        do {
+            let rows = TableRows.from(queryRows: [["1"]], columns: ["c"], columnTypes: [.text(rawType: nil)])
+            weakStore = rows.store
+            #expect(weakStore != nil)
+            ResultReaper.offMain.reap(rows)
+        }
+        try await waitUntil { weakStore == nil }
     }
 }

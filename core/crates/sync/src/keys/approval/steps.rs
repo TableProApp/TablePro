@@ -145,6 +145,7 @@ impl KeyService {
             KeyState::NoDeviceStore
             | KeyState::Unknown
             | KeyState::NotIncluded
+            | KeyState::InteractiveSignInRequired
             | KeyState::NoKeys
             | KeyState::Approved { .. } => false,
         })
@@ -156,6 +157,16 @@ impl KeyService {
         let now = self.now_us();
         Ok(self.session_records(txn).await?.iter().any(|record| {
             record.role == Role::NewDevice && (record.sent.revoke_owed || (record.live() && now < record.expires_at_us))
+        }))
+    }
+
+    // A confirmed N waits for the approval past `expires_at`, since the server may have taken it before then.
+    pub(super) async fn own_session_runs(&self, txn: &mut dyn StateTxn) -> Result<bool, SyncError> {
+        let now = self.now_us();
+        Ok(self.session_records(txn).await?.iter().any(|record| {
+            record.role == Role::NewDevice
+                && record.live()
+                && (record.state == tablepro_keys::sas::SessionState::Confirmed || now < record.expires_at_us)
         }))
     }
 
@@ -398,6 +409,10 @@ impl KeyService {
     // This side's `cancel` step. A session the server already closed takes none, which is the same end.
     pub(super) async fn send_cancel(&self, record: &mut SessionRecord, end: SessionEnd) -> Result<(), SyncError> {
         match self.push_step(record, &cancel_object(record, end)).await {
+            Ok(Pushed::Refused(RejectedCode::RequestClosed)) if record.role == Role::NewDevice => {
+                record.sent.cancel = true;
+                return self.take_back_if_bound(record, end).await;
+            }
             Ok(_) | Err(SyncError::Transport(crate::api::transport::TransportError::DeviceNotApproved)) => {
                 record.sent.cancel = true;
             }
@@ -409,16 +424,53 @@ impl KeyService {
         self.save_session(record).await
     }
 
+    // N's request closed before its cancel landed. Closed by A's approval, the server bound the key device N asked
+    // under to N's row, which a person who said no must not keep: it is revoked as a refused approval's is. When the
+    // rows do not load, the approval a pull brought says it applied, and with neither it is revoked anyway, which
+    // changes nothing when the row holds another (0064, 0102).
+    async fn take_back_if_bound(&self, record: &mut SessionRecord, end: SessionEnd) -> Result<(), SyncError> {
+        let bound = match self.transport().rows_with_key_devices().await {
+            Ok(rows) => Some(
+                rows.iter()
+                    .any(|row| row.device == *self.device_row() && row.key_device == record.n.key_device),
+            ),
+            Err(error) => {
+                tracing::debug!(code = error.code(), "the rows did not load after a closed request");
+                self.holds_approval_for(record).await?.then_some(true)
+            }
+        };
+        if bound == Some(false) {
+            return self.save_session(record).await;
+        }
+        record.sent.revoke_owed = true;
+        self.save_session(record).await?;
+        if bound == Some(true) {
+            self.taken_back()
+                .insert(record.request, SessionPhase::Withdrawn { reason: end });
+        }
+        match self.revoke_refused(record).await {
+            Err(SyncError::Transport(_)) => {
+                self.hooks().pass_soon();
+                Ok(())
+            }
+            other => other,
+        }
+    }
+
     pub(super) async fn session_view(&self, record: &mut SessionRecord) -> Result<ApprovalSession, SyncError> {
         let waiting_reveal = record.role == Role::NewDevice
             && record.live()
             && record.state == tablepro_keys::sas::SessionState::Revealed
             && !record.sent.reveal;
         let before = record.state;
-        let phase = if waiting_reveal {
-            SessionPhase::Chosen
-        } else {
-            record.phase(self.origin(), self.account())?
+        let taken_back = (record.role == Role::NewDevice
+            && matches!(record.end, Some(super::session::Ended::Cancelled(_))))
+        .then(|| self.taken_back().get(&record.request).cloned())
+        .flatten();
+        let phase = match taken_back {
+            Some(phase) => phase,
+            None if waiting_reveal => SessionPhase::Chosen,
+            None => record.phase(self.origin(), self.account())?,
         };
         if record.state != before {
             self.save_session(record).await?;

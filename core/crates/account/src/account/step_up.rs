@@ -27,6 +27,28 @@ impl Account {
         challenge: &StepUpChallenge,
         cancelled: impl Future<Output = ()> + Send,
     ) -> Result<(), AccountError> {
+        // The page asked the person to confirm it's them, not to sign in, so an app words the wait that ran out apart.
+        self.same_account_sign_in(Some(challenge), cancelled)
+            .await
+            .map_err(|error| match error {
+                AccountError::SignInTimedOut => AccountError::StepUpTimedOut,
+                other => other,
+            })
+    }
+
+    // The sign-in page for the account signed in, whose tokens replace this sign-in's as a step-up's do: same account,
+    // same session and entitlement, the replaced family revoked and the device registered again on its own row. A
+    // license key's sign-in becomes an interactive one this way, keeping the data, the device and its slot (core ADR
+    // 0112).
+    pub async fn renew_sign_in(&self, cancelled: impl Future<Output = ()> + Send) -> Result<(), AccountError> {
+        self.same_account_sign_in(None, cancelled).await
+    }
+
+    async fn same_account_sign_in(
+        &self,
+        challenge: Option<&StepUpChallenge>,
+        cancelled: impl Future<Output = ()> + Send,
+    ) -> Result<(), AccountError> {
         let attempt = self.inner.attempts.load(Ordering::SeqCst);
         let mut cancelled = std::pin::pin!(cancelled);
         // A slow company server's discovery holds the session, so a cancel ends it too, as at a sign-in.
@@ -57,15 +79,12 @@ impl Account {
         let oauth = &server.connection()?.oauth;
         let issuer = server.expected_issuer()?;
         let tokens = match self.inner.settings.client.redirect {
-            Redirect::Loopback => {
-                self.browser_sign_in(oauth, &issuer, Some(challenge), &mut cancelled)
-                    .await?
-            }
+            Redirect::Loopback => self.browser_sign_in(oauth, &issuer, challenge, &mut cancelled).await,
             Redirect::Scheme(scheme) => {
-                self.web_sign_in(oauth, &issuer, scheme, Some(challenge), &mut cancelled)
-                    .await?
+                self.web_sign_in(oauth, &issuer, scheme, challenge, &mut cancelled)
+                    .await
             }
-        };
+        }?;
         self.commit_step_up(&stepping, &server, tokens).await
     }
 
@@ -123,7 +142,11 @@ impl Account {
             tracing::warn!(code = error.code(), %error, "the sign-in the step-up replaced was not revoked");
         }
         tracing::info!("stepped up the TablePro account's sign-in");
-        let registered = self.register(&mut session).await.map(drop);
-        self.ended_by(&mut session, registered).await
+        // The new family is bound to no row until this registration, so one that fails is published and tried again
+        // at the next refresh, an hour on, as a failed entitlement refresh is. One that works moves no refresh.
+        match self.register(&mut session).await {
+            Ok(_) => Ok(()),
+            Err(error) => self.settle(&mut session, Err(error)).await,
+        }
     }
 }

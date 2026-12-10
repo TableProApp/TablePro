@@ -32,6 +32,17 @@ struct PrincipalChangeManagerTests {
         return manager
     }
 
+    @Test("The pending bar counts a new principal as added, a drop as deleted and a grant as edited")
+    func changeSummaryKinds() {
+        let manager = makeManager()
+        manager.setGranted(true, privilege: "CREATE", scope: app, for: alice)
+        #expect(manager.changeSummary == PendingChangeSummary(added: 0, edited: 1, deleted: 0))
+
+        manager.stageCreate(PluginPrincipalDefinition(ref: PluginPrincipalRef(name: "bob")))
+        manager.stageDrop(alice, options: PluginPrincipalDropOptions())
+        #expect(manager.changeSummary == PendingChangeSummary(added: 1, edited: 0, deleted: 1))
+    }
+
     @Test("A freshly loaded principal has no pending changes")
     func startsClean() {
         let manager = makeManager()

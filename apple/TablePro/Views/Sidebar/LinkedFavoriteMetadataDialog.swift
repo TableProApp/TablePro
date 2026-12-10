@@ -27,92 +27,56 @@ internal struct LinkedFavoriteMetadataDialog: View {
         )
     }
 
+    // Three fields, so labels with colons in columns (design.md, Field style).
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            titleRow
-
-            Divider()
-
+        DialogScaffold(
+            String(localized: "Edit Metadata"),
+            lead: favorite.relativePath,
+            primary: DialogAction(
+                String(localized: "Save"),
+                isEnabled: isValid && !isSaving,
+                identifier: "linked-metadata-save",
+                perform: save
+            ),
+            cancel: DialogAction(String(localized: "Cancel")) { dismiss() }
+        ) {
             Form {
-                identitySection
-                keywordSection
+                TextField(String(localized: "Name:"), text: $name, prompt: Text(String(localized: "Required")))
+                    .focused($nameFocused)
+                    .accessibilityIdentifier("linked-metadata-name")
+                TextField(
+                    String(localized: "Description:"),
+                    text: $fileDescription,
+                    prompt: Text(String(localized: "Optional")),
+                    axis: .vertical
+                )
+                .lineLimit(2...4)
+                TextField(String(localized: "Keyword:"), text: $keywordField.keyword, prompt: Text(String(localized: "Optional")))
+                    .onChange(of: keywordField.keyword) { _ in
+                        revalidateKeyword()
+                    }
+                if let message = keywordField.validation.displayText {
+                    LabeledContent("") {
+                        NoticeLabel(message, severity: keywordField.validation.isWarning ? .warning : .error)
+                            .font(.callout)
+                    }
+                }
                 if let saveError {
-                    Section {
+                    LabeledContent("") {
                         NoticeLabel(saveError, severity: .error)
                             .font(.callout)
                     }
                 }
             }
-            .formStyle(.grouped)
-
-            Divider()
-
-            buttonBar
+            .formStyle(.columns)
         }
-        .frame(width: 480, height: 400)
+        .fittedSheet(minWidth: 420, idealWidth: 480)
         .onAppear {
             name = favorite.name
             keywordField.keyword = favorite.keyword ?? ""
             fileDescription = favorite.fileDescription ?? ""
             nameFocused = true
         }
-    }
-
-    private var titleRow: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(String(localized: "Edit Metadata"))
-                .font(.headline)
-            Text(favorite.relativePath)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-    }
-
-    private var identitySection: some View {
-        Section {
-            TextField(String(localized: "Name"), text: $name)
-                .focused($nameFocused)
-            TextField(String(localized: "Description"), text: $fileDescription, axis: .vertical)
-                .lineLimit(2...4)
-        }
-    }
-
-    private var keywordSection: some View {
-        Section {
-            TextField(String(localized: "Keyword"), text: $keywordField.keyword)
-                .onChange(of: keywordField.keyword) { _ in
-                    revalidateKeyword()
-                }
-
-            if let message = keywordField.validation.displayText {
-                NoticeLabel(message, severity: keywordField.validation.isWarning ? .warning : .error)
-                    .font(.callout)
-            }
-        }
-    }
-
-    private var buttonBar: some View {
-        HStack {
-            Spacer()
-
-            Button(String(localized: "Cancel")) {
-                dismiss()
-            }
-            .keyboardShortcut(.cancelAction)
-
-            Button(String(localized: "Save")) {
-                save()
-            }
-            .keyboardShortcut(.defaultAction)
-            .disabled(!isValid || isSaving)
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
     }
 
     private func revalidateKeyword() {

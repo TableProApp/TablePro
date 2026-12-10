@@ -116,13 +116,30 @@ struct WelcomeMenuSpecTests {
         ))
         let all = titles(sections)
 
-        #expect(all.first == ["Connect", "Open in Agent Mode"])
+        #expect(all.first == ["Connect", "Open with Assistant"])
         #expect(all.last == ["Delete…"])
         #expect(all.flatMap { $0 }.contains("Rename"))
         #expect(all.flatMap { $0 }.contains("Move to Group"))
         #expect(!all.flatMap { $0 }.contains("Remove from Group"))
         #expect(!all.flatMap { $0 }.contains("Disconnect"))
         #expect(!all.flatMap { $0 }.contains("Exclude from iCloud Sync"))
+    }
+
+    @Test("Only the sample connection offers Reset Sample Database, with the commands that manage it")
+    func sampleConnectionResets() {
+        let sample = DatabaseConnection(name: "Chinook (Sample)", type: .sqlite, isSample: true)
+        let other = DatabaseConnection(name: "Prod", type: .mysql)
+        let sampleSections = titles(WelcomeMenuSpec.sections(for: context(
+            rows: [.connection(sample.id, section: .connections)],
+            connections: [sample]
+        )))
+        let otherSections = titles(WelcomeMenuSpec.sections(for: context(
+            rows: [.connection(other.id, section: .connections)],
+            connections: [other]
+        )))
+
+        #expect(sampleSections[1].last == "Reset Sample Database…")
+        #expect(!otherSections.flatMap { $0 }.contains("Reset Sample Database…"))
     }
 
     @Test("A lost connection offers Reconnect where Connect would be")
@@ -280,8 +297,6 @@ struct WelcomeMenuSpecTests {
         #expect(symbols == [SidebarMenuSymbol(systemName: LibraryGlyph.groupSymbol("server.rack"), color: .green)])
     }
 
-    /// Each candidate colour is previewed on the glyph the group actually draws, so picking a
-    /// colour shows what the row will look like.
     @Test("The Color submenu previews every colour on the group's own symbol")
     func colorSubmenuPreviewsGroupSymbol() throws {
         let group = ConnectionGroup(name: "Servers", color: .blue, iconName: "server.rack")

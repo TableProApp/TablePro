@@ -7,7 +7,7 @@ use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{ObjectInfo, ObjectScope, SchemaInfo};
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::{
-    CallOptions, ColumnInfo, DriverError, EditorSession, EditorSessionOptions, SafeModeLevel, TableRef,
+    CallOptions, ColumnInfo, DriverError, EditorSession, EditorSessionOptions, SafeModeLevel, ServerInfo, TableRef,
     UnsupportedFeature, WorkspaceSettings,
 };
 use tablepro_storage::CredentialDemand;
@@ -205,6 +205,12 @@ impl Session {
     /// matches the connection it runs on.
     pub fn current_dialect(&self) -> Option<Arc<dyn SqlDialect>> {
         self.link.lease().map(|lease| lease.dialect())
+    }
+
+    /// What the current connection's server said it is, which a
+    /// reconnect reads again. `None` once the session shut down.
+    pub fn server_info(&self) -> Option<ServerInfo> {
+        self.link.lease().map(|lease| lease.server_info().clone())
     }
 
     // Also while the link is down, since an editor tab's own connection can still be up and run what it is sent.
@@ -437,8 +443,8 @@ mod tests {
     use tablepro_core::column::{ColumnType, ResultColumn};
     use tablepro_core::value::Value;
     use tablepro_core::{
-        ByteLimit, DriverError, LivenessPolicy, ResultEvent, ResultSink, RunEnd, RunOptions, SinkFlow, Truncation,
-        UserSql,
+        ByteLimit, DriverError, LivenessPolicy, ResultBatch, ResultEvent, ResultSink, RunEnd, RunOptions, SinkFlow,
+        Truncation, UserSql,
     };
     use tablepro_test_support::{
         CallCounters, CloseBehaviour, ConnectionScript, FakeConnection, FakeEditorSession, FakeReply, FakeRun, Replies,
@@ -481,6 +487,7 @@ mod tests {
         let after = session.run(OperationKind::Page, |_, _| async { Ok(()) }).await;
         assert_eq!(after, Err(OperationError::Closed));
         assert!(session.current_dialect().is_none());
+        assert!(session.server_info().is_none());
     }
 
     #[tokio::test(start_paused = true)]
@@ -615,6 +622,38 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn the_server_info_follows_a_reconnect() {
+        let mut first = ConnectionScript::default();
+        first.probe.always(FakeReply::ok(()));
+        let mut upgraded = ConnectionScript {
+            server_info: ServerInfo::new("Fake", "2.0 (build 7)", 2, 0, 0).with_release("2.0"),
+            ..ConnectionScript::default()
+        };
+        upgraded.probe.always(FakeReply::ok(()));
+        let connector = FakeConnector::new([FakeEstablish::Connect(upgraded)]);
+        let (pending, _) = FakeConnector::pending_session(FakeConnector::request().unwrap(), first);
+        let session = Session::start(
+            pending,
+            SessionDeps {
+                connector: Arc::new(connector),
+                ..deps(Arc::new(FakeCredentialSource::new()))
+            },
+        );
+        let before = session.server_info().unwrap();
+
+        session.signal(MonitorSignal::ConnectionLost {
+            generation: LinkGeneration::FIRST,
+        });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        assert_eq!(before.release, "1.0");
+        assert_eq!(session.link_changes().borrow().get(), 1);
+        let after = session.server_info().unwrap();
+        assert_eq!(after.release, "2.0");
+        assert_eq!(after.report(), Some("2.0 (build 7)"));
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_writable_connection_moves_between_the_levels_that_write() {
         let (session, _) = start(ConnectionScript::default());
 
@@ -662,7 +701,7 @@ mod tests {
         let mut runs = Replies::default();
         runs.always(FakeRun::completed(vec![
             ResultEvent::ResultSetStarted { columns },
-            ResultEvent::Rows(vec![wide("a"), wide("b"), wide("c")]),
+            ResultEvent::Rows(ResultBatch::from_rows(vec![wide("a"), wide("b"), wide("c")])),
             ResultEvent::ResultSetFinished {
                 retained: 3,
                 total_rows: Some(3),
@@ -691,7 +730,10 @@ mod tests {
 
         assert_eq!(summary.end, RunEnd::Completed);
         let events = seen.0.lock().unwrap().clone();
-        assert_eq!(events[1], ResultEvent::Rows(vec![wide("a"), wide("b")]));
+        assert_eq!(
+            events[1],
+            ResultEvent::Rows(ResultBatch::from_rows(vec![wide("a"), wide("b")]))
+        );
         assert_eq!(events[2], ResultEvent::ByteLimitReached { retained: 2 });
         assert_eq!(
             events[3],

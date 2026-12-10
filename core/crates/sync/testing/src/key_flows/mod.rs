@@ -195,13 +195,12 @@ impl FakeKeyFlows {
 
     pub fn incoming_request(&self, request: ApprovalRequest) {
         let mut model = self.lock();
-        let expires_at_us = request.requested_at_us + SESSION_US;
         model.sessions.insert(
             request.request,
             Session {
                 role: SessionRole::Approver,
                 phase: SessionPhase::Open,
-                expires_at_us,
+                expires_at_us: request.expires_at_us,
             },
         );
         model.incoming.push(request);
@@ -462,7 +461,7 @@ pub(crate) fn same_recovery_key(held: Option<&SecretString>, typed: &SecretStrin
     if typed.expose() == held.expose() {
         Ok(())
     } else {
-        Err(SyncError::Keys(KeysError::Signature))
+        Err(SyncError::WrongRecoveryKey)
     }
 }
 
@@ -495,6 +494,7 @@ pub enum HookCall {
     End(ScopeName, Option<tablepro_sync::api::ids::EpochId>),
     Notice(KeyNotice),
     PassSoon,
+    ApprovalPoll,
 }
 
 impl RecordingHooks {
@@ -530,5 +530,9 @@ impl KeyHooks for RecordingHooks {
 
     fn pass_soon(&self) {
         self.record(HookCall::PassSoon);
+    }
+
+    fn approval_poll_soon(&self) {
+        self.record(HookCall::ApprovalPoll);
     }
 }

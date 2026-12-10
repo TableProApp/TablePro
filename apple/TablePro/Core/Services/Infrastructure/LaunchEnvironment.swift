@@ -49,8 +49,8 @@ internal final class LiveLaunchEnvironment: LaunchEnvironment {
     /// The observer stays armed until a frame actually lands. A launch that opens Welcome and then
     /// replaces it with a connection window closes the first candidate before its display link ever
     /// fires, and a view that is hidden or off-display is documented not to drive one; latching on
-    /// the candidate rather than on its frame would leave the memory-pressure monitor, the signature
-    /// sweep, the history cleanup and the MCP server off for the life of the process.
+    /// the candidate rather than on its frame would leave the signature sweep, the history cleanup,
+    /// the registry fetch and the MCP server off for the life of the process.
     internal init() {
         firstKeyWindowObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didBecomeKeyNotification,

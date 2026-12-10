@@ -71,7 +71,7 @@ struct FeatureTipCatalogTests {
     @available(macOS 14.0, *)
     @Test("Tip ids are stored keys, so they never change")
     func pinnedIds() {
-        #expect(FeatureTipCatalog.ids == ["keep-table-open", "open-quickly", "find-past-queries"])
+        #expect(FeatureTipCatalog.ids == ["keep-table-open", "open-quickly", "find-past-queries", "unsaved-edits"])
         #expect(Set(FeatureTipCatalog.ids).count == FeatureTipCatalog.ids.count)
     }
 
@@ -82,6 +82,15 @@ struct FeatureTipCatalogTests {
 
         #expect(types.count == 1)
         #expect(types.first == OpenQuicklyTip.self)
+    }
+
+    @available(macOS 14.0, *)
+    @Test("The unsaved edits tip can be shown on its own under the sandbox")
+    func unsavedEditsTipIsInTheCatalog() {
+        let types = FeatureTipCatalog.types(for: [UnsavedEditsTip.tipId])
+
+        #expect(types.count == 1)
+        #expect(types.first == UnsavedEditsTip.self)
     }
 }
 
@@ -94,7 +103,7 @@ struct FeatureTipCopyTests {
 
     @Test("A cleared shortcut points at the menu item instead")
     func withoutShortcut() {
-        #expect(FeatureTipCopy.openQuicklyMessage(shortcut: nil).contains("Open Quickly…"))
+        #expect(FeatureTipCopy.openQuicklyMessage(shortcut: nil).contains("Navigate > Open Quickly…"))
         #expect(FeatureTipCopy.findPastQueriesMessage(shortcut: "").contains("Show Query History"))
     }
 }
@@ -118,6 +127,22 @@ struct FeatureTipDonationTests {
     func tenOfTenNeedsNone() {
         #expect(!FeatureTipDonation.isNeeded(status: .pending, donations: 10, enough: 10))
         #expect(!FeatureTipDonation.isNeeded(status: .available, donations: 12, enough: 10))
+    }
+
+    // Each tip shows at the first action it explains, so one donation meets its rule and a second writes nothing.
+    @available(macOS 14.0, *)
+    @Test("One donation is enough for every tip")
+    func oneDonationMeetsEveryRule() {
+        let counts = [
+            KeepTableOpenTip.replacementsCounted,
+            OpenQuicklyTip.opensCounted,
+            FindPastQueriesTip.queryRunsCounted,
+            UnsavedEditsTip.editsCounted,
+        ]
+        for enough in counts {
+            #expect(FeatureTipDonation.isNeeded(status: .pending, donations: 0, enough: enough))
+            #expect(!FeatureTipDonation.isNeeded(status: .available, donations: 1, enough: enough))
+        }
     }
 
     @available(macOS 14.0, *)

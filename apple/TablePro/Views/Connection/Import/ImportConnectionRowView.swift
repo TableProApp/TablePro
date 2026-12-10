@@ -20,16 +20,14 @@ internal struct ImportConnectionRowView: View {
                 .frame(width: 18, height: 18)
 
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 4) {
-                    Text(verbatim: row.settings.name)
-                        .font(.body)
-                        .lineLimit(1)
-                    if row.duplicate != nil {
-                        ImportRowTag(text: String(localized: "duplicate"))
-                    }
-                }
+                Text(verbatim: row.settings.name)
+                    .font(.body)
+                    .lineLimit(1)
                 Group {
                     Text(verbatim: row.settings.displaySubtitle)
+                    if let placement = Self.placement(of: row) {
+                        Text(verbatim: placement)
+                    }
                     if let duplicate = row.duplicate {
                         Text(verbatim: String(format: String(localized: "Matches “%@”"), duplicate.name))
                     }
@@ -48,51 +46,49 @@ internal struct ImportConnectionRowView: View {
 
             if row.duplicate != nil {
                 if isSelected {
-                    resolutionPicker
+                    resolutionControl
                 }
-            } else {
-                statusIcon
+            } else if row.unsupportedTypeId != nil {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+                    .accessibilityLabel(String(localized: "Unsupported"))
             }
         }
         .padding(.vertical, 2)
     }
 
-    private var resolutionPicker: some View {
+    // A pop-up only where there is a choice; one way to add reads as text, never a dimmed control.
+    @ViewBuilder
+    private var resolutionControl: some View {
         let offered = review.offeredResolutions(for: row)
-        return Picker(String(localized: "If the connection is already there"), selection: Binding(
-            get: { review.resolution(for: row) },
-            set: { review.setResolution($0, for: row) }
-        )) {
-            ForEach(offered, id: \.self) { resolution in
-                Text(verbatim: Self.title(for: resolution)).tag(resolution)
+        if offered.count < 2 {
+            Text(verbatim: Self.title(for: review.resolution(for: row)))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("import-resolution-\(row.ref.rawValue)")
+        } else {
+            Picker(String(localized: "If the connection is already there"), selection: Binding(
+                get: { review.resolution(for: row) },
+                set: { review.setResolution($0, for: row) }
+            )) {
+                ForEach(offered, id: \.self) { resolution in
+                    Text(verbatim: Self.title(for: resolution)).tag(resolution)
+                }
             }
+            .pickerStyle(.menu)
+            .controlSize(.small)
+            .labelsHidden()
+            .fixedSize()
+            .accessibilityIdentifier("import-resolution-\(row.ref.rawValue)")
         }
-        .pickerStyle(.menu)
-        .controlSize(.small)
-        .labelsHidden()
-        .fixedSize()
-        .disabled(offered.count < 2)
-        .accessibilityIdentifier("import-resolution-\(row.ref.rawValue)")
     }
 
-    @ViewBuilder
-    private var statusIcon: some View {
-        if row.unsupportedTypeId != nil {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.callout)
-                .foregroundStyle(.orange)
-                .accessibilityLabel(String(localized: "Unsupported"))
-        } else if !row.warnings.isEmpty {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.callout)
-                .foregroundStyle(.orange)
-                .accessibilityLabel(String(localized: "Warning"))
-        } else {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.callout)
-                .foregroundStyle(.green)
-                .accessibilityLabel(String(localized: "Ready"))
-        }
+    // Where the connection lands: its group path and tags, so a big file can be reviewed without opening each one.
+    static func placement(of row: ConnectionRow) -> String? {
+        let parts = [row.groupPath.joined(separator: " / ")] + row.tagNames
+        let shown = parts.filter { !$0.isEmpty }
+        return shown.isEmpty ? nil : shown.joined(separator: ", ")
     }
 
     static func title(for resolution: ConnectionResolution) -> String {
@@ -100,7 +96,7 @@ internal struct ImportConnectionRowView: View {
         case .add:
             String(localized: "Add")
         case .addCopy:
-            String(localized: "As Copy")
+            String(localized: "Add as Copy")
         case .replace:
             String(localized: "Replace")
         case .keepExisting:

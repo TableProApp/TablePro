@@ -10,7 +10,7 @@ internal extension QueryResultContent {
     /// A diagram, chart, map, tree or structure view draws its own surface.
     var standsInForGrid: Bool {
         switch self {
-        case .idle, .executing, .noRows, .statementSucceeded, .serverOutput, .unavailable:
+        case .idle, .executing, .noRows, .statementSucceeded, .serverOutput, .unavailable, .failed:
             return true
         case .structure, .queryPlan, .chart, .map, .json, .grid:
             return false

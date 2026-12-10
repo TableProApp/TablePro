@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProUIModels
 
 // Everything the inspector draws. The assistant's context is separate, so a selection change never rebuilds it.
 // The row's fields are not here: they live in `MultiRowEditState`.
@@ -19,11 +20,20 @@ internal struct RowInspectorContext: Equatable {
     // Only on a tab that has a table, so a query tab never shows the statistics of the last table opened.
     internal let tableMetadata: TableMetadata?
 
+    // Why the numbers are missing, when the read failed; numbers kept from an earlier read still show over it.
+    internal var tableInfoFailure: ErrorPresentation?
+
     // Raw cell values, because the JSON rendering quotes a value by its column's own type.
     internal let jsonRow: JSONRowSnapshot?
 
     // Set while a Structure view or a Create Table tab is on screen; the inspector then edits its definitions.
     internal var structure: StructureInspectorSource?
+
+    // Set while a query plan is on screen; the inspector then shows its selected step.
+    internal var queryPlan: QueryPlanInspectorSource?
+
+    // Set on an object, user type or ER tab, which has no rows: the inspector then shows the object's facts.
+    internal var object: ObjectInspectorSource?
 
     internal static let empty = RowInspectorContext(
         subject: .empty,
@@ -31,9 +41,20 @@ internal struct RowInspectorContext: Equatable {
         isEditable: false,
         isRowDeleted: false,
         tableMetadata: nil,
+        tableInfoFailure: nil,
         jsonRow: nil,
         structure: nil
     )
+}
+
+// Compared by the plan's root and the state's identity: the inspector observes the state for the selected step.
+internal struct QueryPlanInspectorSource: Equatable {
+    internal let plan: QueryPlan
+    internal let state: QueryPlanViewState
+
+    internal static func == (lhs: QueryPlanInspectorSource, rhs: QueryPlanInspectorSource) -> Bool {
+        lhs.state === rhs.state && lhs.plan.rootNode.id == rhs.plan.rootNode.id
+    }
 }
 
 // The structure editor on screen, compared by identity. The inspector observes the editor itself, so a selection

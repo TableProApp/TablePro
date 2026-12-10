@@ -198,7 +198,7 @@ pub fn rows(events: &[ResultEvent]) -> Vec<Vec<Value>> {
     events
         .iter()
         .filter_map(|event| match event {
-            ResultEvent::Rows(rows) => Some(rows.clone()),
+            ResultEvent::Rows(batch) => Some(batch.rows().collect::<Vec<_>>()),
             _ => None,
         })
         .flatten()

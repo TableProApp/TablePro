@@ -11,6 +11,8 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
     case rateLimited
     case server
     case signedOut
+    // A license key's sign-in, which the server takes no team secret or key from.
+    case licenseKeySignIn
     // No seat, the team's plan lacks team_library, or the team is gone: the library is not this account's to read.
     case unreadable
     case writeForbidden
@@ -33,9 +35,11 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
             self = .rateLimited
         case "sync.server", "sync.restore_check_unavailable", "sync.idempotency_in_progress":
             self = .server
-        case "sync.signed_out", "sync.interactive_sign_in_required", "sync.device_removed",
-             "sync.team_library.signed_in_changed", "sync.team_library.other_owner":
+        case "sync.signed_out", "sync.device_removed", "sync.team_library.signed_in_changed",
+             "sync.team_library.other_owner":
             self = .signedOut
+        case "sync.interactive_sign_in_required":
+            self = .licenseKeySignIn
         case "sync.feature_required", "sync.seat_required", "sync.team_library.unknown_team":
             self = .unreadable
         case "sync.team_library.not_writable", "role", "library_write_forbidden":
@@ -46,7 +50,7 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
             self = .deletePending
         case "sync.unimplemented", "sync.not_allowed":
             self = .unavailable
-        case "sync.state.wrong_identity", "sync.state.integrity":
+        case "sync.state.wrong_identity", "sync.state.integrity", "sync.state.newer_format":
             self = .stateUnreadable
         default:
             self = .refused
@@ -67,6 +71,7 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
         case .rateLimited: "rateLimited"
         case .server: "server"
         case .signedOut: "signedOut"
+        case .licenseKeySignIn: "licenseKeySignIn"
         case .unreadable: "unreadable"
         case .writeForbidden: "writeForbidden"
         case .licenseExpired: "licenseExpired"
@@ -82,8 +87,8 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
         switch self {
         case .offline, .rateLimited, .server:
             true
-        case .signedOut, .unreadable, .writeForbidden, .licenseExpired, .refused, .deletePending, .stateUnreadable,
-             .unavailable:
+        case .signedOut, .licenseKeySignIn, .unreadable, .writeForbidden, .licenseExpired, .refused, .deletePending,
+             .stateUnreadable, .unavailable:
             false
         }
     }

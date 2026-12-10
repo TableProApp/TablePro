@@ -27,7 +27,11 @@ internal final class SyncProviderPolicy {
             .receive(on: DispatchQueue.main)
             .sink { [weak settings] snapshot, _ in
                 guard let settings else { return }
-                let provider = Self.settledProvider(settings.sync.provider, under: snapshot)
+                let provider = Self.settledProvider(
+                    settings.sync.provider,
+                    under: snapshot,
+                    movesFromICloud: AppStorageEnvironment.shared.defaults.string(forKey: SyncEngineHost.icloudAccountKey) != nil
+                )
                 guard provider != settings.sync.provider else { return }
                 settings.sync.provider = provider
             }
@@ -53,13 +57,17 @@ internal final class SyncProviderPolicy {
     }
 
     // The provider the profile leaves this Mac on. A forced iCloud is taken as the person would pick it, and one taken
-    // away goes off. A move waits for the person: a forced TablePro Sync leaves a Mac that is not on it off until the
-    // move or first upload they confirm has run, and a forced iCloud leaves a Mac on TablePro Sync where it is until
-    // they confirm the move back and what it deletes on iCloud (core ADRs 0054 and 0055). Whether a server takes this
-    // Mac's data never changes what is stored: a server's answer moves no provider (core ADR 0051, Policies).
+    // away goes off. A move waits for the person, and the stored provider keeps where the data is until then: a forced
+    // TablePro Sync leaves a Mac on iCloud there, with iCloud stopped by the profile, until they confirm the move from
+    // it, and a Mac that is off stays off until they confirm the first upload. A forced iCloud leaves a Mac on TablePro
+    // Sync where it is until they confirm the move back and what it deletes on iCloud (core ADRs 0054, 0055 and 0104).
+    // `movesFromICloud` says the Mac has an iCloud state file to move from; one that never synced with iCloud has
+    // nothing there, and goes off for the first upload. Whether a server takes this Mac's data never changes what is
+    // stored: a server's answer moves no provider (core ADR 0051, Policies).
     nonisolated static func settledProvider(
         _ provider: SyncProviderSetting,
-        under snapshot: ManagedPolicySnapshot
+        under snapshot: ManagedPolicySnapshot,
+        movesFromICloud: Bool
     ) -> SyncProviderSetting {
         let settled = SyncProviderSetting(settledSyncProvider(
             policy: snapshot.coreArgument,
@@ -70,7 +78,9 @@ internal final class SyncProviderPolicy {
         switch (provider, settled) {
         case (.tableproSync, .iCloud):
             return .tableproSync
-        case (.off, .tableproSync), (.iCloud, .tableproSync):
+        case (.iCloud, .tableproSync):
+            return movesFromICloud ? .iCloud : .off
+        case (.off, .tableproSync):
             return .off
         default:
             return settled

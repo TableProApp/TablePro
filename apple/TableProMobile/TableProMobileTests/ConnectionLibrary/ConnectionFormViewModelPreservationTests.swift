@@ -56,15 +56,18 @@ struct ConnectionFormViewModelPreservationTests {
         #expect(!viewModel.buildConnection().isReadOnly)
     }
 
-    @Test("Picking a tag replaces only the tag the form shows")
+    @Test("Tag edits keep the record's order, drop what was removed, add what is new, and never bring back a tag removed elsewhere")
     func tagSelection() {
-        let shown = UUID()
-        let other = UUID()
+        let first = UUID()
+        let second = UUID()
         let picked = UUID()
+        let elsewhere = UUID()
 
-        #expect(ConnectionFormEdits.tagIds(selecting: picked, over: [shown, other]) == [picked, other])
-        #expect(ConnectionFormEdits.tagIds(selecting: nil, over: [shown, other]) == [other])
-        #expect(ConnectionFormEdits.tagIds(selecting: other, over: [shown, other]) == [other])
-        #expect(ConnectionFormEdits.tagIds(selecting: shown, over: []) == [shown])
+        #expect(ConnectionFormEdits.tagIds([first, second, picked], from: [first, second], over: [first, second]) == [first, second, picked])
+        #expect(ConnectionFormEdits.tagIds([second], from: [first, second], over: [first, second]) == [second])
+        #expect(ConnectionFormEdits.tagIds([first], from: [first], over: [elsewhere, first]) == [elsewhere, first])
+        #expect(ConnectionFormEdits.tagIds([picked, first], from: [first], over: [first]) == [first, picked])
+        #expect(ConnectionFormEdits.tagIds([first], from: [], over: [first, first]) == [first])
+        #expect(ConnectionFormEdits.tagIds([first, second, picked], from: [first, second], over: [second]) == [second, picked])
     }
 }

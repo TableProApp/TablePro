@@ -129,25 +129,6 @@ struct GeometryFieldModeTests {
         #expect(latch.mode == .text)
     }
 
-    // MARK: - The window
-
-    /// The map window takes the text alone, so a NULL field or several values would open on
-    /// "not in a format the map can read".
-    @Test("Map mode opens the window only for a value that draws")
-    func mapModeOpensTheWindowOnlyWhenDrawable() {
-        #expect(GeometryFieldView.canOpenWindow(in: .map, preview: drawable))
-        #expect(!GeometryFieldView.canOpenWindow(in: .map, preview: .unavailable(.null)))
-        #expect(!GeometryFieldView.canOpenWindow(in: .map, preview: .unavailable(.multipleValues)))
-        #expect(!GeometryFieldView.canOpenWindow(in: .map, preview: .unavailable(.unsupportedType("TIN"))))
-        #expect(!GeometryFieldView.canOpenWindow(in: .map, preview: nil))
-    }
-
-    @Test("Text mode's window does not wait on the map")
-    func textModeWindowIgnoresThePreview() {
-        #expect(GeometryFieldView.canOpenWindow(in: .text, preview: nil))
-        #expect(GeometryFieldView.canOpenWindow(in: .text, preview: .unavailable(.null)))
-    }
-
     @Test("A field on Text never needs its value read")
     func textModeReadsNothing() {
         var latch = ModeLatch()

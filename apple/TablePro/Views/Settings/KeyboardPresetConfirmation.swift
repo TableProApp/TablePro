@@ -42,7 +42,7 @@ enum KeyboardPresetConfirmation {
         let message = customizedCount == 1
             ? String(localized: "The shortcut you changed is replaced.")
             : String(format: String(localized: "The %lld shortcuts you changed are replaced."), customizedCount)
-        return await AlertHelper.confirmDestructive(
+        return await AlertHelper.confirm(
             title: String(format: String(localized: "Use %@ Shortcuts?"), name),
             message: message,
             confirmButton: String(localized: "Replace"),

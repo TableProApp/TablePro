@@ -47,30 +47,18 @@ struct WorkspacePanesFirewallTests {
         }
     }
 
-    @Test("Agent mode's rail and conversation are panes of their own, beside the browse ones")
-    func agentPanesAreStoredBesideTheOthers() {
-        let panes = WorkspacePanes()
-        let labels = Set(Self.storedPanes(of: panes).map(\.label))
-
-        #expect(labels.isSuperset(of: ["agentRail", "agentConversation", "agentResult", "sidebar", "detail"]))
-        #expect(panes.agentRail !== panes.sidebar)
-        #expect(panes.agentConversation !== panes.detail)
-    }
-
     @Test("Every stored pane publishes no size of its own")
     func everyStoredPaneCarriesTheFirewall() {
         let panes = WorkspacePanes()
         let stored = Self.storedPanes(of: panes)
 
-        #expect(stored.count >= 7)
+        #expect(stored.count >= 4)
         for entry in stored {
             #expect(entry.pane.sizingOptions.isEmpty, "\(entry.label) would publish its content's minimum width")
         }
     }
 
-    /// Mounted in a window first, because a pane nothing ever laid out has nothing to dismantle and
-    /// would pass having proved nothing.
-    @Test("Teardown dismantles and unparents every stored pane, Agent mode's included")
+    @Test("Teardown dismantles and unparents every stored pane")
     func teardownReachesEveryStoredPane() throws {
         let panes = WorkspacePanes()
         let stored = Self.storedPanes(of: panes)
@@ -110,15 +98,5 @@ struct WorkspacePanesFirewallTests {
             #expect(entry.pane.view.superview == nil, "\(entry.label) stayed in the window")
             #expect(entry.pane.parent == nil, "\(entry.label) stayed a child")
         }
-    }
-
-    @Test("Each column draws its browse pane while browsing and its agent pane in Agent mode")
-    func columnPaneFollowsTheMode() {
-        let panes = WorkspacePanes()
-
-        #expect(panes.sidebarPane(for: .browse) === panes.sidebar)
-        #expect(panes.sidebarPane(for: .agent) === panes.agentRail)
-        #expect(panes.detailPane(for: .browse) === panes.detail)
-        #expect(panes.detailPane(for: .agent) === panes.agentConversation)
     }
 }

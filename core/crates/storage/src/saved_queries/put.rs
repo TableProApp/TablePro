@@ -1,6 +1,6 @@
 // Records a pull, a move from iCloud or the Mac's own store bring, each under its own id. Two of them,
 // or one of them and one this store holds, can meet in one place under one name or one keyword; every
-// device settles that the same way (core ADR 0052, Collisions).
+// device settles that the same way (core ADR 0052, Collisions; 0098).
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -10,7 +10,7 @@ use sqlx::{AssertSqlSafe, SqliteConnection};
 use uuid::Uuid;
 
 use crate::StorageError;
-use crate::name_rules;
+use crate::name_rules::{self, numbered_names};
 use crate::unix_time::to_unix_millis;
 
 use super::folders::{SavedQueryFolder, name_key};
@@ -34,20 +34,8 @@ pub(super) fn holds_first(left: (i64, Uuid), right: (i64, Uuid)) -> Ordering {
         .then_with(|| left.1.as_bytes().cmp(right.1.as_bytes()))
 }
 
-// `<name> (2)`, `<name> (3)` and on, the first that nobody in the place holds.
-pub(crate) fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
-    let mut number: u64 = 2;
-    loop {
-        let candidate = format!("{name} ({number})");
-        if !taken(&candidate) {
-            return candidate;
-        }
-        number += 1;
-    }
-}
-
 // A keyword with no connection expands in every connection, so it meets every other.
-fn scopes_meet(left: Option<&str>, right: Option<&str>) -> bool {
+pub(super) fn scopes_meet(left: Option<&str>, right: Option<&str>) -> bool {
     left.is_none() || right.is_none() || left == right
 }
 
@@ -88,7 +76,8 @@ pub(super) async fn put_queries(
     for query in &incoming {
         take_query(&mut world, query);
     }
-    settle_query_names(&mut world);
+    let arriving: HashSet<Uuid> = incoming.iter().map(|query| query.id).collect();
+    settle_query_names(&mut world, &arriving);
     let touched: HashSet<String> = incoming
         .iter()
         .filter_map(|query| world.get(&query.id)?.keyword.as_deref().map(keyword_key))
@@ -167,17 +156,23 @@ async fn write_queries(
         .collect();
     delete_rows(database, "saved_queries", &replaced).await?;
     let stamp = to_unix_millis(now);
-    for query in world
+    let changed: Vec<&Query> = world
         .values()
         .filter(|query| query.settled && !incoming_ids.contains(&query.id))
-    {
-        sqlx::query("UPDATE saved_queries SET name = ?, keyword = ?, updated_at = ? WHERE id = ?")
-            .bind(&query.name)
-            .bind(&query.keyword)
-            .bind(stamp)
-            .bind(query.rowid)
-            .execute(&mut *database)
-            .await?;
+        .collect();
+    let rows: Vec<i64> = changed.iter().filter_map(|query| query.rowid).collect();
+    if !rows.is_empty() {
+        set_aside(database, "saved_queries", &rows).await?;
+        for query in changed {
+            sqlx::query("UPDATE temp.settled SET name = ?, keyword = ?, updated_at = ? WHERE id = ?")
+                .bind(&query.name)
+                .bind(&query.keyword)
+                .bind(stamp)
+                .bind(query.rowid)
+                .execute(&mut *database)
+                .await?;
+        }
+        put_back(database, "saved_queries").await?;
     }
     for query in incoming {
         let Some(settled) = world.get(&query.id) else {
@@ -208,31 +203,29 @@ async fn write_queries(
     Ok(())
 }
 
-// The store holds no two queries of one connection, or of none, under one name, so every pair here
-// has one of the incoming in it.
-fn settle_query_names(world: &mut BTreeMap<Uuid, Query>) {
-    let mut places: BTreeMap<(Option<String>, String), Contenders> = BTreeMap::new();
-    let mut held: HashMap<Option<String>, HashSet<String>> = HashMap::new();
+// The store holds no two queries of one connection, or of none, under one name, so a collision has one of the
+// incoming in it.
+fn settle_query_names(world: &mut BTreeMap<Uuid, Query>, arriving: &HashSet<Uuid>) {
+    let mut places: BTreeMap<Option<String>, Contenders> = BTreeMap::new();
     for query in world.values() {
         places
-            .entry((query.owner.clone(), query.name.clone()))
+            .entry(query.owner.clone())
             .or_default()
             .push((query.created_at, query.id));
-        held.entry(query.owner.clone()).or_default().insert(query.name.clone());
     }
-    for ((owner, name), mut contenders) in places {
-        if contenders.len() < 2 {
-            continue;
-        }
+    let mut renamed = Vec::new();
+    for mut contenders in places.into_values() {
         contenders.sort_by(|left, right| holds_first(*left, *right));
-        let taken = held.entry(owner).or_default();
-        for (_, id) in contenders.into_iter().skip(1) {
-            let renamed = free_name(&name, |candidate| taken.contains(candidate));
-            taken.insert(renamed.clone());
-            if let Some(query) = world.get_mut(&id) {
-                query.name = renamed;
-                query.settled = true;
-            }
+        let ranked: Vec<(Uuid, &str)> = contenders
+            .iter()
+            .filter_map(|(_, id)| Some((*id, world.get(id)?.name.as_str())))
+            .collect();
+        renamed.extend(numbered_names(&ranked, str::to_owned, |id| arriving.contains(&id)));
+    }
+    for (id, name) in renamed {
+        if let Some(query) = world.get_mut(&id) {
+            query.name = name;
+            query.settled = true;
         }
     }
 }
@@ -293,6 +286,35 @@ pub(super) async fn put_folders(
     if names.iter().any(String::is_empty) {
         return Err(StorageError::EmptyName);
     }
+    let mut world = stored_folders(database).await?;
+    for (folder, name) in incoming.iter().zip(names) {
+        let rowid = world.get(&folder.id).and_then(|held| held.rowid);
+        world.insert(
+            folder.id,
+            Folder {
+                rowid,
+                id: folder.id,
+                owner: folder.connection_id.map(|id| id.to_string()),
+                parent: folder.parent_id,
+                settled: name != folder.name,
+                name,
+                created_at: to_unix_millis(folder.created_at),
+            },
+        );
+    }
+    let ids: Vec<Uuid> = incoming.iter().map(|folder| folder.id).collect();
+    break_cycles(&mut world, &ids);
+    lift_deep_folders(&mut world, &ids);
+    settle_folder_names(&mut world, &ids);
+    write_folders(database, &world, &incoming, now).await?;
+    Ok(world
+        .values()
+        .filter(|folder| folder.settled)
+        .map(|folder| folder.id)
+        .collect())
+}
+
+async fn stored_folders(database: &mut SqliteConnection) -> Result<BTreeMap<Uuid, Folder>, StorageError> {
     let stored: Vec<StoredFolder> = sqlx::query_as(
         "SELECT id, record_id, connection_id, parent_record_id, name, created_at FROM saved_query_folders",
     )
@@ -317,26 +339,15 @@ pub(super) async fn put_folders(
             },
         );
     }
-    for (folder, name) in incoming.iter().zip(names) {
-        let rowid = world.get(&folder.id).and_then(|held| held.rowid);
-        world.insert(
-            folder.id,
-            Folder {
-                rowid,
-                id: folder.id,
-                owner: folder.connection_id.map(|id| id.to_string()),
-                parent: folder.parent_id,
-                settled: name != folder.name,
-                name,
-                created_at: to_unix_millis(folder.created_at),
-            },
-        );
-    }
-    let ids: Vec<Uuid> = incoming.iter().map(|folder| folder.id).collect();
-    break_cycles(&mut world, &ids);
-    lift_deep_folders(&mut world, &ids);
-    settle_folder_names(&mut world);
+    Ok(world)
+}
 
+async fn write_folders(
+    database: &mut SqliteConnection,
+    world: &BTreeMap<Uuid, Folder>,
+    incoming: &[SavedQueryFolder],
+    now: SystemTime,
+) -> Result<(), StorageError> {
     let incoming_ids: HashSet<Uuid> = incoming.iter().map(|folder| folder.id).collect();
     let replaced: Vec<i64> = incoming
         .iter()
@@ -344,19 +355,29 @@ pub(super) async fn put_folders(
         .collect();
     delete_rows(database, "saved_query_folders", &replaced).await?;
     let stamp = to_unix_millis(now);
-    for folder in world
+    let changed: Vec<&Folder> = world
         .values()
         .filter(|folder| folder.settled && !incoming_ids.contains(&folder.id))
-    {
-        sqlx::query("UPDATE saved_query_folders SET name = ?, parent_record_id = ?, updated_at = ? WHERE id = ?")
+        .collect();
+    let rows: Vec<i64> = changed.iter().filter_map(|folder| folder.rowid).collect();
+    if !rows.is_empty() {
+        set_aside(database, "saved_query_folders", &rows).await?;
+        // The rules only ever lift a held folder to the top, so a parent it keeps stays as stored.
+        for folder in changed {
+            sqlx::query(
+                "UPDATE temp.settled SET name = ?, \
+                 parent_record_id = CASE WHEN ? THEN NULL ELSE parent_record_id END, updated_at = ? WHERE id = ?",
+            )
             .bind(&folder.name)
-            .bind(folder.parent.map(|id| id.to_string()))
+            .bind(folder.parent.is_none())
             .bind(stamp)
             .bind(folder.rowid)
             .execute(&mut *database)
             .await?;
+        }
+        put_back(database, "saved_query_folders").await?;
     }
-    for folder in &incoming {
+    for folder in incoming {
         let Some(settled) = world.get(&folder.id) else {
             continue;
         };
@@ -379,11 +400,40 @@ pub(super) async fn put_folders(
         .execute(&mut *database)
         .await?;
     }
-    Ok(world
-        .values()
-        .filter(|folder| folder.settled)
-        .map(|folder| folder.id)
-        .collect())
+    Ok(())
+}
+
+// Two held rows can trade names in one write, and an update in place would meet the name the other still holds, as
+// SQLite checks a unique index row by row. The rows the rules change wait in `temp.settled`, out of the table and its
+// indexes, while their new values are written there, and `put_back` returns them under their rowids.
+async fn set_aside(database: &mut SqliteConnection, table: &str, rows: &[i64]) -> Result<(), StorageError> {
+    sqlx::query(AssertSqlSafe(format!(
+        "CREATE TEMP TABLE settled AS SELECT * FROM main.{table} WHERE 0"
+    )))
+    .execute(&mut *database)
+    .await?;
+    for chunk in rows.chunks(IDS_PER_STATEMENT) {
+        let sql = format!(
+            "INSERT INTO temp.settled SELECT * FROM main.{table} WHERE id IN ({})",
+            vec!["?"; chunk.len()].join(",")
+        );
+        let mut statement = sqlx::query(AssertSqlSafe(sql));
+        for id in chunk {
+            statement = statement.bind(id);
+        }
+        statement.execute(&mut *database).await?;
+    }
+    delete_rows(database, table, rows).await
+}
+
+async fn put_back(database: &mut SqliteConnection, table: &str) -> Result<(), StorageError> {
+    sqlx::query(AssertSqlSafe(format!(
+        "INSERT INTO main.{table} SELECT * FROM temp.settled"
+    )))
+    .execute(&mut *database)
+    .await?;
+    sqlx::query("DROP TABLE temp.settled").execute(&mut *database).await?;
+    Ok(())
 }
 
 // The folders on the cycle above `start`, if its parents lead back into one. A parent this store does not hold
@@ -442,30 +492,28 @@ fn lift_deep_folders(world: &mut BTreeMap<Uuid, Folder>, incoming: &[Uuid]) {
 
 type FolderPlace = (Option<String>, Option<Uuid>);
 
-fn settle_folder_names(world: &mut BTreeMap<Uuid, Folder>) {
-    let mut places: BTreeMap<(FolderPlace, String), Contenders> = BTreeMap::new();
-    let mut held: HashMap<FolderPlace, HashSet<String>> = HashMap::new();
+// A folder arrives in a place when it is pulled there or lifted there out of a cycle or past the depth cap.
+fn settle_folder_names(world: &mut BTreeMap<Uuid, Folder>, incoming: &[Uuid]) {
+    let mut places: BTreeMap<FolderPlace, Contenders> = BTreeMap::new();
     for folder in world.values() {
-        let place = (folder.owner.clone(), folder.parent);
         places
-            .entry((place.clone(), name_key(&folder.name)))
+            .entry((folder.owner.clone(), folder.parent))
             .or_default()
             .push((folder.created_at, folder.id));
-        held.entry(place).or_default().insert(name_key(&folder.name));
     }
-    for ((place, _), mut contenders) in places {
-        if contenders.len() < 2 {
-            continue;
-        }
+    let arriving = |id: Uuid| incoming.contains(&id) || world.get(&id).is_some_and(|folder| folder.settled);
+    let mut renamed = Vec::new();
+    for mut contenders in places.into_values() {
         contenders.sort_by(|left, right| holds_first(*left, *right));
-        let taken = held.entry(place).or_default();
-        for (_, id) in contenders.into_iter().skip(1) {
-            let Some(folder) = world.get_mut(&id) else {
-                continue;
-            };
-            let renamed = free_name(&folder.name, |candidate| taken.contains(&name_key(candidate)));
-            taken.insert(name_key(&renamed));
-            folder.name = renamed;
+        let ranked: Vec<(Uuid, &str)> = contenders
+            .iter()
+            .filter_map(|(_, id)| Some((*id, world.get(id)?.name.as_str())))
+            .collect();
+        renamed.extend(numbered_names(&ranked, name_key, arriving));
+    }
+    for (id, name) in renamed {
+        if let Some(folder) = world.get_mut(&id) {
+            folder.name = name;
             folder.settled = true;
         }
     }

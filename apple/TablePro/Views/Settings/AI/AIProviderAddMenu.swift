@@ -114,6 +114,7 @@ struct AIProviderAddMenuButton: View {
         .buttonStyle(.bordered)
         .fixedSize()
         .accessibilityIdentifier("settings-ai-add-provider")
+        .menuAccessibilityLabel(String(localized: "Add Provider"))
     }
 
     private func items(_ choices: [AIProviderAddChoice]) -> some View {

@@ -5,8 +5,8 @@
 
 import SwiftUI
 
-/// Reasoning text arrives through the same 50 ms flush as the reply, which already coalesces it, so it is shown as it
-/// comes. A debounce on top of the flush, longer than the flush, restarted on every one and never fired.
+// Shown as it comes: the reply's 50 ms flush already coalesces it, and a longer debounce on top never fired. Open while
+// it streams, closed once it settles, one symbol throughout.
 struct AIChatReasoningBlockView: View {
     let block: ReasoningBlock
     let isStreaming: Bool
@@ -37,7 +37,7 @@ struct AIChatReasoningBlockView: View {
         } label: {
             Label(
                 isStreaming ? String(localized: "Reasoning…") : String(localized: "Reasoning"),
-                systemImage: isStreaming ? "ellipsis.bubble" : "lightbulb"
+                systemImage: "lightbulb"
             )
             .font(.caption)
             .foregroundStyle(.secondary)

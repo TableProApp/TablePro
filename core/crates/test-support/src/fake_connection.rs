@@ -11,6 +11,7 @@ use tablepro_core::{
     CallOptions, ColumnInfo, CommitResolution, CommitToken, Connection, DriverError, EditorSession,
     EditorSessionOptions, ErrorCategory, ForeignKeyInfo, IndexInfo, LinkState, LinkWatch, QueryResult, ReadStatement,
     ResultSink, RowLimit, ServerInfo, SinkFlow, StreamSummary, TableRef, TimeoutPhase, WriteBatch, WriteReport,
+    send_query_result,
 };
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -121,13 +122,17 @@ impl FakeConnection {
     where
         T: Clone,
     {
-        CallCounters::record(counter);
-        lock(&self.calls).push(ObservedCall {
-            method,
-            cancel: options.cancel().clone(),
-            deadline: options.deadline(),
-            sql: sql.map(str::to_owned),
-        });
+        {
+            let mut calls = lock(&self.calls);
+            calls.push(ObservedCall {
+                method,
+                cancel: options.cancel().clone(),
+                deadline: options.deadline(),
+                sql: sql.map(str::to_owned),
+            });
+            // Counted under the lock, so a test on another thread that sees the count also sees the call.
+            CallCounters::record(counter);
+        }
         if self.closed.is_cancelled() {
             CallCounters::record(&self.counters.stopped);
             return Err(DriverError::Cancelled);
@@ -399,12 +404,14 @@ impl Connection for FakeConnection {
         .await
     }
 
-    async fn query_bound(
+    // Answers from the `query_bound` script and counts as it: the provided `query_bound` reads through here.
+    async fn stream_bound(
         &self,
         statement: &Statement,
         limit: RowLimit,
+        sink: &mut dyn ResultSink,
         options: CallOptions,
-    ) -> Result<QueryResult, DriverError> {
+    ) -> Result<(), DriverError> {
         let counter = &self.counters.query_bound;
         let result = self
             .answer(
@@ -416,7 +423,7 @@ impl Connection for FakeConnection {
                 TimeoutPhase::Statement,
             )
             .await?;
-        Ok(apply_limit(result, limit))
+        send_query_result(apply_limit(result, limit), sink).await
     }
 
     async fn count_rows(&self, statement: &Statement, options: CallOptions) -> Result<u64, DriverError> {

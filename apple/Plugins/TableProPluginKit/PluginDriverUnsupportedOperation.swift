@@ -37,7 +37,7 @@ public enum PluginDriverUnsupportedOperation: Error, LocalizedError, Sendable {
         case .explainPlan:
             return String(localized: "This driver cannot explain a statement")
         case .importExportedDatabase:
-            return String(localized: "This driver cannot restore an exported folder. Update it in Settings > Extensions.")
+            return String(localized: "This driver cannot restore an exported folder. Update it in Settings > Plugins.")
         case .copyFromStandardInput:
             return String(localized: "This driver cannot send rows to COPY FROM STDIN.")
         }

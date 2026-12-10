@@ -27,8 +27,8 @@ final class QueryPlanResultUITests: UITestCase {
             zoomOut.click()
             expectZoom(level, on: zoomLevel)
         }
-        // Diagram mode shows a step's details in a popover, so the search starts at the app.
-        let detail = app.descendants(matching: .any).matching(identifier: "query-plan-detail-pane").firstMatch
+        // A selected step's details open in the window's inspector.
+        let detail = window.descendants(matching: .any).matching(identifier: "query-plan-detail-pane").firstMatch
         XCTAssertFalse(detail.exists, "No step is open before one is clicked")
         let step = try XCTUnwrap(stepWellInside(canvas), "The plan must publish its steps as buttons")
         XCTAssertTrue(
@@ -36,7 +36,7 @@ final class QueryPlanResultUITests: UITestCase {
             "A pointer query must find the step, or VoiceOver cannot read it under the pointer"
         )
         step.click()
-        XCTAssertTrue(detail.waitToExist(timeout: 5), "A click on a step in a zoomed-out diagram must open its details")
+        XCTAssertTrue(detail.waitToExist(timeout: 5), "A click on a step in a zoomed-out diagram must show its details in the inspector")
 
         // A tab group on macOS 27, where the switcher takes the tabs role, and a radio group before it.
         let modes = window.descendants(matching: .any)["query-plan-mode-picker"].firstMatch

@@ -7,6 +7,7 @@ import os
 import SwiftUI
 import TableProPluginKit
 
+// Saves at once, as it always has: a sequence's settings are not a staged schema edit.
 struct EditSequenceSheet: View {
     private static let logger = Logger(subsystem: "com.TablePro", category: "EditSequenceSheet")
 
@@ -27,15 +28,19 @@ struct EditSequenceSheet: View {
     @State private var saveError: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SequenceSheetHeader(title: String(localized: "Edit Sequence"), subject: target.qualifiedName)
-            Divider()
+        DialogScaffold(
+            String(localized: "Edit Sequence"),
+            lead: target.qualifiedName,
+            primary: DialogAction(
+                String(localized: "Save Sequence"),
+                isEnabled: !isSaving && hasChanges && statement != nil,
+                identifier: "edit-sequence-save"
+            ) { Task { await save() } },
+            cancel: DialogAction(String(localized: "Cancel")) { dismiss() }
+        ) {
             content
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            Divider()
-            buttonBar
         }
-        .frame(width: 480, height: 560)
+        .fittedSheet(minWidth: 440, idealWidth: 520, minHeight: 540, idealHeight: 580)
         .task { await load() }
     }
 
@@ -51,6 +56,11 @@ struct EditSequenceSheet: View {
         return false
     }
 
+    private var hasChanges: Bool {
+        guard case .success(let settings) = draft?.settings else { return false }
+        return settings != details?.settings
+    }
+
     private var statement: String? {
         guard let details, case .success(let settings) = draft?.settings,
               let driver = DatabaseManager.shared.driver(for: connection.id)
@@ -62,68 +72,68 @@ struct EditSequenceSheet: View {
     private var content: some View {
         switch phase {
         case .loading:
-            ProgressView()
-                .controlSize(.small)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            StatePane(.loading(PaneState.Loading(title: String(localized: "Reading the Sequence…"))))
+                .frame(minHeight: 160)
         case .loadFailed(let message):
-            UnavailableStateView {
-                Label("Sequence Unavailable", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(message)
-            } actions: {
-                Button("Try Again") {
-                    Task { await load() }
-                }
-            }
+            StatePane(.failed(PaneState.Failure(
+                title: String(localized: "Couldn't Read the Sequence"),
+                message: message,
+                primary: PaneAction(String(localized: "Try Again")) { Task { await load() } }
+            )))
+            .frame(minHeight: 160)
         case .editing(let details), .saving(let details):
             form(details)
         }
     }
 
     private func form(_ details: PluginSequenceDetails) -> some View {
-        Form {
-            Section {
-                if let dataType = details.dataType {
-                    LabeledContent(String(localized: "Data type"), value: dataType)
-                }
-                if let start = details.startValue {
-                    LabeledContent(String(localized: "Start"), value: String(start))
-                }
-                LabeledContent(
-                    String(localized: "Next value"),
-                    value: details.nextValue.map { String($0) } ?? String(localized: "Unknown")
-                )
-                if let owner = SequenceSheetHeader.owner(of: details) {
-                    LabeledContent(String(localized: "Owned by"), value: owner)
-                }
-            }
-            if draft != nil {
+        VStack(alignment: .leading, spacing: 0) {
+            Form {
                 Section {
-                    TextField(String(localized: "Increment"), text: field(\.increment))
-                    TextField(String(localized: "Minimum"), text: field(\.minValue))
-                    TextField(String(localized: "Maximum"), text: field(\.maxValue))
-                    TextField(String(localized: "Cache"), text: field(\.cacheSize))
-                    Toggle(String(localized: "Cycle"), isOn: cycles)
-                    if let message = problem ?? saveError {
-                        NoticeLabel(message, severity: .error)
-                            .textSelection(.enabled)
+                    if let dataType = details.dataType {
+                        LabeledContent(String(localized: "Data Type"), value: dataType)
+                    }
+                    if let start = details.startValue {
+                        LabeledContent(String(localized: "Start"), value: String(start))
+                    }
+                    LabeledContent(
+                        String(localized: "Next Value"),
+                        value: details.nextValue.map { String($0) } ?? String(localized: "Unknown")
+                    )
+                    if let owner = SequenceSheetHeader.owner(of: details) {
+                        LabeledContent(String(localized: "Owned By"), value: owner)
                     }
                 }
-                Section(String(localized: "SQL Preview")) {
-                    HighlightedSQLTextView(
-                        sql: statement ?? "",
-                        databaseType: connection.type,
-                        lineLayout: .fitted(maxLines: 4)
-                    )
-                }
-            } else {
-                Section {
-                    Text("This sequence's settings could not be read, so they cannot be changed here.")
-                        .foregroundStyle(.secondary)
+                if draft != nil {
+                    Section {
+                        TextField(String(localized: "Increment"), text: field(\.increment), prompt: Text(verbatim: "1"))
+                        TextField(String(localized: "Minimum"), text: field(\.minValue), prompt: Text(String(localized: "Required")))
+                        TextField(String(localized: "Maximum"), text: field(\.maxValue), prompt: Text(String(localized: "Required")))
+                        TextField(String(localized: "Cache"), text: field(\.cacheSize), prompt: Text(verbatim: "1"))
+                        Toggle(String(localized: "Cycle"), isOn: cycles)
+                        if let message = problem ?? saveError {
+                            NoticeLabel(message, severity: .error)
+                                .textSelection(.enabled)
+                        }
+                    }
+                } else {
+                    Section {
+                        Text("This sequence's settings couldn't be read, so they can't be changed here.")
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
+            .formStyle(.grouped)
+            if hasChanges, let statement {
+                CodeViewer(
+                    statement,
+                    databaseType: connection.type,
+                    layout: .preview(maxLines: 6),
+                    accessibilityIdentifier: "edit-sequence-preview"
+                )
+                .padding(.horizontal)
+            }
         }
-        .formStyle(.grouped)
         .disabled(isSaving)
     }
 
@@ -144,28 +154,6 @@ struct EditSequenceSheet: View {
             get: { draft?.cycles ?? false },
             set: { draft?.cycles = $0 }
         )
-    }
-
-    private var buttonBar: some View {
-        HStack {
-            if isSaving {
-                ProgressView()
-                    .controlSize(.small)
-            }
-            Spacer()
-            Button(String(localized: "Cancel")) {
-                dismiss()
-            }
-            .keyboardShortcut(.cancelAction)
-            Button(String(localized: "Save")) {
-                Task { await save() }
-            }
-            .keyboardShortcut(.defaultAction)
-            .disabled(isSaving || statement == nil)
-            .accessibilityIdentifier("edit-sequence-save")
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
     }
 
     private func load() async {

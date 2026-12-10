@@ -4,16 +4,18 @@ use serde_json::{Value, json};
 use tablepro_keys::encoding::{KeyPurpose, TeamId, Version};
 use tablepro_records::Kind;
 use tablepro_sync::api::control::SyncControl;
-use tablepro_sync::api::ids::{KindName, ScopeName};
-use tablepro_sync::api::key_flows::{ArrivalOrder, KeyChangeSet, PushBackVerdict};
+use tablepro_sync::api::error::SyncError;
+use tablepro_sync::api::ids::{EpochId, KindName, ScopeName};
+use tablepro_sync::api::key_flows::{ArrivalOrder, KeyChangeSet, LockCause, PushBackVerdict};
 use tablepro_sync::api::scopes::Role;
-use tablepro_sync::api::state::{HeldReason, KeyVersionRow, KeyVersionState, Row, RowKey};
-use tablepro_sync::api::transport::{ChangeOutcome, DpopKey};
+use tablepro_sync::api::state::{HeldReason, KeyPendingRow, KeyVersionRow, KeyVersionState, PendingFlow, Row, RowKey};
+use tablepro_sync::api::transport::{ChangeOp, ChangeOutcome, DpopKey, TransportError};
 use tablepro_sync_testing::FakeServer;
 use uuid::Uuid;
 
 use super::harness::{
-    ACCOUNT, Device, DeviceBuilder, KeyEvent, KeyLog, MemoryAdapter, StoreFile, account, connection, id, write,
+    ACCOUNT, Device, DeviceBuilder, KeyEvent, KeyLog, MemoryAdapter, StoreFile, account, connection, id, personal,
+    write,
 };
 
 fn version_id(version: u32) -> String {
@@ -93,6 +95,7 @@ async fn a_delta_page_applies_key_objects_in_order_and_each_envelope_under_the_v
     let keys = Arc::new(KeyLog::default());
     let secrets = envelopes();
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .keys(Arc::clone(&keys))
         .adapter(ScopeName::Personal, Arc::clone(&secrets))
         .build()
@@ -127,6 +130,7 @@ async fn after_a_pushed_rotation_and_a_restart_the_replay_uses_the_version_store
     let server = FakeServer::new();
     let secrets = envelopes();
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .adapter(ScopeName::Personal, Arc::clone(&secrets))
         .build()
         .await;
@@ -143,6 +147,7 @@ async fn after_a_pushed_rotation_and_a_restart_the_replay_uses_the_version_store
 
     let keys = Arc::new(KeyLog::default());
     let restarted = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .state(state)
         .seed(seed)
         .connections(connections.0, connections.1)
@@ -171,6 +176,7 @@ async fn a_snapshot_applies_its_key_objects_as_one_set_once_caught_up_and_its_en
     let keys = Arc::new(KeyLog::default());
     let secrets = envelopes();
     let mini = DeviceBuilder::new(&server, "dev_mini")
+        .personal_key_unserved()
         .keys(Arc::clone(&keys))
         .adapter(ScopeName::Personal, Arc::clone(&secrets))
         .build()
@@ -201,6 +207,7 @@ async fn a_team_roster_is_read_once_its_pull_is_caught_up() {
     server.add_team(team, &[(account(), Role::Owner), (member, Role::Member)]);
     let keys = Arc::new(KeyLog::default());
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .keys(Arc::clone(&keys))
         .build()
         .await;
@@ -226,6 +233,7 @@ async fn a_new_epoch_pushes_key_objects_back_first_and_a_final_refusal_holds_the
     let keys = Arc::new(KeyLog::default());
     let secrets = envelopes();
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .keys(Arc::clone(&keys))
         .adapter(ScopeName::Personal, Arc::clone(&secrets))
         .build()
@@ -236,6 +244,7 @@ async fn a_new_epoch_pushes_key_objects_back_first_and_a_final_refusal_holds_the
     keys.queue_push_back(
         KeyChangeSet {
             scope: ScopeName::Personal,
+            epoch: EpochId(uuid::Uuid::nil()),
             changes: vec![write("key.version", &version_id(2), None, json!({"suite": "tp1"}))],
             proof: DpopKey(Arc::clone(&mac.seed)),
         },
@@ -272,6 +281,7 @@ async fn a_push_back_cut_short_runs_again_before_anything_else_goes_up() {
     let server = FakeServer::new();
     let keys = Arc::new(KeyLog::default());
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .keys(Arc::clone(&keys))
         .build()
         .await;
@@ -279,6 +289,7 @@ async fn a_push_back_cut_short_runs_again_before_anything_else_goes_up() {
     keys.queue_push_back(
         KeyChangeSet {
             scope: ScopeName::Personal,
+            epoch: EpochId(uuid::Uuid::nil()),
             changes: vec![write("key.version", &version_id(1), None, json!({"suite": "tp1"}))],
             proof: DpopKey(Arc::clone(&mac.seed)),
         },
@@ -311,6 +322,7 @@ async fn an_expired_cursor_behind_a_new_epoch_refills() {
     let server = FakeServer::new();
     let keys = Arc::new(KeyLog::default());
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .keys(Arc::clone(&keys))
         .build()
         .await;
@@ -335,6 +347,7 @@ async fn a_team_envelope_waits_while_the_team_is_due_a_rotation() {
     server.add_team(team, &[(account(), Role::Owner)]);
     let secrets = envelopes();
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .adapter(ScopeName::Team(team), Arc::clone(&secrets))
         .build()
         .await;
@@ -382,6 +395,7 @@ async fn a_team_envelope_pulled_before_approval_is_taken_once_the_device_is_appr
     let secrets = envelopes();
     let keys = Arc::new(KeyLog::waiting_for_approval());
     let mini = DeviceBuilder::new(&server, "dev_mini")
+        .personal_key_unserved()
         .unapproved()
         .keys(Arc::clone(&keys))
         .adapter(ScopeName::Team(team), Arc::clone(&secrets))
@@ -439,6 +453,7 @@ async fn a_refill_that_kept_envelopes_unchecked_refills_them_once_the_device_can
     secrets.put(&envelope, json!({"suite": "tp1", "kv": 1, "nonce": "old", "ct": "old"}));
     let keys = Arc::new(KeyLog::waiting_for_approval());
     let mini = DeviceBuilder::new(&server, "dev_mini")
+        .personal_key_unserved()
         .keys(Arc::clone(&keys))
         .adapter(ScopeName::Team(team), Arc::clone(&secrets))
         .build()
@@ -467,6 +482,7 @@ async fn envelopes_held_while_the_key_tables_rebuild_are_read_again_once_the_reb
     let keys = Arc::new(KeyLog::rebuilding());
     let secrets = envelopes();
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .keys(Arc::clone(&keys))
         .adapter(ScopeName::Personal, Arc::clone(&secrets))
         .build()
@@ -525,6 +541,7 @@ async fn an_envelope_the_policy_refused_goes_up_once_password_sync_is_on_again()
     let server = FakeServer::new();
     let secrets = envelopes();
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .adapter(ScopeName::Personal, Arc::clone(&secrets))
         .build()
         .await;
@@ -568,6 +585,7 @@ async fn the_envelope_of_a_connection_kept_on_the_device_is_not_deleted_on_the_s
     let server = FakeServer::new();
     let secrets = envelopes();
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .adapter(ScopeName::Personal, Arc::clone(&secrets))
         .build()
         .await;
@@ -595,10 +613,12 @@ async fn an_envelope_pulled_while_the_store_cannot_read_its_copy_lands_once_it_c
     let server = FakeServer::new();
     let (mac_secrets, other_secrets) = (envelopes(), envelopes());
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .adapter(ScopeName::Personal, Arc::clone(&mac_secrets))
         .build()
         .await;
     let other = DeviceBuilder::new(&server, "dev_other")
+        .personal_key_unserved()
         .adapter(ScopeName::Personal, Arc::clone(&other_secrets))
         .build()
         .await;
@@ -631,6 +651,7 @@ async fn an_envelope_store_seen_for_the_first_time_holds_a_refused_envelope_as_w
     let server = FakeServer::new();
     let other_secrets = envelopes();
     let other = DeviceBuilder::new(&server, "dev_other")
+        .personal_key_unserved()
         .adapter(ScopeName::Personal, Arc::clone(&other_secrets))
         .build()
         .await;
@@ -641,6 +662,7 @@ async fn an_envelope_store_seen_for_the_first_time_holds_a_refused_envelope_as_w
     secrets.without_identity();
     secrets.refuse_value(&envelope_id(1), true);
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .adapter(ScopeName::Personal, Arc::clone(&secrets))
         .build()
         .await;
@@ -655,4 +677,149 @@ async fn an_envelope_store_seen_for_the_first_time_holds_a_refused_envelope_as_w
         "{waiting:?}"
     );
     assert_eq!(secrets.get(&envelope_id(1)), Some(sealed(1)));
+}
+
+// An account rotation's team step fails on the network. The pass still pushes the person's records, then ends with the
+// failure, so the scheduler backs off instead of passing again at once (0100).
+#[tokio::test]
+async fn a_key_flow_the_network_failed_ends_the_pass_once_its_records_went_up() {
+    let server = FakeServer::new();
+    let keys = Arc::new(KeyLog::default());
+    let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
+        .keys(Arc::clone(&keys))
+        .build()
+        .await;
+    let other = Device::new(&server, "dev_other").await;
+    mac.sync().await;
+    let mut txn = mac.state.begin().await.unwrap();
+    txn.put(Row::KeyPending(KeyPendingRow {
+        flow: PendingFlow::AccountRotation {
+            av: Version::new(2).unwrap(),
+        },
+        state: Vec::new(),
+    }))
+    .await
+    .unwrap();
+    txn.commit().await.unwrap();
+    let offline = SyncError::Transport(TransportError::Network {
+        detail: "offline".to_owned(),
+    });
+    keys.fail_next_resume(offline.clone());
+    mac.connections.put(&id(1), connection("Prod"));
+
+    let passed = mac.pass().await;
+    other.sync().await;
+
+    assert_eq!(passed.err(), Some(offline));
+    assert_eq!(other.connections.get(&id(1)), Some(connection("Prod")));
+    assert!(mac.sync.status().problem.is_some());
+}
+
+// The server asks a key flow to wait five minutes, and the records' push then fails on the network: the pass ends with
+// the flow's wait, so the scheduler does not try again sooner than the server asked (0100).
+#[tokio::test]
+async fn a_pass_whose_push_fails_keeps_the_longer_wait_a_key_flow_was_told() {
+    let server = FakeServer::new();
+    let keys = Arc::new(KeyLog::default());
+    let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
+        .keys(Arc::clone(&keys))
+        .build()
+        .await;
+    mac.sync().await;
+    let mut txn = mac.state.begin().await.unwrap();
+    txn.put(Row::KeyPending(KeyPendingRow {
+        flow: PendingFlow::AccountRotation {
+            av: Version::new(2).unwrap(),
+        },
+        state: Vec::new(),
+    }))
+    .await
+    .unwrap();
+    txn.commit().await.unwrap();
+    let limited = SyncError::Transport(TransportError::RateLimited {
+        retry_after_ms: Some(300_000),
+    });
+    keys.fail_next_resume(limited.clone());
+    mac.connections.put(&id(1), connection("Prod"));
+    mac.wire.drop_next_push();
+
+    let passed = mac.pass().await;
+
+    assert_eq!(passed.err(), Some(limited));
+}
+
+// A locked device that asks to be approved again reads the personal scope for its session's key objects only. The
+// server, which still approves the key device it holds, serves a password's deletion there too, and it waits until the
+// lock clears (0056, A locked device).
+#[tokio::test]
+async fn a_locked_device_that_asks_again_takes_no_envelope_until_the_lock_clears() {
+    let server = FakeServer::new();
+    let other = Device::new(&server, "dev_other").await;
+    rotate(&other, 1).await;
+    seal(&other, 1, 1).await;
+    let keys = Arc::new(KeyLog::default());
+    let secrets = envelopes();
+    let mini = DeviceBuilder::new(&server, "dev_mini")
+        .keys(Arc::clone(&keys))
+        .adapter(ScopeName::Personal, Arc::clone(&secrets))
+        .build()
+        .await;
+    mini.sync().await;
+    let taken = secrets.get(&envelope_id(1));
+    keys.lock_for(Some(LockCause::Unanchored), true);
+    let stored = server.stored(personal(), "secret_envelope", &envelope_id(1)).unwrap();
+    let mut deletion = write("secret_envelope", &envelope_id(1), Some(stored.change_tag()), json!({}));
+    deletion.op = ChangeOp::Delete;
+    let deleted = other.push_raw(ScopeName::Personal, vec![deletion]).await;
+
+    mini.sync().await;
+    let while_locked = secrets.get(&envelope_id(1));
+    keys.lock_for(None, false);
+    mini.sync().await;
+
+    assert!(matches!(deleted[0], ChangeOutcome::Applied { .. }), "{deleted:?}");
+    assert_eq!(taken, Some(sealed(1)));
+    assert_eq!(while_locked, Some(sealed(1)));
+    assert_eq!(secrets.get(&envelope_id(1)), None);
+}
+
+// A password the keys took and only the store refused waits on a locked device that asks to be approved again: its pull
+// takes no held record again, and the password lands once the lock clears (0056, A locked device).
+#[tokio::test]
+async fn an_envelope_the_store_refused_waits_while_the_device_is_locked_and_lands_once_the_lock_clears() {
+    let server = FakeServer::new();
+    let (mac_secrets, other_secrets) = (envelopes(), envelopes());
+    let keys = Arc::new(KeyLog::default());
+    let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
+        .keys(Arc::clone(&keys))
+        .adapter(ScopeName::Personal, Arc::clone(&mac_secrets))
+        .build()
+        .await;
+    let other = DeviceBuilder::new(&server, "dev_other")
+        .personal_key_unserved()
+        .adapter(ScopeName::Personal, Arc::clone(&other_secrets))
+        .build()
+        .await;
+    rotate(&other, 1).await;
+    mac_secrets.put(&envelope_id(1), sealed(1));
+    mac.sync().await;
+    other.sync().await;
+    let changed = json!({"suite": "tp1", "kv": 1, "nonce": "n2", "ct": "c2"});
+    other_secrets.put(&envelope_id(1), changed.clone());
+    other.sync().await;
+    mac_secrets.hide(&envelope_id(1));
+    mac.sync().await;
+    keys.lock_for(Some(LockCause::PersonalStopped), true);
+    mac_secrets.show(&envelope_id(1));
+
+    mac.sync().await;
+    let while_locked = mac_secrets.get(&envelope_id(1));
+    keys.lock_for(None, false);
+    mac.sync().await;
+
+    assert_eq!(while_locked, Some(sealed(1)));
+    assert_eq!(mac_secrets.get(&envelope_id(1)), Some(changed));
 }

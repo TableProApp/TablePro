@@ -40,6 +40,27 @@ struct MainContentCoordinatorSortTests {
         return state
     }
 
+    // A store-backed grid keeps its values in the store, so smart detection has to sample through it, not the buffer.
+    @Test("Smart detection samples a store-backed result through the store")
+    func smartDetectionSamplesTheStore() throws {
+        let previous = AppSettingsManager.shared.dataGrid.enableSmartValueDetection
+        AppSettingsManager.shared.dataGrid.enableSmartValueDetection = true
+        defer { AppSettingsManager.shared.dataGrid.enableSmartValueDetection = previous }
+
+        let (coordinator, tabManager, tabId) = makeCoordinator()
+        coordinator.setActiveTableRows(
+            TableRows.from(
+                queryRows: Array(repeating: [PluginCellValue.text("1700000000")], count: 5),
+                columns: ["created_at"],
+                columnTypes: [.integer(rawType: "BIGINT")]
+            ),
+            for: tabId
+        )
+        let tab = try #require(tabManager.tabs.first { $0.id == tabId })
+
+        #expect(coordinator.displayFormats(for: tab).contains { $0 != nil })
+    }
+
     @Test("Applying a single-column ascending state writes it to the tab")
     func appliesSingleColumnAscending() {
         let (coordinator, tabManager, tabId) = makeCoordinator()
@@ -205,12 +226,12 @@ struct MainContentCoordinatorSortTests {
 
         #expect(tabManager.tabs[idx].content.query == script)
         #expect(tabManager.tabs[idx].sortState.columns == [SortColumn(columnIndex: 0, direction: .ascending)])
-        let sorted = coordinator.tabSessionRegistry.tableRows(for: tabId).rows.map { $0[0].asText }
+        let sorted = { let tr = coordinator.tabSessionRegistry.tableRows(for: tabId); return (0..<tr.count).map { tr.value(at: $0, column: 0).asText } }()
         #expect(sorted == ["a", "b", "c"])
 
         coordinator.handleSortStateChanged(SortState())
 
-        let restored = coordinator.tabSessionRegistry.tableRows(for: tabId).rows.map { $0[0].asText }
+        let restored = { let tr = coordinator.tabSessionRegistry.tableRows(for: tabId); return (0..<tr.count).map { tr.value(at: $0, column: 0).asText } }()
         #expect(restored == ["b", "c", "a"])
     }
 
@@ -515,6 +536,28 @@ struct MainContentCoordinatorSortTests {
         #expect(rerun.sql.contains("ORDER BY `msg` ASC"))
     }
 
+    @Test("A sort whose read fails leaves a cut result partial, with Fetch All still offered")
+    func failedSortKeepsTheCutResultsLoadMore() async throws {
+        let statement = "SELECT id, msg FROM audit WHERE msg = 'hello'"
+        let harness = try await ParameterizedRunHarness.running(query: statement, parameterValue: "hello") { coordinator in
+            coordinator.runStatement(statement, onTab: coordinator.commandTabId)
+        }
+        defer { harness.tearDown() }
+        harness.tabManager.mutate(tabId: harness.tabId) { tab in
+            tab.display.activeResultSet?.isTruncated = true
+            tab.pagination.followRead(isTruncated: true)
+        }
+        let before = try #require(harness.tabManager.tabs.first { $0.id == harness.tabId }?.pagination.baseQueryForMore)
+        harness.driver.refusesOrderedReads = true
+
+        _ = try await harness.sort(byColumn: 1)
+
+        let tab = try #require(harness.tabManager.tabs.first { $0.id == harness.tabId })
+        #expect(tab.pagination.hasMoreRows)
+        #expect(tab.pagination.baseQueryForMore == before)
+        #expect(tab.display.activeResultSet?.isTruncated == true)
+    }
+
     /// A positional `?` sent without its value binds NULL on SQLite and matches nothing, silently.
     @Test("A result holding positional values with no statement beside them is sorted in place")
     func positionalValuesWithoutTheirStatementSortInPlace() throws {
@@ -533,7 +576,7 @@ struct MainContentCoordinatorSortTests {
 
         coordinator.handleSortStateChanged(sortState([(0, .ascending)]))
 
-        let sorted = coordinator.tabSessionRegistry.tableRows(for: tabId).rows.map { $0[0].asText }
+        let sorted = { let tr = coordinator.tabSessionRegistry.tableRows(for: tabId); return (0..<tr.count).map { tr.value(at: $0, column: 0).asText } }()
         #expect(sorted == ["a", "b", "c"])
     }
 
@@ -617,7 +660,7 @@ struct MainContentCoordinatorSortTests {
 
         #expect(tabManager.tabs[idx].content.query == queryBefore)
         #expect(tabManager.tabs[idx].sortState.columns == [SortColumn(columnIndex: 0, direction: .ascending)])
-        let sorted = coordinator.tabSessionRegistry.tableRows(for: tabId).rows.map { $0[0].asText }
+        let sorted = { let tr = coordinator.tabSessionRegistry.tableRows(for: tabId); return (0..<tr.count).map { tr.value(at: $0, column: 0).asText } }()
         #expect(sorted == ["a", "b", "c"])
     }
 
@@ -665,7 +708,7 @@ struct MainContentCoordinatorSortTests {
         let idx = try #require(tabManager.tabs.firstIndex { $0.id == tab.id })
         #expect(tabManager.tabs[idx].content.query == command.text)
         #expect(tabManager.tabs[idx].sortState.columns == [SortColumn(columnIndex: 0, direction: .ascending)])
-        let sorted = coordinator.tabSessionRegistry.tableRows(for: tab.id).rows.map { $0[0].asText }
+        let sorted = { let tr = coordinator.tabSessionRegistry.tableRows(for: tab.id); return (0..<tr.count).map { tr.value(at: $0, column: 0).asText } }()
         #expect(sorted == ["a", "b", "c"])
     }
 
@@ -711,7 +754,7 @@ struct MainContentCoordinatorSortTests {
                 && !coordinator.tabExecution.isExecuting(tab.id)
         }
 
-        let ids = coordinator.tabSessionRegistry.tableRows(for: tab.id).rows.map { $0[0].asText }
+        let ids = { let tr = coordinator.tabSessionRegistry.tableRows(for: tab.id); return (0..<tr.count).map { tr.value(at: $0, column: 0).asText } }()
         #expect(driver.sent.contains(SentStatement(sql: keyed, parameters: ["3"])))
         #expect(ids == (readsBackward ? ["1", "2"] : ["2", "1"]))
         // The result keeps the page's own statement, so a re-read reads it at its offset.
@@ -925,10 +968,13 @@ private final class StatementRecordingDriver: DatabaseDriver, @unchecked Sendabl
 
     private let lock = NSLock()
     private var statements: [SentStatement] = []
+    var refusesOrderedReads = false
 
     init(connection: DatabaseConnection) {
         self.connection = connection
     }
+
+    private struct OrderedReadRefused: Error {}
 
     var sent: [SentStatement] {
         lock.withLock { statements }
@@ -959,7 +1005,9 @@ private final class StatementRecordingDriver: DatabaseDriver, @unchecked Sendabl
         record(query, parameters: parameters)
     }
     func executeUserQuery(query: String, rowCap: Int?, parameters: [Any?]?) async throws -> QueryResult {
-        record(query, parameters: parameters)
+        let result = record(query, parameters: parameters)
+        if refusesOrderedReads, query.uppercased().contains("ORDER BY") { throw OrderedReadRefused() }
+        return result
     }
 
     func connect() async throws {}

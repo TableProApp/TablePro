@@ -15,6 +15,22 @@ struct ConnectionStatusPresentationTests {
         #expect(!presentation.isBusy)
     }
 
+    @Test("Every state has a label, the resting ones too, and a marked state's title is its label")
+    func labelNamesEveryState() {
+        #expect(ConnectionStatusPresentation(.connected).label == "Connected")
+        #expect(ConnectionStatusPresentation(.notConnected).label == "Not Connected")
+        let marked: [ConnectionDisplayStatus] = [
+            .connecting,
+            .reconnecting(attempt: 2, of: 10),
+            .lost(cause: "timeout"),
+            .failed(cause: nil),
+        ]
+        for status in marked {
+            let presentation = ConnectionStatusPresentation(status)
+            #expect(presentation.title == presentation.label)
+        }
+    }
+
     @Test("Connecting and reconnecting show progress and offer Cancel", arguments: [
         ConnectionDisplayStatus.connecting,
         ConnectionDisplayStatus.reconnecting(attempt: 2, of: 10),

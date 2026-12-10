@@ -70,6 +70,37 @@ struct RowIDRunsTests {
             == filtered.rowIDs(atDisplayIndexes: indexes, in: storage))
     }
 
+    @Test("Run resolution matches the per-id path, unfiltered and after a reorder")
+    func runResolutionMatchesPerID() {
+        let storage = rows((0..<8).map { .existing($0) })
+        let order = DataGridRowOrder.unfiltered
+        let selected = order.rowIDRuns(atDisplayIndexes: IndexSet([1, 2, 3, 6]), in: storage)
+
+        // Unfiltered and contiguous: the arithmetic fast path.
+        #expect(order.displayIndexes(ofRuns: selected, in: storage) == IndexSet([1, 2, 3, 6]))
+        #expect(order.displayIndexes(ofRuns: selected, in: storage) == order.displayIndexes(of: selected, in: storage))
+
+        // A reorder breaks the contiguous run, so arithmetic would be wrong; the per-id fallback still agrees.
+        let reordered = rows([.existing(5), .existing(2), .existing(7), .existing(1), .existing(0)])
+        let runs = RowIDRuns([.existing(2), .existing(1)])
+        #expect(order.displayIndexes(ofRuns: runs, in: reordered) == order.displayIndexes(of: runs, in: reordered))
+        #expect(order.displayIndexes(ofRuns: runs, in: reordered) == IndexSet([1, 3]))
+    }
+
+    @Test("contains finds an id inside a run and an inserted id, and rejects one outside")
+    func containsChecksRunsAndInserted() {
+        let inserted = RowID.inserted(UUID())
+        let other = RowID.inserted(UUID())
+        let runs = RowIDRuns([.existing(2), .existing(3), .existing(4), inserted, .existing(9)])
+
+        #expect(runs.contains(.existing(3)))
+        #expect(runs.contains(.existing(9)))
+        #expect(runs.contains(inserted))
+        #expect(!runs.contains(.existing(5)))
+        #expect(!runs.contains(.existing(1)))
+        #expect(!runs.contains(other))
+    }
+
     @Test("A snapshot of a whole result holds one run however many rows it names")
     func snapshotOfEveryRowIsOneRun() {
         let storage = rows((0..<50_000).map { .existing($0) })

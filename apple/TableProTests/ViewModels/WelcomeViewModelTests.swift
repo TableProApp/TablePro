@@ -190,6 +190,23 @@ final class WelcomeViewModelTests {
         #expect(recents.lastConnected[id] != nil)
     }
 
+    @Test func testALibraryThatFailedToLoadShowsWhyInsteadOfTheFirstRun() throws {
+        try Data("not json".utf8).write(to: connectionFileURL)
+        connectionStorage.invalidateCache()
+
+        viewModel.loadConnections()
+
+        #expect(viewModel.libraryReadFailure == .legacyFileUnreadable)
+        #expect(viewModel.listState == .unreadable)
+        #expect(viewModel.libraryFileToReveal.standardizedFileURL == connectionFileURL.standardizedFileURL)
+
+        try FileManager.default.removeItem(at: connectionFileURL)
+        viewModel.retryLibraryRead()
+
+        #expect(viewModel.libraryReadFailure == nil)
+        #expect(viewModel.listState == .firstRun)
+    }
+
     @Test func testANewGroupTakesTheConnectionsItWasRequestedFor() throws {
         let prod = DatabaseConnection(name: "Prod", type: .mysql)
         save([prod])
@@ -928,33 +945,26 @@ final class WelcomeViewModelTests {
 
     // MARK: - Welcome Router Requests
 
-    @Test func testChooserRoutedWhileWelcomeWindowIsClosedSurvivesUntilItMounts() {
-        let payload = DatabaseTypeChooserPayload(initialType: .postgresql) { _ in }
-        welcomeRouter.route(.chooseDatabaseType(payload))
-
-        viewModel.setUp()
-
-        #expect(viewModel.databaseTypeChooser?.id == payload.id)
-        #expect(welcomeRouter.pendingRequest == nil)
+    // Import from URL is a page of the New Connection sheet, so the request goes to the editor's presenter.
+    private func recordingEditorRequests() -> () -> [ConnectionFormRequest] {
+        var requests: [ConnectionFormRequest] = []
+        WindowOpener.shared.setConnectionFormPresenter { request, _ in requests.append(request) }
+        return { requests }
     }
 
-    @Test func testChooserRoutedWhileWelcomeWindowIsOpenIsDelivered() async {
-        viewModel.setUp()
-        #expect(viewModel.databaseTypeChooser == nil)
-
-        let payload = DatabaseTypeChooserPayload(initialType: .mysql) { _ in }
-        welcomeRouter.route(.chooseDatabaseType(payload))
-
-        _ = try? await waitUntil { self.viewModel.databaseTypeChooser != nil }
-        #expect(viewModel.databaseTypeChooser?.id == payload.id)
+    private func opensTheURLPage(_ requests: [ConnectionFormRequest]) -> Bool {
+        guard requests.count == 1, case .create(let draftId) = requests[0] else { return false }
+        return ConnectionFormDraftStore.shared.consume(draftId)?.opensURLPage == true
     }
 
-    @Test func testImportFromURLRequestPresentsTheURLSheet() {
+    @Test func testImportFromURLRequestOpensTheEditorAtItsURLPage() {
+        let requests = recordingEditorRequests()
         welcomeRouter.route(.importFromURL)
 
         viewModel.setUp()
 
-        #expect(viewModel.urlImportPresented)
+        #expect(opensTheURLPage(requests()))
+        #expect(viewModel.activeSheet == nil)
     }
 
     @Test func testImportFromAppRequestPresentsTheImportSheet() {
@@ -974,18 +984,7 @@ final class WelcomeViewModelTests {
         viewModel.setUp()
 
         #expect(viewModel.activeSheet == nil)
-    }
-
-    @Test func testRequestIsDrainedAheadOfABackgroundPluginInstall() {
-        let connection = DatabaseConnection(name: "Pending", type: .mysql)
-        welcomeRouter.routePluginInstall(connection)
-        welcomeRouter.route(.importFromURL)
-
-        viewModel.setUp()
-
-        #expect(viewModel.urlImportPresented)
-        #expect(viewModel.pluginInstallConnection == nil)
-        #expect(welcomeRouter.pendingPluginInstall?.id == connection.id)
+        #expect(viewModel.pendingExport == nil)
     }
 
     // MARK: - Delete
@@ -1165,7 +1164,7 @@ final class WelcomeViewModelTests {
         let missing = TabRouterError.connectionNotFound(UUID())
 
         #expect(WelcomeViewModel.route(for: missing, isShownInWindow: false) == .alert)
-        #expect(WelcomeViewModel.route(for: PluginError.pluginNotInstalled("mysql"), isShownInWindow: false) == .pluginInstall)
+        #expect(WelcomeViewModel.route(for: PluginError.pluginNotInstalled("mysql"), isShownInWindow: false) == .alert)
         #expect(WelcomeViewModel.route(for: CancellationError(), isShownInWindow: false) == .ignore)
         #expect(WelcomeViewModel.route(for: TabRouterError.userCancelled, isShownInWindow: true) == .ignore)
     }

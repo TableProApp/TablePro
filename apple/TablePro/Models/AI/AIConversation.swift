@@ -13,14 +13,11 @@ struct AIConversation: Codable, Equatable, Identifiable, Sendable {
     var messages: [ChatTurnWire]
     let createdAt: Date
     var updatedAt: Date
-    /// Which connection this conversation belongs to.
-    ///
-    /// Without it every window read the same flat directory and restored whichever file was newest,
-    /// so a second connection opened holding the first one's transcript and then saved over it.
-    /// Optional because conversations written before this existed have no answer, and a conversation
-    /// with no connection is shown everywhere rather than nowhere.
+    // Nil in a conversation written before conversations carried one; it is shown on every connection.
     let connectionId: UUID?
     var connectionName: String?
+    // Absent in a conversation saved before the levels were per conversation.
+    var permission: AIChatMode?
     let schemaVersion: Int
 
     init(
@@ -31,6 +28,7 @@ struct AIConversation: Codable, Equatable, Identifiable, Sendable {
         updatedAt: Date = Date(),
         connectionId: UUID? = nil,
         connectionName: String? = nil,
+        permission: AIChatMode? = nil,
         schemaVersion: Int = AIConversation.currentSchemaVersion
     ) {
         self.id = id
@@ -40,6 +38,7 @@ struct AIConversation: Codable, Equatable, Identifiable, Sendable {
         self.updatedAt = updatedAt
         self.connectionId = connectionId
         self.connectionName = connectionName
+        self.permission = permission
         self.schemaVersion = schemaVersion
     }
 
@@ -52,12 +51,14 @@ struct AIConversation: Codable, Equatable, Identifiable, Sendable {
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
         connectionId = try container.decodeIfPresent(UUID.self, forKey: .connectionId)
         connectionName = try container.decodeIfPresent(String.self, forKey: .connectionName)
+        // A level a newer build added reads as none, so the conversation still opens.
+        permission = (try? container.decodeIfPresent(AIChatMode.self, forKey: .permission)) ?? nil
         let storedVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 0
         schemaVersion = max(storedVersion, AIConversation.currentSchemaVersion)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, messages, createdAt, updatedAt, connectionId, connectionName, schemaVersion
+        case id, title, messages, createdAt, updatedAt, connectionId, connectionName, permission, schemaVersion
     }
 
     mutating func updateTitle() {

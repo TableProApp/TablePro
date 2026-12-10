@@ -62,13 +62,13 @@ struct MaintenancePreviewSyntaxTests {
                 databaseName: nil,
                 databaseType: .dynamodb,
                 preview: { _ in [Self.backups] },
-                onExecute: { _ in }
+                perform: { _ in .cancelled }
             )
             let window = ThemeTestFixture.host(sheet, size: NSSize(width: 420, height: 360))
             let preview = try textView(in: window)
 
             #expect(preview.string == Self.backups)
-            #expect(preview.accessibilityLabel() == String(localized: "Query preview"))
+            #expect(preview.accessibilityLabel() == String(localized: "Code"))
             #expect(try hex(of: "UpdateContinuousBackups", in: preview) == text)
             #expect(try hex(of: #""TableName""#, in: preview) == string)
             #expect(try hex(of: #""orders""#, in: preview) == string)

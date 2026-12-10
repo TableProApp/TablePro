@@ -44,6 +44,44 @@
       "sshConfig": {"enabled": false, "host": "", "username": "", "privateKeyPath": ""}}
   },
   {
+    "name": "a team connection's password through an AWS SSM tag preset, the command and executable left out",
+    "parent": "library_connection",
+    "secret": "password",
+    "fields": {"name": "Orders", "type": "PostgreSQL", "host": "orders.internal", "port": 5432, "database": "orders", "username": "ro",
+      "tunnelCommand": {"method": "awsSSM", "awsTargetKind": "tag", "awsTagKey": "Name", "awsTagValue": "bastion",
+        "awsTarget": "i-0123456789abcdef0", "awsProfile": "prod", "awsRegion": "eu-west-1",
+        "command": "nc db 5432", "executablePath": "/opt/homebrew/bin/aws"}},
+    "dest": {"type": "PostgreSQL", "host": "orders.internal", "port": 5432, "database": "orders", "username": "ro",
+      "tunnelCommand": {"method": "awsSSM", "awsTargetKind": "tag", "awsTagKey": "Name", "awsTagValue": "bastion",
+        "awsProfile": "prod", "awsRegion": "eu-west-1"}}
+  },
+  {
+    "name": "a team connection's password through an SSM instance an earlier build published with no target kind",
+    "parent": "library_connection",
+    "secret": "password",
+    "fields": {"name": "Orders", "type": "MySQL", "host": "orders.internal", "port": 3306, "username": "ro",
+      "tunnelCommand": {"method": "awsSSM", "awsTarget": "i-0123456789abcdef0", "executablePath": "/usr/local/bin/aws"}},
+    "dest": {"type": "MySQL", "host": "orders.internal", "port": 3306, "username": "ro",
+      "tunnelCommand": {"method": "awsSSM", "awsTargetKind": "instance", "awsTarget": "i-0123456789abcdef0"}}
+  },
+  {
+    "name": "a team connection's password through kubectl, its host this device's localhost",
+    "parent": "library_connection",
+    "secret": "password",
+    "fields": {"name": "Cluster", "type": "PostgreSQL", "host": "localhost", "port": 5432, "username": "app",
+      "tunnelCommand": {"method": "kubectl", "kubernetesResource": "svc/postgres", "kubernetesNamespace": "db", "kubernetesContext": "prod"}},
+    "dest": {"type": "PostgreSQL", "host": "localhost", "port": 5432, "username": "app",
+      "tunnelCommand": {"method": "kubectl", "kubernetesResource": "svc/postgres", "kubernetesNamespace": "db", "kubernetesContext": "prod"}}
+  },
+  {
+    "name": "a team connection's password over a custom command an earlier build published, sealed as with no tunnel",
+    "parent": "library_connection",
+    "secret": "password",
+    "fields": {"name": "Legacy", "type": "MySQL", "host": "db.team", "port": 3306, "username": "ro",
+      "tunnelCommand": {"method": "custom", "command": "/usr/bin/env TOKEN=x nc db ${LOCAL_PORT}"}},
+    "dest": {"type": "MySQL", "host": "db.team", "port": 3306, "username": "ro"}
+  },
+  {
     "name": "an SSH profile's TOTP secret",
     "parent": "ssh_profile",
     "secret": "ssh_totp_secret",

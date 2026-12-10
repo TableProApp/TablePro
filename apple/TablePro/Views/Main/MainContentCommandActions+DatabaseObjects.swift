@@ -159,10 +159,15 @@ extension MainContentCommandActions {
         coordinator?.createDatabase()
     }
 
-    // Without a clicked row, these commands use the browsed scope.
+    // Without a clicked row, these commands use the browsed scope. An engine the object copy cannot read gets the
+    // row transfer under the same name.
     var canCopyObjects: Bool {
+        coordinator != nil && isConnected
+    }
+
+    private var copiesObjects: Bool {
         guard let coordinator else { return false }
-        return isConnected && ObjectCopyEligibility.supportsCopying(
+        return ObjectCopyEligibility.supportsCopying(
             editorLanguage: PluginManager.shared.editorLanguage(for: coordinator.connection.type)
         )
     }
@@ -180,6 +185,10 @@ extension MainContentCommandActions {
 
     func copyObjectsToAnotherDatabase() {
         guard coordinator?.admitsSheetCommand() == true else { return }
+        guard copiesObjects else {
+            coordinator?.openTableTransferSheet()
+            return
+        }
         coordinator?.openCopyObjects(mode: .copyTo, database: nil, schema: nil, preselection: .wholeScope)
     }
 
@@ -192,8 +201,8 @@ extension MainContentCommandActions {
         isConnected && coordinator?.canSearchDatabase == true
     }
 
+    // The Search navigator, not a sheet, so an open sheet does not hold it back.
     func searchDatabase() {
-        guard coordinator?.admitsSheetCommand() == true else { return }
         coordinator?.openDatabaseSearch(database: nil, schema: nil)
     }
 }

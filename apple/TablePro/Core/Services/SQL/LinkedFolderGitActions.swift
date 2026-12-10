@@ -7,6 +7,7 @@ import AppKit
 import Combine
 import Foundation
 import os
+import TableProUIModels
 
 internal enum LinkedFolderGitOperation: Equatable, Sendable {
     case commit
@@ -74,6 +75,14 @@ internal enum LinkedFolderGitError: LocalizedError, Equatable {
         }
     }
 
+    // A missing git or a folder outside a repository fails the same way again until something else changes.
+    var isRetryable: Bool {
+        switch self {
+        case .gitUnavailable, .notInRepository, .outputTooLarge: false
+        case .busy, .diverged, .failed, .timedOut, .launchFailed: true
+        }
+    }
+
     var output: String? {
         switch self {
         case .diverged(let output), .failed(let output):
@@ -111,8 +120,9 @@ internal final class LinkedFolderGitActions: ObservableObject {
         start(
             .pull,
             in: folder,
-            announcing: String(format: String(localized: "Pulled \"%@\""), folder.name),
-            failureTitle: String(format: String(localized: "Couldn't Pull \"%@\""), folder.name)
+            announcing: String(format: String(localized: "Pulled “%@”"), folder.name),
+            failureTitle: String(format: String(localized: "Couldn't Pull “%@”"), folder.name),
+            retry: { [weak self] in self?.pull(folder) }
         ) {
             try await self.pull(in: $0)
         }
@@ -122,8 +132,9 @@ internal final class LinkedFolderGitActions: ObservableObject {
         start(
             .push,
             in: folder,
-            announcing: String(format: String(localized: "Pushed \"%@\""), folder.name),
-            failureTitle: String(format: String(localized: "Couldn't Push \"%@\""), folder.name)
+            announcing: String(format: String(localized: "Pushed “%@”"), folder.name),
+            failureTitle: String(format: String(localized: "Couldn't Push “%@”"), folder.name),
+            retry: { [weak self] in self?.push(folder) }
         ) {
             try await self.push(in: $0)
         }
@@ -168,6 +179,7 @@ internal final class LinkedFolderGitActions: ObservableObject {
         in folder: LinkedSQLFolder,
         announcing announcement: String,
         failureTitle: String,
+        retry: @escaping @MainActor () -> Void,
         _ action: @escaping @MainActor (GitRepositoryInfo) async throws -> Void
     ) {
         guard let repository = statusStore.snapshots[folder.id]?.repository else { return }
@@ -178,7 +190,7 @@ internal final class LinkedFolderGitActions: ObservableObject {
             } catch {
                 guard let failure = LinkedFolderGitError(error) else { return }
                 Self.logger.error("Git \(String(describing: operation), privacy: .public) failed: \(error.publicLogShape, privacy: .public)")
-                Self.present(failure, title: failureTitle)
+                Self.present(failure, title: failureTitle, retry: retry)
             }
         }
     }
@@ -199,15 +211,21 @@ internal final class LinkedFolderGitActions: ObservableObject {
         try await body(client)
     }
 
-    private static func present(_ failure: LinkedFolderGitError, title: String) {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = title
-        alert.informativeText = failure.errorDescription ?? ""
-        if let output = failure.output {
-            alert.accessoryView = AlertHelper.scrollingTextAccessory(output)
+    // Git's own output is the explanation, so it shows at once, from its first line, with Copy Details beside it.
+    private static func present(_ failure: LinkedFolderGitError, title: String, retry: @escaping @MainActor () -> Void) {
+        let presentation = failurePresentation(failure, title: title)
+        AlertHelper.showError(presentation, revealsDetails: presentation.offersDetails) { action in
+            guard action == .retry else { return }
+            retry()
         }
-        alert.addButton(withTitle: String(localized: "OK"))
-        AlertHelper.present(alert, in: nil)
+    }
+
+    static func failurePresentation(_ failure: LinkedFolderGitError, title: String) -> ErrorPresentation {
+        ErrorPresentation(
+            title: title,
+            message: failure.errorDescription ?? "",
+            details: failure.output,
+            actions: failure.isRetryable ? [.retry] : []
+        )
     }
 }

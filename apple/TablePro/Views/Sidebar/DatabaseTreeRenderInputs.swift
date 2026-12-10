@@ -164,7 +164,9 @@ struct DatabaseTreeRenderInputs: Equatable {
 
     struct Sidebar: Equatable {
         let recentTables: [RecentTableEntry]
+        let showsOnlyRecentTables: Bool
         let layout: SidebarLayout
+        let showsAllSchemas: Bool
         let databaseFilter: Set<String>
         let schemaFilter: [String: Set<String>]
         let redisKeyTree: ObjectIdentifier?
@@ -316,7 +318,9 @@ struct DatabaseTreeRenderInputs: Equatable {
         self.sidebar = sidebarState.map { state in
             Sidebar(
                 recentTables: state.recentTables,
+                showsOnlyRecentTables: state.showsOnlyRecentTables,
                 layout: state.sidebarLayout,
+                showsAllSchemas: state.showsAllSchemas,
                 databaseFilter: state.databaseFilterSelected,
                 schemaFilter: state.schemaFilterSelected,
                 redisKeyTree: state.redisKeyTreeViewModel.map { ObjectIdentifier($0) }

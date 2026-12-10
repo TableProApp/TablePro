@@ -196,6 +196,9 @@ public sealed record SessionConnection
 
     public string? FilePath { get; set; }
 
+    // A Team Library copy, which this computer never saves and reads from the team at each connect.
+    public SessionTeamRow? TeamRow { get; set; }
+
     public string Name { get; set; } = string.Empty;
 
     public string EngineId { get; set; } = string.Empty;
@@ -210,7 +213,15 @@ public sealed record SessionConnection
 
     public int SelectedTab { get; set; }
 
-    public bool IsRestorable => ConnectionId is not null || !string.IsNullOrEmpty(FilePath);
+    public bool IsRestorable => ConnectionId is not null || !string.IsNullOrEmpty(FilePath) || TeamRow is not null;
+}
+
+// A team's copy by the team's scope name and the id the team stores for it.
+public sealed record SessionTeamRow
+{
+    public string Team { get; set; } = string.Empty;
+
+    public string Item { get; set; } = string.Empty;
 }
 
 // GetWindowPlacement's restored bounds, in physical pixels; Windows moves a window off a display that is gone.

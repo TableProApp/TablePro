@@ -68,5 +68,28 @@ class RuleTests(unittest.TestCase):
         self.assertFlags(catalog("New Table...", "Yeni Tablo…"), "three periods")
 
 
+class CopyRuleTests(unittest.TestCase):
+    def test_names_sit_in_curly_quotes(self) -> None:
+        self.assertEqual(check.copy_offences("Delete “%@”?"), [])
+        self.assertTrue(check.copy_offences('Delete "%@"?'))
+        self.assertTrue(check.copy_offences("Drop table '%@'"))
+        self.assertTrue(check.copy_offences('Create %1$@ "%2$@"'))
+        self.assertEqual(check.copy_offences('Type "yes" to confirm'), [])
+
+    def test_failure_titles_read_couldnt(self) -> None:
+        self.assertEqual(check.copy_offences("Couldn't Save Changes"), [])
+        for title in ["Export Failed", "Could Not Open Table", "Failed to Save Changes", "Error Applying Changes", "%@ Switch Failed"]:
+            self.assertTrue(check.copy_offences(title), title)
+
+    def test_sentences_and_messages_are_not_titles(self) -> None:
+        self.assertEqual(check.copy_offences("Could not connect to the database: %@"), [])
+        self.assertEqual(check.copy_offences("The export failed."), [])
+        self.assertEqual(check.copy_offences("Could not export the schema"), [])
+
+    def test_stale_keys_are_skipped(self) -> None:
+        payload = {"sourceLanguage": "en", "strings": {"Export Failed": {"extractionState": "stale"}}}
+        self.assertEqual(check.offenders("TablePro", payload), [])
+
+
 if __name__ == "__main__":
     unittest.main()

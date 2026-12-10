@@ -13,9 +13,11 @@ use super::KeyService;
 use crate::api::device_store::DeviceStoreError;
 use crate::api::error::SyncError;
 use crate::api::key_flows::{
-    Acceptance, AccountFlows, DraftId, Fingerprint, GenesisOutcome, KeyApplied, KeyArrival, KeyChange, KeyNotice,
-    KeyState, NoticeId, OpenedEnvelope, RecoveryKeyDraft, RotationDraft, SignOutOutcome, TypedBack,
+    Acceptance, AccountFlows, DraftId, Fingerprint, FinishOutcome, GenesisOutcome, KeyApplied, KeyArrival, KeyChange,
+    KeyNotice, KeyState, NoticeId, OpenedEnvelope, OpenedRecords, RecordIds, RecordToOpen, RecordToSeal,
+    RecoveryKeyDraft, RotationDraft, SealedOut, SignOutOutcome, TypedBack,
 };
+use crate::api::scopes::SignInMethod;
 use crate::api::transport::DpopKey;
 
 #[async_trait]
@@ -27,9 +29,17 @@ impl AccountFlows for KeyService {
         self.state_of_keys(txn.as_mut()).await
     }
 
-    fn saw_personal_scope(&self, listed: bool) {
+    fn saw_personal_scope(&self, listed: bool, served_to: Option<SignInMethod>) {
         self.personal_unlisted
             .store(!listed, std::sync::atomic::Ordering::SeqCst);
+        self.license_key_sign_in.store(
+            served_to == Some(SignInMethod::LicenseKey),
+            std::sync::atomic::Ordering::SeqCst,
+        );
+    }
+
+    fn license_key_sign_in(&self) -> bool {
+        self.served_license_key()
     }
 
     async fn begin_genesis(&self) -> Result<RecoveryKeyDraft, SyncError> {
@@ -40,6 +50,10 @@ impl AccountFlows for KeyService {
         self.complete_genesis(draft, &typed).await
     }
 
+    async fn resume_genesis(&self) -> Result<(), SyncError> {
+        self.send_queued_genesis().await
+    }
+
     async fn sign_out(&self) -> Result<SignOutOutcome, SyncError> {
         self.erase_on_sign_out().await
     }
@@ -48,7 +62,12 @@ impl AccountFlows for KeyService {
         self.start_replace(&recovery_key).await
     }
 
-    async fn finish_replace(&self, draft: DraftId, typed: TypedBack, keep: Vec<KeyDeviceId>) -> Result<(), SyncError> {
+    async fn finish_replace(
+        &self,
+        draft: DraftId,
+        typed: TypedBack,
+        keep: Vec<KeyDeviceId>,
+    ) -> Result<FinishOutcome, SyncError> {
         self.complete_replace(draft, &typed, &keep).await
     }
 
@@ -116,6 +135,22 @@ impl AccountFlows for KeyService {
 
     async fn personal_envelope_version(&self) -> Result<Option<Version>, SyncError> {
         self.personal_writing_version().await
+    }
+
+    async fn record_ids(&self) -> Result<Option<RecordIds>, SyncError> {
+        KeyService::record_ids(self).await
+    }
+
+    async fn seal_personal_records(
+        &self,
+        kv: Version,
+        records: Vec<RecordToSeal>,
+    ) -> Result<Vec<SealedOut>, SyncError> {
+        self.seal_records(kv, records).await
+    }
+
+    async fn open_personal_records(&self, records: Vec<RecordToOpen>) -> Result<OpenedRecords, SyncError> {
+        self.open_records(records).await
     }
 
     async fn seal_history_entry(&self, entry: HistoryId, plaintext: Value) -> Result<Value, SyncError> {

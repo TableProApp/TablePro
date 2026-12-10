@@ -12,6 +12,9 @@ internal struct AccountApprovalSheet: View {
     let onAskAgain: () -> Void
     let onClose: () -> Void
 
+    // Comparing words is a check by eye, so Return never confirms it (HIG Alerts: no default where people should read).
+    internal static let wordsMatchKeys = DialogFooterKeys(primaryTakesReturn: false)
+
     private var otherName: String? {
         guard case .approver(let request) = flow.role else { return nil }
         return AccountKeysText.deviceName(request.deviceName)
@@ -77,6 +80,12 @@ internal struct AccountApprovalSheet: View {
             String(localized: "The Request Couldn't Be Checked")
         case .cancelled(.user):
             String(localized: "Request Canceled")
+        case .refused:
+            String(localized: "This Mac Wasn't Approved")
+        case .withdrawn(.mismatch):
+            String(localized: "The Words Didn't Match")
+        case .withdrawn:
+            String(localized: "Approval Taken Back")
         case .expired:
             String(localized: "Request Expired")
         case .failed:
@@ -112,6 +121,12 @@ internal struct AccountApprovalSheet: View {
             String(localized: "The other device's answer didn't match what this Mac sent, so nothing was approved.")
         case .cancelled(.user):
             String(localized: "Nothing was approved.")
+        case .refused(let reason):
+            reason
+        case .withdrawn(.mismatch):
+            String(localized: "The other device approved this Mac first, so TablePro took it back. If you didn't start this request, someone may be trying to get your keys.")
+        case .withdrawn:
+            String(localized: "The other device approved this Mac before you canceled, so TablePro took the approval back.")
         case .expired:
             String(localized: "A request lasts 10 minutes. Nothing was approved.")
         case .failed(let reason):
@@ -129,8 +144,12 @@ internal struct AccountApprovalSheet: View {
         case .starting, .waiting, .chosen, .confirmed:
             AccountKeysLoadingRow(label: waitingLabel)
         case .compare(let words):
-            AccountApprovalWords(words: words)
-        case .approved, .takenElsewhere, .cancelled, .expired, .failed:
+            // The same numbered words a team member compares, so both checks read alike.
+            TeamFingerprintWords(words: words)
+                .padding(.vertical, 12)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("account-approval-words")
+        case .approved, .takenElsewhere, .cancelled, .refused, .withdrawn, .expired, .failed:
             EmptyView()
         }
     }
@@ -149,7 +168,7 @@ internal struct AccountApprovalSheet: View {
     @ViewBuilder
     private var auxiliary: some View {
         if case .compare = flow.phase {
-            Button(String(localized: "They Don't Match")) {
+            Button(String(localized: "Words Don't Match")) {
                 Task { await flow.wordsDiffer() }
             }
             .disabled(flow.isWorking)
@@ -170,18 +189,18 @@ internal struct AccountApprovalSheet: View {
             .accessibilityIdentifier("account-approval-approve")
         case .compare:
             Button(String(localized: "Cancel"), action: onClose)
-                .keyboardShortcut(.cancelAction)
-            Button(String(localized: "The Words Match")) {
+                .keyboardShortcut(for: Self.wordsMatchKeys.cancel)
+            Button(String(localized: "Words Match")) {
                 Task { await flow.wordsMatch() }
             }
-            .keyboardShortcut(.defaultAction)
+            .keyboardShortcut(for: Self.wordsMatchKeys.primary)
             .disabled(flow.isWorking)
             .accessibilityIdentifier("account-approval-words-match")
         case .starting, .waiting, .chosen, .confirmed:
             Button(String(localized: "Cancel"), action: onClose)
                 .keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("account-approval-cancel")
-        case .cancelled, .expired, .failed:
+        case .cancelled, .refused, .withdrawn, .expired, .failed:
             if flow.isNewDevice {
                 Button(String(localized: "Close"), action: onClose)
                     .keyboardShortcut(.cancelAction)
@@ -217,26 +236,6 @@ private struct AccountApprovalRequestDetails: View {
 }
 
 // The five words, large enough to read aloud and compare across two screens. They are never selectable or copied.
-private struct AccountApprovalWords: View {
-    let words: [String]
-
-    var body: some View {
-        HStack(spacing: 14) {
-            ForEach(words.indices, id: \.self) { index in
-                Text(verbatim: words[index])
-                    .font(.title2.weight(.semibold))
-            }
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(String(format: String(localized: "The words: %@"), words.joined(separator: ", "))))
-        .accessibilityIdentifier("account-approval-words")
-    }
-}
-
 private struct AccountApprovalTimeLeft: View {
     let expiresAt: Date
 

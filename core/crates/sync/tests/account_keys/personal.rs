@@ -1,7 +1,9 @@
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::json;
 use tablepro_keys::encoding::{HistoryId, KeyPurpose, Origin, Scope, Version, random_uuid, uuid_to_wire};
-use tablepro_keys::envelope::{EnvelopeId, ParentKind, SecretKind, check_destination, seal_envelope};
+use tablepro_keys::envelope::{
+    EnvelopeId, ParentKind, SecretKind, check_destination, envelope_plaintext, seal_envelope,
+};
 use tablepro_keys::json;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::AccountFlows;
@@ -70,8 +72,10 @@ async fn an_envelope_seals_under_the_current_version_and_opens_with_its_destinat
     assert_eq!(row.kv, Version::FIRST);
 }
 
+// A destination that differs from the one sealed holds the secret back, and the connect asks (0114, A pulled
+// destination does not take a stored secret).
 #[tokio::test]
-async fn a_rewritten_destination_is_the_approval_case() {
+async fn a_rewritten_destination_holds_the_secret_back() {
     let (_server, device, _) = approved().await;
     let id = connection();
     let fields = device
@@ -131,14 +135,14 @@ async fn an_envelope_is_bound_to_its_record_and_origin_and_suite() {
         .unwrap();
     drop(txn);
     let elsewhere = Origin::parse("https://other.example.com").unwrap();
+    let plaintext = envelope_plaintext("s3cret", &json::parse(b"{}").unwrap(), None).unwrap();
     let sealed = seal_envelope(
         &key,
         &elsewhere,
         Scope::Personal(device.account),
         &id,
         Version::FIRST,
-        "s3cret",
-        &json::parse(b"{}").unwrap(),
+        &plaintext,
     )
     .unwrap();
     let replayed: serde_json::Value = serde_json::from_str(&tablepro_keys::body::sealed_json(&sealed)).unwrap();

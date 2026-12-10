@@ -2,9 +2,8 @@
 //  FilterRowViewTests.swift
 //  TableProTests
 //
-//  A row's first popup picks a column or the raw condition, and both modes show one text. The raw
-//  field and the value field are different AppKit fields, so the text has to survive the switch in
-//  the model the new field is seeded from.
+//  A data file row's first popup picks a column or Any Column, and both show one text: the switch
+//  rebuilds the row's controls, so the text has to survive in the model the new field is seeded from.
 //
 
 import AppKit
@@ -40,6 +39,7 @@ private final class FilterRowHost {
                 filter: binding,
                 columnMenu: FilterColumnMenu.build(columns: ["id", "name", "email"], fieldPaths: [], order: .table),
                 completions: [],
+                offersAnyColumn: true,
                 onAdd: {},
                 onDuplicate: {},
                 onRemove: {},
@@ -78,30 +78,32 @@ private final class FilterRowHost {
 
 @MainActor
 struct FilterRowViewTests {
-    @Test("Text typed as Raw SQL is in the value field after picking a column")
-    func rawTextFollowsTheSwitchToAColumn() throws {
-        let host = FilterRowHost(TableFilter.rawCondition(""))
+    @Test("Text typed under Any Column is in the value field after picking a column")
+    func searchTextFollowsTheSwitchToAColumn() throws {
+        let host = FilterRowHost(TableFilter.anyColumnSearch(""))
         defer { host.window.orderOut(nil) }
 
-        try host.type("id = 1")
-        #expect(host.filter.value == "id = 1")
+        try host.type("paris")
+        #expect(host.filter.value == "paris")
 
         host.filter = host.filter.selectingColumn("name")
         host.render()
 
-        #expect(host.valueField?.stringValue == "id = 1")
+        #expect(!host.filter.matchesAnyColumn)
+        #expect(host.valueField?.stringValue == "paris")
     }
 
-    @Test("A value typed under a column is in the Raw SQL field after picking Raw SQL")
-    func valueFollowsTheSwitchToRawSQL() throws {
-        let host = FilterRowHost(TableFilter(columnName: "email", filterOperator: .contains))
+    @Test("A value typed under a column is searched over every column after picking Any Column")
+    func valueFollowsTheSwitchToAnyColumn() throws {
+        let host = FilterRowHost(TableFilter(columnName: "email", filterOperator: .startsWith))
         defer { host.window.orderOut(nil) }
 
         try host.type("gmail")
-        host.filter = host.filter.selectingRawCondition()
+        host.filter = host.filter.selectingAnyColumn()
         host.render()
 
-        #expect(host.filter.isRawSQL)
+        #expect(host.filter.matchesAnyColumn)
+        #expect(host.filter.filterOperator == .contains)
         #expect(host.valueField?.stringValue == "gmail")
     }
 }

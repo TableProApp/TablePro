@@ -76,9 +76,6 @@ final class SidebarViewModel: ObservableObject {
 
     // MARK: - Published State
 
-    /// The text in the sidebar's filter field, which the field itself writes into
-    /// `SharedSidebarState`. This is a window onto that one value rather than a second copy, so a
-    /// write here is a write there.
     var searchText: String {
         get { sharedState.searchText }
         set {
@@ -88,9 +85,6 @@ final class SidebarViewModel: ObservableObject {
         }
     }
 
-    /// Watches the shared state directly instead of being told by a view's `onChange`. The relay
-    /// meant a keystroke reached the filter only while a SwiftUI body was evaluating, and the view
-    /// that carried it also re-seeded the debounce on every rebuild.
     private func observeSearchText() {
         searchTextObservation = sharedState.onMainActorChange { [weak self] in
             guard let self else { return }
@@ -143,9 +137,6 @@ final class SidebarViewModel: ObservableObject {
     private var refreshTiming: RefreshTiming?
     private var refreshTimingGeneration = 0
 
-    /// One applied query, timed from its write to the end of the run loop turn that rebuilt the
-    /// outline for it. Every window of the connection rebuilds in that same turn, so one timing
-    /// covers them all.
     private struct RefreshTiming {
         enum Phase {
             case awaitingRebuild(inWriteTurn: Bool)
@@ -175,6 +166,14 @@ final class SidebarViewModel: ObservableObject {
             defaults.set(
                 isRecentsExpanded,
                 forKey: SidebarPersistenceKey.recentsExpanded(connectionId: connectionId)
+            )
+        }
+    }
+    @Published var isFavoritesExpanded: Bool {
+        didSet {
+            defaults.set(
+                isFavoritesExpanded,
+                forKey: SidebarPersistenceKey.favoritesExpanded(connectionId: connectionId)
             )
         }
     }
@@ -212,8 +211,6 @@ final class SidebarViewModel: ObservableObject {
     private let elapsed: @MainActor () -> Duration
     private let onTurnEnd: @MainActor (@escaping @MainActor () -> Void) -> Void
 
-    /// The single connection-scoped state holder. Search text and the Redis key
-    /// tree live here so this view model and the sidebar views share one source.
     let sharedState: SharedSidebarState
 
     // MARK: - Convenience Accessors
@@ -272,6 +269,11 @@ final class SidebarViewModel: ObservableObject {
             defaultValue: true,
             defaults: defaults
         )
+        self.isFavoritesExpanded = Self.loadExpansion(
+            perConnectionKey: SidebarPersistenceKey.favoritesExpanded(connectionId: connectionId),
+            defaultValue: true,
+            defaults: defaults
+        )
         self.isFoldersExpanded = Self.loadExpansion(
             perConnectionKey: SidebarPersistenceKey.foldersExpanded(connectionId: connectionId),
             defaultValue: true,
@@ -282,9 +284,7 @@ final class SidebarViewModel: ObservableObject {
             defaultValue: true,
             defaults: defaults
         )
-        /// Seeded once, at creation, from whatever the field already holds. Doing it from a view's
-        /// initializer instead ran on every view-graph pass.
-        self.filterQuery = self.sharedState.searchText
+        self.filterQuery = Self.appliedQuery(self.sharedState.searchText)
         observeSearchText()
         observeListingDemand()
     }
@@ -413,9 +413,6 @@ final class SidebarViewModel: ObservableObject {
         window.requestTableOperation(.drop, on: targets)
     }
 
-    /// Nil when there is no driver to ask, which is not the same as "refused": with no session
-    /// nothing can run anyway, and answering `.unavailable` there would make the view model
-    /// untestable and silently refuse every staging call.
     private func tableOperationEligibility(
         for targets: [DatabaseTreeTableRef]
     ) -> TableOperationEligibility.Context? {
@@ -523,13 +520,6 @@ final class SidebarViewModel: ObservableObject {
         return cachedFilteredByKind[kind] ?? []
     }
 
-    func filteredRecentTables(_ tables: [TableInfo]) -> [TableInfo] {
-        let search = SidebarSearch(filterQuery)
-        guard !search.isEmpty else { return tables }
-        let database = browsedDatabase
-        return tables.filter { search.matchesObject(named: $0.name, database: database, schema: $0.schema) }
-    }
-
     func filteredRoutines(of kind: SidebarObjectKind, from routines: [RoutineInfo]) -> [RoutineInfo] {
         let key = filterKey(routines)
         if cachedFilteredRoutinesKey != key {
@@ -577,7 +567,9 @@ final class SidebarViewModel: ObservableObject {
 
     // A qualified search reaches this list only when it names the browsed schema; other schemas are listed below it.
     private func applyQuery(_ query: String, to tables: [TableInfo]) -> [TableInfo] {
-        SidebarSearch(query).ranked(tables, name: { $0.name }, database: browsedDatabase, schema: { $0.schema })
+        SidebarSearch(query).ranked(
+            tables, name: { $0.name }, comment: { $0.comment }, database: browsedDatabase, schema: { $0.schema }
+        )
     }
 
     // The outline, the sidebar's body and the hierarchical tree all judge schemas against this one scan.
@@ -596,22 +588,14 @@ final class SidebarViewModel: ObservableObject {
         )
     }
 
-    /// Goes through DatabaseTreeFilter so the flat root and the tree share one dedup owner. The
-    /// flat root used to rank without deduplicating, so a driver that returned one routine twice
-    /// handed NSOutlineView the same node object at several row indices and selection snapped back
-    /// to the first of them.
     private func applyRoutineQuery(_ query: String, to routines: [RoutineInfo]) -> [RoutineInfo] {
         DatabaseTreeFilter.filteredRoutines(routines, searchText: query, database: browsedDatabase)
     }
 
-    /// Every object the flat list holds lives in this database, which a qualified search can name.
     private var browsedDatabase: String? {
         DatabaseManager.shared.browseScope(for: connectionId)?.database
     }
 
-    /// A search has to judge schemas nobody has opened, and the all-schema listing is what answers
-    /// for them. It is asked for here rather than by the outline, because a flat list with no local
-    /// match shows "No Results" in place of the outline, which then never sees the search at all.
     private func loadAllSchemaTablesForSearch() {
         // A focused field is a search about to start, and its first keystroke would otherwise wait out the read.
         guard !filterQuery.isEmpty || sharedState.isFilterFieldFocused else { return }
@@ -641,8 +625,6 @@ final class SidebarViewModel: ObservableObject {
         }
     }
 
-    /// An attached database lists nothing until its row is opened, so a search reads every one the
-    /// connection holds, once, to judge it.
     private func loadAttachedSchemaObjectsForSearch(service: DatabaseTreeMetadataService) {
         guard PluginManager.shared.listsAttachedDatabases(for: databaseType),
               let database = browsedDatabase,
@@ -655,9 +637,6 @@ final class SidebarViewModel: ObservableObject {
         }
     }
 
-    /// A schema-grouped tree asks for the browsed database and every database whose schemas it
-    /// already shows, never one the user has not opened. A hierarchical tree shows the schemas of
-    /// the browsed database alone, and an engine connected with no database name still has one.
     nonisolated static func databasesListedForSearch(
         grouping: GroupingStrategy,
         browsedDatabase: String?,
@@ -702,19 +681,15 @@ final class SidebarViewModel: ObservableObject {
         containerBucketQuery = filterQuery
     }
 
-    /// Clearing the field, or typing the first character into an empty one, changes what the list
-    /// shows wholesale, so it applies at once. Any other key applies at once too unless the last
-    /// refresh's own cost has not passed since it ended; then it waits that long and applies the
-    /// text the field holds by then. A write to the shared state while a key waits, a recent table
-    /// or the field's focus, leaves the wait as it is.
     private func scheduleFilterQueryUpdate(oldValue: String) {
-        guard filterQuery != searchText else {
+        let query = Self.appliedQuery(searchText)
+        guard filterQuery != query else {
             // Typed back to what the list shows, so nothing is left to apply.
             filterDebounceTask?.cancel()
             filterDebounceTask = nil
             return
         }
-        if searchText.isEmpty || oldValue.isEmpty {
+        if query.isEmpty || Self.appliedQuery(oldValue).isEmpty {
             applyFilterQuery()
             return
         }
@@ -729,15 +704,20 @@ final class SidebarViewModel: ObservableObject {
             try? await clock.sleep(for: delay)
             guard !Task.isCancelled, let self else { return }
             self.filterDebounceTask = nil
-            guard self.filterQuery != self.searchText else { return }
+            guard self.filterQuery != Self.appliedQuery(self.searchText) else { return }
             self.applyFilterQuery()
         }
+    }
+
+    // A blank field is no search, or one space would open every database as if it matched.
+    private static func appliedQuery(_ text: String) -> String {
+        text.trimmingCharacters(in: .whitespaces)
     }
 
     private func applyFilterQuery() {
         filterDebounceTask?.cancel()
         filterDebounceTask = nil
-        let query = searchText
+        let query = Self.appliedQuery(searchText)
         refreshTimingGeneration += 1
         let generation = refreshTimingGeneration
         refreshTiming = RefreshTiming(
@@ -750,8 +730,6 @@ final class SidebarViewModel: ObservableObject {
         filterQuery = query
     }
 
-    /// Called by each outline as it starts the rebuild a new `filterQuery` asked for. The first
-    /// call for a query times it; the other windows of the connection rebuild in the same turn.
     func noteSearchRebuild(for query: String) {
         guard var timing = refreshTiming, timing.query == query else { return }
         switch timing.phase {

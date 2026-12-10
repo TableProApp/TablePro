@@ -67,12 +67,13 @@ extension GlobalStateSuites {
         }
 
         @Test("Copy with Headers records which fields each copied row lacked")
-        func copyWithHeadersCarriesAbsence() throws {
+        func copyWithHeadersCarriesAbsence() async throws {
             let grid = makeGrid()
             let clipboard = try #require(RecordingClipboard.current)
             grid.selectRows(0...0)
 
             grid.controller.copyRowsWithHeaders(nil)
+            await GridRowsCopy.drainForTesting()
 
             let payload = try #require(clipboard.gridRows)
             #expect(payload.columns == Self.columns)

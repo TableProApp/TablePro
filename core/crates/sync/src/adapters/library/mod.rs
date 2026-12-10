@@ -1,8 +1,9 @@
 // The connection library's kinds (0051, Kinds; 0054, Adapters): connections, groups, tags, projects, SSH and credential
-// profiles over the core's connection store, one file, and table folders and their items over the saved queries' database. Each
-// record's wire fields are its CloudKit fields in snake case with the Mac's values (0061, 4), so a Mac-written copy and
-// the store's agree member by member. Local only and sample connections never leave the device, and neither do the
-// column layouts and table folders of a connection that does not sync.
+// profiles over the core's connection store, one file, and table folders, their items and favourite tables and
+// databases over the saved queries' database. Each record's wire fields are its CloudKit fields in snake case with the
+// Mac's values (0061, 4), so a Mac-written copy and the store's agree member by member. Local only and sample
+// connections never leave the device, and neither do the column layouts, table folders and favourites of a connection
+// that does not sync.
 
 mod bundle;
 mod connection;
@@ -429,11 +430,10 @@ impl NamedProfile for SshProfile {
     }
 }
 
-// A picker tells two profiles of one name apart by nothing else, so a pull that brings a second profile of a name
-// settles it as 0052's Collisions do: the lowest id compared as bytes keeps the name, since a profile keeps no creation
-// date, and each other takes the first free `<name> (2)`, `<name> (3)` and on, compared without case. A renamed
-// profile this device held goes up as its own edit, as the Mac renamed the arriving one; one rule on every device
-// converges (0075).
+// A picker tells two profiles of one name apart by nothing else, so a pull that brings a name another profile holds
+// numbers the name's whole group, compared without case, by `tablepro_storage::numbered_names` (0052, Collisions;
+// 0083). The lowest id stands in for the creation date a profile doesn't keep. A renamed profile this device held goes
+// up as its own edit.
 fn unique_profile_names<P: NamedProfile>(list: &ConnectionList, mut changes: Vec<LibraryChange>) -> Vec<LibraryChange> {
     let mut held: std::collections::BTreeMap<Uuid, P> = P::held(list)
         .iter()
@@ -448,44 +448,22 @@ fn unique_profile_names<P: NamedProfile>(list: &ConnectionList, mut changes: Vec
             held.remove(&id);
         }
     }
-    let fold = |name: &str| name.to_lowercase();
-    let mut by_name: std::collections::BTreeMap<String, Vec<Uuid>> = std::collections::BTreeMap::new();
-    for profile in held.values() {
-        by_name.entry(fold(profile.name())).or_default().push(profile.id());
-    }
-    let mut taken: std::collections::HashSet<String> = by_name.keys().cloned().collect();
-    for (_, mut ids) in by_name {
-        if ids.len() < 2 || !ids.iter().any(|id| arriving.contains(id)) {
-            continue;
-        }
-        ids.sort_by(|left, right| left.as_bytes().cmp(right.as_bytes()));
-        for id in ids.into_iter().skip(1) {
-            let Some(profile) = held.get_mut(&id) else { continue };
-            let name = free_name(profile.name(), |candidate| taken.contains(&fold(candidate)));
-            taken.insert(fold(&name));
-            profile.rename(name);
-            let renamed = profile.clone().change();
-            match changes
-                .iter_mut()
-                .find(|change| P::put(change).is_some_and(|put| put.id() == id))
-            {
-                Some(change) => *change = renamed,
-                None => changes.push(renamed),
-            }
+    let mut ranked: Vec<(Uuid, &str)> = held.values().map(|profile| (profile.id(), profile.name())).collect();
+    ranked.sort_by(|(left, _), (right, _)| left.as_bytes().cmp(right.as_bytes()));
+    let renamed = tablepro_storage::numbered_names(&ranked, str::to_lowercase, |id| arriving.contains(&id));
+    for (id, name) in renamed {
+        let Some(profile) = held.get_mut(&id) else { continue };
+        profile.rename(name);
+        let renamed = profile.clone().change();
+        match changes
+            .iter_mut()
+            .find(|change| P::put(change).is_some_and(|put| put.id() == id))
+        {
+            Some(change) => *change = renamed,
+            None => changes.push(renamed),
         }
     }
     changes
-}
-
-fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
-    let mut number: u64 = 2;
-    loop {
-        let candidate = format!("{name} ({number})");
-        if !taken(&candidate) {
-            return candidate;
-        }
-        number += 1;
-    }
 }
 
 fn gone(kind: Kind, id: Uuid) -> LibraryChange {
@@ -662,6 +640,15 @@ impl ConnectionStanding for StoreStanding {
                 .find(|saved| saved.id == connection)
                 .map_or(Standing::Unknown, connection_standing),
             ConnectionListState::Loading | ConnectionListState::Unavailable(_) => Standing::Unknown,
+        }
+    }
+
+    fn gone(&self, connection: Uuid) -> bool {
+        match self.0.snapshot().state {
+            ConnectionListState::Ready(list) => {
+                !list.connections.iter().any(|saved| saved.id == connection) && !list.unreadable.contains(&connection)
+            }
+            ConnectionListState::Loading | ConnectionListState::Unavailable(_) => false,
         }
     }
 }

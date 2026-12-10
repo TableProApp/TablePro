@@ -21,6 +21,15 @@ struct KeychainNotice: Identifiable, Equatable {
         return KeychainNotice(id: importer.id, appName: importer.displayName, promptCount: inventory.keychainPrompts)
     }
 
+    // Under Include Passwords, before Continue, so no notice sheet opens over the import sheet.
+    var footnote: String {
+        String(
+            format: String(localized: "macOS asks for your login password up to %1$lld times, once for each password %2$@ saved. Click Always Allow on each prompt."),
+            promptCount,
+            appName
+        )
+    }
+
     var title: String {
         String(localized: "macOS will ask for your login password")
     }

@@ -21,43 +21,22 @@ enum AppMenuBuilder {
                 action: #selector(AppDelegate.checkForUpdates(_:))
             ),
             MenuItemFactory.separator,
+            MenuItemFactory.item(.settings, action: #selector(AppDelegate.openSettings(_:))),
             MenuItemFactory.item(
                 String(localized: "MCP Activity…"),
                 action: #selector(AppDelegate.openMCPActivity(_:))
             ),
             MenuItemFactory.separator,
-            MenuItemFactory.item(
-                String(localized: "Settings…"),
-                action: #selector(AppDelegate.openSettings(_:)),
-                keyEquivalent: ",",
-                modifiers: .command
-            ),
-            MenuItemFactory.separator,
             services,
             MenuItemFactory.separator,
-            MenuItemFactory.item(
-                String(localized: "Hide TablePro"),
-                action: #selector(NSApplication.hide(_:)),
-                keyEquivalent: "h",
-                modifiers: .command
-            ),
-            MenuItemFactory.item(
-                String(localized: "Hide Others"),
-                action: #selector(NSApplication.hideOtherApplications(_:)),
-                keyEquivalent: "h",
-                modifiers: [.command, .option]
-            ),
+            MenuItemFactory.item(.hideApp, action: #selector(NSApplication.hide(_:))),
+            MenuItemFactory.item(.hideOthers, action: #selector(NSApplication.hideOtherApplications(_:))),
             MenuItemFactory.item(
                 String(localized: "Show All"),
                 action: #selector(NSApplication.unhideAllApplications(_:))
             ),
             MenuItemFactory.separator,
-            MenuItemFactory.item(
-                String(localized: "Quit TablePro"),
-                action: #selector(NSApplication.terminate(_:)),
-                keyEquivalent: "q",
-                modifiers: .command
-            )
+            MenuItemFactory.item(.quit, action: #selector(NSApplication.terminate(_:)))
         ])
     }
 }

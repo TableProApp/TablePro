@@ -6,11 +6,7 @@
 import AppKit
 import SwiftUI
 
-/// Jump to Column: the grid's answer to Open Quickly, over the columns of the result on screen.
-///
-/// It lives in the same floating panel as Open Quickly and draws with the same chrome, so the two
-/// read as one family of chooser: a search field that keeps focus, a ranked list under it, and a
-/// footer that says what Return and Escape will do.
+// Jump to Column: Open Quickly over the columns of the result on screen, in the same floating panel.
 struct ColumnJumpPanelView: View {
     @StateObject private var viewModel: ColumnJumpViewModel
     private let onCommit: (GridColumnEntry) -> Void
@@ -35,8 +31,6 @@ struct ColumnJumpPanelView: View {
 }
 
 struct ColumnJumpPanelContent: View {
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
-
     @ObservedObject var viewModel: ColumnJumpViewModel
     let onCommit: (GridColumnEntry) -> Void
 
@@ -44,14 +38,8 @@ struct ColumnJumpPanelContent: View {
         QuickSwitcherGlassGroup {
             VStack(spacing: 0) {
                 inputRow
-
-                Divider().opacity(dividerOpacity)
-
+                Divider()
                 results
-
-                Divider().opacity(dividerOpacity)
-
-                footer
             }
             .frame(width: QuickSwitcherMetrics.width)
             .quickSwitcherSurface(cornerRadius: QuickSwitcherMetrics.cornerRadius)
@@ -63,23 +51,11 @@ struct ColumnJumpPanelContent: View {
         }
     }
 
-    // MARK: - State
-
-    /// The field editor owns the first Escape and branches on the raw string, so a query of
-    /// nothing but spaces still has something to clear. See `QuickSwitcherPanelContent`.
-    private var escapeDismissesPanel: Bool {
-        viewModel.searchText.isEmpty
-    }
-
-    private var dividerOpacity: Double {
-        colorSchemeContrast == .increased ? 1 : 0.6
-    }
-
     // MARK: - Input
 
     private var inputRow: some View {
         HStack(spacing: 10) {
-            Image(systemName: "rectangle.split.3x1")
+            Image(systemName: ObjectKind.column.symbolName)
                 .font(.title2)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
@@ -93,8 +69,8 @@ struct ColumnJumpPanelContent: View {
                 accessibilityIdentifier: "column-jump-search-field"
             )
         }
-        .padding(.horizontal, 18)
-        .frame(height: QuickSwitcherMetrics.inputRowHeight)
+        .padding(.horizontal)
+        .padding(.vertical, 12)
     }
 
     // MARK: - Results
@@ -102,124 +78,47 @@ struct ColumnJumpPanelContent: View {
     @ViewBuilder
     private var results: some View {
         if viewModel.matches.isEmpty {
-            noMatchesRow
+            StatePane(.empty(PaneState.Empty(
+                title: String(localized: "No Matching Columns"),
+                message: String(format: String(localized: "No column matches “%@”."), viewModel.searchText),
+                systemImage: "magnifyingglass"
+            )))
+            .frame(height: QuickSwitcherMetrics.stateHeight)
         } else {
-            resultsList
+            ChooserList(
+                sections: [ChooserSection(id: "columns", title: nil, items: viewModel.matches)],
+                selection: Binding(get: { viewModel.selectedId }, set: { viewModel.selectedId = $0 }),
+                search: viewModel.searchGeneration,
+                onCommit: { onCommit($0.entry) },
+                row: columnRow
+            )
+            .accessibilityIdentifier("column-jump-results")
         }
-    }
-
-    private var resultsList: some View {
-        QuickSwitcherList(
-            rows: viewModel.matches,
-            selection: viewModel.selectedId,
-            search: viewModel.searchGeneration,
-            height: listHeight
-        ) { match in
-            columnRow(match)
-        }
-    }
-
-    private var listHeight: CGFloat {
-        viewModel.listHeight(
-            rowHeight: QuickSwitcherMetrics.rowHeight,
-            maxVisibleRows: QuickSwitcherMetrics.maxVisibleRows
-        ) + QuickSwitcherMetrics.listVerticalPadding * 2
-    }
-
-    private var noMatchesRow: some View {
-        Text(String(format: String(localized: "No columns match “%@”"), viewModel.searchText))
-            .font(.body)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 24)
-            .frame(height: QuickSwitcherMetrics.rowHeight + QuickSwitcherMetrics.listVerticalPadding * 2)
     }
 
     private func columnRow(_ match: ColumnJumpViewModel.Match) -> some View {
         let entry = match.entry
-        let isSelected = match.id == viewModel.selectedId
-        let secondaryColor = isSelected ? Color.emphasizedSelectionLabel.opacity(0.85) : Color.secondary
-
-        return HStack(spacing: 12) {
-            iconView(isSelected: isSelected)
-
+        return HStack {
             Text(QuickSwitcherRowChrome.highlightedName(entry.name, matchedIndices: match.matchedIndices))
-                .font(.body)
-                .foregroundStyle(isSelected ? Color.emphasizedSelectionLabel : Color.primary)
                 .lineLimit(1)
                 .truncationMode(.middle)
 
             Spacer(minLength: 8)
 
-            if let typeName = entry.typeName {
-                Text(typeName)
-                    .font(.system(.callout, design: .monospaced))
-                    .foregroundStyle(secondaryColor)
-                    .lineLimit(1)
-            }
-
             if entry.isHidden {
                 Text(String(localized: "Hidden"))
-                    .font(.caption2)
-                    .foregroundStyle(secondaryColor)
-                    .lineLimit(1)
-            } else if let position = entry.position {
-                Text(positionLabel(position))
-                    .font(.callout)
-                    .foregroundStyle(secondaryColor)
-                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
             }
 
-            if isSelected {
-                Text(commitHint(for: entry))
-                    .font(.caption)
-                    .foregroundStyle(secondaryColor)
+            if let typeName = entry.typeName {
+                Text(typeName)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-        }
-        .padding(.horizontal, 18)
-        .frame(height: QuickSwitcherMetrics.rowHeight)
-        .background {
-            if isSelected {
-                RoundedRectangle(cornerRadius: QuickSwitcherMetrics.rowCornerRadius, style: .continuous)
-                    .fill(Color(nsColor: .selectedContentBackgroundColor))
-                    .padding(.horizontal, QuickSwitcherMetrics.rowInset)
-            }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            viewModel.selectedId = match.id
-            guard NSApp.currentEvent?.clickCount == 2 else { return }
-            onCommit(entry)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(entry.name))
         .accessibilityValue(Text(accessibilityValue(for: entry)))
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { onCommit(entry) }
-    }
-
-    private func iconView(isSelected: Bool) -> some View {
-        Image(systemName: "rectangle.split.3x1")
-            .font(.system(size: 14, weight: .medium))
-            .foregroundStyle(isSelected ? Color.emphasizedSelectionLabel : Color.secondary)
-            .frame(width: QuickSwitcherMetrics.iconContainerSize, height: QuickSwitcherMetrics.iconContainerSize)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(
-                        isSelected
-                            ? Color.emphasizedSelectionLabel.opacity(0.2)
-                            : Color(nsColor: .quaternaryFill)
-                    )
-            )
-            .accessibilityHidden(true)
-    }
-
-    private func positionLabel(_ position: Int) -> String {
-        String(format: String(localized: "%d of %d"), position, viewModel.presentedColumnCount)
-    }
-
-    private func commitHint(for entry: GridColumnEntry) -> String {
-        entry.isHidden ? String(localized: "Show and Jump") : String(localized: "Jump")
     }
 
     private func accessibilityValue(for entry: GridColumnEntry) -> String {
@@ -229,35 +128,8 @@ struct ColumnJumpPanelContent: View {
         }
         if entry.isHidden {
             parts.append(String(localized: "Hidden"))
-        } else if let position = entry.position {
-            parts.append(positionLabel(position))
         }
         return parts.joined(separator: ", ")
-    }
-
-    // MARK: - Footer
-
-    private var footer: some View {
-        HStack(spacing: 14) {
-            QuickSwitcherKeyHint(keys: [.returnKey], label: String(localized: "Jump"))
-
-            Spacer(minLength: 0)
-
-            QuickSwitcherKeyHint(
-                keys: [.text("\u{238B}")],
-                label: escapeDismissesPanel ? String(localized: "Close") : String(localized: "Clear")
-            )
-        }
-        .padding(.horizontal, 16)
-        .frame(height: QuickSwitcherMetrics.footerHeight)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(escapeHintLabel))
-    }
-
-    private var escapeHintLabel: String {
-        escapeDismissesPanel
-            ? String(localized: "Escape closes Jump to Column")
-            : String(localized: "Escape clears the search text")
     }
 
     // MARK: - Keyboard

@@ -86,7 +86,7 @@ struct DriverSettingNotSupportedError: Error, LocalizedError, Equatable {
                 format: String(
                     localized: """
                         This connection sets %1$@, which the installed %2$@ driver does not support yet. \
-                        Update the database driver in Settings > Extensions, then connect again.
+                        Update the database driver in Settings > Plugins, then connect again.
                         """
                 ),
                 label,
@@ -97,7 +97,7 @@ struct DriverSettingNotSupportedError: Error, LocalizedError, Equatable {
                 format: String(
                     localized: """
                         This connection sets %1$@ to %2$@, which the installed %3$@ driver does not support yet. \
-                        Update the database driver in Settings > Extensions, then connect again.
+                        Update the database driver in Settings > Plugins, then connect again.
                         """
                 ),
                 label,
@@ -109,7 +109,7 @@ struct DriverSettingNotSupportedError: Error, LocalizedError, Equatable {
                 format: String(
                     localized: """
                         The installed %@ driver cannot connect through a tunnel yet. Update the database driver \
-                        in Settings > Extensions, then connect again.
+                        in Settings > Plugins, then connect again.
                         """
                 ),
                 typeName

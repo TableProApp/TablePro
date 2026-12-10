@@ -67,6 +67,114 @@ private enum SetValueFixture {
 struct DataGridSetValueTests {
     private typealias Fixture = SetValueFixture
 
+    // MARK: - The Set Value sheet
+
+    @Test("The Set Value sheet offers a value always, and NULL only where a cell takes it")
+    func sheetChoicesFollowTheCells() throws {
+        let grid = Fixture.grid()
+        let nullable = try #require(grid.commands.setValueRequest(
+            cells: Fixture.cells(grid, [(0, Fixture.note), (1, Fixture.note)]),
+            targetCount: 2
+        ))
+        #expect(nullable.choices.first == .value)
+        #expect(nullable.choices.contains(.null))
+        #expect(nullable.lead == String(format: String(localized: "%1$lld cells in “%2$@”"), Int64(2), "note"))
+        #expect(nullable.detail == nil)
+
+        let required = try #require(grid.commands.setValueRequest(cells: Fixture.cells(grid, [(0, Fixture.label)]), targetCount: 1))
+        #expect(!required.choices.contains(.null))
+    }
+
+    @Test("Set Value with NULL stages NULL in every cell, as one commit")
+    func sheetSetsNull() {
+        let grid = Fixture.grid()
+        let cells = Fixture.cells(grid, [(0, Fixture.note), (2, Fixture.note)])
+
+        grid.controller.confirmSetValue(
+            .null,
+            text: "",
+            records: DataGridCellRecords(cells, in: grid.model),
+            epoch: grid.controller.adoptionEpoch
+        )
+
+        #expect(grid.owner.staged(0, Fixture.note)?.value == .null)
+        #expect(grid.owner.staged(2, Fixture.note)?.value == .null)
+        #expect(grid.owner.commits.count == 1)
+    }
+
+    @Test("Set Value with Default stages the column default where the server assigns one")
+    func sheetSetsDefault() throws {
+        let grid = Fixture.grid()
+        grid.owner.tableRows.columnDefaults = ["note": "'none'::text"]
+        grid.model.reloadRows()
+        let cells = Fixture.cells(grid, [(1, Fixture.note)])
+        let request = try #require(grid.commands.setValueRequest(cells: cells, targetCount: 1))
+        #expect(request.choices.contains(.defaultValue))
+
+        grid.controller.confirmSetValue(
+            .defaultValue,
+            text: "",
+            records: DataGridCellRecords(cells, in: grid.model),
+            epoch: grid.controller.adoptionEpoch
+        )
+
+        let staged = try #require(grid.owner.staged(1, Fixture.note))
+        #expect(staged.value == .columnDefault)
+        #expect(staged.isExpression)
+    }
+
+    @Test("Set Value with a value writes it the way a typed cell takes it")
+    func sheetSetsTypedValue() {
+        let grid = Fixture.grid()
+        let cells = Fixture.cells(grid, [(0, Fixture.note), (1, Fixture.note)])
+
+        grid.controller.confirmSetValue(
+            .value,
+            text: "shipped",
+            records: DataGridCellRecords(cells, in: grid.model),
+            epoch: grid.controller.adoptionEpoch
+        )
+
+        #expect(grid.owner.staged(0, Fixture.note)?.value == .text("shipped"))
+        #expect(grid.owner.staged(1, Fixture.note)?.value == .text("shipped"))
+    }
+
+    @Test("A Set from a tab that is no longer adopted writes nothing")
+    func sheetFromAnOldTabDrops() {
+        let grid = Fixture.grid()
+        let cells = Fixture.cells(grid, [(0, Fixture.note)])
+        grid.controller.confirmSetValue(
+            .null,
+            text: "",
+            records: DataGridCellRecords(cells, in: grid.model),
+            epoch: grid.controller.adoptionEpoch - 1
+        )
+        #expect(grid.owner.commits.isEmpty)
+    }
+
+    @Test("Fill Column is refused on a key column and offered on the others")
+    func fillRefusesKeyColumns() throws {
+        var configuration = CommandGrid.editable()
+        configuration.primaryKeyColumns = ["id"]
+        let grid = CommandGrid(Fixture.grid().owner.tableRows, configuration: configuration)
+        let id = try #require(grid.model.columns.column(at: Fixture.id))
+        let note = try #require(grid.model.columns.column(at: Fixture.note))
+        #expect(grid.commands.fillRequest(column: id) == nil)
+        let request = try #require(grid.commands.fillRequest(column: note))
+        #expect(request.choices.contains(.value))
+        #expect(request.lead == String(format: String(localized: "All %1$lld loaded rows of “%2$@”"), Int64(3), "note"))
+    }
+
+    @Test("The Value editor is the column's own: a date picker for a date, a menu for labels, text otherwise")
+    func sheetEditorFollowsTheColumn() throws {
+        let grid = Fixture.grid()
+        let seen = try #require(grid.model.columns.column(at: Fixture.seen))
+        #expect(grid.commands.setValueEditor(for: seen) == .date(.timestamp(rawType: "timestamptz")))
+        #expect(SetValueEditor.resolve(for: .boolean(rawType: "bool"), enumValues: []) == .options(["true", "false"]))
+        #expect(SetValueEditor.resolve(for: .enumType(rawType: "mood", values: nil), enumValues: ["sad", "ok"]) == .options(["sad", "ok"]))
+        #expect(SetValueEditor.resolve(for: .text(rawType: "text"), enumValues: []) == .text)
+    }
+
     @Test("Generate UUID over a cell selection writes a different lowercase UUID into every cell")
     func uuidPerSelectedCell() throws {
         let grid = Fixture.grid()
@@ -146,7 +254,7 @@ struct DataGridSetValueTests {
     @Test("Cells that do not take the command, and deleted rows, are left as they were")
     func skipsCellsTheCommandDoesNotFit() {
         let grid = Fixture.grid()
-        grid.owner.changeManager.recordRowDeletion(rowID: .existing(1), originalRow: Array(grid.owner.tableRows.rows[1].values))
+        grid.owner.changeManager.recordRowDeletion(rowID: .existing(1), originalRow: Array(grid.owner.tableRows.materializedRow(at: 1)!.values))
         grid.select(rows: 0...2, columns: Fixture.note...Fixture.label)
 
         grid.commands.applySetValue(.null, to: grid.commands.cells(.current(grid.model.selection)))
@@ -351,7 +459,7 @@ struct DataGridSetValueTests {
             databaseType: .mysql
         )
 
-        #expect(setValueTitles(grid, column: 1) == ["NULL", "-", "CURDATE()", "UTC_DATE()", "-", "Set Cells to Value…"])
+        #expect(setValueTitles(grid, column: 1) == ["No Value (NULL)", "-", "CURDATE()", "UTC_DATE()", "-", "Set Cells to Value…"])
     }
 
     @Test("A nullable uuid column with a default keeps NULL and Default apart from the UUIDs")
@@ -365,7 +473,7 @@ struct DataGridSetValueTests {
         )
 
         #expect(setValueTitles(grid, column: 1) == [
-            "NULL", "Default", "-", "Generate UUID", "Generate UUIDv7", "-", "Set Cells to Value…",
+            "No Value (NULL)", "Default", "-", "Generate UUID", "Generate UUIDv7", "-", "Set Cells to Value…",
         ])
     }
 
@@ -381,7 +489,7 @@ struct DataGridSetValueTests {
             ]
         )
 
-        #expect(setValueTitles(grid, column: 1) == ["NULL", "-", "Set Cells to Value…"])
+        #expect(setValueTitles(grid, column: 1) == ["No Value (NULL)", "-", "Set Cells to Value…"])
     }
 
     @Test("Choosing Generate UUID writes a new lowercase UUID into the clicked cell")
@@ -395,7 +503,7 @@ struct DataGridSetValueTests {
         let staged = try #require(grid.owner.staged(0, 0)?.value.asText)
         #expect(staged == staged.lowercased())
         #expect(UUID(uuidString: staged) != nil)
-        #expect(grid.owner.tableRows.rows[0].values[0] == .text(staged))
+        #expect(grid.owner.tableRows.value(at: 0, column: 0) == .text(staged))
     }
 
     @Test("A NOT NULL number with no default still offers Set Cells to Value, alone")

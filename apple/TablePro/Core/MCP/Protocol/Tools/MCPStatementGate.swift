@@ -258,24 +258,24 @@ enum MCPStatementGate {
     static func consentMessage(operationLabel: String, connectionName: String, scope: DatabaseScope) -> String {
         switch (scope.namedDatabase, scope.schema) {
         case (nil, nil):
-            return String(format: String(localized: "Allow %@ on '%@'?"), operationLabel, connectionName)
+            return String(format: String(localized: "Allow %@ on “%@”?"), operationLabel, connectionName)
         case (let database?, nil):
             return String(
-                format: String(localized: "Allow %1$@ on '%2$@', database '%3$@'?"),
+                format: String(localized: "Allow %1$@ on “%2$@”, database “%3$@”?"),
                 operationLabel,
                 connectionName,
                 database
             )
         case (nil, let schema?):
             return String(
-                format: String(localized: "Allow %1$@ on '%2$@', schema '%3$@'?"),
+                format: String(localized: "Allow %1$@ on “%2$@”, schema “%3$@”?"),
                 operationLabel,
                 connectionName,
                 schema
             )
         case (let database?, let schema?):
             return String(
-                format: String(localized: "Allow %1$@ on '%2$@', database '%3$@', schema '%4$@'?"),
+                format: String(localized: "Allow %1$@ on “%2$@”, database “%3$@”, schema “%4$@”?"),
                 operationLabel,
                 connectionName,
                 database,

@@ -286,12 +286,12 @@ struct StructureGridSnapshot {
 
     // Nil when the change needs a reload: other rows, other columns, or a row turning inserted or deleted.
     func changedCells(to next: StructureGridSnapshot) -> Set<CellPosition>? {
-        guard rows.columns == next.rows.columns, rows.rows.count == next.rows.rows.count else { return nil }
+        guard rows.columns == next.rows.columns, rows.count == next.rows.count else { return nil }
         var changed: Set<CellPosition> = []
-        for index in rows.rows.indices {
-            let before = rows.rows[index]
-            let after = next.rows.rows[index]
-            guard before.id == after.id else { return nil }
+        for index in 0..<rows.count {
+            guard let before = rows.materializedRow(at: index),
+                  let after = next.rows.materializedRow(at: index),
+                  before.id == after.id else { return nil }
             let oldState = states.indices.contains(index) ? states[index] : .empty
             let newState = next.states.indices.contains(index) ? next.states[index] : .empty
             guard oldState.isDeleted == newState.isDeleted, oldState.isInserted == newState.isInserted else { return nil }

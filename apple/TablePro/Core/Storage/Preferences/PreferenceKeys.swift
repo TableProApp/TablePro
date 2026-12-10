@@ -5,26 +5,24 @@ enum PreferenceKeys {
     static let linkedFolders = JSONDefaultsKey<[LinkedFolder]>("com.TablePro.linkedFolders")
     static let linkedSQLFolders = JSONDefaultsKey<[LinkedSQLFolder]>("com.TablePro.linkedSQLFolders")
     static let selectedSettingsPane = DefaultsKey<String>("com.TablePro.settings.selectedPane")
-    static let rowInspectorFieldHeights = JSONDefaultsKey<[InspectorFieldHeightStore.Entry]>("com.TablePro.rightSidebar.fieldHeights")
-    // Text or Map, as the field's picker last left it. Device-local, like the heights beside it.
+    // Retired with the inspector's drag handle: fields size to their value, and Reset still clears what was stored.
+    static let rowInspectorFieldHeights = DefaultsKey<Data>("com.TablePro.rightSidebar.fieldHeights")
+    // Text or Map, as the field's picker last left it. Device-local.
     static let rowInspectorGeometryFieldMode = DefaultsKey<String>("com.TablePro.rightSidebar.geometryFieldMode")
     static let workspaceRailOrder = JSONDefaultsKey<[WorkspaceID]>("com.TablePro.workspaceRail.order")
-    static let queryPlanRawFontSize = DefaultsKey<Double>("com.TablePro.queryPlan.rawFontSize")
     static let queryPlanBarMetric = DefaultsKey<String>("com.TablePro.queryPlan.barMetric")
     static let lastBackupDirectory = DefaultsKey<String>("com.TablePro.backup.lastDirectory")
     // Device-local: what What's New has shown on this Mac, so it never syncs.
     static let lastSeenAppBuild = DefaultsKey<Int>("com.TablePro.welcome.lastSeenAppBuild")
     // What a build before `lastSeenAppBuild` recorded instead, read once to carry it over.
     static let lastSeenAppVersion = DefaultsKey<String>("com.TablePro.welcome.lastSeenAppVersion")
-    // Device-local: the sign-in window shows once per Mac, whatever another Mac has seen.
-    static let signInPromptShown = DefaultsKey<Bool>("com.TablePro.account.signInPromptShown")
     static let connectionListSortMode = DefaultsKey<String>("com.TablePro.connectionList.sortMode")
     static let connectionListFavoritesOrder = DefaultsKey<[String]>("com.TablePro.connectionList.favoritesOrder")
     static let connectionListShowsRecent = DefaultsKey<Bool>("com.TablePro.connectionList.showsRecent")
     static let recentConnections = JSONDefaultsKey<RecentConnectionsLedger>("com.TablePro.connectionList.recentConnections")
     // Device-local, and in the standard domain so a configuration profile can pin it.
     static let receivesBetaUpdates = DefaultsKey<Bool>("com.TablePro.updates.receivesBetaUpdates")
-    // Set by Relaunch to Update and cleared by the next launch, which reopens the last session once.
+    // Set by Install Update and cleared by the next launch, which reopens the last session once.
     static let reopenSessionAfterRelaunch = DefaultsKey<Bool>("com.TablePro.updates.reopenSessionAfterRelaunch")
     // Device-local: the highest plugin manifest serial accepted here, so an older signed manifest is refused.
     static let pluginRegistrySerial = DefaultsKey<Int>("com.TablePro.plugins.registrySerial")
@@ -42,12 +40,10 @@ enum PreferenceKeys {
         rowInspectorFieldHeights.name,
         rowInspectorGeometryFieldMode.name,
         workspaceRailOrder.name,
-        queryPlanRawFontSize.name,
         queryPlanBarMetric.name,
         lastBackupDirectory.name,
         lastSeenAppBuild.name,
         lastSeenAppVersion.name,
-        signInPromptShown.name,
         receivesBetaUpdates.name,
         reopenSessionAfterRelaunch.name,
         pluginRegistrySerial.name,

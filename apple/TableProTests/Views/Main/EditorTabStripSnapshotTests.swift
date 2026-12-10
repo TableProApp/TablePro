@@ -12,9 +12,16 @@ struct EditorTabStripSnapshotTests {
     private func items(
         _ tabs: [QueryTab],
         selected: UUID? = nil,
-        busy: Set<UUID> = []
+        busy: Set<UUID> = [],
+        pending: Set<UUID> = []
     ) -> [EditorTabItem] {
-        EditorTabStripSnapshot.items(tabs: tabs, selectedId: selected, target: nil, isBusy: { busy.contains($0) })
+        EditorTabStripSnapshot.items(
+            tabs: tabs,
+            selectedId: selected,
+            target: nil,
+            isBusy: { busy.contains($0) },
+            hasPendingChanges: { pending.contains($0.id) }
+        )
     }
 
     private func tab(_ title: String, outcome: TabUnseenOutcome? = nil) -> QueryTab {
@@ -71,5 +78,24 @@ struct EditorTabStripSnapshotTests {
         #expect(description.contains("2"))
         #expect(description.contains("3"))
         #expect(description != EditorTabItem.sample(position: 2, count: 3).accessibilityDescription)
+    }
+
+    @Test("Only a tab with staged edits or a dirty file carries the unsaved changes mark")
+    func pendingChangesComeFromTheCoordinator() {
+        let tabs = [tab("Album"), tab("Artist")]
+        let result = items(tabs, selected: tabs[0].id, pending: [tabs[1].id])
+
+        #expect(result.map(\.hasPendingChanges) == [false, true])
+        #expect(result[1].accessibilityDescription.contains(String(localized: "unsaved changes")))
+        #expect(!result[0].accessibilityDescription.contains(String(localized: "unsaved changes")))
+    }
+
+    @Test("Each tab carries its kind's symbol, the same one Recent Tabs shows")
+    func symbolFollowsTheKind() {
+        let query = tab("Album")
+        let result = items([query])
+
+        #expect(result.first?.symbolName == EditorTabSymbol.name(for: query))
+        #expect(result.first?.symbolName == "doc.text")
     }
 }

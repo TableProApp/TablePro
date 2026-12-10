@@ -32,9 +32,12 @@ internal final class AgentSession: ObservableObject, Identifiable {
             let viewModel = makeEngine(id, storedConversationId)
             engine = .loaded(viewModel)
             observeEngine(viewModel)
+            engineDidLoad.send()
             return viewModel
         }
     }
+
+    internal let engineDidLoad = PassthroughSubject<Void, Never>()
 
     internal var viewModelIfLoaded: AIChatViewModel? {
         guard case .loaded(let viewModel) = engine else { return nil }
@@ -49,16 +52,10 @@ internal final class AgentSession: ObservableObject, Identifiable {
     // The rail's order. Opening a session is not work, or a row would jump from under the pointer.
     @Published internal private(set) var lastActiveAt: Date
 
-    // The result column is one hosting controller per window, so state kept there leaks between sessions.
-    @Published internal var resultSegment: AgentResultSegment = .sql
-
-    internal var pendingPrompt: String?
-
-    // A reparent re-runs the task that asks for this, so taking rather than reading sends it once.
-    internal func takePendingPrompt(isConnecting: Bool) -> String? {
-        guard !isConnecting, let prompt = pendingPrompt else { return nil }
-        pendingPrompt = nil
-        return prompt
+    // A stopped session or one never opened runs nothing, whatever level its conversation last had.
+    internal var holdsSafeModeFloor: Bool {
+        guard status != .stopped, let viewModel = viewModelIfLoaded else { return false }
+        return viewModel.permission.runsQueries
     }
 
     private var cancellables: Set<AnyCancellable> = []
@@ -268,5 +265,19 @@ internal struct AgentSessionRecord: Codable, Equatable, Identifiable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, connectionId, conversationId, status, title, startedAt, lastActiveAt, schemaVersion
+    }
+
+    // One per connection, the one last worked in; a tie keeps the one added last. Order otherwise unchanged.
+    internal static func compacted(_ records: [AgentSessionRecord]) -> [AgentSessionRecord] {
+        var keptIndex: [UUID: Int] = [:]
+        for (index, record) in records.enumerated() {
+            if let current = keptIndex[record.connectionId],
+               records[current].lastActiveAt > record.lastActiveAt {
+                continue
+            }
+            keptIndex[record.connectionId] = index
+        }
+        let kept = Set(keptIndex.values)
+        return records.indices.filter { kept.contains($0) }.map { records[$0] }
     }
 }

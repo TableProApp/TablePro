@@ -153,6 +153,19 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
+    public void ARowLimitPastAMillionIsKeptUpToTheCoresLargest()
+    {
+        var path = File("settings.json");
+        System.IO.File.WriteAllText(path, """{ "rowLimit": 5000000 }""");
+        var kept = new SettingsStore(path).Load();
+        System.IO.File.WriteAllText(path, """{ "rowLimit": 2147483647 }""");
+        var largest = new SettingsStore(path).Load();
+
+        Assert.Equal(5_000_000, kept.RowLimit);
+        Assert.Equal(AppSettings.MaxRowLimit, largest.RowLimit);
+    }
+
+    [Fact]
     public void DisplayAndHistorySettingsComeBackAsSavedAndStartAsMacOSStartsThem()
     {
         var path = File("settings.json");

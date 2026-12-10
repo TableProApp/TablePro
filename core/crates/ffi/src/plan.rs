@@ -132,7 +132,7 @@ pub fn explain_variants(engine: String) -> Vec<ExplainVariantInfo> {
 /// shows the raw text instead).
 #[uniffi::export]
 pub fn parse_query_plan(format: String, raw_text: String) -> Option<QueryPlanInfo> {
-    plan::parse(&format, &raw_text).map(QueryPlanInfo::from)
+    plan::parse_then(&format, &raw_text, QueryPlanInfo::from)
 }
 
 #[cfg(all(test, feature = "engines"))]
@@ -164,5 +164,23 @@ mod tests {
     #[test]
     fn parse_returns_none_for_an_unknown_format() {
         assert!(parse_query_plan("plainText".to_string(), "anything".to_string()).is_none());
+    }
+
+    #[test]
+    fn a_plan_255_nodes_deep_crosses_whole() {
+        let mut node = r#"{"Node Type": "Result"}"#.to_owned();
+        for _ in 1..255 {
+            node = format!(r#"{{"Node Type": "Nested Loop", "Plans": [{node}]}}"#);
+        }
+
+        let plan = parse_query_plan("postgresJson".to_owned(), format!(r#"[{{"Plan": {node}}}]"#)).expect("a plan");
+
+        let mut node = &plan.root;
+        let mut levels = 1;
+        while let Some(child) = node.children.first() {
+            node = child;
+            levels += 1;
+        }
+        assert_eq!(levels, 255);
     }
 }

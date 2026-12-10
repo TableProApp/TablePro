@@ -65,21 +65,6 @@ struct AgentSessionRegistryTests {
         #expect(session.viewModel.sessionId == session.id)
     }
 
-    // A reparent re-runs the task that flushes the prompt, so taking it is what sends it once.
-    @Test("A held prompt is handed over once, and only once the connection is up")
-    func heldPromptIsTakenOnce() throws {
-        let registry = AgentSessionRegistry(store: makeStore())
-        let session = try #require(registry.resolveSession(for: UUID(), startingIfNeeded: true))
-        session.pendingPrompt = "Which orders shipped late?"
-
-        #expect(session.takePendingPrompt(isConnecting: true) == nil)
-        #expect(session.pendingPrompt == "Which orders shipped late?")
-
-        #expect(session.takePendingPrompt(isConnecting: false) == "Which orders shipped late?")
-        #expect(session.takePendingPrompt(isConnecting: false) == nil)
-        #expect(session.pendingPrompt == nil)
-    }
-
     // The transcript leaves memory and stays on disk under the id the session still names.
     @Test("Stopping a session keeps it and its transcript")
     func stoppingKeepsTheSession() async throws {
@@ -115,7 +100,7 @@ struct AgentSessionRegistryTests {
         #expect(registry.sessions(for: connectionId).count == 1)
     }
 
-    @Test("New Session starts a second one on the same connection")
+    @Test("Starting a session beside another keeps both")
     func startSessionAddsAnother() {
         let registry = AgentSessionRegistry(store: makeStore())
         let connectionId = UUID()
@@ -209,22 +194,10 @@ struct AgentSessionRegistryTests {
         #expect(restored.id == startedId)
     }
 
-    @Test("Removing a session takes it out of the rail")
-    func removingDiscardsTheSession() throws {
-        let registry = AgentSessionRegistry(store: makeStore())
-        let connectionId = UUID()
-        let session = try #require(registry.resolveSession(for: connectionId, startingIfNeeded: true))
-
-        registry.removeSession(id: session.id)
-
-        #expect(registry.sessions(for: connectionId).isEmpty)
-        #expect(registry.session(id: session.id) == nil)
-    }
-
     // MARK: - Order
 
-    // Opening is not work, or the row double-clicked would jump from under the pointer.
-    @Test("The rail lists the session that last went to work first")
+    // Opening is not work, or the history would reorder under the pointer.
+    @Test("A connection's sessions list the one that last went to work first")
     func sessionsAreOrderedByActivity() throws {
         let registry = AgentSessionRegistry(store: makeStore())
         let connectionId = UUID()
@@ -250,83 +223,44 @@ struct AgentSessionRegistryTests {
         #expect(registry.currentSession(for: connectionId) === first)
     }
 
-    @Test("The shared session is the latest live one")
-    func currentSessionPrefersTheLatestLiveOne() {
-        let registry = AgentSessionRegistry(store: makeStore())
+    // Nothing displayed yet is a relaunch, with every session stopped, and the window carries on with the stored one.
+    @Test("After a relaunch the connection's stored session is current")
+    func currentSessionPrefersTheLatestLiveOne() throws {
         let connectionId = UUID()
-        let first = registry.startSession(for: connectionId)
-        let second = registry.startSession(for: connectionId)
-        registry.stopSession(id: second.id)
+        let older = AgentSessionRecord(
+            id: UUID(),
+            connectionId: connectionId,
+            conversationId: UUID(),
+            status: .stopped,
+            title: "Earlier work",
+            startedAt: Date(timeIntervalSince1970: 1_000),
+            lastActiveAt: Date(timeIntervalSince1970: 2_000)
+        )
+        let registry = makeRegistry(restoring: [older], engines: CountingEngineFactory())
+        let restored = try #require(registry.session(id: older.id))
 
-        #expect(registry.currentSession(for: connectionId) === first)
+        #expect(registry.currentSession(for: connectionId) === restored)
     }
 
-    // MARK: - Closing and deleting the session on screen
-
-    @Test("Closing the session on screen hands the window the next live one")
-    func closingHandsOverToTheNextLiveSession() {
+    // An action beside a busy reply starts a second session; opening the busy one's conversation must show that session.
+    @Test("A conversation another session holds is found, and the one on screen is not")
+    func otherSessionHoldingAConversation() throws {
         let registry = AgentSessionRegistry(store: makeStore())
         let connectionId = UUID()
-        let first = registry.startSession(for: connectionId)
-        let second = registry.startSession(for: connectionId)
-        #expect(registry.currentSession(for: connectionId) === second)
+        let busy = registry.startSession(for: connectionId)
+        busy.viewModel.messages = [ChatTurn(role: .user, blocks: [.text("Which orders shipped late?")])]
+        busy.viewModel.persistCurrentConversation()
+        let held = try #require(busy.conversationId)
+        let shown = registry.startSession(for: connectionId)
 
-        registry.stopSession(id: second.id)
+        #expect(registry.otherSession(holding: held, on: connectionId) === busy)
+        #expect(registry.otherSession(holding: held, on: UUID()) == nil)
+        #expect(registry.otherSession(holding: UUID(), on: connectionId) == nil)
 
-        #expect(second.status == .stopped)
-        #expect(registry.currentSession(for: connectionId) === first)
-        #expect(registry.sessions(for: connectionId).count == 2, "A closed session stays in the rail")
-    }
-
-    @Test("Closing the last live session leaves the window with none")
-    func closingTheLastLiveSessionShowsNothing() {
-        let registry = AgentSessionRegistry(store: makeStore())
-        let connectionId = UUID()
-        let session = registry.startSession(for: connectionId)
-
-        registry.stopSession(id: session.id)
-
-        #expect(registry.currentSession(for: connectionId) == nil)
-        #expect(registry.sessions(for: connectionId).count == 1)
-    }
-
-    @Test("A window with no session open starts one when it is asked to")
-    func resolvingAfterClosingStartsAnother() throws {
-        let registry = AgentSessionRegistry(store: makeStore())
-        let connectionId = UUID()
-        let closed = registry.startSession(for: connectionId)
-        registry.stopSession(id: closed.id)
-
-        #expect(registry.resolveSession(for: connectionId, startingIfNeeded: false) == nil)
-        let started = try #require(registry.resolveSession(for: connectionId, startingIfNeeded: true))
-
-        #expect(started !== closed)
-        #expect(registry.currentSession(for: connectionId) === started)
-    }
-
-    @Test("Deleting the session on screen hands the window the next live one")
-    func deletingHandsOverToTheNextLiveSession() {
-        let registry = AgentSessionRegistry(store: makeStore())
-        let connectionId = UUID()
-        let first = registry.startSession(for: connectionId)
-        let second = registry.startSession(for: connectionId)
-
-        registry.removeSession(id: second.id)
-
-        #expect(registry.currentSession(for: connectionId) === first)
-        #expect(registry.sessions(for: connectionId).map(\.id) == [first.id])
-    }
-
-    @Test("Deleting a session nobody is looking at leaves the open one alone")
-    func deletingAnotherSessionKeepsTheOpenOne() {
-        let registry = AgentSessionRegistry(store: makeStore())
-        let connectionId = UUID()
-        let other = registry.startSession(for: connectionId)
-        let open = registry.startSession(for: connectionId)
-
-        registry.removeSession(id: other.id)
-
-        #expect(registry.currentSession(for: connectionId) === open)
+        registry.setDisplayedSession(busy.id, for: connectionId)
+        #expect(registry.otherSession(holding: held, on: connectionId) == nil, "The session on screen is not another")
+        #expect(shown.conversationId != held)
+        registry.removeSessions(for: connectionId)
     }
 
     @Test("A session still working at terminate is recorded as failed")
@@ -440,7 +374,6 @@ struct AgentSessionRegistryTests {
         session.resume()
 
         registry.stopSessionsIfUnhosted(for: connectionId)
-        registry.stopSession(id: record.id)
 
         #expect(session.status == .stopped)
         #expect(session.conversationId == record.conversationId)
@@ -459,7 +392,7 @@ struct AgentSessionRegistryTests {
         let engines = CountingEngineFactory()
         let registry = makeRegistry(restoring: [record], engines: engines)
 
-        registry.removeSession(id: record.id)
+        registry.removeSessions(for: connectionId)
 
         #expect(registry.session(id: record.id) == nil)
         #expect(engines.builds.isEmpty)

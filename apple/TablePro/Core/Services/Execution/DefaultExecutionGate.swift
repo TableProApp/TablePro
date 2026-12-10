@@ -16,11 +16,8 @@ internal actor DefaultExecutionGate: ExecutionGate {
     private let bareNameCallResolver: @Sendable (OperationRequest, SQLBareNameReading) async -> Bool
     private let auditLog: any ExecutionAuditLogging
 
-    /// The end of a sentence macOS writes, not a sentence of its own. `LAContext` shows the reason
-    /// as "<app> is trying to <reason>.", and the system supplies the closing mark in every
-    /// language the app ships: Vietnamese and Chinese continue the same verb ("đang cố gắng %@.",
-    /// "正在尝试%@。"), Korean and Turkish put the reason after a colon. So each translation is a
-    /// lowercase phrase with no closing period.
+    // `LAContext` shows "<app> is trying to <reason>." and adds the closing mark in every language, so each
+    // translation is a lowercase phrase with no period.
     static var authenticationReason: String {
         String(localized: "execute database operations")
     }
@@ -49,12 +46,15 @@ internal actor DefaultExecutionGate: ExecutionGate {
         self.auditLog = auditLog
     }
 
-    /// A thin wrapper so every outcome is recorded once. `decide` has seven return points, and a
-    /// log call at each is one `return` away from a gap the next change opens silently.
+    // Records every outcome once: `decide` has seven return points.
     func authorize(_ request: OperationRequest) async -> OperationDecision {
         let decision = await decide(request)
         await auditLog.record(request: request, decision: decision)
         return decision
+    }
+
+    static var readOnlyWriteRefusal: String {
+        String(localized: "Cannot execute write queries: TablePro's Safe Mode is set to read-only for this connection")
     }
 
     private func decide(_ request: OperationRequest) async -> OperationDecision {
@@ -79,9 +79,7 @@ internal actor DefaultExecutionGate: ExecutionGate {
         }
 
         if level.blocksAllWrites, effectiveWrite {
-            return .denied(reason: String(
-                localized: "Cannot execute write queries: TablePro's Safe Mode is set to read-only for this connection"
-            ))
+            return .denied(reason: Self.readOnlyWriteRefusal, cause: .readOnly)
         }
 
         if level.blocksAllWrites, request.kind != .metadataRead, let sql = request.sql,
@@ -89,9 +87,7 @@ internal actor DefaultExecutionGate: ExecutionGate {
             return refusal
         }
 
-        /// Narrower than `effectiveWrite`, which is true for every statement on a driver that
-        /// cannot be opened read-only. A caller asking to confirm its writes means the ones that
-        /// actually write, not every `GET` sent to Redis.
+        // Narrower than `effectiveWrite`, which a driver that cannot open read-only sets for every `GET` sent to Redis.
         let isWriteStatement = request.kind.declaresWrite || tier == .write || tier == .destructive
 
         let isMetadataRead = request.kind == .metadataRead
@@ -159,16 +155,22 @@ internal actor DefaultExecutionGate: ExecutionGate {
         }
         guard callsFunction else { return nil }
         guard let level = policy.levelThatRunsIt else {
-            return .denied(reason: String(
-                localized: "Cannot run this query: it calls a function that can change data, and Safe Mode is held at Read-Only for this connection."
-            ))
+            return .denied(
+                reason: String(
+                    localized: "Cannot run this query: it calls a function that can change data, and Safe Mode is held at Read-Only for this connection."
+                ),
+                cause: .readOnly
+            )
         }
-        return .denied(reason: String(
-            format: String(
-                localized: "Cannot run this query at Read-Only: it calls a function that can change data. Switch Safe Mode to %@ to run it."
+        return .denied(
+            reason: String(
+                format: String(
+                    localized: "Cannot run this query at Read-Only: it calls a function that can change data. Switch Safe Mode to %@ to run it."
+                ),
+                level.displayName
             ),
-            level.displayName
-        ))
+            cause: .readOnly
+        )
     }
 
     private func resolveEffectiveWrite(_ request: OperationRequest, tier: QueryTier?) async -> Bool {

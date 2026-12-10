@@ -15,13 +15,11 @@ struct WorkspaceRailServerToolTests {
 
     private static func context(
         isConnected: Bool = true,
-        isAgentMode: Bool = false,
         supportsServerDashboard: Bool = true
     ) -> MenuValidationContext {
         var context = MenuValidationContext()
         context.hasSelectedWorkspace = true
         context.isConnected = isConnected
-        context.isAgentMode = isAgentMode
         context.supportsServerDashboard = supportsServerDashboard
         return context
     }
@@ -40,9 +38,8 @@ struct WorkspaceRailServerToolTests {
         #expect(Self.offered(Self.context(supportsServerDashboard: false)) == [Self.insights])
     }
 
-    @Test("Agent mode and a connection that is not live get neither")
-    func neitherWithoutBrowseContent() {
-        #expect(Self.offered(Self.context(isAgentMode: true)).isEmpty)
+    @Test("A connection that is not live gets neither")
+    func neitherWithoutALiveConnection() {
         #expect(Self.offered(Self.context(isConnected: false)).isEmpty)
     }
 
@@ -104,7 +101,6 @@ struct WorkspaceRailServerToolTests {
         #expect(Self.layout(of: menu) == [String(localized: "Disconnect"), "---", close])
     }
 
-    /// The rail had no way to dial: its menu offered Disconnect on a live row and nothing else.
     @Test("A row offers the command its state calls for, and Disconnect only while a driver is held", arguments: [
         (ConnectionDisplayStatus.notConnected, true, ["Connect", "---"]),
         (.failed(cause: "refused"), false, ["Connect", "---"]),

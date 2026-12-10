@@ -14,7 +14,11 @@ public sealed partial class SettingsView
 {
     private bool _syncChoosing;
     private bool _syncingNow;
+
+    // The dialogs close while a choice is saved, so a second Resolve would show the conflict being settled.
+    private bool _syncResolving;
     private bool _identityChoosing;
+    private bool _syncKeysRunning;
     private CoreError? _syncProblem;
     private CoreError? _identityProblem;
 
@@ -26,6 +30,7 @@ public sealed partial class SettingsView
         SyncSavedQueriesSwitch.IsOn = sync.SavedQueries;
         SyncTableFavoritesSwitch.IsOn = sync.TableFavorites;
         SyncDatabaseFavoritesSwitch.IsOn = sync.DatabaseFavorites;
+        SyncSettingsSwitch.IsOn = sync.Settings;
         SyncProviderBox.SelectedIndex = sync.Provider == SyncProvider.TableProSync ? 1 : 0;
     }
 
@@ -42,18 +47,24 @@ public sealed partial class SettingsView
             host.Scopes,
             host.Keys,
             host.OpenFailure,
-            host.AccountChoice is not null));
+            host.AccountChoice is not null,
+            _workbench.SyncChoices,
+            _workbench.ServerLicense,
+            _workbench.TeamLibrary.Conflicts.Count));
         _loading = true;
         LoadSync();
         SyncPasswordsSwitch.IsOn = pane.PasswordsSwitch(sync);
         _loading = false;
         SyncProviderTableProSyncItem.IsEnabled = pane.OffersTableProSync;
-        SyncProviderBox.IsEnabled = !_syncChoosing && !host.IsMoving;
-        SyncProviderCard.Description = SyncText.ProviderSummary(sync.Provider);
-        ShowSyncNotice(pane.Notice);
+        SyncProviderBox.IsEnabled = !_syncChoosing && !host.IsMoving && !pane.ProviderLocked;
+        SyncProviderCard.Description = pane.ProviderLocked
+            ? Strings.Get(_workbench.Policy.IsRefused ? "SyncPolicyUnreadable" : "SyncProviderManaged")
+            : SyncText.ProviderSummary(sync.Provider);
+        ShowSyncNotice(pane);
         ShowSyncGate(pane.ShowsGate);
         ShowSyncPolicies(pane.ServerPolicies);
         ShowSyncStatus(pane);
+        ShowSyncWaiting(pane);
         SyncCategoriesExpander.Visibility = pane.ShowsCategories ? Visibility.Visible : Visibility.Collapsed;
         SyncKeysCard.Visibility = _workbench.SignInSession is null ? Visibility.Collapsed : Visibility.Visible;
         SyncKeysCard.Description = KeysSummary(host.Keys);
@@ -77,13 +88,96 @@ public sealed partial class SettingsView
 
         var busy = _syncingNow || kind is SyncStatusKind.Syncing or SyncStatusKind.Starting;
         SyncStatusCard.Visibility = Visibility.Visible;
-        SyncStatusCard.Header = SyncText.Status(kind);
+        SyncStatusCard.Header = SyncText.Header(pane);
         SyncStatusCard.Description = _syncProblem is { } problem ? Strings.Error(problem) : SyncText.Detail(pane);
-        SyncStatusIcon.Glyph = SyncText.Glyph(kind);
+        SyncStatusIcon.Glyph = pane.WaitsInStatus ? SyncText.WaitingGlyph : SyncText.Glyph(kind);
         SyncProgress.IsActive = busy;
         SyncProgress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         SyncNowButton.Visibility = pane.OffersSyncNow ? Visibility.Visible : Visibility.Collapsed;
         SyncNowButton.IsEnabled = !busy;
+        SyncReviewButton.Visibility = pane.OffersReview ? Visibility.Visible : Visibility.Collapsed;
+        SyncResolveButton.Visibility = pane.OffersResolve ? Visibility.Visible : Visibility.Collapsed;
+        SyncResolveButton.IsEnabled = !_syncResolving;
+        ShowKeyAction(SyncRecoverButton, "KeysUseRecoveryKeyButton", pane.OffersRecovery);
+        ShowKeyAction(SyncSetUpKeyButton, "KeysSetUpButton", pane.OffersRecoveryKeySetup);
+        ShowKeyAction(SyncApproveButton, "SyncUploadKeysAction_ApproveThisPc", pane.OffersApproval);
+    }
+
+    private void ShowKeyAction(Button button, string name, bool shows)
+    {
+        button.Content = Strings.Get(name);
+        button.Visibility = shows ? Visibility.Visible : Visibility.Collapsed;
+        button.IsEnabled = !_syncKeysRunning;
+    }
+
+    // One key dialog at a time.
+    private async Task RunKeyActionAsync(Func<Task> action)
+    {
+        if (_syncKeysRunning)
+        {
+            return;
+        }
+
+        _syncKeysRunning = true;
+        ShowSync();
+        try
+        {
+            await action().ConfigureAwait(true);
+        }
+        finally
+        {
+            _syncKeysRunning = false;
+            ShowSync();
+        }
+    }
+
+    private async void OnSyncApprove(object sender, RoutedEventArgs e) =>
+        await RunKeyActionAsync(() => ApproveThisComputerAsync(
+            _workbench.Sync.Keys is KeyState.NeedsApproval waiting ? waiting.Request : null)).ConfigureAwait(true);
+
+    private async void OnSyncRecover(object sender, RoutedEventArgs e) =>
+        await RunKeyActionAsync(() => KeyDialogs.RecoverAsync(this, _workbench)).ConfigureAwait(true);
+
+    private async void OnSyncSetUpKey(object sender, RoutedEventArgs e) =>
+        await RunKeyActionAsync(async () =>
+        {
+            var made = await KeyDialogs.RecoveryKeyAsync(this, _workbench, RecoveryKeyPurpose.SetUp).ConfigureAwait(true);
+            if (made == KeyDialogResult.AskForApproval)
+            {
+                await ApproveThisComputerAsync(null).ConfigureAwait(true);
+            }
+        }).ConfigureAwait(true);
+
+    private void ShowSyncWaiting(SyncPane pane)
+    {
+        SyncWaitingCard.Visibility = pane.ShowsWaitingCard ? Visibility.Visible : Visibility.Collapsed;
+        SyncWaitingCard.Header = pane.ShowsWaitingCard ? SyncText.Waiting(pane, pane.Waits[0]) : string.Empty;
+        SyncWaitingCard.Description = pane.ShowsWaitingCard ? SyncText.WaitingLines(pane, pane.WaitsUnderTitle) : string.Empty;
+        SyncWaitingReviewButton.Visibility = pane.OffersReview ? Visibility.Visible : Visibility.Collapsed;
+        SyncWaitingResolveButton.Visibility = pane.OffersResolve ? Visibility.Visible : Visibility.Collapsed;
+        SyncWaitingResolveButton.IsEnabled = !_syncResolving;
+    }
+
+    private void OnSyncReview(object sender, RoutedEventArgs e) => _shell.ShowSyncApprovals();
+
+    private async void OnSyncResolve(object sender, RoutedEventArgs e)
+    {
+        if (_syncResolving)
+        {
+            return;
+        }
+
+        _syncResolving = true;
+        ShowSync();
+        try
+        {
+            await TeamDialogs.ResolveConflictsAsync(this, _workbench).ConfigureAwait(true);
+        }
+        finally
+        {
+            _syncResolving = false;
+            ShowSync();
+        }
     }
 
     // A server's switch is stated where the choice of provider is, as the macOS pane states it.
@@ -108,14 +202,14 @@ public sealed partial class SettingsView
         SyncPoliciesHost.Visibility = policies.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void ShowSyncNotice(SyncNotice? notice)
+    private void ShowSyncNotice(SyncPane pane)
     {
-        if (notice != SyncNotice.NewIdentity)
+        if (pane.Notice != SyncNotice.NewIdentity)
         {
             _identityProblem = null;
         }
 
-        switch (notice)
+        switch (pane.Notice)
         {
             case SyncNotice.NewIdentity:
                 ShowNewIdentity();
@@ -123,8 +217,27 @@ public sealed partial class SettingsView
             case SyncNotice.UploadsPaused:
                 ShowSyncBar(
                     Strings.Get("SyncUploadsPausedTitle"),
-                    Strings.Get("SyncUploadsPausedMessage"),
+                    Strings.Get(pane.SelfHosted ? "SyncUploadsPausedServerMessage" : "SyncUploadsPausedMessage"),
                     InfoBarSeverity.Warning,
+                    null);
+                break;
+            case SyncNotice.AwaitsUpload:
+                var review = new Button { Content = Strings.Get("SyncReviewUpload"), IsEnabled = !_syncChoosing };
+                AutomationProperties.SetAutomationId(review, "SyncReviewUpload");
+                review.Click += (_, _) => StartSyncChoice(SyncProvider.TableProSync);
+                ShowSyncBar(
+                    Strings.Get("SyncOrganizationUsesTitle"),
+                    Strings.Get("SyncOrganizationUsesMessage"),
+                    InfoBarSeverity.Informational,
+                    review);
+                break;
+            case SyncNotice.Grace:
+                ShowSyncBar(
+                    Strings.Get("SyncServerGraceTitle"),
+                    pane.GraceEndsAt is { } ends
+                        ? Strings.Format("SyncServerGraceUntil", ends.LocalDateTime)
+                        : Strings.Get("SyncServerGraceMessage"),
+                    InfoBarSeverity.Informational,
                     null);
                 break;
             default:
@@ -201,8 +314,13 @@ public sealed partial class SettingsView
             return;
         }
 
-        var action = new Button { Content = LicenseText.Action(notice.Action) };
+        var action = new Button { Content = LicenseText.Action(notice, notice.Action) };
         AutomationProperties.SetAutomationId(action, "SyncGateAction");
+        if (notice.Action == LicenseAction.Purchase)
+        {
+            ShowPurchaseHint(action, _workbench.Purchase(SupportReferrer.Gate(PlanFeatures.ServiceSync)).Page);
+        }
+
         action.Click += async (_, _) => await PerformGateActionAsync(notice.Action).ConfigureAwait(true);
         SyncGateBar.Title = LicenseText.Title(notice, PlanFeatures.ServiceSync);
         SyncGateBar.Message = LicenseText.Message(notice, PlanFeatures.ServiceSync);
@@ -222,9 +340,8 @@ public sealed partial class SettingsView
             case LicenseAction.TryAgain:
                 await RefreshAccountAsync().ConfigureAwait(true);
                 break;
-            case LicenseAction.Purchase or LicenseAction.Upgrade:
-                var referrer = PlanFeatures.GateReferrer(PlanFeatures.ServiceSync);
-                await Launcher.LaunchUriAsync(AccountSetup.Pricing(referrer));
+            case LicenseAction.Purchase:
+                await Launcher.LaunchUriAsync(_workbench.Purchase(SupportReferrer.Gate(PlanFeatures.ServiceSync)).Url);
                 break;
             default:
                 ShowAccountSection();
@@ -251,7 +368,12 @@ public sealed partial class SettingsView
             return;
         }
 
-        var chosen = Enum.Parse<SyncProvider>(tag);
+        StartSyncChoice(Enum.Parse<SyncProvider>(tag));
+    }
+
+    // From the box, or from the organization's notice when its policy chose TablePro Sync and the box is locked.
+    private void StartSyncChoice(SyncProvider chosen)
+    {
         if (chosen == _workbench.Settings.Sync.Provider || _syncChoosing)
         {
             return;
@@ -358,6 +480,7 @@ public sealed partial class SettingsView
         var savedQueries = SyncSavedQueriesSwitch.IsOn;
         var tableFavorites = SyncTableFavoritesSwitch.IsOn;
         var databaseFavorites = SyncDatabaseFavoritesSwitch.IsOn;
+        var appSettings = SyncSettingsSwitch.IsOn;
         _workbench.UpdateSettings(settings => settings with
         {
             Sync = (settings.Sync with
@@ -366,6 +489,7 @@ public sealed partial class SettingsView
                 SavedQueries = savedQueries,
                 TableFavorites = tableFavorites,
                 DatabaseFavorites = databaseFavorites,
+                Settings = appSettings,
             }).WithConnections(connections),
         });
         ShowSync();

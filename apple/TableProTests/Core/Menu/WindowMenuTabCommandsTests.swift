@@ -27,6 +27,11 @@ struct WindowMenuTabCommandsTests {
         return menu.items
     }
 
+    private func navigateItems(_ keyboard: KeyboardSettings = KeyboardSettings()) throws -> [NSMenuItem] {
+        let menu = try #require(NavigateMenuBuilder.build(keyboard: keyboard).submenu)
+        return menu.items
+    }
+
     private func item(for action: Selector, in items: [NSMenuItem]) -> NSMenuItem? {
         items.first { $0.action == action }
     }
@@ -46,7 +51,7 @@ struct WindowMenuTabCommandsTests {
 
     @Test("Control-Tab and Control-Shift-Tab each belong to one recent-tab command")
     func controlTabClaimedOnce() throws {
-        let items = try windowItems()
+        let items = try navigateItems()
         let forward = try #require(item(for: #selector(MainSplitViewController.switchToRecentTab(_:)), in: items))
         let backward = try #require(item(for: #selector(MainSplitViewController.switchToLeastRecentTab(_:)), in: items))
 
@@ -57,7 +62,7 @@ struct WindowMenuTabCommandsTests {
         #expect(items.filter { $0.keyEquivalent == "\t" }.count == 2)
     }
 
-    @Test("Pin Tab follows the editor-tab commands and ships unbound")
+    @Test("Pin Tab opens the Window menu's tab group and ships unbound")
     func pinTabSitsWithTheEditorTabCommands() throws {
         let items = try windowItems()
         let selector = #selector(MainSplitViewController.togglePinnedEditorTab(_:))
@@ -66,7 +71,7 @@ struct WindowMenuTabCommandsTests {
 
         #expect(pin.title == String(localized: "Pin Tab"))
         #expect(pin.keyEquivalent.isEmpty)
-        #expect(items[index - 1].action == #selector(MainSplitViewController.switchToLeastRecentTab(_:)))
+        #expect(items[index - 1].isSeparatorItem)
         #expect(KeyboardSettings.defaultShortcuts[.pinTab] == nil)
         #expect(ShortcutAction.pinTab.category == .navigation)
     }
@@ -80,9 +85,6 @@ struct WindowMenuTabCommandsTests {
 
         context.canPinEditorTab = true
         #expect(MainSplitViewController.isEnabled(selector, context: context))
-
-        context.isAgentMode = true
-        #expect(!MainSplitViewController.isEnabled(selector, context: context))
     }
 
     @Test("Rename Tab follows Pin Tab and ships unbound")
@@ -99,35 +101,74 @@ struct WindowMenuTabCommandsTests {
         #expect(ShortcutAction.renameTab.displayName == String(localized: "Rename Tab"))
     }
 
-    @Test("Rename Tab dims with one tab, on a tab that cannot take a name, in Agent mode and while not connected")
+    @Test("Rename Tab works with the strip hidden, and dims on a tab that cannot take a name and while not connected")
     func renameTabEnablement() {
         let selector = #selector(MainSplitViewController.renameEditorTab(_:))
         var context = MenuValidationContext()
         context.isConnected = true
-        context.editorTabCount = 2
+        context.editorTabCount = 1
+        context.showsEditorTabStrip = true
         context.canRenameEditorTab = true
         #expect(MainSplitViewController.isEnabled(selector, context: context))
 
-        var single = context
-        single.editorTabCount = 1
-        #expect(!MainSplitViewController.isEnabled(selector, context: single))
+        // The command shows a hidden strip for the edit.
+        var hidden = context
+        hidden.showsEditorTabStrip = false
+        #expect(MainSplitViewController.isEnabled(selector, context: hidden))
 
         var ineligible = context
         ineligible.canRenameEditorTab = false
         #expect(!MainSplitViewController.isEnabled(selector, context: ineligible))
-
-        var agent = context
-        agent.isAgentMode = true
-        #expect(!MainSplitViewController.isEnabled(selector, context: agent))
 
         var offline = context
         offline.isConnected = false
         #expect(!MainSplitViewController.isEnabled(selector, context: offline))
     }
 
+    @Test("Keep Tab Open follows Rename Tab and ships unbound")
+    func keepTabOpenSitsAfterRenameTab() throws {
+        let items = try windowItems()
+        let keep = try #require(item(for: #selector(MainSplitViewController.keepEditorTabOpen(_:)), in: items))
+        let index = try #require(items.firstIndex(of: keep))
+
+        #expect(keep.title == String(localized: "Keep Tab Open"))
+        #expect(keep.keyEquivalent.isEmpty)
+        #expect(items[index - 1].action == #selector(MainSplitViewController.renameEditorTab(_:)))
+        #expect(KeyboardSettings.defaultShortcuts[.keepTabOpen] == nil)
+        #expect(ShortcutAction.keepTabOpen.category == .navigation)
+    }
+
+    // The bar is hidden with one tab, so the menu is the only place left to keep a preview tab.
+    @Test("Keep Tab Open needs a connected preview tab, whether or not the strip shows")
+    func keepTabOpenEnablement() {
+        let selector = #selector(MainSplitViewController.keepEditorTabOpen(_:))
+        var context = MenuValidationContext()
+        context.isConnected = true
+        #expect(!MainSplitViewController.isEnabled(selector, context: context))
+
+        context.canKeepEditorTabOpen = true
+        context.showsEditorTabStrip = false
+        #expect(MainSplitViewController.isEnabled(selector, context: context))
+
+        var offline = context
+        offline.isConnected = false
+        #expect(!MainSplitViewController.isEnabled(selector, context: offline))
+    }
+
+    @Test("File > New Tab keeps Command-T under the name Safari uses")
+    func newTabTitle() throws {
+        let file = try #require(FileMenuBuilder.build(keyboard: KeyboardSettings()).submenu)
+        let newTab = try #require(item(for: #selector(MainSplitViewController.newEditorTab(_:)), in: file.items))
+
+        #expect(newTab.title == String(localized: "New Tab"))
+        #expect(newTab.keyEquivalent == "t")
+        #expect(newTab.keyEquivalentModifierMask == .command)
+        #expect(ShortcutAction.newTab.displayName == String(localized: "New Tab"))
+    }
+
     @Test("Show Previous Tab and Show Next Tab keep the strip-order shortcuts")
     func stripOrderCommandsUnchanged() throws {
-        let items = try windowItems()
+        let items = try navigateItems()
         let previous = try #require(item(for: #selector(MainSplitViewController.selectPreviousEditorTab(_:)), in: items))
         let next = try #require(item(for: #selector(MainSplitViewController.selectNextEditorTab(_:)), in: items))
 
@@ -150,9 +191,8 @@ struct WindowMenuTabCommandsTests {
         let target = FiringTarget()
         let menu = NSMenu()
         menu.addItem(MenuItemFactory.item(
-            "Probe",
+            shortcut,
             action: #selector(FiringTarget.fire(_:)),
-            shortcut: shortcut,
             keyboard: KeyboardSettings(),
             target: target
         ))
@@ -198,11 +238,10 @@ struct RecentTabMenuValidationTests {
         #selector(MainSplitViewController.switchToLeastRecentTab(_:))
     ]
 
-    private func context(connected: Bool = true, agent: Bool = false, hasTab: Bool = true) -> MenuValidationContext {
+    private func context(connected: Bool = true, hasTab: Bool = true) -> MenuValidationContext {
         var context = MenuValidationContext()
         context.hasSelectedWorkspace = true
         context.isConnected = connected
-        context.isAgentMode = agent
         context.hasRecentTabToSwitchTo = hasTab
         return context
     }
@@ -215,24 +254,12 @@ struct RecentTabMenuValidationTests {
         }
     }
 
-    @Test("Dimmed with one tab, in Agent mode, and while not connected")
+    @Test("Dimmed with one tab and while not connected")
     @MainActor
     func dimmedWithoutSomethingToSwitchTo() {
         for selector in selectors {
             #expect(MainSplitViewController.isEnabled(selector, context: context(hasTab: false)) == false)
-            #expect(MainSplitViewController.isEnabled(selector, context: context(agent: true)) == false)
             #expect(MainSplitViewController.isEnabled(selector, context: context(connected: false)) == false)
-        }
-    }
-
-    // Control-Tab is AppKit's window-tab chord, so with no editor tab to switch to it switches the window's tabs.
-    @Test("Enabled in a window tab group even with no editor tab to switch to")
-    @MainActor
-    func windowTabsKeepTheChord() {
-        var fallback = context(connected: false, hasTab: false)
-        fallback.hasOtherWindowTabs = true
-        for selector in selectors {
-            #expect(MainSplitViewController.isEnabled(selector, context: fallback))
         }
     }
 
@@ -256,13 +283,12 @@ struct RecentTabMenuValidationTests {
     }
 }
 
-// Validated on `isConnected` alone these stayed lit in Agent mode, where no strip is drawn, and with nothing to switch to.
+// Validated on `isConnected` alone these stayed lit with nothing to switch to.
 struct TabNavigationMenuValidationTests {
-    private func context(tabs: Int, agent: Bool = false, number: Int? = nil) -> MenuValidationContext {
+    private func context(tabs: Int, number: Int? = nil) -> MenuValidationContext {
         var context = MenuValidationContext()
         context.hasSelectedWorkspace = true
         context.isConnected = true
-        context.isAgentMode = agent
         context.editorTabCount = tabs
         context.requestedTabNumber = number
         return context
@@ -280,23 +306,29 @@ struct TabNavigationMenuValidationTests {
         for selector in stepping {
             #expect(MainSplitViewController.isEnabled(selector, context: context(tabs: 2)))
             #expect(MainSplitViewController.isEnabled(selector, context: context(tabs: 1)) == false)
-            #expect(MainSplitViewController.isEnabled(selector, context: context(tabs: 3, agent: true)) == false)
         }
     }
 
-    @Test("Select Tab N needs an Nth tab and a strip on screen")
+    private let last = #selector(MainSplitViewController.selectLastEditorTab(_:))
+
+    // D-12: Command-9 is Select Last Tab, so Select Tab N stops at 8 and the last tab needs only a second one.
+    @Test("Select Tab N needs an Nth tab and a strip on screen; Select Last Tab needs a second tab")
     @MainActor
     func numberedNeedsThatTab() {
         #expect(MainSplitViewController.isEnabled(numbered, context: context(tabs: 3, number: 3)))
         #expect(MainSplitViewController.isEnabled(numbered, context: context(tabs: 3, number: 4)) == false)
-        #expect(MainSplitViewController.isEnabled(numbered, context: context(tabs: 3, agent: true, number: 1)) == false)
+        #expect(FixedCommand.numberedTabs.compactMap { $0.tabNumber } == Array(1...8))
+
+        #expect(MainSplitViewController.isEnabled(last, context: context(tabs: 2)))
+        #expect(MainSplitViewController.isEnabled(last, context: context(tabs: 12)))
+        #expect(MainSplitViewController.isEnabled(last, context: context(tabs: 1)) == false)
     }
 
     // One tab shows no strip, and Select Tab 1 would reselect the tab already in front.
     @Test("Select Tab 1 dims with a single tab")
     @MainActor
     func numberedDimsWithOneTab() throws {
-        let menu = try #require(WindowMenuBuilder.build(keyboard: KeyboardSettings()).submenu)
+        let menu = try #require(NavigateMenuBuilder.build(keyboard: KeyboardSettings()).submenu)
         let selectFirst = try #require(menu.items.first { $0.action == numbered && $0.keyEquivalent == "1" })
 
         #expect(MainSplitViewController.isEnabled(numbered, context: context(tabs: 1, number: selectFirst.tag)) == false)

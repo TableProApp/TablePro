@@ -13,7 +13,7 @@ internal struct ImportOutcomeMessage: Equatable {
 
     private static func text(for outcome: ImportOutcome) -> (title: String, message: String) {
         let connections = outcome.connectionsAdded + outcome.connectionsReplaced
-        let failedTitle = String(localized: "Import Failed")
+        let failedTitle = String(localized: "Couldn't Import")
         let incompleteTitle = String(localized: "Import Incomplete")
         let passwords = passwordsNotKeptSentence(outcome.passwordsNotKept)
         switch outcome.failure {

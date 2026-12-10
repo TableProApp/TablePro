@@ -6,8 +6,8 @@ enum MCPPromptMarkdown {
             "Connection: \(target.connection.name) (\(target.connection.databaseType))",
             "Scope: \(target.scopeDescription)"
         ]
-        if let serverVersion = target.serverVersion, !serverVersion.isEmpty {
-            parts.append("Server version: \(serverVersion)")
+        if let server = target.server, !server.isEmpty {
+            parts.append("Server: \(server)")
         }
         parts.append("Safe mode: \(target.connection.safeMode)")
         return parts.map { "- \($0)" }.joined(separator: "\n")

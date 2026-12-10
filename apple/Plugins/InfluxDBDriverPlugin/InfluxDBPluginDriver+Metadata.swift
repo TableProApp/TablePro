@@ -77,7 +77,7 @@ extension InfluxDBPluginDriver {
     }
 
     func fetchTableMetadata(table: String, schema: String?) async throws -> PluginTableMetadata {
-        PluginTableMetadata(tableName: table, engine: "InfluxDB")
+        PluginTableMetadata(tableName: table)
     }
 
     // MARK: - Grid

@@ -89,6 +89,7 @@ final class ImportRunController {
     @ObservationIgnored private let host: any TransferSessionHost
     @ObservationIgnored private let connectionManager: ConnectionManager
     @ObservationIgnored private var gate = ConfirmedWriteGate<ConfirmedImport>()
+    @ObservationIgnored private let proof: SafeModeProof
     @ObservationIgnored private var confirmedRequest: ConfirmedImport?
     @ObservationIgnored private var run: ImportRun?
     @ObservationIgnored private let tablePlanner = ImportTablePlanner()
@@ -102,13 +103,15 @@ final class ImportRunController {
         plugin: any ImportFormatPlugin,
         context: ImportTargetContext,
         host: any TransferSessionHost,
-        connectionManager: ConnectionManager
+        connectionManager: ConnectionManager,
+        proof: SafeModeProof = SafeModeProof()
     ) {
         self.sourceURL = sourceURL
         self.plugin = plugin
         self.context = context
         self.host = host
         self.connectionManager = connectionManager
+        self.proof = proof
     }
 
     // Safe Mode as the connection has it now: another window can make it Read-Only while this sheet is open.
@@ -189,7 +192,7 @@ final class ImportRunController {
             }
             begin(confirmed)
         } else if let confirmed = gate.confirm(under: host.transferSafeModeLevel) {
-            begin(confirmed)
+            beginOnceProved(confirmed)
         } else if let refusal {
             blockedMessage = refusal
         }
@@ -203,6 +206,23 @@ final class ImportRunController {
 
     func dismissBlocked() {
         blockedMessage = nil
+    }
+
+    private func beginOnceProved(_ confirmed: ConfirmedImport) {
+        let level = host.transferSafeModeLevel
+        guard level.asksForProof else {
+            begin(confirmed)
+            return
+        }
+        Task {
+            let outcome = await proof.check(under: level)
+            guard outcome == .passed else {
+                if let error = outcome.error { blockedMessage = error.message }
+                return
+            }
+            guard isConfiguring else { return }
+            begin(confirmed)
+        }
     }
 
     private func begin(_ confirmed: ConfirmedImport) {

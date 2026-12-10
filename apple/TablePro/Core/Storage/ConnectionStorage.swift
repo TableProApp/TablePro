@@ -30,6 +30,9 @@ final class ConnectionStorage {
     private var revisionSeen = -1
 
     private(set) var lastLoadFailed = false
+    var loadFailure: LibraryReadFailure? {
+        lastLoadFailed ? library.lastLoadFailure ?? .unreadable : nil
+    }
     var fileReadCount: Int { library.readCount }
     var fileWriteCount: Int { library.writeCount }
 
@@ -172,10 +175,13 @@ final class ConnectionStorage {
     // After a sync pass, what the core's engine wrote into the library.
     func readCoreWrites() {
         let before = library.current()
-        guard library.readCoreWrites() else { return }
-        if let before, let after = library.current() {
+        let landingsRead = library.landingsRead
+        let changed = library.readCoreWrites()
+        if changed, let before, let after = library.current() {
             handOverPulledProfileDeletions(before: before, after: after)
         }
+        // A secret can land with no record change, and an open editor that read the old one still has to hear of it.
+        guard changed || library.landingsRead > landingsRead else { return }
         appEventsProvider().connectionUpdated.send(nil)
     }
 

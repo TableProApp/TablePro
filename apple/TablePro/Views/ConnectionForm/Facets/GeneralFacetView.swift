@@ -17,45 +17,26 @@ struct GeneralFacetView: View {
     }
 
     var body: some View {
-        Form {
-            if let facet = store.layout.facet(.general) {
-                ForEach(facet.sections) { section in
-                    Section {
-                        ForEach(section.rows, id: \.self) { row in
-                            rowView(row, in: section)
-                                .id(row)
-                        }
-                    } header: {
-                        if let title = section.title {
-                            Text(verbatim: title)
-                        }
-                    } footer: {
-                        if let footer = section.footer {
-                            Text(verbatim: footer)
-                        } else if let status = socketStatus(for: section) {
-                            Text(verbatim: status)
-                                .accessibilityIdentifier("connection-form-socket-status")
-                        }
+        if let facet = store.layout.facet(.general) {
+            ForEach(facet.sections) { section in
+                Section {
+                    ForEach(section.rows, id: \.self) { row in
+                        rowView(row, in: section)
+                            .id(row)
+                    }
+                } header: {
+                    if let title = section.title {
+                        Text(verbatim: title)
+                    }
+                } footer: {
+                    if let footer = section.footer {
+                        Text(verbatim: footer)
+                    } else if let status = socketStatus(for: section) {
+                        Text(verbatim: status)
+                            .accessibilityIdentifier("connection-form-socket-status")
                     }
                 }
             }
-        }
-        .formStyle(.grouped)
-        .scrollsToEditorFocus(.general, store: store)
-        .onAppear { store.placeInitialFocusIfNeeded() }
-        .onChange(of: store.pastedURLNotice?.id) { id in
-            guard id != nil else { return }
-            redrawHostAfterPaste()
-        }
-    }
-
-    // A field being edited keeps the text it was given, so Host would show the pasted URL until it lost focus.
-    // Ending the edit redraws it from the draft, and the focus goes straight back.
-    private func redrawHostAfterPaste() {
-        guard let window = store.window, window.firstResponder is NSTextView else { return }
-        DispatchQueue.main.async {
-            guard window.makeFirstResponder(nil) else { return }
-            store.focus(facet: .general, row: .builtIn(.host))
         }
     }
 
@@ -118,6 +99,7 @@ struct GeneralFacetView: View {
                 String(localized: "Host"),
                 text: store.hostBinding(undoManager: undoManager),
                 prompt: store.traits.defaultHost ?? "localhost",
+                subtitle: ConnectionFieldHelp.host(store.traits, transport: store.draft.transport),
                 row: .builtIn(.host),
                 store: store
             )
@@ -130,6 +112,7 @@ struct GeneralFacetView: View {
                 String(localized: "Port"),
                 text: store.portBinding,
                 prompt: store.traits.defaultPortText,
+                subtitle: ConnectionFieldHelp.port(store.traits),
                 row: .builtIn(.port),
                 store: store
             )
@@ -154,6 +137,7 @@ struct GeneralFacetView: View {
                 store.traits.containerEntityName,
                 text: store.binding(\.database),
                 prompt: String(format: String(localized: "%@_name"), store.traits.containerEntityName.lowercased()),
+                subtitle: ConnectionFieldHelp.database,
                 row: .builtIn(.database),
                 store: store
             )
@@ -184,5 +168,29 @@ struct GeneralFacetView: View {
     private var databaseFilePrompt: String {
         let ext = (store.traits.fileExtensions.first ?? "db").trimmingCharacters(in: CharacterSet(charactersIn: ". "))
         return "/path/to/database.\(ext.isEmpty ? "db" : ext)"
+    }
+}
+
+// On the pane's Form, once: modifiers on a facet's sections would run for every row.
+struct GeneralFacetBehavior: ViewModifier {
+    @ObservedObject var store: ConnectionEditorStore
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { store.placeInitialFocusIfNeeded() }
+            .onChange(of: store.pastedURLNotice?.id) { id in
+                guard id != nil else { return }
+                redrawHostAfterPaste()
+            }
+    }
+
+    // A field being edited keeps the text it was given, so Host would show the pasted URL until it lost focus.
+    // Ending the edit redraws it from the draft, and the focus goes straight back.
+    private func redrawHostAfterPaste() {
+        guard let window = store.window, window.firstResponder is NSTextView else { return }
+        DispatchQueue.main.async {
+            guard window.makeFirstResponder(nil) else { return }
+            store.focus(facet: .general, row: .builtIn(.host))
+        }
     }
 }

@@ -28,24 +28,24 @@ struct ConnectionEditorStoreRevealTests {
         return store
     }
 
-    private func sidebarMarks(_ store: ConnectionEditorStore) -> Set<ConnectionFacet> {
-        Set(ConnectionEditorSidebarRow.rows(for: store).filter { $0.hasIssues }.map { $0.facet })
+    private func tabMarks(_ store: ConnectionEditorStore) -> Set<ConnectionEditorPane> {
+        Set(ConnectionEditorPaneTab.tabs(for: store).filter { $0.hasIssues }.map { $0.pane })
     }
 
-    @Test("A new form shows no issue anywhere, yet the commit bar still has the reason Save is off")
+    @Test("A new form shows no issue anywhere, yet the footer still has the reason Save is off")
     func pristineNewFormIsNotRed() throws {
         let fixture = try ConnectionEditorStoreFixture()
         let store = try newStoreWithTwoIssues(fixture)
 
         #expect(store.revealedIssue(for: .builtIn(.port)) == nil)
         #expect(!store.facetHasRevealedErrors(.general))
-        #expect(sidebarMarks(store).isEmpty)
+        #expect(tabMarks(store).isEmpty)
         let first = try #require(store.firstBlockingIssue)
         #expect(!store.isRevealed(first))
         #expect(!store.canSave)
     }
 
-    @Test("Editing a row reveals that row's issue only, in the row and the sidebar")
+    @Test("Editing a row reveals that row's issue only, in the row and its tab")
     func editRevealsItsRow() throws {
         let fixture = try ConnectionEditorStoreFixture()
         let store = try newStoreWithTwoIssues(fixture)
@@ -54,7 +54,7 @@ struct ConnectionEditorStoreRevealTests {
 
         #expect(store.revealedIssue(for: .builtIn(.port)) != nil)
         #expect(store.revealedIssue(for: .builtIn(.connectTimeout)) == nil)
-        #expect(sidebarMarks(store) == [.general])
+        #expect(tabMarks(store) == [.general])
         #expect(store.facetHasRevealedErrors(.general))
         #expect(!store.facetHasRevealedErrors(.advanced))
     }
@@ -81,7 +81,7 @@ struct ConnectionEditorStoreRevealTests {
 
         #expect(store.revealedIssue(for: .builtIn(.port)) != nil)
         #expect(store.revealedIssue(for: .builtIn(.connectTimeout)) != nil)
-        #expect(sidebarMarks(store) == [.general, .advanced])
+        #expect(tabMarks(store) == [.general, .advanced])
         #expect(store.selectedFacet == .general)
         #expect(store.focusRequest?.row == .builtIn(.port))
     }
@@ -108,10 +108,10 @@ struct ConnectionEditorStoreRevealTests {
 
         let issue = try #require(store.issue(for: .builtIn(.databaseFile)))
         #expect(store.isRevealed(issue))
-        #expect(sidebarMarks(store) == [.general])
+        #expect(tabMarks(store) == [.general])
     }
 
-    @Test("Asking the commit bar why Save is off reveals that issue and goes to it")
+    @Test("Asking the footer why Save is off reveals that issue and goes to it")
     func barRevealsAndFocuses() throws {
         let fixture = try ConnectionEditorStoreFixture()
         let store = try newStoreWithTwoIssues(fixture)

@@ -50,7 +50,7 @@ internal struct CopyObjectsReviewView: View {
                 skipped(plan)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
+            .padding([.vertical, .trailing], 16)
         }
     }
 
@@ -73,9 +73,10 @@ internal struct CopyObjectsReviewView: View {
         }
     }
 
+    // A table whose columns pair by hand stays listed while nothing pairs, so the mapping that would fix it is in reach.
     @ViewBuilder
     private func rowPlan(_ plan: ObjectCopyPlan) -> some View {
-        let steps = plan.dataSteps
+        let steps = plan.tableSteps.filter { $0.copiesData || $0.columnChoices != nil }
         if !steps.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Rows")
@@ -86,17 +87,52 @@ internal struct CopyObjectsReviewView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Spacer(minLength: 8)
-                        Text(rowEstimate(step))
+                        Text(step.copiesData ? rowEstimate(step) : String(localized: "No columns paired"))
                             .font(.callout.monospacedDigit())
                             .foregroundStyle(.secondary)
+                        if let choices = step.columnChoices {
+                            columnsButton(step, choices: choices, target: plan.request.target)
+                        }
                     }
                 }
             }
         }
     }
 
-    /// A driver that reports no estimate says so rather than showing a zero, which would read as an
-    /// empty table.
+    private func columnsButton(
+        _ step: ObjectCopyTableStep,
+        choices: ObjectCopyColumnChoices,
+        target: DatabaseEndpoint
+    ) -> some View {
+        Button(String(localized: "Columns…")) {
+            session.mappingStepId = step.id
+        }
+        .controlSize(.small)
+        .help(String(localized: "Choose which source column writes each target column"))
+        .accessibilityIdentifier("copy-objects-columns-\(step.selection.qualifiedName)")
+        .popover(
+            isPresented: Binding(
+                get: { session.mappingStepId == step.id },
+                set: { if !$0, session.mappingStepId == step.id { session.mappingStepId = nil } }
+            ),
+            arrowEdge: .trailing
+        ) {
+            ColumnMappingPopover(
+                title: String(format: String(localized: "Columns for %@"), step.qualifiedTargetName),
+                tableName: step.targetTable,
+                sourceTitle: step.selection.name,
+                fields: choices.sourceColumns,
+                columns: choices.targetColumns,
+                current: choices.mapping,
+                scope: TableScope(table: step.targetTable, in: target.scope),
+                onApply: { session.setColumnMapping($0, for: step.selection) },
+                onCancel: { session.mappingStepId = nil }
+            )
+        }
+    }
+
+    // A driver that reports no estimate says so rather than showing a zero, which would read as an
+    // empty table.
     private func rowEstimate(_ step: ObjectCopyTableStep) -> String {
         guard let rows = step.estimatedRows else { return String(localized: "Unknown") }
         let template = rows == 1
@@ -105,12 +141,7 @@ internal struct CopyObjectsReviewView: View {
         return String(format: template, rows.formatted(.number.grouping(.automatic)))
     }
 
-    /// What the crossing between two engines changed, one row per column or index.
-    ///
-    /// Listed rather than summarised, because "some types were converted" is not something a user
-    /// can act on and "amount: DECIMAL(19,4) → NUMBER(19,4)" is. A row that loses something carries
-    /// the same warning triangle the copy's own caveats use; a widening reads as ordinary text,
-    /// because every value still fits and there is nothing to decide.
+    // One row per changed column or index, since a summary gives nothing to act on; a loss carries the warning triangle.
     @ViewBuilder
     private func conversions(_ plan: ObjectCopyPlan) -> some View {
         let notes = plan.reviewedConversionNotes()
@@ -153,8 +184,8 @@ internal struct CopyObjectsReviewView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// A type change stays on one line, cut in the middle so the column and the type it becomes
-    /// both stay in view, with the whole spelling in the tooltip.
+    // A type change stays on one line, cut in the middle so the column and the type it becomes
+    // both stay in view, with the whole spelling in the tooltip.
     @ViewBuilder
     private func summary(_ note: CrossEngineConversionNote) -> some View {
         if note.isTypeChange {
@@ -202,8 +233,8 @@ internal struct CopyObjectsReviewView: View {
 
     // MARK: - Script
 
-    /// The same read-only editor the import preview uses, so the script arrives with the user's
-    /// editor font, their theme and SQL highlighting rather than as plain text.
+    // The same read-only editor the import preview uses, so the script arrives with the user's
+    // editor font, their theme and SQL highlighting rather than as plain text.
     private func script(_ plan: ObjectCopyPlan) -> some View {
         SQLCodePreview(text: .constant(plan.scriptText))
             .accessibilityIdentifier("copy-objects-script")

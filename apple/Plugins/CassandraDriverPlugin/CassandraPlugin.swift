@@ -154,14 +154,19 @@ internal final class CassandraPluginDriver: PluginDatabaseDriver, @unchecked Sen
     }
 
     var serverVersion: String? {
-        // Fetched lazily and cached
-        stateLock.lock()
-        let cached = _cachedVersion
-        stateLock.unlock()
-        return cached
+        stateLock.withLock { _cachedVersion }
     }
 
     nonisolated(unsafe) private var _cachedVersion: String?
+    nonisolated(unsafe) private var _serverRelease: CassandraServerRelease?
+
+    var serverIdentity: PluginServerIdentity? {
+        stateLock.withLock {
+            _serverRelease.map {
+                PluginServerIdentity(product: $0.product, version: $0.version, report: $0.report)
+            }
+        }
+    }
 
     var supportsSchemas: Bool { false }
     var supportsTransactions: Bool { false }
@@ -276,12 +281,24 @@ internal final class CassandraPluginDriver: PluginDatabaseDriver, @unchecked Sen
                 serverVersion ?? "<unknown>"
             ))
         }
+
+        let scyllaVersion = await readScyllaVersion(within: connectDeadline)
+        stateLock.withLock {
+            _serverRelease = CassandraServerRelease(releaseVersion: _cachedVersion, scyllaVersion: scyllaVersion)
+        }
+    }
+
+    // Only names the server, so a failed or timed-out read leaves the Cassandra release and the connect goes on.
+    private func readScyllaVersion(within deadline: CassandraConnectDeadline) async -> String? {
+        guard let milliseconds = deadline.remainingMilliseconds() else { return nil }
+        return try? await connectionActor.scyllaVersion(requestTimeoutMilliseconds: milliseconds)
     }
 
     private func clearConnectedState() {
         stateLock.withLock {
             _currentKeyspace = nil
             _cachedVersion = nil
+            _serverRelease = nil
             _sessionConsistency = nil
         }
     }
@@ -371,8 +388,11 @@ internal final class CassandraPluginDriver: PluginDatabaseDriver, @unchecked Sen
         if let browse = CassandraBrowseStatement.parse(query) {
             return try await runBrowse(browse, consistency: consistency)
         }
+        // Begun before the wait for the connection, so a Stop during that wait reaches the statement.
+        let cancellation = activeBrowse.begin()
+        defer { activeBrowse.end(cancellation) }
         let rawResult = try await connectionActor.executePrepared(
-            query, parameters: parameters, consistency: consistency
+            query, parameters: parameters, consistency: consistency, cancellation: cancellation
         )
         if let refusal = CassandraRowWriter.unappliedWriteRefusal(
             statement: query, columns: rawResult.columns, rows: rawResult.rows
@@ -504,13 +524,13 @@ internal final class CassandraPluginDriver: PluginDatabaseDriver, @unchecked Sen
         let ks = resolveKeyspace(schema)
 
         let tablesQuery = """
-            SELECT table_name FROM system_schema.tables WHERE keyspace_name = \(SQLQuoting.stringLiteral(ks))
+            SELECT table_name, comment FROM system_schema.tables WHERE keyspace_name = \(SQLQuoting.stringLiteral(ks))
         """
         let tablesResult = try await executeCatalogQuery(tablesQuery)
 
         let tables = tablesResult.rows.compactMap { row -> PluginTableInfo? in
             guard let name = row[safe: 0]?.asText else { return nil }
-            return PluginTableInfo(name: name, type: "TABLE")
+            return PluginTableInfo(name: name, type: "TABLE", comment: row[safe: 1]?.asText?.nilIfEmpty)
         }
 
         return tables.sorted { $0.name < $1.name }
@@ -736,7 +756,7 @@ internal final class CassandraPluginDriver: PluginDatabaseDriver, @unchecked Sen
         let query = CassandraObjectQueries.tableComment(keyspace: resolveKeyspace(schema), table: table)
         let result = try await executeCatalogQuery(query)
         let comment = result.rows.first?[safe: 0]?.asText
-        return PluginTableMetadata(tableName: table, comment: comment?.isEmpty == false ? comment : nil, engine: "Cassandra")
+        return PluginTableMetadata(tableName: table, comment: comment?.isEmpty == false ? comment : nil)
     }
 
     func objectCommentStatement(name: String, objectType: String, schema: String?, comment: String?) -> String? {

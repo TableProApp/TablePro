@@ -25,8 +25,15 @@ public enum TeamKeyStatus
     RestoreWait,
     RestartHeld,
     NoKeys,
+
+    // This computer has not read the team's roster yet, or has the key's version but not yet who holds it, so no key
+    // action is offered.
+    ReadingKeys,
     NoHolderLeft,
     AwaitingConfirmation,
+
+    // This account waits while it is the team's only owner or admin, so a holder must be made an admin first.
+    AwaitingAnotherAdmin,
     RotationDue,
     Holder,
 }
@@ -61,6 +68,29 @@ public enum TeamKeysWork
     Dismissing,
 }
 
+// One keys pass for every team a page shows: a call while one runs joins it, so several teams the computer has not read
+// cost one pass. Everything runs on the UI thread.
+public sealed class SharedKeysPass(Func<Task<ITeamCalls>> calls)
+{
+    private Task? _running;
+
+    public Task RunAsync()
+    {
+        if (_running is not { IsCompleted: false })
+        {
+            _running = RunOnceAsync();
+        }
+
+        return _running;
+    }
+
+    private async Task RunOnceAsync()
+    {
+        var team = await calls().ConfigureAwait(true);
+        await team.SyncKeysNowAsync().ConfigureAwait(true);
+    }
+}
+
 // One team's keys (core ADR 0056, Pins and Teams), ported from the macOS app's TeamKeysModel and TeamKeysPresentation.
 // Every action reads again after it ends, since a refusal such as create_only means the state moved on. Everything runs
 // on the UI thread.
@@ -68,10 +98,11 @@ public sealed class TeamKeysModel
 {
     private readonly Func<Task<ITeamCalls>> _calls;
     private readonly StepUpRetry _stepUp;
+    private readonly SharedKeysPass _pass;
     // A load still out when a newer one starts lands nowhere.
     private int _generation;
 
-    public TeamKeysModel(KeysTeam team, Func<Task<ITeamCalls>> calls, StepUpRetry stepUp)
+    public TeamKeysModel(KeysTeam team, Func<Task<ITeamCalls>> calls, StepUpRetry stepUp, SharedKeysPass? pass = null)
     {
         ArgumentNullException.ThrowIfNull(team);
         ArgumentNullException.ThrowIfNull(calls);
@@ -79,6 +110,7 @@ public sealed class TeamKeysModel
         Team = team;
         _calls = calls;
         _stepUp = stepUp;
+        _pass = pass ?? new SharedKeysPass(calls);
     }
 
     public event EventHandler? Changed;
@@ -88,6 +120,9 @@ public sealed class TeamKeysModel
     public TeamKeys? Snapshot { get; private set; }
 
     public IReadOnlyList<TeamKeyNotice> Notices { get; private set; } = [];
+
+    // The team's secrets someone who left could read before they left, to change on the servers they sign in to.
+    public IReadOnlyList<CredentialToRotate> ToRotate { get; private set; } = [];
 
     public CoreError? LoadFailure { get; private set; }
 
@@ -117,9 +152,21 @@ public sealed class TeamKeysModel
                 };
         }
 
+        // Before the roster is read, no version can mean a team with no key or one this computer has not pulled yet.
+        if (!snapshot.RosterKnown)
+        {
+            return TeamKeyStatus.ReadingKeys;
+        }
+
         if (snapshot.Version is null)
         {
             return TeamKeyStatus.NoKeys;
+        }
+
+        // A restart now would replace a key the account may hold (E2E W12).
+        if (!snapshot.HoldersKnown)
+        {
+            return TeamKeyStatus.ReadingKeys;
         }
 
         // Only an owner restarts, and only while no one on the roster holds the key.
@@ -130,7 +177,7 @@ public sealed class TeamKeysModel
 
         if (!snapshot.Holder)
         {
-            return TeamKeyStatus.AwaitingConfirmation;
+            return snapshot.SoleConfirmer ? TeamKeyStatus.AwaitingAnotherAdmin : TeamKeyStatus.AwaitingConfirmation;
         }
 
         return snapshot.RotationDue ? TeamKeyStatus.RotationDue : TeamKeyStatus.Holder;
@@ -198,6 +245,19 @@ public sealed class TeamKeysModel
             {
                 // The notices stay as they were until the next read.
             }
+
+            try
+            {
+                var toRotate = await calls.GetCredentialsToRotateAsync(Team.Id).ConfigureAwait(true);
+                if (generation == _generation)
+                {
+                    ToRotate = toRotate;
+                }
+            }
+            catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+            {
+                // The list stays as it was until the next read.
+            }
         }
         catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
         {
@@ -211,6 +271,31 @@ public sealed class TeamKeysModel
         {
             Changed?.Invoke(this, EventArgs.Empty);
         }
+    }
+
+    // As the page shows the team: what this computer holds, then the page's one pass while it has not read the team, as
+    // right after the web portal made it, so the page offers no key action the core would refuse (E2E O5). A pass that
+    // fails says why as a failed load.
+    public async Task RefreshAsync()
+    {
+        await LoadAsync().ConfigureAwait(true);
+        if (Snapshot is not { RosterKnown: false })
+        {
+            return;
+        }
+
+        try
+        {
+            await _pass.RunAsync().ConfigureAwait(true);
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
+        {
+            LoadFailure = error;
+            Changed?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        await LoadAsync().ConfigureAwait(true);
     }
 
     // The notices about this team and its members; a stopped or ended team key shows in the status instead.

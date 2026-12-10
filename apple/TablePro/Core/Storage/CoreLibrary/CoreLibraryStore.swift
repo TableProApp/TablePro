@@ -16,6 +16,7 @@ final class CoreLibraryStore {
 
     let mirror: LegacyLibraryMirror
     let coreFileURL: URL
+    let secretLandings: SecretLandings
 
     private let host: CoreStoreHost
     private let localOnly: LocalOnlyConnections
@@ -42,7 +43,8 @@ final class CoreLibraryStore {
     // False while no integrity key can be had: a store rebuilt then could not be tagged either.
     private var integrityKeyAnswered = true
 
-    private(set) var lastLoadFailed = false
+    private(set) var lastLoadFailure: LibraryReadFailure?
+    var lastLoadFailed: Bool { lastLoadFailure != nil }
     // False until a load answers, so nothing reads "trusted" for a store nobody verified.
     private(set) var isTrusted = false
     // The credential profiles have a seal of their own, as credentialProfiles.json had its own tag: a profile can name a
@@ -52,6 +54,9 @@ final class CoreLibraryStore {
     private(set) var writeCount = 0
     // Moves on every read and write, so a store derived from the library knows when to look again.
     var revision: Int { readCount + writeCount }
+    // Where `secretLandings` stood before the core's file was last read. A secret landed after it may be for a
+    // destination this store has not read yet.
+    private(set) var landingsRead: UInt64 = 0
 
     init(
         legacyFileURL: URL,
@@ -67,6 +72,7 @@ final class CoreLibraryStore {
         host = opened.host
         localOnly = opened.localOnly
         profileSecrets = opened.profileSecrets
+        secretLandings = opened.landings
     }
 
     // The app's library opens on the core every store over `TablePro/Core` shares, so no second runtime holds its files;
@@ -75,9 +81,14 @@ final class CoreLibraryStore {
         over folder: URL,
         keychain: any KeychainStoring,
         integrity: ConnectionStoreIntegrity
-    ) -> (host: CoreStoreHost, localOnly: LocalOnlyConnections, profileSecrets: ProfileKeychainSecrets) {
+    ) -> (
+        host: CoreStoreHost,
+        localOnly: LocalOnlyConnections,
+        profileSecrets: ProfileKeychainSecrets,
+        landings: SecretLandings
+    ) {
         if folder.standardizedFileURL == CoreStoreHost.shared.folder.standardizedFileURL {
-            return (.shared, .shared, .shared)
+            return (.shared, .shared, .shared, .shared)
         }
         let localOnly = LocalOnlyConnections()
         let profileSecrets = ProfileKeychainSecrets(keychain: keychain)
@@ -92,7 +103,7 @@ final class CoreLibraryStore {
             },
             reportKey: { integrity.libraryReportKey() }
         )
-        return (host, localOnly, profileSecrets)
+        return (host, localOnly, profileSecrets, SecretLandings())
     }
 
     // Records this build cannot read, in the core's store or in connections.json; what belongs to them is kept.
@@ -108,12 +119,17 @@ final class CoreLibraryStore {
     // Nil when the library could not be read; nothing is written over it then.
     func current() -> LibraryImage? {
         if let image { return image }
-        return load()
+        let landings = secretLandings.sequence
+        let loaded = load()
+        if loaded != nil {
+            landingsRead = landings
+        }
+        return loaded
     }
 
     func invalidate() {
         image = nil
-        lastLoadFailed = false
+        lastLoadFailure = nil
     }
 
     // The core's engine writes the library itself, so after its pass the file is read again when its digest moved. It
@@ -122,6 +138,7 @@ final class CoreLibraryStore {
     @discardableResult
     func readCoreWrites() -> Bool {
         guard image != nil, !lastLoadFailed, let library else { return false }
+        let landings = secretLandings.sequence
         let contents: LibraryContents
         do {
             contents = try Self.blocking { try await library.libraryContents() }
@@ -129,7 +146,13 @@ final class CoreLibraryStore {
             Self.logger.error("The core could not read the library after a sync pass: \(LogRedaction.publicDescription(of: error), privacy: .public)")
             return false
         }
-        guard let digest = contents.digest, digest != seenDigest else { return false }
+        guard let digest = contents.digest, digest != seenDigest else {
+            if contents.digest != nil {
+                landingsRead = landings
+            }
+            return false
+        }
+        landingsRead = landings
         readCount += 1
         let before = image
         let loaded: LibraryImage
@@ -315,7 +338,7 @@ final class CoreLibraryStore {
 
     private func load() -> LibraryImage? {
         readCount += 1
-        guard let library = openedLibrary() else { return failLoad() }
+        guard let library = openedLibrary() else { return failLoad(.libraryDidNotOpen) }
         let legacy = mirror.read()
         let legacyDigest = mirror.digest()
         integrityKeyAnswered = integrity.hasKey
@@ -328,7 +351,7 @@ final class CoreLibraryStore {
         guard let coreDigest = contents.digest else {
             guard let legacy else {
                 Self.logger.error("connections.json could not be read and the core holds no library yet")
-                return failLoad()
+                return failLoad(.legacyFileUnreadable)
             }
             return importLegacy(legacy, digest: legacyDigest, into: library, over: .noFile)
         }
@@ -347,7 +370,7 @@ final class CoreLibraryStore {
             // A change this build cannot read is never written over, as connections.json has always been kept.
             guard let legacy else {
                 Self.logger.error("The previous stable's library changed and could not be read; nothing is written over it")
-                return failLoad()
+                return failLoad(.newerChangeUnreadable)
             }
             if taggedOutside {
                 return importLegacy(legacy, digest: legacyDigest, into: library, over: .rebuilding, keepingCopyAs: "untrusted")
@@ -387,9 +410,17 @@ final class CoreLibraryStore {
     ) -> LibraryImage? {
         Self.logger.error("The core could not read the connection library: \(LogRedaction.publicDescription(of: error), privacy: .public)")
         guard let code = Self.code(of: error), Self.damageCodes.contains(code), let legacy, mirror.holdsConnectionsFile else {
-            return failLoad()
+            return failLoad(Self.failure(forCode: Self.code(of: error)))
         }
         return importLegacy(legacy, digest: legacyDigest, into: library, over: .rebuilding)
+    }
+
+    nonisolated private static func failure(forCode code: String?) -> LibraryReadFailure {
+        switch code {
+        case "storage.document_unreadable": .accessDenied
+        case let code? where damageCodes.contains(code): .damaged
+        default: .unreadable
+        }
     }
 
     // Bytes that do not decode. A read that failed for the system (`document_unreadable`) is not damage.
@@ -422,7 +453,7 @@ final class CoreLibraryStore {
         // A readable file the import replaces is kept; one that does not read the core's rebuild sets aside itself.
         var copy: URL?
         if let reason, FileManager.default.fileExists(atPath: coreFileURL.path) {
-            guard let made = copyCoreFile(as: reason) else { return failLoad() }
+            guard let made = copyCoreFile(as: reason) else { return failLoad(.rebuildFailed) }
             copy = made
         }
         if case .rebuilding = target {
@@ -453,7 +484,7 @@ final class CoreLibraryStore {
         } catch {
             Self.logger.error("The core refused the library from connections.json: \(LogRedaction.publicDescription(of: error), privacy: .public)")
             discard(copy)
-            return failLoad()
+            return failLoad(.rebuildFailed)
         }
         writeCount += 1
         seenDigest = written.digest
@@ -467,7 +498,7 @@ final class CoreLibraryStore {
         updateLocalOnly(imported)
         mirror.record = mirrorRecord(legacy: digest, core: written.digest)
         mirror.profilesInCore = true
-        lastLoadFailed = false
+        lastLoadFailure = nil
         Self.logger.info("Read the connection library from connections.json into the core")
         return imported
     }
@@ -495,7 +526,7 @@ final class CoreLibraryStore {
         )
         image = loaded
         updateLocalOnly(loaded)
-        lastLoadFailed = false
+        lastLoadFailure = nil
         return loaded
     }
 
@@ -746,8 +777,8 @@ final class CoreLibraryStore {
         }
     }
 
-    private func failLoad() -> LibraryImage? {
-        lastLoadFailed = true
+    private func failLoad(_ failure: LibraryReadFailure) -> LibraryImage? {
+        lastLoadFailure = failure
         isTrusted = false
         profilesTrusted = false
         image = nil

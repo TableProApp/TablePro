@@ -5,11 +5,10 @@
 
 import SwiftUI
 
-/// Inserts a document written as Extended JSON, or edits a stored one as that text.
-///
-/// A grid can only write into the fields its sampled documents already have, so a collection with
-/// no documents has nowhere to type the first field, and a field cannot be added, renamed or removed
-/// from a cell. The whole document is the unit a document store writes, so it is edited whole.
+// Inserts a document written as Extended JSON, or edits a stored one as that text.
+// A grid can only write into the fields its sampled documents already have, so a collection with
+// no documents has nowhere to type the first field, and a field cannot be added, renamed or removed
+// from a cell. The whole document is the unit a document store writes, so it is edited whole.
 struct DocumentEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -33,32 +32,34 @@ struct DocumentEditorSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            Divider()
+        DialogScaffold(presentation.title, lead: request.table) {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            Divider()
-            buttonBar
+        } auxiliary: {
+            if phase == .saving {
+                ProgressView()
+                    .controlSize(.small)
+            }
+        } actions: {
+            Button(presentation.cancelTitle) {
+                dismiss()
+            }
+            .keyboardShortcut(.cancelAction)
+            .secondaryActionStyle()
+            .disabled(!presentation.canCancel)
+            if presentation.showsSave {
+                Button(presentation.saveTitle) {
+                    Task { await save() }
+                }
+                .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
+                .disabled(!presentation.canSave)
+                .accessibilityIdentifier("document-editor-submit")
+            }
         }
-        .frame(minWidth: 560, idealWidth: 640, minHeight: 420, idealHeight: 560)
+        .fittedSheet(minWidth: 560, idealWidth: 640, minHeight: 420, idealHeight: 560)
         .interactiveDismissDisabled(presentation.dismissDisabled)
         .task { await load() }
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(presentation.title)
-                .font(.headline)
-            Text(request.table)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
     }
 
     @ViewBuilder
@@ -70,7 +71,6 @@ struct DocumentEditorSheet: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-                .padding(20)
                 .accessibilityIdentifier("document-editor-message")
         } else {
             ProgressView()
@@ -83,10 +83,7 @@ struct DocumentEditorSheet: View {
     private var editor: some View {
         VStack(alignment: .leading, spacing: 8) {
             JSONCodeEditor(text: $text, isEditable: presentation.isEditable, accessibilityIdentifier: "document-editor")
-                .overlay(
-                    RoundedRectangle(cornerRadius: 4)
-                        .stroke(Color(nsColor: .separatorColor))
-                )
+                .valueWell(clipsContent: true)
             if let saveError {
                 NoticeLabel(saveError, severity: .error)
                     .font(.callout)
@@ -94,37 +91,11 @@ struct DocumentEditorSheet: View {
                     .accessibilityIdentifier("document-editor-error")
             } else {
                 Text(presentation.hint)
-                    .font(.caption)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(20)
-    }
-
-    private var buttonBar: some View {
-        HStack {
-            if phase == .saving {
-                ProgressView()
-                    .controlSize(.small)
-            }
-            Spacer()
-            Button(presentation.cancelTitle) {
-                dismiss()
-            }
-            .keyboardShortcut(.cancelAction)
-            .disabled(!presentation.canCancel)
-            if presentation.showsSave {
-                Button(presentation.saveTitle) {
-                    Task { await save() }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!presentation.canSave)
-                .accessibilityIdentifier("document-editor-submit")
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
     }
 
     private func load() async {

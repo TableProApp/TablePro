@@ -484,6 +484,38 @@ struct ERDiagramSchemaEditsTests {
         #expect(coordinator.toolbarState.diagramEditsRevision == 1)
     }
 
+    @Test("The diagram's staged edits join the pending changes bar, counted as the Structure view counts them")
+    func stagedEditsJoinTheChangeSet() async throws {
+        let fixture = try await Self.makeFixture()
+        defer { fixture.tearDown() }
+        let viewModel = ERDiagramViewModel(
+            connectionId: fixture.connection.id,
+            databaseName: "shop",
+            schemaKey: "shop.public",
+            connection: fixture.connection
+        )
+        let edits = try #require(viewModel.edits)
+        var column = EditableColumnDefinition.placeholder()
+        column.name = "notes"
+        column.dataType = "text"
+
+        try await edits.addForeignKey(Self.customerKey(), to: "orders")
+        try await edits.addColumn(column, to: "customers")
+        try await edits.renameColumn("email", to: "contact_email", on: "customers")
+        try await edits.dropColumn("shipper_id", on: "orders")
+
+        let summary = edits.changeSummary
+        #expect(summary.added == 2)
+        #expect(summary.edited == 1)
+        #expect(summary.deleted >= 1)
+        #expect(viewModel.stagedSummary == summary)
+
+        viewModel.discardStagedEdits()
+
+        #expect(viewModel.stagedSummary == PendingChangeSummary())
+        #expect(!viewModel.hasStagedEdits)
+    }
+
     @Test("An edit waiting on its table's baseline already holds the tab's close")
     func pendingStagingHoldsTheClose() async throws {
         let fixture = try await Self.makeFixture()

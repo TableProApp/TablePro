@@ -35,12 +35,24 @@ public sealed partial class LocalizationTests
             .Concat(Enum.GetValues<UploadKeysStep>().Select(step => "SyncUploadKeysAction_" + step))
             .Concat(Enum.GetValues<ResetState>().Select(state => "KeysResetEnded_" + state))
             .Concat(Enum.GetValues<ResetKind>().SelectMany(kind =>
-                new[] { "KeysResetExplain_" + kind, "KeysResetCard_" + kind }));
+                new[] { "KeysResetExplain_" + kind, "KeysResetCard_" + kind }))
+            .Concat(Enum.GetValues<AccountKeyNoticeKind>().Select(kind => "KeysNotice_" + kind))
+            .Concat(["KeysDismissFailedTitle"])
+            .Concat(["SyncStatusApproveAgain", "SyncStatusRemoved", "SyncStatusKeysLost"])
+            .Concat(UnsyncedReasons.SelectMany(reason =>
+                new[] { "SyncUnsynced" + reason + "_one", "SyncUnsynced" + reason + "_other" }))
+            .Concat(["SyncUnsyncedApproveLeftOut", "SyncUnsyncedAskAdministrator", "SyncUnsyncedContactSupport"])
+            .Concat(["SyncUnsyncedReportSecurity", "SyncUnsyncedRestSynced"]);
 
         var missing = names.Where(name => !s_strings.Value.ContainsKey(name)).ToList();
 
         Assert.Empty(missing);
     }
+
+    // Each count of SyncUnsynced, which SyncText.Unsynced words in a line of its own.
+    private static readonly string[] UnsyncedReasons = [.. typeof(SyncUnsynced).GetProperties()
+        .Where(property => property.PropertyType == typeof(int) && property.Name != nameof(SyncUnsynced.Total))
+        .Select(property => property.Name)];
 
     // The team library record fields a conflict can name.
     private static readonly string[] TeamFields =
@@ -53,11 +65,30 @@ public sealed partial class LocalizationTests
             .Concat(Enum.GetValues<MemberKeyStatus>().Select(status => "TeamMemberStatus_" + status))
             .Concat(Enum.GetValues<TeamRole>().Select(role => "TeamRole_" + role))
             .Concat(Enum.GetValues<TeamKeyNoticeKind>().Select(kind => "TeamNotice_" + kind))
-            .Concat(Enum.GetValues<TeamConflictCase>().SelectMany(conflict =>
-                new[] { "TeamConflictTitle_" + conflict, "TeamConflictMessage_" + conflict }))
+            .Concat(Enum.GetValues<TeamConflictCase>().SelectMany(conflict => new[]
+            {
+                "TeamConflictTitle_" + conflict, "TeamConflictMessage_" + conflict,
+                "PersonalConflictTitle_" + conflict, "PersonalConflictMessage_" + conflict,
+            }))
+            .Concat(["TeamConflictTheirs", "PersonalConflictTheirs"])
             .Concat(TeamFields.Select(field => "TeamField_" + field));
 
         var missing = names.Where(name => !s_strings.Value.ContainsKey(name)).ToList();
+        Assert.Empty(missing);
+    }
+
+    [Fact]
+    public void EveryValueTheApprovalsPageShowsHasItsWords()
+    {
+        var names = Enum.GetValues<ApprovalLabel>().Select(label => "SyncApprovalLabel_" + label)
+            .Concat(Enum.GetValues<ApprovalWord>().Select(word => "SyncApprovalWord_" + word))
+            .Concat(Enum.GetValues<ApprovalRecordKind>().SelectMany(kind =>
+                new[] { "SyncApprovalNew_" + kind, "SyncApprovalChanged_" + kind }))
+            .Concat(Enum.GetValues<ApprovalFailureKind>().Select(kind => "SyncApprovalFailure_" + kind))
+            .Concat(["SyncApprovalDontApplyHint", "SyncApprovalDontApplyNewHint"]);
+
+        var missing = names.Where(name => !s_strings.Value.ContainsKey(name)).ToList();
+
         Assert.Empty(missing);
     }
 

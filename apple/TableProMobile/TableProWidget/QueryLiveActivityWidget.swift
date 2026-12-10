@@ -14,7 +14,6 @@ struct QueryLiveActivityWidget: Widget {
                         .font(.title3)
                         .foregroundStyle(.tint)
                         .frame(width: 32, height: 32)
-                        .background(.tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 7))
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     elapsedText(context.state, isStale: context.isStale)
@@ -60,7 +59,6 @@ struct QueryLiveActivityWidget: Widget {
                 .font(.title2)
                 .foregroundStyle(.tint)
                 .frame(width: 36, height: 36)
-                .background(.tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(context.attributes.connectionName)

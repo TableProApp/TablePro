@@ -144,6 +144,21 @@ struct EditingGrid {
 
 @MainActor
 struct DataGridEditingTests {
+    // MARK: - Context menu
+
+    @Test("The row menu shows no key equivalents; they live on the main menu items (HIG Context menus)")
+    func rowMenuShowsNoShortcuts() throws {
+        let grid = EditingGrid()
+        defer { grid.tearDown() }
+        let menu = try #require(grid.controller.buildRowMenu(row: 0, displayColumn: 1))
+
+        var items = menu.items
+        while let item = items.popLast() {
+            #expect(item.keyEquivalent.isEmpty, "\(item.title) shows a key equivalent")
+            items += item.submenu?.items ?? []
+        }
+    }
+
     // MARK: - Field lifecycle
 
     @Test("Beginning an edit mounts the field in that one cell and hands it the field editor")
@@ -194,6 +209,98 @@ struct DataGridEditingTests {
         grid.send(#selector(NSResponder.insertNewline(_:)))
 
         #expect(grid.owner.commits.isEmpty)
+    }
+
+    @Test("Return on the word NULL in a number cell stages NULL, not the text")
+    func nullWordInANumberCellIsNull() throws {
+        let rows = TableRows.from(
+            queryRows: [[.text("0"), .text("5")]],
+            columns: ["id", "qty"],
+            columnTypes: [.text(rawType: "TEXT"), .integer(rawType: "INT")]
+        )
+        let grid = EditingGrid(rows: rows)
+        defer { grid.tearDown() }
+        grid.controller.beginEditingCell(row: 0, displayColumn: 1)
+        grid.type("null")
+
+        grid.send(#selector(NSResponder.insertNewline(_:)))
+
+        #expect(grid.owner.committedValues == [.null])
+    }
+
+    @Test("Set Value NULL on the cell being edited drops the draft and writes NULL in one step")
+    func setValueNullReplacesTheDraft() {
+        let grid = EditingGrid()
+        defer { grid.tearDown() }
+        grid.controller.beginEditingCell(row: 1, displayColumn: 1)
+        grid.type("draft")
+
+        grid.controller.setValueNull(nil)
+
+        #expect(grid.owner.commits.count == 1)
+        #expect(grid.owner.committedValues == [.null])
+        #expect(!grid.model.isEditing)
+        #expect(grid.controller.editedCell == nil)
+    }
+
+    @Test("Set Value NULL from the multi-line editor drops its draft and writes NULL in one step")
+    func setValueNullReplacesThePopoverDraft() throws {
+        let grid = EditingGrid()
+        defer { grid.tearDown() }
+        grid.controller.beginEditingCell(row: 0, displayColumn: 1)
+        grid.type("ab")
+        grid.send(#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)))
+        try #require(grid.controller.editingState.textPopover != nil)
+
+        grid.controller.setValueNull(nil)
+
+        #expect(grid.owner.commits.count == 1)
+        #expect(grid.owner.committedValues == [.null])
+        #expect(grid.controller.editingState.textPopover == nil)
+        #expect(!grid.model.isEditing)
+    }
+
+    @Test("A Set Value command is not stopped by a draft the column refuses")
+    func setValueOverARefusedDraft() throws {
+        let rows = TableRows.from(
+            queryRows: [[.text("0"), .text("0b6e1f8a-55a1-4c1e-9f1a-4f6a2b1c0d9e")]],
+            columns: ["id", "ref"],
+            columnTypes: [.text(rawType: "TEXT"), .text(rawType: "uuid")],
+            columnNullable: ["ref": false]
+        )
+        let grid = EditingGrid(rows: rows)
+        defer { grid.tearDown() }
+        grid.controller.beginEditingCell(row: 0, displayColumn: 1)
+        grid.type("")
+
+        grid.controller.generateUUIDv4(nil)
+
+        #expect(grid.owner.commits.count == 1)
+        let written = try #require(grid.owner.committedValues.first?.asText)
+        #expect(UUID(uuidString: written) != nil)
+    }
+
+    @Test("Set Value NULL over a range keeps the draft of a NOT NULL cell it skips")
+    func setValueNullKeepsADraftItSkips() throws {
+        let rows = TableRows.from(
+            queryRows: [[.text("1"), .text("2")]],
+            columns: ["spare", "qty"],
+            columnTypes: [.integer(rawType: "INT"), .integer(rawType: "INT")],
+            columnNullable: ["qty": false]
+        )
+        let grid = EditingGrid(rows: rows)
+        defer { grid.tearDown() }
+        grid.controller.beginEditingCell(row: 0, displayColumn: 1)
+        grid.type("7")
+        let spare = GridCoord(row: 0, displayColumn: 0), quantity = GridCoord(row: 0, displayColumn: 1)
+        grid.model.setSelection(
+            GridSelection(rectangles: [GridRect.between(spare, quantity)], activeCell: quantity, anchor: spare)
+        )
+        try #require(grid.model.isEditing)
+
+        grid.controller.setValueNull(nil)
+
+        #expect(grid.owner.committedValues == [.text("7"), .null])
     }
 
     @Test("Escape drops what was typed and ends the edit")
@@ -549,7 +656,7 @@ struct DataGridEditingTests {
 
     // MARK: - Typed popovers
 
-    @Test("commitEditing and discardEditing close a typed editor and the detached JSON window")
+    @Test("commitEditing and discardEditing close a typed editor and leave the value window to follow its row")
     func commitClosesTypedEditors() throws {
         let grid = EditingGrid()
         defer { grid.tearDown() }
@@ -568,7 +675,7 @@ struct DataGridEditingTests {
         #expect(grid.model.commitEditing())
         #expect(popover.closeCount == 1)
         #expect(state.typedPopover == nil)
-        #expect(state.poppedOutEditor == nil)
+        #expect(state.poppedOutEditor === window)
         #expect(!grid.model.isEditing)
 
         let second = EditingCloseCountingPopover()
@@ -642,24 +749,133 @@ struct DataGridEditingTests {
         #expect(popover.closeCount == 1)
     }
 
-    @Test("The detached JSON window stays while its record does and closes once it is gone")
-    func poppedOutWindowFollowsItsRecord() throws {
-        let grid = EditingGrid()
+    @Test("value window follows its row: a reload that moves the record retargets it, one without it says it is gone")
+    func valueWindowFollowsItsRow() throws {
+        var configuration = EditingGrid.editable
+        configuration.primaryKeyColumns = ["id"]
+        let grid = EditingGrid(configuration: configuration)
         defer { grid.tearDown() }
         let state = grid.controller.editingState
         let cell = try #require(grid.controller.editCell(at: GridCoord(row: 2, displayColumn: 1)))
         let window = JSONViewerWindowController()
-        state.poppedOutEditor = window
-        state.poppedOutRow = grid.controller.heldRow(cell)
+        let session = ValueEditSession(value: "cid", format: .json, stage: grid.controller.poppedOutStager(for: cell.target))
+        grid.controller.adoptPoppedOutEditor(window, session: session, row: grid.controller.heldRow(cell))
 
         var filter = GridValueFilterState()
         filter.set(ColumnValueFilter(selectedValues: ["ann"], includesNull: false), columnName: "name", forColumn: 1)
         grid.model.setValueFilter(filter)
-        #expect(state.poppedOutEditor === window)
+        #expect(state.poppedOutRow?.target.rowID == .existing(2))
 
-        _ = grid.owner.tableRows.remove(at: IndexSet(integer: 2))
-        grid.model.apply(.rowsRemoved(IndexSet(integer: 2)))
+        // A reload hands out ids by position, so the record comes back under another id.
+        grid.owner.tableRows = TableRows.from(
+            queryRows: [[.text("2"), .text("cid")], [.text("0"), .text("ann")]],
+            columns: ["id", "name"],
+            columnTypes: [.text(rawType: "TEXT"), .text(rawType: "TEXT")]
+        )
+        grid.model.reloadRows()
+        #expect(state.poppedOutEditor === window)
+        #expect(state.poppedOutRow?.target.rowID == .existing(0))
+        #expect(!session.isRowGone)
+
+        session.draft = "cyd"
+        #expect(session.commit() == .staged)
+        #expect(grid.owner.tableRows.row(withID: .existing(0))?[1] == .text("cyd"))
+        #expect(!session.isEdited)
+
+        grid.owner.tableRows = TableRows.from(
+            queryRows: [[.text("0"), .text("ann")]],
+            columns: ["id", "name"],
+            columnTypes: [.text(rawType: "TEXT"), .text(rawType: "TEXT")]
+        )
+        grid.model.reloadRows()
+        #expect(state.poppedOutEditor === window)
+        #expect(state.poppedOutRow == nil)
+        #expect(session.isRowGone)
+        session.draft = "dee"
+        #expect(session.commit() == .rowGone)
+        #expect(grid.owner.tableRows.row(withID: .existing(0))?[1] == .text("ann"))
+    }
+
+    @Test("A value window never follows its record into another table's result, or into its columns in another order")
+    func valueWindowStaysOnItsOrigin() throws {
+        var configuration = EditingGrid.editable
+        configuration.primaryKeyColumns = ["id"]
+        configuration.recordTable = "users"
+        let grid = EditingGrid(configuration: configuration)
+        defer { grid.tearDown() }
+        let cell = try #require(grid.controller.editCell(at: GridCoord(row: 1, displayColumn: 1)))
+        let window = JSONViewerWindowController()
+        let session = ValueEditSession(value: "bob", format: .text, stage: grid.controller.poppedOutStager(for: cell.target))
+        grid.controller.adoptPoppedOutEditor(window, session: session, row: grid.controller.heldRow(cell))
+
+        // The same ids and columns, read from another table by a rerun.
+        configuration.recordTable = "customers"
+        grid.model.configuration = configuration
+        grid.model.reloadRows()
+        #expect(session.isRowGone)
+        #expect(grid.controller.editingState.poppedOutRow == nil)
+
+        var keyed = EditingGrid.editable
+        keyed.primaryKeyColumns = ["id"]
+        let other = EditingGrid(configuration: keyed)
+        defer { other.tearDown() }
+        let otherCell = try #require(other.controller.editCell(at: GridCoord(row: 1, displayColumn: 1)))
+        let otherWindow = JSONViewerWindowController()
+        let otherSession = ValueEditSession(
+            value: "bob", format: .text, stage: other.controller.poppedOutStager(for: otherCell.target)
+        )
+        other.controller.adoptPoppedOutEditor(otherWindow, session: otherSession, row: other.controller.heldRow(otherCell))
+        other.owner.tableRows = TableRows.from(
+            queryRows: [[.text("ann"), .text("0")], [.text("bob"), .text("1")]],
+            columns: ["name", "id"],
+            columnTypes: [.text(rawType: "TEXT"), .text(rawType: "TEXT")]
+        )
+        other.model.reloadRows()
+        #expect(otherSession.isRowGone)
+        withExtendedLifetime((window, otherWindow)) {}
+    }
+
+    @Test("Ending the grid's editing stages the value window's edit and keeps the window")
+    func commitEditingStagesTheValueWindow() throws {
+        let grid = EditingGrid()
+        defer { grid.tearDown() }
+        let state = grid.controller.editingState
+        let cell = try #require(grid.controller.editCell(at: GridCoord(row: 1, displayColumn: 1)))
+        // Text, so the staged value is exactly the draft; a JSON draft stages through the same path.
+        let session = ValueEditSession(value: "bob", format: .text, stage: grid.controller.poppedOutStager(for: cell.target))
+        let window = JSONViewerWindowController()
+        grid.controller.adoptPoppedOutEditor(window, session: session, row: grid.controller.heldRow(cell))
+        session.draft = "bea"
+
+        #expect(grid.model.commitEditing())
+
+        #expect(grid.owner.tableRows.row(withID: .existing(1))?[1] == .text("bea"))
+        #expect(!session.isEdited)
+        #expect(state.poppedOutEditor === window)
+    }
+
+    @Test("Leaving a value window keeps a draft that does not parse: the window stays open, detached, with the text")
+    func releasingTheValueWindowKeepsABrokenDraft() throws {
+        let grid = EditingGrid()
+        defer { grid.tearDown() }
+        let state = grid.controller.editingState
+        let cell = try #require(grid.controller.editCell(at: GridCoord(row: 1, displayColumn: 1)))
+        let session = ValueEditSession(value: "bob", format: .json, stage: grid.controller.poppedOutStager(for: cell.target))
+        let window = JSONViewerWindowController()
+        grid.controller.adoptPoppedOutEditor(window, session: session, row: grid.controller.heldRow(cell))
+        session.draft = #"{"name": "#
+
+        #expect(grid.model.commitEditing())
+        #expect(session.isEdited)
+
+        grid.controller.releasePoppedOutEditor()
+
+        #expect(session.isRowGone)
+        #expect(session.draft == #"{"name": "#)
+        #expect(state.poppedOutSession == nil)
         #expect(state.poppedOutEditor == nil)
+        #expect(grid.owner.tableRows.row(withID: .existing(1))?[1] == .text("bob"))
+        withExtendedLifetime(window) {}
     }
 
     // MARK: - SET picker (interaction 1)
@@ -728,18 +944,47 @@ struct DataGridTextEditorPopoverTests {
         return Outcome(handled: handled, ending: ending, text: text)
     }
 
-    @Test("Return commits what was typed and Escape cancels it")
+    @Test("Return commits a one-line value and Escape cancels it")
     func returnCommitsEscapeCancels() {
-        let committed = makePopover("a\nb", selection: NSRange(location: 0, length: 0))
-        committed.textView.string = "a\nbc"
+        let committed = makePopover(String(repeating: "a", count: 300), selection: NSRange(location: 0, length: 0))
+        committed.textView.string = "abc"
         let returned = send(#selector(NSResponder.insertNewline(_:)), to: committed)
         #expect(returned.handled)
         #expect(returned.ending == .commit(nil))
-        #expect(returned.text == "a\nbc")
+        #expect(returned.text == "abc")
 
         let cancelled = send(#selector(NSResponder.cancelOperation(_:)), to: makePopover("a\nb", selection: NSRange(location: 0, length: 0)))
         #expect(cancelled.handled)
         #expect(cancelled.ending == .cancel)
+    }
+
+    @Test("In a value with a line break Return is left to the text view, and Command-Return commits")
+    func multiLineReturnInsertsALine() throws {
+        let popover = makePopover("a\nb", selection: NSRange(location: 3, length: 0))
+        let returned = send(#selector(NSResponder.insertNewline(_:)), to: popover)
+        #expect(!returned.handled)
+        #expect(returned.ending == nil)
+
+        var ending: DataGridTextEditorPopover.Ending?
+        popover.onEnd = { reported, _ in ending = reported }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 200), styleMask: [], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(popover.textView)
+        window.makeFirstResponder(popover.textView)
+        let commandReturn = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36
+        ))
+        #expect(popover.textView.performKeyEquivalent(with: commandReturn))
+        #expect(ending == .commit(nil))
+        popover.textView.removeFromSuperview()
+    }
+
+    @Test("A read-only viewer closes on Return whatever the value")
+    func viewerClosesOnReturn() {
+        let viewer = send(#selector(NSResponder.insertNewline(_:)), to: makePopover("a\nb", selection: NSRange(location: 0, length: 0), isEditable: false))
+        #expect(viewer.handled)
+        #expect(viewer.ending == .cancel)
     }
 
     // Option-Return is insertNewlineIgnoringFieldEditor:, which a plain text view answers with a line break.
@@ -771,6 +1016,92 @@ struct DataGridTextEditorPopoverTests {
         #expect(inside.ending == nil)
         #expect(last.handled)
         #expect(last.ending == .commit(.down))
+    }
+
+    // 640 units wrap at the popover's 320 pt minimum width, with no line break anywhere.
+    private static let wrappedParagraph = String(repeating: "some cell value ", count: 40)
+
+    @Test("Up and Down move through a wrapped paragraph's visual lines and leave only from its first or last")
+    func arrowsFollowVisualLines() {
+        let length = (Self.wrappedParagraph as NSString).length
+        let upAtStart = send(#selector(NSResponder.moveUp(_:)), to: makePopover(Self.wrappedParagraph, selection: NSRange(location: 0, length: 0)))
+        let downAtStart = send(#selector(NSResponder.moveDown(_:)), to: makePopover(Self.wrappedParagraph, selection: NSRange(location: 0, length: 0)))
+        let upInside = send(#selector(NSResponder.moveUp(_:)), to: makePopover(Self.wrappedParagraph, selection: NSRange(location: length / 2, length: 0)))
+        let downInside = send(#selector(NSResponder.moveDown(_:)), to: makePopover(Self.wrappedParagraph, selection: NSRange(location: length / 2, length: 0)))
+        let downAtEnd = send(#selector(NSResponder.moveDown(_:)), to: makePopover(Self.wrappedParagraph, selection: NSRange(location: length, length: 0)))
+        let upAtEnd = send(#selector(NSResponder.moveUp(_:)), to: makePopover(Self.wrappedParagraph, selection: NSRange(location: length, length: 0)))
+
+        #expect(upAtStart.ending == .commit(.up))
+        #expect(!downAtStart.handled)
+        #expect(!upInside.handled)
+        #expect(!downInside.handled)
+        #expect(downAtEnd.ending == .commit(.down))
+        #expect(!upAtEnd.handled)
+    }
+
+    @Test("A fully selected wrapped value leaves on the first press; a selection inside it stays")
+    func selectionOverWrappedParagraph() {
+        let length = (Self.wrappedParagraph as NSString).length
+        let down = send(#selector(NSResponder.moveDown(_:)), to: makePopover(Self.wrappedParagraph, selection: NSRange(location: 0, length: length)))
+        let up = send(#selector(NSResponder.moveUp(_:)), to: makePopover(Self.wrappedParagraph, selection: NSRange(location: 0, length: length)))
+        let inside = send(
+            #selector(NSResponder.moveDown(_:)),
+            to: makePopover(Self.wrappedParagraph, selection: NSRange(location: length / 2, length: 4))
+        )
+
+        #expect(down.ending == .commit(.down))
+        #expect(up.ending == .commit(.up))
+        #expect(!inside.handled)
+    }
+
+    // The start of the second visual line is also the end of the first: drawn on line one when upstream.
+    @Test("At a soft line break the caret's affinity decides whether Up leaves")
+    func softBreakFollowsAffinity() throws {
+        let popover = makePopover(Self.wrappedParagraph, selection: NSRange(location: 0, length: 0))
+        let layoutManager = try #require(popover.textView.textLayoutManager)
+        layoutManager.ensureLayout(for: layoutManager.documentRange)
+        let fragment = try #require(layoutManager.textLayoutFragment(for: layoutManager.documentRange.location))
+        let lines = fragment.textLineFragments
+        try #require(lines.count > 2)
+        let secondLine = lines[1].characterRange.location
+
+        popover.textView.setSelectedRange(NSRange(location: secondLine, length: 0), affinity: .upstream, stillSelecting: false)
+        let upstream = send(#selector(NSResponder.moveUp(_:)), to: popover)
+        let downstreamPopover = makePopover(Self.wrappedParagraph, selection: NSRange(location: 0, length: 0))
+        downstreamPopover.textView.setSelectedRange(NSRange(location: secondLine, length: 0), affinity: .downstream, stillSelecting: false)
+        let downstream = send(#selector(NSResponder.moveUp(_:)), to: downstreamPopover)
+
+        #expect(upstream.ending == .commit(.up))
+        #expect(!downstream.handled)
+    }
+
+    @Test("A paragraph past the wrap limit is one line, so both arrows leave from inside it")
+    func unwrappedParagraphLeavesFromAnywhere() {
+        let long = String(repeating: "some cell value ", count: DataGridTextEditorPopover.wrapLimit / 16 + 1)
+        let middle = NSRange(location: (long as NSString).length / 2, length: 0)
+        let up = send(#selector(NSResponder.moveUp(_:)), to: makePopover(long, selection: middle))
+        let down = send(#selector(NSResponder.moveDown(_:)), to: makePopover(long, selection: middle))
+
+        #expect(up.ending == .commit(.up))
+        #expect(down.ending == .commit(.down))
+    }
+
+    // Without a window `show` skips the popover itself and still sets the selection.
+    private func openedSelection(_ value: String, isEditable: Bool) -> NSRange {
+        let popover = DataGridTextEditorPopover(text: value, isEditable: isEditable, cellWidth: 120, scope: .live)
+        popover.show(relativeTo: .zero, of: NSView(), selection: nil)
+        return popover.textView.selectedRange()
+    }
+
+    @Test("A short value opens selected; a long one, and any value in the viewer, open with the caret at the start")
+    func openingSelection() {
+        let short = "some cell value"
+        let long = String(repeating: "some cell value ", count: DataGridTextEditorPopover.selectAllLimit / 16 + 1)
+
+        #expect(openedSelection(short, isEditable: true) == NSRange(location: 0, length: (short as NSString).length))
+        #expect(openedSelection(long, isEditable: true) == NSRange(location: 0, length: 0))
+        #expect(openedSelection(long, isEditable: false) == NSRange(location: 0, length: 0))
+        #expect(openedSelection(Self.wrappedParagraph, isEditable: false) == NSRange(location: 0, length: 0))
     }
 
     @Test("A selection-extending arrow is left to the text view")
@@ -844,7 +1175,7 @@ struct DataGridTextEditorPopoverTests {
 
     // MARK: - Layout
 
-    // Wrapping lays a paragraph out whole before the popover appears (#2381), so only a value under the limit wraps.
+    // An edit lays a wrapped paragraph out again whole (#4442), so only a value under the limit wraps.
     @Test("A value under the limit wraps to the popover's width; one past it scrolls sideways")
     func wrapsUnderTheLimit() throws {
         let short = NSTextView(usingTextLayoutManager: true)

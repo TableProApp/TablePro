@@ -116,8 +116,8 @@ internal extension StructureEditingSession {
 
     private func reportColumnReorderFailure(_ error: any Error) {
         guard let message = GatedOperationFailure(error).message else { return }
-        AlertHelper.showErrorSheet(
-            title: String(localized: "Column Reorder Failed"),
+        AlertHelper.showError(
+            title: String(localized: "Couldn't Reorder Columns"),
             message: message,
             window: coordinator?.contentWindow
         )

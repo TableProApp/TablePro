@@ -21,10 +21,11 @@ struct SceneObjectsTests {
         )
     }
 
-    @Test("The connection cover renders with no environment from its presenter")
-    func coverRendersOnItsOwn() throws {
+    @Test("The connection info sheet renders with no environment from its presenter")
+    func infoSheetRendersOnItsOwn() throws {
         let absent = DatabaseConnection(name: "Absent", type: .sqlite, host: "", port: 0, database: "absent.sqlite")
-        try expectRenders(ConnectionCover(connection: absent, objects: objects) {})
+        let coordinator = objects.coordinatorStore.coordinator(for: absent, appState: objects.appState)
+        try expectRenders(ConnectionInfoSheet(coordinator: coordinator, objects: objects))
     }
 
     @Test("The connection form sheet renders with no environment from its presenter")

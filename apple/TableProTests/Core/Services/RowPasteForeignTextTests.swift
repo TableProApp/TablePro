@@ -213,7 +213,7 @@ struct RowPasteBatchRecordingTests {
             _ = manager.applyUndoResult(step, tableRows: &rows)
         }
         #expect(rows.count == 4)
-        let restoredValues = rows.rows.suffix(3).map { Array($0.values) }
+        let restoredValues = (rows.count - 3..<rows.count).map { Array(rows.materializedRow(at: $0)!.values) }
         #expect(restoredValues == pastedValues)
     }
 

@@ -8,38 +8,104 @@ use sqlx::error::BoxDynError;
 use sqlx::mysql::types::{MySqlTime, MySqlTimeSign};
 use sqlx::mysql::{MySql, MySqlRow, MySqlTypeInfo, MySqlValueRef};
 use sqlx::{Decode, Row as _, Type, TypeInfo as _, ValueRef as _};
-use tablepro_core::Value;
-use tablepro_core::value::{BitString, JsonText, OtherValue, SqlDecimal, SqlTime, UndecodableReason, UndecodedValue};
+use tablepro_core::value::{
+    BitString, JsonText, OtherValue, SqlDecimal, SqlTime, UndecodableReason, UndecodedValue, ValueRef,
+};
+use tablepro_core::{ReadEmitter, ResultBatch, Value};
 
 use crate::mysql_temporal::{self, TemporalType};
 use crate::mysql_timestamp_mode::MySqlTimestampMode;
 use crate::mysql_wire_format::MySqlWireFormat;
 
+// Text and bytes stay borrowed from the row until the batch copies them.
+enum Cell<'r> {
+    Borrowed(ValueRef<'r>),
+    Owned(Value),
+}
+
+impl Cell<'_> {
+    fn into_value(self) -> Value {
+        match self {
+            Self::Borrowed(value) => value.to_value(),
+            Self::Owned(value) => value,
+        }
+    }
+}
+
 pub(crate) fn decode_row(row: &MySqlRow, format: MySqlWireFormat, timestamps: MySqlTimestampMode) -> Vec<Value> {
     (0..row.len())
-        .map(|index| match row.try_get_raw(index) {
-            Ok(value) => decode_cell(value, format, timestamps),
-            Err(_) => undecodable("unknown", UndecodableReason::UnsupportedType),
-        })
+        .map(|index| row_cell(row, index, format, timestamps).into_value())
         .collect()
 }
 
-pub(crate) fn decode_cell(value: MySqlValueRef<'_>, format: MySqlWireFormat, timestamps: MySqlTimestampMode) -> Value {
+// Returns whether the batch is full.
+pub(crate) fn push_row(
+    row: &MySqlRow,
+    format: MySqlWireFormat,
+    timestamps: MySqlTimestampMode,
+    batch: &mut ResultBatch,
+) -> bool {
+    for index in 0..row.len() {
+        match row_cell(row, index, format, timestamps) {
+            Cell::Borrowed(value) => batch.push(index, value),
+            Cell::Owned(value) => batch.push_value(index, value),
+        }
+    }
+    batch.end_row()
+}
+
+// The emitter takes cells by reference only, so a kind the batch keeps whole is copied there.
+pub(crate) fn push_cells(
+    row: &MySqlRow,
+    format: MySqlWireFormat,
+    timestamps: MySqlTimestampMode,
+    emitter: &mut ReadEmitter<'_>,
+) {
+    for index in 0..row.len() {
+        match row_cell(row, index, format, timestamps) {
+            Cell::Borrowed(value) => emitter.push(index, value),
+            Cell::Owned(value) => emitter.push_value(index, value),
+        }
+    }
+}
+
+fn row_cell(row: &MySqlRow, index: usize, format: MySqlWireFormat, timestamps: MySqlTimestampMode) -> Cell<'_> {
+    match row.try_get_raw(index) {
+        Ok(value) => cell(value, format, timestamps),
+        Err(_) => Cell::Owned(undecodable("unknown", UndecodableReason::UnsupportedType)),
+    }
+}
+
+fn cell(value: MySqlValueRef<'_>, format: MySqlWireFormat, timestamps: MySqlTimestampMode) -> Cell<'_> {
     let type_info = value.type_info().into_owned();
     let name = type_info.name();
     if let Some(kind) = temporal_type(name) {
         // sqlx calls a zero date NULL; only a missing value is one.
-        return match <&[u8] as Decode<MySql>>::decode(value) {
+        return Cell::Owned(match <&[u8] as Decode<MySql>>::decode(value) {
             Ok(bytes) => mysql_temporal::decode(bytes, format, kind, timestamps),
             Err(_) => Value::Null,
-        };
+        });
     }
     if value.is_null() {
-        return Value::Null;
+        return Cell::Owned(Value::Null);
     }
     match name {
-        "BOOLEAN" | "TINYINT" | "SMALLINT" | "MEDIUMINT" | "INT" | "BIGINT" | "YEAR" => integer(value, &type_info),
-        _ if is_integer_name(name) => integer(value, &type_info),
+        "BOOLEAN" | "TINYINT" | "SMALLINT" | "MEDIUMINT" | "INT" | "BIGINT" | "YEAR" => {
+            Cell::Owned(integer(value, &type_info))
+        }
+        _ if is_integer_name(name) => Cell::Owned(integer(value, &type_info)),
+        "FLOAT" | "DOUBLE" | "DECIMAL" | "TIME" | "JSON" | "BIT" => Cell::Owned(scalar(value, name)),
+        "GEOMETRY" => match read::<&[u8]>(value, name) {
+            Ok(bytes) => Cell::Borrowed(ValueRef::Bytes(bytes)),
+            Err(error) => Cell::Owned(error),
+        },
+        "NULL" => Cell::Owned(Value::Null),
+        _ => string(value, &type_info, name),
+    }
+}
+
+fn scalar(value: MySqlValueRef<'_>, name: &str) -> Value {
+    match name {
         "FLOAT" => read::<f32>(value, name).map_or_else(|error| error, Value::Float32),
         "DOUBLE" => read::<f64>(value, name).map_or_else(|error| error, Value::Float64),
         // DECIMAL travels as text in both protocols, so it is read as the
@@ -77,9 +143,7 @@ pub(crate) fn decode_cell(value: MySqlValueRef<'_>, format: MySqlWireFormat, tim
             },
             Err(error) => error,
         },
-        "GEOMETRY" => read::<&[u8]>(value, name).map_or_else(|error| error, |bytes| Value::Bytes(bytes.to_vec())),
-        "NULL" => Value::Null,
-        _ => string(value, &type_info, name),
+        _ => undecodable(name, UndecodableReason::UnsupportedType),
     }
 }
 
@@ -116,29 +180,26 @@ pub(crate) fn unsigned_value(name: &str, unsigned: u64) -> Value {
     }
 }
 
-/// Text or bytes, by the column's character set: only the `binary`
-/// charset holds bytes. The sqlx type name is no guide, because MySQL
-/// marks a `_bin` collation column BINARY and sqlx then names a
-/// VARCHAR COLLATE utf8mb4_bin a VARBINARY.
-fn string(value: MySqlValueRef<'_>, type_info: &MySqlTypeInfo, name: &str) -> Value {
+// Bytes only under the `binary` charset: MySQL marks a `_bin` collation BINARY, so sqlx names a VARCHAR a VARBINARY.
+fn string<'r>(value: MySqlValueRef<'r>, type_info: &MySqlTypeInfo, name: &str) -> Cell<'r> {
     if <str as Type<MySql>>::compatible(type_info) {
         return match read::<&str>(value, name) {
-            Ok(text) => Value::Text(text.to_owned()),
-            Err(error) => error,
+            Ok(text) => Cell::Borrowed(ValueRef::Text(text)),
+            Err(error) => Cell::Owned(error),
         };
     }
     match read::<&[u8]>(value, name) {
-        Ok(bytes) if is_string_family(name) => Value::Bytes(bytes.to_vec()),
+        Ok(bytes) if is_string_family(name) => Cell::Borrowed(ValueRef::Bytes(bytes)),
         // A type the driver does not know keeps the server's text, or
         // its bytes when there is no text.
         Ok(bytes) => match std::str::from_utf8(bytes) {
-            Ok(text) => Value::Other(Box::new(OtherValue {
+            Ok(text) => Cell::Owned(Value::Other(Box::new(OtherValue {
                 type_name: name.to_owned(),
                 text: text.to_owned(),
-            })),
-            Err(_) => Value::Bytes(bytes.to_vec()),
+            }))),
+            Err(_) => Cell::Borrowed(ValueRef::Bytes(bytes)),
         },
-        Err(error) => error,
+        Err(error) => Cell::Owned(error),
     }
 }
 

@@ -1,7 +1,8 @@
 use bson::Bson;
 use bson::spec::BinarySubtype;
 use chrono::DateTime;
-use tablepro_core::value::{JsonText, OffsetTimestamp, OtherValue, SqlDecimal, Temporal, Value};
+use tablepro_core::ResultBatch;
+use tablepro_core::value::{JsonText, OffsetTimestamp, OtherValue, SqlDecimal, Temporal, Value, ValueRef};
 
 use crate::extended_json::extended_json;
 
@@ -34,6 +35,17 @@ pub(crate) fn cell(value: &Bson) -> Value {
         },
         Bson::Binary(binary) if binary.subtype == BinarySubtype::Generic => Value::Bytes(binary.bytes.clone()),
         _ => json(value),
+    }
+}
+
+// As `cell`, with a string or bytes going into the batch from the document.
+pub(crate) fn push_cell(batch: &mut ResultBatch, column: usize, value: &Bson) {
+    match value {
+        Bson::String(text) => batch.push(column, ValueRef::Text(text)),
+        Bson::Binary(binary) if binary.subtype == BinarySubtype::Generic => {
+            batch.push(column, ValueRef::Bytes(&binary.bytes));
+        }
+        other => batch.push_value(column, cell(other)),
     }
 }
 

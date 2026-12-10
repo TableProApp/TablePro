@@ -10,10 +10,15 @@ enum TunnelCommandError: Error, LocalizedError, Equatable {
     case missingLocalPortPlaceholder
     case unbalancedQuote
     case executableNotFound(String)
+    case sharedRowExecutableNotFound(String)
     case noAvailablePort
     case startupFailed(stderrTail: String)
     case readinessTimeout(stderrTail: String)
     case storeNotTrusted
+    case ssmTargetNotFound(tagKey: String, tagValue: String, region: String)
+    case ssmTargetOffline(tagKey: String, tagValue: String, nodes: [SSMManagedNode])
+    case ssmLookupDenied(stderrTail: String)
+    case ssmLookupFailed(tagKey: String, tagValue: String, detail: String)
 
     var errorDescription: String? {
         switch self {
@@ -26,7 +31,7 @@ enum TunnelCommandError: Error, LocalizedError, Equatable {
             )
         case .unbalancedQuote:
             return String(localized: "The tunnel command has an unclosed quote.")
-        case .executableNotFound(let name):
+        case .executableNotFound(let name), .sharedRowExecutableNotFound(let name):
             return String(format: String(localized: "%@ was not found."), name)
         case .noAvailablePort:
             return String(localized: "No local port was free for the tunnel.")
@@ -49,7 +54,43 @@ enum TunnelCommandError: Error, LocalizedError, Equatable {
                 Your connections file was changed outside TablePro, so this connection's tunnel \
                 command was not run. Open the connection and save it again to confirm the change.
                 """)
+        case .ssmTargetNotFound(let key, let value, let region):
+            return region.isEmpty
+                ? String(
+                    format: String(localized: "No instance tagged %1$@ = %2$@ is registered with Systems Manager."),
+                    key,
+                    value
+                )
+                : String(
+                    format: String(localized: "No instance tagged %1$@ = %2$@ is registered with Systems Manager in %3$@."),
+                    key,
+                    value,
+                    region
+                )
+        case .ssmTargetOffline(let key, let value, let nodes):
+            return String(
+                format: String(localized: "No EC2 instance tagged %1$@ = %2$@ is online in Systems Manager, which lists %3$@."),
+                key,
+                value,
+                nodes.map(\.statusDescription).joined(separator: ", ")
+            )
+        case .ssmLookupDenied:
+            return String(localized: "Your AWS identity cannot list Systems Manager instances.")
+        case .ssmLookupFailed(let key, let value, let detail):
+            return detail.isEmpty
+                ? String(format: String(localized: "The instance tagged %1$@ = %2$@ could not be looked up."), key, value)
+                : String(
+                    format: String(localized: "The instance tagged %1$@ = %2$@ could not be looked up:\n\n%3$@"),
+                    key,
+                    value,
+                    detail
+                )
         }
+    }
+
+    var failureReason: String? {
+        guard case .ssmLookupDenied(let tail) = self, !tail.isEmpty else { return nil }
+        return tail
     }
 
     var recoverySuggestion: String? {
@@ -59,8 +100,27 @@ enum TunnelCommandError: Error, LocalizedError, Equatable {
                 Give its full path in the connection. Apps launched from the Dock do not inherit \
                 your shell's PATH.
                 """)
-        case .startupFailed, .readinessTimeout:
+        case .sharedRowExecutableNotFound:
+            return String(
+                format: String(localized: """
+                    TablePro looks for it on its own PATH and in %@. A shared connection cannot name its path, \
+                    so install it in one of these folders.
+                    """),
+                CLIExecutableFinder.searchFolders
+                    .map { ($0 as NSString).abbreviatingWithTildeInPath }
+                    .joined(separator: ", ")
+            )
+        case .startupFailed, .readinessTimeout, .ssmLookupFailed:
             return String(localized: "Run the command in Terminal to see what it reports.")
+        case .ssmTargetNotFound:
+            return String(localized: """
+                Check the tag, the AWS profile and the region. A new instance shows up once its SSM Agent has \
+                registered.
+                """)
+        case .ssmTargetOffline:
+            return String(localized: "Start the instance or wait for its SSM Agent to reconnect.")
+        case .ssmLookupDenied:
+            return String(localized: "Ask for the ssm:DescribeInstanceInformation permission, or use the instance ID.")
         default:
             return nil
         }

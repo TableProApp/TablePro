@@ -115,14 +115,14 @@ struct GridSelectionSnapshot: Equatable {
         if mode != .cells {
             if !columns.isEmpty {
                 let all = 0...(columns.count - 1)
-                for range in order.displayIndexes(of: rowRuns, in: rows).rangeView {
+                for range in order.displayIndexes(ofRuns: rowRuns, in: rows).rangeView {
                     resolvedRects.append(GridRect(rows: range.lowerBound...(range.upperBound - 1), columns: all))
                 }
             }
         } else {
             // Rows and columns that are no longer next to each other split the block, so no cell joins it.
             for rectangle in rectangles {
-                let displayRows = order.displayIndexes(of: rectangle.rowRuns, in: rows)
+                let displayRows = order.displayIndexes(ofRuns: rectangle.rowRuns, in: rows)
                 let displayColumns = IndexSet(rectangle.columnIDs.compactMap { columns.displayPosition(of: $0) })
                 for rowRun in displayRows.rangeView {
                     for columnRun in displayColumns.rangeView {

@@ -4,44 +4,30 @@
 //
 
 import AppKit
-import SwiftUI
 @testable import TablePro
 import TableProConnectionLibrary
 import Testing
 
 struct ConnectionEnvironmentTests {
-    @Test("Each environment has a symbol this Mac can draw, and none has no symbol")
-    func symbols() {
-        #expect(ConnectionEnvironment.none.symbolName == nil)
-        for environment in ConnectionEnvironment.allCases where environment != .none {
-            let image = environment.symbolName.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
-            #expect(image != nil, "\(environment.rawValue)")
+    @Test("An environment shows as its name with the connection's Safe Mode symbol, and none shows nothing")
+    func badgePairsTheNameWithSafeMode() throws {
+        #expect(ConnectionEnvironmentBadge(environment: .none, safeMode: .readOnly) == nil)
+        for level in SafeModeLevel.allCases {
+            let badge = try #require(ConnectionEnvironmentBadge(environment: .production, safeMode: level))
+            #expect(badge.title == ConnectionEnvironment.production.displayName)
+            #expect(badge.safeModeSymbol == level.iconName)
+            #expect(NSImage(systemSymbolName: badge.safeModeSymbol, accessibilityDescription: nil) != nil, "\(level)")
         }
     }
 
-    @Test("Production never draws the triangle a failed status or a missing driver draws on the same row")
-    func productionIsNotTheWarningTriangle() {
-        let production = ConnectionEnvironment.production.symbolName
-        #expect(production != ConnectionStatusSymbol.failed.systemName)
-        #expect(production != ConnectionStatusSymbol.lost.systemName)
-        #expect(production != "exclamationmark.triangle.fill")
-    }
-
-    @Test("Production is red, Staging orange, Development green, Local secondary")
-    func tints() {
-        #expect(ConnectionEnvironment.production.tint == .red)
-        #expect(ConnectionEnvironment.staging.tint == .orange)
-        #expect(ConnectionEnvironment.development.tint == .green)
-        #expect(ConnectionEnvironment.local.tint == .secondary)
-    }
-
-    @Test("Every environment has its own symbol and tint, so Production stands apart")
-    func distinctPresentation() {
-        let shown = ConnectionEnvironment.allCases.filter { $0 != .none }
-        let symbols = Set(shown.compactMap { $0.symbolName })
-        let red = shown.filter { $0.tint == ConnectionEnvironment.production.tint }
-        #expect(symbols.count == shown.count)
-        #expect(red == [.production])
+    @Test("VoiceOver reads the environment and the Safe Mode choice together")
+    func badgeAccessibilityLabel() throws {
+        let badge = try #require(ConnectionEnvironmentBadge(environment: .staging, safeMode: .readOnly))
+        #expect(badge.accessibilityLabel == String(
+            format: String(localized: "%1$@, Safe Mode: %2$@"),
+            "Staging environment",
+            SafeModeLevel.readOnly.displayName
+        ))
     }
 
     @Test("VoiceOver names the environment so Local does not read as the Local only sync flag")

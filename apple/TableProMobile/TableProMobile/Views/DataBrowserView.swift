@@ -7,6 +7,7 @@ struct DataBrowserView: View {
     @Environment(AppState.self) private var appState
     @Environment(ConnectionCoordinator.self) private var coordinator
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(SceneMenuState.self) private var menuState: SceneMenuState?
     let table: TableInfo
     private let reference: ForeignKeyReference?
 
@@ -27,7 +28,11 @@ struct DataBrowserView: View {
     @State private var showFilterSheet = false
     @State private var showShareSheet = false
     @State private var showDeleteConfirmation = false
-    @State private var showStructure = false
+    @State private var page: TablePage = .data
+    @State private var menuOwner = UUID()
+    @State private var isOnScreen = false
+    // Lives here, not in the grid, so a page turn, which rebuilds the grid, keeps the widths the person dragged.
+    @State private var columnWidths: [String: CGFloat] = [:]
     @State private var showMatchedRow = false
     @State private var showGoToPage = false
     @State private var goToPageInput = ""
@@ -41,6 +46,11 @@ struct DataBrowserView: View {
     @State private var showRowFilePicker = false
     @State private var importFile: IdentifiableURL?
     @State private var pendingSelectionDelete: PendingRowsDelete?
+    // Set while a level that asks before every statement waits for the person to let the first page load, as the Mac
+    // asks before a table tab's first load.
+    @State private var holdsFirstLoad = false
+    @State private var showFirstLoadConfirmation = false
+    @State private var hasLoaded = false
     @AppStorage(AppPreferences.rowLayoutKey) private var preferredLayout: RowLayout?
 
     private var activeSchema: String? {
@@ -75,6 +85,11 @@ struct DataBrowserView: View {
             && !connection.safeModeLevel.blocksWrites && !viewModel.columnDetails.isEmpty
     }
 
+    // A clause of the person's own runs inside the browse read, which no Safe Mode check reads, so only Off offers it.
+    private var offersSQLClause: Bool {
+        connection.type.speaksSQL && !(session?.driver is any DriverQueryBuilding) && connection.safeModeLevel == .off
+    }
+
     private var canDeleteRows: Bool {
         allowsRowEditing && browsesSQLRows && viewModel.canLocateRows && !connection.safeModeLevel.blocksWrites
     }
@@ -92,7 +107,7 @@ struct DataBrowserView: View {
         session.map { ExportObjectListing.supportsTableExport($0.driver) } ?? false
     }
 
-    // Read-Only hides it, as it hides Insert Row; Confirm Writes asks when the import starts.
+    // Read-Only hides it, as it hides Add Row; Confirm Writes asks when the import starts.
     private var canImportRows: Bool {
         allowsRowEditing && browsesSQLRows && !connection.safeModeLevel.blocksWrites && canExport
             && !MobileImportFormats.rowFormats(for: connection.type).isEmpty
@@ -107,12 +122,7 @@ struct DataBrowserView: View {
         Binding(
             get: { viewModel.sortState.columns.first?.name },
             set: { newColumn in
-                if let column = newColumn {
-                    viewModel.sortState.columns = [SortColumn(name: column, ascending: true)]
-                } else {
-                    viewModel.sortState.clear()
-                }
-                Task { await viewModel.applySort() }
+                applySort(newColumn.map { RowGridSorting.sorting($0, ascending: true, in: viewModel.sortState) } ?? SortState())
             }
         )
     }
@@ -121,12 +131,26 @@ struct DataBrowserView: View {
         Binding(
             get: { viewModel.sortState.columns.first?.ascending ?? true },
             set: { ascending in
-                if let current = viewModel.sortState.columns.first {
-                    viewModel.sortState.columns = [SortColumn(name: current.name, ascending: ascending)]
-                }
-                Task { await viewModel.applySort() }
+                guard let current = viewModel.sortState.columns.first else { return }
+                applySort(RowGridSorting.adding(current.name, ascending: ascending, to: viewModel.sortState))
             }
         )
+    }
+
+    private func applySort(_ state: SortState) {
+        viewModel.sortState = state
+        Task { await viewModel.applySort() }
+    }
+
+    private var gridSort: RowGridSort? {
+        guard browsesSQLRows, !holdsFirstLoad else { return nil }
+        return RowGridSort(state: viewModel.sortState) { applySort($0) }
+    }
+
+    // A referenced table pushed from a row has no query of its own to start.
+    private var newQueryTemplate: String? {
+        guard reference == nil else { return nil }
+        return QueryTemplate.selectAll(table: table.name, schema: browserSchema, type: connection.type)
     }
 
     var body: some View {
@@ -143,10 +167,9 @@ struct DataBrowserView: View {
             }
             .toolbar { topToolbar }
             .toolbar { selectionBar }
-            .toolbar(isSelecting ? .hidden : .automatic, for: .tabBar)
             .navigationBarBackButtonHidden(isSelecting)
             .bottomSafeAreaBar {
-                if showsPaginationBar && !isSelecting {
+                if page == .data, showsPaginationBar, !isSelecting {
                     paginationBar
                 }
             }
@@ -158,7 +181,25 @@ struct DataBrowserView: View {
                 if let filters = reference?.filters() {
                     viewModel.seedFilters(filters)
                 }
+                // Coming back from a pushed row reloads without asking again.
+                if connection.safeModeLevel.confirmsReads, !hasLoaded {
+                    holdsFirstLoad = true
+                    showFirstLoadConfirmation = true
+                    return
+                }
+                hasLoaded = true
                 await viewModel.load(isInitial: true)
+            }
+            .confirmationDialog(
+                String(localized: "Run Query?"),
+                isPresented: $showFirstLoadConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button(String(localized: "Run")) {
+                    Task { await loadHeldFirstPage() }
+                }
+            } message: {
+                Text("This connection's Safe Mode asks before every statement.")
             }
             // Pushed when the one row lands, not after the key read and the count that follow it.
             .onChange(of: viewModel.hasSingleRowMatch) { _, found in
@@ -176,14 +217,17 @@ struct DataBrowserView: View {
                     session: session, table: table, databaseType: connection.type,
                     host: connection.host, schema: source.schema, database: source.database, trackRead: pageReads
                 )
+                // A held first load waits for Run, which then reads the new source.
+                guard !holdsFirstLoad else { return }
                 Task { await viewModel.load(isInitial: true) }
             }
             .onChange(of: appState.sessionTransactions.rollBackCount(for: connection.id)) {
+                guard !holdsFirstLoad else { return }
                 Task { await viewModel.load() }
             }
             // A load an import refused runs once the import ends.
             .onChange(of: coordinator.isImportRunning) { _, running in
-                guard !running, viewModel.waitsForImport else { return }
+                guard !running, viewModel.waitsForImport, !holdsFirstLoad else { return }
                 Task { await viewModel.load() }
             }
             .onDisappear { viewModel.cancel() }
@@ -233,9 +277,33 @@ struct DataBrowserView: View {
                     columns: columns,
                     databaseType: connection.type,
                     operators: (session?.driver as? any DriverQueryBuilding)?.filterOperators ?? FilterOperator.allCases,
-                    onApply: { Task { await viewModel.applyFilters() } },
+                    offersSQLClause: offersSQLClause,
+                    onApply: {
+                        // The sheet may have opened before Safe Mode changed in another window or over sync.
+                        if !offersSQLClause {
+                            viewModel.filters.removeAll { $0.columnName == TableFilter.rawSQLColumn }
+                        }
+                        Task { await viewModel.applyFilters() }
+                    },
                     onClear: { Task { await viewModel.clearFilters() } }
                 )
+            }
+            .onAppear {
+                isOnScreen = true
+                publishTableMenu()
+            }
+            .onDisappear {
+                isOnScreen = false
+                menuState?.withdrawTable(menuOwner)
+            }
+            .onChange(of: tableMenuSignature) { publishTableMenu() }
+            // A clause typed while Safe Mode was off stops running once a level that checks statements is set.
+            .onChange(of: connection.safeModeLevel) { _, level in
+                guard level != .off, viewModel.filters.contains(where: { $0.columnName == TableFilter.rawSQLColumn }) else {
+                    return
+                }
+                viewModel.filters.removeAll { $0.columnName == TableFilter.rawSQLColumn }
+                Task { await viewModel.applyFilters() }
             }
             .foreignKeyPreview(
                 item: $fkPreviewItem,
@@ -290,13 +358,6 @@ struct DataBrowserView: View {
             }
             .sensoryFeedback(.success, trigger: hapticSuccess)
             .sensoryFeedback(.error, trigger: hapticError)
-            .navigationDestination(isPresented: $showStructure) {
-                StructureView(
-                    table: table, session: session, databaseType: connection.type, schema: viewModel.schema,
-                    database: viewModel.database
-                )
-                    .transactionBar(for: coordinator)
-            }
             .navigationDestination(isPresented: $showMatchedRow) {
                 rowDetail(index: 0)
             }
@@ -325,13 +386,28 @@ struct DataBrowserView: View {
             titled(content)
                 .navigationBarTitleDisplayMode(.inline)
         } else {
-            titled(content)
+            titled(pageContent)
                 .navigationBarTitleDisplayMode(.inline)
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    LiteralSearchField("Search all columns", text: $searchText, isEditing: $searchFocused) {
-                        Task { await viewModel.applySearch(searchText) }
+                    VStack(spacing: 6) {
+                        if !isSelecting {
+                            Picker("View", selection: $page) {
+                                ForEach(TablePage.allCases) { page in
+                                    Text(page.title).tag(page)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .padding(.horizontal)
+                            .padding(.top, 6)
+                        }
+                        if page == .data {
+                            LiteralSearchField("Search all columns", text: $searchText, isEditing: $searchFocused) {
+                                Task { await viewModel.applySearch(searchText) }
+                            }
+                            .disabled(holdsFirstLoad)
+                            .padding(.horizontal, 8)
+                        }
                     }
-                    .padding(.horizontal, 8)
                     .background(.bar)
                 }
                 .onChange(of: searchText) { oldValue, newValue in
@@ -339,18 +415,21 @@ struct DataBrowserView: View {
                         Task { await viewModel.clearSearch() }
                     }
                 }
-                .background {
-                    Button("") { searchFocused = true }
-                        .keyboardShortcut("f", modifiers: .command)
-                        .accessibilityLabel(Text("Focus search"))
-                        .hidden()
-                }
         }
     }
 
     @ViewBuilder
     private var content: some View {
-        if viewModel.isLoading {
+        if holdsFirstLoad {
+            ContentUnavailableView {
+                Label("Rows Not Loaded", systemImage: "hand.raised")
+            } description: {
+                Text("This connection's Safe Mode asks before every statement.")
+            } actions: {
+                Button("Load Rows") { showFirstLoadConfirmation = true }
+                    .buttonStyle(.borderedProminent)
+            }
+        } else if viewModel.isLoading {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let appError = viewModel.loadError {
@@ -378,12 +457,25 @@ struct DataBrowserView: View {
                 Text("This table is empty.")
             } actions: {
                 if canInsertRow {
-                    Button("Insert Row") { showInsertSheet = true }
+                    Button("Add Row") { showInsertSheet = true }
                         .buttonStyle(.borderedProminent)
                 }
             }
         } else {
             rowsView
+        }
+    }
+
+    @ViewBuilder
+    private var pageContent: some View {
+        switch page {
+        case .data:
+            content
+        case .structure:
+            StructureView(
+                table: table, session: session, databaseType: connection.type, schema: viewModel.schema,
+                database: viewModel.database
+            )
         }
     }
 
@@ -427,8 +519,22 @@ struct DataBrowserView: View {
             columns: columns,
             window: viewModel.window,
             keyColumn: RowKey.columnIndex(columns: columns, primaryKeys: primaryKeys),
-            selectedRows: isSelecting ? viewModel.selection.rows : nil
-        ) { index, line in
+            selectedRows: isSelecting ? viewModel.selection.rows : nil,
+            sort: gridSort,
+            columnWidths: $columnWidths
+        ) { index, column in
+            cellMenu(row: index, column: column)
+        } rowPreview: { index in
+            // The row itself can be thousands of points wide; the lift preview shows its card.
+            RowCard(
+                columns: columns,
+                columnDetails: viewModel.columnDetails,
+                row: rows.indices.contains(index) ? rows[index].displayValues() : [],
+                previewFieldCount: DuoLayoutResolver.regularPreviewFieldCount
+            )
+            .padding()
+            .frame(maxWidth: 360, alignment: .leading)
+        } row: { index, line in
             if let isSelected = viewModel.selection.pick(of: index) {
                 Button {
                     viewModel.selection.toggle(index)
@@ -443,19 +549,6 @@ struct DataBrowserView: View {
                     line
                 }
                 .hoverEffect()
-                .contextMenu {
-                    rowContextMenu(index: index)
-                } preview: {
-                    // The row itself can be thousands of points wide; the lift preview shows its card.
-                    RowCard(
-                        columns: columns,
-                        columnDetails: viewModel.columnDetails,
-                        row: rows.indices.contains(index) ? rows[index].displayValues() : [],
-                        previewFieldCount: DuoLayoutResolver.regularPreviewFieldCount
-                    )
-                    .padding()
-                    .frame(maxWidth: 360, alignment: .leading)
-                }
                 .accessibilityActions { deleteAccessibilityAction(index: index) }
             }
         }
@@ -560,6 +653,24 @@ struct DataBrowserView: View {
         showDeleteConfirmation = true
     }
 
+    // A long press or a secondary click on a cell: that cell's value first, then the row's commands.
+    @ViewBuilder
+    private func cellMenu(row index: Int, column: Int) -> some View {
+        let cells = viewModel.cells(at: index)
+        if cells.indices.contains(column), case .text(let value) = cells[column] {
+            Button("Copy Value", systemImage: "doc.on.doc") {
+                ClipboardExporter.copyToClipboard(value)
+            }
+        }
+        if columns.indices.contains(column) {
+            Button("Copy Column Name", systemImage: "textformat") {
+                ClipboardExporter.copyToClipboard(columns[column].name)
+            }
+        }
+        Divider()
+        rowContextMenu(index: index)
+    }
+
     @ViewBuilder
     private func rowContextMenu(index: Int) -> some View {
         let cells = viewModel.cells(at: index)
@@ -638,9 +749,33 @@ struct DataBrowserView: View {
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
-                if browsesSQLRows {
-                    Button { showStructure = true } label: {
-                        Label("Table Structure", systemImage: "info.circle")
+                if let newQueryTemplate {
+                    Button {
+                        coordinator.openQueryEditor(with: newQueryTemplate)
+                    } label: {
+                        Label("New Query from Table", systemImage: "square.and.pencil")
+                    }
+                    Divider()
+                }
+                if browsesSQLRows, page == .data {
+                    Picker(selection: sortColumnBinding) {
+                        Text("Default").tag(String?.none)
+                        ForEach(columns, id: \.name) { col in
+                            Text(col.name).tag(Optional(col.name))
+                        }
+                    } label: {
+                        Label("Sort By", systemImage: ToolbarSymbols.sort(isActive: viewModel.sortState.isSorting))
+                    }
+                    .pickerStyle(.menu)
+                    .disabled(columns.isEmpty || holdsFirstLoad)
+                    if viewModel.sortState.isSorting {
+                        Picker(selection: sortDirectionBinding) {
+                            Label("Ascending", systemImage: "chevron.up").tag(true)
+                            Label("Descending", systemImage: "chevron.down").tag(false)
+                        } label: {
+                            Label("Order", systemImage: "arrow.up.arrow.down")
+                        }
+                        .pickerStyle(.menu)
                     }
                     Divider()
                 }
@@ -649,7 +784,7 @@ struct DataBrowserView: View {
                 } label: {
                     Label("Select Rows", systemImage: "checklist")
                 }
-                .disabled(rows.isEmpty)
+                .disabled(rows.isEmpty || page != .data)
                 RowLayoutPicker()
                 Divider()
                 if canExportTable || canImportRows {
@@ -685,7 +820,7 @@ struct DataBrowserView: View {
         if canInsertRow {
             ToolbarItem(placement: .primaryAction) {
                 Button { showInsertSheet = true } label: {
-                    Label("Insert Row", systemImage: "plus")
+                    Label("Add Row", systemImage: "plus")
                 }
             }
         }
@@ -731,32 +866,11 @@ struct DataBrowserView: View {
     @ToolbarContentBuilder
     private var sortAndFilterItems: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                Picker("Sort By", selection: sortColumnBinding) {
-                    Text("Default").tag(String?.none)
-                    ForEach(columns, id: \.name) { col in
-                        Text(col.name).tag(Optional(col.name))
-                    }
-                }
-                .pickerStyle(.inline)
-
-                if viewModel.sortState.isSorting {
-                    Picker("Order", selection: sortDirectionBinding) {
-                        Label("Ascending", systemImage: "chevron.up").tag(true)
-                        Label("Descending", systemImage: "chevron.down").tag(false)
-                    }
-                    .pickerStyle(.inline)
-                }
-            } label: {
-                Label("Sort", systemImage: ToolbarSymbols.sort(isActive: viewModel.sortState.isSorting))
-            }
-            .disabled(columns.isEmpty)
-        }
-        ToolbarItem(placement: .topBarTrailing) {
             Button { showFilterSheet = true } label: {
                 Label("Filter", systemImage: ToolbarSymbols.filter(isActive: viewModel.hasActiveFilters))
             }
             .badge(viewModel.activeFilterCount)
+            .disabled(holdsFirstLoad || page != .data)
         }
     }
 
@@ -784,7 +898,7 @@ struct DataBrowserView: View {
     private var pageMenu: some View {
         Menu {
             Section("Rows per Page") {
-                ForEach([50, 100, 200, 500], id: \.self) { size in
+                ForEach(AppPreferences.pageSizeOptions, id: \.self) { size in
                     Button {
                         Task { await viewModel.changePageSize(size) }
                     } label: {
@@ -952,13 +1066,92 @@ struct DataBrowserView: View {
         }
     }
 
+    // MARK: - Menu Bar
+
+    // The actions hold closures, so this is what decides when the menu needs them again.
+    private var tableMenuSignature: [Bool] {
+        [canInsertRow, canDeleteSelection, canRefreshPage, canGoToPreviousPage, canGoToNextPage, canFind]
+    }
+
+    // Under a level that asks before reads, the first page waits for Load Rows, which asks and proves the owner.
+    private var canRefreshPage: Bool {
+        page == .data && !holdsFirstLoad
+    }
+
+    private var canFind: Bool {
+        browsesSQLRows && !holdsFirstLoad
+    }
+
+    private var canDeleteSelection: Bool {
+        isSelecting && canDeleteRows && !viewModel.selection.indices(within: rows.count).isEmpty
+    }
+
+    private var canGoToPreviousPage: Bool {
+        canRefreshPage && viewModel.canGoToPreviousPage
+    }
+
+    private var canGoToNextPage: Bool {
+        canRefreshPage && viewModel.canGoToNextPage
+    }
+
+    // A pushed referenced table takes the menu while it shows, and gives it back to this one when it goes.
+    private func publishTableMenu() {
+        guard isOnScreen else { return }
+        menuState?.publishTable(TableMenuActions(
+            canAddRow: canInsertRow,
+            canDeleteSelection: canDeleteSelection,
+            canRefresh: canRefreshPage,
+            canGoToPreviousPage: canGoToPreviousPage,
+            canGoToNextPage: canGoToNextPage,
+            canFind: canFind,
+            addRow: { showInsertSheet = true },
+            deleteSelection: { confirmSelectionDelete(viewModel.selection.indices(within: rows.count)) },
+            refresh: {
+                guard canRefreshPage else { return }
+                Task { await viewModel.load() }
+            },
+            previousPage: { Task { await viewModel.goToPreviousPage() } },
+            nextPage: { Task { await viewModel.goToNextPage() } },
+            find: {
+                guard canFind else { return }
+                page = .data
+                searchFocused = true
+            }
+        ), from: menuOwner)
+    }
+
     private func confirmSelectionDelete(_ indices: [Int]) {
         guard let locators = viewModel.rowLocators(at: indices), !locators.isEmpty else { return }
         pendingSelectionDelete = PendingRowsDelete(locators: locators, source: viewModel.rowSource)
     }
 
+    private func loadHeldFirstPage() async {
+        guard await provedOwner() else { return }
+        holdsFirstLoad = false
+        hasLoaded = true
+        await viewModel.load(isInitial: true)
+    }
+
+    // The proof levels check it's you once the person confirmed, before the statement runs.
+    private func provedOwner() async -> Bool {
+        let outcome = await SafeModeProof().check(under: connection.safeModeLevel)
+        if let error = outcome.error { viewModel.operationError = error }
+        return outcome == .passed
+    }
+
+    // The prompt can stay up a while, so a delete also needs the level and the browsed source unchanged once it is in.
+    private func provedDelete(raisedOn source: DataBrowserViewModel.RowSource) async -> Bool {
+        let outcome = await SafeModeProof().checkWrite { connection.safeModeLevel }
+        if let error = outcome.error { viewModel.operationError = error }
+        return outcome == .passed && !viewModel.refusesDelete(raisedOn: source)
+    }
+
     private func performSelectionDelete(_ pending: PendingRowsDelete) async {
         guard !viewModel.refusesDelete(raisedOn: pending.source) else {
+            hapticError.toggle()
+            return
+        }
+        guard await provedDelete(raisedOn: pending.source) else {
             hapticError.toggle()
             return
         }
@@ -980,6 +1173,10 @@ struct DataBrowserView: View {
 
     private func performDelete(_ pending: PendingRowDelete) async {
         guard !viewModel.refusesDelete(raisedOn: pending.source) else {
+            hapticError.toggle()
+            return
+        }
+        guard await provedDelete(raisedOn: pending.source) else {
             hapticError.toggle()
             return
         }
@@ -1019,5 +1216,19 @@ private struct BrowseSource: Equatable {
         driver = session.map { ObjectIdentifier($0.driver) }
         self.schema = schema
         self.database = database
+    }
+}
+
+private enum TablePage: String, CaseIterable, Identifiable {
+    case data
+    case structure
+
+    var id: String { rawValue }
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .data: "Data"
+        case .structure: "Structure"
+        }
     }
 }

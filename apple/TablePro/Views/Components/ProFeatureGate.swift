@@ -4,65 +4,55 @@
 //
 
 import SwiftUI
+import TableProFFI
 
+// A feature the plan does not include is the pane's unavailable state (SV-4): the system unavailable view in place of
+// the content, never a blur over it.
 struct ProFeatureGateModifier: ViewModifier {
     let feature: ProFeature
 
     @ObservedObject private var featureAccess = FeatureAccess.shared
 
     func body(content: Content) -> some View {
-        let notice = LicensePresentation.gate(for: feature, state: featureAccess.state)
-
-        content
-            .disabled(notice != nil)
-            .overlay {
-                if let notice {
-                    overlay(notice)
-                }
-            }
+        if let notice = LicensePresentation.gate(for: feature, state: featureAccess.state) {
+            unavailable(notice)
+        } else {
+            content
+        }
     }
 
-    private func overlay(_ notice: LicenseNotice) -> some View {
-        ZStack {
-            AccessibleMaterialScrim(material: .ultraThinMaterial)
-
-            VStack(spacing: 12) {
-                Image(systemName: feature.systemImage)
-                    .font(.largeTitle)
-                    .imageScale(.large)
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-
-                Text(notice.title)
-                    .font(.headline)
-
+    private func unavailable(_ notice: LicenseNotice) -> some View {
+        StatePaneLayout {
+            Label(notice.title, systemImage: feature.systemImage)
+        } description: {
+            VStack(spacing: 6) {
                 Text(notice.message)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if let action = notice.action {
-                    LicenseNoticeActionButton(action: action, referrer: .featureGate(feature))
-                        .buttonStyle(.borderedProminent)
-                }
-
-                if let alternative = notice.alternative {
-                    LicenseNoticeActionButton(action: alternative, referrer: .featureGate(feature))
-                        .font(.subheadline)
-                }
-
                 if notice.action == .retryValidation {
                     LicenseCheckFailureLine()
                 }
             }
-            .frame(maxWidth: 420)
-            .padding()
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("pro-feature-gate-\(feature.rawValue)")
+        } actions: {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { actionButtons(notice) }
+                VStack(spacing: 8) { actionButtons(notice) }
+            }
+            .heroControlSize()
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("pro-feature-gate-\(feature.rawValue)")
         .onAppear { Telemetry.shared.featureGateShown(feature, access: featureAccess.check(feature)) }
+    }
+
+    @ViewBuilder
+    private func actionButtons(_ notice: LicenseNotice) -> some View {
+        if let alternative = notice.alternative {
+            LicenseNoticeActionButton(action: alternative, referrer: .gate(feature: feature.rawValue))
+                .secondaryActionStyle()
+        }
+        if let action = notice.action {
+            LicenseNoticeActionButton(action: action, referrer: .gate(feature: feature.rawValue))
+                .primaryActionStyle()
+        }
     }
 }
 

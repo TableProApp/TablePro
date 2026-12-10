@@ -24,11 +24,28 @@ public sealed class LicenseGateTests
     }
 
     [Fact]
-    public void AnAccountWithoutTheFeatureIsOfferedAnUpgrade()
+    public void AnAccountWithoutTheFeatureIsOfferedToBuyALicense()
     {
         var notice = LicenseGate.For(Feature, FeatureAccess.NotIncluded, SignedIn());
 
-        Assert.Equal(new LicenseNotice(LicenseNoticeKind.NeedsPlan, LicenseAction.Upgrade), notice);
+        Assert.Equal(new LicenseNotice(LicenseNoticeKind.NeedsPlan, LicenseAction.Purchase), notice);
+    }
+
+    // E2E 0.89.0-beta.4: a Pro account read "Team Library needs a paid plan".
+    [Fact]
+    public void AGateCarriesThePlanTheCatalogNamesAndWhetherTheAccountHasPaid()
+    {
+        var pro = SignedIn() with { HasPaid = true };
+
+        Assert.Equal(
+            new LicenseNotice(LicenseNoticeKind.NeedsPlan, LicenseAction.Purchase, Plan: "team", Paid: true),
+            LicenseGate.For(PlanFeatures.TeamLibrary, FeatureAccess.NotIncluded, pro, "team"));
+        Assert.Equal(
+            new LicenseNotice(LicenseNoticeKind.NeedsPlan, LicenseAction.Purchase, Paid: true),
+            LicenseGate.For(PlanFeatures.TeamLibrary, FeatureAccess.NotIncluded, pro));
+        Assert.Equal(
+            new LicenseNotice(LicenseNoticeKind.NeedsPlan, LicenseAction.SignIn, LicenseAction.Purchase, Plan: "team"),
+            LicenseGate.For(PlanFeatures.TeamLibrary, FeatureAccess.SignedOut, AccountStatus.SignedOut, "team"));
     }
 
     [Fact]
@@ -101,11 +118,13 @@ public sealed class LicenseGateTests
             PlanFeatures.OnWindows.Select(feature => feature.Code));
     }
 
+    // The core names a gate from its feature code, so every app sends the same referrer.
     [Fact]
-    public void AGateNamesThePricingReferrerTheMacAppSends()
+    public void AGateNamesThePricingReferrerEveryAppSends()
     {
-        Assert.Equal("app-gate-compare-sync", PlanFeatures.GateReferrer(PlanFeatures.CompareSync));
-        Assert.Equal("app-gate-data-rewind", PlanFeatures.GateReferrer(PlanFeatures.DataRewind));
+        Assert.Equal("app-gate-compare-sync", SupportReferrer.Gate(PlanFeatures.CompareSync).Code);
+        Assert.Equal("app-gate-service-sync", SupportReferrer.Gate(PlanFeatures.ServiceSync).Code);
+        Assert.Equal("app-gate-icloud-sync", SupportReferrer.Gate(PlanFeatures.ICloudSync).Code);
     }
 
     private static AccountStatus SignedIn(IReadOnlyList<string>? features = null, EntitlementProblem? problem = null) =>

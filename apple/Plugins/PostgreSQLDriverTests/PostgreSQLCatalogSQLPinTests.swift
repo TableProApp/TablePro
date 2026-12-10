@@ -352,10 +352,13 @@ struct PostgreSQLCatalogSQLPinTests {
         """
 
     private static let redshiftListing = """
-        SELECT table_name, table_type
-        FROM information_schema.tables
-        WHERE table_schema = 'public'
-        ORDER BY table_name
+        SELECT t.table_name, t.table_type, d.description AS table_comment
+        FROM information_schema.tables t
+        LEFT JOIN pg_catalog.pg_namespace n ON n.nspname = t.table_schema
+        LEFT JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid AND c.relname = t.table_name
+        LEFT JOIN pg_catalog.pg_description d ON d.objoid = c.oid AND d.classoid = 1259 AND d.objsubid = 0
+        WHERE t.table_schema = 'public'
+        ORDER BY t.table_name
         """
 
     private static let redshiftKeys = """

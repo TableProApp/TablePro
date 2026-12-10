@@ -1,9 +1,11 @@
 import SwiftUI
+import TableProUIModels
 
 internal struct SlowQueryListView: View {
     internal let queries: [DashboardSlowQuery]
-    internal let error: String?
+    internal let state: ToolPanelState
     internal let databaseType: DatabaseType
+    internal let retry: @MainActor () -> Void
 
     @StateObject private var grid = StructureListGridModel<SlowQueryGridRows.RowID>(
         accessibilityLabel: String(localized: "Slow Queries")
@@ -12,35 +14,23 @@ internal struct SlowQueryListView: View {
 
     internal var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Label(String(localized: "Slow Queries"), systemImage: "tortoise")
-                    .font(.headline)
-                Text("(\(queries.count))")
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if let error {
-                    Label {
-                        RevealedTextView(error)
-                            .foregroundStyle(.secondary)
-                    } icon: {
-                        Image(systemName: NoticeSeverity.warning.symbolName)
-                            .foregroundStyle(NoticeSeverity.warning.tint)
-                            .accessibilityHidden(true)
-                    }
-                    .font(.caption)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-
-            if queries.isEmpty && error == nil {
-                Text(String(localized: "No slow queries"))
-                    .foregroundStyle(.secondary)
-                    .font(.caption)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .gridStandInBackground()
-            } else {
+            ToolPanelHeader(
+                title: String(localized: "Slow Queries"),
+                systemImage: "tortoise",
+                count: queries.count,
+                state: state,
+                retry: retry
+            )
+            if case .loaded = state {
                 table
+            } else {
+                ToolPanelInlineState(
+                    state: state,
+                    loading: String(localized: "Loading slow queries"),
+                    empty: String(localized: "No slow queries"),
+                    retry: retry
+                )
+                .gridStandInBackground()
             }
         }
     }

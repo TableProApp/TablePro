@@ -274,6 +274,11 @@ internal class UITestCase: XCTestCase {
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
     }
 
+    // The element's own double-click on a source list row landed on the row's bottom edge and opened nothing.
+    internal func doubleClickAtCenter(_ element: XCUIElement) {
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleClick()
+    }
+
     // Click the item without probing it: resolving it opens its menu, and the click's own traversal then
     // fails with "open menu during menu traversal".
     internal func menuItem(_ title: String, under menu: String, in app: XCUIApplication) -> XCUIElement {
@@ -281,7 +286,7 @@ internal class UITestCase: XCTestCase {
     }
 
     // The status-bar segment lands under the sidebar on the 1024x768 runner and the click silently
-    // hits the sidebar, so the result view is switched from View > Result View.
+    // hits the sidebar, so the result view is switched from View > View As.
     internal func showResultView(_ title: String, in app: XCUIApplication) {
         XCTAssertTrue(app.menuBars.firstMatch.waitToExist(timeout: 20), "The app must publish its menu bar")
         menuItem(title, under: "View", in: app).click()

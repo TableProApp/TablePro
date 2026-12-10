@@ -254,4 +254,65 @@ struct TabObjectKindTests {
         )
         #expect(payload.objectType == nil)
     }
+
+    // MARK: - The kind a link or a script leaves unknown
+
+    private static let catalog = [
+        TestFixtures.makeTableInfo(name: "orders", schema: "public"),
+        TestFixtures.makeTableInfo(name: "daily_totals", type: .materializedView, schema: "public"),
+        TestFixtures.makeTableInfo(name: "open_orders", type: .view, schema: "public"),
+        TestFixtures.makeTableInfo(name: "caf\u{E9}", type: .view, schema: "public"),
+    ]
+
+    @Test("A table tab opened by name takes the kind the catalog lists, as a sidebar open hands it")
+    func openedByNameTakesTheCatalogKind() {
+        var matview = TabTableContext(tableName: "daily_totals")
+        let tookMatview = matview.adoptCatalogKind(from: Self.catalog, schema: "public", tabType: .table)
+        #expect(tookMatview)
+        #expect(matview.objectType == .materializedView)
+        #expect(matview.isView)
+        #expect(!matview.allowsRowEditing)
+
+        var table = TabTableContext(tableName: "orders")
+        let tookTable = table.adoptCatalogKind(from: Self.catalog, schema: nil, tabType: .table)
+        #expect(tookTable)
+        #expect(table.objectType == .table)
+        #expect(!table.isView)
+    }
+
+    @Test("A kind the tab already carries stays, and a query tab takes none")
+    func knownKindAndQueryTabsStay() {
+        var opened = TabTableContext(tableName: "daily_totals", isView: false, objectType: .table)
+        let replacedKnown = opened.adoptCatalogKind(from: Self.catalog, schema: "public", tabType: .table)
+        #expect(!replacedKnown)
+        #expect(opened.objectType == .table)
+
+        var query = TabTableContext(tableName: "daily_totals")
+        let tookForQuery = query.adoptCatalogKind(from: Self.catalog, schema: "public", tabType: .query)
+        #expect(!tookForQuery)
+        #expect(query.objectType == nil)
+    }
+
+    @Test("A name the catalog lists in another schema, by other bytes or with two kinds stays unknown")
+    func unmatchedNamesStayUnknown() {
+        var elsewhere = TabTableContext(tableName: "daily_totals")
+        let tookElsewhere = elsewhere.adoptCatalogKind(from: Self.catalog, schema: "archive", tabType: .table)
+        #expect(!tookElsewhere)
+        #expect(elsewhere.objectType == nil)
+
+        var decomposed = TabTableContext(tableName: "cafe\u{301}")
+        let tookOtherBytes = decomposed.adoptCatalogKind(from: Self.catalog, schema: "public", tabType: .table)
+        #expect(!tookOtherBytes)
+
+        var ambiguous = TabTableContext(tableName: "events")
+        let twoKinds = [
+            TestFixtures.makeTableInfo(name: "events", schema: "public"),
+            TestFixtures.makeTableInfo(name: "events", type: .view, schema: "audit"),
+        ]
+        let tookEither = ambiguous.adoptCatalogKind(from: twoKinds, schema: nil, tabType: .table)
+        #expect(!tookEither)
+        let tookAudit = ambiguous.adoptCatalogKind(from: twoKinds, schema: "audit", tabType: .table)
+        #expect(tookAudit)
+        #expect(ambiguous.objectType == .view)
+    }
 }

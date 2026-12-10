@@ -7,11 +7,9 @@ struct SmallWidgetView: View {
     var body: some View {
         if let connection = connections.first {
             VStack(alignment: .leading, spacing: 8) {
-                DatabaseTypeStyle.iconImage(for: connection.glyph, size: 20)
+                DatabaseTypeStyle.iconImage(for: connection.glyph, size: 24)
                     .foregroundStyle(DatabaseTypeStyle.iconColor(for: connection.type))
-                    .frame(width: 36, height: 36)
-                    .background(DatabaseTypeStyle.iconColor(for: connection.type).opacity(0.15))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .frame(width: 36, height: 36, alignment: .leading)
 
                 Spacer()
 

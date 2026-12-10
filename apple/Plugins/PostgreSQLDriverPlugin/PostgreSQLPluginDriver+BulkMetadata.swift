@@ -108,7 +108,7 @@ extension PostgreSQLPluginDriver {
                 totalSize: (row[safe: 1]?.asText).flatMap { Int64($0) },
                 rowCount: PostgreSQLSchemaQueries.rowEstimate(reltuples: row[safe: 4]?.asText),
                 comment: comment?.isEmpty == true ? nil : comment,
-                engine: "PostgreSQL"
+                engine: row[safe: 6]?.asText?.nilIfEmpty
             )
         }
         return metadata

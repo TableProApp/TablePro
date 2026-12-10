@@ -1,10 +1,12 @@
 mod chord;
+mod context;
 
 use std::collections::HashSet;
 
 use serde::Deserialize;
 
 pub use chord::Chord;
+pub use context::{CommandContext, Conflict, conflicts};
 
 const BUNDLED: &str = include_str!("../../keymaps.json");
 

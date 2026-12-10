@@ -7,7 +7,7 @@ import AppKit
 
 @MainActor
 internal enum RunningWorkApproval {
-    // Quit asks from applicationShouldTerminate, which needs its answer before it returns.
+    // Quit and relaunch ask about the app's work as a whole, which no one window owns.
     internal static func confirmModally(_ prompt: RunningWorkPrompt) -> Bool {
         // A quit can come from outside the app, and a background process has no Dock icon to reach the alert by.
         AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
@@ -20,16 +20,8 @@ internal enum RunningWorkApproval {
         return await AlertHelper.response(to: makeAlert(prompt), in: parent) == .alertFirstButtonReturn
     }
 
-    private static func makeAlert(_ prompt: RunningWorkPrompt) -> NSAlert {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = prompt.title
-        alert.informativeText = prompt.message
-        AlertHelper.addConfirmAndCancel(
-            to: alert,
-            confirmButton: prompt.confirmButton,
-            cancelButton: String(localized: "Cancel")
-        )
-        return alert
+    // Stopping the work is a loss the quit or close brings along, not the command chosen, so Return does nothing.
+    static func makeAlert(_ prompt: RunningWorkPrompt) -> NSAlert {
+        AlertHelper.makeAlert(AlertContent(title: prompt.title, message: prompt.message, kind: .loss(prompt.confirmButton)))
     }
 }

@@ -407,6 +407,50 @@ struct DatabaseManagerDatabaseSwitchTests {
         #expect(DatabaseManager.shared.session(for: connection.id)?.browseSchema == "web")
     }
 
+    @Test("An in-place switch shows the catalog kept for the database it lands on, there and back")
+    func inPlaceSwitchShowsTheLandedCatalog() async throws {
+        let connection = TestFixtures.makeConnection(database: "shop", type: .mysql)
+        let adapter = PluginDriverAdapter(connection: connection, pluginDriver: DatabaseSwitchingDriver())
+        var session = ConnectionSession(connection: connection, driver: adapter)
+        session.browseDatabase = "shop"
+        DatabaseManager.shared.injectSession(session, for: connection.id)
+        SchemaService.shared.show(
+            scope: DatabaseScope(connectionId: connection.id, database: "shop", schema: nil), type: .mysql
+        )
+
+        try await DatabaseManager.shared.switchDatabase(to: "reports", for: connection.id, persist: false)
+        let afterSwitch = SchemaService.shared.shownKey(connection.id).database
+        try await DatabaseManager.shared.switchDatabase(to: "shop", for: connection.id, persist: false)
+        let afterReturn = SchemaService.shared.shownKey(connection.id).database
+
+        DatabaseManager.shared.removeSession(for: connection.id)
+        await SchemaService.shared.invalidate(connectionId: connection.id)
+        #expect(afterSwitch == "reports")
+        #expect(afterReturn == "shop")
+    }
+
+    @Test("A schema switch on a schema-grouped engine shows the catalog kept for the schema it lands on")
+    func schemaSwitchShowsTheLandedCatalog() async throws {
+        let connection = TestFixtures.makeConnection(database: "shop", type: .postgresql)
+        let adapter = PluginDriverAdapter(connection: connection, pluginDriver: DatabaseSwitchingDriver(currentSchema: "public"))
+        var session = ConnectionSession(connection: connection, driver: adapter)
+        session.browseDatabase = "shop"
+        session.browseSchema = "public"
+        DatabaseManager.shared.injectSession(session, for: connection.id)
+        SchemaService.shared.show(
+            scope: DatabaseScope(connectionId: connection.id, database: "shop", schema: "public"), type: .postgresql
+        )
+
+        try await DatabaseManager.shared.switchSchema(to: "sales", for: connection.id)
+        let shown = SchemaService.shared.shownKey(connection.id)
+
+        DatabaseManager.shared.removeSession(for: connection.id)
+        AppSettingsStorage.shared.saveLastSchema(nil, for: connection.id)
+        await SchemaService.shared.invalidate(connectionId: connection.id)
+        #expect(shown.database == "shop")
+        #expect(shown.schema == "sales")
+    }
+
     @Test("A reconnect enters the database before the schema that lives in it")
     func reconnectRestoresDatabaseThenSchema() async {
         let connection = TestFixtures.makeConnection(type: .starrocks)
