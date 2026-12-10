@@ -2,20 +2,27 @@ import SwiftUI
 
 struct GeneralSettingsView: View {
     @ObservedObject var settings: SettingsSlice<GeneralSettings>
+    @ObservedObject var tabs: SettingsSlice<TabSettings>
     let onResetAll: () -> Void
     @ObservedObject private var policy = ManagedPolicyCenter.shared
+
+    @AppStorage(SidebarPersistenceKey.defaultLayout, store: AppStorageEnvironment.shared.defaults)
+    private var defaultSidebarLayout: SidebarLayout = .fallback
 
     @State private var showResetConfirmation = false
 
     var body: some View {
-        Form {
+        SettingsFormPage(identifier: "settings-pane-general") {
             Section {
-                Picker("Language", selection: $settings.value.language) {
+                Picker(selection: $settings.value.language) {
                     ForEach(AppLanguage.allCases) { language in
                         Text(language.displayName).tag(language)
                     }
+                } label: {
+                    SettingsRowLabel(.language)
                 }
                 .accessibilityIdentifier("general-language-picker")
+                .settingsRow(.language)
 
                 if settings.value.language != LanguageLaunchState.language {
                     LabeledContent {
@@ -28,31 +35,38 @@ struct GeneralSettingsView: View {
                     }
                 }
 
-                Picker("When TablePro starts", selection: $settings.value.startupBehavior) {
+                Picker(selection: $settings.value.startupBehavior) {
                     ForEach(StartupBehavior.allCases) { behavior in
                         Text(behavior.displayName).tag(behavior)
                     }
+                } label: {
+                    SettingsRowLabel(.startup)
                 }
                 .accessibilityIdentifier("general-startup-picker")
+                .settingsRow(.startup)
             }
 
             Section {
                 SoftwareUpdateDrillRow()
                 SettingsDrillRow(route: SettingsRoute.page(.commandLineTool), title: SettingsPage.commandLineTool.title)
+                    .settingsRow(.drill(.commandLineTool))
+            }
+
+            sidebarSection
+
+            Section("Tabs") {
+                Toggle(isOn: $tabs.value.enablePreviewTabs) {
+                    SettingsRowLabel(.previewTabs)
+                }
+                .accessibilityIdentifier("preview-tabs-toggle")
+                .settingsRow(.previewTabs)
             }
 
             Section {
                 Toggle(isOn: shareUsageData) {
-                    Text("Share usage data")
-                    if policy.snapshot.allowsUsageData {
-                        Text(
-                            """
-                            Sent to PostHog: app and macOS versions, Mac model, screen size, architecture, language, \
-                            time zone, database types, connection count, first connection and query, plan prompts, \
-                            sign-in and sign-out, and your account ID once you sign in. Never hostnames, credentials, \
-                            queries, or rows.
-                            """
-                        )
+                    Text(verbatim: SettingsRow.shareUsageData.title)
+                    if policy.snapshot.allowsUsageData, let detail = SettingsRow.shareUsageData.detail {
+                        Text(verbatim: detail)
                     } else {
                         Text("Managed by your organization")
                             .accessibilityIdentifier("general-share-usage-managed")
@@ -60,6 +74,7 @@ struct GeneralSettingsView: View {
                 }
                 .disabled(!policy.snapshot.allowsUsageData)
                 .accessibilityIdentifier("general-share-usage-toggle")
+                .settingsRow(.shareUsageData)
             } header: {
                 Text("Privacy")
             }
@@ -72,14 +87,11 @@ struct GeneralSettingsView: View {
                     .accessibilityLabel(String(localized: "Reset All Settings…"))
                     .accessibilityIdentifier("general-reset-all-button")
                 } label: {
-                    Text("Reset all settings")
-                    Text("Returns every section to its defaults.")
+                    SettingsRowLabel(.resetAll)
                 }
+                .settingsRow(.resetAll)
             }
         }
-        .formStyle(.grouped)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("settings-pane-general")
         .alert(String(localized: "Reset all settings?"), isPresented: $showResetConfirmation) {
             Button(String(localized: "Reset"), role: .destructive) { onResetAll() }
             Button(String(localized: "Cancel"), role: .cancel) {}
@@ -92,9 +104,73 @@ struct GeneralSettingsView: View {
             )
         }
     }
+
+    // The object rows keep the set and order of the sidebar's View Options menu, so the two map one to one.
+    private var sidebarSection: some View {
+        Section("Sidebar") {
+            Toggle(isOn: $settings.value.showWorkspaceRail) {
+                SettingsRowLabel(.showConnections)
+            }
+            .accessibilityIdentifier("show-connections-toggle")
+            .settingsRow(.showConnections)
+
+            Toggle(isOn: showsAllDatabasesByDefault) {
+                SettingsRowLabel(.sidebarLayout)
+            }
+            .accessibilityIdentifier("show-all-databases-toggle")
+            .settingsRow(.sidebarLayout)
+
+            Toggle(isOn: $settings.value.showObjectIcons) {
+                SettingsRowLabel(.showObjectIcons)
+            }
+            .accessibilityIdentifier("show-object-icons-toggle")
+            .settingsRow(.showObjectIcons)
+
+            Toggle(isOn: $settings.value.showObjectComments) {
+                SettingsRowLabel(.showObjectComments)
+            }
+            .accessibilityIdentifier("show-object-comments-toggle")
+            .settingsRow(.showObjectComments)
+
+            Toggle(isOn: $settings.value.showSystemContainers) {
+                SettingsRowLabel(.showSystemContainers)
+            }
+            .accessibilityIdentifier("show-system-containers-toggle")
+            .settingsRow(.showSystemContainers)
+
+            Toggle(isOn: $settings.value.showPartitions) {
+                SettingsRowLabel(.showPartitions)
+            }
+            .accessibilityIdentifier("show-partitions-toggle")
+            .settingsRow(.showPartitions)
+
+            Toggle(isOn: $settings.value.showRowCounts) {
+                SettingsRowLabel(.showRowCounts)
+            }
+            .accessibilityIdentifier("show-row-counts-toggle")
+            .settingsRow(.showRowCounts)
+
+            Picker(selection: $settings.value.sidebarRowSize) {
+                ForEach(SidebarRowSizePreference.allCases, id: \.self) { size in
+                    Text(size.title).tag(size)
+                }
+            } label: {
+                SettingsRowLabel(.sidebarRowSize)
+            }
+            .accessibilityIdentifier("sidebar-row-size-picker")
+            .settingsRow(.sidebarRowSize)
+        }
+    }
 }
 
 extension GeneralSettingsView {
+    private var showsAllDatabasesByDefault: Binding<Bool> {
+        Binding(
+            get: { defaultSidebarLayout == .tree },
+            set: { defaultSidebarLayout = $0 ? .tree : .flat }
+        )
+    }
+
     // UsageDataAllowed=false shows the switch off and leaves the person's own choice as it was.
     private var shareUsageData: Binding<Bool> {
         guard policy.snapshot.allowsUsageData else { return .constant(false) }
@@ -110,7 +186,8 @@ private struct SoftwareUpdateDrillRow: View {
         SettingsDrillRow(
             route: SettingsRoute.page(.softwareUpdate),
             title: SettingsPage.softwareUpdate.title,
-            value: updates.status.indicatorTitle
+            value: updates.status.pendingTitle
         )
+        .settingsRow(.drill(.softwareUpdate))
     }
 }

@@ -135,6 +135,28 @@ struct RedshiftCatalogExportTests {
         ])
     }
 
+    @Test("Both listings carry each relation's comment from the one listing read")
+    func listingsCarryComments() async throws {
+        let single = RedshiftTableCatalog.listingQuery(schema: "public")
+        let set = RedshiftTableCatalog.listingQuery(inSchemas: ["public", "sales"])
+        let recorder = CatalogReadRecorder { statement in
+            switch statement {
+            case single: [["orders", "BASE TABLE", "Paid orders"].cells, ["recent", "VIEW", nil].cells]
+            case set: [["orders", "BASE TABLE", "Paid orders", "public"].cells, ["leads", "BASE TABLE", "", "sales"].cells]
+            default: []
+            }
+        }
+        let export = Self.catalog(recorder)
+
+        let tables = try await export.fetchTables(schema: nil)
+        #expect(tables.map(\.comment) == ["Paid orders", nil])
+
+        let inSchemas = try await export.fetchTables(inSchemas: ["public", "sales"])
+        #expect(inSchemas.map(\.comment) == ["Paid orders", nil])
+        #expect(inSchemas.map(\.schema) == ["public", "sales"])
+        #expect(recorder.statements == [single, set])
+    }
+
     @Test("The export's key read lists the tables and reads each, and reads none when two are named alike")
     func exportKeyReadIsTableByTable() async throws {
         let listing = RedshiftTableCatalog.listingQuery(schema: "public")

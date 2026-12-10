@@ -17,13 +17,6 @@ final class WelcomeRouterTests {
         router = WelcomeRouter()
     }
 
-    private func makeChooserPayload(
-        initialType: DatabaseType? = nil,
-        onSelected: @escaping (DatabaseType) -> Void = { _ in }
-    ) -> DatabaseTypeChooserPayload {
-        DatabaseTypeChooserPayload(initialType: initialType, onSelected: onSelected)
-    }
-
     @Test
     func routeStoresRequestWithoutASubscriber() {
         router.route(.exportConnections)
@@ -56,22 +49,6 @@ final class WelcomeRouterTests {
             return
         }
         #expect(router.consumePendingRequest() == nil)
-    }
-
-    @Test
-    func chooserRequestCarriesItsPayload() {
-        var selected: DatabaseType?
-        let payload = makeChooserPayload(initialType: .postgresql) { selected = $0 }
-
-        router.route(.chooseDatabaseType(payload))
-
-        guard case .chooseDatabaseType(let delivered) = router.consumePendingRequest() else {
-            Issue.record("Expected a chooser request")
-            return
-        }
-        #expect(delivered.initialType == .postgresql)
-        delivered.onSelected(.mysql)
-        #expect(selected == .mysql)
     }
 
     @Test("A shared query a connection took waits for it, and closing Welcome keeps it")
@@ -121,14 +98,14 @@ final class WelcomeRouterTests {
 
     @Test
     func requestSlotIsIndependentOfTheOtherPendingSlots() {
-        let connection = DatabaseConnection(name: "Test", type: .mysql)
-        router.routePluginInstall(connection)
+        let url = URL(fileURLWithPath: "/tmp/shop.tablepro")
+        router.routeShare(url)
         router.route(.importConnections)
 
         guard case .importConnections = router.consumePendingRequest() else {
-            Issue.record("Expected the request slot to be untouched by routePluginInstall")
+            Issue.record("Expected the request slot to be untouched by a pending share")
             return
         }
-        #expect(router.consumePendingPluginInstall()?.id == connection.id)
+        #expect(router.consumePendingShare() == url)
     }
 }

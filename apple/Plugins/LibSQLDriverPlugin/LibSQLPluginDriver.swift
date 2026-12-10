@@ -22,6 +22,7 @@ final class LibSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private let localDatabaseRuntime: any LibSQLLocalDatabaseRuntime
     private var backend: Backend?
     private var _serverVersion: String?
+    private var _serverIdentity: PluginServerIdentity?
     private var _connectionWarning: String?
     nonisolated(unsafe) private var _dbHandleForInterrupt: OpaquePointer?
     private let lock = NSLock()
@@ -35,6 +36,9 @@ final class LibSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return _serverVersion
+    }
+    var serverIdentity: PluginServerIdentity? {
+        lock.withLock { backend == nil ? nil : _serverIdentity }
     }
     var connectionWarning: String? {
         lock.lock()
@@ -102,7 +106,8 @@ final class LibSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         try await localBackend.open(path: path, loading: extensions)
         let rawHandle = await localBackend.dbHandleForInterrupt
         let versionResult = try await localBackend.executeQuery("SELECT sqlite_version()")
-        let version = versionResult.rows.first?.first?.asText ?? "SQLite"
+        let sqliteVersion = versionResult.rows.first?.first?.asText
+        let version = sqliteVersion ?? "SQLite"
         let failures = await AttachedDatabaseAttacher.attach(attachments) { database in
             _ = try await localBackend.executeParameterizedQuery(
                 "ATTACH DATABASE ? AS ?",
@@ -113,6 +118,8 @@ final class LibSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         lock.withLock {
             _dbHandleForInterrupt = rawHandle != 0 ? OpaquePointer(bitPattern: rawHandle) : nil
             _serverVersion = version
+            // A local file is opened with the SQLite library TablePro links, not a libSQL server.
+            _serverIdentity = PluginServerIdentity(product: "SQLite", version: sqliteVersion, kind: .library)
             _connectionWarning = AttachedDatabaseAttacher.warning(for: failures)
             backend = .local(localBackend)
         }
@@ -150,11 +157,16 @@ final class LibSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                 sql: "SELECT sqlite_version()",
                 requestTimeout: deadline.remainingSeconds()
             )
-            let version = libsqlVersion?.rows.first?.first?.cell.asText
+            let libsqlRelease = libsqlVersion?.rows.first?.first?.cell.asText
+            let version = libsqlRelease
                 ?? sqliteVersion.rows.first?.first?.cell.asText
                 ?? "libSQL"
+            let product = Self.isTursoHost(baseUrl) ? "Turso" : "libSQL"
 
-            lock.withLock { _serverVersion = version }
+            lock.withLock {
+                _serverVersion = version
+                _serverIdentity = PluginServerIdentity(product: product, version: libsqlRelease)
+            }
         } catch {
             client.invalidateSession()
             Self.logger.error("Connection test failed: \(error.localizedDescription)")
@@ -164,6 +176,11 @@ final class LibSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         lock.withLock { backend = .remote(client) }
 
         Self.logger.debug("Connected to libSQL database: \(normalized)")
+    }
+
+    private static func isTursoHost(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased() else { return false }
+        return host == "turso.io" || host.hasSuffix(".turso.io")
     }
 
     func disconnect() {
@@ -575,11 +592,7 @@ final class LibSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             return Int64(countStr)
         }()
 
-        return PluginTableMetadata(
-            tableName: table,
-            rowCount: rowCount,
-            engine: "libSQL"
-        )
+        return PluginTableMetadata(tableName: table, rowCount: rowCount)
     }
 
     // MARK: - Database Operations

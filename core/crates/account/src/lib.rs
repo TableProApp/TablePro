@@ -10,18 +10,22 @@ mod entitlement;
 mod entitlement_keys;
 #[cfg(any(test, feature = "fakes"))]
 pub mod fakes;
+mod install_id;
 mod license;
 mod license_keys;
 mod loopback;
 mod machine_id;
 mod oauth;
 mod offline_file;
+mod plans;
 mod policy;
 mod policy_gate;
 mod profile;
 mod server;
 mod share;
 mod share_link;
+mod sign_in_method;
+pub mod support;
 mod token_vault;
 
 pub use account::{AccessToken, Account, AccountHosts, REFRESH_INTERVAL, RETRY_INTERVAL, SignOutCause, SignedInAs};
@@ -36,10 +40,12 @@ pub use entitlement::{
     TeamClaim,
 };
 pub use entitlement_keys::{EntitlementKeys, KeyError};
+pub use install_id::InstallId;
 pub use license::{KEPT_PAST_GRACE, LICENSE_ISSUER, License, LicenseClaims, LicenseError, LicenseState};
 pub use license_keys::LicenseKeys;
 pub use machine_id::MachineId;
 pub use offline_file::{OfflineFileError, read_offline_file_blocking};
+pub use plans::PlanCatalog;
 pub use policy::{ManagedPolicy, PolicyValues, SyncChoices, SyncProvider};
 pub use policy_gate::{PolicyGate, PolicyRead};
 pub use profile::{Device, Membership, Profile, TeamMember};
@@ -49,6 +55,7 @@ pub use share::{
     ShareRequest, ShareTeam, SharedLink, sent_share_password,
 };
 pub use share_link::{is_share_token, share_token_from_link};
+pub use sign_in_method::SignInMethod;
 pub use tablepro_cloud_api::StepUpChallenge;
 pub use token_vault::{RefreshTokenVault, RefreshTokenVaults, SingleVault};
 pub use url::Url;

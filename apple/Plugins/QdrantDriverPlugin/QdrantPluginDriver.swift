@@ -19,6 +19,9 @@ internal final class QdrantPluginDriver: PluginDatabaseDriver, @unchecked Sendab
     }
 
     var serverVersion: String? { lock.withLock { client?.serverVersion } }
+    var serverIdentity: PluginServerIdentity? {
+        lock.withLock { client.map { PluginServerIdentity(product: "Qdrant", version: $0.serverVersion) } }
+    }
 
     var supportsTransactions: Bool { false }
 

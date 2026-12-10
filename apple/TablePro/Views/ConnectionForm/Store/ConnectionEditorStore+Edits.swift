@@ -32,9 +32,9 @@ extension ConnectionEditorStore {
     func confirmPendingRetype() {
         guard let proposal = pendingRetype else { return }
         pendingRetype = nil
-        if let pending = pendingPastedURL {
+        if let parsed = pendingPastedURL {
             pendingPastedURL = nil
-            applyPasted(pending.parsed, snapshot: pending.snapshot, retypeTo: proposal.to)
+            applyPasted(parsed, retypeTo: proposal.to)
             return
         }
         retype(to: proposal.to)
@@ -244,26 +244,33 @@ extension ConnectionEditorStore {
         sshProfileSheet = .saveCurrent(sshProfileFromInline())
     }
 
-    // A profile saved from the inline values is linked at once; a create or an edit only refreshes the list.
+    // A profile saved from the inline values is linked at once; a create only refreshes the list.
     func didSaveSSHProfile(_ profile: SSHProfile) {
-        let linksSaved: Bool
-        if case .saveCurrent = sshProfileSheet { linksSaved = true } else { linksSaved = false }
+        let sheet = sshProfileSheet
         sshProfileSheet = nil
+        if case .edit = sheet {
+            renewSecretReadings()
+        }
         refreshContext()
-        if linksSaved {
+        if case .saveCurrent = sheet {
             selectSSHProfile(profile.id)
         }
     }
 
     func didDeleteSSHProfile() {
         sshProfileSheet = nil
+        renewSecretReadings()
         refreshContext()
     }
 
     // MARK: - Derived values for rows
 
     var availableTransports: [ConnectionTunnelKind?] {
-        ConnectionEditorEngine.availableTransports(draft, traits)
+        ConnectionEditorEngine.availableTransports(draft, traits, context)
+    }
+
+    var offeredTunnelMethods: [TunnelCommandMethod] {
+        ConnectionEditorEngine.offeredTunnelMethods(context)
     }
 
     var offeredSSLModes: [SSLMode] {

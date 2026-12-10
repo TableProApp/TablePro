@@ -69,7 +69,7 @@ mod workspace;
 pub(crate) mod write_confirmation;
 
 pub(crate) use menu_label::menu_label;
-pub(crate) use plain_toast::plain_toast;
+pub(crate) use plain_toast::{add_page_toast, plain_toast};
 pub(crate) use preferences_dialog::PreferencesDialog;
 pub(crate) use session_window::{
     LaunchNotice, LibraryEdit, MovedTab, ScriptInput, SessionWindow, SessionWindowInit, SessionWindowInput,

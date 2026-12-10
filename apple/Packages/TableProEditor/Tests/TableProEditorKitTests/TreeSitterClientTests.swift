@@ -107,37 +107,34 @@ final class TreeSitterClientTests: XCTestCase {
     func test_multipleSetupsCancelAllOperations() async throws {
         let client = Mock.treeSitterClient()
         let textView = Mock.textView()
-
-        // First setup, wrong language
-        client.setUp(textView: textView, codeLanguage: .json)
-
-        // Perform a highlight query
         let cancelledQuery = XCTestExpectation(description: "Highlight query should be cancelled by second setup.")
-        client.queryHighlightsFor(textView: textView, range: NSRange(location: 0, length: 10)) { result in
-            if self.resultIsCancel(result) {
-                cancelledQuery.fulfill()
-            } else {
-                XCTFail("Highlight query was not cancelled by the second setup.")
-            }
-        }
-
-        // Perform an edit
         let cancelledEdit = XCTestExpectation(description: "First edit should be cancelled by second setup.")
-        performEdit(textView: textView, client: client, string: "func ", range: .zero) { result in
-            if self.resultIsCancel(result) {
-                cancelledEdit.fulfill()
-            } else {
-                XCTFail("Edit was not cancelled by the second setup.")
-            }
-        }
 
-        // Second setup, which should cancel all previous operations
-        client.setUp(textView: textView, codeLanguage: .sql)
+        holdingParses(of: client) {
+            client.setUp(textView: textView, codeLanguage: .json)
+
+            client.queryHighlightsFor(textView: textView, range: NSRange(location: 0, length: 10)) { result in
+                if self.resultIsCancel(result) {
+                    cancelledQuery.fulfill()
+                } else {
+                    XCTFail("Highlight query was not cancelled by the second setup.")
+                }
+            }
+
+            performEdit(textView: textView, client: client, string: "func ", range: .zero) { result in
+                if self.resultIsCancel(result) {
+                    cancelledEdit.fulfill()
+                } else {
+                    XCTFail("Edit was not cancelled by the second setup.")
+                }
+            }
+
+            client.setUp(textView: textView, codeLanguage: .sql)
+        }
 
         try await waitUntil(timeout: .seconds(5)) { client.state?.primaryLayer.id == .sql }
         await fulfillment(of: [cancelledQuery, cancelledEdit], timeout: 5.0)
 
-        // Ensure only the final setup's language is active
         let primaryLanguage = client.state?.primaryLayer.id
         let layerCount = client.state?.layers.count
         XCTAssertEqual(primaryLanguage, .sql, "Client set up incorrect language after re-setup.")

@@ -24,6 +24,17 @@ enum AppleIntelligenceAvailability: Equatable, Sendable {
         self == .available
     }
 
+    // Settings offers the switch while it is on, or when this Mac could run the model once set up.
+    static func isOffered(_ availability: AppleIntelligenceAvailability?, inUse: Bool) -> Bool {
+        if inUse { return true }
+        switch availability {
+        case nil, .unavailable(.requiresNewerMacOS), .unavailable(.deviceNotEligible):
+            return false
+        default:
+            return true
+        }
+    }
+
     var unavailableExplanation: String? {
         guard case .unavailable(let reason) = self else { return nil }
         switch reason {

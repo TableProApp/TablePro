@@ -77,6 +77,22 @@ extension DataGridViewController {
         }
     }
 
+    // The column, then its type as the server names it, as the inspector does.
+    func editorHeading(for cell: DataGridEditCell, zone: TimeZone? = nil) -> PopoverEditorHeading {
+        PopoverEditorHeading(
+            column: cell.column.name,
+            detail: PopoverEditorHeading.detail(type: cell.column.type?.serverName, zone: zone)
+        )
+    }
+
+    // "orders, row 3": where a value window's value came from, numbered as the grid numbers its rows.
+    func valueWindowSubtitle(for cell: DataGridEditCell) -> String? {
+        SecondaryWindowShell.locationSubtitle(
+            table: ValueEditOrigin.tableName(of: model.configuration.recordTable),
+            row: (model.dataSource?.gridRowNumberOffset ?? 0) + cell.coord.row + 1
+        )
+    }
+
     // MARK: - Commit closures
 
     // Never a display position: an open editor outlives a filter or a sort (interaction 5).
@@ -86,6 +102,34 @@ extension DataGridViewController {
             Self.commitEnteredText(text, to: target, in: model)
             self?.refreshHeldRows()
         }
+    }
+
+    // A typed popover's draft, staged by the same path its Done takes. Escape and Cancel leave it unstaged.
+    func typedEditSession(
+        for cell: DataGridEditCell,
+        value: String?,
+        format: ValueEditSession.Format = .text,
+        accepts: ((String) -> Bool)? = nil,
+        entering: @escaping (String) -> PluginCellValue? = { .text($0) }
+    ) -> ValueEditSession {
+        let target = cell.target
+        let stage: (String) -> ValueStageResult = { [weak self, weak model = self.model] draft in
+            guard let model, model.rows.row(withID: target.rowID) != nil else { return .rowGone }
+            let outcome: DataGridCommitOutcome
+            switch entering(draft) {
+            case .bytes(let data)?:
+                outcome = Self.commitValue(.bytes(data), to: target, in: model) ? .committed : .refused
+            case .text(let text)?:
+                outcome = Self.stageEnteredText(text, to: target, in: model)
+            case .null?:
+                outcome = Self.stageEnteredText(nil, to: target, in: model)
+            case nil:
+                return .staged
+            }
+            self?.refreshHeldRows()
+            return outcome == .refused ? .refused : .staged
+        }
+        return ValueEditSession(value: value, format: format, stage: stage, accepts: accepts)
     }
 
     func valueCommit(for cell: DataGridEditCell) -> (PluginCellValue) -> Void {
@@ -138,7 +182,7 @@ extension DataGridViewController {
         let isNullable = model.rows.columnNullable[cell.column.name] ?? true
         if isNullable, !isOwnerList {
             menu.addItem(.separator())
-            menu.addItem(DataGridMenuAction.item(String(localized: "Set NULL"), state: current == nil ? .on : .off) { commit(nil) })
+            menu.addItem(DataGridMenuAction.item(String(localized: "NULL"), state: current == nil ? .on : .off) { commit(nil) })
         }
         menu.popUp(positioning: nil, at: NSPoint(x: frame.rect.minX, y: frame.rect.maxY), in: frame.pane.tableView)
     }
@@ -177,17 +221,25 @@ extension DataGridViewController {
     // MARK: - Popovers
 
     func showCustomValuePopover(for cell: DataGridEditCell) {
-        let commit = enteredTextCommit(for: cell)
         let escape = stringLiteralEscaper()
         let prefix = SQLStringLiteralPrefix.forDatabaseType(editingDatabaseType)
         let current = cell.value.asText ?? ""
-        presentTypedPopover(for: cell, edits: true) { dismiss in
+        // An empty expression is no value, so it stages nothing.
+        let session = typedEditSession(for: cell, value: current, entering: { $0.isEmpty ? nil : .text($0) })
+        presentTypedPopover(for: cell, edits: true, session: session) { dismiss in
             CustomValueContentView(
                 initialValue: current,
                 escapeStringLiteral: escape,
                 stringLiteralPrefix: prefix,
-                onCommit: { commit($0) },
-                onDismiss: dismiss
+                onCommit: { sql in
+                    session.draft = sql
+                    session.commit()
+                },
+                onDismiss: {
+                    session.cancel()
+                    dismiss()
+                },
+                onDraftChange: { session.draft = $0 }
             )
         }
     }
@@ -217,25 +269,36 @@ extension DataGridViewController {
     }
 
     func showDateTimePicker(for cell: DataGridEditCell, columnType: ColumnType) {
-        let commit = enteredTextCommit(for: cell)
-        let parsed = DatabaseDateParser.parse(cell.value.asText)
+        let stored = cell.value.asText
+        let parsed = DatabaseDateParser.parse(stored)
         // A fraction near one second rounds up, which would open past the stored value.
         let initialDate = parsed?.wholeSecond ?? Date()
         let timeZone = parsed?.timeZone ?? DateEditingService.defaultTimeZone
         let components = DateEditingService.components(for: columnType)
-        presentTypedPopover(for: cell, edits: true) { dismiss in
+        let session = typedEditSession(for: cell, value: stored)
+        // The date it opened on writes nothing back, so a value whose text the formatter would change stays as stored.
+        let draft: (Date) -> String = { picked in
+            guard picked != initialDate else { return session.staged }
+            return parsed.map { DateEditingService.string(from: picked, like: $0, offered: components) }
+                ?? DateEditingService.defaultString(from: picked, columnType: columnType)
+        }
+        // A value with no offset names a wall clock, not an instant, so only a value that carries its zone names one.
+        let heading = editorHeading(for: cell, zone: parsed?.carriesItsOwnZone == true ? timeZone : nil)
+        presentTypedPopover(for: cell, edits: true, session: session) { dismiss in
             DateTimePickerContentView(
                 initialDate: initialDate,
+                heading: heading,
                 components: components,
                 timeZone: timeZone,
-                carriesItsOwnZone: parsed?.carriesItsOwnZone ?? false,
                 onCommit: { picked in
-                    guard picked != initialDate else { return }
-                    let text = parsed.map { DateEditingService.string(from: picked, like: $0, offered: components) }
-                        ?? DateEditingService.defaultString(from: picked, columnType: columnType)
-                    commit(text)
+                    session.draft = draft(picked)
+                    session.commit()
                 },
-                onDismiss: dismiss
+                onDismiss: {
+                    session.cancel()
+                    dismiss()
+                },
+                onDraftChange: { session.draft = draft($0) }
             )
         }
     }
@@ -266,9 +329,11 @@ extension DataGridViewController {
         let isNullable = rows.columnNullable[name] ?? true
         let elementEditor = columnType.arrayElementEditor ?? .scalar
         let commit = enteredTextCommit(for: cell)
+        let heading = editorHeading(for: cell)
         presentTypedPopover(for: cell, edits: true, behavior: .applicationDefined) { dismiss in
             ArrayValueEditorView(
                 literal: literal,
+                heading: heading,
                 allowedValues: allowedValues,
                 isNullable: isNullable,
                 delimiter: delimiter,
@@ -302,71 +367,151 @@ extension DataGridViewController {
     }
 
     func showSvgPopover(for cell: DataGridEditCell, isEditable: Bool) {
-        let commit = enteredTextCommit(for: cell)
         let value = cell.value.asText ?? ""
         let name = cell.column.name
-        presentTypedPopover(for: cell, edits: isEditable) { dismiss in
+        let heading = editorHeading(for: cell)
+        let subtitle = valueWindowSubtitle(for: cell)
+        let session = isEditable ? typedEditSession(for: cell, value: value) : nil
+        let detach: () -> NSWindow? = {
+            session?.commit()
+            return CellImageWindowController.open(
+                data: Data((session?.draft ?? value).utf8),
+                format: .svg,
+                sourceKind: .markup,
+                columnName: name,
+                subtitle: subtitle,
+                ordersFront: false
+            ).window
+        }
+        presentTypedPopover(for: cell, edits: isEditable, session: session, detach: detach) { dismiss in
             SvgViewerContentView(
                 initialValue: value,
-                isEditable: isEditable,
+                heading: heading,
+                session: session,
                 onDismiss: dismiss,
-                onCommit: isEditable ? { commit($0) } : nil,
-                onPopOut: { text in
+                onOpenInWindow: { text in
                     dismiss()
-                    CellImageWindowController.open(data: Data(text.utf8), format: .svg, sourceKind: .markup, columnName: name)
+                    CellImageWindowController.open(
+                        data: Data(text.utf8),
+                        format: .svg,
+                        sourceKind: .markup,
+                        columnName: name,
+                        subtitle: subtitle
+                    )
                 }
             )
         }
     }
 
     func showJSONEditor(for cell: DataGridEditCell) {
-        let commit = enteredTextCommit(for: cell)
         let current = cell.value.asText
         let name = cell.column.name
         let held = heldRow(cell)
-        presentTypedPopover(for: cell, edits: true, contentSize: NSSize(width: 560, height: 420)) { [weak self] dismiss in
-            JSONEditorContentView(
-                initialValue: current,
+        let heading = editorHeading(for: cell)
+        let subtitle = valueWindowSubtitle(for: cell)
+        let session = typedEditSession(for: cell, value: current, format: .json, entering: {
+            .text(JsonReindenter.staged($0, keepingLayoutOf: current))
+        })
+        let spill: (String) -> Void = { [weak self] text in
+            self?.popOutJSONEditor(text: text, baseline: current, columnName: name, subtitle: subtitle, held: held)
+        }
+        let detach: () -> NSWindow? = { [weak self] in
+            let text = session.draft
+            session.cancel()
+            return self?.popOutJSONEditor(
+                text: text,
+                baseline: current,
                 columnName: name,
-                onCommit: { commit($0) },
+                subtitle: subtitle,
+                held: held,
+                ordersFront: false
+            )
+        }
+        presentTypedPopover(for: cell, edits: true, session: session, spill: spill, detach: detach) { dismiss in
+            JSONEditorContentView(
+                session: session,
+                heading: heading,
                 onDismiss: dismiss,
-                onPopOut: { text in
+                onOpenInWindow: { text in
+                    session.cancel()
                     dismiss()
-                    self?.popOutJSONEditor(text: text, baseline: current, columnName: name, held: held)
+                    spill(text)
                 }
             )
         }
     }
 
-    // Save compares against the stored value: the popover's text can hold an edit nothing committed yet.
-    private func popOutJSONEditor(text: String, baseline: String?, columnName: String, held: DataGridHeldRow) {
-        closePoppedOutEditor()
-        let target = held.target
-        let window = JSONViewerWindowController.open(
-            text: text,
-            baseline: baseline,
-            columnName: columnName,
-            isEditable: true,
-            onCommit: { [weak self, weak model = self.model] value in
-                Self.commitEnteredText(value, to: target, in: model)
-                self?.refreshHeldRows()
-            }
+    // The popover's text can hold an edit nothing staged yet, so the window opens already Edited over the stored value.
+    @discardableResult
+    func popOutJSONEditor(
+        text: String,
+        baseline: String?,
+        columnName: String,
+        subtitle: String?,
+        held: DataGridHeldRow,
+        ordersFront: Bool = true
+    ) -> NSWindow? {
+        releasePoppedOutEditor()
+        let session = ValueEditSession(
+            value: baseline,
+            draft: text,
+            format: .json,
+            stage: poppedOutStager(for: held.target, format: .json)
         )
-        editingState.poppedOutEditor = window
-        editingState.poppedOutRow = held
+        let controller = JSONViewerWindowController.open(
+            session: session,
+            columnName: columnName,
+            subtitle: subtitle,
+            ordersFront: ordersFront
+        )
+        adoptPoppedOutEditor(controller, session: session, row: held)
+        return controller.window
+    }
+
+    // Staged against what the cell holds now, which an earlier Command-S may have changed, so a layout-only change
+    // writes nothing.
+    func poppedOutStager(for target: DataGridEditTarget, format: ValueEditSession.Format = .json) -> (String) -> ValueStageResult {
+        { [weak self, weak model = self.model] text in
+            // A presentation can name another table after the rows reloaded, so the origin is checked here too.
+            guard let self, let model,
+                  editingState.poppedOutOrigin == ValueEditOrigin(table: model.configuration.recordTable, columns: model.rows.columns),
+                  let row = model.rows.row(withID: target.rowID),
+                  let column = model.columns.column(id: target.columnID) else { return .rowGone }
+            let baseline = row[column.dataIndex].asText
+            let value: String?
+            switch format {
+            case .json:
+                value = JSONViewerWindowController.valueToCommit(saved: text, baseline: baseline)
+            case .text:
+                value = text == (baseline ?? "") ? nil : text
+            }
+            guard let value else { return .staged }
+            guard Self.stageEnteredText(value, to: target, in: model) != .refused else { return .refused }
+            refreshHeldRows()
+            return .staged
+        }
     }
 
     func showJSONViewer(for cell: DataGridEditCell) {
         let current = cell.value.asText
         let name = cell.column.name
-        presentTypedPopover(for: cell, edits: false, contentSize: NSSize(width: 560, height: 360)) { dismiss in
+        let heading = editorHeading(for: cell)
+        let subtitle = valueWindowSubtitle(for: cell)
+        let openWindow: (String?, Bool) -> NSWindow? = { text, ordersFront in
+            JSONViewerWindowController.open(
+                session: ValueEditSession(value: text, format: .json, stage: nil),
+                columnName: name,
+                subtitle: subtitle,
+                ordersFront: ordersFront
+            ).window
+        }
+        presentTypedPopover(for: cell, edits: false, detach: { openWindow(current, false) }) { dismiss in
             JSONViewerContentView(
                 initialValue: current,
-                columnName: name,
-                onDismiss: dismiss,
-                onPopOut: { text in
+                heading: heading,
+                onOpenInWindow: { text in
                     dismiss()
-                    JSONViewerWindowController.open(text: text, columnName: name, isEditable: false, onCommit: nil)
+                    _ = openWindow(text, true)
                 }
             )
         }
@@ -375,14 +520,18 @@ extension DataGridViewController {
     func showPhpViewer(for cell: DataGridEditCell) {
         let current = cell.value.asText
         let name = cell.column.name
-        presentTypedPopover(for: cell, edits: false, contentSize: NSSize(width: 560, height: 360)) { dismiss in
+        let heading = editorHeading(for: cell)
+        let subtitle = valueWindowSubtitle(for: cell)
+        let detach: () -> NSWindow? = {
+            PhpViewerWindowController.open(text: current, columnName: name, subtitle: subtitle, ordersFront: false)
+        }
+        presentTypedPopover(for: cell, edits: false, detach: detach) { dismiss in
             PhpViewerContentView(
                 initialValue: current,
-                columnName: name,
-                onDismiss: dismiss,
-                onPopOut: { text in
+                heading: heading,
+                onOpenInWindow: { text in
                     dismiss()
-                    PhpViewerWindowController.open(text: text, columnName: name)
+                    PhpViewerWindowController.open(text: text, columnName: name, subtitle: subtitle)
                 }
             )
         }
@@ -398,37 +547,93 @@ extension DataGridViewController {
             data = BinaryValueBytes.data(of: text, holdsBytes: holdsBytes) ?? text.storedBytes
         }
         let name = cell.column.name
-        presentTypedPopover(for: cell, edits: false, contentSize: NSSize(width: 560, height: 360)) { dismiss in
-            BinaryValueViewerView(
+        let heading = editorHeading(for: cell)
+        let subtitle = valueWindowSubtitle(for: cell)
+        let detach: () -> NSWindow? = {
+            BinaryValueViewerWindowController.open(
                 data: data,
                 format: format,
-                onPopOut: {
-                    dismiss()
-                    BinaryValueViewerWindowController.open(data: data, format: format, columnName: name)
-                }
+                columnName: name,
+                subtitle: subtitle,
+                ordersFront: false
             )
+        }
+        presentTypedPopover(for: cell, edits: false, detach: detach) { dismiss in
+            PopoverEditorShell(heading, onOpenInWindow: {
+                dismiss()
+                BinaryValueViewerWindowController.open(data: data, format: format, columnName: name, subtitle: subtitle)
+            }) {
+                BinaryValueViewerView(data: data, format: format)
+            }
             .frame(width: 560)
-            .frame(minHeight: 200, maxHeight: 480)
+            .frame(minHeight: 200, idealHeight: 360, maxHeight: 480)
         }
     }
 
     func showBlobPopover(for cell: DataGridEditCell, isEditable: Bool) {
-        let commit = enteredTextCommit(for: cell)
-        let commitBytes = valueCommit(for: cell)
         let current = blobText(of: cell.value)
         let image = model.displayFormat(for: cell.column) == .raw ? nil : blobImage(of: cell.value)
         let name = cell.column.name
-        presentTypedPopover(for: cell, edits: isEditable) { dismiss in
+        let heading = editorHeading(for: cell)
+        let subtitle = valueWindowSubtitle(for: cell)
+        let session = isEditable ? hexEditSession(for: cell, current: current) : nil
+        // What the hex holds now, so a window opened after an edit shows the edited picture.
+        let currentImage: (CellImageValue) -> CellImageValue = { image in
+            guard let session, let raw = BlobFormattingService.shared.parseHex(session.draft),
+                  let data = raw.data(using: .isoLatin1), let format = CellImageSniffer.format(of: data) else { return image }
+            return CellImageValue(data: data, format: format)
+        }
+        let openImageWindow: (CellImageValue, Bool) -> NSWindow? = { image, ordersFront in
+            let shown = currentImage(image)
+            return CellImageWindowController.open(
+                data: shown.data,
+                format: shown.format,
+                sourceKind: .hex,
+                columnName: name,
+                subtitle: subtitle,
+                ordersFront: ordersFront
+            ).window
+        }
+        // Only a picture has a window; the window is a viewer, so an edit stages before it opens.
+        let detach: (() -> NSWindow?)? = image.map { image in
+            {
+                if let session, !session.holdsUnstageableDraft { session.commit() }
+                return openImageWindow(image, false)
+            }
+        }
+        presentTypedPopover(for: cell, edits: session != nil, session: session, detach: detach) { dismiss in
             BlobPopoverContentView(
                 initialValue: current,
                 image: image,
-                columnName: name,
-                isEditable: isEditable,
-                onCommit: isEditable ? { commit($0) } : nil,
-                onCommitBytes: isEditable ? { commitBytes(.bytes($0)) } : nil,
-                onDismiss: dismiss
+                heading: heading,
+                session: session,
+                onDismiss: dismiss,
+                onOpenInWindow: image.map { image in
+                    {
+                        let window = openImageWindow(image, false)
+                        dismiss()
+                        window?.makeKeyAndOrderFront(nil)
+                    }
+                }
             )
         }
+    }
+
+    // The draft is the hex the editor shows; staging parses it as Save does. A value shown only in part never stages.
+    private func hexEditSession(for cell: DataGridEditCell, current: String?) -> ValueEditSession? {
+        let service = BlobFormattingService.shared
+        let shown = current.flatMap { $0.isEmpty ? nil : service.format($0, for: .edit) } ?? ""
+        guard !shown.hasSuffix("…") else { return nil }
+        return typedEditSession(
+            for: cell,
+            value: shown,
+            accepts: { $0.allSatisfy(\.isWhitespace) || service.parseHex($0) != nil },
+            entering: { hex in
+                let raw = hex.allSatisfy(\.isWhitespace) ? "" : service.parseHex(hex)
+                guard let raw, raw != (current ?? "") else { return nil }
+                return raw.data(using: .isoLatin1).map { .bytes($0) }
+            }
+        )
     }
 
     private func blobImage(of value: PluginCellValue) -> CellImageValue? {

@@ -231,6 +231,7 @@ struct ExecutionGateTests {
         }
     }
 
+    // Read-Only has its own cause so the query editor can offer the level picker; both still throw as refusals.
     @Test("Read-Only and a declined Touch ID are refusals, not a Cancel")
     func refusalsCarryThePolicyCause() async {
         let readOnly = await makeGate(
@@ -240,12 +241,12 @@ struct ExecutionGateTests {
             level: .safeMode, confirm: StubConfirming(answer: true), auth: StubAuthenticating(answer: false)
         ).authorize(makeRequest(sql: "DELETE FROM t WHERE id = 1", kind: .writeQuery))
 
-        for decision in [readOnly, declined] {
+        for (decision, expected) in [(readOnly, OperationDenialCause.readOnly), (declined, .policy)] {
             guard case .denied(_, let cause) = decision else {
                 Issue.record("Expected a denial")
                 continue
             }
-            #expect(cause == .policy)
+            #expect(cause == expected)
             guard case .denied = decision.denialError else {
                 Issue.record("A refusal must throw as a refusal, got \(String(describing: decision.denialError))")
                 continue
@@ -890,8 +891,8 @@ struct ExecutionGateTests {
             Issue.record("Read-Only must refuse a call it cannot tell from a write")
             return
         }
-        #expect(reason.contains("Alert"))
-        #expect(cause == .policy)
+        #expect(reason.contains(SafeModeLevel.alert.displayName))
+        #expect(cause == .readOnly)
         #expect(confirm.callCount == 0)
     }
 
@@ -928,8 +929,8 @@ struct ExecutionGateTests {
             return
         }
         #expect(reason.contains("held at Read-Only"))
-        #expect(!reason.contains("Alert"))
-        #expect(cause == .policy)
+        #expect(!reason.contains(SafeModeLevel.alert.displayName))
+        #expect(cause == .readOnly)
         #expect(confirm.callCount == 0)
     }
 
@@ -1018,7 +1019,7 @@ struct ExecutionGateTests {
             makeRequest(sql: "SELECT purge_orders()", kind: .readQuery, capabilities: [.cannotPrompt])
         )
 
-        #expect(decision.deniedReason?.contains("Alert") == true)
+        #expect(decision.deniedReason?.contains(SafeModeLevel.alert.displayName) == true)
         #expect(confirm.callCount == 0)
     }
 

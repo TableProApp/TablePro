@@ -18,6 +18,9 @@ internal final class WeaviatePluginDriver: PluginDatabaseDriver, @unchecked Send
     }
 
     var serverVersion: String? { lock.withLock { client?.serverVersion } }
+    var serverIdentity: PluginServerIdentity? {
+        lock.withLock { client.map { PluginServerIdentity(product: "Weaviate", version: $0.serverVersion) } }
+    }
 
     var supportsTransactions: Bool { false }
 

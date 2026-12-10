@@ -44,7 +44,8 @@ struct RowEditingCoordinatorUUIDKeyTests {
 
     private func lastRow(of coordinator: MainContentCoordinator) -> Row? {
         guard let tabId = coordinator.tabManager.selectedTab?.id else { return nil }
-        return coordinator.tabSessionRegistry.tableRows(for: tabId).rows.last
+        let tr = coordinator.tabSessionRegistry.tableRows(for: tabId)
+        return tr.isEmpty ? nil : tr.materializedRow(at: tr.count - 1)
     }
 
     private func isFreshUUID(_ value: PluginCellValue?) -> Bool {

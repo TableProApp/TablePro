@@ -175,9 +175,22 @@ enum GridFindEngine {
 
     struct Replacement: Equatable {
         var edits: [DataGridCellEdit] = []
-        var replacements = 0
+        // Occurrences replaced in each edit's cell, in step with `edits`.
+        var counts: [Int] = []
+        // Cells that refused the new text, such as the word NULL in a NOT NULL number column.
+        var refusedCells = 0
 
+        var replacements: Int { counts.reduce(0, +) }
         var cells: Int { edits.count }
+
+        func keeping(_ written: IndexSet) -> Replacement {
+            let kept = written.filter { $0 < edits.count }
+            return Replacement(
+                edits: kept.map { edits[$0] },
+                counts: kept.map { counts[$0] },
+                refusedCells: refusedCells
+            )
+        }
     }
 
     nonisolated static var invalidPatternProblem: String {
@@ -405,7 +418,7 @@ enum GridFindEngine {
                 columnID: match.columnID,
                 value: .enteredText(replaced.text)
             ))
-            result.replacements += replaced.replacements
+            result.counts.append(replaced.replacements)
         }
         return result
     }

@@ -152,7 +152,7 @@ struct SaveCompletionTests {
         )
 
         let errorMessage = tabManager.tabs.first?.execution.errorMessage ?? ""
-        #expect(errorMessage.hasPrefix("Cannot save changes to 'items'. The driver cannot write a new row."))
+        #expect(errorMessage.hasPrefix("Cannot save changes to “items”. The driver cannot write a new row."))
         #expect(errorMessage.contains("Nothing was saved"))
         #expect(changeManager.hasChanges)
         #expect(changeManager.changes.count == 2)

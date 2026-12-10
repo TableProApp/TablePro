@@ -10,7 +10,7 @@ extension DataGridViewController {
     func valueEditor(for cell: DataGridEditCell) -> DataGridValueEditor? {
         let isWritable = model.isColumnWritable(cell.column) && !isRowDeleted(cell.row.id)
         // A locked column reads here, where it beeps under Return: this command never types into the cell.
-        let mode = CellInteractionResolver().resolve(cellContext(for: cell, locksAsReadOnly: true))
+        let mode = EditorKindResolver.interaction(for: cellContext(for: cell, locksAsReadOnly: true))
         return DataGridValueEditor.resolve(
             mode: mode,
             chevron: isWritable ? chevronEditor(for: cell) : nil,
@@ -33,8 +33,9 @@ extension DataGridViewController {
         return editCell(at: coord).flatMap(valueEditor(for:))
     }
 
+    // Named as Data > Edit Value, the main menu item for the same command.
     static func valueEditorTitle(_ editor: DataGridValueEditor) -> String {
-        editor.edits ? String(localized: "Open Value Editor") : String(localized: "View Value")
+        editor.edits ? String(localized: "Edit Value") : String(localized: "View Value")
     }
 
     // A value that loads into something with no viewer of its own opens the way Return opens it.

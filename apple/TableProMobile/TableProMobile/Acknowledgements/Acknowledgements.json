@@ -116,7 +116,7 @@
   {
     "id": "oracle-nio",
     "name": "OracleNIO",
-    "version": "rev:628e4d457ff12d9d1c41548b659bd270ded1bc82",
+    "version": "rev:3f594c31b5f936bb8c79994058b8028bf1149284",
     "spdx": "Apache-2.0",
     "copyrights": [
       "Copyright (c) 2023 Timo Zacherl"
@@ -157,7 +157,7 @@
   {
     "id": "swift-asn1",
     "name": "swift-asn1",
-    "version": "1.5.1, 1.7.1",
+    "version": "1.7.1",
     "spdx": "Apache-2.0",
     "copyrights": [
       "Copyright 2022 The SwiftASN1 Project",
@@ -202,7 +202,7 @@
   {
     "id": "swift-crypto",
     "name": "swift-crypto",
-    "version": "4.2.0, 4.5.1",
+    "version": "4.5.1",
     "spdx": "Apache-2.0",
     "copyrights": [
       "Copyright 2019 The SwiftCrypto Project",

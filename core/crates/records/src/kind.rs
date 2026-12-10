@@ -212,6 +212,12 @@ pub fn is_reserved(name: &str) -> bool {
         })
 }
 
+// A kind the personal scope holds sealed whole under the personal key: every well-formed kind 0051 does not reserve,
+// whether or not this build knows it (0114, Which records).
+pub fn is_personal_data(name: &str) -> bool {
+    well_formed(name) && !is_reserved(name)
+}
+
 // Mirrors the server's `kind_not_in_scope`: a reserved kind only where the table gives it, the history scope only
 // `history_entry`, and any other well-formed kind in the personal and team scopes.
 pub fn admits(scope: Scope, name: &str) -> bool {
@@ -297,6 +303,41 @@ mod tests {
         assert!(!admits(Scope::Personal, "key.future"));
         assert!(admits(Scope::Team, "query_snippet"));
         assert!(!admits(Scope::History, "query_snippet"));
+    }
+
+    #[test]
+    fn every_kind_the_personal_scope_holds_but_keys_envelopes_and_history_is_sealed() {
+        let sealed: Vec<&str> = Kind::ALL
+            .into_iter()
+            .filter(|kind| kind.scopes().contains(&Scope::Personal))
+            .map(Kind::as_str)
+            .filter(|name| is_personal_data(name))
+            .collect();
+
+        assert_eq!(
+            sealed,
+            [
+                "connection",
+                "group",
+                "tag",
+                "ssh_profile",
+                "credential_profile",
+                "saved_query",
+                "saved_query_folder",
+                "favourite_table",
+                "favourite_database",
+                "table_folder",
+                "table_folder_item",
+                "macos_settings",
+                "ios_settings",
+                "linux_settings",
+                "windows_settings",
+                "connection_project",
+            ]
+        );
+        assert!(is_personal_data("query_snippet"));
+        assert!(!is_personal_data("key.future"));
+        assert!(!is_personal_data("Bad"));
     }
 
     #[test]

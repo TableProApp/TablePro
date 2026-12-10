@@ -25,8 +25,11 @@ internal struct KeepTableOpenTip: Tip {
         Image(systemName: "square.on.square")
     }
 
+    // The first replacement is when a table vanishes without a word.
+    static let replacementsCounted = 1
+
     var rules: [Rule] {
-        #Rule(Self.previewTabReplaced) { $0.donations.donatedWithin(.day).count >= 3 }
+        #Rule(Self.previewTabReplaced) { $0.donations.count >= 1 }
     }
 
     var options: [any TipOption] {
@@ -55,8 +58,10 @@ internal struct OpenQuicklyTip: Tip {
         Text(verbatim: messageText)
     }
 
+    static let opensCounted = 1
+
     var rules: [Rule] {
-        #Rule(Self.sidebarTableOpened) { $0.donations.donatedWithin(.week).count >= 8 }
+        #Rule(Self.sidebarTableOpened) { $0.donations.count >= 1 }
     }
 
     var options: [any TipOption] {
@@ -91,10 +96,35 @@ internal struct FindPastQueriesTip: Tip {
 
     // The rule counts donations for all time, so this many make every later one change nothing.
     // The macro takes a literal, so the number is written twice.
-    static let queryRunsCounted = 10
+    static let queryRunsCounted = 1
 
     var rules: [Rule] {
-        #Rule(Self.editorQueryRan) { $0.donations.count >= 10 }
+        #Rule(Self.editorQueryRan) { $0.donations.count >= 1 }
+    }
+
+    var options: [any TipOption] {
+        Tips.MaxDisplayCount(1)
+    }
+}
+
+@available(macOS 14.0, *)
+internal struct UnsavedEditsTip: Tip {
+    static let tipId = "unsaved-edits"
+    static let editStaged = Tips.Event(id: "edit-staged")
+    static let editsCounted = 1
+
+    var id: String { Self.tipId }
+
+    var title: Text {
+        Text("Unsaved Changes")
+    }
+
+    var message: Text? {
+        Text("Your edits aren't in the database until you click Save.")
+    }
+
+    var rules: [Rule] {
+        #Rule(Self.editStaged) { $0.donations.count >= 1 }
     }
 
     var options: [any TipOption] {
@@ -117,7 +147,7 @@ internal enum FeatureTipDonation {
 internal enum FeatureTipCopy {
     static func openQuicklyMessage(shortcut: String?) -> String {
         guard let shortcut, !shortcut.isEmpty else {
-            return String(localized: "Choose File > Open Quickly… and type part of a name to open a table, database, or saved query.")
+            return String(localized: "Choose Navigate > Open Quickly… and type part of a name to open a table, database, or saved query.")
         }
         return String(
             format: String(localized: "Press %@ and type part of a name to open a table, database, or saved query."),
@@ -139,7 +169,7 @@ internal enum FeatureTipCopy {
 @available(macOS 14.0, *)
 internal enum FeatureTipCatalog {
     static var ids: [String] {
-        [KeepTableOpenTip.tipId, OpenQuicklyTip.tipId, FindPastQueriesTip.tipId]
+        [KeepTableOpenTip.tipId, OpenQuicklyTip.tipId, FindPastQueriesTip.tipId, UnsavedEditsTip.tipId]
     }
 
     static func types(for ids: Set<String>) -> [any Tip.Type] {
@@ -147,6 +177,7 @@ internal enum FeatureTipCatalog {
         if ids.contains(KeepTableOpenTip.tipId) { types.append(KeepTableOpenTip.self) }
         if ids.contains(OpenQuicklyTip.tipId) { types.append(OpenQuicklyTip.self) }
         if ids.contains(FindPastQueriesTip.tipId) { types.append(FindPastQueriesTip.self) }
+        if ids.contains(UnsavedEditsTip.tipId) { types.append(UnsavedEditsTip.self) }
         return types
     }
 }

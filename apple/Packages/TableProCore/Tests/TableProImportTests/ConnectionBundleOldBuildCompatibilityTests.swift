@@ -111,6 +111,24 @@ struct ConnectionBundleOldBuildCompatibilityTests {
         #expect(envelope.credentials?["c1"]?.password == "hunter2")
     }
 
+    @Test("A connection whose SSM preset targets a tag still opens in an older build")
+    func tagTargetPresetOpens() throws {
+        var settings = ConnectionBundleCodecTests.fullSettings()
+        settings.tunnelCommand = ExportableTunnelCommand(
+            method: "awsSSM", command: nil, executablePath: nil,
+            kubernetesNamespace: nil, kubernetesResource: nil, kubernetesContext: nil,
+            awsTargetKind: "tag", awsTarget: nil, awsTagKey: "Name", awsTagValue: "db-bastion",
+            awsProfile: "prod", awsRegion: "eu-west-1"
+        )
+        let bundle = try ConnectionBundle(appVersion: "0.70.0", connections: [BundleConnection(ref: "c1", settings: settings)])
+
+        let tunnel = try #require(try OldBuild.decode(ConnectionBundleCodec.encode(bundle)).connections.first?.tunnelCommand)
+
+        #expect(tunnel.method == "awsSSM")
+        #expect(tunnel.awsTarget == nil)
+        #expect(tunnel.awsProfile == "prod")
+    }
+
     @Test("The newer-version message keeps the text an older build shows")
     func newerVersionMessageIsUnchanged() {
         #expect(

@@ -35,7 +35,7 @@ pub(crate) struct Sent {
     // N's `key.request`, A's `nonce` step.
     pub opened: bool,
     pub reveal: bool,
-    // A's approval change set applied; N merged it.
+    // A: its approval change set applied. N: its device keys switched to the approved ones.
     pub approval: bool,
     pub cancel: bool,
     // The server purged the request: N, still waiting for its approval, takes one already held or ends.

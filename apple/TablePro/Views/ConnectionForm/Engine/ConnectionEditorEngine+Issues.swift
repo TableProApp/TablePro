@@ -25,7 +25,8 @@ extension ConnectionEditorEngine {
         layout: EditorLayout? = nil
     ) -> [FieldIssue] {
         let layout = layout ?? self.layout(draft, traits, context)
-        var pending: [PendingIssue] = []
+        // First, so a row says why it is empty before it says it needs a value.
+        var pending = clearedSecretIssues(draft, context)
         pending += generalIssues(draft, traits, context, layout: layout)
         pending += transportIssues(draft, traits, context)
         pending += sslIssues(draft, traits)
@@ -41,6 +42,20 @@ extension ConnectionEditorEngine {
             }
         }
         return issues
+    }
+
+    private static func clearedSecretIssues(_ draft: ConnectionDraft, _ context: EditorContext) -> [PendingIssue] {
+        context.clearedSecrets
+            .filter { secretValue($0, in: draft).isEmpty }
+            .map(row(for:))
+            .sorted { $0.accessibilityIdentifier < $1.accessibilityIdentifier }
+            .map { row in
+                PendingIssue(
+                    row: row,
+                    message: String(localized: "This connection changed outside this window. Enter it again."),
+                    severity: .warning
+                )
+            }
     }
 
     // MARK: - General
@@ -185,16 +200,35 @@ extension ConnectionEditorEngine {
             }
             return pending
         case .tunnelCommand:
-            let row: BuiltInRow
-            switch draft.tunnelCommand.config.method {
-            case .kubectl: row = .kubernetesResource
-            case .awsSSM: row = .awsTarget
-            case .custom: row = .tunnelCommand
+            // The method row is always shown, so an issue of a row this layout hides still blocks Save.
+            let config = draft.tunnelCommand.trimmedConfiguration
+            let issues = context.isTeamCopy
+                ? TunnelCommandBuilder.teamValidationIssues(for: config)
+                : TunnelCommandBuilder.validationIssues(for: config)
+            return issues.map { issue in
+                PendingIssue(
+                    row: .builtIn(tunnelCommandRow(for: issue.field)),
+                    message: issue.message,
+                    fallbackRow: .builtIn(.tunnelCommandMethod)
+                )
             }
-            return TunnelCommandBuilder.validationIssues(for: draft.tunnelCommand.trimmedConfiguration)
-                .map { PendingIssue(row: .builtIn(row), message: $0) }
         case .remoteDatabaseSession, nil:
             return []
+        }
+    }
+
+    private static func tunnelCommandRow(for field: TunnelCommandField) -> BuiltInRow {
+        switch field {
+        case .command: return .tunnelCommand
+        case .executablePath: return .tunnelCommandExecutable
+        case .kubernetesResource: return .kubernetesResource
+        case .kubernetesNamespace: return .kubernetesNamespace
+        case .kubernetesContext: return .kubernetesContext
+        case .awsTarget: return .awsTarget
+        case .awsTagKey: return .awsTagKey
+        case .awsTagValue: return .awsTagValue
+        case .awsProfile: return .awsProfile
+        case .awsRegion: return .awsRegion
         }
     }
 

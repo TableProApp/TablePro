@@ -187,6 +187,13 @@ struct DataGridCommands {
 @MainActor
 final class DataGridValueLoader {
     private var isRetrying = false
+    private var generation = 0
+
+    // The grid reused this loader just adopted another tab's model (G4b); drop any in-flight load's retry, since the
+    // command that started it no longer applies to what the grid shows.
+    func invalidate() {
+        generation &+= 1
+    }
 
     func ensureLoaded(
         _ rowIDs: [RowID],
@@ -204,14 +211,16 @@ final class DataGridValueLoader {
             NSSound.beep()
             return false
         }
+        let generation = generation
         actions.gridLoadUnloadedValues(rowIDs: pending, columns: columns) { [weak self] loaded in
+            guard let self, self.generation == generation else { return }
             guard loaded else {
                 NSSound.beep()
                 return
             }
-            self?.isRetrying = true
+            self.isRetrying = true
             retry()
-            self?.isRetrying = false
+            self.isRetrying = false
         }
         return false
     }

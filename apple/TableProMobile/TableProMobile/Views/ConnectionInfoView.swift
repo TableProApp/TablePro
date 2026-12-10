@@ -2,6 +2,7 @@ import SwiftUI
 import TableProConnectionLibrary
 import TableProDatabase
 import TableProModels
+import TableProUIModels
 
 struct ConnectionInfoView: View {
     @Environment(ConnectionCoordinator.self) private var coordinator
@@ -25,14 +26,17 @@ struct ConnectionInfoView: View {
                     }
                 }
                 LabeledContent("Type", value: connection.type.mobileDisplayName)
-                if connection.safeModeLevel != .off {
-                    LabeledContent("Safe Mode") {
+                if let badge = SafeModeBadge(level: connection.safeModeLevel, proof: .current) {
+                    LabeledContent {
                         Label {
-                            Text(connection.safeModeLevel.displayName)
+                            Text(badge.title)
                         } icon: {
-                            Image(systemName: connection.safeModeLevel == .readOnly ? "lock.fill" : "shield.fill")
-                                .foregroundStyle(connection.safeModeLevel == .readOnly ? .red : .orange)
+                            Image(systemName: badge.symbolName)
+                                .foregroundStyle(badge.tint == .blocked ? Color.red : Color.orange)
                         }
+                    } label: {
+                        Text("Safe Mode")
+                        Text(connection.safeModeLevel.presentation.detail)
                     }
                 }
             }

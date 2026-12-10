@@ -4,6 +4,8 @@ enum SettingsPage: CaseIterable, Hashable, Sendable {
     case softwareUpdate
     case commandLineTool
     case manageThemes
+    case credentialProfiles
+    case sshProfiles
     case linkedFolders
     case trustedLinks
     case sqlFormatting
@@ -13,6 +15,7 @@ enum SettingsPage: CaseIterable, Hashable, Sendable {
     case slashCommands
     case mcpApprovals
     case mcpTokens
+    case mcpOutsideServers
     case accountFeatures
     case accountDevices
     case accountTeams
@@ -23,11 +26,10 @@ enum SettingsPage: CaseIterable, Hashable, Sendable {
         switch self {
         case .softwareUpdate, .commandLineTool: .general
         case .manageThemes: .appearance
-        case .linkedFolders, .trustedLinks: .connections
+        case .credentialProfiles, .sshProfiles, .linkedFolders, .trustedLinks: .connections
         case .sqlFormatting: .editor
         case .filters, .queryHistory, .dataRewind: .data
-        case .slashCommands: .ai
-        case .mcpApprovals, .mcpTokens: .mcp
+        case .slashCommands, .mcpApprovals, .mcpTokens, .mcpOutsideServers: .ai
         case .accountFeatures, .accountDevices, .accountTeams, .accountEncryption, .accountOffline: .account
         }
     }
@@ -37,6 +39,8 @@ enum SettingsPage: CaseIterable, Hashable, Sendable {
         case .softwareUpdate: String(localized: "Software Update")
         case .commandLineTool: String(localized: "Command Line Tool")
         case .manageThemes: String(localized: "Manage Themes")
+        case .credentialProfiles: String(localized: "Credential Profiles")
+        case .sshProfiles: String(localized: "SSH Profiles")
         case .linkedFolders: String(localized: "Linked Folders")
         case .trustedLinks: String(localized: "Trusted Links")
         case .sqlFormatting: String(localized: "SQL Formatting")
@@ -46,6 +50,7 @@ enum SettingsPage: CaseIterable, Hashable, Sendable {
         case .slashCommands: String(localized: "Slash Commands")
         case .mcpApprovals: String(localized: "Approved Connections")
         case .mcpTokens: String(localized: "Tokens")
+        case .mcpOutsideServers: String(localized: "Outside MCP Servers")
         case .accountFeatures: String(localized: "Features")
         case .accountDevices: String(localized: "Devices")
         case .accountTeams: String(localized: "Teams")
@@ -60,6 +65,8 @@ enum SettingsPage: CaseIterable, Hashable, Sendable {
         case .softwareUpdate: "software-update"
         case .commandLineTool: "command-line-tool"
         case .manageThemes: "themes"
+        case .credentialProfiles: "credential-profiles"
+        case .sshProfiles: "ssh-profiles"
         case .linkedFolders: "linked-folders"
         case .trustedLinks: "trusted-links"
         case .sqlFormatting: "sql-formatting"
@@ -69,6 +76,7 @@ enum SettingsPage: CaseIterable, Hashable, Sendable {
         case .slashCommands: "slash-commands"
         case .mcpApprovals: "approvals"
         case .mcpTokens: "tokens"
+        case .mcpOutsideServers: "outside-servers"
         case .accountFeatures: "features"
         case .accountDevices: "devices"
         case .accountTeams: "teams"
@@ -116,7 +124,7 @@ enum SettingsRoute: Hashable, Sendable {
     var defaultTitle: String {
         switch self {
         case .page(let page): page.title
-        case .plugin: String(localized: "Extension")
+        case .plugin: String(localized: "Plugin")
         case .rejectedPlugin(let url): url.deletingPathExtension().lastPathComponent
         case .aiProvider: String(localized: "AI Provider")
         case .team(_, let name): name
@@ -137,15 +145,26 @@ extension SettingsRoute: SettingsDrillIdentifying {
 struct SettingsLocation: Hashable, Sendable {
     let pane: SettingsPane
     let routes: [SettingsRoute]
+    // The row a link or a search result lands on. Only a request carries it: history keeps the page alone.
+    let anchor: SettingsRowID?
 
-    // A route of another pane could never be shown under this one.
-    init(pane: SettingsPane, routes: [SettingsRoute] = []) {
+    // A route of another pane could never be shown under this one, and an anchor lands only on its own page.
+    init(pane: SettingsPane, routes: [SettingsRoute] = [], anchor: SettingsRowID? = nil) {
         self.pane = pane
         self.routes = Array(routes.prefix { $0.pane == pane })
+        let routes = self.routes
+        self.anchor = anchor.flatMap { id in
+            SettingsRow.row(for: id)?.location == SettingsLocation(pane: pane, routes: routes) ? id : nil
+        }
     }
 
-    init(page: SettingsPage) {
-        self.init(pane: page.parent, routes: [.page(page)])
+    init(page: SettingsPage, anchor: SettingsRowID? = nil) {
+        self.init(pane: page.parent, routes: [.page(page)], anchor: anchor)
+    }
+
+    // Where a row sits, asking to land on it.
+    init(row: SettingsRow) {
+        self.init(pane: row.location.pane, routes: row.location.routes, anchor: row.id)
     }
 
     init(route: SettingsRoute) {
@@ -160,11 +179,16 @@ struct SettingsLocation: Hashable, Sendable {
 
     var root: SettingsLocation { .root(pane) }
 
+    var withoutAnchor: SettingsLocation {
+        anchor == nil ? self : SettingsLocation(pane: pane, routes: routes)
+    }
+
     // Never fails on a known pane, so a link to a newer page still opens Settings on an older app.
     init?(urlPathSegments segments: [String]) {
         guard let first = segments.first, let pane = SettingsPane(urlIdentifier: first) else { return nil }
+        let landing = SettingsPane.urlAliases[first]?.anchor
         guard segments.count > 1 else {
-            self.init(pane: pane)
+            self.init(pane: pane, anchor: landing)
             return
         }
         let second = segments[1]
@@ -173,7 +197,7 @@ struct SettingsLocation: Hashable, Sendable {
         } else if let page = SettingsPage(urlIdentifier: second, in: pane) {
             self.init(page: page)
         } else {
-            self.init(pane: pane)
+            self.init(pane: pane, anchor: landing)
         }
     }
 

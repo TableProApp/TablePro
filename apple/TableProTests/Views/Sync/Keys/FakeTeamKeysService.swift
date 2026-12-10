@@ -39,7 +39,10 @@ enum TeamKeysFixtures {
         rotationDue: Bool = false,
         holder: Bool = true,
         members: [TeamMemberKeys]? = nil,
-        stoppedDevices: [TeamStoppedDevice] = []
+        stoppedDevices: [TeamStoppedDevice] = [],
+        soleConfirmer: Bool = false,
+        holdersKnown: Bool = true,
+        rosterKnown: Bool = true
     ) -> TeamKeysSnapshot {
         TeamKeysSnapshot(
             version: version,
@@ -52,7 +55,10 @@ enum TeamKeysFixtures {
                 member(ana, name: "Ana", role: .editor, status: .awaitingConfirmation),
                 member(bo, name: "Bo", status: .alert),
             ],
-            stoppedDevices: stoppedDevices
+            stoppedDevices: stoppedDevices,
+            soleConfirmer: soleConfirmer,
+            holdersKnown: holdersKnown,
+            rosterKnown: rosterKnown
         )
     }
 
@@ -92,10 +98,13 @@ final class FakeTeamKeysService: TeamKeysService, @unchecked Sendable {
         case acceptRestart(team: String, signerIk: String)
         case compareQR(account: String, text: String)
         case dismiss(notice: String)
+        case syncKeys
     }
 
     struct State {
         var snapshot = TeamKeysFixtures.snapshot()
+        // What the next pass leaves the team at, when it reads something new.
+        var afterPass: TeamKeysSnapshot?
         var notices: [KeyNoticeInfo] = []
         var credentials: [TeamCredentialToRotate] = []
         var fingerprints: [String: FingerprintInfo] = [:]
@@ -195,6 +204,14 @@ final class FakeTeamKeysService: TeamKeysService, @unchecked Sendable {
     func dismissKeyNotice(notice: String) async throws {
         try answer("dismissKeyNotice", call: .dismiss(notice: notice)) { state in
             state.notices.removeAll { $0.id == notice }
+        }
+    }
+
+    func syncKeysNow() async throws {
+        try answer("syncKeysNow", call: .syncKeys) { state in
+            if let read = state.afterPass {
+                state.snapshot = read
+            }
         }
     }
 }

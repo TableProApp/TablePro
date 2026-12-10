@@ -9,6 +9,7 @@ pub mod format;
 mod grammar;
 mod highlight;
 mod history_recording;
+pub mod keyword_snippet;
 mod keywords;
 mod literal_token;
 pub mod mongo;

@@ -6,8 +6,7 @@
 import SwiftUI
 import TableProTheme
 
-/// Read-only code or a stored value in a rounded well, with selectable text that scrolls sideways
-/// rather than wrap. It wears the editor's background and text while the active theme sets them.
+// Read-only code or a stored value, wrapped: a sideways scroll with no indicator cut the statement an approval runs.
 internal struct CodeWell: View {
     private let text: String
     private let font: Font
@@ -20,15 +19,14 @@ internal struct CodeWell: View {
     }
 
     internal var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            Text(verbatim: text)
-                .font(font)
-                .themeForeground(.editorText, native: .primary)
-                .textSelection(.enabled)
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .themeBackground(.editorBackground, native: Color(nsColor: .textBackgroundColor), in: Self.shape)
-        .overlay(Self.shape.stroke(Color(nsColor: .separatorColor), lineWidth: 1))
+        Text(verbatim: text)
+            .font(font)
+            .themeForeground(.editorText, native: .primary)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .themeBackground(.editorBackground, native: Color(nsColor: .textBackgroundColor), in: Self.shape)
+            .overlay(Self.shape.stroke(Color(nsColor: .separatorColor), lineWidth: 1))
     }
 }

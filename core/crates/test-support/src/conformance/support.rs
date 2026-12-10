@@ -162,7 +162,7 @@ impl Collected {
         lock(&self.0)
             .iter()
             .filter_map(|event| match event {
-                ResultEvent::Rows(rows) => Some(rows.clone()),
+                ResultEvent::Rows(batch) => Some(batch.rows()),
                 _ => None,
             })
             .flatten()

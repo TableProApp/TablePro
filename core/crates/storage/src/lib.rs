@@ -43,14 +43,14 @@ pub use connection_tag::ConnectionTag;
 pub use connection_tag_name::ConnectionTagName;
 pub use connections::field_trust;
 pub use connections::{
-    CloudSqlAuth, CloudSqlProxy, CloudflareAuth, CloudflareTunnel, CommittedWrite, ConnectionDetails, ConnectionList,
-    ConnectionListSnapshot, ConnectionListState, ConnectionOrigin, ConnectionStore, CredentialPassword,
-    CredentialProfile, CredentialReference, DeviceOnly, ImportChange, ImportEntry, ImportPreview, ImportReport,
-    ImportedConnection, KnownOrigin, LibraryChange, LibraryRead, LibraryWrite, LocalPasswordSource, ProjectMembership,
-    Rebuilt, RemoteFileAccess, RemoveOutcome, SavedConnection, SavedSshAuth, SavedSshConfig, SecretOwner,
-    SecretOwnerKind, SocksProxy, SshJumpAuth, SshJumpHost, SshProfile, SshRemoteFile, SshRoute, SshRouteHop,
-    SshRouteTarget, SshTotp, SshTotpAlgorithm, SshTotpMode, SyncedLibrary, TunnelCommand, TunnelCommandMethod,
-    VaultAuth, VaultDatabaseRole,
+    AwsTargetKind, CloudSqlAuth, CloudSqlProxy, CloudflareAuth, CloudflareTunnel, CommittedWrite, ConnectionDetails,
+    ConnectionList, ConnectionListSnapshot, ConnectionListState, ConnectionOrigin, ConnectionStore, CredentialPassword,
+    CredentialProfile, CredentialReference, DeviceOnly, HandedProfile, ImportChange, ImportEntry, ImportPreview,
+    ImportReport, ImportedConnection, KnownOrigin, LibraryChange, LibraryRead, LibraryWrite, LocalPasswordSource,
+    ProfileHandoverPlan, ProjectMembership, PulledProfileDeletion, Rebuilt, RemoteFileAccess, RemoveOutcome,
+    SavedConnection, SavedSshAuth, SavedSshConfig, SecretOwner, SecretOwnerKind, SocksProxy, SshJumpAuth, SshJumpHost,
+    SshProfile, SshRemoteFile, SshRoute, SshRouteHop, SshRouteTarget, SshTotp, SshTotpAlgorithm, SshTotpMode,
+    SyncedLibrary, TunnelCommand, TunnelCommandMethod, VaultAuth, VaultDatabaseRole,
 };
 pub use credentials::{
     CredentialDemand, CredentialError, KeyringCredentials, KeyringError, ResolvedSecret, SecretItemLabeler,
@@ -67,6 +67,7 @@ pub use group_name_error::GroupNameError;
 pub use group_tree::GroupTree;
 pub use journal::{ChangeJournal, JournalEntry, RecordKind, RecordRef};
 pub use library_icon::{LibraryIcon, SymbolName};
+pub use name_rules::numbered_names;
 pub use name_rules::shown as shown_name;
 pub use paths::StoragePaths;
 pub use project_name_error::ProjectNameError;

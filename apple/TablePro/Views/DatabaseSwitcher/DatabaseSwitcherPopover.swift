@@ -16,14 +16,17 @@ struct DatabaseSwitcherPopoverHost: View {
             let switchTarget = target
                 ?? PluginManager.shared.containerSwitchTarget(for: connection.type)
                 ?? .database
+            // The focused query tab's own containers, as the activity area names them and a pick moves them.
             let activeContainer: String? = switch switchTarget {
-            case .database: session?.browseDatabase ?? connection.database
-            case .schema: coordinator.toolbarState.currentSchema ?? session?.browseSchema
+            case .database: coordinator.activityContainer(.database) ?? session?.browseDatabase ?? connection.database
+            case .schema: coordinator.activityContainer(.schema) ?? session?.browseSchema
             }
 
             DatabaseSwitcherPopover(
                 currentDatabase: activeContainer,
-                activeDatabase: session?.browseDatabase ?? connection.database,
+                activeDatabase: switchTarget == .schema
+                    ? coordinator.schemaPickDatabase
+                    : session?.browseDatabase ?? connection.database,
                 switchTarget: switchTarget,
                 databaseType: connection.type,
                 connectionId: connection.id,
@@ -33,7 +36,7 @@ struct DatabaseSwitcherPopoverHost: View {
                     onRequestCreate: { [weak coordinator] in
                         switch switchTarget {
                         case .database: coordinator?.activeSheet = .createDatabase
-                        case .schema: coordinator?.createSchema(database: nil)
+                        case .schema: coordinator?.createSchema(database: coordinator?.schemaPickDatabase)
                         }
                     },
                     onRequestDrop: { [weak coordinator] containers in
@@ -47,7 +50,7 @@ struct DatabaseSwitcherPopoverHost: View {
                     }
                 ),
                 onSelect: { [weak coordinator] container in
-                    Task { await coordinator?.switchContainer(to: container, target: switchTarget) }
+                    Task { await coordinator?.pickContainer(container, target: switchTarget) }
                 },
                 dismiss: dismiss
             )
@@ -67,9 +70,6 @@ struct DatabaseSwitcherPopover: View {
     // AppKit hosts this content in a popover or panel that SwiftUI's dismiss cannot close.
     let dismiss: () -> Void
     @StateObject private var viewModel: DatabaseSwitcherViewModel
-
-    // Read by this view's frame and by the presenter, so the two never disagree on size.
-    static let contentSize = NSSize(width: 320, height: 360)
 
     init(
         currentDatabase: String?,
@@ -115,6 +115,6 @@ struct DatabaseSwitcherPopover: View {
             },
             dismiss: dismiss
         )
-        .frame(width: Self.contentSize.width, height: Self.contentSize.height)
+        .frame(width: DatabaseSwitcherSizing.width)
     }
 }

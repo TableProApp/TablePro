@@ -180,8 +180,5 @@ struct StructureCommandRoutingTests {
 
         context.canDiscardChanges = true
         #expect(MainSplitViewController.resolvedEnablement(selector, context: context) == true)
-
-        context.isAgentMode = true
-        #expect(MainSplitViewController.resolvedEnablement(selector, context: context) == false)
     }
 }

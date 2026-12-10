@@ -20,6 +20,13 @@ internal enum DatabaseSearchCatalogState: Equatable {
     case failed(String)
 }
 
+// What the Search navigator's scope menu names: a choice that matches the ticked tables, or the tables picked by hand.
+internal enum DatabaseSearchScope: Hashable {
+    case allTables
+    case schema(String)
+    case chosenTables
+}
+
 internal struct DatabaseSearchSchemaGroup: Identifiable, Equatable {
     internal let schema: String?
     internal let targets: [DatabaseSearchTarget]
@@ -51,8 +58,10 @@ internal final class DatabaseSearchSession: ObservableObject, Identifiable {
     @Published internal private(set) var results: [DatabaseSearchTableResult] = []
     @Published internal private(set) var wasStopped = false
     @Published internal var selectedResultId: String?
+    @Published internal private(set) var retryingResultIds: Set<String> = []
 
     internal private(set) var runTask: Task<Void, Never>?
+    internal private(set) var retryTasks: [String: Task<Void, Never>] = [:]
     private var runGeneration = 0
 
     internal init(
@@ -67,7 +76,6 @@ internal final class DatabaseSearchSession: ObservableObject, Identifiable {
         self.reader = reader
     }
 
-    // MARK: - Catalog
 
     internal func loadTablesIfNeeded() async {
         switch catalogState {
@@ -95,7 +103,6 @@ internal final class DatabaseSearchSession: ObservableObject, Identifiable {
         return target.schema == schema
     }
 
-    // MARK: - Scope
 
     internal var filteredTargets: [DatabaseSearchTarget] {
         let query = tableFilter.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -146,6 +153,56 @@ internal final class DatabaseSearchSession: ObservableObject, Identifiable {
         filteredTargets.contains { selectedTargetIds.contains($0.id) }
     }
 
+    internal var schemas: [String] {
+        var seen = Set<String>()
+        return targets.compactMap(\.schema).filter { seen.insert($0).inserted }
+    }
+
+    internal var scope: DatabaseSearchScope {
+        if !targets.isEmpty, selectedTargetIds.count == targets.count {
+            return .allTables
+        }
+        for schema in schemas where selectedTargetIds == ids(inSchema: schema) {
+            return .schema(schema)
+        }
+        return .chosenTables
+    }
+
+    internal func applyScope(_ scope: DatabaseSearchScope) {
+        switch scope {
+        case .allTables:
+            selectedTargetIds = Set(targets.map(\.id))
+        case .schema(let schema):
+            selectedTargetIds = ids(inSchema: schema)
+        case .chosenTables:
+            break
+        }
+    }
+
+    private func ids(inSchema schema: String) -> Set<String> {
+        Set(targets.filter { $0.schema == schema }.map(\.id))
+    }
+
+    // Before the catalog answers, the launch alone says what will be searched.
+    internal var scopeTitle: String {
+        guard catalogState == .loaded else {
+            return launch.schema ?? String(localized: "All Tables")
+        }
+        switch scope {
+        case .allTables:
+            return String(localized: "All Tables")
+        case .schema(let schema):
+            return schema
+        case .chosenTables:
+            return selectedTargetIds.count == 1
+                ? String(localized: "1 Table")
+                : String(
+                    format: String(localized: "%@ Tables"),
+                    selectedTargetIds.count.formatted(.number.grouping(.automatic))
+                )
+        }
+    }
+
     internal var selectionSummary: String {
         String(
             format: String(localized: "%1$@ of %2$@ tables"),
@@ -169,13 +226,14 @@ internal final class DatabaseSearchSession: ObservableObject, Identifiable {
         catalogState == .loaded && searchDisabledReason == nil
     }
 
-    // MARK: - Run
 
+    // A new search replaces one still running: the generation fences the old run's late reads.
     internal func start() {
-        guard canSearch, step != .searching else { return }
+        guard canSearch else { return }
         let chosen = targets.filter { selectedTargetIds.contains($0.id) }
         let searched = options
         runTask?.cancel()
+        cancelRetries()
         searchedOptions = searched
         results = []
         selectedResultId = nil
@@ -224,16 +282,55 @@ internal final class DatabaseSearchSession: ObservableObject, Identifiable {
 
     internal func stop() {
         runTask?.cancel()
+        cancelRetries()
     }
 
-    internal func editSearch() {
-        runTask?.cancel()
-        runGeneration += 1
-        currentTarget = nil
-        step = .configuring
+    // Searches one failed table again with the options of the search that listed it, in its place in the list.
+    internal func retry(_ resultId: String) {
+        retry(results.filter { $0.id == resultId })
     }
 
-    // MARK: - Results
+    // Every table that failed, one at a time as the search itself reads them.
+    internal func retryFailures() {
+        retry(failedResults)
+    }
+
+    private func retry(_ candidates: [DatabaseSearchTableResult]) {
+        guard step == .finished, let searched = searchedOptions else { return }
+        let failed = candidates.filter { $0.failure != nil && !retryingResultIds.contains($0.id) }
+        guard !failed.isEmpty else { return }
+        let generation = runGeneration
+        failed.forEach { retryingResultIds.insert($0.id) }
+        let task = Task { [weak self] in
+            for result in failed {
+                guard let self, !Task.isCancelled, generation == runGeneration else { return }
+                let outcome: DatabaseSearchTableResult.Outcome
+                do {
+                    outcome = try await reader.search(result.target, options: searched)
+                } catch {
+                    Self.logger.warning("Search of a table failed again: \(error.publicLogShape, privacy: .public)")
+                    outcome = .failed(error.localizedDescription)
+                }
+                guard !Task.isCancelled, generation == runGeneration else { return }
+                retryingResultIds.remove(result.id)
+                retryTasks[result.id] = nil
+                guard let index = results.firstIndex(where: { $0.id == result.id }) else { continue }
+                results[index] = DatabaseSearchTableResult(target: result.target, outcome: outcome)
+            }
+        }
+        failed.forEach { retryTasks[$0.id] = task }
+    }
+
+    internal func isRetrying(_ resultId: String) -> Bool {
+        retryingResultIds.contains(resultId)
+    }
+
+    private func cancelRetries() {
+        retryTasks.values.forEach { $0.cancel() }
+        retryTasks = [:]
+        retryingResultIds = []
+    }
+
 
     internal var matchedResults: [DatabaseSearchTableResult] {
         results.filter { $0.match != nil }

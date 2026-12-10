@@ -95,12 +95,13 @@ struct ConnectionWarningTests {
 
         let result = try await DatabaseManager.shared.testConnection(connection)
 
-        #expect(result == ConnectionTestResult(succeeded: true, warning: Self.warning))
+        #expect(result.succeeded)
+        #expect(result.warning == Self.warning)
     }
 
     // A driver forgets its server's version when Test Connection disconnects it, before the result is read.
-    @Test("Test Connection reports the server version the login saw")
-    func testConnectionReturnsTheServerVersion() async throws {
+    @Test("Test Connection reports the server the login saw")
+    func testConnectionReturnsTheServer() async throws {
         FakeMSSQLPluginRegistration.registerIfNeeded()
         let connection = TestFixtures.makeConnection(name: "Versioned test", type: .mssql)
         FakeMSSQLPlugin.reportServerVersion(for: connection.id, version: "16.0.1000")
@@ -108,7 +109,10 @@ struct ConnectionWarningTests {
 
         let result = try await DatabaseManager.shared.testConnection(connection)
 
-        #expect(result == ConnectionTestResult(succeeded: true, serverVersion: "16.0.1000"))
+        #expect(result == ConnectionTestResult(
+            succeeded: true,
+            server: PluginServerIdentity(product: "SQL Server", version: "16.0.1000")
+        ))
     }
 
     @Test("A dismissed warning is a change windows hear about")

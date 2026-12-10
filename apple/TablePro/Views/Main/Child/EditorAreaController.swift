@@ -6,9 +6,10 @@
 import AppKit
 import SwiftUI
 
-/// What the connection's editor area shows above the history drawer.
+// What the connection's editor area shows.
 enum EditorAreaContent {
     case query(QueryTabInput)
+    case tableTab(TableTabInput)
     case view(AnyView)
 }
 
@@ -21,13 +22,9 @@ struct QueryTabInput {
 
 struct EditorAreaInput {
     var content: EditorAreaContent
-    var history: AnyView
-    var isHistoryCollapsed: Binding<Bool>
-    var historyAutosaveName: String
-    var contentMinimumHeight: CGFloat
 }
 
-/// The query tab in AppKit: the editor pane over a collapsible results pane, SwiftUI only in the panes' leaves.
+// The query tab in AppKit: the editor pane over a collapsible results pane, SwiftUI only in the panes' leaves.
 @MainActor
 final class QueryTabSplitController {
     let split: CollapsibleSplitController
@@ -64,48 +61,29 @@ final class QueryTabSplitController {
     }
 }
 
-/// The connection's editor area: the selected tab's content over the history drawer. It is AppKit down to the
-/// panes because every SwiftUI host above the SQL editor made the window lay out each host again, nested, as the
-/// editor's views went in; opening a connection on a saved query tab stalled the main thread for that.
+// The connection's editor area: the selected tab's content. It is AppKit down to the panes because every SwiftUI host
+// above the SQL editor made the window lay out each host again, nested, as the editor's views went in; opening a
+// connection on a saved query tab stalled the main thread for that.
 @MainActor
 final class EditorAreaController {
-    let drawer: CollapsibleSplitController
-    private let contentHost = WorkspacePaneHost()
-    private let history: NSHostingController<AnyView>
-    private var isHistoryCollapsed: Binding<Bool>
+    let root = WorkspacePaneHost()
     private var querySplit: QueryTabSplitController?
+    private(set) var tableTab: TableTabController?
     private var otherContent: NSHostingController<AnyView>?
 
     init(input: EditorAreaInput) {
-        history = NSHostingController(rootView: input.history)
-        history.sizingOptions = []
-        isHistoryCollapsed = input.isHistoryCollapsed
-        drawer = CollapsibleSplitController(
-            top: contentHost,
-            bottom: history,
-            autosaveName: input.historyAutosaveName,
-            topMinimumThickness: input.contentMinimumHeight,
-            bottomMinimumThickness: 180,
-            isBottomCollapsed: input.isHistoryCollapsed.wrappedValue
-        )
-        drawer.onUserCollapseChange = { [weak self] collapsed in
-            guard let self, self.isHistoryCollapsed.wrappedValue != collapsed else { return }
-            self.isHistoryCollapsed.wrappedValue = collapsed
-        }
         show(input.content)
     }
 
     func apply(_ input: EditorAreaInput) {
-        isHistoryCollapsed = input.isHistoryCollapsed
+        TabInvalidationSignposts.shared.record(.editorAreaApply)
         show(input.content)
-        history.rootView = input.history
-        drawer.setBottomCollapsed(input.isHistoryCollapsed.wrappedValue)
     }
 
     func teardown() {
-        querySplit?.teardown()
-        querySplit = nil
-        contentHost.show(nil)
+        tearDownEditor()
+        tearDownTableTab()
+        root.show(nil)
         otherContent = nil
     }
 
@@ -117,7 +95,21 @@ final class EditorAreaController {
             } else {
                 querySplit = QueryTabSplitController(input: input)
             }
-            contentHost.show(querySplit?.split)
+            root.show(querySplit?.split)
+            otherContent = nil
+            tearDownTableTab()
+        case .tableTab(let input):
+            // Kept only across consecutive table tabs: it reuses one grid controller (#4873) and holds the bars
+            // still, so switching between tables neither rebuilds the chrome nor remounts the grid. A switch to any
+            // other tab kind tears it down (below), as #4873 did, so a closed table's rows are freed and the next
+            // grid reclaims the shared selection summary.
+            if let tableTab {
+                tableTab.apply(input)
+            } else {
+                tableTab = TableTabController(input: input)
+            }
+            root.show(tableTab)
+            tearDownEditor()
             otherContent = nil
         case .view(let view):
             if let otherContent {
@@ -127,16 +119,28 @@ final class EditorAreaController {
                 host.sizingOptions = []
                 otherContent = host
             }
-            contentHost.show(otherContent)
-            // Torn down rather than kept, as before: the editor latches a new query tab's focus and saved selection
-            // only while it goes into the window, so a kept editor would leave both unapplied.
-            querySplit?.teardown()
-            querySplit = nil
+            root.show(otherContent)
+            tearDownEditor()
+            tearDownTableTab()
         }
+    }
+
+    // Torn down rather than kept, as before: the editor latches a new query tab's focus and saved selection
+    // only while it goes into the window, so a kept editor would leave both unapplied.
+    private func tearDownEditor() {
+        querySplit?.teardown()
+        querySplit = nil
+    }
+
+    // Its leaves capture the shown table's rows, and its grid owns the shared selection summary, so a switch to
+    // another tab kind releases both instead of pinning a closed table's data behind the next tab.
+    private func tearDownTableTab() {
+        tableTab?.teardown()
+        tableTab = nil
     }
 }
 
-/// The one SwiftUI boundary of the editor area.
+// The one SwiftUI boundary of the editor area.
 struct EditorAreaHost: NSViewControllerRepresentable {
     let input: EditorAreaInput
 
@@ -148,17 +152,17 @@ struct EditorAreaHost: NSViewControllerRepresentable {
         Coordinator()
     }
 
-    func makeNSViewController(context: Context) -> CollapsibleSplitController {
+    func makeNSViewController(context: Context) -> WorkspacePaneHost {
         let area = EditorAreaController(input: input)
         context.coordinator.area = area
-        return area.drawer
+        return area.root
     }
 
-    func updateNSViewController(_ controller: CollapsibleSplitController, context: Context) {
+    func updateNSViewController(_ controller: WorkspacePaneHost, context: Context) {
         context.coordinator.area?.apply(input)
     }
 
-    static func dismantleNSViewController(_ controller: CollapsibleSplitController, coordinator: Coordinator) {
+    static func dismantleNSViewController(_ controller: WorkspacePaneHost, coordinator: Coordinator) {
         coordinator.area?.teardown()
         coordinator.area = nil
     }
@@ -166,7 +170,7 @@ struct EditorAreaHost: NSViewControllerRepresentable {
     // The area fills what it is offered; measuring it would lay out every pane it holds.
     func sizeThatFits(
         _ proposal: ProposedViewSize,
-        nsViewController: CollapsibleSplitController,
+        nsViewController: WorkspacePaneHost,
         context: Context
     ) -> CGSize? {
         proposal.replacingUnspecifiedDimensions()

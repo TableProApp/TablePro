@@ -333,7 +333,8 @@ struct ExternalConnectionGateTests {
     func alertNamesTheTransports() {
         for (connection, named) in routedConnections() {
             let alert = ExternalConnectionAlertPrompt.makeAlert(for: connection, offerAlwaysAllow: false)
-            #expect(alert.informativeText.contains(named))
+            let shown = ((alert.accessoryView as? NSScrollView)?.documentView as? NSTextView)?.string ?? ""
+            #expect(shown.contains(named))
         }
     }
 }

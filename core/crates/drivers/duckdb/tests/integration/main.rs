@@ -29,6 +29,8 @@ mod round_trip;
 #[cfg(test)]
 mod sessions;
 #[cfg(test)]
+mod stream_bound;
+#[cfg(test)]
 mod support;
 #[cfg(test)]
 mod value_corpus;

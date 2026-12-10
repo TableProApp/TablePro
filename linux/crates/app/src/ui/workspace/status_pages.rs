@@ -35,7 +35,7 @@ impl WorkspaceModel {
     /// In the window's toasts, which every session of the window shares.
     pub(super) fn add_toast(&self, toast: adw::Toast) {
         if let Some(shell) = self.shell.upgrade() {
-            shell.toast_overlay().add_toast(toast);
+            crate::ui::add_page_toast(&shell.toast_overlay(), toast);
         }
     }
 

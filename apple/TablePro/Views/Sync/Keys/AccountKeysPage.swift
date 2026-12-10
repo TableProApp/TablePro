@@ -7,6 +7,9 @@ internal struct AccountKeysPage: View {
 
     var body: some View {
         Form {
+            if !model.notices.isEmpty {
+                AccountKeyNoticesSection(model: model)
+            }
             content
             if Self.showsResets(model.state.value) {
                 ResetKeysSection(model: model.resets)
@@ -24,12 +27,13 @@ internal struct AccountKeysPage: View {
         .modifier(AccountKeysPresentations(model: model))
     }
 
-    // A reset needs keys on the account: kind 2 from an approved Mac, kind 3 from one waiting for approval or locked,
-    // and every device shows a pending one (core ADR 0056, Reset).
+    // A reset needs keys on the account: kind 2 from an approved Mac, kind 3 from one waiting for approval or left out
+    // of a key change, a lock a new sign-in clears says so, and every device shows a pending one (core ADR 0056,
+    // Reset; 0106).
     private static func showsResets(_ state: KeyStateInfo?) -> Bool {
         switch state {
         case .approved?, .needsApproval?, .locked?: true
-        case .noKeys?, .noDeviceStore?, .unknown?, .notIncluded?, nil: false
+        case .noKeys?, .noDeviceStore?, .unknown?, .notIncluded?, .interactiveSignInRequired?, nil: false
         }
     }
 
@@ -56,9 +60,27 @@ internal struct AccountKeysPage: View {
                     symbol: "lock",
                     title: String(localized: "Not included in your plan"),
                     message: String(
-                        localized: "End-to-end encryption protects the passwords TablePro Sync and Team Library carry. Your plan includes neither, so this Mac needs no keys."
+                        localized: """
+                            End-to-end encryption protects everything TablePro Sync carries and Team Library's passwords. \
+                            Your plan includes neither, so this Mac needs no keys.
+                            """
                     )
                 )
+            }
+        case .interactiveSignInRequired?:
+            Section {
+                AccountKeysStatusRow(
+                    symbol: "person.crop.circle",
+                    title: LicensePresentation.licenseKeySignInTitle,
+                    message: String(
+                        localized: "End-to-end encryption needs a sign-in to your TablePro account. This Mac keeps its data."
+                    )
+                )
+
+                HStack {
+                    Spacer()
+                    AccountSignInRenewalButton()
+                }
             }
         case .noDeviceStore?:
             Section {
@@ -102,6 +124,24 @@ private struct AccountKeysUnreadRow: View {
                 isRetrying: false
             ) {
                 Task { await model.refresh() }
+            }
+        }
+    }
+}
+
+private struct AccountKeyNoticesSection: View {
+    @ObservedObject var model: AccountKeysModel
+
+    var body: some View {
+        Section(String(localized: "Alerts")) {
+            ForEach(model.notices) { notice in
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    NoticeLabel(notice.text, severity: notice.severity)
+                    Spacer(minLength: 12)
+                    Button(String(localized: "Dismiss")) { Task { await model.dismiss(notice) } }
+                        .fixedSize()
+                        .disabled(model.dismissing != nil)
+                }
             }
         }
     }
@@ -245,7 +285,7 @@ private struct AccountKeysRequestsSection: View {
     private func subtitle(_ request: ApprovalRequestInfo) -> String {
         let asked = AccountKeysText.date(microseconds: request.requestedAtUs)
         let when = String(format: String(localized: "Asked %@"), asked.formatted(.relative(presentation: .named)))
-        return [AccountKeysText.platform(request.platform), when].compactMap { $0 }.joined(separator: " · ")
+        return [AccountKeysText.platform(request.platform), when].compactMap { $0 }.joined(separator: ", ")
     }
 }
 
@@ -254,7 +294,8 @@ private struct AccountKeysDevicesSection: View {
 
     var body: some View {
         Section {
-            if let failure = model.devices.failure, model.devices.value == nil {
+            // A list that did not load says so even over the one read before, whose rows may have changed since.
+            if let failure = model.devices.failure {
                 AccountKeysFailureRow(message: failure, isRetrying: model.devices.isLoading) {
                     Task { await model.reload() }
                 }
@@ -295,20 +336,21 @@ private struct AccountKeyDeviceRow: View {
     }
 
     private var subtitle: String {
-        var parts: [String] = []
+        let added = device.addedAtUs.map {
+            AccountKeysText.date(microseconds: $0).formatted(date: .abbreviated, time: .omitted)
+        }
         if device.thisDevice {
-            parts.append(String(localized: "This Mac"))
+            guard let added else { return String(localized: "This Mac") }
+            return String(format: String(localized: "This Mac, added %@"), added)
         }
-        if let platform = AccountKeysText.platform(device.platform), !device.thisDevice {
-            parts.append(platform)
-        }
+        let platform = AccountKeysText.platform(device.platform)
         if awaitsKeyChange {
-            parts.append(String(localized: "Removed, keys not changed yet"))
-        } else if let added = device.addedAtUs {
-            let date = AccountKeysText.date(microseconds: added).formatted(date: .abbreviated, time: .omitted)
-            parts.append(String(format: String(localized: "Added %@"), date))
+            guard let platform else { return String(localized: "Removed, keys not changed yet") }
+            return String(format: String(localized: "%@, removed, keys not changed yet"), platform)
         }
-        return parts.joined(separator: " · ")
+        guard let added else { return platform ?? "" }
+        guard let platform else { return String(format: String(localized: "Added %@"), added) }
+        return String(format: String(localized: "%1$@, added %2$@"), platform, added)
     }
 
     var body: some View {

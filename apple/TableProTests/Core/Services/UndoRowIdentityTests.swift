@@ -55,21 +55,21 @@ struct UndoRowIdentityTests {
     @Test("Undoing a cell edit reverts the row that was edited")
     func undoRevertsTheEditedRow() {
         var tableRows = makeTableRows()
-        tableRows.rows[2].values[1] = "edited"
+        tableRows.edit(row: 2, column: 1, value: "edited")
 
         _ = makeManager().applyUndoResult(
             cellEditUndo(rowID: tableRows.rows[2].id, previous: "keep"),
             tableRows: &tableRows
         )
 
-        #expect(tableRows.rows[2].values[1] == "keep")
-        #expect(tableRows.rows[1].values[1] == "drop")
+        #expect(tableRows.value(at: 2, column: 1) == "keep")
+        #expect(tableRows.value(at: 1, column: 1) == "drop")
     }
 
     @Test("A row that is no longer loaded reverts nothing rather than the wrong row")
     func undoForAMissingRowIsANoOp() {
         var tableRows = makeTableRows()
-        let before = tableRows.rows.map { $0.values }
+        let before = (0..<tableRows.count).map { tableRows.materializedRow(at: $0)!.values }
 
         let result = makeManager().applyUndoResult(
             cellEditUndo(rowID: .existing(99), previous: "keep"),
@@ -77,7 +77,7 @@ struct UndoRowIdentityTests {
         )
 
         #expect(result.delta == .none)
-        #expect(tableRows.rows.map { $0.values } == before)
+        #expect((0..<tableRows.count).map { tableRows.materializedRow(at: $0)!.values } == before)
     }
 
     @Test("Undoing an insertion removes that row, and redoing it restores the same row")

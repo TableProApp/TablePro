@@ -7,6 +7,7 @@ import Combine
 import Foundation
 import os
 import TableProPluginKit
+import TableProUIModels
 
 internal struct CreateTableCompositionKey: Hashable {
     let scope: DatabaseScope
@@ -20,9 +21,17 @@ internal struct CreateTableCompositionKey: Hashable {
     let checkConstraints: [EditableCheckConstraintDefinition]
 }
 
-internal enum CreateTablePane: Hashable, CaseIterable {
-    case definition
+// Create Table is the Structure view in create mode: the same item per kind of definition, or the driver's own form,
+// then the statement it composes.
+internal enum CreateTablePane: Hashable {
+    case section(StructureSection)
+    case form
     case ddl
+
+    var section: StructureSection? {
+        guard case .section(let section) = self else { return nil }
+        return section
+    }
 }
 
 // One Create Table tab: the definition it drafts over an empty baseline, its table options, and the commands the
@@ -45,7 +54,12 @@ internal final class CreateTableDraft: ObservableObject {
     }
     @Published internal var tableOptions = CreateTableOptions()
     @Published internal var form: CreateTableFormState?
-    @Published internal var pane: CreateTablePane = .definition
+    @Published internal var pane: CreateTablePane = .section(.columns) {
+        didSet {
+            guard pane != oldValue else { return }
+            editor.show(pane.section)
+        }
+    }
     @Published internal private(set) var hasResolvedForm = false
     @Published internal private(set) var isCreating = false
 
@@ -86,6 +100,9 @@ internal final class CreateTableDraft: ObservableObject {
         editor.characterSetCatalogReader = { [weak self] in
             self?.readOptionsCatalogIfNeeded()
         }
+        editor.showSection = { [weak self] section in
+            self?.pane = .section(section)
+        }
         changeManager.objectWillChange
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &cancellables)
@@ -109,6 +126,9 @@ internal final class CreateTableDraft: ObservableObject {
         guard !hasResolvedForm else { return }
         hasResolvedForm = true
         form = spec().map(CreateTableFormState.init(spec:))
+        if form != nil {
+            pane = .form
+        }
         if form == nil, changeManager.workingColumns.isEmpty {
             changeManager.addNewColumn()
             editor.refresh()
@@ -166,13 +186,32 @@ internal final class CreateTableDraft: ObservableObject {
 
     internal func reveal(_ issue: SchemaDraftIssue) {
         guard let id = entityID(for: issue) else { return }
-        pane = .definition
         editor.reveal(section: issue.section, entity: id)
+    }
+
+    // MARK: - Panes
+
+    internal var availablePanes: [CreateTablePane] {
+        if form != nil { return [.form, .ddl] }
+        return editor.sections.map(CreateTablePane.section) + [.ddl]
+    }
+
+    // What the Create Table bar says is pending: the definitions the new table will have.
+    internal var definitionSummary: String {
+        let parts = editor.sections.compactMap { section -> String? in
+            let count = editor.count(of: section)
+            guard count > 0 || section == .columns else { return nil }
+            return StructureSectionWording.count(count, of: section)
+        }
+        return String(
+            format: String(localized: "New table with %@", comment: "What a new table will hold, as in New table with 3 columns and 1 index"),
+            parts.formatted(.list(type: .and))
+        )
     }
 
     // MARK: - Commands
 
-    // The section commands act on: the one holding the selection, else Columns.
+    // The section commands act on: the one on screen.
     internal var commandSection: StructureSection { editor.commandSection }
 
     private var editsDefinition: Bool { hasResolvedForm && form == nil }
@@ -196,7 +235,7 @@ internal final class CreateTableDraft: ObservableObject {
         editor.refresh()
     }
 
-    internal var canAddRow: Bool { editsDefinition && pane == .definition && editor.canAdd(commandSection) }
+    internal var canAddRow: Bool { editsDefinition && pane.section != nil && editor.canAdd(commandSection) }
 
     internal func addRow() {
         guard canAddRow else { return }
@@ -204,7 +243,7 @@ internal final class CreateTableDraft: ObservableObject {
     }
 
     internal var canRemoveRows: Bool {
-        editsDefinition && pane == .definition && editor.canRemoveSelection(in: commandSection)
+        editsDefinition && pane.section != nil && editor.canRemoveSelection(in: commandSection)
     }
 
     internal func removeSelectedRows() {
@@ -413,7 +452,7 @@ internal final class CreateTableDraft: ObservableObject {
     }
 
     private func reportIncomplete(_ messages: [String], on coordinator: MainContentCoordinator) {
-        AlertHelper.showErrorSheet(
+        AlertHelper.showError(
             title: String(localized: "Some Changes Are Incomplete"),
             message: messages.joined(separator: "\n"),
             window: coordinator.contentWindow
@@ -422,9 +461,9 @@ internal final class CreateTableDraft: ObservableObject {
 
     private func reportPreviewFailure(_ error: any Error, on coordinator: MainContentCoordinator) {
         Self.logger.error("Create Table preview failed: \(error.publicLogShape, privacy: .public)")
-        AlertHelper.showErrorSheet(
-            title: String(localized: "Preview SQL"),
-            message: error.localizedDescription,
+        AlertHelper.showError(
+            error,
+            title: String(localized: "Couldn't Preview the SQL"),
             window: coordinator.contentWindow
         )
     }
@@ -528,11 +567,13 @@ internal final class CreateTableDraft: ObservableObject {
             )
         } catch let incomplete as CreateTableIncompleteError {
             openCreatedTable(name, in: scope, showStructure: true, coordinator: coordinator)
-            AlertHelper.showErrorSheet(
-                title: String(localized: "Table Created with Errors"),
-                message: incomplete.message,
-                recoverySuggestion: String(
+            AlertHelper.showError(
+                ErrorPresentation(
+                    title: String(localized: "Table Created with Errors"),
+                    message: incomplete.message,
+                    recoverySuggestion: String(
                     localized: "The table exists, but a statement after CREATE TABLE failed. Finish the change in its Structure tab."
+                )
                 ),
                 window: coordinator.contentWindow
             )
@@ -568,8 +609,8 @@ internal final class CreateTableDraft: ObservableObject {
     }
 
     private func reportFailure(_ message: String, on coordinator: MainContentCoordinator) {
-        AlertHelper.showErrorSheet(
-            title: String(localized: "Create Table Failed"),
+        AlertHelper.showError(
+            title: String(localized: "Couldn't Create the Table"),
             message: message,
             window: coordinator.contentWindow
         )
@@ -577,9 +618,9 @@ internal final class CreateTableDraft: ObservableObject {
 }
 
 extension CreateTableDraft: ActiveGridModelProviding {
-    // The section holding the selection while the Definition page is on screen; a driver's form has no grid.
+    // The grid of the definitions on screen; a driver's form and the statement have none.
     var activeGridModel: DataGridModel? {
-        guard editsDefinition, pane == .definition else { return nil }
-        return editor.focusedModel ?? editor.adapter(for: .columns).model
+        guard editsDefinition, let section = pane.section else { return nil }
+        return editor.adapter(for: section).model
     }
 }

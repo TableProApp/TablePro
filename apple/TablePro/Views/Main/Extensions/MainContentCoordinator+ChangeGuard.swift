@@ -22,8 +22,8 @@ extension MainContentCoordinator {
         confirmDiscard(forTab: tabId, action: action, completion: completion)
     }
 
-    // The tab is fixed before the alert, since the selection can move while it is up. Its rows go back to their
-    // originals with the edits: a reload that is refused, fails or never runs would leave edited values on screen untracked (#2667).
+    // The tab is fixed before the alert, since the selection can move while it is up. On Don't Save its rows go back to
+    // their originals with the edits: a reload that is refused, fails or never runs would leave edited values on screen untracked (#2667).
     private func confirmDiscard(
         forTab tabId: UUID?,
         action: DiscardAction,
@@ -42,8 +42,8 @@ extension MainContentCoordinator {
         }
 
         Task {
-            let confirmed = await confirmDiscardChanges(action: action, window: contentWindow)
-            guard confirmed else {
+            let outcome = await resolveUnsavedChanges(forTab: tabId, action: action)
+            guard outcome.proceeds else {
                 completion(false)
                 return
             }
@@ -52,9 +52,9 @@ extension MainContentCoordinator {
                     completion(false)
                     return
                 }
-                rowEditingCoordinator.restoreRowBufferToOriginals(forTab: tabId)
+                if outcome == .discard { rowEditingCoordinator.restoreRowBufferToOriginals(forTab: tabId) }
             }
-            manager.clearChangesAndUndoHistory()
+            if outcome == .discard { manager.clearChangesAndUndoHistory() }
             completion(true)
         }
     }

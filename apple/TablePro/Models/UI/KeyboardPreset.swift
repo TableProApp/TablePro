@@ -103,9 +103,10 @@ struct KeyboardPreset: Decodable, Equatable, Identifiable, Sendable {
     }
 
     // Static filters only: the recorder's gate and the reserved keys. System hotkeys are the user's, so applying checks them.
-    func macBindings(keyCode lookup: (Character) -> UInt16?) -> [(action: ShortcutAction, key: BoundKey)] {
+    func macBindings(keyCode lookup: ((Character) -> UInt16?)? = nil) -> [(action: ShortcutAction, key: BoundKey)] {
         macRows.compactMap { row in
-            guard let key = row.chord.boundKey(keyCode: lookup),
+            let resolved = if let lookup { row.chord.boundKey(keyCode: lookup) } else { row.chord.boundKey }
+            guard let key = resolved,
                   row.action.accepts(key),
                   ShortcutAction.reservedConflict(for: key, context: row.action.context) == nil else { return nil }
             return (row.action, key)
@@ -145,10 +146,10 @@ struct PresetChord: Hashable, Sendable {
     }
 
     var boundKey: BoundKey? {
-        boundKey(keyCode: KeyboardLayout.keyCode(for:))
+        boundKey(keyCode: { KeyboardLayout.keyCode(for: $0, command: command) })
     }
 
-    // nil for a key a Mac keyboard lacks (Insert, F13 and up) or a character the layout cannot type.
+    // nil for a key a Mac keyboard lacks (Insert, F13 and up). The layout lookup places a character the layout lacks at its US key.
     func boundKey(keyCode lookup: (Character) -> UInt16?) -> BoundKey? {
         let code: UInt16?
         if let named = Self.namedKeys[key] {
@@ -193,7 +194,7 @@ extension KeyboardSettings {
     func applying(
         _ preset: KeyboardPreset,
         isSystemHotkey: (BoundKey) -> Bool,
-        keyCode lookup: (Character) -> UInt16? = KeyboardLayout.keyCode(for:)
+        keyCode lookup: ((Character) -> UInt16?)? = nil
     ) -> KeyboardSettings {
         var next = self
         for (action, key) in preset.macBindings(keyCode: lookup) where !isSystemHotkey(key) {
@@ -214,7 +215,7 @@ extension KeyboardSettings {
     // A row a system hotkey kept out may be missing, so the closest preset holding every override wins; nil reads as Custom.
     func appliedPreset(
         in catalog: KeyboardPresetCatalog,
-        keyCode lookup: (Character) -> UInt16? = KeyboardLayout.keyCode(for:)
+        keyCode lookup: ((Character) -> UInt16?)? = nil
     ) -> KeyboardPreset.ID? {
         let overrides = shortcuts.filter { ShortcutAction(rawValue: $0.key) != nil }
         guard !overrides.isEmpty else { return nil }

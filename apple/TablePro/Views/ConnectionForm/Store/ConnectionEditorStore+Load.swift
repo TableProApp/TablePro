@@ -13,6 +13,13 @@ import TableProUtilities
 
 extension ConnectionEditorStore {
     func load(_ request: Request) {
+        // A secret a pull landed is for where the core's file points, which the library may not have read yet; read
+        // first, so the profiles the context lists are the ones the record names.
+        var reading: DialedSecrets.Reading?
+        if case .edit(let id) = request {
+            DialedSecrets.readLandingsBack(for: id, storage: storage)
+            reading = DialedSecrets.reading(for: id, storage: storage)
+        }
         context = makeContext()
         switch request {
         case .new(_, let parsedURL):
@@ -21,7 +28,7 @@ extension ConnectionEditorStore {
             if let parsedURL {
                 var imported = draft
                 imported.apply(parsedURL, traits: traits, policy: .newConnection)
-                draft = ConnectionEditorEngine.normalized(imported, traits)
+                draft = ConnectionEditorEngine.normalized(imported, traits, context)
             }
         case .edit(let id):
             isLibraryUnreadable = storage.isLibraryUnreadable
@@ -40,9 +47,26 @@ extension ConnectionEditorStore {
             let reads = storage.recordingSecretReads {
                 secrets = readSecrets(of: record)
             }
+            // One that landed during the read may belong to another destination than the record shows: none is shown.
+            if let reading, DialedSecrets.landed(since: reading, storage: storage) {
+                secrets = .none
+            }
             unreadableSecretKeys = reads.unreadable
             loadedSecrets = reads.loaded
             draft = ConnectionDraft.loaded(from: record, secrets: secrets, traits: traits)
+            if let reading {
+                let ssh: [SecretWritePlan.Item] = [.sshPassword, .sshKeyPassphrase, .totpSecret]
+                // A plain-text copy an unfinished Keychain migration left is part of the record Test dials, and Save
+                // moves it to the Keychain: no item was read for it.
+                let plaintext = traits.declaredSecureFieldIds.filter { fieldId in
+                    let copy = record.additionalFields[fieldId] ?? ""
+                    return !copy.isEmpty && secrets.pluginSecureFields[fieldId] == copy
+                }.map { SecretWritePlan.Item.pluginField($0) }
+                var linked = false
+                if case .profile = record.sshTunnelMode { linked = true }
+                noteSecretsRead(checkedSecretItems.filter { !ssh.contains($0) && !plaintext.contains($0) }, at: reading)
+                noteSecretsRead(ssh, at: reading, fromConnection: !linked)
+            }
             baseline = draft
             loadedRecord = record
             baselineEdits = ConnectionEditorEngine.edits(draft, traits, originalTraits: originalTraits, context)
@@ -93,9 +117,75 @@ extension ConnectionEditorStore {
         return secrets
     }
 
+    // The secrets a connect reads through `DialedSecrets`. The rest have no sealed destination and stay with their
+    // record wherever it goes (core ADR 0114).
+    var checkedSecretItems: [SecretWritePlan.Item] {
+        [.password, .sshPassword, .sshKeyPassphrase, .totpSecret, .sslClientKeyPassphrase]
+            + traits.declaredSecureFieldIds.map { .pluginField($0) }
+    }
+
+    func noteSecretsRead(
+        _ items: [SecretWritePlan.Item],
+        at reading: DialedSecrets.Reading,
+        fromConnection: Bool = true
+    ) {
+        for item in items {
+            let read = !ConnectionEditorEngine.secretValue(item, in: draft).isEmpty
+            secretReadings[item] = read ? SecretReading(reading: reading, fromConnection: fromConnection) : nil
+        }
+    }
+
+    // A field the person changed holds their own value from then on, even when they type the read one again. A cleared
+    // field's mark goes once it holds a value.
+    func forgetSecretReadings(changedFrom old: ConnectionDraft, to new: ConnectionDraft) {
+        for item in Array(secretReadings.keys)
+        where ConnectionEditorEngine.secretValue(item, in: old) != ConnectionEditorEngine.secretValue(item, in: new) {
+            secretReadings[item] = nil
+        }
+        let filled = context.clearedSecrets.filter { !ConnectionEditorEngine.secretValue($0, in: new).isEmpty }
+        if !filled.isEmpty {
+            context.clearedSecrets.subtract(filled)
+        }
+    }
+
+    // A read secret that reads as missing leaves its field, which notes why, so a value Test and Save no longer use
+    // never looks used. While the field stays empty it is no edit: the window has nothing more to save, and Save
+    // deletes its item only when the record no longer uses it. Undo keeps its steps: a read value it brings back
+    // comes with its reading and is checked again.
+    func clearSecretsReadingAsMissing() {
+        let missing = secretsReadingAsMissing()
+        guard !missing.isEmpty else { return }
+        var next = draft
+        for item in missing {
+            ConnectionEditorEngine.setSecretValue(item, to: "", in: &next)
+        }
+        context.clearedSecrets.formUnion(missing)
+        commit(next)
+    }
+
+    // A secret read here reads as missing once the library points its connection elsewhere than it did at the read,
+    // or one of its secrets landed since, as at connect: the person sees the old settings, and Test dials them over
+    // the profiles as they stand now. A value the person typed is theirs and goes where the editor points.
+    func secretsReadingAsMissing() -> Set<SecretWritePlan.Item> {
+        Set(secretReadings.compactMap { item, read in
+            DialedSecrets.holds(read.reading, storage: storage) ? nil : item
+        })
+    }
+
+    // A profile the person edited or deleted in this window moved the connection on their word, so what the form
+    // shows goes where they pointed it, unless a secret landed in the meantime.
+    func renewSecretReadings() {
+        guard !isNew, teamCopy == nil else { return }
+        let reading = DialedSecrets.reading(for: connectionId, storage: storage)
+        for (item, read) in secretReadings where !DialedSecrets.landed(since: read.reading, storage: storage) {
+            secretReadings[item]?.reading = reading
+        }
+    }
+
     func makeContext() -> EditorContext {
         var context = EditorContext()
         context.isNew = isNew
+        context.isTeamCopy = teamCopy != nil
         context.originalType = self.context.originalType
         context.savedName = self.context.savedName
         context.participatesInSync = self.context.participatesInSync
@@ -109,12 +199,18 @@ extension ConnectionEditorStore {
         context.sshProfiles = sshStorage.loadProfiles()
         context.sshProfilesLoadFailed = sshStorage.lastLoadFailed
         context.sshConfigEntries = self.context.sshConfigEntries
+        context.clearedSecrets = self.context.clearedSecrets
         return context
     }
 
+    // Every change to the library or its profiles comes through here. The profile sheet's own save moves the
+    // connection on the person's word, so its readings are renewed before the check, once the sheet is done.
     func refreshContext() {
         context = makeContext()
         refreshDerivedState()
+        if sshProfileSheet == nil {
+            clearSecretsReadingAsMissing()
+        }
     }
 
     // The config parse runs off the main thread; the matching host is picked once the entries arrive.
@@ -181,7 +277,9 @@ extension ConnectionEditorStore {
         else { return }
         var next = draft
         next.credentials.mode = .inline
+        var reading: DialedSecrets.Reading?
         if !isNew, let refreshed = storage.loadConnection(id: connectionId) {
+            reading = DialedSecrets.reading(for: connectionId, storage: storage)
             let reads = storage.recordingSecretReads {
                 next.credentials.username = refreshed.username
                 next.credentials.promptsForPassword = refreshed.promptForPassword
@@ -198,6 +296,9 @@ extension ConnectionEditorStore {
             loadedRecord?.takeSignIn(from: refreshed)
         }
         commit(next)
+        if let reading {
+            noteSecretsRead([.password], at: reading)
+        }
     }
 
     // Storage turns a deleted profile's links inline with its secrets: adopt that. A profile never on this Mac stays linked.
@@ -215,6 +316,7 @@ extension ConnectionEditorStore {
         next.ssh.profileId = nil
         next.ssh.profileSnapshot = nil
         next.ssh.populateFields(from: config, configEntries: context.sshConfigEntries)
+        let reading = DialedSecrets.reading(for: connectionId, storage: storage)
         let reads = storage.recordingSecretReads {
             next.ssh.storedPasswordState = storage.sshPasswordState(for: connectionId)
             next.ssh.storedKeyPassphraseState = storage.keyPassphraseState(for: connectionId)
@@ -227,6 +329,7 @@ extension ConnectionEditorStore {
         unreadableSecretKeys.formUnion(reads.unreadable)
         loadedSecrets.merge(reads.loaded) { _, fresh in fresh }
         commit(next)
+        noteSecretsRead([.sshPassword, .sshKeyPassphrase, .totpSecret], at: reading)
     }
 
     // The baseline stays where load put it: moving it would make every untouched field look edited and revert the change.
@@ -340,4 +443,11 @@ private extension DatabaseConnection {
             additionalFields[key] = other.additionalFields[key]
         }
     }
+}
+
+// A secret a read put in the draft, until the person changes the field.
+struct SecretReading {
+    var reading: DialedSecrets.Reading
+    // False for an SSH secret read from the linked profile's item, which a switch to Inline carries to the connection's.
+    let fromConnection: Bool
 }

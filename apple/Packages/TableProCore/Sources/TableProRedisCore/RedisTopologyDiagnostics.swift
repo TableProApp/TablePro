@@ -13,6 +13,19 @@ public enum RedisServerMode: String, Sendable {
     case cluster
 }
 
+public struct RedisServerRelease: Sendable, Equatable {
+    public let product: String
+    public let version: String?
+    // What version checks read: Valkey keeps the Redis release it is compatible with here.
+    public let redisVersion: String?
+
+    public init(product: String, version: String?, redisVersion: String?) {
+        self.product = product
+        self.version = version
+        self.redisVersion = redisVersion
+    }
+}
+
 public enum RedisServerInfo {
     public static func value(_ key: String, in info: String) -> String? {
         for line in info.components(separatedBy: .newlines) {
@@ -24,6 +37,16 @@ public enum RedisServerInfo {
     }
 
     public static func version(from info: String) -> String? { value("redis_version", in: info) }
+
+    // Valkey answers with its own name and version beside the Redis release it is compatible with.
+    public static func release(from info: String) -> RedisServerRelease {
+        let redisVersion = version(from: info).flatMap { $0.isEmpty ? nil : $0 }
+        if value("server_name", in: info) == "valkey",
+           let valkeyVersion = value("valkey_version", in: info), !valkeyVersion.isEmpty {
+            return RedisServerRelease(product: "Valkey", version: valkeyVersion, redisVersion: redisVersion)
+        }
+        return RedisServerRelease(product: "Redis", version: redisVersion, redisVersion: redisVersion)
+    }
 
     /// Valkey 8 and later write `server_mode` unless `extended-redis-compatibility` is on, so a
     /// Sentinel port or a cluster node reporting only that line would otherwise pass as Standalone.

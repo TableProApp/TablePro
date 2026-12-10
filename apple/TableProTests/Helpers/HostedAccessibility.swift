@@ -76,6 +76,23 @@ enum HostedAccessibility {
         AXUIElementPerformAction(element, kAXPressAction as CFString)
     }
 
+    // A key the window offers to its key equivalents, as a press of Return or Escape reaches a sheet's buttons.
+    static func performKeyEquivalent(_ characters: String, keyCode: UInt16, in window: NSWindow) -> Bool {
+        guard let event = NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            characters: characters,
+            charactersIgnoringModifiers: characters,
+            isARepeat: false,
+            keyCode: keyCode
+        ) else { return false }
+        return window.performKeyEquivalent(with: event)
+    }
+
     private static func children(_ attribute: String, of element: AXUIElement) -> [AXUIElement] {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return [] }

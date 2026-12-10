@@ -16,11 +16,11 @@ use crate::api::ids::{
 };
 use crate::api::scopes::{LineageEpoch, Role, ScopePolicies};
 use crate::api::state::{
-    ApprovalDecision, ApprovalRow, BaseRow, BindingRow, ConflictRow, DeferredRow, DeletedHistoryRow, HeldReason,
-    HeldRow, Holder, KeyComparisonRow, KeyDevicePinRow, KeyEnvelopeRow, KeyObjectRow, KeyPendingRow, KeyPinRow,
-    KeyVersionRow, KeyVersionState, LeftBehindRow, LegacyMirrorRow, MovePhase, MoveRow, OutboxRow, PendingFlow,
-    Provider, PushWait, RefusedRow, Row, ScopeRow, Served, Standing, StandingRow, StoppedCause, StoreRow,
-    StoresKindRow, Table,
+    ApprovalDecision, ApprovalRow, BaseRow, BindingRow, ConflictRow, DeferredRow, DeletedHistoryRow, FloorCopy,
+    HeldReason, HeldRow, Holder, KeyComparisonRow, KeyDevicePinRow, KeyEnvelopeRow, KeyObjectRow, KeyPendingRow,
+    KeyPinRow, KeyVersionRow, KeyVersionState, LeftBehindRow, LegacyMirrorRow, MovePhase, MoveRow, OutboxRow,
+    PendingFlow, Provider, PushWait, RefusedRow, Row, ScopeRow, SealedFloorRow, SealedIdRow, SealedMarkRow, SentRecord,
+    Served, Standing, StandingRow, StoppedCause, StoreRow, StoresKindRow, Table, ZoneDeletionRow,
 };
 use crate::api::transport::{DeletedReason, PulledRecord, ServiceMeta};
 
@@ -460,7 +460,7 @@ pub(crate) fn columns(row: &Row) -> Vec<u8> {
         Row::Store(row) => {
             out.bytes(row.generation.as_bytes()).int(row.sequence);
         }
-        Row::StoresKind(_) | Row::DeletedHistory(_) => {}
+        Row::StoresKind(_) | Row::DeletedHistory(_) | Row::ZoneDeletion(_) => {}
         Row::Base(row) | Row::PendingBase(row) => base_columns(&mut out, row),
         Row::Standing(row) => {
             out.text(name_of(&STANDINGS, row.standing));
@@ -491,6 +491,23 @@ pub(crate) fn columns(row: &Row) -> Vec<u8> {
         }
         Row::LeftBehind(row) => {
             out.bytes(&row.digest);
+        }
+        Row::SealedFloor(row) => {
+            let copy = row.copy.as_ref();
+            out.maybe(copy.map(|copy| copy.kv), |out, kv| out.int(u64::from(kv.get())))
+                .maybe(copy.map(|copy| copy.rv), |out, rv| out.int(u64::from(rv.get())))
+                .flag(copy.is_some_and(|copy| copy.wrote))
+                .flag(copy.is_some_and(|copy| copy.deleted))
+                .maybe(row.sent, |out, sent| out.bytes(&sent_bytes(sent)))
+                .maybe(copy.and_then(|copy| copy.fields.as_ref()), Writer::json);
+        }
+        Row::SealedId(row) => {
+            out.text(row.kind.as_str())
+                .text(&row.local_id)
+                .int(u64::from(row.root.get()));
+        }
+        Row::SealedMark(row) => {
+            out.bytes(row.epoch.0.as_bytes());
         }
         Row::Move(row) => {
             out.maybe(row.from, |out, from| out.text(provider_name(from)))
@@ -540,6 +557,48 @@ fn scope_columns(out: &mut Writer, row: &ScopeRow) {
         .flag(row.rotation_due)
         .flag(row.caught_up)
         .maybe(row.push_wait, |out, wait| out.bytes(&push_wait_bytes(wait)));
+}
+
+// `kv` and `rv` are null together, and then so are the flags and the fields: the row holds only a write in flight.
+fn floor_row(key: RecordKey, read: &mut Reader<'_>) -> Result<SealedFloorRow, StateError> {
+    let kv = read.maybe(|bytes| version(int(bytes)?))?;
+    let rv = read.maybe(|bytes| version(int(bytes)?))?;
+    let wrote = read.flag("floor wrote")?;
+    let deleted = read.flag("floor deleted")?;
+    let sent = read.maybe(sent)?;
+    let fields = read.maybe(json)?;
+    let copy = match (kv, rv) {
+        (Some(kv), Some(rv)) => Some(FloorCopy {
+            kv,
+            rv,
+            wrote,
+            deleted,
+            fields,
+        }),
+        (None, None) if !wrote && !deleted && fields.is_none() => None,
+        _ => return Err(malformed("sealed floor")),
+    };
+    Ok(SealedFloorRow { key, copy, sent })
+}
+
+// A sealed write in flight: its `kv`, its `rv` and its plaintext's digest.
+fn sent_bytes(sent: SentRecord) -> Vec<u8> {
+    let mut out = Writer::default();
+    out.int(u64::from(sent.kv.get()))
+        .int(u64::from(sent.rv.get()))
+        .bytes(&sent.digest);
+    out.finish()
+}
+
+fn sent(bytes: &[u8]) -> Result<SentRecord, StateError> {
+    let mut read = Reader::new(bytes);
+    let sent = SentRecord {
+        kv: version(read.int("sent kv")?)?,
+        rv: version(read.int("sent rv")?)?,
+        digest: read.fixed("sent digest")?,
+    };
+    read.end()?;
+    Ok(sent)
 }
 
 // The wait's name, then for an account choice the count of changes left unsent.
@@ -596,7 +655,7 @@ fn kinds(bytes: &[u8]) -> Result<Vec<KindName>, StateError> {
 fn approval_columns(out: &mut Writer, row: &ApprovalRow) {
     out.json(&row.pulled);
     match &row.decision {
-        ApprovalDecision::Waiting => out.text("waiting").null(),
+        ApprovalDecision::Waiting { kept } => out.text("waiting").maybe(kept.as_ref(), Writer::json),
         ApprovalDecision::Approved => out.text("approved").null(),
         ApprovalDecision::Rejected { local } => out.text("rejected").json(local),
     };
@@ -769,6 +828,20 @@ pub(crate) fn decode(table: Table, key: &[u8], columns: &[u8]) -> Result<Row, St
             key: record_key(&mut keys)?,
             digest: read.fixed("left behind digest")?,
         }),
+        Table::ZoneDeletions => Row::ZoneDeletion(ZoneDeletionRow {
+            key: record_key(&mut keys)?,
+        }),
+        Table::SealedFloors => Row::SealedFloor(floor_row(record_key(&mut keys)?, &mut read)?),
+        Table::SealedIds => Row::SealedId(SealedIdRow {
+            wire_id: keys.text("wire id")?,
+            kind: kind(read.present("sealed kind")?)?,
+            local_id: read.text("local id")?,
+            root: version(read.int("id root")?)?,
+        }),
+        Table::SealedMarks => Row::SealedMark(SealedMarkRow {
+            scope: scope(keys.present("scope")?)?,
+            epoch: EpochId(uuid(read.present("mark epoch")?)?),
+        }),
         Table::Moves => Row::Move(MoveRow {
             from: read.maybe(|bytes| provider(&text(bytes)?))?,
             target: provider(&read.text("move target")?)?,
@@ -837,7 +910,7 @@ fn base_row(key: RecordKey, read: &mut Reader<'_>) -> Result<BaseRow, StateError
 fn approval_row(key: RecordKey, field: String, read: &mut Reader<'_>) -> Result<ApprovalRow, StateError> {
     let pulled = json(read.present("pulled value")?)?;
     let decision = match (read.text("decision")?.as_str(), read.maybe(json)?) {
-        ("waiting", None) => ApprovalDecision::Waiting,
+        ("waiting", kept) => ApprovalDecision::Waiting { kept },
         ("approved", None) => ApprovalDecision::Approved,
         ("rejected", Some(local)) => ApprovalDecision::Rejected { local },
         _ => return Err(malformed("approval decision")),
@@ -942,6 +1015,9 @@ fn pending_flow(text: &str) -> Result<PendingFlow, StateError> {
     let bad = |_| malformed("pending flow");
     Ok(match name {
         "rotation" => PendingFlow::AccountRotation {
+            av: version(value.parse::<u64>().map_err(|_| malformed("pending flow"))?)?,
+        },
+        "owed" => PendingFlow::OwedTeamSteps {
             av: version(value.parse::<u64>().map_err(|_| malformed("pending flow"))?)?,
         },
         "approval" => PendingFlow::Approval {

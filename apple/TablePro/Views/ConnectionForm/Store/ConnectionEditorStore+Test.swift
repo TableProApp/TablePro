@@ -19,19 +19,13 @@ enum ConnectionTestState: Equatable {
 }
 
 struct ConnectionTestSuccess: Equatable {
-    let typeName: String
-    let serverVersion: String?
+    // "PostgreSQL 17.2", or the connection type when the server named nothing.
+    let serverName: String
     let elapsedMilliseconds: Int
     let warning: String?
 
     var summary: String {
-        if let serverVersion, !serverVersion.isEmpty {
-            return String(
-                format: String(localized: "Connected to %1$@ %2$@ in %3$lld ms"),
-                typeName, serverVersion, Int64(elapsedMilliseconds)
-            )
-        }
-        return String(format: String(localized: "Connected to %1$@ in %2$lld ms"), typeName, Int64(elapsedMilliseconds))
+        String(format: String(localized: "Connected to %1$@ in %2$lld ms"), serverName, Int64(elapsedMilliseconds))
     }
 }
 
@@ -56,7 +50,7 @@ enum ConnectionTestFailureStep: Equatable {
     var suggestion: String? {
         switch self {
         case .tunnel:
-            return String(localized: "Check the settings in SSH & Proxies.")
+            return String(localized: "Check the settings on the Network tab.")
         case .tls:
             return String(localized: "Check the SSL mode and certificates in SSL/TLS.")
         case .authentication:
@@ -75,8 +69,17 @@ struct ConnectionTestFailure: Equatable {
     let recoverySuggestion: String?
     let recoveryAction: ConnectionRecoveryAction?
     let testedConnection: DatabaseConnection?
+    var title: String?
 
-    var summary: String { step.headline }
+    var summary: String { title ?? step.headline }
+
+    // A question to answer before the connection can work, so its button shows beside the status.
+    var asksFirst: Bool {
+        switch recoveryAction {
+        case .installPlugin, .signIn: return true
+        default: return false
+        }
+    }
 
     var suggestion: String? {
         if let recoverySuggestion, !recoverySuggestion.isEmpty { return recoverySuggestion }
@@ -112,26 +115,28 @@ extension ConnectionEditorStore {
 
     func test() {
         revealAllIssues()
+        // The person sees what Test signs in without before it starts.
+        clearSecretsReadingAsMissing()
         guard canTest else { return }
         let runId = UUID()
         let testId = UUID()
         let record = testRecord(testId: testId)
         // A linked profile owns the decision, so a profile set to ask every time asks here too.
         let prompts = ConnectionCredentialResolver.promptsForPassword(record)
-        let password = draft.credentials.password
-        let receipt = persistTestSecrets(for: testId, prompts: prompts)
+        let receipt = persistTestSecrets(of: draft, for: testId, prompts: prompts)
         pendingTestReceipts[testId] = receipt
 
         let context = TestContext(
             runId: runId,
             record: record,
-            password: password,
+            password: draft.credentials.password,
             prompts: prompts,
             sshPassword: draft.usesSSHServer && draft.ssh.profileId == nil ? draft.ssh.password : nil,
             displayName: effectiveName,
             isAPIToken: traits.connectionMode == .apiOnly,
             signInFields: draft.fieldValues,
-            typeName: traits.displayName
+            typeName: traits.displayName,
+            readings: secretReadings
         )
         testState = .running
         var run = TestRun(
@@ -177,6 +182,8 @@ extension ConnectionEditorStore {
         let isAPIToken: Bool
         let signInFields: [String: String]
         let typeName: String
+        // What Test took from a read, checked again right before the dial.
+        let readings: [SecretWritePlan.Item: SecretReading]
     }
 
     private func isCurrent(_ runId: UUID) -> Bool {
@@ -206,13 +213,21 @@ extension ConnectionEditorStore {
             }
         }
 
+        // Nothing suspends from here to where `testConnection` takes the SSH profile as it stands.
+        guard let moved = withdrawMovedReads(context.readings, stagedFor: testId) else {
+            endRun(context, testId: testId, state: .idle)
+            return
+        }
+        if moved.contains(.password) {
+            passwordOverride = nil
+        }
         let clock = ContinuousClock()
         let start = clock.now
         do {
             // No sign-in consent: the person is looking at the settings Test signs in with.
             let result = try await services.databaseManager.testConnection(
                 context.record,
-                sshPassword: context.sshPassword,
+                sshPassword: moved.contains(.sshPassword) ? nil : context.sshPassword,
                 passwordOverride: passwordOverride
             )
             let elapsed = start.duration(to: clock.now)
@@ -222,8 +237,7 @@ extension ConnectionEditorStore {
                     AccessibilityAnnouncement.post(String(format: String(localized: "Connected with a warning. %@"), warning))
                 }
                 endRun(context, testId: testId, state: .succeeded(ConnectionTestSuccess(
-                    typeName: context.typeName,
-                    serverVersion: result.serverVersion,
+                    serverName: result.server.map { ServerIdentityPresentation($0).text } ?? context.typeName,
                     elapsedMilliseconds: milliseconds,
                     warning: result.warning
                 )))
@@ -255,20 +269,22 @@ extension ConnectionEditorStore {
         testState = run.fingerprint == current ? state : .idle
     }
 
-    // The existing routing: sign-in offer, plugin install, plugin diagnostic, then an inline failure naming its step.
+    // A sign-in or a missing driver is a question the footer asks; a plugin diagnostic opens its sheet.
     private func routeTestFailure(_ error: Error, context: TestContext) async {
         let testId = context.record.id
         if let provider = ConnectionSignInRegistry.provider(for: error, fields: context.signInFields) {
-            endRun(context, testId: testId, state: .idle)
-            guard !isClosing else { return }
-            if await ConnectionSignInPrompt.offer(provider, for: error, fields: context.signInFields, window: window ?? NSApp.keyWindow) {
-                test()
+            // Only the run on screen decides which sign-in the button runs; a late one is dropped with its result.
+            if isCurrent(context.runId) {
+                pendingSignIn = PendingSignIn(provider: provider, error: error, fields: context.signInFields)
             }
-            return
-        }
-        if case PluginError.pluginNotInstalled = error {
-            endRun(context, testId: testId, state: .idle)
-            pluginInstallConnection = context.record
+            endRun(context, testId: testId, state: .failed(ConnectionTestFailure(
+                step: .authentication,
+                message: provider.message(context.signInFields),
+                recoverySuggestion: nil,
+                recoveryAction: .signIn(provider.kind),
+                testedConnection: context.record,
+                title: provider.title
+            )))
             return
         }
         if let item = PluginDiagnosticItem.classify(error: error, connection: context.record, username: context.record.username) {
@@ -281,14 +297,15 @@ extension ConnectionEditorStore {
 
     static func failure(for error: Error, connection: DatabaseConnection) -> ConnectionTestFailure {
         let step = failureStep(for: error, transport: connection.activeTunnelKind)
-        if let action = ConnectionFailureClassifier.recoveryAction(for: error), action != .editConnection {
+        if let action = ConnectionFailureClassifier.recoveryAction(for: error), !action.editsConnection {
             let info = ConnectionFailureClassifier.info(for: error)
             return ConnectionTestFailure(
                 step: step,
                 message: readable([info.message, info.failureReason].compactMap { $0 }.joined(separator: "\n\n")),
                 recoverySuggestion: info.recoverySuggestion,
                 recoveryAction: action,
-                testedConnection: connection
+                testedConnection: connection,
+                title: info.title
             )
         }
         return ConnectionTestFailure(
@@ -357,7 +374,43 @@ extension ConnectionEditorStore {
               let action = failure.recoveryAction,
               let connection = failure.testedConnection
         else { return }
-        ConnectionRecoveryPerformer.perform(action, for: connection)
+        switch action {
+        case .installPlugin:
+            let driverName = PluginManager.registryDisplayName(of: connection.type)
+            recoveryActivity.installDriver(for: connection.type, driverName: driverName) { [weak self] outcome in
+                self?.finishTestRecovery(outcome, failureTitle: String(
+                    format: String(localized: "Couldn't Install the %@ Driver"),
+                    driverName
+                ), connection: connection)
+            }
+        case .signIn:
+            guard let pending = pendingSignIn else { return }
+            recoveryActivity.signIn(
+                pending.provider,
+                error: pending.error,
+                fields: pending.fields,
+                window: window ?? NSApp.keyWindow
+            ) { [weak self] outcome in
+                self?.finishTestRecovery(outcome, failureTitle: pending.provider.failureTitle, connection: connection)
+            }
+        default:
+            ConnectionRecoveryPerformer.perform(action, for: connection)
+        }
+    }
+
+    // Done means Test again; a failure stays in the footer under its own title.
+    private func finishTestRecovery(_ outcome: ConnectionPaneActivity.Outcome, failureTitle: String, connection: DatabaseConnection) {
+        switch outcome {
+        case .finished:
+            pendingSignIn = nil
+            test()
+        case .cancelled:
+            break
+        case .failed(let error):
+            var failure = Self.failure(for: error, connection: connection)
+            failure.title = failureTitle
+            testState = .failed(failure)
+        }
     }
 
     // Test loads extensions for real, so it clears the approval a connect does, lent to the throwaway id.
@@ -373,14 +426,30 @@ extension ConnectionEditorStore {
         return true
     }
 
+    // A read the library moved away from while Test prepared reads as missing: its staged copy goes before the dial.
+    // Nil when one is still there after its delete, read as the dial would read it: the test must not dial.
+    func withdrawMovedReads(
+        _ readings: [SecretWritePlan.Item: SecretReading],
+        stagedFor testId: UUID
+    ) -> Set<SecretWritePlan.Item>? {
+        let moved = Set(readings.compactMap { item, read in
+            DialedSecrets.holds(read.reading, storage: storage) ? nil : item
+        })
+        let staged = moved.filter { pendingTestReceipts[testId]?.items.contains($0) == true }
+        for item in staged {
+            deleteSecret(item, for: testId)
+        }
+        return staged.contains { storedSecret($0, for: testId) != nil } ? nil : moved
+    }
+
     // A test's copies never leave this Mac, whatever the password sync setting says.
-    private func persistTestSecrets(for testId: UUID, prompts: Bool) -> TestSecretReceipt {
+    private func persistTestSecrets(of draft: ConnectionDraft, for testId: UUID, prompts: Bool) -> TestSecretReceipt {
         var receipt = TestSecretReceipt(testId: testId)
         func write(_ item: SecretWritePlan.Item, _ value: String) {
             writeSecret(item, value: value, for: testId)
             receipt.items.append(item)
         }
-        let draft = ConnectionEditorEngine.normalized(self.draft, traits)
+        let draft = ConnectionEditorEngine.normalized(draft, traits, context)
         _ = storage.stagingSecretEdits(for: testId, deviceOnly: true) {
             if !draft.credentials.password.isEmpty, !prompts {
                 write(.password, draft.credentials.password)

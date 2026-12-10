@@ -40,6 +40,9 @@ extension MainContentCoordinator {
            let resolvedTab = tabManager.tabs.first(where: { $0.id == tabId }) {
             tab = resolvedTab
         }
+        if adoptCatalogKind(tabId: tabId), let kindedTab = tabManager.tabs.first(where: { $0.id == tabId }) {
+            tab = kindedTab
+        }
 
         let hint = PluginManager.shared.defaultSortHint(for: connection.type, table: tableName)
         guard firstLoadNeedsSchemaColumns(for: tab, hint: hint) else {

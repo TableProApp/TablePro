@@ -5,10 +5,8 @@
 
 import SwiftUI
 
-/// The conversation in one scroll view, newest at the bottom, following the reply while the reader is at the end.
 struct AIChatTranscriptView: View {
     @ObservedObject var viewModel: AIChatViewModel
-    let contentWidth: ChatContentWidth
 
     @State private var tracker = ChatScrollTracker()
     @State private var isPinned = true
@@ -18,27 +16,32 @@ struct AIChatTranscriptView: View {
     private static let bottomAnchorID = "chat.bottom.anchor"
     private static let viewportSpace = "chat.viewport"
     private static let contentSpace = "chat.content"
-    /// How close to the end still counts as at the end, so a reader a few points short is still followed.
     private static let bottomTolerance: CGFloat = 24
 
     var body: some View {
         let rows = ChatTranscriptRow.rows(for: viewModel.messages)
+        let toolCalls = ChatToolCallIndex(turns: viewModel.messages)
         ZStack(alignment: .bottom) {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 0) {
                         LazyVStack(spacing: 0) {
                             ForEach(rows) { row in
-                                messageView(for: row.message)
+                                messageView(for: row)
                                     .padding(.top, row.followsReply ? 20 : 4)
                                     .padding(.bottom, 4)
                                     .id(row.message.id)
                             }
                         }
+                        if let failure {
+                            AIChatFailureRow(failure: failure)
+                                .padding(.top, 4)
+                        }
                         bottomEdge(scrollToBottom: { proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom) })
                     }
                     .coordinateSpace(name: Self.contentSpace)
-                    .chatColumn(contentWidth)
+                    .environment(\.chatToolCalls, toolCalls)
+                    .frame(maxWidth: .infinity)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 8)
                 }
@@ -66,8 +69,6 @@ struct AIChatTranscriptView: View {
                 }
             }
 
-            /// Its own container carries the animation, so the button fades without animating the transcript's
-            /// layout when the two change together.
             ZStack {
                 if !isPinned {
                     Button {
@@ -78,7 +79,7 @@ struct AIChatTranscriptView: View {
                             .fontWeight(.semibold)
                     }
                     .controlSize(.large)
-                    .modifier(FloatingButtonStyle())
+                    .floatingControlStyle()
                     .help(String(localized: "Scroll to latest message"))
                     .padding(.bottom, 8)
                     .transition(.opacity)
@@ -93,8 +94,6 @@ struct AIChatTranscriptView: View {
         }
     }
 
-    /// The text every row will parse, so opening a long conversation parses it away from the main actor before the
-    /// reader scrolls back through it.
     private static func settledMarkdown(in messages: [ChatTurn]) -> [String] {
         messages.reversed().flatMap { message -> [String] in
             if message.role == .user {
@@ -107,9 +106,6 @@ struct AIChatTranscriptView: View {
         }
     }
 
-    /// The end of the transcript, outside the lazy stack so it is always built. Its geometry says whether the reader
-    /// is at the end and whether the content grew, and changes only when one of those does, not on every scrolled
-    /// frame.
     private func bottomEdge(scrollToBottom: @escaping () -> Void) -> some View {
         let viewportHeight = viewportHeight
         return Color.clear
@@ -126,10 +122,10 @@ struct AIChatTranscriptView: View {
                 if isPinned != tracker.pinning.isPinned {
                     isPinned = tracker.pinning.isPinned
                 }
+                // The size-change anchor leaves a reply that started shorter than the pane where it was, so the pin
+                // scrolls on every OS.
                 guard followsGrowth else { return }
-                if #unavailable(macOS 14) {
-                    scrollToBottom()
-                }
+                scrollToBottom()
             }
     }
 
@@ -138,25 +134,24 @@ struct AIChatTranscriptView: View {
         isPinned = true
     }
 
-    private func messageView(for message: ChatTurn) -> some View {
+    // One failure, said once, where it happened: the bar over the composer said it a second time.
+    private var failure: AIChatFailure? {
+        AIChatFailure(viewModel: viewModel)
+    }
+
+    private func messageView(for row: ChatTranscriptRow) -> some View {
+        let message = row.message
         let isPausedHere = shouldShowContinue(for: message)
         return AIChatMessageView(
             message: message,
-            onRetry: shouldShowRetry(for: message) ? { viewModel.retry() } : nil,
+            endsReply: row.endsReply,
             onRegenerate: shouldShowRegenerate(for: message) ? { viewModel.regenerate() } : nil,
             onEdit: message.role == .user && !viewModel.isStreaming ? { viewModel.editMessage(message) } : nil,
             onContinue: isPausedHere ? { viewModel.continueToolLoop() } : nil,
-            onAdjustToolLimit: isPausedHere ? { WindowOpener.shared.openSettings(tab: .ai) } : nil,
+            onAdjustToolLimit: isPausedHere ? { WindowOpener.shared.openSettings(SettingsLocation(row: .toolCallLimit)) } : nil,
             pausedToolCallCount: isPausedHere ? viewModel.toolLimitPauseCount : nil
         )
         .equatable()
-    }
-
-    private func shouldShowRetry(for message: ChatTurn) -> Bool {
-        message.role == .user
-            && message.id == viewModel.messages.last?.id
-            && viewModel.lastMessageFailed
-            && viewModel.canRetryLastFailure
     }
 
     private func shouldShowContinue(for message: ChatTurn) -> Bool {
@@ -173,22 +168,23 @@ struct AIChatTranscriptView: View {
     }
 }
 
-/// One visible turn of the transcript.
 struct ChatTranscriptRow: Identifiable {
     let message: ChatTurn
-    /// A question that follows a reply opens a new exchange, and gets more room above it.
     let followsReply: Bool
+    // A tool round trip splits one reply over several assistant turns; only the last carries the reply's actions.
+    var endsReply = true
 
     var id: UUID { message.id }
 
-    /// System turns, and user turns that only carry tool results back to the model, are protocol plumbing rather
-    /// than anything the user wrote, so they are left out.
     @MainActor
     static func rows(for messages: [ChatTurn]) -> [ChatTranscriptRow] {
         var rows: [ChatTranscriptRow] = []
         rows.reserveCapacity(messages.count)
         for message in messages where isVisible(message) {
             let followsReply = message.role == .user && rows.last?.message.role == .assistant
+            if message.role == .assistant, let last = rows.indices.last, rows[last].message.role == .assistant {
+                rows[last].endsReply = false
+            }
             rows.append(ChatTranscriptRow(message: message, followsReply: followsReply))
         }
         return rows
@@ -208,26 +204,17 @@ struct ChatTranscriptRow: Identifiable {
     }
 }
 
-/// Where the transcript's end sits, as its bottom edge reports it.
 struct ChatScrollEdge: Equatable, Sendable {
-    /// The edge's offset inside the content, which grows when the content does.
     let contentHeight: CGFloat
     let isAtBottom: Bool
 }
 
-/// Whether the transcript follows its end.
-///
-/// The reader is followed while at the end and left alone once they scroll up. Growth is told apart from scrolling
-/// by the content's height: content that grows while the reader was at the end pushes the end out of view for a
-/// moment, and that must not read as the reader leaving it.
 struct ChatScrollPinning: Equatable {
     private(set) var isPinned = true
     private var contentHeight: CGFloat?
 
-    /// - Returns: Whether the content grew while the reader was at the end, so the view has to follow it.
     mutating func update(with edge: ChatScrollEdge) -> Bool {
         defer { contentHeight = edge.contentHeight }
-        /// The first report can come before the transcript has opened at its end.
         guard let contentHeight else { return false }
         if isPinned, edge.contentHeight > contentHeight {
             return true
@@ -241,34 +228,10 @@ struct ChatScrollPinning: Equatable {
     }
 }
 
-/// Holds the pin state where SwiftUI does not watch it. The content height moves on every streamed flush, and only a
-/// change of `isPinned`, which the view copies into its own state, is worth redrawing the transcript for.
 private final class ChatScrollTracker {
     var pinning = ChatScrollPinning()
 }
 
-/// A control floating over the transcript, so it has to read over code and tables as well as over prose. macOS 26
-/// draws such a control in glass; before that a bordered button carries its own opaque fill, round from macOS 14.
-private struct FloatingButtonStyle: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26, *) {
-            content
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-        } else if #available(macOS 14, *) {
-            content
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.circle)
-        } else {
-            content.buttonStyle(.bordered)
-        }
-    }
-}
-
-/// The scroll anchor opens the transcript at its end and keeps it there as content grows, leaving a reader who
-/// scrolled up where they are. macOS 15 applies it to those two roles alone, so a short conversation still starts at
-/// the top; macOS 14 has one anchor for every role. macOS 13 has none, so the transcript opens at the end once and
-/// follows growth through `ChatScrollPinning`.
 private struct FollowsGrowthAtBottom: ViewModifier {
     let scrollToBottom: () -> Void
 
@@ -282,8 +245,6 @@ private struct FollowsGrowthAtBottom: ViewModifier {
         } else if #available(macOS 14, *) {
             content.defaultScrollAnchor(.bottom)
         } else {
-            /// Re-adding the pane fires `onAppear` again while the scroll view keeps its offset, so it scrolls on the
-            /// first appearance only, or a reader who had scrolled up is thrown back to the end.
             content.onAppear {
                 guard !hasScrolled else { return }
                 hasScrolled = true

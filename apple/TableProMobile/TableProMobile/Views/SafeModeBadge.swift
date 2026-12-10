@@ -1,5 +1,6 @@
 import Foundation
 import TableProModels
+import TableProUIModels
 
 nonisolated enum SafeModeBadgeTint: Equatable, Sendable {
     case blocked
@@ -11,17 +12,15 @@ nonisolated struct SafeModeBadge: Equatable, Sendable {
     let title: String
     let tint: SafeModeBadgeTint
 
-    init?(level: SafeModeLevel) {
-        switch level {
-        case .off:
-            return nil
-        case .readOnly:
+    // Named as the picker names the level; `proof` names the choice that checks it's you.
+    init?(level: SafeModeLevel, proof: DeviceOwnerProof) {
+        guard level != .off else { return nil }
+        title = SafeModePresentation(storedValue: level.wireValue).tile.title(proof: proof)
+        if level.blocksWrites {
             symbolName = "lock.fill"
-            title = String(localized: "Read-Only")
             tint = .blocked
-        case .confirmWrites:
+        } else {
             symbolName = "shield.fill"
-            title = String(localized: "Confirm Writes")
             tint = .cautioned
         }
     }

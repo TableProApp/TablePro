@@ -67,14 +67,22 @@ extension MainContentCoordinator {
             token: token,
             at: ended,
             detail: """
-                rows=\(result.rows.count) cols=\(result.columns.count) \
+                rows=\(result.rowCount) cols=\(result.columns.count) \
                 driverMs=\(Int(result.executionTime * 1_000))
                 """
         )
-        tracer.setResultMetrics(
-            TableLoadResultMetrics(rows: result.rows, columnCount: result.columns.count),
-            token: token
-        )
+        let metrics: TableLoadResultMetrics
+        if let store = result.store {
+            // Store-backed loads carry no `rows`; read the count and held bytes off the store instead of materializing.
+            metrics = TableLoadResultMetrics(
+                rowCount: store.rowCount,
+                columnCount: result.columns.count,
+                estimatedBytes: Int(clamping: store.heldBytes)
+            )
+        } else {
+            metrics = TableLoadResultMetrics(rows: result.rows, columnCount: result.columns.count)
+        }
+        tracer.setResultMetrics(metrics, token: token)
     }
 
     func traceFetchCancelled(

@@ -10,6 +10,8 @@ enum DataGridCellPlaceholder: Equatable {
     case null
     case empty
     case defaultMarker
+    // A new row's NULL in a column the table refuses NULL for, so the save would fail without a value.
+    case required
     // The row has no field for the column, which a document store tells apart from NULL.
     case absent
     case unloaded(byteCount: Int)
@@ -25,14 +27,15 @@ struct DataGridCellContent {
         isAbsent: Bool = false,
         isExpression: Bool = false,
         unloadedByteCount: Int? = nil,
-        marksEmptyText: Bool = true
+        marksEmptyText: Bool = true,
+        isRequired: Bool = false
     ) -> DataGridCellPlaceholder? {
         if let unloadedByteCount { return .unloaded(byteCount: unloadedByteCount) }
-        guard !isAbsent else { return .absent }
+        guard !isAbsent else { return isRequired ? .required : .absent }
         if rawValue.isColumnDefault(isExpression: isExpression) { return .defaultMarker }
         switch rawValue {
         case .null:
-            return .null
+            return isRequired ? .required : .null
         case .text(let value):
             return value.isEmpty && marksEmptyText ? .empty : nil
         case .bytes:
@@ -54,12 +57,18 @@ struct DataGridCellContent {
             return String(localized: "Empty")
         case .defaultMarker:
             return String(localized: "DEFAULT")
+        case .required:
+            return requiredText
         case .absent:
             return absentFieldText
         case .unloaded(let byteCount):
             // A text value left on the server arrives with its first characters, shown as the start of a longer value.
             return displayText.isEmpty ? unloadedText(byteCount: byteCount) : displayText + "…"
         }
+    }
+
+    static var requiredText: String {
+        String(localized: "Required")
     }
 
     static var absentFieldText: String {

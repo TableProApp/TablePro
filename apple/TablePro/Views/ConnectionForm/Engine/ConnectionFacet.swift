@@ -30,16 +30,35 @@ enum ConnectionFacet: String, CaseIterable, Hashable, Identifiable, Sendable {
         }
     }
 
-    var symbolName: String {
+    var pane: ConnectionEditorPane {
         switch self {
-        case .general: return "gearshape"
-        case .sshAndProxies: return "network"
-        case .sslTLS: return "lock.shield"
-        case .appearance: return "paintpalette"
-        case .safeMode: return "shield.lefthalf.filled"
-        case .aiAndMCP: return "sparkles"
-        case .startup: return "terminal"
-        case .advanced: return "slider.horizontal.3"
+        case .general, .appearance: return .general
+        case .sshAndProxies, .sslTLS: return .network
+        case .safeMode, .aiAndMCP: return .safety
+        case .startup, .advanced: return .advanced
         }
+    }
+}
+
+// The editor's tabs. Each holds the facets the layout gives it, in facet order, so a facet keeps its rows and issues.
+enum ConnectionEditorPane: String, CaseIterable, Hashable, Identifiable, Sendable {
+    case general
+    case network
+    case safety
+    case advanced
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: return String(localized: "General")
+        case .network: return String(localized: "Network")
+        case .safety: return String(localized: "Safety")
+        case .advanced: return String(localized: "Advanced")
+        }
+    }
+
+    var facets: [ConnectionFacet] {
+        ConnectionFacet.allCases.filter { $0.pane == self }
     }
 }

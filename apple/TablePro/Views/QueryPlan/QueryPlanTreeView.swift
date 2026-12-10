@@ -2,8 +2,7 @@
 //  QueryPlanTreeView.swift
 //  TablePro
 //
-//  The plan as an outline over a resizable detail pane, matching the list-and-detail shape the
-//  rest of the app uses.
+//  The plan as an outline. The selected step's details are in the window's inspector.
 //
 
 import SwiftUI
@@ -14,21 +13,7 @@ struct QueryPlanTreeView: View {
     @Binding var selectedNodeId: UUID?
 
     var body: some View {
-        AutosavingSplitView(
-            autosaveName: "com.TablePro.queryPlanTreeSplit",
-            isVertical: false,
-            primaryMinimum: 160,
-            secondaryMinimum: 120
-        ) {
-            QueryPlanOutlineView(plan: plan, metric: metric, selectedNodeId: $selectedNodeId)
-        } secondary: {
-            QueryPlanDetailPane(node: selectedNode)
-        }
-    }
-
-    private var selectedNode: QueryPlanNode? {
-        guard let selectedNodeId else { return nil }
-        return QueryPlanTreeView.find(selectedNodeId, in: plan.rootNode)
+        QueryPlanOutlineView(plan: plan, metric: metric, selectedNodeId: $selectedNodeId)
     }
 
     static func find(_ id: UUID, in node: QueryPlanNode) -> QueryPlanNode? {

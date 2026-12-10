@@ -72,7 +72,9 @@ extension MainContentView {
                     connection: connection,
                     fileURL: handoff.url,
                     sourceName: handoff.sourceName,
-                    formatId: formatId
+                    formatId: formatId,
+                    target: handoff.target,
+                    onOpenTable: { [coordinator] imported in coordinator.openImportedTable(imported) }
                 )
             }
         case .rowImportBatch:
@@ -84,8 +86,8 @@ extension MainContentView {
                     leftOut: batch.leftOut
                 )
             }
-        case .transferTables(let tables, let schema):
-            transferSheet(tables: tables, schema: schema, dismiss: dismissBinding)
+        case .transferTables(let launch):
+            transferSheet(launch: launch, dismiss: dismissBinding)
         case .backupDatabase(let databases):
             BackupDatabaseFlow(
                 isPresented: dismissBinding,

@@ -46,9 +46,9 @@ extension WelcomeViewModel {
     }
 
     private func presentTeamCatalogError(_ error: Error) {
-        AlertHelper.showErrorSheet(
-            title: String(localized: "Couldn't publish to the team catalog"),
-            message: error.localizedDescription,
+        AlertHelper.showError(
+            error,
+            title: String(localized: "Couldn't Publish to the Team Catalog"),
             window: nil
         )
     }

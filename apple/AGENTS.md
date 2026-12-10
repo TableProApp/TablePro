@@ -4,7 +4,7 @@ A native macOS database client (AppKit and SwiftUI), macOS 13.0+, Swift 6 langua
 
 ## Principles
 
-- **Native only.** AppKit, SwiftUI and system frameworks, used as Apple documents them and the HIG describes. No cross-platform layer, no web view for native UI.
+- **Native means current.** AppKit, SwiftUI and system frameworks, used as Apple documents them and the HIG describes, in the design language of the newest macOS the app runs on: Liquid Glass on macOS 26 and 27, the same layout in older system styles before that. Default controls in a grey form are unfinished, not native. No cross-platform layer, no web view for native UI. How a screen looks and gets made: `.claude/rules/design.md`.
 - **Open plugin domain.** `DatabaseType` is a string-backed struct, so a plugin's type round-trips. A `switch` over an open type keeps a `default:`; one over a closed enum stays exhaustive.
 
 ## Scope

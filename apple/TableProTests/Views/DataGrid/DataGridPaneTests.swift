@@ -83,6 +83,18 @@ struct DataGridPaneTests {
         #expect(grid.controller.tableView(grid.main, shouldReorderColumn: 1, toColumn: 3))
     }
 
+    // The "#" sits beside the table's own id, so the pointer and VoiceOver both say which number is the app's.
+    @Test("The row-number column's header says what its number is")
+    func rowNumberHeaderSaysWhatItIs() throws {
+        let grid = HostedDataGrid(rows: GridFixtureRows.people)
+        defer { grid.close() }
+
+        let column = try #require(grid.main.tableColumns.first)
+        try #require(column.identifier == DataGridPane.rowNumberIdentifier)
+        #expect(column.headerToolTip == String(localized: "Row number"))
+        #expect(column.headerCell.accessibilityLabel() == String(localized: "Row number"))
+    }
+
     @Test("A grid without row numbers shows no row-number column and hides the empty frozen pane")
     func noRowNumbersHidesFrozenPane() {
         var configuration = DataGridConfiguration()

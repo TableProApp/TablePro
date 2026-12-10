@@ -1,3 +1,4 @@
+import Foundation
 import TableProModels
 
 // The model stores the Mac's Preferred as .require plus isMacPreferred.
@@ -18,6 +19,27 @@ nonisolated enum SSLModeChoice: Hashable, Sendable {
         case .require: self = .require
         case .verifyCa: self = .verifyCa
         case .verifyFull: self = .verifyFull
+        }
+    }
+
+    static let allChoices: [SSLModeChoice] = [.disable, .preferred, .require, .verifyCa, .verifyFull]
+
+    static func oracleChoices(offersVerifyCa: Bool) -> [SSLModeChoice] {
+        allChoices.filter { $0 != .verifyCa || offersVerifyCa }
+    }
+
+    // A verify mode shows only when a synced record already holds it.
+    static func mssqlChoices(storedVerifyMode: SSLModeChoice?) -> [SSLModeChoice] {
+        [.disable, .preferred, .require] + allChoices.filter { $0 == storedVerifyMode && ($0 == .verifyCa || $0 == .verifyFull) }
+    }
+
+    var title: String {
+        switch self {
+        case .disable: String(localized: "Disabled")
+        case .preferred: String(localized: "Preferred")
+        case .require: String(localized: "Required")
+        case .verifyCa: String(localized: "Verify CA")
+        case .verifyFull: String(localized: "Verify Identity")
         }
     }
 

@@ -17,8 +17,9 @@ jobs:
     timeout-minutes: 10
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.retry.outputs.page_url }}
     # Deploys wait in turn instead of replacing each other, so a caller's later jobs (release.yml notify) always run.
+    # The checkout runs inside the group too, so the last deploy is always the newest gh-pages.
     concurrency:
       group: pages
       cancel-in-progress: false
@@ -27,6 +28,9 @@ jobs:
       contents: read
       pages: write
       id-token: write
+    env:
+      # One name per attempt: a re-run uploads again, and deploy-pages refuses two artifacts of one name.
+      ARTIFACT_NAME: github-pages-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,7 +39,28 @@ jobs:
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
+          name: ${{ env.ARTIFACT_NAME }}
           path: .
 
+      # deploy-pages looks the artifact up once, with no retry, and right after the upload that lookup missed it in 4
+      # of 14 release runs. Only a try that set no page_url is retried. One whose deployment was made unseen gets a
+      # second deployment of the same artifact, and if that fails, `gh run rerun --failed` deploys it again.
       - id: deploy
+        continue-on-error: true
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ env.ARTIFACT_NAME }}
+
+      - if: steps.deploy.outcome == 'failure' && steps.deploy.outputs.page_url == ''
+        run: sleep 15
+
+      - id: retry
+        if: steps.deploy.outcome == 'failure' && steps.deploy.outputs.page_url == ''
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ env.ARTIFACT_NAME }}
+
+      - if: steps.deploy.outcome == 'failure' && steps.retry.outcome != 'success'
+        run: |
+          echo "::error::deploy-pages failed."
+          exit 1

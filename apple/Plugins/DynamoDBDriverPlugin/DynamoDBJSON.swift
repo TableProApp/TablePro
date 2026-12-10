@@ -90,7 +90,7 @@ extension DynamoDBJSON {
             case .unexpected(let offset):
                 return String(format: String(localized: "Not valid JSON at character %d"), offset + 1)
             case .duplicateKey(let key):
-                return String(format: String(localized: "The key \"%@\" appears twice in one JSON object"), key)
+                return String(format: String(localized: "The key “%@” appears twice in one JSON object"), key)
             case .tooDeep:
                 return String(localized: "The JSON is nested more deeply than DynamoDB allows")
             case .trailingText(let offset):

@@ -103,6 +103,23 @@ struct TabSessionRegistryTests {
         #expect(session.dataRevision > afterFirst)
     }
 
+    @Test("Committing a store-backed result seals its store so the off-screen budget can spill it")
+    func committedStoreBackedResultIsSealed() {
+        let registry = TabSessionRegistry()
+        let session = TabSession()
+        registry.register(session)
+        let rows = TableRows.from(
+            queryRows: [[.text("1"), .text("a")], [.text("2"), .text("b")]],
+            columns: ["id", "name"],
+            columnTypes: [.integer(rawType: nil), .text(rawType: nil)]
+        )
+        #expect(rows.store?.isFinished == false)
+
+        registry.setTableRows(rows, for: session.id)
+
+        #expect(registry.tableRows(for: session.id).store?.isFinished == true)
+    }
+
     @Test("updateTableRows bumps dataRevision")
     func updateTableRowsBumpsDataRevision() {
         let registry = TabSessionRegistry()
@@ -136,8 +153,8 @@ struct TabSessionRegistryTests {
 
         let rows = registry.tableRows(for: session.id)
         #expect(rows.rows.count == 1_000)
-        #expect(rows.rows[499].values[0] == .text("edited"))
-        #expect(rows.rows[500].values[0] == .text("r500"))
+        #expect(rows.value(at: 499, column: 0) == .text("edited"))
+        #expect(rows.value(at: 500, column: 0) == .text("r500"))
     }
 
     private static func bufferAddress(_ rows: TableRows) -> UInt {

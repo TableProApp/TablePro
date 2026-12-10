@@ -1,10 +1,14 @@
 import Combine
 import Foundation
+import TableProPluginKit
 import TableProUtilities
 
-internal enum SidebarTab: String, CaseIterable {
-    case tables
-    case favorites
+// Raw values are the keys the Tables and Favorites lists were stored under, so a saved pick survives the rename.
+internal enum SidebarNavigator: String, CaseIterable {
+    case objects = "tables"
+    case queries = "favorites"
+    case history
+    case search
 }
 
 internal enum SidebarLayout: String, CaseIterable, Sendable {
@@ -20,8 +24,10 @@ final class SharedSidebarState: ObservableObject {
     @Published var redisKeyTreeViewModel: RedisKeyTreeViewModel?
 
     @Published var searchText: String = ""
-    @Published var favoritesSearchText: String = ""
+    @Published var queriesSearchText: String = ""
     @Published var isFilterFieldFocused = false
+    // Like the filter text, a way of looking at the list for now, so it is not stored.
+    @Published var showsOnlyRecentTables = false
 
     @Published var recentTables: [RecentTableEntry] = []
 
@@ -91,7 +97,6 @@ final class SharedSidebarState: ObservableObject {
     ) {
         QuickSwitcherFrecencyStore(connectionId: connectionId, defaults: AppStorageEnvironment.shared.defaults)
             .recordAccess(itemId: frecencyKey)
-        guard AppSettingsManager.shared.general.showRecentTables else { return }
         recentTables = RecentTablesStore.shared.record(
             connectionId: connectionId, database: normalizedDatabase(database),
             schema: schema, name: name, isView: isView, objectType: objectType
@@ -107,7 +112,6 @@ final class SharedSidebarState: ObservableObject {
         recentTables = RecentTablesStore.shared.remove(connectionId: connectionId, entry: entry)
     }
 
-    // Asks the store, not the live list: that list is empty while Show Recent Tables is off, and the entry is still on disk.
     func renameRecentTable(database: String?, schema: String?, from oldName: String, to newName: String) {
         let scope = normalizedDatabase(database)
         let existing = RecentTablesStore.shared.entries(connectionId: connectionId).first {
@@ -138,7 +142,6 @@ final class SharedSidebarState: ObservableObject {
     }
 
     private func publish(_ entries: [RecentTableEntry]) {
-        guard AppSettingsManager.shared.general.showRecentTables else { return }
         recentTables = entries
     }
 
@@ -154,21 +157,15 @@ final class SharedSidebarState: ObservableObject {
         )
     }
 
-    func reloadRecentTablesFromStore() {
-        recentTables = AppSettingsManager.shared.general.showRecentTables
-            ? RecentTablesStore.shared.entries(connectionId: connectionId)
-            : []
-    }
-
     private func normalizedDatabase(_ database: String?) -> String? {
         guard let database, !database.isEmpty else { return nil }
         return database
     }
 
-    @Published var selectedSidebarTab: SidebarTab {
+    @Published var selectedNavigator: SidebarNavigator {
         didSet {
             AppStorageEnvironment.shared.defaults.set(
-                selectedSidebarTab.rawValue,
+                selectedNavigator.rawValue,
                 forKey: SidebarPersistenceKey.selectedTab(connectionId: connectionId)
             )
         }
@@ -180,6 +177,28 @@ final class SharedSidebarState: ObservableObject {
                 sidebarLayout.rawValue,
                 forKey: SidebarPersistenceKey.layout(connectionId: connectionId)
             )
+        }
+    }
+
+    // Show All Schemas on engines grouped by schema. They listed every schema before this was a choice, so it starts on.
+    @Published var showsAllSchemas: Bool {
+        didSet {
+            AppStorageEnvironment.shared.defaults.set(
+                showsAllSchemas,
+                forKey: SidebarPersistenceKey.showsAllSchemas(connectionId: connectionId)
+            )
+        }
+    }
+
+    func showsAllContainers(groupingStrategy: GroupingStrategy) -> Bool {
+        groupingStrategy == .hierarchicalSchema ? showsAllSchemas : sidebarLayout == .tree
+    }
+
+    func setShowsAllContainers(_ isOn: Bool, groupingStrategy: GroupingStrategy) {
+        if groupingStrategy == .hierarchicalSchema {
+            showsAllSchemas = isOn
+        } else {
+            sidebarLayout = isOn ? .tree : .flat
         }
     }
 
@@ -287,10 +306,10 @@ final class SharedSidebarState: ObservableObject {
         self.connectionId = connectionId
         let key = SidebarPersistenceKey.selectedTab(connectionId: connectionId)
         if let raw = AppStorageEnvironment.shared.defaults.string(forKey: key),
-           let tab = SidebarTab(rawValue: raw) {
-            self.selectedSidebarTab = tab
+           let navigator = SidebarNavigator(rawValue: raw) {
+            self.selectedNavigator = navigator
         } else {
-            self.selectedSidebarTab = .tables
+            self.selectedNavigator = .objects
         }
         let layoutKey = SidebarPersistenceKey.layout(connectionId: connectionId)
         if let raw = AppStorageEnvironment.shared.defaults.string(forKey: layoutKey),
@@ -299,6 +318,8 @@ final class SharedSidebarState: ObservableObject {
         } else {
             self.sidebarLayout = SharedSidebarState.defaultLayout
         }
+        self.showsAllSchemas = AppStorageEnvironment.shared.defaults
+            .object(forKey: SidebarPersistenceKey.showsAllSchemas(connectionId: connectionId)) as? Bool ?? true
         self.databaseFilterSelected = DatabaseTreeFilterStorage.shared.selectedDatabases(connectionId: connectionId)
         self.schemaFilterSelected = DatabaseTreeFilterStorage.shared.allSelectedSchemas(connectionId: connectionId)
         let environmentFilterKey = SidebarPersistenceKey.favoriteDatabaseEnvironmentFilter(connectionId: connectionId)
@@ -308,15 +329,14 @@ final class SharedSidebarState: ObservableObject {
         self.selectedFavorite = AppStorageEnvironment.shared.defaults.string(
             forKey: SidebarPersistenceKey.selectedFavorite(connectionId: connectionId)
         ).flatMap(FavoriteSelection.init(rawValue:))
-        if AppSettingsManager.shared.general.showRecentTables {
-            self.recentTables = RecentTablesStore.shared.entries(connectionId: connectionId)
-        }
+        self.recentTables = RecentTablesStore.shared.entries(connectionId: connectionId)
     }
 
     init() {
         self.connectionId = UUID()
-        self.selectedSidebarTab = .tables
+        self.selectedNavigator = .objects
         self.sidebarLayout = .fallback
+        self.showsAllSchemas = true
         self.databaseFilterSelected = []
         self.schemaFilterSelected = [:]
         self.favoriteDatabaseEnvironmentFilter = .all

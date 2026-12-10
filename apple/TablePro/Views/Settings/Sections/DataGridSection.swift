@@ -7,52 +7,54 @@ struct DataGridSection: View {
     static let resultSetsKept = [0, 10, 20, 50, 100, 200, 500, 1_000]
 
     @Binding var settings: DataGridSettings
-    let typography: SettingsSlice<TypographySettings>
     let valueColors: SettingsSlice<ValueColorSettings>
     let editor: SettingsSlice<EditorSettings>
 
     var body: some View {
         Section {
-            DataFontRows(typography: typography)
-
-            Picker("Row height", selection: $settings.rowHeight) {
+            Picker(selection: $settings.rowHeight) {
                 ForEach(DataGridRowHeight.allCases) { height in
                     Text(height.displayName).tag(height)
                 }
+            } label: {
+                SettingsRowLabel(.rowHeight)
             }
             .accessibilityIdentifier("data-row-height-picker")
+            .settingsRow(.rowHeight)
 
-            Toggle("Show alternate row backgrounds", isOn: $settings.showAlternateRows)
+            Toggle(isOn: $settings.showAlternateRows) { SettingsRowLabel(.alternateRows) }
                 .accessibilityIdentifier("data-alternate-rows-toggle")
+                .settingsRow(.alternateRows)
 
-            Toggle("Show row numbers", isOn: $settings.showRowNumbers)
+            Toggle(isOn: $settings.showRowNumbers) { SettingsRowLabel(.rowNumbers) }
                 .accessibilityIdentifier("data-row-numbers-toggle")
+                .settingsRow(.rowNumbers)
 
-            Toggle(isOn: $settings.wrapText) {
-                Text("Wrap text in cells")
-                Text("Long values wrap onto up to 10 lines in new tabs. View > Wrap Text changes the open grid.")
-            }
-            .accessibilityIdentifier("data-wrap-text-toggle")
+            Toggle(isOn: $settings.wrapText) { SettingsRowLabel(.wrapText) }
+                .accessibilityIdentifier("data-wrap-text-toggle")
+                .settingsRow(.wrapText)
 
-            Toggle(isOn: $settings.showInvisibleCharacters) {
-                Text("Show invisible characters")
-                Text("Marks zero-width, control and special space characters in cells and value fields.")
-            }
-            .accessibilityIdentifier("data-invisible-characters-toggle")
+            Toggle(isOn: $settings.showInvisibleCharacters) { SettingsRowLabel(.gridInvisibles) }
+                .accessibilityIdentifier("data-invisible-characters-toggle")
+                .settingsRow(.gridInvisibles)
 
-            Toggle("Show inspector when a row is selected", isOn: $settings.autoShowInspector)
+            Toggle(isOn: $settings.autoShowInspector) { SettingsRowLabel(.autoInspector) }
                 .accessibilityIdentifier("data-auto-inspector-toggle")
+                .settingsRow(.autoInspector)
         } header: {
             Text("Grid")
         }
 
         Section {
-            Picker("Date format", selection: $settings.dateFormat) {
+            Picker(selection: $settings.dateFormat) {
                 ForEach(DateFormatOption.allCases) { format in
                     Text(format.displayName).tag(format)
                 }
+            } label: {
+                SettingsRowLabel(.dateFormat)
             }
             .accessibilityIdentifier("data-date-format-picker")
+            .settingsRow(.dateFormat)
 
             SettingsTextField(
                 "NULL display",
@@ -63,14 +65,13 @@ struct DataGridSection: View {
                 normalize: DataGridSettings.normalizedNullDisplay(_:)
             )
             .accessibilityIdentifier("data-null-display-field")
+            .settingsRow(.nullDisplay)
 
             ColorValuesByTypeToggle(valueColors: valueColors)
 
-            Toggle(isOn: $settings.enableSmartValueDetection) {
-                Text("Smart value detection")
-                Text("Shows UUIDs, Unix timestamps, JSON and serialized values in a readable form, judged from the first rows.")
-            }
-            .accessibilityIdentifier("data-smart-detection-toggle")
+            Toggle(isOn: $settings.enableSmartValueDetection) { SettingsRowLabel(.smartDetection) }
+                .accessibilityIdentifier("data-smart-detection-toggle")
+                .settingsRow(.smartDetection)
 
             JSONViewModePicker(editor: editor)
         } header: {
@@ -83,20 +84,20 @@ struct DataGridSection: View {
                     Text(behavior.displayName).tag(behavior)
                 }
             } label: {
-                Text("Default sort")
-                Text("Applied when a table first opens.")
+                SettingsRowLabel(.defaultSort)
             }
             .accessibilityIdentifier("data-default-sort-picker")
+            .settingsRow(.defaultSort)
 
             Picker(selection: $settings.defaultSortDirection) {
                 ForEach(SortDirection.allCases) { direction in
                     Text(direction.displayName).tag(direction)
                 }
             } label: {
-                Text("Sort direction")
-                Text("Also the direction of the first click on a column header.")
+                SettingsRowLabel(.sortDirection)
             }
             .accessibilityIdentifier("data-sort-direction-picker")
+            .settingsRow(.sortDirection)
         } header: {
             Text("Sorting")
         }
@@ -107,31 +108,34 @@ struct DataGridSection: View {
                     Text(format.displayName).tag(format)
                 }
             } label: {
-                Text("Copy rows as")
-                Text("A single cell still copies its value. Edit > Copy Special offers every format.")
+                SettingsRowLabel(.copyRowsAs)
             }
             .accessibilityIdentifier("data-copy-format-picker")
+            .settingsRow(.copyRowsAs)
         } header: {
             Text("Copying")
         }
 
         Section {
-            Picker("Page size", selection: $settings.defaultPageSize) {
+            Picker(selection: $settings.defaultPageSize) {
                 SettingsChoiceItems(Self.pageSizes, including: settings.defaultPageSize) { size in
                     Text(Self.rowsTitle(size))
                 }
+            } label: {
+                SettingsRowLabel(.pageSize)
             }
             .accessibilityIdentifier("data-page-size-picker")
+            .settingsRow(.pageSize)
 
             Picker(selection: $settings.countRowsIfEstimateLessThan) {
                 SettingsChoiceItems(Self.exactCountThresholds, including: settings.countRowsIfEstimateLessThan) { threshold in
                     Text(Self.exactCountTitle(threshold))
                 }
             } label: {
-                Text("Exact row count")
-                Text("Larger tables show an estimated count, which avoids a slow COUNT(*).")
+                SettingsRowLabel(.exactRowCount)
             }
             .accessibilityIdentifier("data-exact-count-picker")
+            .settingsRow(.exactRowCount)
 
             Picker(selection: Self.queryResultLimitBinding($settings)) {
                 Text("No limit").tag(Int?.none)
@@ -143,25 +147,20 @@ struct DataGridSection: View {
                     Text(Self.rowsTitle(limit ?? 0))
                 }
             } label: {
-                Text("Query result limit")
-                Text(
-                    """
-                    SELECT queries without their own LIMIT stop at this many rows. The editor text never changes. \
-                    Fetch All and Execute Without Limit skip it once.
-                    """
-                )
+                SettingsRowLabel(.queryResultLimit)
             }
             .accessibilityIdentifier("data-result-limit-picker")
+            .settingsRow(.queryResultLimit)
 
             Picker(selection: $settings.resultSetsKeptPerRun) {
                 SettingsChoiceItems(Self.resultSetsKept, including: settings.resultSetsKeptPerRun) { count in
                     Text(Self.resultSetsKeptTitle(count))
                 }
             } label: {
-                Text("Results kept per run")
-                Text("A run that returns more keeps only the newest. Pinned results always stay.")
+                SettingsRowLabel(.resultsKeptPerRun)
             }
             .accessibilityIdentifier("data-results-kept-picker")
+            .settingsRow(.resultsKeptPerRun)
         } header: {
             Text("Pages and Limits")
         }
@@ -190,24 +189,16 @@ struct DataGridSection: View {
 }
 
 // Each row below follows only its own category, so a write elsewhere never redraws the grid rows.
-private struct DataFontRows: View {
-    @ObservedObject var typography: SettingsSlice<TypographySettings>
-
-    var body: some View {
-        TypographyRows(domain: .dataGrid, typography: $typography.value)
-    }
-}
-
 private struct ColorValuesByTypeToggle: View {
     @ObservedObject var valueColors: SettingsSlice<ValueColorSettings>
 
     var body: some View {
         // ThemeValueColorsNote names this label.
         Toggle(isOn: $valueColors.value.colorsValuesByType) {
-            Text("Color values by type")
-            Text("Draws strings, numbers, dates and other typed values in the theme's Values colors.")
+            SettingsRowLabel(.colorValuesByType)
         }
         .accessibilityIdentifier("color-values-by-type-toggle")
+        .settingsRow(.colorValuesByType)
     }
 }
 
@@ -215,10 +206,13 @@ private struct JSONViewModePicker: View {
     @ObservedObject var editor: SettingsSlice<EditorSettings>
 
     var body: some View {
-        Picker("Default JSON view", selection: $editor.value.jsonViewerPreferredMode) {
+        Picker(selection: $editor.value.jsonViewerPreferredMode) {
             Text("Text").tag(JSONViewMode.text)
             Text("Tree").tag(JSONViewMode.tree)
+        } label: {
+            SettingsRowLabel(.defaultJSONView)
         }
         .accessibilityIdentifier("data-json-view-picker")
+        .settingsRow(.defaultJSONView)
     }
 }

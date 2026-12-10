@@ -109,7 +109,7 @@ struct RowEditingCoordinatorValueFilterTests {
 
         let rows = tableRows(of: coordinator)
         #expect(rows.count == 5)
-        #expect(rows.rows.last?.values[1] == "Bob")
+        #expect(rows.materializedRow(at: rows.count - 1)?.values[1] == "Bob")
         #expect(grid.selection.affectedRows == IndexSet(integer: 2))
     }
 
@@ -135,9 +135,9 @@ struct RowEditingCoordinatorValueFilterTests {
         coordinator.rowEditingCoordinator.restoreRowBufferToOriginals()
 
         let rows = tableRows(of: coordinator)
-        #expect(rows.rows[3].values[1] == "Bob")
-        #expect(rows.rows[1].values[1] == "Bob")
-        #expect(rows.rows[2].values[1] == "Cleo")
+        #expect(rows.value(at: 3, column: 1) == "Bob")
+        #expect(rows.value(at: 1, column: 1) == "Bob")
+        #expect(rows.value(at: 2, column: 1) == "Cleo")
     }
 
     @Test("Discard removes rows added under the filter")

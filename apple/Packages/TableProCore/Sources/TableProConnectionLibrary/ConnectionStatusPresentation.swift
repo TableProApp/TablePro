@@ -61,21 +61,30 @@ public struct ConnectionStatusPresentation: Equatable, Sendable {
         }
     }
 
-    public var title: String? {
+    // Names every state, the resting ones too, for a surface that always shows a word: the toolbar's activity area,
+    // a Library row's status line.
+    public var label: String {
         switch status {
-        case .notConnected, .connected:
-            nil
+        case .notConnected:
+            String(localized: "Not Connected")
         case .connecting:
             String(localized: "Connecting")
         case .reconnecting(let attempt, let total) where total > 1:
             String(format: String(localized: "Reconnecting (%lld of %lld)"), attempt, total)
         case .reconnecting:
             String(localized: "Reconnecting")
+        case .connected:
+            String(localized: "Connected")
         case .lost:
             String(localized: "Connection lost")
         case .failed:
             String(localized: "Couldn't connect")
         }
+    }
+
+    // Nil for the resting states, which a mark leaves unnamed.
+    public var title: String? {
+        symbol == nil ? nil : label
     }
 
     public var cause: String? {

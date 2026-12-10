@@ -126,12 +126,13 @@ final class ObjectSourceLoader: ObservableObject {
     }
 }
 
+// The definition fills the tab with no bar of its own (CC-8): its facts are in the inspector, Copy is Edit > Copy,
+// export is File > Save As, editing starts with File > Open in New Query Tab, and View > Refresh reloads it.
 struct ObjectSourceTabView: View {
     let tabId: UUID
-    let connectionId: UUID
     let databaseType: DatabaseType
     let objectRef: DatabaseObjectRef
-    let onOpenInEditor: (String) -> Void
+    let coordinator: MainContentCoordinator?
 
     @StateObject private var loader: ObjectSourceLoader
 
@@ -140,86 +141,60 @@ struct ObjectSourceTabView: View {
         connectionId: UUID,
         databaseType: DatabaseType,
         objectRef: DatabaseObjectRef,
-        onOpenInEditor: @escaping (String) -> Void
+        coordinator: MainContentCoordinator?
     ) {
         self.tabId = tabId
-        self.connectionId = connectionId
         self.databaseType = databaseType
         self.objectRef = objectRef
-        self.onOpenInEditor = onOpenInEditor
+        self.coordinator = coordinator
         _loader = StateObject(wrappedValue: ObjectSourceLoader(connectionId: connectionId, objectRef: objectRef))
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            content
-        }
-        .task { await loader.loadIfNeeded() }
-        .onReceive(AppEvents.shared.tabRefreshRequested) { requestedTabId in
-            guard requestedTabId == tabId else { return }
-            Task { await loader.load(isRefresh: true) }
-        }
+        content
+            .task { await loader.loadIfNeeded() }
+            .onReceive(AppEvents.shared.tabRefreshRequested) { requestedTabId in
+                guard requestedTabId == tabId else { return }
+                Task { await loader.load(isRefresh: true) }
+            }
+            .onChange(of: loader.attributes) { attributes in
+                coordinator?.objectInspectors[tabId]?.adopt(attributes: attributes)
+            }
+            .showsCode(shownCode)
     }
 
-    private var header: some View {
-        HStack(spacing: 8) {
-            Image(systemName: objectRef.kindIconName)
-                .foregroundStyle(Color.accentColor)
-            Text(objectRef.displayIdentity)
-                .font(.headline)
-                .textSelection(.enabled)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Text(objectRef.kindDisplayName)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .fixedSize()
-            Spacer()
-            Text("Read Only")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Button {
-                Task { await loader.load(isRefresh: true) }
-            } label: {
-                Image(systemName: "arrow.clockwise")
-            }
-            .buttonStyle(.borderless)
-            .help(String(localized: "Reload from the database"))
-            .accessibilityLabel(String(localized: "Reload"))
-        }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .paneBarBackground()
+    private var shownCode: ShownCode? {
+        guard !loader.source.isEmpty else { return nil }
+        return ShownCode(
+            text: loader.source,
+            fileName: objectRef.suggestedFileName,
+            queryTabTitle: objectRef.displayIdentity,
+            database: objectRef.database,
+            schema: objectRef.isDatabaseScoped ? nil : objectRef.schema
+        )
     }
 
     @ViewBuilder
     private var content: some View {
         switch loader.state {
         case .loading:
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            StatePane(.loading(PaneState.Loading(title: String(localized: "Reading the Definition…"))))
                 .themeBackground(.editorBackground, native: Color(nsColor: .textBackgroundColor))
         case .failed(let message):
-            UnavailableStateView {
-                Label("Source Unavailable", systemImage: "exclamationmark.triangle")
-            } description: {
-                RevealedTextView(message)
-            } actions: {
-                Button("Try Again") {
+            StatePane(.failed(PaneState.Failure(
+                title: String(localized: "Couldn't Read the Definition"),
+                message: message,
+                primary: PaneAction(String(localized: "Try Again"), identifier: "object-source-retry") {
                     Task { await loader.load() }
                 }
-            }
+            )))
             .themeBackground(.editorBackground, native: Color(nsColor: .textBackgroundColor))
         case .loaded:
-            ObjectSourceView(
-                source: loader.source,
+            CodeViewer(
+                loader.source,
                 databaseType: databaseType,
-                exportFileName: objectRef.suggestedFileName,
-                attributes: loader.attributes,
-                onOpenInEditor: { onOpenInEditor(loader.source) }
+                layout: .source,
+                accessibilityIdentifier: "object-source-code"
             )
         }
     }

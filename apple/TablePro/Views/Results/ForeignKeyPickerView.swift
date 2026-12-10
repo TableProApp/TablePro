@@ -22,7 +22,6 @@ struct ForeignKeyPickerView: View {
     @State private var searchText = ""
     @State private var columns: [ForeignKeyLookupColumn] = []
     @State private var labelChoice: ForeignKeyLabelChoice = .unset
-    @State private var isChoosingLabels = false
     @State private var rows: [ForeignKeyLookupService.Row] = []
     @State private var isLoading = true
     @State private var hasLoadedColumns = false
@@ -36,14 +35,8 @@ struct ForeignKeyPickerView: View {
     private static let listHeight: CGFloat = 220
 
     var body: some View {
-        Group {
-            if isChoosingLabels {
-                labelChooser
-            } else {
-                picker
-            }
-        }
-        .frame(width: 360)
+        picker
+            .frame(width: 360)
         .task {
             await loadColumns()
         }
@@ -52,38 +45,33 @@ struct ForeignKeyPickerView: View {
         }
     }
 
+    // The referenced table heads it; the list is the system's, so its selection, keys and contrast are AppKit's.
     private var picker: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            searchField
-            Divider()
-            content
-            Divider()
-            footer
+        PopoverEditorShell(
+            PopoverEditorHeading(
+                column: referencedTableDisplay,
+                detail: "\(fkInfo.column) → \(fkInfo.referencedColumn)"
+            )
+        ) {
+            if isLoading {
+                ProgressView()
+                    .controlSize(.small)
+            }
+        } content: {
+            VStack(alignment: .leading, spacing: 10) {
+                searchField
+                content
+                footer
+            }
         }
-    }
-
-    /// Drilled in to rather than opened beside: the HIG rules out both a second popover over a
-    /// popover and a sheet over one, and no macOS menu stays open past a single tick, so a menu of
-    /// checkmarks would cost one reopen per column chosen.
-    private var labelChooser: some View {
-        ForeignKeyLabelChooserView(
-            columns: selectableColumns,
-            selectedNames: labelColumnNames,
-            listHeight: Self.listHeight,
-            onToggle: toggleLabelColumn,
-            onClear: { applyLabelChoice(ForeignKeyLabelChoice(columnNames: [])) },
-            onDone: { withMotion { isChoosingLabels = false } }
-        )
     }
 
     // MARK: - Header
 
-    /// An engine with schemas qualifies by schema as it always has. One without has no schema to
-    /// show, and naming the referenced database only says something when it is not the database the
-    /// reader is already looking at: every MySQL reference carries one, so spelling it out
-    /// unconditionally put `shop.users` in front of someone browsing `shop`.
+    // An engine with schemas qualifies by schema as it always has. One without has no schema to
+    // show, and naming the referenced database only says something when it is not the database the
+    // reader is already looking at: every MySQL reference carries one, so spelling it out
+    // unconditionally put `shop.users` in front of someone browsing `shop`.
     private var referencedTableDisplay: String {
         let target = targetScope
         if let schema = target.schema {
@@ -103,23 +91,6 @@ struct ForeignKeyPickerView: View {
         ForeignKeyLookupService.tableScope(from: scope, databaseType: databaseType, reference: fkInfo)
     }
 
-    private var header: some View {
-        HStack(spacing: 6) {
-            Text("\(fkInfo.column) → \(referencedTableDisplay).\(fkInfo.referencedColumn)")
-                .font(.system(.subheadline, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 4)
-            if isLoading {
-                ProgressView()
-                    .controlSize(.small)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-    }
-
     // MARK: - Search
 
     private var searchField: some View {
@@ -132,8 +103,6 @@ struct ForeignKeyPickerView: View {
             focusOnAppear: true,
             accessibilityIdentifier: "fk-picker-search"
         )
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
     }
 
     // MARK: - Content
@@ -151,8 +120,7 @@ struct ForeignKeyPickerView: View {
             }
             .font(.callout)
             .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
-                .frame(height: Self.listHeight)
+            .frame(height: Self.listHeight)
         } else if entries.isEmpty {
             emptyState
         } else {
@@ -160,13 +128,12 @@ struct ForeignKeyPickerView: View {
         }
     }
 
-    /// A term no selected column can hold is not a term that matched nothing. Reporting the two the
-    /// same way made a picker on a numeric key with a numeric label answer "No matching rows" to
-    /// every word while still answering a number, which reads as a search that half works.
-    ///
-    /// A search in flight outranks both, because the answer belongs to the term that produced it:
-    /// clearing an unsearchable term left "No text column to search" standing over the full list
-    /// it was already fetching.
+    // A term no selected column can hold is not a term that matched nothing. Reporting the two the
+    // same way made a picker on a numeric key with a numeric label answer "No matching rows" to
+    // every word while still answering a number, which reads as a search that half works.
+    // A search in flight outranks both, because the answer belongs to the term that produced it:
+    // clearing an unsearchable term left "No text column to search" standing over the full list
+    // it was already fetching.
     @ViewBuilder
     private var emptyState: some View {
         Group {
@@ -194,7 +161,7 @@ struct ForeignKeyPickerView: View {
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction { commit(entry) }
             }
-            .listStyle(.plain)
+            .listStyle(.bordered(alternatesRowBackgrounds: false))
             .frame(height: Self.listHeight)
             .onChange(of: selection) { newValue in
                 guard let newValue else { return }
@@ -203,9 +170,8 @@ struct ForeignKeyPickerView: View {
         }
     }
 
-    /// Both the key and the label are stored values, so both wear the Data Grid Font rather than a
-    /// system text style: one value has to read the same here as it does in the cell it is about
-    /// to fill.
+    // The key is the stored value, so it wears the Data Grid Font as in the cell it fills; the label
+    // is there to be read, so it is body text.
     @ViewBuilder
     private func row(for entry: ForeignKeyPickerEntry) -> some View {
         switch entry {
@@ -224,11 +190,10 @@ struct ForeignKeyPickerView: View {
                     .opacity(row.key == currentValue ? 1 : 0)
                 Text(row.key)
                     .font(themeEngine.valueFontSwiftUI)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                 if let label = ForeignKeyLabelText.joined(row.labels) {
                     Text(label)
-                        .font(themeEngine.valueFontSwiftUI)
-                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -239,43 +204,47 @@ struct ForeignKeyPickerView: View {
 
     // MARK: - Footer
 
+    // Display picks the columns shown beside each key: a pull-down with a checkmark on each shown column.
     private var footer: some View {
-        HStack(spacing: 8) {
-            Button {
-                withMotion { isChoosingLabels = true }
+        DialogFooter {
+            Menu {
+                ForEach(selectableColumns, id: \.name) { column in
+                    Toggle(column.name, isOn: Binding(
+                        get: { labelColumnNames.contains(column.name) },
+                        set: { _ in toggleLabelColumn(column.name) }
+                    ))
+                }
+                Divider()
+                Button(String(localized: "Show Only Keys")) {
+                    applyLabelChoice(ForeignKeyLabelChoice(columnNames: []))
+                }
             } label: {
-                Text(String(format: String(localized: "Label: %@"), labelSummary))
+                Text(String(format: String(localized: "Display: %@"), labelSummary))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
-            .buttonStyle(.link)
-            .controlSize(.small)
+            .fixedSize(horizontal: false, vertical: true)
             .disabled(selectableColumns.isEmpty)
             .help(String(localized: "Choose the columns shown beside each key"))
             .accessibilityIdentifier("fk-picker-label")
-
-            Spacer(minLength: 4)
-
+        } actions: {
             if isCapped {
                 Text(String(format: String(localized: "First %d"), ForeignKeyLookupQuery.rowLimit))
-                    .font(.caption)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
+                    .monospacedDigit()
                     .layoutPriority(1)
             }
-
             if isNullable {
-                Button {
+                Button(String(localized: "Set NULL")) {
                     onCommit(nil)
                     onDismiss()
-                } label: {
-                    Text("Set NULL")
                 }
-                .controlSize(.small)
+                .secondaryActionStyle()
                 .layoutPriority(1)
+                .accessibilityIdentifier("fk-picker-set-null")
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
     }
 
     private var isCapped: Bool {
@@ -306,10 +275,10 @@ struct ForeignKeyPickerView: View {
         labelColumns.map(\.name)
     }
 
-    /// Toggling starts from what is on screen, so the first tick over a heuristic label keeps that
-    /// label rather than replacing it, and clearing the last one is remembered as **None** rather
-    /// than as no answer: storing it as absence let the heuristic pick a label again on the next
-    /// open.
+    // Toggling starts from what is on screen, so the first tick over a heuristic label keeps that
+    // label rather than replacing it, and clearing the last one is remembered as **None** rather
+    // than as no answer: storing it as absence let the heuristic pick a label again on the next
+    // open.
     private func toggleLabelColumn(_ name: String) {
         var names = labelColumnNames
         if let index = names.firstIndex(of: name) {
@@ -335,13 +304,12 @@ struct ForeignKeyPickerView: View {
         ForeignKeyPickerEntry.build(rows: rows, term: searchText, keyType: keyColumn?.type)
     }
 
-    /// Return commits whatever the list has selected, which `defaultSelection` puts on the typed
-    /// term when the term could be a key and on the matching row when it could not. A selection
-    /// belongs to the results it was computed from, so typing drops it before the debounce even
-    /// starts: `Return` during an in-flight search must never commit the row the last one found.
-    ///
-    /// The fallback covers a term that matched nothing at all, and applies the same rule: a word on
-    /// a numeric key is a search that failed, not a value to write.
+    // Return commits whatever the list has selected, which `defaultSelection` puts on the typed
+    // term when the term could be a key and on the matching row when it could not. A selection
+    // belongs to the results it was computed from, so typing drops it before the debounce even
+    // starts: `Return` during an in-flight search must never commit the row the last one found.
+    // The fallback covers a term that matched nothing at all, and applies the same rule: a word on
+    // a numeric key is a search that failed, not a value to write.
     private func commitSelection() {
         if let selection, let entry = entries.first(where: { $0.id == selection }) {
             commit(entry)

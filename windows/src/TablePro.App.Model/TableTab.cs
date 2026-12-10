@@ -296,6 +296,9 @@ public sealed class TableTab : IWorkspaceTab
     // The details pane's figures, read when it first shows them and again after a refresh.
     public TableInfo? Info => _info.Value;
 
+    // Asked of the session each time, so the pane shows the server a reconnect reached.
+    public ServerIdentity? Server => _session.Server;
+
     public TablePage Page => _page;
 
     // Null until a run has read the page; a count that arrives later adds the total, as on macOS.
@@ -1094,7 +1097,12 @@ public sealed class TableTab : IWorkspaceTab
             _filters?.Remember(Table, filter);
             var next = read.NextPage?.Invoke();
             KeepResume(page.NextOffset, next);
-            _page = _page with { Rows = _results.RowCount, EndsTable = !read.CanSeek && next is null };
+            _page = _page with
+            {
+                Rows = _results.RowCount,
+                EndsTable = !read.CanSeek && next is null,
+                CutForSize = _results.SizeLimit is not null,
+            };
             // The server's rows are read again, so a save whose outcome was unknown may be judged by them now.
             Unblock();
             BindEdits();

@@ -75,16 +75,20 @@ pub const BUNDLE_SSL_CONFIG: &[Field] = &[
     field("clientKeyPath", Type::Text, DESTINATION),
 ];
 
+// 0126: each preset member waits for the person; the command line and the executable never come from a team.
 const TUNNEL_COMMAND: &[Field] = &[
-    field("method", Type::Text, Dropped),
+    field("method", Type::Text, DESTINATION),
     field("command", Type::Text, Dropped),
     field("executablePath", Type::Text, Dropped),
-    field("kubernetesNamespace", Type::Text, Dropped),
-    field("kubernetesResource", Type::Text, Dropped),
-    field("kubernetesContext", Type::Text, Dropped),
-    field("awsTarget", Type::Text, Dropped),
-    field("awsProfile", Type::Text, Dropped),
-    field("awsRegion", Type::Text, Dropped),
+    field("kubernetesNamespace", Type::Text, DESTINATION),
+    field("kubernetesResource", Type::Text, DESTINATION),
+    field("kubernetesContext", Type::Text, DESTINATION),
+    field("awsTargetKind", Type::Text, DESTINATION),
+    field("awsTarget", Type::Text, DESTINATION),
+    field("awsTagKey", Type::Text, DESTINATION),
+    field("awsTagValue", Type::Text, DESTINATION),
+    field("awsProfile", Type::Text, DESTINATION),
+    field("awsRegion", Type::Text, DESTINATION),
 ];
 
 pub const LIBRARY_CONNECTION: &[Field] = &[
@@ -109,8 +113,8 @@ pub const LIBRARY_CONNECTION: &[Field] = &[
     field("queryTimeoutSeconds", Type::Integer, Inert),
     field("additionalFields", Type::Map(&TEXT), ByEntry),
     field("redisDatabase", Type::Integer, DESTINATION),
+    field("tunnelCommand", Type::Object(TUNNEL_COMMAND), DESTINATION),
     // 0044, Fields a pull applies only with approval: a team drops these on pull.
     field("startupCommands", Type::Text, Dropped),
-    field("tunnelCommand", Type::Object(TUNNEL_COMMAND), Dropped),
     field("localOnly", Type::Boolean, Dropped),
 ];

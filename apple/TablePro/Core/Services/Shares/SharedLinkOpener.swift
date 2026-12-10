@@ -6,6 +6,7 @@
 import AppKit
 import Foundation
 import SwiftUI
+import TableProUIModels
 
 internal struct SharedQueryOpen: Equatable, Sendable {
     let sql: String
@@ -139,30 +140,22 @@ extension SharedLinkOpener.Presentation {
 @MainActor
 private enum SharedLinkPrompts {
     static func password(_ prompt: SharedLinkOpener.PasswordPrompt, over window: NSWindow?) async -> String? {
-        let alert = NSAlert()
-        alert.messageText = prompt == .required
-            ? String(localized: "This link is password protected.")
-            : String(localized: "That password is not correct.")
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: String(localized: "Open"))
-        AlertHelper.addCancelButton(to: alert, title: String(localized: "Cancel"))
-
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        field.placeholderString = String(localized: "Password")
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-
+        // The connect-time password's shape: an alert with a secure field, the refusal said in place.
+        let request = SecretPromptRequest(
+            title: String(localized: "Enter the Password for This Shared Link"),
+            message: prompt == .required
+                ? String(localized: "Whoever shared it set a password.")
+                : String(localized: "That password isn’t correct. Try again."),
+            fields: [SecretPromptField(caption: nil, placeholder: String(localized: "Password"), isSecure: true)],
+            confirmTitle: String(localized: "Open")
+        )
         AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
-        guard await AlertHelper.response(to: alert, in: window) == .alertFirstButtonReturn else { return nil }
-        return field.stringValue
+        return await SecretPromptAlert(request).ask(in: window)?.values.first
     }
 
     static func tell(_ message: String) async {
         AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = message
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: String(localized: "OK"))
+        let alert = ErrorAlert(ErrorPresentation(title: String(localized: "Couldn't Open the Shared Link"), message: message)).alert
         _ = await AlertHelper.response(to: alert, in: nil)
     }
 }

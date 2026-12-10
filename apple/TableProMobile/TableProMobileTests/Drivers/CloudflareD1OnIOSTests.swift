@@ -125,6 +125,22 @@ struct CloudflareD1OnIOSTests {
         #expect(result.rows == expected)
     }
 
+    @Test("A statement from a task a Stop already cancelled never reaches D1")
+    func cancelledStatementNeverSends() async throws {
+        let script = account()
+        let d1 = plugin(script: script)
+        try await d1.connect()
+        let before = script.exchanges.count
+
+        let sent = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await d1.execute(query: "DELETE FROM users")
+        }
+
+        await #expect(throws: CancellationError.self) { try await sent.value }
+        #expect(script.exchanges.count == before)
+    }
+
     @Test("A BLOB reaches the grid as a binary cell")
     func blobIsABinaryCell() async throws {
         let script = account(raw: D1Wire.rows(["id", "blob"], "[[1,[0,1,255]]]"))
@@ -199,7 +215,7 @@ struct CloudflareD1OnIOSTests {
         let thrown = await #expect(throws: (any Error).self) { try await d1.connect() }
 
         #expect(thrown?.localizedDescription
-            == String(format: String(localized: "Database '%@' not found in account"), "missing"))
+            == String(format: String(localized: "Database “%@” not found in account"), "missing"))
     }
 
     // MARK: - Errors

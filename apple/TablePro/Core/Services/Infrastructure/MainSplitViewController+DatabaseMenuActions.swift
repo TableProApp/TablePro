@@ -16,7 +16,7 @@ extension MainSplitViewController {
     func openConnectionSwitcher() {
         switcherPresenter.present(
             from: view.window,
-            anchoredTo: MainWindowToolbar.connection,
+            anchoredTo: nil,
             hiddenBy: toolbarOwner?.visibility,
             subject: .connection,
             contentSize: ConnectionSwitcherPopover.contentSize
@@ -51,7 +51,7 @@ extension MainSplitViewController {
         let title = tab.title
         switcherPresenter.present(
             from: view.window,
-            anchoredTo: MainWindowToolbar.connection,
+            anchoredTo: nil,
             hiddenBy: toolbarOwner?.visibility,
             subject: .moveTab(tabId),
             contentSize: ConnectionSwitcherPopover.contentSize
@@ -110,7 +110,7 @@ extension MainSplitViewController {
         )
     }
 
-    // Agent mode may never mount browse command actions, so use the workspace coordinator.
+    // A window still connecting has no browse command actions, so use the workspace coordinator.
     @objc func setSafeModeLevel(_ sender: Any?) {
         guard let raw = (sender as? NSMenuItem)?.representedObject as? String,
               let level = SafeModeLevel(rawValue: raw) else { return }
@@ -261,7 +261,13 @@ extension MainSplitViewController {
     @objc func switchToSchema(_ sender: Any?) {
         guard let schema = (sender as? NSMenuItem)?.representedObject as? String,
               let coordinator = commandActions?.coordinator else { return }
-        Task { await coordinator.switchSchema(to: schema) }
+        Task { await coordinator.pickContainer(schema, target: .schema) }
+    }
+
+    @objc func switchToDatabase(_ sender: Any?) {
+        guard let database = (sender as? NSMenuItem)?.representedObject as? String,
+              let coordinator = commandActions?.coordinator else { return }
+        Task { await coordinator.pickContainer(database, target: .database) }
     }
 
     @objc func setFavoriteDatabaseEnvironment(_ sender: Any?) {

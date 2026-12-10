@@ -16,7 +16,7 @@ struct HighlightRuleRow: View {
     let onRemove: () -> Void
     let onCancel: () -> Void
 
-    // Narrower than the filter bar's 160: a row gets 523pt inside this popover's list.
+    // Narrower than the filter bar's 160, so a row fits the Highlight Rules sheet at its minimum width.
     private static let columnPickerMaximumWidth: CGFloat = 140
 
     private var isColumnMissing: Bool {
@@ -132,15 +132,7 @@ struct HighlightRuleRow: View {
 
     private var operatorMenu: some View {
         Menu {
-            Picker("", selection: operatorSelection) {
-                ForEach(FilterOperator.allCases) { filterOperator in
-                    Text(Self.operatorLabel(filterOperator))
-                        .accessibilityLabel(filterOperator.displayName)
-                        .tag(filterOperator)
-                }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
+            FilterOperatorChoices(selection: operatorSelection)
 
             if rule.filterOperator.supportsCaseSensitivity {
                 Divider()
@@ -232,11 +224,5 @@ struct HighlightRuleRow: View {
             .labelStyle(.iconOnly)
             .buttonStyle(.bordered)
             .help(String(localized: "Remove this rule"))
-    }
-
-    private static func operatorLabel(_ filterOperator: FilterOperator) -> String {
-        filterOperator.symbol.isEmpty
-            ? filterOperator.displayName
-            : "\(filterOperator.symbol)  \(filterOperator.displayName)"
     }
 }

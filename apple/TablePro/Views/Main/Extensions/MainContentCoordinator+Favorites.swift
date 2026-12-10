@@ -7,6 +7,7 @@ import AppKit
 import Combine
 import Foundation
 import os
+import TableProUIModels
 import TableProUtilities
 
 private let favoritesLogger = Logger(subsystem: "com.TablePro", category: "Favorites")
@@ -29,7 +30,7 @@ extension MainContentCoordinator {
                 replaceQueryText(inTab: selected.id, range: end, with: "\n\n" + favorite.query)
             }
         } else {
-            runFavoriteInNewTab(favorite)
+            openFavoriteInNewTab(favorite)
         }
     }
 
@@ -98,11 +99,12 @@ extension MainContentCoordinator {
                 error=\(error.publicLogShape, privacy: .public)
                 """
             )
-            presentError(
-                String(localized: "Couldn't Move File to Trash"),
-                error.localizedDescription,
-                contentWindow
-            )
+            if let presentation = ErrorPresentationMapper.presentation(
+                for: error,
+                title: String(localized: "Couldn't Move the File to the Trash")
+            ) {
+                presentError(presentation, contentWindow)
+            }
             return false
         }
     }
@@ -111,7 +113,13 @@ extension MainContentCoordinator {
         NSWorkspace.shared.activateFileViewerSelecting([favorite.fileURL])
     }
 
+    // Through the same route as History's Run in New Tab, so a write asks first.
     func runFavoriteInNewTab(_ favorite: SQLFavorite) {
+        openQuery(favorite.query, on: connectionId, databaseName: browseDatabaseName, intent: .runInNewTab)
+    }
+
+    // Opening never runs: the query lands in an empty query tab or a new one.
+    func openFavoriteInNewTab(_ favorite: SQLFavorite) {
         if tabManager.tabs.isEmpty {
             tabManager.addTab(initialQuery: favorite.query)
             return

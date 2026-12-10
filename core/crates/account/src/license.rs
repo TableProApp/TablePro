@@ -24,6 +24,8 @@ pub enum LicenseError {
     Algorithm(String),
     #[error("the token is not a license (typ {0:?})")]
     Type(Option<String>),
+    #[error("the license names header extensions this build does not understand (crit)")]
+    Critical,
     #[error("the license is signed with a key this build does not have ({0:?})")]
     UnknownKey(Option<String>),
     #[error("the license is signed with a revoked key ({0})")]
@@ -52,6 +54,7 @@ impl LicenseError {
             Self::Malformed(_)
             | Self::Algorithm(_)
             | Self::Type(_)
+            | Self::Critical
             | Self::Signature
             | Self::Audience
             | Self::Issuer
@@ -107,6 +110,9 @@ impl License {
         }
         if header.typ.as_deref() != Some(LICENSE_TYPE) {
             return Err(LicenseError::Type(header.typ));
+        }
+        if header.crit {
+            return Err(LicenseError::Critical);
         }
         if let Some(kid) = header.kid.as_deref().filter(|kid| keys.is_revoked(kid)) {
             return Err(LicenseError::Revoked(kid.to_owned()));
@@ -263,6 +269,7 @@ mod tests {
             LicenseError::Malformed(_) => "claims",
             LicenseError::Algorithm(_) => "alg",
             LicenseError::Type(_) => "typ",
+            LicenseError::Critical => "crit",
             LicenseError::UnknownKey(_) => "kid",
             LicenseError::Revoked(_) => "revoked",
             LicenseError::Signature => "signature",
@@ -280,6 +287,21 @@ mod tests {
             LicenseState::Grace { .. } => "grace",
             LicenseState::Lapsed => "lapsed",
         }
+    }
+
+    // RFC 7515 section 4.1.11: these verifiers understand no extension, so any `crit` member is refused.
+    #[test]
+    fn any_crit_header_is_refused_before_the_key() {
+        use base64::Engine as _;
+        let header = format!(r#"{{"alg":"EdDSA","typ":"{LICENSE_TYPE}","kid":"unknown","crit":["exp"]}}"#);
+        let token = format!(
+            "{}.e30.c2ln",
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(header)
+        );
+
+        let refused = License::verify(&token, &LicenseKeys::release(), ORIGIN, Utc::now());
+
+        assert_eq!(refused, Err(LicenseError::Critical));
     }
 
     #[test]

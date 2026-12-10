@@ -6,7 +6,9 @@ use futures::future::BoxFuture;
 use secrecy::SecretString;
 use tablepro_account::RefreshTokenVaults;
 use tablepro_ai::{AiClient, ModelCatalog};
-use tablepro_core::credentials::{CredentialInteraction, CredentialPrompter, SecretItems, SecretKind, SecretVault};
+use tablepro_core::credentials::{
+    CredentialInteraction, CredentialPrompter, SecretError, SecretItems, SecretKind, SecretLookup, SecretVault,
+};
 use tablepro_core::{
     ConnectEnvironment, Credentials, DatabaseDriver, DriverError, DriverRegistry, FileEndpoint, LivenessPolicy,
     SafeModeLevel, UnsupportedFeature, WorkspaceSettings,
@@ -15,11 +17,15 @@ use tablepro_mcp::TokenVault;
 use tablepro_session::runtime::Tasks;
 use tablepro_session::{
     ConnectError, ConnectRequest, ConnectServices, ConnectionMetadata, Connector, CredentialSource, DefaultDeadlines,
-    DriverConnector, NoStoredCredentials, RefreshedRequest, RequestTarget, Session, SessionDeps, resolve_saved,
+    DriverConnector, NoStoredCredentials, PendingSession, RefreshedRequest, RequestTarget, Session, SessionDeps,
+    resolve_saved,
 };
 use tablepro_ssh::{InProcessSsh, SshAuth};
-use tablepro_storage::{ConnectionStore, CredentialDemand, KeyringCredentials, SavedConnection, StoragePaths};
+use tablepro_storage::{
+    ConnectionStore, CredentialDemand, KeyringCredentials, SavedConnection, StorageError, StoragePaths, StoreIdentity,
+};
 use tokio::sync::OnceCell;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::ai::AiAssistant;
@@ -32,12 +38,14 @@ use crate::library::{
     ConnectionLibrary, ConnectionRecord, ConnectionSecrets, LibraryWrites, apply, blank, keep_proved_secrets,
     library_icon, parse_id, tls_config,
 };
+use crate::library_contents::{LibraryConnectionRecord, stored_connection};
 use crate::mcp::open_sessions::OpenSessions;
 use crate::mcp::{HistoryAccess, StoredTokens};
 use crate::prompter::{HostPrompter, HostPrompterBridge};
 use crate::runtime::{self, on_runtime};
 use crate::saved_query_database::{SavedQueryDatabaseStore, StoreFilesInfo};
 use crate::session::DatabaseSession;
+use crate::sync::HostSyncedSecrets;
 
 // An app makes one and keeps it.
 #[derive(uniffi::Object)]
@@ -66,6 +74,7 @@ pub struct Core {
     // The saved connections' sessions `connect_saved` opened, which the MCP server reaches.
     open_sessions: Arc<OpenSessions>,
     mcp_tokens: Arc<dyn TokenVault>,
+    synced_secrets: Option<Arc<dyn HostSyncedSecrets>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -93,6 +102,7 @@ impl Core {
                 items: host.clone(),
                 refresh_tokens: Arc::new(HostRefreshTokens(host.clone())),
                 folder_token: None,
+                synced: None,
             },
             tasks,
         ))
@@ -268,36 +278,23 @@ impl Core {
                 .find(|saved| saved.id == id)
                 .cloned()
                 .ok_or_else(|| CoreError::failed("storage.connection_not_found", format!("no connection {id}")))?;
-            let credentials = Arc::new(Prefilled::new(&saved, vault.clone(), secrets));
-            let refreshed = resolve_saved(
+            let dialed = Arc::new(DialedVault {
+                inner: vault.clone(),
+                store: store.clone(),
+                tasks: tasks.clone(),
+                read: saved.clone(),
+            });
+            let credentials = Arc::new(Prefilled::new(&saved, dialed, secrets));
+            let pending = log_in(
                 &saved,
+                database.as_deref(),
                 &registry,
+                &connector,
                 credentials.as_ref(),
-                CredentialInteraction::Unattended,
-                CredentialDemand::default(),
+                prompter.as_ref(),
+                cancel,
             )
             .await?;
-            let database = database.filter(|name| !name.is_empty());
-            let request = match database.as_deref() {
-                Some(database) => refreshed
-                    .request
-                    .in_database(database)
-                    .ok_or(DriverError::Unsupported {
-                        feature: UnsupportedFeature::NetworkConnection,
-                    })?,
-                None => refreshed.request,
-            };
-            let pending = connector
-                .establish(request, interaction(prompter.as_ref()), cancel.clone())
-                .await?;
-            if cancel.is_cancelled() {
-                let report = pending.discard().await;
-                tracing::debug!(
-                    ?report,
-                    "closed a connection that arrived after its connect was cancelled"
-                );
-                return Err(CoreError::Cancelled);
-            }
             keep_proved_secrets(&store, &vault, &writes, &tasks, &saved, keep.into_typed()).await;
             let session = Session::start(
                 pending,
@@ -309,7 +306,7 @@ impl Core {
                     prompter,
                 },
             );
-            open_sessions.add(id, database, &session);
+            open_sessions.add(id, database.filter(|name| !name.is_empty()), &session);
             let stamped = tasks
                 .spawn_blocking_task(move || store.touch_last_opened_blocking(id))
                 .await;
@@ -317,6 +314,86 @@ impl Core {
                 tracing::warn!(%error, "could not record when the connection was opened");
             }
             Ok(Arc::new(DatabaseSession::new(session, tasks)))
+        })
+        .await
+    }
+
+    // A row this device never saves, such as a Team Library copy (core ADR 0079, At use): it signs in with `secrets` and
+    // what the prompter is given, never with a secret this device stores, and nothing of it is kept or listed for MCP.
+    // The app asks before it uses this device's own credentials (`shared_row_local_uses`).
+    pub async fn connect_shared_row(
+        &self,
+        record: LibraryConnectionRecord,
+        database: Option<String>,
+        secrets: ConnectionSecrets,
+        prompter: Option<Box<dyn HostPrompter>>,
+        cancel: Option<Arc<CancelToken>>,
+    ) -> Result<Arc<DatabaseSession>, CoreError> {
+        let id = parse_id(&record.connection.id)?;
+        let saved = stored_connection(id, record, None)?;
+        let registry = self.registry.clone();
+        let connector = self.connector.clone();
+        let deadlines = self.deadlines.clone();
+        let tasks = self.tasks.clone();
+        let prompter = self.prompter(prompter);
+        let cancel = token(cancel);
+        on_runtime(&self.tasks, async move {
+            let credentials = Arc::new(Prefilled::new(&saved, Arc::new(NothingStored), secrets));
+            let pending = log_in(
+                &saved,
+                database.as_deref(),
+                &registry,
+                &connector,
+                credentials.as_ref(),
+                prompter.as_ref(),
+                cancel,
+            )
+            .await?;
+            let session = Session::start(
+                pending,
+                SessionDeps {
+                    connector,
+                    credentials,
+                    deadlines,
+                    tasks: tasks.clone(),
+                    prompter,
+                },
+            );
+            Ok(Arc::new(DatabaseSession::new(session, tasks)))
+        })
+        .await
+    }
+
+    // Tests a row this device never saves as `connect_shared_row` opens it, its tunnel command included:
+    // `test_connection` takes the rest of a connection from this device's store, which never holds a team copy.
+    pub async fn test_shared_row(
+        &self,
+        record: LibraryConnectionRecord,
+        secrets: ConnectionSecrets,
+        prompter: Option<Box<dyn HostPrompter>>,
+        cancel: Option<Arc<CancelToken>>,
+    ) -> Result<(), CoreError> {
+        let id = parse_id(&record.connection.id)?;
+        let saved = stored_connection(id, record, None)?;
+        let registry = self.registry.clone();
+        let connector = self.connector.clone();
+        let prompter = self.prompter(prompter);
+        let cancel = token(cancel);
+        on_runtime(&self.tasks, async move {
+            let credentials = Prefilled::new(&saved, Arc::new(NothingStored), secrets);
+            let pending = log_in(
+                &saved,
+                None,
+                &registry,
+                &connector,
+                &credentials,
+                prompter.as_ref(),
+                cancel,
+            )
+            .await?;
+            let report = pending.discard().await;
+            tracing::debug!(?report, "closed the test connection");
+            Ok(())
         })
         .await
     }
@@ -356,6 +433,7 @@ impl Core {
             };
             let mut saved = stored.unwrap_or_else(|| blank(id.unwrap_or_else(Uuid::new_v4)));
             apply(&record, &tls, icon, name, saved.group_id, &mut saved);
+            refuse_tunnel_command(&saved)?;
             let credentials = Prefilled::new(&saved, vault, secrets);
             let refreshed = resolve_saved(
                 &saved,
@@ -417,6 +495,7 @@ impl Core {
             ai_catalog,
             open_sessions: Arc::default(),
             mcp_tokens,
+            synced_secrets: secrets.synced,
         })
     }
 
@@ -442,6 +521,10 @@ impl Core {
 
     pub(crate) fn writes(&self) -> LibraryWrites {
         self.writes.clone()
+    }
+
+    pub(crate) fn synced_secrets(&self) -> Option<Arc<dyn HostSyncedSecrets>> {
+        self.synced_secrets.clone()
     }
 
     pub fn secret_items(&self) -> Arc<dyn SecretItems> {
@@ -506,6 +589,8 @@ struct SystemSecrets {
     refresh_tokens: RefreshTokens,
     // The platform store's MCP token for a data folder; None keeps it as the host's `SecretItem::McpToken`.
     folder_token: Option<FolderTokens>,
+    // The secrets of synced records the vault does not reach, kept here when the app passes none to `open_sync`.
+    synced: Option<Arc<dyn HostSyncedSecrets>>,
 }
 
 type FolderTokens = Arc<dyn Fn(&str) -> Arc<dyn TokenVault> + Send + Sync>;
@@ -521,6 +606,7 @@ fn system_secrets(tasks: &Tasks) -> Result<SystemSecrets, CoreError> {
         deleter: manager.clone(),
         items: manager.clone(),
         refresh_tokens: Arc::new(crate::credential_manager::SignInTokens(manager.clone())),
+        synced: Some(Arc::new(crate::credential_manager::ProfileSecrets(manager.clone()))),
         folder_token: Some(Arc::new(move |dir: &str| {
             Arc::new(crate::credential_manager::FolderToken::new(manager.clone(), dir)) as Arc<dyn TokenVault>
         })),
@@ -533,6 +619,102 @@ fn system_secrets(_tasks: &Tasks) -> Result<SystemSecrets, CoreError> {
         "ffi.no_system_secret_store",
         "this platform's secret store is not built into the core",
     ))
+}
+
+// A stored secret goes only where this connect dials: one found once the connection points elsewhere than when the
+// connect read it, as after a pull moved it and its new envelope landed, is no secret, and the person is asked (core
+// ADR 0114, A pulled destination does not take a stored secret).
+struct DialedVault {
+    inner: Arc<dyn SecretVault>,
+    store: ConnectionStore,
+    tasks: Tasks,
+    read: SavedConnection,
+}
+
+impl DialedVault {
+    async fn identity(&self) -> Option<Option<StoreIdentity>> {
+        let store = self.store.clone();
+        match self.tasks.spawn_blocking_task(move || store.identity_blocking()).await {
+            Ok(Ok(identity)) => Some(identity),
+            _ => None,
+        }
+    }
+
+    // The connection points where the connect read it, and no write came between `before` and now, so the secret read
+    // in between is the one for this destination and not one a move away and back left there.
+    async fn still_dialed(&self, before: Option<Option<StoreIdentity>>) -> bool {
+        let Some(before) = before else {
+            return false;
+        };
+        let store = self.store.clone();
+        let read = self.read.clone();
+        let listed = self
+            .tasks
+            .spawn_blocking_task(move || {
+                let list = store.list_blocking()?;
+                Ok::<_, StorageError>((list, store.identity_blocking()?))
+            })
+            .await;
+        match listed {
+            Ok(Ok((list, after))) => {
+                after == before
+                    && list
+                        .connections
+                        .iter()
+                        .find(|now| now.id == read.id)
+                        .is_some_and(|now| same_destination(&read, now))
+            }
+            _ => false,
+        }
+    }
+}
+
+// What 0056 seals a connection's secret for: where the connection dials and as whom.
+fn same_destination(read: &SavedConnection, now: &SavedConnection) -> bool {
+    read.driver_id == now.driver_id
+        && read.host == now.host
+        && read.port == now.port
+        && read.database == now.database
+        && read.username == now.username
+        && read.tls == now.tls
+        && read.auth_mode == now.auth_mode
+        && read.ssh == now.ssh
+        && read.options == now.options
+        && read.details.ssh_profile_id == now.details.ssh_profile_id
+        && read.details.ssh_route == now.details.ssh_route
+        && read.details.credential_profile_id == now.details.credential_profile_id
+        && read.details.credential_reference == now.details.credential_reference
+        && read.details.redis_database == now.details.redis_database
+        && read.details.additional_fields == now.details.additional_fields
+}
+
+#[async_trait::async_trait]
+impl SecretVault for DialedVault {
+    async fn store(&self, id: Uuid, kind: SecretKind, secret: &SecretString, label: &str) -> Result<(), SecretError> {
+        self.inner.store(id, kind, secret, label).await
+    }
+
+    async fn load(&self, id: Uuid, kind: SecretKind) -> Result<SecretLookup, SecretError> {
+        let before = self.identity().await;
+        let found = self.inner.load(id, kind).await?;
+        if matches!(found, SecretLookup::Found(_)) && !self.still_dialed(before).await {
+            tracing::debug!("a stored secret is not given to a connect that read another destination");
+            return Ok(SecretLookup::NotStored);
+        }
+        Ok(found)
+    }
+
+    async fn relabel(&self, id: Uuid, kind: SecretKind, label: &str) -> Result<(), SecretError> {
+        self.inner.relabel(id, kind, label).await
+    }
+
+    async fn delete_kind(&self, id: Uuid, kind: SecretKind) -> Result<(), SecretError> {
+        self.inner.delete_kind(id, kind).await
+    }
+
+    async fn delete_connection(&self, id: Uuid) -> Result<(), SecretError> {
+        self.inner.delete_connection(id).await
+    }
 }
 
 // Secrets the form or a prompt holds go into the request first; the rest come from the vault.
@@ -659,6 +841,87 @@ fn file_error(path: &Path, kind: std::io::ErrorKind) -> CoreError {
     })
 }
 
+// Resolves `saved` through `credentials`, in `database` in place of its own when one is named, and logs in. A session
+// that arrives after a cancel is closed again.
+async fn log_in(
+    saved: &SavedConnection,
+    database: Option<&str>,
+    registry: &DriverRegistry,
+    connector: &DriverConnector,
+    credentials: &dyn CredentialSource,
+    prompter: Option<&Arc<dyn CredentialPrompter>>,
+    cancel: CancellationToken,
+) -> Result<PendingSession, CoreError> {
+    refuse_tunnel_command(saved)?;
+    let refreshed = resolve_saved(
+        saved,
+        registry,
+        credentials,
+        CredentialInteraction::Unattended,
+        CredentialDemand::default(),
+    )
+    .await?;
+    let request = match database.filter(|name| !name.is_empty()) {
+        Some(database) => refreshed
+            .request
+            .in_database(database)
+            .ok_or(DriverError::Unsupported {
+                feature: UnsupportedFeature::NetworkConnection,
+            })?,
+        None => refreshed.request,
+    };
+    let pending = connector
+        .establish(request, interaction(prompter), cancel.clone())
+        .await?;
+    if cancel.is_cancelled() {
+        let report = pending.discard().await;
+        tracing::debug!(
+            ?report,
+            "closed a connection that arrived after its connect was cancelled"
+        );
+        return Err(CoreError::Cancelled);
+    }
+    Ok(pending)
+}
+
+// Before any secret is read: the dial would reach the host the tunnel stands in front of, or this device's localhost.
+fn refuse_tunnel_command(saved: &SavedConnection) -> Result<(), CoreError> {
+    match saved.device.tunnel_command {
+        Some(_) => Err(CoreError::tunnel_command_unsupported()),
+        None => Ok(()),
+    }
+}
+
+// The store of a row this device never saves: it holds nothing and keeps nothing, so a missing secret is asked for and
+// an answer lasts only as long as the session.
+struct NothingStored;
+
+#[async_trait::async_trait]
+impl SecretVault for NothingStored {
+    async fn store(&self, _: Uuid, _: SecretKind, _: &SecretString, _: &str) -> Result<(), SecretError> {
+        Err(SecretError::Backend {
+            detail: "a shared row keeps no secret on this device".to_owned(),
+            service_message: None,
+        })
+    }
+
+    async fn load(&self, _: Uuid, _: SecretKind) -> Result<SecretLookup, SecretError> {
+        Ok(SecretLookup::NotStored)
+    }
+
+    async fn relabel(&self, _: Uuid, _: SecretKind, _: &str) -> Result<(), SecretError> {
+        Ok(())
+    }
+
+    async fn delete_kind(&self, _: Uuid, _: SecretKind) -> Result<(), SecretError> {
+        Ok(())
+    }
+
+    async fn delete_connection(&self, _: Uuid) -> Result<(), SecretError> {
+        Ok(())
+    }
+}
+
 // The saved secrets resolve before the login unattended, as the app asks for a missing one itself.
 fn interaction(prompter: Option<&Arc<dyn CredentialPrompter>>) -> CredentialInteraction {
     prompter.map_or(CredentialInteraction::Unattended, |prompter| {
@@ -680,10 +943,8 @@ mod tests {
 
     use async_trait::async_trait;
     use secrecy::ExposeSecret;
-    use tablepro_core::credentials::{
-        CredentialPrompt, PromptPurpose, PromptReason, PromptReply, SecretError, SecretItem, SecretLookup,
-    };
-    use tablepro_storage::{SavedSshAuth, SavedSshConfig};
+    use tablepro_core::credentials::{CredentialPrompt, PromptPurpose, PromptReason, PromptReply, SecretItem};
+    use tablepro_storage::{AwsTargetKind, SavedSshAuth, SavedSshConfig, TunnelCommand, TunnelCommandMethod};
 
     use super::*;
 
@@ -763,6 +1024,110 @@ mod tests {
         }
     }
 
+    // A pull moves the connection and its new password lands between the connect's read of the connection and its read
+    // of the password: the connect gets no password and asks (core ADR 0114).
+    #[tokio::test]
+    async fn a_connect_that_read_a_destination_a_pull_then_moved_gets_no_stored_secret() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConnectionStore::new(&storage_paths(dir.path()));
+        let mut read = blank(Uuid::new_v4());
+        read.host = "db.internal".to_owned();
+        store.upsert_blocking(read.clone()).unwrap();
+        let inner = Arc::new(Vault::default());
+        inner
+            .store(
+                read.id,
+                SecretKind::DatabasePassword,
+                &SecretString::from("for db.internal"),
+                "",
+            )
+            .await
+            .unwrap();
+        let dialed = DialedVault {
+            inner: inner.clone(),
+            store: store.clone(),
+            tasks: runtime::tasks().unwrap(),
+            read: read.clone(),
+        };
+
+        let before = dialed.load(read.id, SecretKind::DatabasePassword).await.unwrap();
+        let mut moved = read.clone();
+        moved.host = "db.elsewhere".to_owned();
+        store.upsert_blocking(moved).unwrap();
+        inner
+            .store(
+                read.id,
+                SecretKind::DatabasePassword,
+                &SecretString::from("for db.elsewhere"),
+                "",
+            )
+            .await
+            .unwrap();
+        let after = dialed.load(read.id, SecretKind::DatabasePassword).await.unwrap();
+
+        assert_eq!(
+            before.found().map(|secret| secret.expose_secret().to_owned()),
+            Some("for db.internal".to_owned())
+        );
+        assert!(matches!(after, SecretLookup::NotStored));
+    }
+
+    // A pull moves the connection away and back while the connect reads the password: what it read may be the other
+    // destination's, so the connect gets none and asks.
+    struct MovesAwayAndBack {
+        store: ConnectionStore,
+        read: SavedConnection,
+    }
+
+    #[async_trait]
+    impl SecretVault for MovesAwayAndBack {
+        async fn store(&self, _: Uuid, _: SecretKind, _: &SecretString, _: &str) -> Result<(), SecretError> {
+            Ok(())
+        }
+
+        async fn load(&self, _: Uuid, _: SecretKind) -> Result<SecretLookup, SecretError> {
+            let mut moved = self.read.clone();
+            moved.host = "db.elsewhere".to_owned();
+            self.store.upsert_blocking(moved).unwrap();
+            self.store.upsert_blocking(self.read.clone()).unwrap();
+            Ok(SecretLookup::Found(SecretString::from("for db.elsewhere")))
+        }
+
+        async fn relabel(&self, _: Uuid, _: SecretKind, _: &str) -> Result<(), SecretError> {
+            Ok(())
+        }
+
+        async fn delete_kind(&self, _: Uuid, _: SecretKind) -> Result<(), SecretError> {
+            Ok(())
+        }
+
+        async fn delete_connection(&self, _: Uuid) -> Result<(), SecretError> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_connect_whose_connection_moved_away_and_back_during_the_read_gets_no_stored_secret() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConnectionStore::new(&storage_paths(dir.path()));
+        let mut read = blank(Uuid::new_v4());
+        read.host = "db.internal".to_owned();
+        store.upsert_blocking(read.clone()).unwrap();
+        let dialed = DialedVault {
+            inner: Arc::new(MovesAwayAndBack {
+                store: store.clone(),
+                read: read.clone(),
+            }),
+            store,
+            tasks: runtime::tasks().unwrap(),
+            read: read.clone(),
+        };
+
+        let found = dialed.load(read.id, SecretKind::DatabasePassword).await.unwrap();
+
+        assert!(matches!(found, SecretLookup::NotStored));
+    }
+
     #[tokio::test]
     async fn a_test_of_a_saved_connection_uses_the_settings_the_form_does_not_show() {
         let dir = tempfile::tempdir().unwrap();
@@ -777,6 +1142,7 @@ mod tests {
                 items: Arc::new(NoItems),
                 refresh_tokens: Arc::new(tablepro_account::SingleVault(Arc::new(NoItems))),
                 folder_token: None,
+                synced: None,
             },
             runtime::tasks().unwrap(),
         );
@@ -814,6 +1180,172 @@ mod tests {
 
         assert_eq!(connect.code(), "config.network_option_unsupported");
         assert_eq!(test.code(), connect.code());
+    }
+
+    // A Team Library copy can carry the id of a connection this device saved, as when this device published it: its
+    // connect still never reads that connection's password, and nothing of it is saved.
+    #[tokio::test]
+    async fn a_shared_row_signs_in_only_with_the_secrets_it_is_given() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Arc::new(Vault::default());
+        let core = Core::build(
+            HostConfig {
+                client_version: "test".to_owned(),
+                storage_dir: Some(dir.path().display().to_string()),
+            },
+            SystemSecrets {
+                vault: vault.clone(),
+                deleter: Arc::new(NoItems),
+                items: Arc::new(NoItems),
+                refresh_tokens: Arc::new(tablepro_account::SingleVault(Arc::new(NoItems))),
+                folder_token: None,
+                synced: None,
+            },
+            runtime::tasks().unwrap(),
+        );
+        let mut row = blank(Uuid::new_v4());
+        row.name = "shop".to_owned();
+        row.driver_id = "postgres".to_owned();
+        row.host = "127.0.0.1".to_owned();
+        row.port = 1;
+        row.database = "shop".to_owned();
+        row.username = "app".to_owned();
+        row.tls = tablepro_core::TlsConfig::disabled();
+        vault
+            .store(
+                row.id,
+                SecretKind::DatabasePassword,
+                &SecretString::from("saved here"),
+                "label",
+            )
+            .await
+            .unwrap();
+        let connect = |secrets| core.connect_shared_row(LibraryConnectionRecord::from(&row), None, secrets, None, None);
+
+        let untyped = connect(ConnectionSecrets::default()).await.unwrap_err();
+        let typed = connect(ConnectionSecrets {
+            database_password: Some(SecretString::from("the team's")),
+            ..ConnectionSecrets::default()
+        })
+        .await
+        .unwrap_err();
+
+        assert_eq!(untyped.code(), "keyring.secret_not_stored");
+        // Nothing listens on port 1, so the typed connect ends at the dial, past its secrets.
+        assert_eq!(typed.code(), "transport.refused");
+        assert!(
+            core.store
+                .as_ref()
+                .unwrap()
+                .list_blocking()
+                .unwrap()
+                .connections
+                .is_empty()
+        );
+    }
+
+    fn tunnel_command(method: TunnelCommandMethod) -> TunnelCommand {
+        TunnelCommand {
+            method,
+            command: String::new(),
+            executable_path: String::new(),
+            kubernetes_namespace: "db".to_owned(),
+            kubernetes_resource: "svc/postgres".to_owned(),
+            kubernetes_context: String::new(),
+            aws_target_kind: AwsTargetKind::Tag,
+            aws_target: String::new(),
+            aws_tag_key: "Name".to_owned(),
+            aws_tag_value: "bastion".to_owned(),
+            aws_profile: String::new(),
+            aws_region: String::new(),
+            unknown: Default::default(),
+        }
+    }
+
+    // 0126: the core has no tunnel command transport, so every connect of such a row fails before a secret is read.
+    #[tokio::test]
+    async fn a_connection_through_a_tunnel_command_is_refused_before_it_reads_a_secret_or_dials() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::build(
+            HostConfig {
+                client_version: "test".to_owned(),
+                storage_dir: Some(dir.path().display().to_string()),
+            },
+            SystemSecrets {
+                vault: Arc::new(Vault::default()),
+                deleter: Arc::new(NoItems),
+                items: Arc::new(NoItems),
+                refresh_tokens: Arc::new(tablepro_account::SingleVault(Arc::new(NoItems))),
+                folder_token: None,
+                synced: None,
+            },
+            runtime::tasks().unwrap(),
+        );
+        let mut kubectl = blank(Uuid::new_v4());
+        kubectl.name = "cluster".to_owned();
+        kubectl.driver_id = "postgres".to_owned();
+        kubectl.host = "localhost".to_owned();
+        kubectl.port = 1;
+        kubectl.username = "app".to_owned();
+        kubectl.tls = tablepro_core::TlsConfig::disabled();
+        let mut ssm = kubectl.clone();
+        ssm.id = Uuid::new_v4();
+        ssm.host = "127.0.0.1".to_owned();
+        kubectl.device.tunnel_command = Some(tunnel_command(TunnelCommandMethod::Kubectl));
+        ssm.device.tunnel_command = Some(tunnel_command(TunnelCommandMethod::AwsSsm));
+        core.store.as_ref().unwrap().upsert_blocking(ssm.clone()).unwrap();
+        let mut direct = ssm.clone();
+        direct.device.tunnel_command = None;
+
+        let shared = core
+            .connect_shared_row(
+                LibraryConnectionRecord::from(&kubectl),
+                None,
+                ConnectionSecrets::default(),
+                None,
+                None,
+            )
+            .await
+            .unwrap_err();
+        let saved = core
+            .connect_saved(
+                ssm.id.to_string(),
+                None,
+                ConnectionSecrets::default(),
+                ConnectionSecrets::default(),
+                None,
+                None,
+            )
+            .await
+            .unwrap_err();
+        let tested = core
+            .test_connection(ConnectionRecord::from(&ssm), ConnectionSecrets::default(), None, None)
+            .await
+            .unwrap_err();
+        let shared_test = core
+            .test_shared_row(
+                LibraryConnectionRecord::from(&kubectl),
+                ConnectionSecrets::default(),
+                None,
+                None,
+            )
+            .await
+            .unwrap_err();
+        let without = core
+            .connect_shared_row(
+                LibraryConnectionRecord::from(&direct),
+                None,
+                ConnectionSecrets::default(),
+                None,
+                None,
+            )
+            .await
+            .unwrap_err();
+
+        for refused in [shared, saved, tested, shared_test] {
+            assert_eq!(refused.code(), "transport.tunnel_command_unsupported");
+        }
+        assert_eq!(without.code(), "keyring.secret_not_stored");
     }
 
     #[tokio::test]

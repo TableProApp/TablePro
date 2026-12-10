@@ -75,13 +75,15 @@ private struct AccountPresentations: ViewModifier {
                     context.navigation.removeRoute(route)
                 }
             }
+            .sheet(item: $model.signInRequest) { request in
+                SignInSheet(services: model.services, entersCompanyServer: request.entersCompanyServer)
+            }
             .sheet(isPresented: $model.presentsDeviceLimit) {
-                DeviceLimitSheet(model: DeviceLimitModel(services: model.services, keys: AccountKeysModel(environment: .live)))
+                DeviceLimitView(model: DeviceLimitModel(services: model.services, keys: AccountKeysModel(environment: .live)))
             }
             .sheet(isPresented: $model.presentsLicenseKey) {
                 LicenseKeySheet(
                     storedKey: model.licenseKeyPrefill,
-                    signedInEmail: signedInEmail,
                     isWorking: model.activity == .usingKey
                 ) { key in
                     await model.useLicenseKey(key)
@@ -127,10 +129,5 @@ private struct AccountPresentations: ViewModifier {
     private static func needsSignIn(_ route: SettingsRoute) -> Bool {
         if case .team = route { return true }
         return signedInPages.contains(route)
-    }
-
-    private var signedInEmail: String? {
-        guard model.access.state.isSignedIn else { return nil }
-        return model.profile.value?.email ?? model.access.state.entitlement?.email
     }
 }

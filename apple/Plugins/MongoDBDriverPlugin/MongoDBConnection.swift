@@ -295,7 +295,7 @@ nonisolated final class MongoDBConnection: @unchecked Sendable {
         String(
             format: String(
                 localized: """
-                Authentication failed for user '%1$@' against database '%2$@'. \
+                Authentication failed for user “%1$@” against database “%2$@”. \
                 Check the username, password, and Auth Database in the connection settings.
                 """
             ),

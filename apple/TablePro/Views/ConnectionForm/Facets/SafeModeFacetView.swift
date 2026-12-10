@@ -6,26 +6,22 @@ struct SafeModeFacetView: View {
     @FocusState private var focusedRule: UUID?
 
     var body: some View {
-        Form {
-            ForEach(sections) { section in
-                Section {
-                    ForEach(section.rows, id: \.self) { row in
-                        rowView(row)
-                            .id(row)
-                    }
-                } header: {
-                    if let title = section.title {
-                        Text(verbatim: title)
-                    }
-                } footer: {
-                    if let footer = section.footer {
-                        Text(verbatim: footer)
-                    }
+        ForEach(sections) { section in
+            Section {
+                ForEach(section.rows, id: \.self) { row in
+                    rowView(row)
+                        .id(row)
+                }
+            } header: {
+                if let title = section.title {
+                    Text(verbatim: title)
+                }
+            } footer: {
+                if let footer = section.footer {
+                    Text(verbatim: footer)
                 }
             }
         }
-        .formStyle(.grouped)
-        .scrollsToEditorFocus(.safeMode, store: store)
     }
 
     private var sections: [SectionLayout] {
@@ -53,29 +49,15 @@ struct SafeModeFacetView: View {
         }
     }
 
-    // A floor that allows one level leaves nothing to pick; the section footer says why.
-    @ViewBuilder
+    // A choice the floor rules out stays in place, disabled; the section footer says why.
     private func safeModeLevelRow(_ row: EditorRow) -> some View {
-        let levels = store.allowedSafeModeLevels
-        if levels.count == 1 {
-            LabeledContent {
-                Text(verbatim: store.effectiveSafeModeLevel.displayName)
-                    .accessibilityIdentifier(row.accessibilityIdentifier)
-            } label: {
-                EditorRowLabel(String(localized: "Safe Mode"), row: row, store: store)
-            }
-            .editorRowFocus(row, store: store)
-        } else {
-            Picker(selection: store.tracking(store.safeModeLevelBinding, row: row)) {
-                ForEach(levels) { level in
-                    Text(verbatim: level.displayName).tag(level)
-                }
-            } label: {
-                EditorRowLabel(String(localized: "Safe Mode"), row: row, store: store)
-            }
-            .accessibilityIdentifier(row.accessibilityIdentifier)
-            .editorRowFocus(row, store: store)
-        }
+        SafeModePicker(
+            level: store.tracking(store.safeModeLevelBinding, row: row),
+            allowedLevels: store.allowedSafeModeLevels
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(row.accessibilityIdentifier)
+        .editorRowFocus(row, store: store)
     }
 
     @ViewBuilder

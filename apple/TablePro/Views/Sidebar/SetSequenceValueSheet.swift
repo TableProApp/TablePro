@@ -17,7 +17,7 @@ struct SetSequenceValueSheet: View {
         case loadFailed(String)
     }
 
-    private enum Source: Hashable {
+    enum Source: Hashable {
         case ownedColumn
         case value
     }
@@ -33,16 +33,25 @@ struct SetSequenceValueSheet: View {
     @State private var saveError: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SequenceSheetHeader(title: String(localized: "Set Next Value"), subject: target.qualifiedName)
-            Divider()
+        DialogScaffold(
+            String(localized: "Set Next Value"),
+            lead: lead,
+            primary: DialogAction(
+                String(localized: "Set Next Value"),
+                isEnabled: !isSaving && statement != nil,
+                identifier: "sequence-next-value-save"
+            ) { Task { await save() } },
+            cancel: DialogAction(String(localized: "Cancel")) { dismiss() }
+        ) {
             content
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            Divider()
-            buttonBar
         }
-        .frame(width: 480, height: 440)
+        .fittedSheet(minWidth: 440, idealWidth: 520, minHeight: 440, idealHeight: 480)
         .task { await load() }
+    }
+
+    private var lead: String {
+        guard let details, let owner = SequenceSheetHeader.owner(of: details) else { return target.qualifiedName }
+        return String(format: String(localized: "%1$@, owned by %2$@"), target.qualifiedName, owner)
     }
 
     private var details: PluginSequenceDetails? {
@@ -66,93 +75,80 @@ struct SetSequenceValueSheet: View {
         return driver.sequenceNextValueStatement(for: details, nextValue: nextValue)
     }
 
+    private var isSaving: Bool {
+        if case .saving = phase { return true }
+        return false
+    }
+
     @ViewBuilder
     private var content: some View {
         switch phase {
         case .loading:
-            ProgressView()
-                .controlSize(.small)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            StatePane(.loading(PaneState.Loading(title: String(localized: "Reading the Sequence…"))))
+                .frame(minHeight: 160)
         case .loadFailed(let message):
-            UnavailableStateView {
-                Label("Sequence Unavailable", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(message)
-            } actions: {
-                Button("Try Again") {
-                    Task { await load() }
-                }
-            }
+            StatePane(.failed(PaneState.Failure(
+                title: String(localized: "Couldn't Read the Sequence"),
+                message: message,
+                primary: PaneAction(String(localized: "Try Again")) { Task { await load() } }
+            )))
+            .frame(minHeight: 160)
         case .editing(let details), .saving(let details):
             form(details)
         }
     }
 
     private func form(_ details: PluginSequenceDetails) -> some View {
-        Form {
-            Section {
-                LabeledContent(String(localized: "Currently")) {
-                    Text(details.nextValue.map { String($0) } ?? String(localized: "Unknown"))
-                        .textSelection(.enabled)
-                }
-                if let owner = SequenceSheetHeader.owner(of: details) {
-                    LabeledContent(String(localized: "Owned by"), value: owner)
-                }
-            }
-            Section {
-                if let owner = SequenceSheetHeader.owner(of: details) {
-                    Picker(String(localized: "Next value"), selection: $source) {
-                        Text(String(format: String(localized: "After the values already in %@"), owner))
-                            .tag(Source.ownedColumn)
-                        Text("Value").tag(Source.value)
-                    }
-                    .pickerStyle(.radioGroup)
-                }
-                TextField(String(localized: "Value"), text: $valueText)
-                    .disabled(source != .value)
-                    .accessibilityIdentifier("sequence-next-value")
-                if let saveError {
-                    NoticeLabel(saveError, severity: .error)
-                        .textSelection(.enabled)
-                }
-            }
-            Section(String(localized: "SQL Preview")) {
-                HighlightedSQLTextView(
-                    sql: statement ?? "",
-                    databaseType: connection.type,
-                    lineLayout: .fitted(maxLines: 4)
+        VStack(alignment: .leading, spacing: 12) {
+            if let owner = SequenceSheetHeader.owner(of: details) {
+                ChoiceTiles(
+                    label: String(localized: "Next Value"),
+                    tiles: Self.tiles(owner: owner),
+                    selection: $source
                 )
             }
+            Form {
+                LabeledContent(String(localized: "Current value:")) {
+                    Text(details.nextValue.map { String($0) } ?? String(localized: "Unknown"))
+                        .monospacedDigit()
+                        .textSelection(.enabled)
+                }
+                TextField(String(localized: "Next value:"), text: $valueText, prompt: Text(verbatim: "1000"))
+                    .disabled(source != .value)
+                    .accessibilityIdentifier("sequence-next-value")
+            }
+            .formStyle(.columns)
+            if let saveError {
+                NoticeLabel(saveError, severity: .error)
+                    .textSelection(.enabled)
+            }
+            CodeViewer(
+                statement ?? "",
+                databaseType: connection.type,
+                layout: .preview(maxLines: 8),
+                accessibilityIdentifier: "sequence-next-value-preview"
+            )
         }
-        .formStyle(.grouped)
         .disabled(isSaving)
     }
 
-    private var isSaving: Bool {
-        if case .saving = phase { return true }
-        return false
-    }
-
-    private var buttonBar: some View {
-        HStack {
-            if isSaving {
-                ProgressView()
-                    .controlSize(.small)
-            }
-            Spacer()
-            Button(String(localized: "Cancel")) {
-                dismiss()
-            }
-            .keyboardShortcut(.cancelAction)
-            Button(String(localized: "Set Value")) {
-                Task { await save() }
-            }
-            .keyboardShortcut(.defaultAction)
-            .disabled(isSaving || statement == nil)
-            .accessibilityIdentifier("sequence-next-value-save")
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
+    static func tiles(owner: String) -> [ChoiceTile<Source>] {
+        [
+            ChoiceTile(
+                value: .ownedColumn,
+                symbol: "arrow.up.to.line",
+                title: String(localized: "After the Highest Value"),
+                detail: String(format: String(localized: "Continues after the largest value already in %@."), owner),
+                identifier: "sequence-next-after-highest"
+            ),
+            ChoiceTile(
+                value: .value,
+                symbol: "number",
+                title: String(localized: "A Specific Value"),
+                detail: String(localized: "Starts from the number you type."),
+                identifier: "sequence-next-specific"
+            ),
+        ]
     }
 
     private func load() async {
@@ -182,25 +178,7 @@ struct SetSequenceValueSheet: View {
     }
 }
 
-struct SequenceSheetHeader: View {
-    let title: String
-    let subject: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.headline)
-            Text(subject)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-    }
-
+enum SequenceSheetHeader {
     static func owner(of details: PluginSequenceDetails) -> String? {
         guard let table = details.ownedByTable, let column = details.ownedByColumn else { return nil }
         return "\(table).\(column)"

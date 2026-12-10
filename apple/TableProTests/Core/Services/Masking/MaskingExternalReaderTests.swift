@@ -41,15 +41,15 @@ struct MaskingExternalOverlayTests {
             PluginColumnOrigin(schema: "shop", table: "users", column: "id"),
         ])
 
-        #expect(traced.rows[0].values[0] == .text("jane@example.com"))
-        #expect(externallyMasked(traced).rows[0].values == [
+        #expect(traced.value(at: 0, column: 0) == .text("jane@example.com"))
+        #expect(externallyMasked(traced).materializedRow(at: 0)?.values == [
             .text("j•••@example.com"), .text("j•••@example.com"), .text("1"),
         ])
     }
 
     @Test("Without origins every column is masked whole, over what the grid already hid")
     func untracedRowsAreMaskedWhole() {
-        #expect(externallyMasked(rows(origins: nil)).rows[0].values == [.text("••••"), .text("••••"), .text("••••")])
+        #expect(externallyMasked(rows(origins: nil)).materializedRow(at: 0)?.values == [.text("••••"), .text("••••"), .text("••••")])
     }
 
     @Test("Origins reported for other columns are not used")
@@ -98,7 +98,7 @@ extension GlobalStateSuites {
         }
 
         private static func leaks(_ rows: TableRows) -> Bool {
-            rows.rows.contains { row in row.values.contains { $0.asText == "jane@example.com" } }
+            (0..<rows.count).contains { rows.materializedRow(at: $0)!.values.contains { $0.asText == "jane@example.com" } }
         }
 
         @Test("A query tab's alias reaches the assistant and scripts masked, though the grid shows it")
@@ -127,7 +127,7 @@ extension GlobalStateSuites {
             )
 
             let rows = fixture.coordinator.externallyMaskedRows(forTab: tab.id)
-            #expect(rows.rows[0].values == [.text("j•••@example.com"), .text("1")])
+            #expect(rows.materializedRow(at: 0)?.values == [.text("j•••@example.com"), .text("1")])
         }
 
         @Test("A table tab is the app's own projection of that table, matched by name as the grid matches it")
@@ -139,7 +139,7 @@ extension GlobalStateSuites {
             )
 
             #expect(fixture.coordinator.externalOverlay(forTab: tab.id).isEmpty)
-            #expect(fixture.coordinator.externallyMaskedRows(forTab: tab.id).rows[0].values == [
+            #expect(fixture.coordinator.externallyMaskedRows(forTab: tab.id).materializedRow(at: 0)?.values == [
                 .text("1"), .text("j•••@example.com"),
             ])
         }

@@ -5,62 +5,61 @@ struct EditorSettingsView: View {
     static let tabWidths = [2, 4, 8]
 
     @ObservedObject var editor: SettingsSlice<EditorSettings>
-    @ObservedObject var typography: SettingsSlice<TypographySettings>
-
     var body: some View {
-        Form {
+        SettingsFormPage(identifier: "settings-pane-editor") {
             Section {
-                TypographyRows(domain: .editor, typography: $typography.value)
-            } header: {
-                Text("Font")
-            }
-
-            Section {
-                Toggle("Highlight current line", isOn: $editor.value.highlightCurrentLine)
+                Toggle(isOn: $editor.value.highlightCurrentLine) { SettingsRowLabel(.highlightCurrentLine) }
                     .accessibilityIdentifier("editor-highlight-current-line")
-                Toggle(isOn: $editor.value.highlightCurrentStatement) {
-                    Text("Highlight current statement")
-                    Text("A faint band behind the statement the cursor is in.")
-                }
-                .accessibilityIdentifier("editor-highlight-current-statement")
-                Toggle("Show invisible characters", isOn: $editor.value.showInvisibleCharacters)
+                    .settingsRow(.highlightCurrentLine)
+                Toggle(isOn: $editor.value.highlightCurrentStatement) { SettingsRowLabel(.highlightCurrentStatement) }
+                    .accessibilityIdentifier("editor-highlight-current-statement")
+                    .settingsRow(.highlightCurrentStatement)
+                Toggle(isOn: $editor.value.showInvisibleCharacters) { SettingsRowLabel(.editorInvisibles) }
                     .accessibilityIdentifier("editor-show-invisibles")
-                Toggle("Word wrap", isOn: $editor.value.wordWrap)
+                    .settingsRow(.editorInvisibles)
+                Toggle(isOn: $editor.value.wordWrap) { SettingsRowLabel(.wordWrap) }
                     .accessibilityIdentifier("editor-word-wrap")
+                    .settingsRow(.wordWrap)
             } header: {
                 Text("Display")
             }
 
             Section {
-                Toggle("Show line numbers", isOn: $editor.value.showLineNumbers)
+                Toggle(isOn: $editor.value.showLineNumbers) { SettingsRowLabel(.lineNumbers) }
                     .accessibilityIdentifier("editor-line-numbers")
-                Toggle(isOn: $editor.value.showStatementRunControls) {
-                    Text("Run button beside each statement")
-                    Text("Needs line numbers.")
-                }
-                .disabled(!editor.value.showLineNumbers)
-                .accessibilityIdentifier("editor-run-buttons")
-                Toggle("Code folding", isOn: $editor.value.codeFoldingEnabled)
+                    .settingsRow(.lineNumbers)
+                Toggle(isOn: $editor.value.showStatementRunControls) { SettingsRowLabel(.runButtons) }
+                    .disabled(!editor.value.showLineNumbers)
+                    .accessibilityIdentifier("editor-run-buttons")
+                    .settingsRow(.runButtons)
+                Toggle(isOn: $editor.value.codeFoldingEnabled) { SettingsRowLabel(.codeFolding) }
                     .accessibilityIdentifier("editor-code-folding")
+                    .settingsRow(.codeFolding)
             } header: {
                 Text("Gutter")
             }
 
             Section {
-                Picker("Key bindings", selection: $editor.value.keyBindings) {
+                Picker(selection: $editor.value.keyBindings) {
                     Text("Standard").tag(EditorKeyBindings.standard)
                     Text(verbatim: "Vim").tag(EditorKeyBindings.vim)
                     Text(verbatim: "Emacs").tag(EditorKeyBindings.emacs)
+                } label: {
+                    SettingsRowLabel(.keyBindings)
                 }
                 .pickerStyle(.menu)
                 .accessibilityIdentifier("key-bindings-picker")
+                .settingsRow(.keyBindings)
 
-                Picker("Tab width", selection: Self.tabWidthBinding($editor.value)) {
+                Picker(selection: Self.tabWidthBinding($editor.value)) {
                     SettingsChoiceItems(Self.tabWidths, including: editor.value.clampedTabWidth) { width in
                         Text("^[\(width) space](inflect: true)")
                     }
+                } label: {
+                    SettingsRowLabel(.tabWidth)
                 }
                 .accessibilityIdentifier("editor-tab-width")
+                .settingsRow(.tabWidth)
 
                 Picker(selection: $editor.value.keywordCase) {
                     Text(SQLKeywordCase.matchTypedElseUpper.displayName).tag(SQLKeywordCase.matchTypedElseUpper)
@@ -69,27 +68,23 @@ struct EditorSettingsView: View {
                     Text(SQLKeywordCase.upper.displayName).tag(SQLKeywordCase.upper)
                     Text(SQLKeywordCase.lower.displayName).tag(SQLKeywordCase.lower)
                 } label: {
-                    Text("Keyword case")
-                    Text("The case completions use. UPPERCASE and lowercase also change keywords as you type.")
+                    SettingsRowLabel(.keywordCase)
                 }
                 .accessibilityIdentifier("editor-keyword-case")
+                .settingsRow(.keywordCase)
 
-                Toggle(isOn: $editor.value.queryParametersEnabled) {
-                    Text("Query parameters")
-                    Text("Asks for a value for each :name placeholder before the query runs.")
-                }
-                .accessibilityIdentifier("editor-query-parameters")
+                Toggle(isOn: $editor.value.queryParametersEnabled) { SettingsRowLabel(.queryParameters) }
+                    .accessibilityIdentifier("editor-query-parameters")
+                    .settingsRow(.queryParameters)
             } header: {
                 Text("Editing")
             }
 
             Section {
                 SettingsDrillRow(route: SettingsRoute.page(.sqlFormatting), title: SettingsPage.sqlFormatting.title)
+                    .settingsRow(.drill(.sqlFormatting))
             }
         }
-        .formStyle(.grouped)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("settings-pane-editor")
     }
 
     // Shows the width the editor uses; a pick writes the stored field.

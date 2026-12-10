@@ -6,6 +6,7 @@
 //
 
 import AppKit
+import Carbon.HIToolbox
 @testable import TablePro
 import TableProPluginKit
 import Testing
@@ -35,19 +36,66 @@ struct MainMenuStructureTests {
         #expect(MainMenuLink.changelog == "https://docs.tablepro.app/changelog")
     }
 
-    @Test("Help opens the integrations directory right after Documentation")
-    func integrationsDirectoryIsReachable() throws {
+    @Test("Help holds getting started, the documentation, setup, the sample, shortcuts, the issue tracker and a license, and nothing else")
+    func helpMenuContents() throws {
         let help = try #require(buildMenu().items.first { $0.title == String(localized: "Help") }?.submenu)
-        let titles = help.items.map(\.title)
-        let documentation = try #require(titles.firstIndex(of: String(localized: "Documentation")))
-        let index = try #require(titles.firstIndex(of: String(localized: "Integrations")))
-        #expect(index == documentation + 1)
-        let item = help.items[index]
-        #expect(item.action == #selector(AppDelegate.openIntegrationsDirectory(_:)))
-        #expect(item.target == nil)
-        #expect(item.keyEquivalent.isEmpty)
+        let entries = help.items.filter { !$0.isSeparatorItem }
+        #expect(entries.map(\.title) == [
+            String(localized: "Getting Started"),
+            String(localized: "Documentation"),
+            String(localized: "What's New"),
+            String(localized: "Set Up TablePro…"),
+            String(localized: "Open Sample Database"),
+            String(localized: "Keyboard Shortcuts"),
+            String(localized: "Report an Issue"),
+            String(localized: "Buy a License…")
+        ])
+        #expect(entries.map(\.action) == [
+            #selector(AppDelegate.openGettingStarted(_:)),
+            #selector(AppDelegate.openDocumentation(_:)),
+            #selector(AppDelegate.openChangelog(_:)),
+            #selector(AppDelegate.showSetupGuide(_:)),
+            #selector(AppDelegate.openSampleDatabase(_:)),
+            #selector(AppDelegate.showKeyboardShortcuts(_:)),
+            #selector(AppDelegate.reportAnIssue(_:)),
+            #selector(AppDelegate.showSupport(_:))
+        ])
+        #expect(entries.allSatisfy { $0.target == nil && $0.keyEquivalent.isEmpty })
+    }
+
+    @Test("Getting Started opens the Quickstart page of the docs")
+    func gettingStartedOpensQuickstart() throws {
+        let help = try #require(buildMenu().items.first { $0.title == String(localized: "Help") }?.submenu)
+        let item = try #require(help.items.first { $0.action == #selector(AppDelegate.openGettingStarted(_:)) })
+        #expect(help.items.first == item)
         #expect(AppDelegate().validateMenuItem(item))
-        #expect(MainMenuLink.integrations == "https://tablepro.app/integrations")
+        #expect(MainMenuLink.gettingStarted == "https://docs.tablepro.app/quickstart")
+    }
+
+    @Test("The license item offers a license to someone who has not paid and keeps the thanks for someone who has")
+    func supportItemFollowsTheAudience() {
+        #expect(HelpMenuBuilder.supportTitle(for: .prospect) == String(localized: "Buy a License…"))
+        #expect(HelpMenuBuilder.supportTitle(for: .supporter) == String(localized: "Support TablePro"))
+    }
+
+    @Test("The About panel's credits link Website, GitHub, Documentation, Sponsor and Acknowledgements")
+    func aboutCreditsLinks() throws {
+        let credits = AboutPanelCredits.attributedString()
+        var links: [String: URL] = [:]
+        credits.enumerateAttribute(.link, in: NSRange(location: 0, length: credits.length)) { value, range, _ in
+            guard let url = value as? URL else { return }
+            links[(credits.string as NSString).substring(with: range)] = url
+        }
+        #expect(links[String(localized: "Website")]?.absoluteString == MainMenuLink.website)
+        #expect(links["GitHub"]?.absoluteString == MainMenuLink.repository)
+        #expect(links[String(localized: "Documentation")]?.absoluteString == MainMenuLink.documentation)
+        #expect(links[String(localized: "Sponsor")] != nil)
+        #expect(links[String(localized: "Acknowledgements")]?.absoluteString == MainMenuLink.acknowledgements)
+        let link = try #require(URL(string: MainMenuLink.acknowledgements))
+        guard case .success(.showAcknowledgements) = DeeplinkParser.parse(link) else {
+            Issue.record("The Acknowledgements link must open the acknowledgements window")
+            return
+        }
     }
 
     @Test("The app menu opens MCP Activity without an active connection")
@@ -60,7 +108,7 @@ struct MainMenuStructureTests {
         #expect(AppDelegate().validateMenuItem(item))
     }
 
-    @Test("Top level order follows the macOS HIG")
+    @Test("The bar holds ten menus in the HIG order, the app's own between View and Window")
     func topLevelOrder() {
         let titles = buildMenu().items.map(\.title)
         #expect(titles == [
@@ -68,34 +116,37 @@ struct MainMenuStructureTests {
             String(localized: "File"),
             EditMenuBuilder.title,
             ViewMenuBuilder.title,
-            String(localized: "Database"),
+            NavigateMenuBuilder.title,
             String(localized: "Query"),
+            DataMenuBuilder.title,
+            String(localized: "Database"),
             String(localized: "Window"),
             String(localized: "Help")
         ])
     }
 
     @Test("Custom menus sit between View and Window")
-    func customMenuPlacement() {
+    func customMenuPlacement() throws {
         let titles = buildMenu().items.map(\.title)
-        let view = try? #require(titles.firstIndex(of: ViewMenuBuilder.title))
-        let window = try? #require(titles.firstIndex(of: String(localized: "Window")))
-        let database = try? #require(titles.firstIndex(of: String(localized: "Database")))
-        #expect(view ?? 0 < database ?? 0)
-        #expect(database ?? 0 < window ?? 0)
+        let view = try #require(titles.firstIndex(of: ViewMenuBuilder.title))
+        let window = try #require(titles.firstIndex(of: String(localized: "Window")))
+        for custom in [NavigateMenuBuilder.title, String(localized: "Query"), DataMenuBuilder.title, String(localized: "Database")] {
+            let index = try #require(titles.firstIndex(of: custom))
+            #expect(view < index && index < window, "\(custom)")
+        }
     }
 
-    @Test("Edit Document sits just above Insert Document in the Edit menu")
+    @Test("Edit Document sits just above Insert Document in the Data menu")
     func documentCommandsOrder() throws {
-        let edit = try #require(buildMenu().items.first { $0.title == EditMenuBuilder.title }?.submenu)
-        let titles = edit.items.map(\.title)
+        let data = try #require(buildMenu().items.first { $0.title == DataMenuBuilder.title }?.submenu)
+        let titles = data.items.map(\.title)
         let editIndex = try #require(titles.firstIndex(of: String(localized: "Edit Document…")))
         let insertIndex = try #require(titles.firstIndex(of: String(localized: "Insert Document…")))
         #expect(editIndex + 1 == insertIndex)
-        #expect(edit.items[editIndex].action == #selector(MainSplitViewController.editDocument(_:)))
+        #expect(data.items[editIndex].action == #selector(MainSplitViewController.editDocument(_:)))
     }
 
-    @Test("File's dump group holds Backup Dump and Restore Dump and nothing else")
+    @Test("File's dump group holds Back Up Database and Restore Database and nothing else")
     func fileDumpGroupHoldsOnlyClientSideDumps() throws {
         let file = try #require(buildMenu().items.first { $0.title == String(localized: "File") }?.submenu)
         let start = try #require(file.items.firstIndex {
@@ -307,15 +358,9 @@ struct MainMenuShortcutCoverageTests {
         #expect(item?.keyEquivalentModifierMask == [.command, .shift])
     }
 
-    // Each was pointer-only before: two toolbar segments, an Edit item with no action id, five Agent and assistant buttons.
+    // Each was pointer-only before: an Edit item with no action id, an assistant button.
     private static let displacedCommands: [(action: ShortcutAction, title: String)] = [
-        (.showTablesList, String(localized: "Show Tables")),
-        (.showFavoritesList, String(localized: "Show Favorites")),
         (.restorePreviousValues, String(localized: "Restore Previous Values…")),
-        (.newAgentSession, String(localized: "New Session")),
-        (.openAgentSession, String(localized: "Open Session")),
-        (.closeAgentSession, String(localized: "Close Session")),
-        (.deleteAgentSession, String(localized: "Delete Session…")),
         (.newAIConversation, String(localized: "New Conversation")),
     ]
 
@@ -348,11 +393,10 @@ struct MainMenuShortcutCoverageTests {
         #expect(duplicates.isEmpty, "Two shortcut actions share a name in Settings: \(duplicates)")
     }
 
-    @Test("Jump to Column… sits in the Edit menu's Find submenu on Cmd+Shift+J")
-    func jumpToColumnLivesUnderFind() {
-        let edit = buildMenu().items.first { $0.title == EditMenuBuilder.title }?.submenu
-        let find = edit?.items.first { $0.title == String(localized: "Find") }?.submenu
-        let item = find?.items.first { $0.identifier == MenuItemFactory.identifier(for: .jumpToColumn) }
+    @Test("Jump to Column… sits in the Navigate menu on Cmd+Shift+J")
+    func jumpToColumnLivesInNavigate() {
+        let navigate = buildMenu().items.first { $0.title == NavigateMenuBuilder.title }?.submenu
+        let item = navigate?.items.first { $0.identifier == MenuItemFactory.identifier(for: .jumpToColumn) }
 
         #expect(item?.title == String(localized: "Jump to Column…"))
         #expect(item?.action == #selector(MainSplitViewController.jumpToColumn(_:)))
@@ -385,35 +429,83 @@ struct MainMenuShortcutCoverageTests {
     }
 }
 
-// Sessions and conversations had no menu-bar home, so their seven commands couldn't be searched, rebound or reached.
+extension GlobalStateSuites {
+    @MainActor
+    struct KeyboardLayoutMenuTests {
+        // Swaps the process-wide layout through the entry the input source observer calls, never by posting its distributed notification.
+        @Test(
+            "After a switch to German a recorded key shows the letter it types there, and Undo keeps Z",
+            .enabled("Needs the German layout installed") {
+                await InstalledKeyboardLayout.isInstalled(InstalledKeyboardLayout.german)
+            }
+        )
+        func layoutSwitchReachesTheMenu() throws {
+            let german = try #require(InstalledKeyboardLayout.source(InstalledKeyboardLayout.german))
+            let selected = try #require(KeyboardLayout.selectedInputSource())
+            defer { KeyboardLayout.select(selected) }
+
+            let menu = buildMenu()
+            var keyboard = KeyboardSettings()
+            keyboard.setShortcut(
+                BoundKey(keyCode: KeyCode.z.rawValue, command: true, option: true, control: true),
+                for: .commitTransaction
+            )
+            KeyboardLayout.select(german)
+            MainMenuBuilder.syncKeyEquivalents(keyboard: keyboard, actions: nil, to: menu)
+
+            let items = flatten(menu)
+            let commit = try #require(items.first { $0.identifier == MenuItemFactory.identifier(for: .commitTransaction) })
+            #expect(commit.keyEquivalent == "y")
+            #expect(commit.keyEquivalentModifierMask == [.command, .option, .control])
+            #expect(!commit.allowsAutomaticKeyEquivalentLocalization)
+
+            let undo = try #require(items.first { $0.identifier == MenuItemFactory.identifier(for: .undo) })
+            #expect(undo.keyEquivalent == "z")
+            #expect(undo.keyEquivalentModifierMask == .command)
+            #expect(!undo.allowsAutomaticKeyEquivalentLocalization)
+            #expect(KeyboardSettings.defaultShortcuts[.undo] == BoundKey(keyCode: KeyCode.y.rawValue, command: true))
+            #expect(!KeyboardLayout.select(german))
+        }
+    }
+}
+
+// The Assistant's conversation commands live under Query; File > Session went with the window's Agent mode.
 @MainActor
-struct FileSessionMenuTests {
-    private func sessionMenu() -> NSMenu? {
-        buildMenu().items.first { $0.title == String(localized: "File") }?
-            .submenu?.items.first { $0.title == String(localized: "Session") }?
+struct QueryAssistantMenuTests {
+    private func assistantMenu() -> NSMenu? {
+        buildMenu().items.first { $0.title == String(localized: "Query") }?
+            .submenu?.items.first { $0.title == String(localized: "Assistant") }?
             .submenu
     }
 
-    @Test("The submenu carries the session lifecycle and the conversation commands, in that order")
-    func sessionMenuOrder() throws {
-        let titles = try #require(sessionMenu()).items.map(\.title)
+    @Test("The submenu carries the conversation commands, then the query commands")
+    func assistantMenuOrder() throws {
+        let titles = try #require(assistantMenu()).items.map(\.title)
         #expect(titles == [
-            String(localized: "New Session"),
-            String(localized: "Open Session"),
-            String(localized: "Recent Sessions"),
-            String(localized: "Close Session"),
-            String(localized: "Delete Session…"),
-            "",
             String(localized: "New Conversation"),
             String(localized: "Conversation History"),
+            String(localized: "Delete Conversation…"),
             String(localized: "Clear Recents…"),
+            "",
+            String(localized: "Review with AI"),
+            String(localized: "Explain with AI"),
+            String(localized: "Optimize with AI"),
         ])
+    }
+
+    @Test("File has no Session submenu and View has no Mode submenu")
+    func agentModeMenusAreGone() {
+        let menu = buildMenu()
+        let file = menu.items.first { $0.title == String(localized: "File") }?.submenu
+        let view = menu.items.first { $0.title == String(localized: "View") }?.submenu
+        #expect(file?.items.contains { $0.title == String(localized: "Session") } == false)
+        #expect(view?.items.contains { $0.title == String(localized: "Mode") } == false)
     }
 
     // The list rows are exempt: AppKit points a submenu container at its own submenuAction:, and the delegate builds the rows.
     @Test("Every leaf carries an action and leaves its target nil")
     func everyLeafIsACommand() throws {
-        let leaves = try #require(sessionMenu()).items.filter { !$0.isSeparatorItem && $0.submenu == nil }
+        let leaves = try #require(assistantMenu()).items.filter { !$0.isSeparatorItem && $0.submenu == nil }
         #expect(leaves.count == 6)
         for leaf in leaves {
             #expect(leaf.action != nil, "\(leaf.title) can never enable")
@@ -421,22 +513,11 @@ struct FileSessionMenuTests {
         }
     }
 
-    // AppKit ignores a key equivalent on an item that owns a submenu, so the rebindable Open Session must be a leaf.
-    @Test("Open Session is a leaf, so a binding it is given can fire")
-    func openSessionIsALeaf() throws {
-        let item = try #require(
-            sessionMenu()?.items.first { $0.title == String(localized: "Open Session") }
+    @Test("Conversation History fills itself when it opens")
+    func historyIsDelegateDriven() throws {
+        let submenu = try #require(
+            assistantMenu()?.items.first { $0.title == String(localized: "Conversation History") }?.submenu
         )
-        #expect(item.submenu == nil)
-        #expect(item.action == #selector(MainSplitViewController.openAgentSession(_:)))
-        #expect(item.identifier == MenuItemFactory.identifier(for: .openAgentSession))
-    }
-
-    @Test("Both lists fill themselves when they open", arguments: [
-        String(localized: "Recent Sessions"), String(localized: "Conversation History"),
-    ])
-    func listsAreDelegateDriven(title: String) throws {
-        let submenu = try #require(sessionMenu()?.items.first { $0.title == title }?.submenu)
         #expect(submenu.delegate != nil, "The set changes while the menu is closed, so it is built on open")
         #expect(submenu.items.isEmpty, "The list is filled when it opens, not at build time")
     }
@@ -444,11 +525,11 @@ struct FileSessionMenuTests {
     // AIChatViewModel and AgentSessionRegistry aren't responders; a command named on either reaches nothing and draws dead.
     @Test("Each command reaches the window rather than a view model nothing can resolve")
     func everyCommandIsAWindowSelector() throws {
-        var actions = try #require(sessionMenu()).items
+        var actions = try #require(assistantMenu()).items
             .filter { $0.submenu == nil }
             .compactMap(\.action)
         #expect(actions.count == 6)
-        actions.append(contentsOf: [AgentSessionMenuDelegate.action, ConversationHistoryMenuDelegate.action])
+        actions.append(ConversationHistoryMenuDelegate.action)
         for action in actions {
             #expect(
                 MainSplitViewController.instancesRespond(to: action),
@@ -530,9 +611,12 @@ struct MainMenuValidationTests {
         #expect(!enabled(#selector(MainSplitViewController.explainQuery(_:)), context))
     }
 
-    @Test("Explain Query answers exactly what the editor bar's Explain answers")
-    func explainAgreesWithTheEditorBar() {
-        let variant = ExplainVariant(id: "plain", label: "Explain", sqlPrefix: "EXPLAIN")
+    @Test("Explain Query and each Explain With variant answer the shared rule")
+    func explainAgreesWithTheSharedRule() {
+        let selectors = [
+            #selector(MainSplitViewController.explainQuery(_:)),
+            #selector(MainSplitViewController.explainQueryVariant(_:)),
+        ]
         for isConnected in [true, false] {
             for hasQueryText in [true, false] {
                 for isExecuting in [true, false] {
@@ -542,20 +626,62 @@ struct MainMenuValidationTests {
                         context.hasQueryText = hasQueryText
                         context.isQueryExecuting = isExecuting
                         context.supportsExplain = supportsExplain
-                        let bar = QueryCommandAvailability(
+                        let shared = QueryCommandAvailability.canExplain(
                             isConnected: isConnected,
                             hasQueryText: hasQueryText,
                             isExecuting: isExecuting,
-                            isStoppable: true,
-                            hasResults: false,
-                            explainVariants: supportsExplain ? [variant] : [],
-                            shortcutHint: { label, _ in label }
+                            supportsExplain: supportsExplain
                         )
-                        #expect(enabled(#selector(MainSplitViewController.explainQuery(_:)), context) == bar.canExplain)
+                        for selector in selectors {
+                            #expect(enabled(selector, context) == shared)
+                        }
                     }
                 }
             }
         }
+    }
+
+    // Formatting rewrites text the reader already has; the editor bar's Format never waited for a session.
+    @Test("Format Query does not wait for a session")
+    func formatIgnoresTheSession() {
+        var context = MenuValidationContext()
+        context.hasQueryText = true
+        context.supportsFormatting = true
+        #expect(enabled(#selector(MainSplitViewController.formatQuery(_:)), context))
+    }
+
+    @Test("Show Parameters needs parameters a run found in the query")
+    func showParametersNeedsParameters() {
+        var context = MenuValidationContext()
+        context.isConnected = true
+        context.isQueryTab = true
+        context.hasQueryText = true
+        #expect(!enabled(#selector(MainSplitViewController.toggleQueryParameters(_:)), context))
+        context.hasQueryParameters = true
+        #expect(enabled(#selector(MainSplitViewController.toggleQueryParameters(_:)), context))
+    }
+
+    @Test("Explain With shows only for an engine with several plans")
+    func explainWithShowsForSeveralPlans() {
+        let container = NSMenuItem(title: "Explain With", action: nil, keyEquivalent: "")
+        container.identifier = QueryMenuBuilder.explainVariantsIdentifier
+        let other = NSMenuItem(title: "Format Query", action: nil, keyEquivalent: "")
+        for (count, hidden) in [(0, true), (1, true), (2, false), (3, false)] {
+            MainSplitViewController.showExplainVariants(count, among: [other, container])
+            #expect(container.isHidden == hidden, "\(count) variants")
+            #expect(!other.isHidden)
+        }
+    }
+
+    @Test("The Query menu carries Show Parameters and Explain With")
+    func queryMenuCarriesTheBarCommands() throws {
+        let bar = MainMenuBuilder.build(keyboard: KeyboardSettings()).bar
+        let query = try #require(bar.items.first { $0.title == String(localized: "Query") }?.submenu)
+        #expect(query.items.contains { $0.action == #selector(MainSplitViewController.toggleQueryParameters(_:)) })
+        let explainWith = query.items.first { $0.identifier == QueryMenuBuilder.explainVariantsIdentifier }
+        #expect(explainWith?.submenu?.delegate is ExplainVariantMenuDelegate)
+        let explainIndex = try #require(query.items.firstIndex { $0.action == #selector(MainSplitViewController.explainQuery(_:)) })
+        #expect(query.items[explainIndex + 1] === explainWith)
     }
 
     // #2172: a disabled Paste still owns Cmd+V and swallowed it window-wide; isEnabled's default: true would light it forever.
@@ -761,9 +887,6 @@ struct MainMenuValidationTests {
         #expect(!enabled(#selector(MainSplitViewController.toggleWrapText(_:)), context))
         context.isConnected = true
         #expect(enabled(#selector(MainSplitViewController.toggleWrapText(_:)), context))
-        context.isAgentMode = true
-        #expect(!enabled(#selector(MainSplitViewController.toggleWrapText(_:)), context))
-        context.isAgentMode = false
         context.canToggleWrapText = false
         #expect(!enabled(#selector(MainSplitViewController.toggleWrapText(_:)), context))
     }
@@ -796,26 +919,6 @@ struct MainMenuValidationTests {
         #expect(!enabled(#selector(MainSplitViewController.showTableHealth(_:)), context))
         context.hasDatabase = true
         #expect(enabled(#selector(MainSplitViewController.showTableHealth(_:)), context))
-    }
-
-    // Each opens a tab in browse content, which Agent mode does not mount.
-    @Test("Agent mode dims the commands that open a connection's tool tabs")
-    func toolTabsDimInAgentMode() {
-        var context = capableContext()
-        context.isConnected = true
-        let toolTabs = [
-            #selector(MainSplitViewController.showServerDashboard(_:)),
-            #selector(MainSplitViewController.showUsersAndRoles(_:)),
-            #selector(MainSplitViewController.showQueryInsights(_:)),
-            #selector(MainSplitViewController.showTableHealth(_:))
-        ]
-        for selector in toolTabs {
-            #expect(enabled(selector, context), "\(selector) is dim while browsing")
-        }
-        context.isAgentMode = true
-        for selector in toolTabs {
-            #expect(!enabled(selector, context), "\(selector) stayed lit in Agent mode")
-        }
     }
 
     // Everything else is switched on, so isConnected is the only thing left that can disable them.
@@ -950,44 +1053,6 @@ struct MainMenuValidationTests {
         context.canEditDocument = true
         context.isReadOnly = true
         #expect(!enabled(#selector(MainSplitViewController.editDocument(_:)), context))
-    }
-
-    // Agent mode keeps the coordinator with the user's last row and tab, so only the mode can dim these.
-    @Test("Agent mode dims Edit Document and Insert Document over the row the coordinator still holds")
-    func documentCommandsDimInAgentMode() {
-        var context = capableContext()
-        context.isConnected = true
-        let documentCommands = [
-            #selector(MainSplitViewController.editDocument(_:)),
-            #selector(MainSplitViewController.insertDocument(_:))
-        ]
-        for selector in documentCommands {
-            #expect(enabled(selector, context), "\(selector) is dim while browsing")
-        }
-        context.isAgentMode = true
-        for selector in documentCommands {
-            #expect(!enabled(selector, context), "\(selector) stayed lit in Agent mode")
-        }
-    }
-
-    // Each opens a tab, and Agent mode does not mount the tab strip, so the tab would wait unseen behind the conversation.
-    @Test("Agent mode dims the commands that open a database tool's tab")
-    func databaseToolsDimInAgentMode() {
-        var context = capableContext()
-        context.isConnected = true
-        let toolCommands = [
-            #selector(MainSplitViewController.showServerDashboard(_:)),
-            #selector(MainSplitViewController.showQueryInsights(_:)),
-            #selector(MainSplitViewController.showUsersAndRoles(_:)),
-            #selector(MainSplitViewController.showERDiagram(_:))
-        ]
-        for selector in toolCommands {
-            #expect(enabled(selector, context), "\(selector) is dim while browsing")
-        }
-        context.isAgentMode = true
-        for selector in toolCommands {
-            #expect(!enabled(selector, context), "\(selector) stayed lit in Agent mode")
-        }
     }
 
     @Test("A stale selection does not keep content commands enabled without a connection")
@@ -1131,6 +1196,21 @@ struct MainMenuValidationTests {
         #expect(enabled(#selector(MainSplitViewController.showObjectDDL(_:)), context))
     }
 
+    @Test("Save As and Open in New Query Tab reach code a tab shows, with no connection needed")
+    func shownCodeCommands() {
+        var context = MenuValidationContext()
+        #expect(!enabled(#selector(MainSplitViewController.saveDocumentAs(_:)), context))
+        #expect(!enabled(#selector(MainSplitViewController.openShownCodeInNewQueryTab(_:)), context))
+        context.hasShownCode = true
+        #expect(enabled(#selector(MainSplitViewController.saveDocumentAs(_:)), context))
+        #expect(enabled(#selector(MainSplitViewController.openShownCodeInNewQueryTab(_:)), context))
+        context.hasShownCode = false
+        context.isConnected = true
+        context.isQueryTab = true
+        #expect(enabled(#selector(MainSplitViewController.saveDocumentAs(_:)), context))
+        #expect(!enabled(#selector(MainSplitViewController.openShownCodeInNewQueryTab(_:)), context))
+    }
+
     @Test("Refresh and Edit Comment need the driver and the object to support them")
     func refreshAndCommentNeedSupport() {
         var context = MenuValidationContext()
@@ -1197,9 +1277,6 @@ struct MainMenuValidationTests {
         #expect(!enabled(#selector(MainSplitViewController.buildJoinQuery(_:)), context))
         context.isConnected = true
         #expect(enabled(#selector(MainSplitViewController.buildJoinQuery(_:)), context))
-        context.isAgentMode = true
-        #expect(!enabled(#selector(MainSplitViewController.buildJoinQuery(_:)), context))
-        context.isAgentMode = false
         context.canBuildJoinQuery = false
         #expect(!enabled(#selector(MainSplitViewController.buildJoinQuery(_:)), context))
     }
@@ -1231,9 +1308,28 @@ struct DatabaseMenuCommandTests {
         buildMenu().items.first { $0.title == String(localized: "Database") }?.submenu
     }
 
+    private func databaseItems() -> [NSMenuItem] {
+        databaseMenu().map(flatten) ?? []
+    }
+
+    private func submenu(_ title: String) -> NSMenu? {
+        databaseMenu()?.items.first { $0.title == title }?.submenu
+    }
+
+    @Test("Object holds one Copy To beside Duplicate Database, and no Transfer To anywhere in Database")
+    func oneCopyToInObject() {
+        let object = submenu(String(localized: "Object"))?.items.map(\.title) ?? []
+        let copy = String(localized: "Copy To\u{2026}")
+
+        #expect(object.filter { $0 == copy }.count == 1)
+        #expect(object.contains(String(localized: "Duplicate Database\u{2026}")))
+        #expect(!databaseItems().contains { $0.title.hasPrefix("Transfer") })
+        #expect(databaseItems().filter { $0.title == copy }.count == 1)
+    }
+
     @Test("Every command deferred from the first pass is present")
     func deferredCommandsArePresent() {
-        let titles = (databaseMenu()?.items ?? []).map(\.title)
+        let titles = databaseItems().map(\.title)
         for expected in [
             String(localized: "New Database…"),
             String(localized: "Show Table Structure"),
@@ -1249,7 +1345,7 @@ struct DatabaseMenuCommandTests {
 
     @Test("Table Maintenance fills itself when the submenu opens")
     func maintenanceSubmenuIsDelegateDriven() {
-        let container = databaseMenu()?.items.first { $0.title == String(localized: "Table Maintenance") }
+        let container = databaseItems().first { $0.title == String(localized: "Table Maintenance") }
         let submenu = container?.submenu
         #expect(submenu?.delegate != nil, "Driver-specific operations must be built on menuNeedsUpdate")
         #expect(submenu?.items.isEmpty == true, "The submenu is filled when it opens, not at build time")
@@ -1264,9 +1360,9 @@ struct DatabaseMenuCommandTests {
         #expect(submenu?.items.isEmpty == true, "The submenu is filled when it opens, not at build time")
     }
 
-    @Test("New Folder follows New Sequence and routes through the responder chain")
+    @Test("Database > New ends with New Folder after New Sequence, routed through the responder chain")
     func newFolderFollowsNewSequence() throws {
-        let items = databaseMenu()?.items ?? []
+        let items = submenu(String(localized: "New"))?.items ?? []
         let sequenceIndex = try #require(items.firstIndex { $0.title == String(localized: "New Sequence…") })
         try #require(sequenceIndex + 1 < items.count)
         let folder = items[sequenceIndex + 1]
@@ -1290,63 +1386,32 @@ struct DatabaseMenuCommandTests {
         #expect(items.first { $0.title == String(localized: "Reconnect") }?.action
             == #selector(MainSplitViewController.retryConnection))
     }
-}
 
-@MainActor
-struct MainMenuBuilderTests {
-    private func modeItems(in menu: NSMenu) throws -> [NSMenuItem] {
-        let view = try #require(menu.items.first { $0.title == String(localized: "View") }?.submenu)
-        let mode = try #require(view.items.first { $0.title == String(localized: "Mode") }?.submenu)
-        return mode.items.filter { $0.action == ContentModeMenuDelegate.action }
+    @Test("Edit Connection… opens the form from the connection window, through the responder chain, before Disconnect")
+    func editConnectionSitsBeforeDisconnect() throws {
+        let items = databaseMenu()?.items ?? []
+        let edit = try #require(items.firstIndex { $0.title == String(localized: "Edit Connection…") })
+        let disconnect = try #require(items.firstIndex { $0.title == String(localized: "Disconnect") })
+
+        #expect(edit < disconnect)
+        #expect(items[edit].action == #selector(MainSplitViewController.editConnection(_:)))
+        #expect(items[edit].target == nil)
     }
 
-    // With no connection window nothing validates the pair, so a fresh menu bar ticks neither.
-    @Test("View > Mode never ticks both Browse and Agent")
-    func modePairIsNeverBothTicked() throws {
-        let items = try modeItems(in: buildMenu())
-        #expect(items.map(\.title) == ConnectionWorkspaceContentMode.allCases.map(\.localizedTitle))
-        #expect(items.allSatisfy { $0.state == .off })
-
-        let connection = TestFixtures.makeConnection(name: "Mode pair")
-        for mode in ConnectionWorkspaceContentMode.allCases {
-            let workspace = ConnectionWorkspace(
-                connectionId: connection.id,
-                payload: nil,
-                autoConnect: false,
-                payloadConnection: connection,
-                session: nil,
-                sessionState: nil,
-                trailingPaneState: nil,
-                phase: .connecting
-            )
-            workspace.contentMode = mode
-            let controller = MainSplitViewController(payload: nil, sessionState: nil, adopting: workspace)
-            let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 1_000, height: 600),
-                styleMask: [.titled],
-                backing: .buffered,
-                defer: false
-            )
-            window.isReleasedWhenClosed = false
-            window.contentViewController = controller
-            defer {
-                window.contentViewController = nil
-                workspace.teardown()
-            }
-
-            for item in items {
-                _ = controller.validateMenuItem(item)
-            }
-
-            let ticked = items.filter { $0.state == .on }
-            #expect(ticked.count == 1, "\(mode)")
-            #expect(ticked.first?.representedObject as? String == workspace.resolvedContentMode.rawValue, "\(mode)")
-        }
+    @Test("Database > Switch Database… is the command Command-K runs")
+    func switchDatabaseNamesCommandK() {
+        #expect(databaseItems().contains { $0.title == String(localized: "Switch Database…") })
+        #expect(!databaseItems().contains { $0.title == "Open Database…" })
     }
 }
 
 @MainActor
-struct EditSetValueMenuTests {
+struct DataSetValueMenuTests {
+    @Test("Set Value names NULL in words a beginner reads, with the database term beside it")
+    func nullReadsAsNoValue() {
+        #expect(SetValueOptions.title(for: .null) == "No Value (NULL)")
+    }
+
     private struct Leaf {
         let title: String
         let action: Selector
@@ -1386,33 +1451,35 @@ struct EditSetValueMenuTests {
         ),
     ]
 
-    private func editMenu() throws -> NSMenu {
-        try #require(EditMenuBuilder.build(keyboard: KeyboardSettings()).submenu)
+    private func dataMenu() throws -> NSMenu {
+        try #require(DataMenuBuilder.build(keyboard: KeyboardSettings()).submenu)
     }
 
-    private func setValueItem(in edit: NSMenu) throws -> NSMenuItem {
-        try #require(edit.items.first { $0.title == String(localized: "Set Value") })
+    private func setValueItem(in data: NSMenu) throws -> NSMenuItem {
+        try #require(data.items.first { $0.title == String(localized: "Set Value") })
     }
 
-    @Test("Set Value sits between Duplicate Row and Edit Document, outside Edit > Data")
+    // The row commands come first, Add, Duplicate and Delete, then the value commands.
+    @Test("Set Value sits between Delete Rows and Edit Value, outside the data file section")
     func placement() throws {
-        let edit = try editMenu()
-        let titles = edit.items.map(\.title)
+        let data = try dataMenu()
+        let titles = data.items.map(\.title)
         let duplicate = try #require(titles.firstIndex(of: String(localized: "Duplicate Row")))
+        let delete = try #require(titles.firstIndex(of: String(localized: "Delete Rows")))
         let setValue = try #require(titles.firstIndex(of: String(localized: "Set Value")))
-        let editDocument = try #require(titles.firstIndex(of: String(localized: "Edit Document…")))
-        #expect(duplicate + 1 == setValue)
-        #expect(setValue + 1 == editDocument)
+        let editValue = try #require(titles.firstIndex(of: String(localized: "Edit Value")))
+        #expect(duplicate + 1 == delete)
+        #expect(delete + 1 == setValue)
+        #expect(setValue + 1 == editValue)
 
-        let item = edit.items[setValue]
+        let item = data.items[setValue]
         #expect(item.submenu != nil)
-        #expect(item.identifier != EditDataMenuGroup.submenuIdentifier)
-        #expect(item.identifier != EditDataMenuGroup.separatorIdentifier)
+        #expect(!DataFileMenuGroup.items(in: data).contains { $0 === item })
     }
 
     @Test("Set Value says what the grid's context menu says, in its order")
     func leavesMatchTheContextMenu() throws {
-        let setValue = try setValueItem(in: editMenu())
+        let setValue = try setValueItem(in: dataMenu())
         let items = try #require(setValue.submenu).items
         let separators = items.map { $0.isSeparatorItem }
         #expect(separators == [false, false, false, true, false, false, true, false])
@@ -1429,9 +1496,13 @@ struct EditSetValueMenuTests {
         #expect(titles == expectedTitles)
         #expect(actions == expectedActions)
         #expect(identifiers == expectedIdentifiers)
-        for item in commands {
+        // Set Value to NULL ships with a key (#4944); the others ship unbound.
+        for (item, leaf) in zip(commands, Self.leaves) {
             #expect(item.target == nil, "\(item.title) bypasses the responder chain")
-            #expect(item.keyEquivalent.isEmpty, "\(item.title) ships with a key")
+            #expect(
+                item.keyEquivalent.isEmpty == (KeyboardSettings.default.shortcut(for: leaf.shortcut) == nil),
+                "\(item.title) has the key its default shortcut gives it"
+            )
         }
     }
 
@@ -1447,32 +1518,34 @@ struct EditSetValueMenuTests {
         }
     }
 
-    @Test("Showing or hiding Edit > Data leaves Set Value in place")
+    @Test("Showing or hiding the data file section leaves Set Value in place")
     func dataGroupLeavesSetValueVisible() throws {
-        let edit = try editMenu()
-        let setValue = try setValueItem(in: edit)
+        let data = try dataMenu()
+        let setValue = try setValueItem(in: data)
         let children = setValue.submenu?.items ?? []
         #expect(children.count == 8)
         for shown in [true, false] {
-            EditDataMenuGroup.setShown(shown, in: edit)
+            DataFileMenuGroup.setShown(shown, in: data)
             #expect(!setValue.isHidden, "data group shown: \(shown)")
             #expect(children.allSatisfy { !$0.isHidden }, "data group shown: \(shown)")
         }
     }
 
-    @Test("Each Set Value command is a Data Grid row in Settings with no default key")
+    @Test("Each Set Value command is a Data Grid row in Settings, and only Set Value to NULL has a default key")
     func shortcutRowsShipUnbound() {
         for leaf in Self.leaves {
             let action = leaf.shortcut
             #expect(action.category == .dataGrid, "\(action.rawValue)")
             #expect(action.context == .dataGrid, "\(action.rawValue)")
+            #expect(!action.displayName.isEmpty, "\(action.rawValue)")
+            guard action != .setValueNull else { continue }
             #expect(KeyboardSettings.defaultShortcuts[action] == nil, "\(action.rawValue)")
             #expect(KeyboardSettings.default.shortcut(for: action) == nil, "\(action.rawValue)")
-            #expect(!action.displayName.isEmpty, "\(action.rawValue)")
         }
+        #expect(KeyboardSettings.default.shortcut(for: .setValueNull) != nil)
         #expect(ShortcutAction.generateUUIDv4.displayName == SetValueOptions.title(for: .uuid(.v4)))
         #expect(ShortcutAction.generateUUIDv7.displayName == SetValueOptions.title(for: .uuid(.v7)))
-        #expect(ShortcutAction.setCellsToValue.displayName == String(localized: "Set Cells to Value"))
+        #expect(ShortcutAction.setCellsToValue.displayName == String(localized: "Set Cells to Value…"))
     }
 
     @Test("A key the user gives a Set Value command reaches its menu item")

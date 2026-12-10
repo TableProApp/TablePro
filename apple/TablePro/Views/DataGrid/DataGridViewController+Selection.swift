@@ -120,6 +120,16 @@ extension DataGridViewController {
         return true
     }
 
+    // A grid sized to its rows scrolls none of them, so the page it sits in moves instead.
+    func scrollPage(up: Bool) {
+        let scrollView = model.configuration.fitsRows ? container.enclosingScrollView : main.scrollView
+        if up {
+            scrollView?.pageUp(nil)
+        } else {
+            scrollView?.pageDown(nil)
+        }
+    }
+
     func widenSelectionToRows() {
         applyKeyboardSelection(GridSelectionReducer.widenToRows(model.selection, in: selectionContext))
     }
@@ -203,6 +213,25 @@ extension DataGridViewController {
         let visible = table.visibleRect
         revealingInGrid {
             _ = table.scrollToVisible(NSRect(x: columnRect.minX, y: visible.midY, width: columnRect.width, height: 1))
+        }
+    }
+
+    // A bar that opens under the grid, such as the pending changes bar a new row brings, takes height from its bottom.
+    // The active row that was in view stays in view, as a text view keeps its insertion point. A live resize is left
+    // alone: the user is choosing what shows.
+    func keepActiveRowInView() {
+        let clip = main.scrollView.contentView
+        let height = clip.bounds.height
+        defer { lastViewportHeight = height }
+        guard let previous = lastViewportHeight, height < previous, !view.inLiveResize,
+              !model.configuration.fitsRows,
+              let row = model.selection.activeCell?.row, row >= 0, row < main.tableView.numberOfRows else { return }
+        let rowRect = main.tableView.rect(ofRow: row)
+        let top = clip.bounds.minY + headerInset
+        let wasInView = rowRect.minY >= top && rowRect.maxY <= clip.bounds.minY + previous
+        guard wasInView, rowRect.maxY > clip.bounds.maxY else { return }
+        revealingInGrid {
+            main.tableView.scrollRowToVisible(row)
         }
     }
 

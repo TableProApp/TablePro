@@ -62,17 +62,24 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
         fillUnloaded: UnloadedValueFill? = nil
     ) {
         let quoting = Self.quoting(for: databaseType, driver: driver)
+        let hasUnloaded = tableRows.hasUnloadedValues
+        var rows: [[PluginCellValue]] = []
+        rows.reserveCapacity(tableRows.count)
+        var exportDocuments: [PluginExportDocument?] = []
+        exportDocuments.reserveCapacity(tableRows.count)
         var unloadedRows: [Int: UnloadedRow] = [:]
-        if tableRows.hasUnloadedValues {
-            for (index, row) in tableRows.rows.enumerated() {
+        tableRows.forEachRow { index, row in
+            rows.append(Array(row.values))
+            exportDocuments.append(tableRows.exportDocument(of: row))
+            if hasUnloaded {
                 unloadedRows[index] = tableRows.unloadedRow(withID: row.id)
             }
         }
         self.init(
             columns: tableRows.columns,
             columnTypeNames: Self.columnTypeNames(of: tableRows),
-            rows: tableRows.rows.map { Array($0.values) },
-            exportDocuments: tableRows.rows.map { tableRows.exportDocument(of: $0) },
+            rows: rows,
+            exportDocuments: exportDocuments,
             unloadedRows: unloadedRows,
             fillUnloaded: fillUnloaded.map { Self.masking($0, by: tableRows.masks) },
             databaseTypeId: databaseType.rawValue,
@@ -83,9 +90,15 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
     }
 
     convenience init(detachedRows tableRows: TableRows, rowIndices: [Int]? = nil, databaseTypeId: String) {
-        let selected = rowIndices.map { indices in
-            indices.filter { tableRows.rows.indices.contains($0) }.map { tableRows.rows[$0] }
-        } ?? Array(tableRows.rows)
+        let selected: [Row]
+        if let rowIndices {
+            selected = rowIndices.compactMap { tableRows.materializedRow(at: $0) }
+        } else {
+            var all: [Row] = []
+            all.reserveCapacity(tableRows.count)
+            tableRows.forEachRow { _, row in all.append(row) }
+            selected = all
+        }
         let rows = selected.map { Array($0.values) }
         self.init(
             columns: tableRows.columns,

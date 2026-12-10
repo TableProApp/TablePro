@@ -18,7 +18,7 @@ public enum StructureColumnField: String, Sendable, CaseIterable {
         switch self {
         case .name: String(localized: "Name")
         case .type: String(localized: "Type")
-        case .nullable: String(localized: "Nullable")
+        case .nullable: String(localized: "Allow NULL")
         case .defaultValue: String(localized: "Default")
         case .onUpdate: String(localized: "On Update")
         case .primaryKey: String(localized: "Primary Key")

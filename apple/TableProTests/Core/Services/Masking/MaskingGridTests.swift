@@ -15,7 +15,11 @@ import Testing
 private let rawEmails: Set<String> = ["jane@example.com", "john@example.com", "ann@example.com", "bob@example.com"]
 
 private func leaks(_ rows: TableRows) -> Bool {
-    rows.rows.contains { row in row.values.contains { $0.asText.map(rawEmails.contains) == true } }
+    (0..<rows.count).contains { position in
+        (0..<rows.columns.count).contains { column in
+            rows.value(at: position, column: column).asText.map(rawEmails.contains) == true
+        }
+    }
 }
 
 struct MaskingTableRowsTests {

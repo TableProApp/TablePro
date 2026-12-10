@@ -6,6 +6,7 @@
 import Foundation
 import TableProPluginKit
 import TableProSSHConfig
+import TableProUIModels
 import Testing
 
 @testable import TablePro
@@ -61,7 +62,7 @@ struct SafeModeFloorTests {
     @Test("The profile's explanation names the level it requires")
     func managedExplanationNamesLevel() {
         let floor = SafeModeFloor(level: .safeModeFull, reason: .managedPolicy)
-        #expect(floor.explanation.contains(SafeModeLevel.safeModeFull.displayName))
+        #expect(floor.explanation.contains(SafeModeLevel.safeModeFull.presentation.name(proof: .current)))
     }
 
     /// The agent conversation's context strip has one line for all of this, so it carries the short

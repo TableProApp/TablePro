@@ -7,25 +7,19 @@ import SwiftUI
 
 internal struct OutdatedPageNoticeBar: View {
     let tableName: String
-    let onReload: () -> Void
+    let onReload: @MainActor () -> Void
     let onDismiss: () -> Void
 
     var body: some View {
-        PaneNoticeBar(severity: .warning, onDismiss: onDismiss) {
-            Text(message)
-                .font(.callout)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .help(message)
-        } actions: {
-            Button(String(localized: "Reload"), action: onReload)
-        }
+        NoticeBar(
+            severity: .warning,
+            message: String(format: String(localized: "The Structure of “%@” Changed"), tableName),
+            detail: String(localized: "Reload to show its current columns."),
+            actions: [PaneAction(String(localized: "Reload"), identifier: "outdated-page-reload", perform: onReload)],
+            onDismiss: onDismiss
+        )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("outdated-page-notice")
-    }
-
-    private var message: String {
-        String(format: String(localized: "The structure of \"%@\" changed. Reload to show its current columns."), tableName)
     }
 }
 

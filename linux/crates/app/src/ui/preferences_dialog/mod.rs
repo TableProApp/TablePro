@@ -1,4 +1,5 @@
 mod account_page;
+mod account_server;
 pub(crate) mod account_view;
 mod ai_page;
 mod data_browser_group;
@@ -54,6 +55,7 @@ impl PreferencesDialog {
         ai: AiService,
         account: AccountHandle,
         telemetry: crate::services::telemetry::Telemetry,
+        policy: tokio::sync::watch::Receiver<tablepro_account::ManagedPolicy>,
     ) -> Self {
         let dialog: Self = glib::Object::new();
         let imp = dialog.imp();
@@ -63,18 +65,12 @@ impl PreferencesDialog {
             storage,
             history,
             tasks,
-            revealer.clone(),
+            revealer,
             telemetry.has_project_key(),
+            policy,
         );
         imp.grid_page.bind(settings);
-        imp.editor_page.bind(
-            settings,
-            editor_page::SnippetsFolder {
-                folder: storage.paths().snippets_dir(),
-                tasks: tasks.clone(),
-                opener: revealer,
-            },
-        );
+        imp.editor_page.bind(settings);
         imp.mcp_page.bind(settings, mcp);
         imp.ai_page.bind(ai);
         imp.account_page.bind(account, tasks.clone(), telemetry.clone());
@@ -86,12 +82,6 @@ impl PreferencesDialog {
         });
         let shown_in = dialog.downgrade();
         imp.general_page.history_group().connect_toast(move |_, toast| {
-            if let Some(dialog) = shown_in.upgrade() {
-                dialog.add_toast(toast.clone());
-            }
-        });
-        let shown_in = dialog.downgrade();
-        imp.editor_page.connect_toast(move |_, toast| {
             if let Some(dialog) = shown_in.upgrade() {
                 dialog.add_toast(toast.clone());
             }
@@ -161,6 +151,7 @@ mod tests {
             AiService::new(settings.get().clone(), tasks.clone(), None),
             crate::services::account_service::AccountService::signed_out().handle(),
             crate::services::telemetry::Telemetry::default(),
+            tokio::sync::watch::channel(tablepro_account::ManagedPolicy::default()).1,
         )
     }
 

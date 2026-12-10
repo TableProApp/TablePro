@@ -9,7 +9,7 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 use tablepro_account::{
     Account, AccountSettings, AccountStatus, AppClient, BrowserLauncher, CallbackPage, DeviceDescription, Endpoints,
-    FixedServer, MachineId, ServerSettings, Url, fakes,
+    FixedServer, InstallId, MachineId, ServerSettings, Url, fakes,
 };
 use tablepro_core::Value;
 use tablepro_core::column::{ColumnType, ResultColumn};
@@ -224,6 +224,7 @@ impl Harness {
         let handle = AccountHandle {
             status: receiver,
             start: watch::channel(AccountStart::Ready(account)).1,
+            restored: watch::channel(true).1,
             portal: stub.url.clone(),
         };
         let window = OwnedWindow::presented(adw::Window::builder().default_width(720).default_height(800).build());
@@ -349,6 +350,7 @@ fn settings(stub: &CloudStub, machine: MachineId, dir: &tempfile::TempDir) -> Ac
             app_version: "0.1.0".to_owned(),
             os_version: "Ubuntu 26.04".to_owned(),
         },
+        install_id: InstallId::derive(&machine, b"1000"),
         machine_id: machine,
         account_file: dir.path().join("account.json"),
         callback_page: CallbackPage {
@@ -865,7 +867,9 @@ fn a_table_view_is_read_up_to_the_plans_rows_before_the_form_shows() {
     let mut script = ConnectionScript::default();
     script.stream_read.always(FakeReply::ok(vec![
         tablepro_core::ResultEvent::ResultSetStarted { columns },
-        tablepro_core::ResultEvent::Rows((0..7).map(|row| vec![Value::Text(format!("n{row}"))]).collect()),
+        tablepro_core::ResultEvent::Rows(tablepro_core::ResultBatch::from_rows(
+            (0..7).map(|row| vec![Value::Text(format!("n{row}"))]).collect(),
+        )),
         tablepro_core::ResultEvent::ResultSetFinished {
             retained: 7,
             total_rows: Some(7),

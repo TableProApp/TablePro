@@ -170,55 +170,6 @@ internal struct EditorKeyMonitorCompositionTests {
         #expect(panel.handleKeyDown(event) == nil)
     }
 
-    @Test("Escape mid-composition in the editor leaves the find panel open")
-    func findPanelDefersToEditorComposition() throws {
-        let (window, editor) = Mock.focusedTextViewController(string: "SELECT ")
-        let finder = try #require(editor.findViewController)
-        finder.showFindPanel(animated: false)
-        defer { finder.hideFindPanel(animated: false) }
-        _ = window.makeFirstResponder(editor.textView)
-        Mock.beginComposition("le", in: editor.textView)
-        let escape = try #require(Mock.keyDown(keyCode: kVK_Escape, characters: "\u{1b}", in: window))
-
-        #expect(try #require(finder.findPanel).handleKeyDown(escape) === escape)
-        #expect(finder.viewModel.isShowingFindPanel)
-    }
-
-    @Test("Escape mid-composition in a text field leaves the find panel open")
-    func findPanelDefersToFieldComposition() throws {
-        let (window, editor) = Mock.focusedTextViewController(string: "SELECT ")
-        let finder = try #require(editor.findViewController)
-        finder.showFindPanel(animated: false)
-        defer { finder.hideFindPanel(animated: false) }
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 200, height: 22))
-        window.contentView?.addSubview(field)
-        _ = window.makeFirstResponder(field)
-        let fieldEditor = try #require(window.firstResponder as? NSTextView)
-        fieldEditor.setMarkedText(
-            "le",
-            selectedRange: NSRange(location: 2, length: 0),
-            replacementRange: NSRange(location: NSNotFound, length: 0)
-        )
-        try #require(fieldEditor.hasMarkedText())
-        let escape = try #require(Mock.keyDown(keyCode: kVK_Escape, characters: "\u{1b}", in: window))
-
-        #expect(try #require(finder.findPanel).handleKeyDown(escape) === escape)
-        #expect(finder.viewModel.isShowingFindPanel)
-    }
-
-    @Test("Escape with nothing composing closes the find panel")
-    func findPanelClosesOnSettledEscape() throws {
-        let (window, editor) = Mock.focusedTextViewController(string: "SELECT ")
-        let finder = try #require(editor.findViewController)
-        finder.showFindPanel(animated: false)
-        defer { finder.hideFindPanel(animated: false) }
-        _ = window.makeFirstResponder(editor.textView)
-        let escape = try #require(Mock.keyDown(keyCode: kVK_Escape, characters: "\u{1b}", in: window))
-
-        #expect(try #require(finder.findPanel).handleKeyDown(escape) == nil)
-        #expect(finder.viewModel.isShowingFindPanel == false)
-    }
-
     private func makeCompletionList(
         for editor: TextViewController,
         delegate: RecordingCompletionDelegate

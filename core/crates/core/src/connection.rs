@@ -17,7 +17,7 @@ use crate::link_watch::LinkState;
 use crate::meta::{
     IndexInfo, ObjectDefinition, ObjectInfo, ObjectScope, RowIdentity, SchemaInfo, TableEstimate, TableInfo, TableRef,
 };
-use crate::query_result::QueryResult;
+use crate::query_result::{QueryResult, QueryResultSink};
 use crate::read_statement::ReadStatement;
 use crate::result_sink::ResultSink;
 use crate::row_limit::RowLimit;
@@ -162,7 +162,25 @@ pub trait Connection: Send + Sync {
         statement: &Statement,
         limit: RowLimit,
         options: CallOptions,
-    ) -> Result<QueryResult, DriverError>;
+    ) -> Result<QueryResult, DriverError> {
+        let mut rows = QueryResultSink::default();
+        self.stream_bound(statement, limit, &mut rows, options).await?;
+        Ok(rows.into_result())
+    }
+
+    /// `query_bound` a batch at a time: `ResultSetStarted`, `Rows` as
+    /// they are decoded, then `ResultSetFinished`, whose truncation is
+    /// `ReadPastLimit` when the read had more than `limit` rows. Each
+    /// batch is accepted before the next is read, so the sink bounds what
+    /// a page of large values keeps. A sink that is gone ends the read
+    /// with `DriverError::Cancelled`.
+    async fn stream_bound(
+        &self,
+        statement: &Statement,
+        limit: RowLimit,
+        sink: &mut dyn ResultSink,
+        options: CallOptions,
+    ) -> Result<(), DriverError>;
 
     /// Read one page of a generated read the server pages itself, on an
     /// engine whose dialect says it does (`TablePaging::ServerState`).

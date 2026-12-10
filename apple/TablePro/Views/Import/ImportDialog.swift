@@ -42,6 +42,8 @@ struct ImportDialog: View {
     @State private var hostWindow: NSWindow?
 
     @State private var hasPreviewError = false
+    // Each pick or drop takes a number, so a drop whose file arrives late cannot replace a newer choice.
+    @State private var fileChoice = 0
     @State private var loadFileTask: Task<Void, Never>?
     @State private var importTask: Task<Void, Never>?
 
@@ -57,17 +59,30 @@ struct ImportDialog: View {
 
     // MARK: - Body
 
-    // A ZStack, not a Group, whose modifiers reach each phase view: a phase switch must not run onDisappear.
     var body: some View {
-        ZStack {
-            switch phase {
-            case .form:
-                formView
-            case .running:
-                if let service = importService {
-                    ImportProgressView(service: service)
-                }
-            case .finished(let result):
+        TransferScaffold(
+            fileURL?.lastPathComponent ?? String(localized: "Import"),
+            lead: String(localized: "The file runs on this connection."),
+            stage: stage
+        ) {
+            formContent
+        } actions: {
+            Button(String(localized: "Cancel")) { isPresented = false }
+                .keyboardShortcut(.cancelAction)
+                .secondaryActionStyle()
+            Button(String(localized: "Import")) { performImport() }
+                .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
+                .disabled(
+                    fileURL == nil || (importService?.state.isImporting ?? false) || availableFormats.isEmpty
+                        || hasPreviewError
+                )
+        } running: {
+            if let service = importService {
+                ImportProgressView(service: service)
+            }
+        } finished: {
+            if case .finished(let result) = phase {
                 TransferResultView(
                     result,
                     onBack: result.returnsToForm ? { phase = .form } : nil,
@@ -136,24 +151,34 @@ struct ImportDialog: View {
         }
     }
 
-    private var formView: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 16) {
-                fileInfoView
-
-                Divider()
-
-                filePreviewView
-
-                optionsView
-            }
-            .padding(16)
-
-            Divider()
-
-            footerView
+    private var stage: TransferStage {
+        switch phase {
+        case .form: return .form
+        case .running: return .running
+        case .finished: return .finished
         }
-        .frame(width: 600)
+    }
+
+    private var isForm: Bool {
+        if case .form = phase { return true }
+        return false
+    }
+
+    // A file dropped on the form replaces the current one, as Change File… does.
+    private var formContent: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            fileInfoView
+            filePreviewView
+            optionsView
+        }
+        .frame(minWidth: 560, idealWidth: 600)
+        .transferFileDrop(isEnabled: isForm, choice: $fileChoice) { urls in
+            let resolution = TransferFileDrop.resolve(
+                urls, rule: .script, formats: formatOptions, readsRows: { _ in false }
+            )
+            guard isPresented, isForm, let file = resolution.files.first else { return }
+            adoptFile(file.url)
+        }
     }
 
     // MARK: - Plugin Helpers
@@ -180,32 +205,18 @@ struct ImportDialog: View {
     // MARK: - View Components
 
     private var fileInfoView: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: currentPlugin.map { type(of: $0).iconName } ?? "doc.text.fill")
-                .font(.title)
-                .foregroundStyle(.blue)
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(fileURL?.lastPathComponent ?? "")
-                        .font(.body.weight(.semibold))
-
-                    Spacer()
-
-                    Button("Change File…") {
-                        Task {
-                            await selectFile()
-                        }
-                    }
-                    .font(.callout)
+        HStack(spacing: 8) {
+            Label(
+                ByteCountFormatter.string(fromByteCount: fileSize, countStyle: .file),
+                systemImage: "doc.text"
+            )
+            .foregroundStyle(.secondary)
+            .help(fileURL?.path(percentEncoded: false) ?? "")
+            Spacer()
+            Button(String(localized: "Change File…")) {
+                Task {
+                    await selectFile()
                 }
-
-                Label(
-                    ByteCountFormatter.string(fromByteCount: fileSize, countStyle: .file),
-                    systemImage: "chart.bar.doc.horizontal"
-                )
-                .font(.callout)
-                .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -218,7 +229,7 @@ struct ImportDialog: View {
                 .foregroundStyle(.primary)
 
             SQLCodePreview(text: $filePreview)
-                .frame(height: 280)
+                .frame(minHeight: 200, idealHeight: 280)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .overlay(
                     RoundedRectangle(cornerRadius: 6)
@@ -271,23 +282,6 @@ struct ImportDialog: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var footerView: some View {
-        DialogFooter {
-            Button("Cancel") {
-                isPresented = false
-            }
-            .keyboardShortcut(.cancelAction)
-
-            Button("Import") {
-                performImport()
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(fileURL == nil || (importService?.state.isImporting ?? false) || availableFormats.isEmpty || hasPreviewError)
-            .keyboardShortcut(.defaultAction)
-        }
-        .padding(16)
-    }
-
     // MARK: - Actions
 
     private func captureSettingsSnapshot() {
@@ -329,13 +323,7 @@ struct ImportDialog: View {
             return
         }
 
-        let options = availableFormats.map {
-            ImportFormatOption(
-                id: type(of: $0).formatId,
-                name: type(of: $0).formatDisplayName,
-                acceptedFileExtensions: type(of: $0).acceptedFileExtensions
-            )
-        }
+        let options = formatOptions
         guard !options.isEmpty else { return }
 
         let url = await ImportFilePanel.present(
@@ -343,12 +331,27 @@ struct ImportDialog: View {
             message: String(localized: "Select a file to import"),
             in: window
         )
-        guard let url, case .format(let formatId) = ImportFileFormatResolver.match(url, among: options) else { return }
+        guard let url else { return }
+        fileChoice += 1
+        adoptFile(url)
+    }
 
+    private var formatOptions: [ImportFormatOption] {
+        availableFormats.map {
+            ImportFormatOption(
+                id: type(of: $0).formatId,
+                name: type(of: $0).formatDisplayName,
+                acceptedFileExtensions: type(of: $0).acceptedFileExtensions
+            )
+        }
+    }
+
+    private func adoptFile(_ url: URL) {
+        guard case .format(let formatId) = ImportFileFormatResolver.match(url, among: formatOptions) else { return }
         selectedFormatId = formatId
         loadFileTask?.cancel()
-        self.loadFileTask = Task {
-            await self.loadFile(url)
+        loadFileTask = Task {
+            await loadFile(url)
         }
     }
 

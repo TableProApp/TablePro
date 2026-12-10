@@ -51,6 +51,8 @@ struct ClosedTabReleaseTests {
         fixture.coordinator.closeTabsByUser(ids: [tab.id])
 
         #expect(result == nil)
+        // Release is off-main now (ADR 0063): drain the reaper before asserting the registry let the buffer go.
+        ResultReaper.flushForTesting()
         #expect(isOnlyHolder(&probe))
     }
 
@@ -66,6 +68,8 @@ struct ClosedTabReleaseTests {
         fixture.coordinator.closeTabsByUser(ids: [tab.id])
 
         #expect(result == nil)
+        // Release is off-main now (ADR 0063): drain the reaper before asserting the registry let the buffer go.
+        ResultReaper.flushForTesting()
         #expect(isOnlyHolder(&probe))
     }
 }

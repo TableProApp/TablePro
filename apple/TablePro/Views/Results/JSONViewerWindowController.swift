@@ -4,96 +4,77 @@
 //
 
 import AppKit
+import Combine
 import SwiftUI
 
 @MainActor
 internal final class JSONViewerWindowController: ValueViewerWindowController {
     @discardableResult
     static func open(
-        text: String?,
+        session: ValueEditSession,
         columnName: String?,
-        isEditable: Bool,
-        onCommit: ((String) -> Void)?
+        subtitle: String? = nil,
+        ordersFront: Bool = true
     ) -> JSONViewerWindowController {
-        open(text: text, baseline: text, columnName: columnName, isEditable: isEditable, onCommit: onCommit)
-    }
-
-    /// `baseline` is the stored value Save compares against. It differs from `text` when the window
-    /// opens on an edit nothing has committed, which Save would otherwise read as no change.
-    @discardableResult
-    static func open(
-        text: String?,
-        baseline: String?,
-        columnName: String?,
-        isEditable: Bool,
-        onCommit: ((String) -> Void)?
-    ) -> JSONViewerWindowController {
-        let title: String
-        if let columnName {
-            title = String(format: String(localized: "JSON: %@"), columnName)
-        } else {
-            title = String(localized: "JSON Viewer")
-        }
-
+        let modes = CurrentValueSubject<Int, Never>(
+            JSONViewerView.modeIndex(AppSettingsManager.shared.editor.jsonViewerPreferredMode)
+        )
         let controller = JSONViewerWindowController()
         controller.present(
             identifier: "json-viewer",
-            title: title,
-            autosaveName: "JSONViewerWindow"
+            title: columnName ?? String(localized: "JSON"),
+            subtitle: subtitle,
+            autosaveName: "JSONViewerWindow",
+            session: session.isEditable ? session : nil,
+            toolbar: modeToolbar(identifier: "json-viewer", titles: JSONViewerView.modeTitles, selection: modes),
+            ordersFront: ordersFront
         ) { dismiss in
-            JSONViewerWindowContent(
-                initialValue: text,
-                baseline: baseline,
-                isEditable: isEditable,
-                onCommit: onCommit,
-                onDismiss: dismiss
-            )
+            JSONViewerWindowContent(session: session, modes: modes, onDismiss: dismiss)
         }
         return controller
     }
 
-    /// Nil when Save would write back what is stored. A NULL baseline reads as empty text, so an
-    /// empty Save leaves the cell NULL rather than writing an empty string over it.
+    // Nil when staging would write back what is stored. A NULL baseline reads as empty text, so an empty value leaves
+    // the cell NULL rather than writing an empty string over it.
     nonisolated static func valueToCommit(saved: String, baseline: String?) -> String? {
         guard JsonReindenter.normalize(saved) != JsonReindenter.normalize(baseline ?? "") else { return nil }
         return JsonReindenter.staged(saved, keepingLayoutOf: baseline)
     }
 }
 
-// MARK: - Window Content
+extension ValueViewerWindowController {
+    // A value window's views (Text and Tree, Image and Hex) switch from its toolbar, not from a bar in the content.
+    static func modeToolbar(
+        identifier: String,
+        titles: [String],
+        selection: CurrentValueSubject<Int, Never>,
+        trailing: [SecondaryWindowToolbar.Item] = []
+    ) -> SecondaryWindowToolbar {
+        var items: [SecondaryWindowToolbar.Item] = [
+            .modes(identifier: "\(identifier).mode", label: String(localized: "View"), titles: titles, selection: selection),
+        ]
+        if !trailing.isEmpty {
+            items.append(.flexibleSpace)
+            items.append(contentsOf: trailing)
+        }
+        return SecondaryWindowToolbar(identifier: "\(identifier).toolbar", items: items)
+    }
+}
 
 private struct JSONViewerWindowContent: View {
-    let baseline: String?
-    let isEditable: Bool
-    let onCommit: ((String) -> Void)?
-    let onDismiss: (() -> Void)?
-
-    @State private var text: String
-
-    init(
-        initialValue: String?,
-        baseline: String?,
-        isEditable: Bool,
-        onCommit: ((String) -> Void)?,
-        onDismiss: (() -> Void)?
-    ) {
-        self.baseline = baseline
-        self.isEditable = isEditable
-        self.onCommit = onCommit
-        self.onDismiss = onDismiss
-        self._text = State(initialValue: initialValue ?? "")
-    }
+    @ObservedObject var session: ValueEditSession
+    let modes: CurrentValueSubject<Int, Never>
+    let onDismiss: () -> Void
 
     var body: some View {
-        JSONViewerView(
-            text: $text,
-            isEditable: isEditable,
-            onDismiss: onDismiss,
-            onCommit: isEditable ? { newValue in
-                if let value = JSONViewerWindowController.valueToCommit(saved: newValue, baseline: baseline) {
-                    onCommit?(value)
-                }
-            } : nil
-        )
+        JSONViewerView(text: $session.draft, isEditable: session.canCommit, chrome: .window(modes: modes))
+            .safeAreaInset(edge: .top, spacing: 0) {
+                ValueRowGoneNotice(session: session)
+            }
+            // Escape drops the edit, as Cancel does in every value editor.
+            .onExitCommand {
+                session.cancel()
+                onDismiss()
+            }
     }
 }

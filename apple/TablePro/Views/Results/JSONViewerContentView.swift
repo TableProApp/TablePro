@@ -5,24 +5,20 @@
 
 import SwiftUI
 
+// A JSON value the cell cannot write: the same shell with no footer actions, since closing it loses nothing.
 struct JSONViewerContentView: View {
-    let initialValue: String?
-    let columnName: String?
-    let onDismiss: () -> Void
-    var onPopOut: ((String) -> Void)?
+    let heading: PopoverEditorHeading
+    var onOpenInWindow: ((String) -> Void)?
 
     @State private var text: String
 
     init(
         initialValue: String?,
-        columnName: String? = nil,
-        onDismiss: @escaping () -> Void,
-        onPopOut: ((String) -> Void)? = nil
+        heading: PopoverEditorHeading,
+        onOpenInWindow: ((String) -> Void)? = nil
     ) {
-        self.initialValue = initialValue
-        self.columnName = columnName
-        self.onDismiss = onDismiss
-        self.onPopOut = onPopOut
+        self.heading = heading
+        self.onOpenInWindow = onOpenInWindow
         self._text = State(initialValue: initialValue ?? "")
     }
 
@@ -30,10 +26,9 @@ struct JSONViewerContentView: View {
         JSONViewerView(
             text: $text,
             isEditable: false,
-            onDismiss: onDismiss,
-            onPopOut: onPopOut
+            chrome: .popover(heading, onOpenInWindow: onOpenInWindow)
         )
         .frame(width: 560)
-        .frame(minHeight: 200, maxHeight: 480)
+        .frame(minHeight: 200, idealHeight: 360, maxHeight: 480)
     }
 }

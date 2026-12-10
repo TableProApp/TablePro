@@ -278,6 +278,25 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         return _currentDatabase
     }
     var serverVersion: String? { String(cString: duckdb_library_version()) }
+
+    // The linked library answers only for a local file or memory. Quack and MotherDuck run a server this side never
+    // asks for its release.
+    var serverIdentity: PluginServerIdentity? {
+        switch mode {
+        case .local:
+            let reported = String(cString: duckdb_library_version())
+            let version = DuckDBLibraryRelease.version(fromLibraryVersion: reported)
+            let saysMore = reported != version && reported != version.map { "v" + $0 }
+            return PluginServerIdentity(product: "DuckDB", version: version, report: saysMore ? reported : nil, kind: .library)
+        case .remote:
+            return PluginServerIdentity(product: "DuckDB")
+        case .motherDuck:
+            return PluginServerIdentity(product: "MotherDuck")
+        case nil:
+            return nil
+        }
+    }
+
     var connectionWarning: String? { stateLock.withLock { _connectionWarning } }
     var supportsSchemas: Bool { true }
     var supportsTransactions: Bool { true }
@@ -883,10 +902,16 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         Self.queryResult(try await connectionActor.executeQuery(query))
     }
 
+    // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's checks for one.
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
-        guard let reason = DuckDBReadOnlyStatement.reason(for: context) else { return try await execute(query: query) }
+        guard let reason = DuckDBReadOnlyStatement.reason(for: context) else {
+            return Self.queryResult(try await connectionActor.executePrepared(
+                query, parameters: [], isUserStatement: context.isUserStatement
+            ))
+        }
         return Self.queryResult(try await connectionActor.executeReadOnly(
-            query, parameters: [], byteLimit: context.resultByteLimit, reason: reason
+            query, parameters: [], byteLimit: context.resultByteLimit, reason: reason,
+            isUserStatement: context.isUserStatement
         ))
     }
 
@@ -894,7 +919,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         query: String,
         parameters: [PluginCellValue]
     ) async throws -> PluginQueryResult {
-        Self.queryResult(try await connectionActor.executePrepared(query, parameters: parameters))
+        Self.queryResult(try await connectionActor.executePrepared(query, parameters: parameters, isUserStatement: true))
     }
 
     func executeParameterized(
@@ -906,7 +931,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
             return try await executeParameterized(query: query, parameters: parameters)
         }
         return Self.queryResult(try await connectionActor.executeReadOnly(
-            query, parameters: parameters, byteLimit: context.resultByteLimit, reason: reason
+            query, parameters: parameters, byteLimit: context.resultByteLimit, reason: reason, isUserStatement: true
         ))
     }
 
@@ -929,13 +954,16 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         }
         guard rowCap > 0 else { return nil }
         return Self.queryResult(try await connectionActor.executeReadOnly(
-            query, parameters: [], rowCap: rowCap, byteLimit: context.resultByteLimit, reason: reason
+            query, parameters: [], rowCap: rowCap, byteLimit: context.resultByteLimit, reason: reason,
+            isUserStatement: true
         ))
     }
 
     func executeUserQuery(query: String, rowCap: Int?, parameters: [PluginCellValue]?) async throws -> PluginQueryResult {
         guard let cap = rowCap, cap > 0 else {
-            return Self.queryResult(try await connectionActor.executePrepared(query, parameters: parameters ?? []))
+            return Self.queryResult(try await connectionActor.executePrepared(
+                query, parameters: parameters ?? [], isUserStatement: true
+            ))
         }
         return Self.queryResult(try await connectionActor.executeBounded(query, parameters: parameters ?? [], rowCap: cap))
     }
@@ -951,7 +979,32 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         }
         let cap = rowCap.flatMap { $0 > 0 ? $0 : nil }
         return Self.queryResult(try await connectionActor.executeReadOnly(
-            query, parameters: parameters ?? [], rowCap: cap, byteLimit: context.resultByteLimit, reason: reason
+            query, parameters: parameters ?? [], rowCap: cap, byteLimit: context.resultByteLimit, reason: reason,
+            isUserStatement: true
+        ))
+    }
+
+    var providesColumnBatchSink: Bool { true }
+
+    // The column-batch sink read (#4523): each cell goes straight from the chunk into the store, no `[[PluginCellValue]]`
+    // and no host re-walk. Same projection decision, cap, byte bound and Stop the frozen `executeUserQuery` uses, so the
+    // rows, their order and truncation are identical; DuckDB emits no column origins or meta, so the result carries none.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext,
+        into sink: PluginColumnBatchSink
+    ) async throws -> PluginSinkedResult {
+        guard let reason = DuckDBReadOnlyStatement.reason(for: context) else {
+            return Self.sinkedResult(try await connectionActor.executeUserQuery(
+                query, parameters: parameters ?? [], rowCap: rowCap, into: sink
+            ))
+        }
+        let cap = rowCap.flatMap { $0 > 0 ? $0 : nil }
+        return Self.sinkedResult(try await connectionActor.executeReadOnly(
+            query, parameters: parameters ?? [], rowCap: cap, byteLimit: context.resultByteLimit, reason: reason,
+            isUserStatement: true, into: sink
         ))
     }
 
@@ -963,6 +1016,16 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
             rowsAffected: rawResult.rowsAffected,
             executionTime: rawResult.executionTime,
             isTruncated: rawResult.isTruncated
+        )
+    }
+
+    private static func sinkedResult(_ raw: DuckDBSinkedResult) -> PluginSinkedResult {
+        PluginSinkedResult(
+            columns: raw.columns,
+            columnTypeNames: raw.columnTypeNames,
+            rowsAffected: raw.rowsAffected,
+            timing: PluginQueryTiming(total: raw.executionTime),
+            isTruncated: raw.isTruncated
         )
     }
 
@@ -1188,12 +1251,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         }()
         let comment = try await catalogComment(table: table, schema: schemaName)
 
-        return PluginTableMetadata(
-            tableName: table,
-            rowCount: rowCount,
-            comment: comment,
-            engine: "DuckDB"
-        )
+        return PluginTableMetadata(tableName: table, rowCount: rowCount, comment: comment)
     }
 
     // fetchTableMetadata probes up to 100,001 rows; the comment alone is a catalog read.

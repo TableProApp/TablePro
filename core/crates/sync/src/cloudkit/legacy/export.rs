@@ -7,9 +7,10 @@
 //   marks as the host holds them.
 // - A record type this engine has no adapter for is the Swift engine's still: its marks and sets stay as the host holds
 //   them, and the readable types leave it out, so the previous stable reads it whole again.
-// - A value waiting for the person, or kept here after a rejection, is a change held by id, which the previous stable
-//   fetches and applies as it always did. A record held whole for the person leaves its type out of the readable
-//   types, so the previous stable reads that type whole.
+// - Nothing waits for the person on iCloud (0114, Approvals), so the previous stable gets what the engine applied. A row
+//   a build before 0114 left that has not settled yet is a change held by id, which the previous stable fetches and
+//   applies as this build lands it, and the diff leaves its value out, so the previous stable never sends the device's
+//   old value over it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -22,7 +23,7 @@ use tablepro_records::record_id::{parse_uuid, shortened, uuid_id};
 use tablepro_records::settings::owner;
 use uuid::Uuid;
 
-use super::super::fetch::{Categories, PRIOR, SCOPE, prior_of, stored_id};
+use super::super::fetch::{Categories, SCOPE, stored_id};
 use super::super::modify::{Pusher, at_base};
 use super::import;
 use super::seen::Frame;
@@ -171,9 +172,7 @@ struct Rows {
     held: BTreeMap<RecordKey, (HeldReason, bool)>,
     deferred: Vec<RecordKey>,
     standing: Vec<LegacyStanding>,
-    waiting: BTreeMap<(KindName, String), BTreeSet<String>>,
-    // The copy from before the pull that started a wait, by record.
-    prior: HashMap<RecordKey, (Vec<u8>, Value)>,
+    waiting: approval::Held,
 }
 
 async fn rows(state: &dyn StateStore) -> Result<Rows, SyncError> {
@@ -218,18 +217,6 @@ async fn rows(state: &dyn StateStore) -> Result<Rows, SyncError> {
         }
     }
     rows.waiting = approval::held_members(txn.as_mut(), SCOPE).await?;
-    for row in txn.scan(&RowRange::Table(Table::LegacyMirror)).await? {
-        let Row::LegacyMirror(row) = row else { continue };
-        let Some((kind, id)) = row.item.strip_prefix(PRIOR).and_then(|rest| rest.split_once('/')) else {
-            continue;
-        };
-        let (Ok(kind), Some(prior)) = (KindName::parse(kind), prior_of(&row.value)) else {
-            continue;
-        };
-        if rows.waiting.contains_key(&(kind.clone(), id.to_owned())) {
-            rows.prior.insert(RecordKey::new(SCOPE, kind, id.to_owned()), prior);
-        }
-    }
     Ok(rows)
 }
 
@@ -294,7 +281,7 @@ struct Builder<'a> {
     // What the host holds, of this account.
     known: LegacyMetadata,
     out: LegacyMetadata,
-    // Record types this engine cannot read now: no adapter, or a record held whole for the person.
+    // Record types this engine has no adapter for.
     unread: BTreeSet<&'static str>,
 }
 
@@ -393,23 +380,32 @@ impl Builder<'_> {
             let Some(kind) = key.kind.known().filter(|kind| adapters.contains_key(kind)) else {
                 continue;
             };
-            let (Some(record_type), Some(name)) = (mirrored(kind), record_name(kind, &key.record_id)) else {
+            let Some(name) = record_name(kind, &key.record_id) else {
                 continue;
             };
             match (reason, deleted) {
-                (HeldReason::Unreadable | HeldReason::UnknownKind | HeldReason::RefusedInRefill, true) => {
+                (
+                    HeldReason::Unreadable
+                    | HeldReason::UnknownKind
+                    | HeldReason::RefusedInRefill
+                    | HeldReason::AwaitingApproval,
+                    true,
+                ) => {
                     self.out.deletions_held_for_unreadable.push(name);
                 }
-                (HeldReason::Unreadable | HeldReason::UnknownKind | HeldReason::RefusedInRefill, false) => {
+                (
+                    HeldReason::Unreadable
+                    | HeldReason::UnknownKind
+                    | HeldReason::RefusedInRefill
+                    | HeldReason::AwaitingApproval,
+                    false,
+                ) => {
                     self.out.changes_held_for_unreadable.push(name);
-                }
-                (HeldReason::AwaitingApproval, _) => {
-                    self.unread.insert(record_type.name);
                 }
                 (HeldReason::AwaitingDeviceApproval | HeldReason::Collides | HeldReason::AwaitingStore, _) => {}
             }
         }
-        for (kind, id) in rows.waiting.keys() {
+        for (kind, id) in rows.waiting.records() {
             if let Some(name) = kind
                 .known()
                 .filter(|kind| adapters.contains_key(kind))
@@ -546,21 +542,7 @@ pub(super) async fn metadata(cx: &Context<'_>, known: &LegacyMetadata) -> Result
         .bases
         .iter()
         .filter_map(|(kind, bases)| Some((mirrored(*kind)?, bases)))
-        .flat_map(|(record_type, bases)| {
-            let prior = &rows.prior;
-            bases.iter().filter_map(move |base| match prior.get(&base.key) {
-                // A waiting record goes to the previous stable as it was before the pull that started the wait.
-                Some((tag, fields)) => cached(
-                    record_type,
-                    &BaseRow {
-                        tag: ChangeTag::CloudKit(tag.clone()),
-                        fields: Some(fields.clone()),
-                        ..base.clone()
-                    },
-                ),
-                None => cached(record_type, base),
-            })
-        })
+        .flat_map(|(record_type, bases)| bases.iter().filter_map(|base| cached(record_type, base)))
         .collect();
     Ok(builder.finish())
 }

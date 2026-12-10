@@ -35,7 +35,7 @@ struct UnloadedValueWriteTests {
 
     @Test("An edit beside an unloaded value writes only the edited column, found by key")
     func editBesideUnloadedValue() throws {
-        let row = Self.page().rows[0]
+        let row = Self.page().materializedRow(at: 0)!
         let manager = Self.manager()
         manager.recordCellChange(
             rowID: row.id,
@@ -54,7 +54,7 @@ struct UnloadedValueWriteTests {
 
     @Test("A deleted row whose value was never loaded cannot be rewound")
     func deletedUnloadedRowIsNotReversible() throws {
-        let row = Self.page().rows[0]
+        let row = Self.page().materializedRow(at: 0)!
         let manager = Self.manager()
         manager.recordRowDeletion(rowID: row.id, originalRow: Array(row.values))
 
@@ -69,7 +69,7 @@ struct UnloadedValueWriteTests {
 
     @Test("A value loaded after its row was deleted completes the deletion's pre-image")
     func valueLoadedAfterDeleteCompletesPreImage() throws {
-        let row = Self.page().rows[0]
+        let row = Self.page().materializedRow(at: 0)!
         let manager = Self.manager()
         manager.recordRowDeletion(rowID: row.id, originalRow: Array(row.values))
         manager.adoptLoadedValues([row.id: [2: .bytes(Data([5]))]])
@@ -90,7 +90,7 @@ struct UnloadedValueWriteTests {
 
     @Test("An edit beside a cut text writes only the edited column, and the text's load completes the pre-image")
     func editBesideCutText() throws {
-        let row = Self.cutTextPage().rows[0]
+        let row = Self.cutTextPage().materializedRow(at: 0)!
         let manager = Self.manager()
         manager.recordCellChange(
             rowID: row.id,
@@ -112,7 +112,7 @@ struct UnloadedValueWriteTests {
 
     @Test("A cut text's first characters never stand in for it in a deletion's pre-image")
     func cutTextLoadedAfterDelete() throws {
-        let row = Self.cutTextPage().rows[0]
+        let row = Self.cutTextPage().materializedRow(at: 0)!
         let manager = Self.manager()
         manager.recordRowDeletion(rowID: row.id, originalRow: Array(row.values))
         #expect(row.values[2] == .null)
@@ -125,7 +125,7 @@ struct UnloadedValueWriteTests {
 
     @Test("A value loaded while a deletion was undone completes the image its redo records")
     func redoAfterLoadKeepsLoadedValue() throws {
-        let row = Self.page().rows[0]
+        let row = Self.page().materializedRow(at: 0)!
         let manager = Self.manager()
         let undoManager = UndoManager()
         undoManager.groupsByEvent = false

@@ -142,17 +142,17 @@ struct CompareRowGridModelTests {
         let rows = model.ensureLoaded(key: key(entryCount: 3), plan: plan(), entries: entries, session: session)
 
         #expect(rows.rows.map(\.id) == [.existing(0), .existing(1), .existing(2), .existing(3)])
-        #expect(rows.rows[0][0] == .null)
-        #expect(rows.rows[0][1] == .text("Insert"))
-        #expect(rows.rows[0][2] == .text("Source"))
-        #expect(rows.rows[0][4] == .text("k1@source"))
-        #expect(rows.rows[1][1] == .text("Update"))
-        #expect(rows.rows[1][4] == .text("k2@source"))
-        #expect(rows.rows[2][2] == .text("Target"))
-        #expect(rows.rows[2][4] == .text("k2@target"))
-        #expect(rows.rows[3][1] == .text("Delete"))
-        #expect(rows.rows[3][2] == .text("Target"))
-        #expect(rows.rows[3][4] == .text("k3@target"))
+        #expect(rows.value(at: 0, column: 0) == .null)
+        #expect(rows.value(at: 0, column: 1) == .text("Insert"))
+        #expect(rows.value(at: 0, column: 2) == .text("Source"))
+        #expect(rows.value(at: 0, column: 4) == .text("k1@source"))
+        #expect(rows.value(at: 1, column: 1) == .text("Update"))
+        #expect(rows.value(at: 1, column: 4) == .text("k2@source"))
+        #expect(rows.value(at: 2, column: 2) == .text("Target"))
+        #expect(rows.value(at: 2, column: 4) == .text("k2@target"))
+        #expect(rows.value(at: 3, column: 1) == .text("Delete"))
+        #expect(rows.value(at: 3, column: 2) == .text("Target"))
+        #expect(rows.value(at: 3, column: 4) == .text("k3@target"))
     }
 
     @Test func testEnsureLoadedDoesNotRebuildForTheSameKey() throws {
@@ -331,7 +331,7 @@ struct CompareRowGridModelTests {
         let rowMenu = controller.rowMenu(forRow: 0, displayColumn: 4, in: .main)
         let headerMenu = controller.headerMenu(for: email)
 
-        #expect(rowMenu?.items.contains { $0.title == String(localized: "Copy as") } == true)
+        #expect(rowMenu?.items.contains { $0.title == String(localized: "Copy Special") } == true)
         #expect(headerMenu?.items.contains { $0.title == String(localized: "Display As") } == true)
     }
 

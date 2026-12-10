@@ -175,7 +175,13 @@ final class DataChangeManager: ObservableObject, ChangeManaging {
     func clearChangesAndUndoHistory() {
         clearChanges()
         loadedValues.removeAll()
-        undoManagerProvider?()?.removeAllActions(withTarget: self)
+        clearUndoStack()
+    }
+
+    // The tab's undo manager holds only this manager's steps. Removing them by target while the event's group is still
+    // open, as a save landing in the pass of its last edit does, leaves that group's name behind: an Undo that does nothing.
+    private func clearUndoStack() {
+        undoManagerProvider?()?.removeAllActions()
     }
 
     func configureForTable(
@@ -483,7 +489,7 @@ final class DataChangeManager: ObservableObject, ChangeManaging {
     private func discardUndoHistory() {
         discardCoalescedUndoRun()
         loadedValues.removeAll()
-        undoManagerProvider?()?.removeAllActions(withTarget: self)
+        clearUndoStack()
     }
 
     // Kept beside the pending changes so a deletion an undo or redo records again gets them too.

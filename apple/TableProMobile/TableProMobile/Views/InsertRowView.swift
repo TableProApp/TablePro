@@ -39,8 +39,17 @@ struct InsertRowView: View {
     private var insertWrite: PlannedRowWrite {
         PlannedRowWrite.insert(
             table: table.name, schema: schema, database: database, type: databaseType, columns: columnDetails,
-            values: fields
+            values: fields.reduce(into: [:]) { values, field in
+                values[field.key] = Self.written(field.value, in: columnDetails.first { $0.name == field.key })
+            }
         )
+    }
+
+    // The word NULL in a field whose type cannot hold it inserts NULL, as the row editor saves it. Sent as text, MySQL
+    // without strict mode stored 0 in a NOT NULL column; NULL is refused there with the server's own message.
+    static func written(_ value: PayloadValue, in column: ColumnInfo?) -> PayloadValue {
+        guard case .text(let text) = value, let column, column.readsAsNull(text) else { return value }
+        return .null
     }
 
     var body: some View {
@@ -305,6 +314,14 @@ struct InsertRowView: View {
 
     private func executePendingInsert() async {
         guard let confirmed = writeGate.confirm(under: safeModeLevel()) else { return }
+        let proof = await SafeModeProof().checkWrite(under: safeModeLevel)
+        guard proof == .passed else {
+            if let error = proof.error {
+                operationError = error
+                showOperationError = true
+            }
+            return
+        }
         await executeInsert(confirmed)
     }
 

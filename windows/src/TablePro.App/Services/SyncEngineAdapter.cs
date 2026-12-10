@@ -3,11 +3,12 @@ using TablePro.Interop;
 
 namespace TablePro.App.Services;
 
-internal sealed class SyncEngineAdapter(TableProSync sync) : ISyncEngine
+// Library is the one a team publish reads the saved connections from.
+internal sealed class SyncEngineAdapter(TableProSync sync, ConnectionLibrary library) : ISyncEngine
 {
     public IKeyFlows Keys => new KeyFlowsAdapter(sync);
 
-    public ITeamCalls Team => new TeamCallsAdapter(sync);
+    public ITeamCalls Team => new TeamCallsAdapter(sync, library);
 
     public SyncStatus Status => sync.Status;
 
@@ -20,7 +21,12 @@ internal sealed class SyncEngineAdapter(TableProSync sync) : ISyncEngine
 
     public Task SyncNowAsync(SyncPassReason why) => sync.SyncNowAsync(why);
 
+    public void Wake(SyncPassReason why) => sync.Wake(why);
+
     public Task SetCategoriesAsync(SyncCategories categories) => sync.SetCategoriesAsync(categories);
+
+    public Task RecordHostChangesAsync(string kind, IReadOnlyList<string> written) =>
+        sync.RecordHostChangesAsync(kind, written, []);
 
     public void SetHistoryWindow(int? entries) => sync.SetHistoryWindow(entries);
 
@@ -32,10 +38,17 @@ internal sealed class SyncEngineAdapter(TableProSync sync) : ISyncEngine
 
     public Task<KeyState> GetKeyStateAsync() => sync.GetKeyStateAsync();
 
+    public Task<IReadOnlyList<RecordApproval>> GetApprovalsAsync() => sync.GetApprovalsAsync();
+
+    public Task DecideRecordApprovalAsync(RecordApproval approval, bool approve) =>
+        sync.DecideRecordApprovalAsync(approval, approve);
+
     public Task<NewIdentityPlan> PlanNewIdentityAsync() => sync.PlanNewIdentityAsync();
 
     public Task ChooseForNewIdentityAsync(NewIdentityChoice choice, string account) =>
         sync.ChooseForNewIdentityAsync(choice, account);
+
+    public Task CloseAsync() => sync.CloseAsync();
 
     public void Dispose() => sync.Dispose();
 }
@@ -56,7 +69,10 @@ internal sealed class KeyFlowsAdapter(TableProSync sync) : IKeyFlows
     public Task<RotationDraft> BeginReplaceRecoveryKeyAsync(string recoveryKey) =>
         sync.BeginReplaceRecoveryKeyAsync(recoveryKey);
 
-    public Task FinishReplaceRecoveryKeyAsync(string draft, IReadOnlyList<string> typed, IReadOnlyList<string> keep) =>
+    public Task<FinishOutcome> FinishReplaceRecoveryKeyAsync(
+        string draft,
+        IReadOnlyList<string> typed,
+        IReadOnlyList<string> keep) =>
         sync.FinishReplaceRecoveryKeyAsync(draft, typed, keep);
 
     public Task<IReadOnlyList<KeyNotice>> GetKeyNoticesAsync() => sync.GetKeyNoticesAsync();
@@ -102,12 +118,14 @@ internal sealed class KeyFlowsAdapter(TableProSync sync) : IKeyFlows
 
     public Task CancelResetAsync(string reset, string? recoveryKey) => sync.CancelResetAsync(reset, recoveryKey);
 
-    public Task ActivateResetAsync(string reset) => sync.ActivateResetAsync(reset);
+    public Task<ResetActivation> ActivateResetAsync(string reset) => sync.ActivateResetAsync(reset);
+
+    public Task<IReadOnlyList<ResetTeam>> GetTeamsOnlyYouConfirmAsync() => sync.GetTeamsOnlyYouConfirmAsync();
 
     public Task ResumeResetAsync(string reset) => sync.ResumeResetAsync(reset);
 }
 
-internal sealed class TeamCallsAdapter(TableProSync sync) : ITeamCalls
+internal sealed class TeamCallsAdapter(TableProSync sync, ConnectionLibrary library) : ITeamCalls
 {
     public TeamLibraryOwner? Owner => sync.GetTeamLibraryOwner();
 
@@ -121,6 +139,23 @@ internal sealed class TeamCallsAdapter(TableProSync sync) : ITeamCalls
         string teamId,
         IReadOnlyList<TeamFolderEdit> folders,
         IReadOnlyList<TeamQueryEdit> queries) => sync.PublishTeamSavedQueriesAsync(owner, teamId, folders, queries);
+
+    public Task<TeamPublish> PublishTeamConnectionsAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        IReadOnlyList<Guid> connections) => sync.PublishTeamConnectionsAsync(owner, teamId, library, connections);
+
+    public Task<TeamPublish> PublishTeamConnectionEditAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        TeamConnectionCopy copy,
+        SavedConnection edited,
+        IReadOnlyList<TeamSecretChange> changes) => sync.PublishTeamConnectionEditAsync(owner, teamId, copy, edited, changes);
+
+    public Task<ConnectionSecrets> GetTeamConnectionSecretsAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        string connectionId) => sync.GetTeamConnectionSecretsAsync(owner, teamId, connectionId);
 
     public Task<TeamPublish> RemoveTeamItemsAsync(TeamLibraryOwner owner, string teamId, IReadOnlyList<TeamItemRef> items) =>
         sync.RemoveTeamItemsAsync(owner, teamId, items);
@@ -138,6 +173,8 @@ internal sealed class TeamCallsAdapter(TableProSync sync) : ITeamCalls
 
     public Task SyncNowAsync() => sync.SyncNowAsync(SyncPassReason.Person);
 
+    public Task SyncKeysNowAsync() => sync.SyncKeysNowAsync();
+
     public Task<TeamKeys> GetTeamKeysAsync(string team) => sync.GetTeamKeysAsync(team);
 
     public Task CreateTeamKeysAsync(string team) => sync.CreateTeamKeysAsync(team);
@@ -149,6 +186,9 @@ internal sealed class TeamCallsAdapter(TableProSync sync) : ITeamCalls
     public Task RestartTeamKeyAsync(string team, IReadOnlyList<string> confirm) => sync.RestartTeamKeyAsync(team, confirm);
 
     public Task<HeldRestart?> GetHeldTeamRestartAsync(string team) => sync.GetHeldTeamRestartAsync(team);
+
+    public Task<IReadOnlyList<CredentialToRotate>> GetCredentialsToRotateAsync(string team) =>
+        sync.GetCredentialsToRotateAsync(team);
 
     public Task AcceptTeamRestartAsync(string team, string signerIdentityKey) =>
         sync.AcceptTeamRestartAsync(team, signerIdentityKey);

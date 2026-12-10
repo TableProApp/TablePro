@@ -4,9 +4,11 @@
 //
 
 import SwiftUI
+import TableProFFI
 
 internal struct ShareSheet: View {
     @StateObject private var model: ShareSheetModel
+    @ObservedObject private var featureAccess = FeatureAccess.shared
     @State private var linkToRevoke: ShareLink?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -32,13 +34,12 @@ internal struct ShareSheet: View {
             Divider()
 
             DialogFooter {
-                if let footer = model.footer {
-                    Text(footer)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .accessibilityIdentifier("share-sheet-usage")
+                // A longer translation of the usage line stacks the link under it rather than cutting the line short.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { footerUsage; plansLink }
+                    VStack(alignment: .leading, spacing: 2) { footerUsage; plansLink }
                 }
+                .font(.callout)
             } actions: {
                 actions
             }
@@ -142,7 +143,7 @@ internal struct ShareSheet: View {
             Section {
                 TextField(String(localized: "Title"), text: $model.title)
                     .accessibilityIdentifier("share-sheet-title")
-                TextField(String(localized: "Note"), text: $model.note, axis: .vertical)
+                TextField(String(localized: "Note"), text: $model.note, prompt: Text("Optional"), axis: .vertical)
                     .lineLimit(2...4)
                     .accessibilityIdentifier("share-sheet-note")
             }
@@ -232,20 +233,27 @@ internal struct ShareSheet: View {
             .fixedSize()
             .accessibilityIdentifier("share-sheet-expiry")
         } label: {
-            proLabel(String(localized: "Expires"), showsTag: !model.isAvailable(.never))
+            Text("Expires")
+            if let note = model.expiryPlanNote {
+                Text(note)
+            }
         }
     }
 
     private var passwordRow: some View {
         LabeledContent {
             // A password the plan no longer allows stays editable, so it can be cleared.
-            SecureField(String(localized: "Password"), text: $model.password)
+            // A grouped form draws the field without a border, so the prompt is what shows it is there.
+            SecureField(String(localized: "Password"), text: $model.password, prompt: Text("Optional"))
                 .labelsHidden()
                 .frame(maxWidth: 220)
                 .disabled(!(model.limits?.allowsPassword ?? false) && model.password.isEmpty)
                 .accessibilityIdentifier("share-sheet-password")
         } label: {
-            proLabel(String(localized: "Password"), showsTag: !(model.limits?.allowsPassword ?? false))
+            Text("Password")
+            if let note = model.passwordPlanNote {
+                Text(note)
+            }
         }
     }
 
@@ -257,18 +265,9 @@ internal struct ShareSheet: View {
                 .disabled(!(model.limits?.allowsDisablingDownload ?? false) && model.allowsDownload)
                 .accessibilityIdentifier("share-sheet-allow-download")
         } label: {
-            proLabel(
-                String(localized: "Allow viewers to download"),
-                showsTag: !(model.limits?.allowsDisablingDownload ?? false)
-            )
-        }
-    }
-
-    private func proLabel(_ title: String, showsTag: Bool) -> some View {
-        HStack(spacing: 6) {
-            Text(title)
-            if showsTag {
-                ProTag()
+            Text("Allow viewers to download")
+            if let note = model.downloadPlanNote {
+                Text(note)
             }
         }
     }
@@ -339,11 +338,9 @@ internal struct ShareSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if model.showsProUpsell {
-                    HStack(spacing: 6) {
-                        Text("Pro allows up to 1,000.")
-                            .foregroundStyle(.secondary)
-                        ProTag()
-                    }
+                    Text("Pro allows up to 1,000.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -413,11 +410,30 @@ internal struct ShareSheet: View {
     // MARK: - Buttons
 
     @ViewBuilder
+    private var footerUsage: some View {
+        if let footer = model.footer {
+            Text(footer)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .accessibilityIdentifier("share-sheet-usage")
+        }
+    }
+
+    @ViewBuilder
+    private var plansLink: some View {
+        if let offer = model.purchaseOffer(state: featureAccess.state) {
+            LicensePurchaseLink(offer: offer)
+                .accessibilityIdentifier("share-sheet-buy-license")
+                .fixedSize()
+        }
+    }
+
+    @ViewBuilder
     private var actions: some View {
         switch model.phase {
         case .signedOut:
             cancelButton
-            Button(String(localized: "Sign In…")) { SignInWindowController.present() }
+            Button(String(localized: "Sign In…")) { model.signIn() }
                 .keyboardShortcut(.defaultAction)
         case .emailUnverified:
             cancelButton
@@ -474,27 +490,6 @@ private struct TeamChoice: View {
     }
 }
 
-// Opens the plan details in the browser rather than a sheet over a sheet.
-private struct ProTag: View {
-    @Environment(\.openURL) private var openURL
-
-    var body: some View {
-        Button {
-            openURL(SupportLinks.pricing(.shareSheet))
-        } label: {
-            Text("Pro")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1)
-                .background(Capsule().fill(.quaternary))
-        }
-        .buttonStyle(.plain)
-        .fixedSize()
-        .accessibilityHint(Text("Opens the Pro plan details in your browser."))
-    }
-}
-
 private struct LiveLinkRow: View {
     let link: ShareLink
     let isRevoking: Bool
@@ -531,7 +526,7 @@ private struct LiveLinkRow: View {
         let created = link.createdAt.formatted(date: .abbreviated, time: .omitted)
         guard let expires = link.expiresAt else { return created }
         return String(
-            format: String(localized: "%1$@ · Expires %2$@"),
+            format: String(localized: "%1$@, expires %2$@"),
             created,
             expires.formatted(date: .abbreviated, time: .omitted)
         )

@@ -159,7 +159,7 @@ where
 
 /// Where a walk of the heap starts, for a position a single window
 /// cannot answer.
-fn ctid_start(position: &PagePosition, identity: &RowIdentity) -> Result<Option<CtidStart>, BrowseSqlError> {
+pub(super) fn ctid_start(position: &PagePosition, identity: &RowIdentity) -> Result<Option<CtidStart>, BrowseSqlError> {
     Ok(match position {
         PagePosition::First => Some(CtidStart::Forward(None)),
         PagePosition::Last => Some(CtidStart::Backward(None)),

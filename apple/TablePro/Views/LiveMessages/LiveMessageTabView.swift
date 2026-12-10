@@ -254,9 +254,9 @@ internal struct LiveMessageTabView: View {
             do {
                 try Data(text.utf8).write(to: url, options: .atomic)
             } catch {
-                AlertHelper.showErrorSheet(
-                    title: String(localized: "Can't Export Messages"),
-                    message: error.localizedDescription,
+                AlertHelper.showError(
+                    error,
+                    title: String(localized: "Couldn't Export Messages"),
                     window: window
                 )
             }

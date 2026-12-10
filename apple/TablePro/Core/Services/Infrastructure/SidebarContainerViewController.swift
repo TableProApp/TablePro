@@ -1,101 +1,60 @@
-//
-//  SidebarContainerViewController.swift
-//  TablePro
-//
-
 import AppKit
 import Combine
 import SwiftUI
+import TableProPluginKit
 
+// The navigator bar on top and the filter bar at the bottom are window chrome: they stand through a connection switch
+// and follow the connection on screen. Only the list between them belongs to a connection, so that is what the window
+// swaps.
 @MainActor
 internal final class SidebarContainerViewController: NSViewController {
-    /// Which list the rows below show. Window chrome like the field under it, so it stands through
-    /// a connection switch and follows the connection on screen.
-    private let scopeControl = SidebarScopeControl()
+    private let navigatorBar = SidebarNavigatorBar()
     private let searchField = SidebarFilterField()
-    /// Sidebar chrome, like the field it shares a row with, so it survives a connection switch and
-    /// writes settings that are not scoped to one. Hidden on the Favorites tab, whose list draws
-    /// none of what these options settle.
-    private let viewOptionsButton = SidebarViewOptionsButton()
-    private lazy var filterRow = NSStackView(views: [searchField, viewOptionsButton])
-    /// The filter field is window chrome and stays put; only the object list below it belongs to a
-    /// connection, so that is the part the window swaps.
+    private lazy var addButton = SidebarPullDownButton(
+        symbolName: "plus",
+        label: String(localized: "Add"),
+        identifier: "sidebar-add"
+    ) { [weak self] menu in
+        self?.fillAddMenu(menu)
+    }
+    private lazy var recentButton: NSButton = {
+        let title = String(localized: "Show Only Recent Tables")
+        let button = NSButton(
+            image: NSImage(systemSymbolName: "clock", accessibilityDescription: title) ?? NSImage(),
+            target: self,
+            action: #selector(toggleRecentFilter(_:))
+        )
+        button.setButtonType(.pushOnPushOff)
+        button.isBordered = false
+        button.toolTip = title
+        button.setAccessibilityIdentifier("sidebar-recent-filter")
+        return button
+    }()
+    private lazy var optionsButton = SidebarPullDownButton(
+        symbolName: "ellipsis.circle",
+        label: SidebarViewOptionsMenu.title,
+        identifier: "sidebar-view-options"
+    ) { [weak self] menu in
+        self?.fillOptionsMenu(menu)
+    }
+    private lazy var filterRow = NSStackView(views: [addButton, searchField, recentButton, optionsButton])
+    // Stacked under the list: as this split item's accessory AppKit backs it with the hard edge, a band over the glass.
+    private let filterBar = NSView()
     private let listHost = WorkspacePaneHost()
     private var sidebarState: SharedSidebarState?
-    /// The list the field's focus was last written for. A flip of this one connection's list moves the
-    /// focus with it; a rebind to another connection does not (`updateSidebarState`).
-    private var focusScope: SidebarTab?
+    // The navigator the field's focus was last written for; a rebind to another connection does not move it.
+    private var focusScope: SidebarNavigator?
     private var observationTask: Task<Void, Never>?
     private var filterPopover: NSPopover?
-    /// Exactly one of these is active. A hidden view keeps its constraints, so hiding the two rows
-    /// alone would leave the list standing under their height.
-    private var listBelowChrome: NSLayoutConstraint?
-    private var listAtTop: NSLayoutConstraint?
-    private var chromeHidden = false
+    private var listAboveFilterBar: NSLayoutConstraint?
+    private var listAtBottom: NSLayoutConstraint?
 
-    /// A list the user picked, reported to the window, which owns the sidebar and whether it is
-    /// open.
-    internal var onScopeSelection: ((SidebarTab) -> Void)?
+    // A navigator the user picked, reported to the window, which owns the sidebar and whether it is open.
+    internal var onNavigatorSelection: ((SidebarNavigator) -> Void)?
+    // The window fills the Add menu, since its items reach the window's controller or the Queries navigator.
+    internal var fillCreationMenu: ((NSMenu, SidebarNavigator) -> Void)?
 
-    internal func show(_ controller: NSViewController?) {
-        listHost.show(controller)
-    }
-
-    /// The pane below the chrome, for a caller that has to read back which one is drawn: the
-    /// object browser, or Agent mode's session rail in its place.
-    internal var shownPane: NSViewController? {
-        listHost.shown
-    }
-
-    /// Which list the scope control has selected, for a caller that has to read the chrome back.
-    internal var selectedScope: SidebarTab? {
-        scopeControl.selectedTab
-    }
-
-    internal var isScopeEnabled: Bool {
-        scopeControl.isEnabled
-    }
-
-    internal var isChromeHidden: Bool {
-        chromeHidden
-    }
-
-    /// Agent mode puts its session rail where the object list goes, and neither row above it has
-    /// anything there to act on: the scope would switch a list that is not drawn, and the field
-    /// would filter one. Both go, and the rail takes their height.
-    internal func setChromeHidden(_ hidden: Bool) {
-        guard chromeHidden != hidden else { return }
-        chromeHidden = hidden
-        applyChromeVisibility()
-    }
-
-    /// Recorded before it is applied, so a mode that arrives before the view loads is still the
-    /// one the view comes up in.
-    private func applyChromeVisibility() {
-        guard isViewLoaded else { return }
-        scopeControl.isHidden = chromeHidden
-        filterRow.isHidden = chromeHidden
-        if chromeHidden {
-            listBelowChrome?.isActive = false
-            listAtTop?.isActive = true
-        } else {
-            listAtTop?.isActive = false
-            listBelowChrome?.isActive = true
-        }
-    }
-
-    /// Whether the filter field answers, and what it currently holds. The object list below it
-    /// belongs to a connection; the field belongs to the window and stands whether or not one is
-    /// up, so both of these have to be true of a window with no session as well as one with.
-    internal var isFilterEnabled: Bool {
-        searchField.isEnabled
-    }
-
-    internal var filterText: String {
-        searchField.stringValue
-    }
-
-    init() {
+    internal init() {
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -104,85 +63,126 @@ internal final class SidebarContainerViewController: NSViewController {
         fatalError("SidebarContainerViewController does not support NSCoder init")
     }
 
+    internal func show(_ controller: NSViewController?) {
+        listHost.show(controller)
+    }
+
+    internal var shownPane: NSViewController? {
+        listHost.shown
+    }
+
+    internal var selectedNavigator: SidebarNavigator? {
+        navigatorBar.selectedNavigator
+    }
+
+    internal var isNavigatorBarEnabled: Bool {
+        navigatorBar.isEnabled
+    }
+
+    internal var isFilterBarHidden: Bool {
+        filterBar.isHidden
+    }
+
+    // History and Search draw their own fields on top, so the bar shows for Objects and Queries only.
+    private func applyFilterBarVisibility() {
+        let navigator = sidebarState?.selectedNavigator ?? .objects
+        let hidden = navigator == .history || navigator == .search
+        guard isViewLoaded else { return }
+        filterBar.isHidden = hidden
+        listAboveFilterBar?.isActive = !hidden
+        listAtBottom?.isActive = hidden
+    }
+
+    internal var isFilterEnabled: Bool {
+        searchField.isEnabled
+    }
+
+    internal var filterText: String {
+        searchField.stringValue
+    }
+
     override func loadView() {
         view = NSView()
 
-        scopeControl.translatesAutoresizingMaskIntoConstraints = false
-        /// Standing and dimmed until a connection is up, for the reason the field below it is.
-        scopeControl.isEnabled = false
-        scopeControl.target = self
-        scopeControl.action = #selector(scopeChanged(_:))
-        view.addSubview(scopeControl)
+        navigatorBar.translatesAutoresizingMaskIntoConstraints = false
+        navigatorBar.isEnabled = false
+        navigatorBar.target = self
+        navigatorBar.action = #selector(navigatorChanged(_:))
+        view.addSubview(navigatorBar)
 
-        searchField.translatesAutoresizingMaskIntoConstraints = false
-        /// Standing from the window's first frame, disabled until a connection is up. It used to
-        /// be hidden until then, so the sidebar was a bare column for the length of a connect and
-        /// the field arrived with the object list. The HIG's answer to a control that does not
-        /// apply yet is to dim it, not to take it away.
+        // Standing and dimmed until a connection is up: the HIG dims a control that does not apply yet.
         searchField.isEnabled = false
-        searchField.placeholderString = String(localized: "Filter")
-        searchField.controlSize = .regular
+        searchField.placeholderString = String(localized: "Filter Tables")
         searchField.sendsSearchStringImmediately = true
         searchField.delegate = self
         searchField.onFocus = { [weak self] in self?.writeFilterFocus(true) }
         searchField.setAccessibilityIdentifier("sidebar-filter")
-        searchField.setAccessibilityLabel(String(localized: "Filter"))
+        searchField.setAccessibilityLabel(String(localized: "Filter Tables"))
+        searchField.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        viewOptionsButton.isHidden = true
-        viewOptionsButton.setContentHuggingPriority(.required, for: .horizontal)
+        addButton.isEnabled = false
+        recentButton.isHidden = true
+        optionsButton.isHidden = true
+        for button in [addButton, recentButton, optionsButton] as [NSView] {
+            button.setContentHuggingPriority(.required, for: .horizontal)
+        }
 
-        /// A stack view rather than two anchored controls, so hiding the button on the Favorites
-        /// tab takes its width with it: `detachesHiddenViews` removes a hidden arranged subview
-        /// from the layout, where a hidden anchored one would keep its gap beside the field.
+        // `detachesHiddenViews` takes a hidden button's width with it, so the field grows into the gap.
         filterRow.translatesAutoresizingMaskIntoConstraints = false
         filterRow.orientation = .horizontal
         filterRow.alignment = .centerY
         filterRow.spacing = 6
         filterRow.detachesHiddenViews = true
-        view.addSubview(filterRow)
+        filterBar.addSubview(filterRow)
+        let rowInsets = [
+            filterRow.leadingAnchor.constraint(equalTo: filterBar.leadingAnchor, constant: 10),
+            filterRow.trailingAnchor.constraint(equalTo: filterBar.trailingAnchor, constant: -10),
+        ]
+        // A margin, not an invariant: it yields when the window narrows the sidebar to the rail.
+        for inset in rowInsets { inset.priority = .defaultHigh }
+        NSLayoutConstraint.activate(rowInsets + [
+            filterRow.topAnchor.constraint(equalTo: filterBar.topAnchor, constant: 6),
+            filterRow.bottomAnchor.constraint(equalTo: filterBar.bottomAnchor, constant: -6),
+        ])
 
         addChild(listHost)
         let hostingView = listHost.view
         hostingView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(hostingView)
 
-        /// The insets are a margin, not an invariant, so they yield rather than break when the
-        /// window narrows the sidebar to the workspace rail and leaves this view no width at all.
-        let insets = [
-            scopeControl.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
-            scopeControl.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
-            filterRow.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
-            filterRow.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
+        let navigatorInsets = [
+            navigatorBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
+            navigatorBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
         ]
-        for inset in insets {
-            inset.priority = .defaultHigh
-        }
-        let listBelowChrome = hostingView.topAnchor.constraint(equalTo: filterRow.bottomAnchor, constant: 5)
-        self.listBelowChrome = listBelowChrome
-        listAtTop = hostingView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
-
-        NSLayoutConstraint.activate(insets + [
-            scopeControl.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 5),
-            filterRow.topAnchor.constraint(equalTo: scopeControl.bottomAnchor, constant: 6),
-
-            listBelowChrome,
+        for inset in navigatorInsets { inset.priority = .defaultHigh }
+        NSLayoutConstraint.activate(navigatorInsets + [
+            navigatorBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 5),
+            hostingView.topAnchor.constraint(equalTo: navigatorBar.bottomAnchor, constant: 6),
             hostingView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             hostingView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            hostingView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
-        applyChromeVisibility()
+
+        filterBar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(filterBar)
+        let listAboveFilterBar = hostingView.bottomAnchor.constraint(equalTo: filterBar.topAnchor)
+        self.listAboveFilterBar = listAboveFilterBar
+        listAtBottom = hostingView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        NSLayoutConstraint.activate([
+            filterBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            filterBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            filterBar.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            listAboveFilterBar,
+        ])
+        applyFilterBarVisibility()
     }
 
-    /// Asked of the field's ancestors too, because Agent mode hides the row it sits in rather
-    /// than the field itself, and focusing a field nobody can see puts the keyboard nowhere.
+    // Asked of the field's ancestors too: focusing a field nobody can see puts the keyboard nowhere.
     func focusSearchField() {
         guard !searchField.isHiddenOrHasHiddenAncestor else { return }
         view.window?.makeFirstResponder(searchField)
     }
 
-    /// The list under the filter field, whichever list that currently is: the object tree in any of
-    /// its layouts, or the favorites list. Both subclass `SidebarOutlineView`, and only the mounted
-    /// one is in the subtree, so the tab the user is on needs no tracking of its own.
+    // Both lists subclass `SidebarOutlineView`, and only the mounted one is in the subtree.
     @discardableResult
     func focusObjectList() -> Bool {
         guard let outlineView = mountedObjectList, let window = view.window else { return false }
@@ -197,9 +197,15 @@ internal final class SidebarContainerViewController: NSViewController {
         listHost.view.firstDescendant(of: SidebarOutlineView.self)
     }
 
-    // Nil on the Favorites tab, whose list is not the object tree.
+    // Nil on the Queries navigator, whose list is not the object tree.
     private var mountedObjectTree: DatabaseTreeOutlineCoordinator? {
         (mountedObjectList as? DatabaseTreeNSOutlineView)?.primaryActionTarget
+    }
+
+    // Only while it holds the keyboard: Command-Delete there drops objects, never the open tab's rows.
+    var focusedObjectTree: DatabaseTreeOutlineCoordinator? {
+        guard let list = mountedObjectList, view.window?.firstResponder === list else { return nil }
+        return mountedObjectTree
     }
 
     var canCreateBrowsedTableFolder: Bool {
@@ -211,9 +217,7 @@ internal final class SidebarContainerViewController: NSViewController {
         tree.createFolder(in: .browsed)
     }
 
-    /// The database and schema filters, shown from the View menu and from the object list's
-    /// contextual menu. They anchor on the filter field because that is what they scope, and because
-    /// the field is the one piece of sidebar chrome that outlives a workspace switch.
+    // Anchored on the filter field, the piece of chrome that outlives a workspace switch and that they scope.
     func presentFilter(_ target: SidebarFilterTarget, connectionId: UUID, sidebarState: SharedSidebarState) {
         guard !searchField.isHiddenOrHasHiddenAncestor else { return }
         filterPopover?.close()
@@ -234,34 +238,31 @@ internal final class SidebarContainerViewController: NSViewController {
 
     func updateSidebarState(_ state: SharedSidebarState?) {
         observationTask?.cancel()
-        /// The popover is scoped to the connection whose databases it lists, and this is the field
-        /// being repointed at a different one.
+        // The popover lists the databases of the connection the field is leaving.
         filterPopover?.close()
         filterPopover = nil
         // The connection the field leaves would never hear its editing end.
         if state !== sidebarState { writeFilterFocus(false) }
         self.sidebarState = state
         guard let state else {
-            /// `syncFromState` is the only writer of these, and it cannot run without a state, so
-            /// the field would otherwise keep the filter text of the connection it just left.
             searchField.isEnabled = false
             searchField.stringValue = ""
-            searchField.placeholderString = String(localized: "Filter")
-            searchField.setAccessibilityLabel(String(localized: "Filter"))
-            viewOptionsButton.isHidden = true
-            scopeControl.isEnabled = false
-            scopeControl.selectedTab = nil
+            searchField.placeholderString = String(localized: "Filter Tables")
+            searchField.setAccessibilityLabel(String(localized: "Filter Tables"))
+            addButton.isEnabled = false
+            recentButton.isHidden = true
+            optionsButton.isHidden = true
+            navigatorBar.isEnabled = false
+            navigatorBar.selectedNavigator = nil
+            applyFilterBarVisibility()
             return
         }
         searchField.isEnabled = true
-        scopeControl.isEnabled = true
-        /// Set here rather than left to the observation task, which runs on the next main-actor
-        /// turn: the button would show over the favorites filter for a turn on the way in, and
-        /// linger for a turn on the way out, with the stack view re-laying the row each time. The
-        /// scope follows for the same reason, or it would name the previous connection's list.
-        viewOptionsButton.isHidden = state.selectedSidebarTab != .tables
-        scopeControl.selectedTab = state.selectedSidebarTab
-        focusScope = state.selectedSidebarTab
+        addButton.isEnabled = true
+        navigatorBar.isEnabled = true
+        focusScope = state.selectedNavigator
+        // Applied now rather than by the observation task a turn later, so no control shows the last connection's list.
+        syncFromState(state)
         observationTask = Task { @MainActor [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
@@ -276,8 +277,6 @@ internal final class SidebarContainerViewController: NSViewController {
         await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 box.attach(continuation)
-                /// One-shot: the continuation resumes on the first change, and the sink is
-                /// released with the box, so nothing needs re-arming.
                 box.hold(state.onMainActorChange {
                     box.resume()
                 })
@@ -291,22 +290,24 @@ internal final class SidebarContainerViewController: NSViewController {
         observationTask?.cancel()
     }
 
-    /// Every later change to the list choice arrives here, so View > Show Tables and Show
-    /// Favorites, which write the same state the scope control does, move the control with them.
+    // View > Objects and the other navigator commands write the same state the bar does, so the bar follows them.
     private func syncFromState(_ state: SharedSidebarState) {
-        scopeControl.selectedTab = state.selectedSidebarTab
+        navigatorBar.selectedNavigator = state.selectedNavigator
+        let isObjects = state.selectedNavigator == .objects
         let activeText: String
         let placeholder: String
-        switch state.selectedSidebarTab {
-        case .tables:
+        switch state.selectedNavigator {
+        case .objects, .history, .search:
             activeText = state.searchText
-            placeholder = String(localized: "Filter")
-            viewOptionsButton.isHidden = false
-        case .favorites:
-            activeText = state.favoritesSearchText
-            placeholder = String(localized: "Filter favorites")
-            viewOptionsButton.isHidden = true
+            placeholder = String(localized: "Filter Tables")
+        case .queries:
+            activeText = state.queriesSearchText
+            placeholder = String(localized: "Filter Queries")
         }
+        recentButton.isHidden = !isObjects
+        recentButton.state = state.showsOnlyRecentTables ? .on : .off
+        optionsButton.isHidden = !isObjects
+        applyFilterBarVisibility()
 
         if searchField.stringValue != activeText {
             searchField.stringValue = activeText
@@ -314,20 +315,48 @@ internal final class SidebarContainerViewController: NSViewController {
         searchField.placeholderString = placeholder
         searchField.setAccessibilityLabel(placeholder)
 
-        // The field keeps editing through a flip of the list, so the focus follows the list it now filters.
-        if state.selectedSidebarTab != focusScope {
-            focusScope = state.selectedSidebarTab
-            writeFilterFocus(state.selectedSidebarTab == .tables && searchField.currentEditor() != nil)
+        // The field keeps editing through a navigator switch, so the focus follows the list it now filters.
+        if state.selectedNavigator != focusScope {
+            focusScope = state.selectedNavigator
+            writeFilterFocus(isObjects && searchField.currentEditor() != nil)
         }
     }
 
-    /// Only a change reaches the window. `NSSegmentedControl` sends its action for a click on the
-    /// segment that is already selected as well, measured on macOS 27, and the command it drives
-    /// collapses the sidebar on a second press of the list it is showing. From a control inside the
-    /// sidebar that would take the control away with the pane it sits in.
-    @objc private func scopeChanged(_ sender: SidebarScopeControl) {
-        guard let tab = sender.selectedTab, tab != sidebarState?.selectedSidebarTab else { return }
-        onScopeSelection?(tab)
+    // `NSSegmentedControl` sends its action for the selected segment too, measured on macOS 27, and the command
+    // collapses the sidebar on a second press of the navigator it shows.
+    @objc private func navigatorChanged(_ sender: SidebarNavigatorBar) {
+        guard let navigator = sender.selectedNavigator, navigator != sidebarState?.selectedNavigator else { return }
+        onNavigatorSelection?(navigator)
+    }
+
+    @objc private func toggleRecentFilter(_ sender: NSButton) {
+        sidebarState?.showsOnlyRecentTables = sender.state == .on
+    }
+
+    private func fillAddMenu(_ menu: NSMenu) {
+        guard let navigator = sidebarState?.selectedNavigator else { return }
+        fillCreationMenu?(menu, navigator)
+    }
+
+    private var databaseType: DatabaseType? {
+        sidebarState.flatMap { DatabaseManager.shared.session(for: $0.connectionId)?.connection.type }
+    }
+
+    private func fillOptionsMenu(_ menu: NSMenu) {
+        let containers = sidebarState.flatMap { state in
+            databaseType.flatMap { SidebarViewOptionsMenu.ContainerOption.resolve(databaseType: $0, sidebarState: state) }
+        }
+        SidebarMenuBuilder.fill(
+            menu,
+            with: SidebarViewOptionsMenu.currentSections(containers: containers),
+            target: self,
+            action: #selector(performViewOption(_:))
+        )
+    }
+
+    @objc private func performViewOption(_ sender: NSMenuItem) {
+        guard let box = sender.representedObject as? SidebarMenuCommandBox<SidebarMenuCommand> else { return }
+        _ = SidebarViewOptionsMenu.apply(box.command, sidebarState: sidebarState, databaseType: databaseType)
     }
 }
 
@@ -345,13 +374,7 @@ extension SidebarContainerViewController: NSSearchFieldDelegate {
         writeFilterFocus(false)
     }
 
-    /// Down from the filter field hands focus to the list.
-    ///
-    /// It names the list rather than asking the key view loop for whatever comes next. With the
-    /// system's Keyboard Navigation on, the view options button beside the field is a key view too,
-    /// so `selectKeyView(following:)` lands there and Down stops reaching the list on exactly the
-    /// machines most likely to press it. Returning false when nothing took focus leaves AppKit's own
-    /// handling in place.
+    // Names the list rather than the next key view: with Keyboard Navigation on, the next key view is a bar button.
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         guard commandSelector == #selector(NSResponder.moveDown(_:)) else { return false }
         return focusObjectList()
@@ -359,19 +382,21 @@ extension SidebarContainerViewController: NSSearchFieldDelegate {
 
     private func writeSearchText(_ text: String) {
         guard let sidebarState else { return }
-        switch sidebarState.selectedSidebarTab {
-        case .tables:
-            InteractionTracer.shared.begin(.sidebarFilter, key: sidebarState.connectionId.uuidString, subject: text)
+        switch sidebarState.selectedNavigator {
+        case .objects, .history, .search:
+            // The outline settles on the trimmed text the filter applies, so the trace waits for that.
+            let applied = text.trimmingCharacters(in: .whitespaces)
+            InteractionTracer.shared.begin(.sidebarFilter, key: sidebarState.connectionId.uuidString, subject: applied)
             sidebarState.searchText = text
-        case .favorites:
-            sidebarState.favoritesSearchText = text
+        case .queries:
+            sidebarState.queriesSearchText = text
         }
     }
 
-    // Favorites filters its own list and never reads the all-schema listing, so only Tables marks focus.
+    // Only Objects reads the all-schema listing a search starts, so only it marks focus.
     private func writeFilterFocus(_ isFocused: Bool) {
         guard let sidebarState, sidebarState.isFilterFieldFocused != isFocused else { return }
-        guard !isFocused || sidebarState.selectedSidebarTab == .tables else { return }
+        guard !isFocused || sidebarState.selectedNavigator == .objects else { return }
         sidebarState.isFilterFieldFocused = isFocused
     }
 }
@@ -384,8 +409,8 @@ private final class SidebarFilterField: NSSearchField {
         let became = super.becomeFirstResponder()
         guard became else { return false }
         onFocus?()
-        // AppKit sets up a field editor's selection navigation on its first caret move, about 15 ms once per launch;
-        // asking for it here keeps that cost out of the first keystroke of a search over a large catalog.
+        // AppKit sets up selection navigation on the first caret move, about 15 ms once per launch; asking here keeps
+        // that cost out of the first keystroke of a search over a large catalog.
         _ = (currentEditor() as? NSTextView)?.textLayoutManager?.textSelectionNavigation
         return true
     }
@@ -397,8 +422,7 @@ private final class ObservationContinuationBox: @unchecked Sendable {
     private var resumed = false
     private var observation: AnyCancellable?
 
-    /// Keeps the subscription alive until the continuation resumes. `withObservationTracking`
-    /// needed nothing here because it fired once and released itself.
+    // Keeps the subscription alive until the continuation resumes.
     func hold(_ cancellable: AnyCancellable) {
         lock.lock()
         defer { lock.unlock() }

@@ -623,12 +623,12 @@ impl ResultSink for EncodingSink {
                 encoder.begin(&mut file.bytes);
                 self.encoder = Some(encoder);
             }
-            ResultEvent::Rows(rows) => {
+            ResultEvent::Rows(batch) => {
                 let Some(encoder) = self.encoder.as_mut() else {
                     file.failure = Some("rows arrived before their result set".to_owned());
                     return SinkFlow::ConsumerGone;
                 };
-                for row in &rows {
+                for row in batch.rows() {
                     if let Err(error) = encoder.row(&mut file.bytes, &mut row.iter()) {
                         file.failure = Some(error.to_string());
                         return SinkFlow::ConsumerGone;
@@ -767,13 +767,13 @@ impl<T: Send + 'static> ResultSink for RowSink<T> {
                 read.columns = columns.iter().map(|column| column.name.clone()).collect();
                 self.columns = Some(columns);
             }
-            ResultEvent::Rows(rows) => {
+            ResultEvent::Rows(batch) => {
                 let (Some(columns), Some(id)) = (&self.columns, self.id) else {
                     read.failure = Some(format!("no `id` column in {:?}", read.columns));
                     return SinkFlow::ConsumerGone;
                 };
                 let untyped = ColumnType::unknown();
-                for row in rows {
+                for row in batch.into_rows() {
                     let column_type = |index: usize| columns.get(index).map_or(&untyped, |column| &column.column_type);
                     let has_text = row
                         .iter()

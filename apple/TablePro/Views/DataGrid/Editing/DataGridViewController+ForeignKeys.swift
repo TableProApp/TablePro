@@ -85,8 +85,7 @@ extension DataGridViewController {
         let previewModel = FKPreviewModel(cellValue: cell.value.asText, fkInfo: info)
         let popover = PopoverPresenter.show(
             relativeTo: frame.rect,
-            of: frame.pane.tableView,
-            contentSize: NSSize(width: 380, height: 400)
+            of: frame.pane.tableView
         ) { [weak self] dismiss in
             ForeignKeyPreviewView(
                 model: previewModel,

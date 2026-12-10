@@ -16,7 +16,7 @@ use tablepro_records::secret_key::is_secret_key;
 use tablepro_storage::{TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal};
 use uuid::Uuid;
 
-use super::secrets::{SecretEdit, SecretTarget, TEAM_SECRETS, applies};
+use super::secrets::{SecretTarget, TEAM_SECRETS, applies};
 use crate::api::state::BaseRow;
 use crate::api::team_library::{TeamConnection, TeamFolder, TeamItemRef, TeamQuery, TeamSecrets};
 use crate::api::transport::DeletedReason;
@@ -177,6 +177,13 @@ impl<'a> TeamView<'a> {
             .any(|copy| copy.kind == kind && library_ids_match(&copy.id, id) && same_item(kind, &copy.fields, fields))
     }
 
+    // Keep Theirs turns this device's copy down for a later publish of it. An edit of the team's copy is the person's
+    // own, so it goes up whatever the copy turned down holds (0101).
+    fn turns_down(&self, connection: &TeamConnection, id: &str, fields: &Value) -> bool {
+        !matches!(connection.secrets, TeamSecrets::Edit { .. })
+            && self.declines(TeamLibraryKind::Connection, id, fields)
+    }
+
     fn upsert(&self, kind: TeamLibraryKind, id: String, fields: Value, own: bool) -> Planned {
         let held = self.held(kind, &id);
         let deleted = self
@@ -283,7 +290,7 @@ pub(super) fn connections(view: &TeamView<'_>, connections: &[TeamConnection]) -
         {
             continue;
         }
-        if view.declines(kind, &id, &fields) {
+        if view.turns_down(connection, &id, &fields) {
             continue;
         }
         planned.push(view.upsert(kind, id, fields, true));
@@ -292,8 +299,9 @@ pub(super) fn connections(view: &TeamView<'_>, connections: &[TeamConnection]) -
 }
 
 // The connections whose secrets a publish names, under the id the team stores each, left out where `connections` leaves
-// the connection itself out: an id in other case, or a copy Keep Theirs turned down. An edit that names no secret and
-// leaves the copy going where the team's goes, using the same secrets, changes no envelope.
+// the connection itself out: an id in other case, or a copy Keep Theirs turned down. A publish that names no secret and
+// leaves the copy going where the team's goes, using the same secrets, changes no envelope. Every kind a publish has no
+// value for keeps the team's envelope, as an edit's kinds it does not name do (0101).
 pub(super) fn secret_targets(view: &TeamView<'_>, connections: &[TeamConnection]) -> Vec<SecretTarget> {
     connections
         .iter()
@@ -301,30 +309,25 @@ pub(super) fn secret_targets(view: &TeamView<'_>, connections: &[TeamConnection]
             let kind = TeamLibraryKind::Connection;
             let id = view.stored_id(kind, connection.id);
             let fields = without_secret_keys(connection.settings.clone());
-            if view.collides(kind, &id) || view.declines(kind, &id, &fields) {
+            if view.collides(kind, &id) || view.turns_down(connection, &id, &fields) {
                 return None;
             }
-            let (secrets, edit) = match &connection.secrets {
+            let (secrets, cleared) = match &connection.secrets {
                 TeamSecrets::Keep => return None,
-                TeamSecrets::Set(secrets) => (secrets.clone(), None),
-                TeamSecrets::Edit { set, cleared } => {
-                    let held = view.held(kind, &id).map(|held| held.fields.clone());
-                    let moved = held.as_ref().is_some_and(|held| changes_secrets(held, &fields));
-                    if set.is_empty() && cleared.is_empty() && !moved {
-                        return None;
-                    }
-                    let edit = SecretEdit {
-                        cleared: cleared.clone(),
-                        held,
-                    };
-                    (set.clone(), Some(edit))
-                }
+                TeamSecrets::Set(secrets) => (secrets.clone(), Vec::new()),
+                TeamSecrets::Edit { set, cleared } => (set.clone(), cleared.clone()),
             };
+            let held = view.held(kind, &id).map(|held| held.fields.clone());
+            let moved = held.as_ref().is_some_and(|held| changes_secrets(held, &fields));
+            if secrets.is_empty() && cleared.is_empty() && !moved {
+                return None;
+            }
             Some(SecretTarget {
                 id,
                 fields,
                 secrets,
-                edit,
+                cleared,
+                held,
             })
         })
         .collect()

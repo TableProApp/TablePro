@@ -18,6 +18,7 @@ struct KeyboardSettingsView: View {
 
     var body: some View {
         let settings = keyboard.value
+        let layoutID = KeyboardLayout.currentID
         let sections = ShortcutAction.settingsSections(
             matching: filter.query,
             in: settings,
@@ -28,7 +29,7 @@ struct KeyboardSettingsView: View {
                 ForEach(sections) { section in
                     Section(section.category.displayName) {
                         ForEach(section.actions, id: \.self) { action in
-                            row(for: action, in: settings)
+                            row(for: action, in: settings, layoutID: layoutID)
                         }
                     }
                 }
@@ -95,11 +96,12 @@ struct KeyboardSettingsView: View {
         }
     }
 
-    private func row(for action: ShortcutAction, in settings: KeyboardSettings) -> some View {
+    private func row(for action: ShortcutAction, in settings: KeyboardSettings, layoutID: String) -> some View {
         let isArmed = session.recording == action
         return ShortcutRow(
             action: action,
             key: settings.boundKey(for: action),
+            layoutID: layoutID,
             isCustomized: settings.isCustomized(action),
             claimant: settings.defaultClaimant(for: action),
             refusal: session.feedback?.action == action ? session.feedback?.message : nil,
@@ -148,6 +150,8 @@ struct KeyboardSettingsView: View {
 private struct ShortcutRow: View {
     let action: ShortcutAction
     let key: BoundKey?
+    // Never drawn: the labels read the layout, and SwiftUI redraws a row only when an input changes, so a switch has to be one.
+    let layoutID: String
     let isCustomized: Bool
     let claimant: ShortcutAction?
     let refusal: String?
@@ -169,6 +173,7 @@ private struct ShortcutRow: View {
             ShortcutRecorderField(
                 action: action,
                 key: key,
+                layoutID: layoutID,
                 isArmed: isArmed,
                 heldModifiers: heldModifiers,
                 session: session

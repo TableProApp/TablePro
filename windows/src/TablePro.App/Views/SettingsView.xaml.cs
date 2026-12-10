@@ -19,6 +19,11 @@ public sealed partial class SettingsView : UserControl
 
     private readonly Workbench _workbench;
     private readonly IShell _shell;
+    // SettingsExpander.Items is a plain List its ItemsRepeater never watches, so a change after the first layout
+    // never showed; these say each change.
+    private readonly ExpanderItems _planFeatures = [];
+    private readonly ExpanderItems _devices = [];
+    private readonly ExpanderItems _mcpClients = [];
     private bool _loading;
     private bool _accountBusy;
     private CoreError? _accountError;
@@ -29,6 +34,9 @@ public sealed partial class SettingsView : UserControl
         _workbench = workbench;
         _shell = shell;
         InitializeComponent();
+        PlanFeaturesExpander.ItemsSource = _planFeatures;
+        DevicesExpander.ItemsSource = _devices;
+        McpClientsExpander.ItemsSource = _mcpClients;
         VersionText.Text = Strings.Format("VersionText", AppStorage.Version);
         DataFolderCard.Description = workbench.Folder;
         ShowLicenseLinks();
@@ -45,6 +53,10 @@ public sealed partial class SettingsView : UserControl
             _workbench.Updates.Changed += OnUpdatesChanged;
             _workbench.SyncChanged -= OnSyncChanged;
             _workbench.SyncChanged += OnSyncChanged;
+            _workbench.PolicyChanged -= OnSyncChanged;
+            _workbench.PolicyChanged += OnSyncChanged;
+            _workbench.SettingsSynced -= OnSettingsSynced;
+            _workbench.SettingsSynced += OnSettingsSynced;
             _workbench.TeamLibraryChanged -= OnSyncChanged;
             _workbench.TeamLibraryChanged += OnSyncChanged;
             // The Team keys card shows once the teams are read.
@@ -61,6 +73,8 @@ public sealed partial class SettingsView : UserControl
             _workbench.McpChanged -= OnMcpChanged;
             _workbench.Updates.Changed -= OnUpdatesChanged;
             _workbench.SyncChanged -= OnSyncChanged;
+            _workbench.PolicyChanged -= OnSyncChanged;
+            _workbench.SettingsSynced -= OnSettingsSynced;
             _workbench.TeamLibraryChanged -= OnSyncChanged;
         };
     }
@@ -71,7 +85,11 @@ public sealed partial class SettingsView : UserControl
         AboutExpander.StartBringIntoView();
     }
 
-    private void Load()
+    // A key or model being typed stays unless the pull changed the assistant's own settings.
+    private void OnSettingsSynced(object? sender, SettingsSyncedEventArgs e) =>
+        Load(assistant: e.Categories.Contains("ai", StringComparer.Ordinal));
+
+    private void Load(bool assistant = true)
     {
         _loading = true;
         var settings = _workbench.Settings;
@@ -134,7 +152,11 @@ public sealed partial class SettingsView : UserControl
         FillChoices(NotifyAfterBox, AppSettings.NotifyAfterChoices, settings.NotifyAfterSeconds, NotifyAfterLabel);
         NotifyAfterCard.IsEnabled = settings.NotifyLongWork;
         ShowNotificationState();
-        LoadAssistant();
+        if (assistant)
+        {
+            LoadAssistant();
+        }
+
         LoadMcp();
         LoadUpdates();
         LoadSync();
@@ -525,17 +547,24 @@ public sealed partial class SettingsView : UserControl
     private void ShowAccount()
     {
         var panel = _workbench.AccountPanel;
+        var server = _workbench.AccountServerPanel;
         var signedIn = panel.Stage == AccountStage.SignedIn;
-        AccountCard.Header = signedIn && panel.Title is { } title ? title : Strings.Get("AccountTitle");
+        AccountCard.Header = (signedIn, panel.Title, server) switch
+        {
+            (true, { } title, _) => title,
+            (false, _, { IsCompany: true, Host: { } host }) => Strings.Format("AccountSignInTo", host),
+            _ => Strings.Get("AccountTitle"),
+        };
         AccountCard.Description = panel.Stage switch
         {
             AccountStage.Unavailable when _workbench.AccountFailure is { } failure => Strings.Error(failure),
             AccountStage.SigningIn => Strings.Get("AccountSigningIn"),
-            AccountStage.SignedIn => Strings.Format(
-                "AccountSignedInDescription",
-                panel.Email ?? string.Empty,
-                Strings.Get(panel.IsPro ? "AccountPlanPro" : "AccountPlanFree")),
+            AccountStage.SignedIn when PlanText(AccountPlan.Of(_workbench.AccountStatus, server.OnTablePro)) is { } plan =>
+                Strings.Format("AccountSignedInDescription", panel.Email ?? string.Empty, plan),
+            AccountStage.SignedIn => panel.Email ?? string.Empty,
             AccountStage.Offline => Strings.Get("AccountOffline"),
+            _ when server is { IsCompany: true, IsManaged: true } => Strings.Get("AccountManagedSignedOut"),
+            _ when server.IsCompany => Strings.Get("AccountCompanySignedOut"),
             _ => Strings.Get("AccountSignedOut"),
         };
         AccountButton.Content = Strings.Get(panel.Stage switch
@@ -552,6 +581,7 @@ public sealed partial class SettingsView : UserControl
         AccountRefreshButton.IsEnabled = !_accountBusy;
         AccountDetails.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
         DevicesExpander.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
+        ShowAccountServer(server);
         ShowPlanFeatures(panel);
         ShowAccountNotice(panel);
     }
@@ -615,10 +645,29 @@ public sealed partial class SettingsView : UserControl
                     Strings.Get("AccountNotRememberedMessage"),
                     InfoBarSeverity.Informational,
                     null);
+            case { Kind: AccountNoticeKind.RemovedFromAccount }:
+                return (
+                    Strings.Get("AccountRemovedTitle"),
+                    Strings.Get("AccountRemovedMessage"),
+                    InfoBarSeverity.Warning,
+                    null);
             default:
                 return null;
         }
     }
+
+    // Each license's plan in the macOS app's words, or Free; null names no plan.
+    private static string? PlanText(AccountPlan plan) => plan switch
+    {
+        { IsFree: true } => Strings.Get("AccountPlanFree"),
+        { Plans.Count: > 0 } => Strings.ListAnd([.. plan.Plans.Select(code => Strings.Get(code switch
+        {
+            "starter" => "AccountPlanPro",
+            "team" => "AccountPlanTeam",
+            _ => "AccountPlanPaid",
+        }))]),
+        _ => null,
+    };
 
     private static Button NoticeButton(string text, RoutedEventHandler click)
     {
@@ -655,6 +704,7 @@ public sealed partial class SettingsView : UserControl
         }
 
         var session = _workbench.SignInSession;
+        var leaving = _workbench.SignedInTeamLibraryOwner;
         _accountBusy = true;
         ShowAccount();
         // A lapsed or unverified plan may still hold edits this computer cannot list without the service.
@@ -663,6 +713,7 @@ public sealed partial class SettingsView : UserControl
             || _workbench.Gate(PlanFeatures.TeamLibrary) is not { Kind: LicenseNoticeKind.NeedsPlan };
         using var flow = new TeamSignOutFlow(
             _workbench.Sync.LeaseAsync,
+            () => _workbench.Sync.OpenFailure,
             _workbench.Sync.GetKeyFlowsAsync,
             () => _workbench.SignInSession == session,
             hadTeamLibrary,
@@ -695,6 +746,11 @@ public sealed partial class SettingsView : UserControl
             {
                 CrashLog.Note("team library delete", failure.Code);
                 _accountError ??= failure;
+            }
+
+            if (flow.Deleted is not null && leaving is not null)
+            {
+                _workbench.TeamLibraryOwners.Deleted(leaving);
             }
         }
         finally
@@ -768,7 +824,7 @@ public sealed partial class SettingsView : UserControl
     private async void OnDevicesExpanded(object? sender, EventArgs e)
     {
         var generation = ++_devicesGeneration;
-        DevicesExpander.Items.Clear();
+        _devices.Clear();
         DevicesProgress.IsActive = true;
         DevicesProgress.Visibility = Visibility.Visible;
         try
@@ -786,12 +842,12 @@ public sealed partial class SettingsView : UserControl
 
             foreach (var device in AccountDevices.Ordered(devices))
             {
-                DevicesExpander.Items.Add(DeviceCard(device));
+                _devices.Add(DeviceCard(device));
             }
         }
         catch (TableProException exception) when (generation == _devicesGeneration)
         {
-            DevicesExpander.Items.Add(new SettingsCard { Header = Strings.Error(exception.Error) });
+            _devices.Add(new SettingsCard { Header = Strings.Error(exception.Error) });
         }
         finally
         {
@@ -822,8 +878,7 @@ public sealed partial class SettingsView : UserControl
         return card;
     }
 
-    // A row of an account with end-to-end keys goes as End-to-end encryption removes one (core ADR 0051, Removals);
-    // any other through the account.
+    // A keyed account's row goes as End-to-end encryption removes one (core ADR 0051, Removals); any other asks first.
     private async Task RemoveDeviceAsync(AccountDevice device, SettingsCard card)
     {
         if (_accountBusy)
@@ -847,10 +902,20 @@ public sealed partial class SettingsView : UserControl
 
         if (route is RowRemoval.ByAccount)
         {
+            if (!await KeyDialogs.ConfirmAsync(
+                    this,
+                    Strings.Format("DeviceRemoveTitle", device.Name),
+                    Strings.Get("DeviceRemoveMessage"),
+                    Strings.Get("DeviceRemove"),
+                    "DeviceRemoveDialog"))
+            {
+                return;
+            }
+
             await RunAccountAsync(async current =>
             {
                 await current.RemoveDeviceAsync(device.Id);
-                DevicesExpander.Items.Remove(card);
+                _devices.Remove(card);
             });
             if (_accountError is { } refused)
             {

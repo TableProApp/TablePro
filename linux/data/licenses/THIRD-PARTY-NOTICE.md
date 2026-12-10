@@ -7707,7 +7707,6 @@ DEALINGS IN THE SOFTWARE.
 Used by:
 
 - pem-rfc7468 1.0.0
-- pkcs1 0.8.0-rc.4
 
 ~~~~text
 Copyright (c) 2021-2025 The RustCrypto Project Developers
@@ -7777,8 +7776,9 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- crypto-bigint 0.7.9
-- spki 0.8.0
+- crypto-bigint 0.7.11
+- pkcs1 0.8.0
+- spki 0.8.1
 
 ~~~~text
 Copyright (c) 2021-2026 The RustCrypto Project Developers
@@ -10128,7 +10128,7 @@ Used by:
 
 - async-recursion 1.1.1
 - flume 0.12.0
-- rsa 0.10.0-rc.18
+- rsa 0.10.0
 
 ~~~~text
 Permission is hereby granted, free of charge, to any
@@ -10192,7 +10192,7 @@ Used by:
 - parking 2.2.1
 - paste 1.0.15
 - pastey 0.2.3
-- pin-project-lite 0.2.17
+- pin-project-lite 0.2.19
 - piper 0.2.5
 - portable-atomic 1.15.0
 - proc-macro-crate 3.5.0
@@ -10209,7 +10209,7 @@ Used by:
 - serde_derive 1.0.229
 - serde_derive_internals 0.29.1
 - serde_derive_internals 0.30.0
-- serde_json 1.0.151
+- serde_json 1.0.157
 - serde_path_to_error 0.1.20
 - serde_repr 0.1.21
 - sqlformat 0.5.0

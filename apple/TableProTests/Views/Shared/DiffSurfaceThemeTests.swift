@@ -85,43 +85,29 @@ struct DiffSurfaceThemeTests {
 
     // MARK: - File conflict sheet
 
-    @Test("The file conflict diff keeps its own tints under the default pair")
-    func fileConflictTintsAreNativeUnderTheDefaultPair() {
+    @Test("The file conflict diff tints a line either side changed alike, never as deleted or added")
+    func fileConflictTintsAreNeutralUnderTheDefaultPair() {
         ThemeTestFixture.adopting(.builtIn, appearance: .dark) {
             let engine = ThemeEngine.shared
-            #expect(FileConflictRowHighlight.removed.tint(engine: engine, contrast: .standard) == .red.opacity(0.18))
-            #expect(FileConflictRowHighlight.added.tint(engine: engine, contrast: .standard) == .green.opacity(0.18))
+            let changed = Color(nsColor: NativeThemeColors.modifiedRow)
+            #expect(FileConflictRowHighlight.removed.tint(engine: engine, contrast: .standard) == changed)
+            #expect(FileConflictRowHighlight.added.tint(engine: engine, contrast: .standard) == changed)
             #expect(FileConflictRowHighlight.filler.tint(engine: engine, contrast: .standard) == .gray.opacity(0.06))
             #expect(FileConflictRowHighlight.plain.tint(engine: engine, contrast: .standard) == .clear)
         }
     }
 
-    @Test("The file conflict diff takes the grid's inserted and deleted tints from a theme")
+    @Test("The file conflict diff takes the grid's modified tint from a theme")
     func fileConflictTintsFollowTheTheme() throws {
-        let pair = try ThemeTestFixture.pair([.gridInserted: "#00FF0040", .gridDeleted: "#FF000040"])
+        let pair = try ThemeTestFixture.pair([.gridModified: "#FFAA0040", .gridInserted: "#00FF0040", .gridDeleted: "#FF000040"])
         ThemeTestFixture.adopting(pair, appearance: .dark) {
             let engine = ThemeEngine.shared
-            #expect(
-                FileConflictRowHighlight.removed.tint(engine: engine, contrast: .standard)
-                    == Color(nsColor: engine.palette[.gridDeleted])
-            )
-            #expect(
-                FileConflictRowHighlight.added.tint(engine: engine, contrast: .standard)
-                    == Color(nsColor: engine.palette[.gridInserted])
-            )
-            #expect(FileConflictRowHighlight.filler.tint(engine: engine, contrast: .standard) == .gray.opacity(0.06))
+            #expect(FileConflictRowHighlight.removed.tint(engine: engine, contrast: .standard) == Color(nsColor: engine.palette[.gridModified]))
+            #expect(FileConflictRowHighlight.added.tint(engine: engine, contrast: .standard) == Color(nsColor: engine.palette[.gridModified]))
             #expect(FileConflictRowHighlight.plain.tint(engine: engine, contrast: .standard) == .clear)
         }
-        #expect(FileConflictRowHighlight.removed.lineKind == .delete)
-        #expect(FileConflictRowHighlight.added.lineKind == .insert)
+        #expect(FileConflictRowHighlight.removed.lineKind == .update)
+        #expect(FileConflictRowHighlight.added.lineKind == .update)
         #expect(FileConflictRowHighlight.filler.lineKind == nil)
-    }
-
-    // MARK: - AI walkthrough
-
-    @Test("The walkthrough diff keeps its own tints as the native fallback")
-    func walkthroughNativeTints() {
-        #expect(AIChatWalkthroughBlockView.nativeTint(for: .insert) == .green.opacity(0.16))
-        #expect(AIChatWalkthroughBlockView.nativeTint(for: .delete) == .red.opacity(0.16))
     }
 }

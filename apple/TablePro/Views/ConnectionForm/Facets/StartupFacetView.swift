@@ -4,26 +4,22 @@ struct StartupFacetView: View {
     @ObservedObject var store: ConnectionEditorStore
 
     var body: some View {
-        Form {
-            ForEach(sections) { section in
-                Section {
-                    ForEach(section.rows, id: \.self) { row in
-                        rowView(row)
-                            .id(row)
-                    }
-                } header: {
-                    if let title = section.title {
-                        Text(verbatim: title)
-                    }
-                } footer: {
-                    if let footer = footer(for: section) {
-                        Text(verbatim: footer)
-                    }
+        ForEach(sections) { section in
+            Section {
+                ForEach(section.rows, id: \.self) { row in
+                    rowView(row)
+                        .id(row)
+                }
+            } header: {
+                if let title = section.title {
+                    Text(verbatim: title)
+                }
+            } footer: {
+                if let footer = footer(for: section) {
+                    Text(verbatim: footer)
                 }
             }
         }
-        .formStyle(.grouped)
-        .scrollsToEditorFocus(.startup, store: store)
     }
 
     private var sections: [SectionLayout] {

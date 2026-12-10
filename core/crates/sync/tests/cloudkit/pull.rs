@@ -171,26 +171,19 @@ async fn a_refill_s_refusal_takes_the_pull_on_a_later_page_and_for_a_deletion() 
     assert!(rig.held(Kind::Connection, A).await.is_none());
 }
 
-// A deletion the store refuses leaves the record as the device held it: its base, and the pulled value it waits on
-// for the person, are what they were, and the deletion is held by id.
+// A deletion the store refuses leaves the record as the device held it, with its base, and the deletion is held by id.
 #[tokio::test]
-async fn a_deletion_the_store_refuses_keeps_the_value_that_waits_for_the_person() {
+async fn a_deletion_the_store_refuses_leaves_the_record_and_its_base_as_they_were() {
     let rig = Rig::new().await;
     rig.save_elsewhere(Kind::Connection, A, &json!({"name": "prod", "host": "db.a"}));
     rig.fetch().await.unwrap();
-    rig.approve_everything().await;
-    rig.save_elsewhere(Kind::Connection, A, &json!({"name": "prod", "host": "db.b"}));
-    rig.fetch().await.unwrap();
-    let waiting = rig.waiting().await;
     let base = rig.base(Kind::Connection, A).await;
     rig.store(Kind::Connection).refuse_value(A, true);
     rig.delete_elsewhere(Kind::Connection, A);
 
     let report = rig.fetch().await.unwrap();
 
-    assert_eq!(waiting.len(), 1);
     assert_eq!(report.counts.refused, 1, "{report:?}");
-    assert_eq!(rig.waiting().await, waiting);
     assert_eq!(rig.base(Kind::Connection, A).await, base);
     assert!(rig.store(Kind::Connection).holds(A));
     assert!(rig.held(Kind::Connection, A).await.unwrap().record.deleted.is_some());
@@ -464,14 +457,12 @@ async fn a_member_icloud_does_not_carry_stays_through_a_change_made_elsewhere() 
     let ssl = |mode: &str| json!({"name": "prod", "ssl_config": {"mode": mode}});
     rig.save_elsewhere(Kind::Connection, A, &ssl("Preferred"));
     rig.fetch().await.unwrap();
-    rig.approve_everything().await;
     let mut local = rig.store(Kind::Connection).fields(A).unwrap();
     local["ssl_config"]["server_name"] = json!("db.internal");
     rig.store(Kind::Connection).put(A, local);
     rig.save_elsewhere(Kind::Connection, A, &ssl("Required"));
 
     rig.fetch().await.unwrap();
-    rig.approve_everything().await;
 
     let stored = rig.store(Kind::Connection).fields(A).unwrap();
     assert_eq!(stored["ssl_config"]["mode"], json!("Required"));
@@ -554,4 +545,33 @@ async fn a_new_long_id_record_is_stored_under_the_category_it_names() {
 
     assert!(rig.store(Kind::MacosSettings).holds(&category));
     assert!(!rig.store(Kind::MacosSettings).holds(&wire));
+}
+
+// A deletion the zone sent stays for a later move until the zone holds the record again, whether or not this build can
+// read the copy it then sends (0086).
+#[tokio::test]
+async fn a_deletion_the_zone_sent_stays_until_the_zone_holds_the_record_again() {
+    let rig = Rig::new().await;
+    let favourite = tablepro_records::record_id::favourite_table(uuid::Uuid::nil(), Some("shop"), None, "orders").id;
+    let table = |name: &str| json!({"connection_id": A, "database": "shop", "name": name});
+    rig.save_elsewhere(Kind::Connection, A, &json!({"name": "prod"}));
+    rig.save_elsewhere(Kind::FavouriteTable, &favourite, &table("orders"));
+    rig.fetch().await.unwrap();
+    rig.delete_elsewhere(Kind::Connection, A);
+    rig.delete_elsewhere(Kind::FavouriteTable, &favourite);
+    rig.fetch().await.unwrap();
+    let sent = (
+        rig.zone_deletion(Kind::Connection, A).await,
+        rig.zone_deletion(Kind::FavouriteTable, &favourite).await,
+    );
+
+    rig.save_elsewhere(Kind::Connection, A, &json!({"name": "prod again"}));
+    rig.save_elsewhere(Kind::FavouriteTable, &favourite, &table(""));
+    rig.fetch().await.unwrap();
+
+    assert!(sent.0.is_some() && sent.1.is_some(), "{sent:?}");
+    assert!(rig.zone_deletion(Kind::Connection, A).await.is_none());
+    assert!(rig.zone_deletion(Kind::FavouriteTable, &favourite).await.is_none());
+    assert!(rig.store(Kind::Connection).fields(A).is_some());
+    assert!(rig.held(Kind::FavouriteTable, &favourite).await.is_some());
 }

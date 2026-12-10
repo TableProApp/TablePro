@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 @testable import TablePro
+import TableProFFI
 import Testing
 
 struct LicensePresentationTests {
@@ -31,35 +32,119 @@ struct LicensePresentationTests {
         LicensePresentation.welcomeLine(state: AccountSettingsContentTests.withCoreGate(state), now: now)
     }
 
+    @Test("TablePro Sync under a license key's sign-in says so and offers the account's own sign-in, never a plan")
+    func licenseKeySignInGate() throws {
+        var state = AccountState(isSignedIn: true, entitlement: Self.entitlement())
+        state.signInMethod = .licenseKey
+
+        let gate = try #require(Self.gate(.serviceSync, state))
+
+        #expect(gate.title == LicensePresentation.licenseKeySignInTitle)
+        #expect(gate.title != ProFeature.serviceSync.planRequirement(plan: nil, hasPaid: false))
+        #expect(gate.message.contains(ProFeature.serviceSync.displayName))
+        #expect(gate.action == .renewSignIn)
+        #expect(gate.alternative == nil)
+        #expect(LicenseNoticeAction.renewSignIn.title == "Sign In…")
+        #expect(LicenseNoticeAction.renewSignIn.purchaseOffer(from: .gate(feature: ProFeature.serviceSync.rawValue), state: state) == nil)
+        #expect(Self.gate(.iCloudSync, state) == nil)
+    }
+
+    @Test("A license key's sign-in that the browser gave to another account says which account to use")
+    func renewalFailures() {
+        #expect(AccountSignInRenewal.failure(.canceled) == nil)
+        #expect(AccountSignInRenewal.failure(.oauth("access_denied", description: nil)) == nil)
+        let otherAccount = AccountSignInRenewal.failure(.server(status: 403, code: "step_up_other_account"))
+        #expect(otherAccount?.contains("different account") == true)
+        #expect(AccountSignInRenewal.failure(.network("offline")) == AccountError.network("offline").friendlyDescription)
+    }
+
     @Test("An available feature has no gate")
     func availableHasNoGate() {
         let state = AccountState(isSignedIn: true, entitlement: Self.entitlement())
         #expect(Self.gate(.compareSync, state) == nil)
     }
 
+    // GET /v2/pricing on 2026-12-01: Team alone has the team features.
+    private static let catalog: [ProFeature: String] = Dictionary(uniqueKeysWithValues: ProFeature.allCases.map {
+        ($0, [.teamLibrary, .teamCatalog].contains($0) ? "team" : "starter")
+    })
+
+    private static let proFeatures = Set(ProFeature.allCases.filter { catalog[$0] == "starter" }.map(\.rawValue))
+
     @Test("Signed out names a paid plan and offers sign-in, with the purchase beside it")
     func signedOutGate() {
         let gate = Self.gate(.linkedFolders, AccountState())
-        #expect(gate?.title == ProFeature.linkedFolders.paidPlanRequirement)
+        #expect(gate?.title == "Linked Folders needs a paid plan")
         #expect(gate?.message == ProFeature.linkedFolders.featureDescription)
         #expect(gate?.action == .signIn)
         #expect(gate?.alternative == .purchase)
     }
 
-    @Test("An account without the feature is offered the upgrade")
+    @Test("Signed out, the catalog's plan is named")
+    func signedOutGateNamesThePlan() {
+        let state = AccountState(plans: Self.catalog)
+        #expect(Self.gate(.linkedFolders, state)?.title == "Linked Folders needs a Pro plan")
+        #expect(Self.gate(.teamLibrary, state)?.title == "Team Library needs a Team plan")
+        #expect(Self.gate(.teamLibrary, state)?.alternative == .purchase)
+    }
+
+    @Test("An account without the feature is offered the purchase")
     func upgradeGate() {
         let free = AccountState(isSignedIn: true, entitlement: Self.entitlement(features: [], licenses: []))
         let gate = Self.gate(.teamLibrary, free)
-        #expect(gate?.title == ProFeature.teamLibrary.paidPlanRequirement)
-        #expect(gate?.action == .upgrade)
+        #expect(gate?.title == "Team Library needs a paid plan")
+        #expect(gate?.action == .purchase)
         #expect(gate?.alternative == nil)
+    }
+
+    // E2E 0.89.0-beta.4: a Pro account read "Team Library needs a paid plan".
+    @Test("A Pro account without Team Library is told in the title it needs Team, and offered the purchase")
+    func proAccountNeedsTeam() throws {
+        let pro = AccountState(
+            isSignedIn: true, entitlement: Self.entitlement(features: Self.proFeatures), plans: Self.catalog, hasPaid: true
+        )
+
+        for feature in [ProFeature.teamLibrary, .teamCatalog] {
+            let gate = try #require(Self.gate(feature, pro))
+            #expect(gate.title == String(format: "%@ needs a Team plan", feature.displayName))
+            #expect(gate.action == .purchase)
+            #expect(gate.action?.title == "Buy a License")
+            let referrer = SupportReferrerArg.gate(feature: feature.rawValue)
+            #expect(gate.action?.purchaseOffer(from: referrer, state: pro)?.url == LicensePurchase.url(referrer, state: pro))
+        }
+        #expect(Self.gate(.compareSync, pro) == nil)
+    }
+
+    @Test("Without the catalog, an account that has paid is told the feature is not in its plan, never that it needs a paid one")
+    func paidAccountWithoutTheCatalog() throws {
+        let pro = AccountState(isSignedIn: true, entitlement: Self.entitlement(features: Self.proFeatures), hasPaid: true)
+
+        let gate = try #require(Self.gate(.teamLibrary, pro))
+
+        #expect(gate.title == "Team Library isn't included in your plan")
+        #expect(gate.action == .purchase)
+        #expect(gate.action?.title == "Buy a License")
+    }
+
+    @Test("A plan this build has no name for is named by neither the gate nor its button")
+    func unknownPlanIsNotNamed() throws {
+        var plans = Self.catalog
+        plans[.teamLibrary] = "enterprise"
+        let pro = AccountState(
+            isSignedIn: true, entitlement: Self.entitlement(features: Self.proFeatures), plans: plans, hasPaid: true
+        )
+
+        let gate = try #require(Self.gate(.teamLibrary, pro))
+
+        #expect(gate.title == "Team Library isn't included in your plan")
+        #expect(gate.action?.title == "Buy a License")
     }
 
     @Test("Past the device limit the gate opens the Devices page instead of selling the plan this account holds")
     func deviceLimitGate() {
         let gate = Self.gate(.compareSync, AccountState(isSignedIn: true, refresh: .deviceLimitReached([])))
         #expect(gate?.action == .openAccountSettings(page: .accountDevices))
-        #expect(gate?.title != ProFeature.compareSync.paidPlanRequirement)
+        #expect(gate?.title != ProFeature.compareSync.planRequirement(plan: nil, hasPaid: false))
     }
 
     @Test("A lapsed check reads as Settings > Account says it and offers the check")
@@ -128,7 +213,7 @@ struct LicensePresentationTests {
         for state in states {
             let gate = Self.gate(feature, state)
             #expect(gate != nil)
-            #expect(gate?.action?.opensPricing == false)
+            #expect(gate?.action?.purchaseOffer(from: .gate(feature: feature.rawValue), state: state) == nil)
             #expect(gate?.alternative == nil)
         }
     }
@@ -150,7 +235,7 @@ struct LicensePresentationTests {
             isSignedIn: true, entitlement: Self.entitlement(features: [], licenses: []), server: company
         ))
         #expect(without?.action == nil)
-        #expect(without?.title != ProFeature.teamLibrary.paidPlanRequirement)
+        #expect(without?.title != ProFeature.teamLibrary.planRequirement(plan: nil, hasPaid: true))
     }
 
     private static let companyWithoutFeatures = AccountState(
@@ -173,7 +258,7 @@ struct LicensePresentationTests {
         let state = AccountSettingsContentTests.withCoreGate(Self.personalFree)
         let gate = try #require(LicensePresentation.gate(for: .iCloudSync, state: state))
 
-        #expect(gate.title == ProFeature.iCloudSync.paidPlanRequirement)
+        #expect(gate.title == "iCloud Sync needs a paid plan")
         #expect(LicensePresentation.featuresFootnote(state: state) == nil)
     }
 
@@ -207,8 +292,8 @@ struct LicensePresentationTests {
 
         let buttons = alert.buttons.map { $0.title }
 
-        #expect(LicenseGateAlert.actions(for: gate) == [.upgrade])
-        #expect(buttons == [LicenseNoticeAction.upgrade.title, String(localized: "Cancel")])
+        #expect(LicenseGateAlert.actions(for: gate) == [.purchase])
+        #expect(buttons == [LicensePurchase.title, String(localized: "Cancel")])
     }
 
     @Test("Welcome offers sign-in to a Mac with no account")

@@ -7,6 +7,15 @@ internal enum SetupGuideStep: Hashable, Sendable {
     case `import`
     case firstConnection
     case options
+    case signIn
+    case usageData
+
+    // Every page in the one order the apps share; a move to a later page here slides forward.
+    internal static let order: [SetupGuideStep] = [.origin, .import, .firstConnection, .options, .signIn, .usageData]
+
+    internal var rank: Int {
+        Self.order.firstIndex(of: self) ?? 0
+    }
 }
 
 internal enum SetupGuideOrigin: Hashable, Sendable {
@@ -73,6 +82,13 @@ internal final class SetupGuideModel: ObservableObject {
         var presetCatalog: KeyboardPresetCatalog?
         var clock: any Clock<Duration>
         var probeLimit: Duration
+        // The pages after options: Sign In only while signed out, usage data only while the organization allows it.
+        var isSignedIn: @MainActor () -> Bool = { true }
+        var offersUsageData: @MainActor () -> Bool = { false }
+        var sharesUsageData: @MainActor () -> Bool = { false }
+        var setSharesUsageData: @MainActor (Bool) -> Void = { _ in }
+        // A sign-in or a policy change made outside the guide changes its path, so the count it shows is redrawn.
+        var outsideChanges: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher()
 
         @MainActor internal static var live: Dependencies {
             Dependencies(
@@ -83,7 +99,14 @@ internal final class SetupGuideModel: ObservableObject {
                 keyboard: { AppSettingsManager.shared.keyboard },
                 presetCatalog: KeyboardPresetCatalog.bundled(),
                 clock: ContinuousClock(),
-                probeLimit: .seconds(2)
+                probeLimit: .seconds(2),
+                isSignedIn: { AccountServices.shared.isSignedIn || AccountServices.shared.hasLicenseKeyToExchange },
+                offersUsageData: { ManagedPolicyCenter.shared.snapshot.allowsUsageData },
+                sharesUsageData: { AppSettingsManager.shared.general.shareAnalytics },
+                setSharesUsageData: { AppSettingsManager.shared.general.shareAnalytics = $0 },
+                outsideChanges: ManagedPolicyCenter.shared.$snapshot.dropFirst().map { _ in }
+                    .merge(with: FeatureAccess.shared.$state.dropFirst().map { _ in })
+                    .eraseToAnyPublisher()
             )
         }
     }
@@ -97,7 +120,8 @@ internal final class SetupGuideModel: ObservableObject {
 
     @Published internal private(set) var step: SetupGuideStep = .origin
     @Published private var history: [SetupGuideStep] = []
-    @Published internal private(set) var origin: SetupGuideOrigin = .newConnection
+    // The sample until the probe finds another app; nothing is recorded until Continue, so it stays optional.
+    @Published internal private(set) var origin: SetupGuideOrigin = .sample
     // Display names of the apps the launch probe found, in registry order.
     @Published internal private(set) var foundApps: [String] = []
     @Published internal var recorded: SetupGuideFirstConnection?
@@ -109,6 +133,12 @@ internal final class SetupGuideModel: ObservableObject {
     @Published internal private(set) var importedIds: [UUID] = []
     @Published private var importOrigin: ImportOrigin = .ownMachineOrAccount
     @Published internal private(set) var shortcuts: SetupGuideShortcuts?
+    // Seeded from the setting the first time the page opens, so Back and Continue keep the choice; written back only
+    // on finishing there, only if it changed, and only while the organization still allows usage data.
+    @Published internal var sharesUsageData = false
+    // The sign-in sheet over the Sign In page, the tour's own: it never leaves the tour for Settings.
+    @Published internal var presentsSignIn = false
+    private var sharedUsageDataBefore: Bool?
     internal private(set) var importedAppId: String?
     internal private(set) var isWaitingForProbe = false
     internal private(set) var hasScanned = false
@@ -118,6 +148,7 @@ internal final class SetupGuideModel: ObservableObject {
     private let dependencies: Dependencies
     private var hasEnded = false
     private var probeTask: Task<Void, Never>?
+    private var outsideChangesForwarding: AnyCancellable?
     private var probeDeadline: Task<Void, Never>?
     private var scanTask: Task<Void, Never>?
     private var readTask: Task<Void, Never>?
@@ -126,6 +157,8 @@ internal final class SetupGuideModel: ObservableObject {
 
     internal init(dependencies: Dependencies = .live) {
         self.dependencies = dependencies
+        outsideChangesForwarding = dependencies.outsideChanges
+            .sink { [weak self] in self?.objectWillChange.send() }
     }
 
     // MARK: - Navigation
@@ -152,7 +185,9 @@ internal final class SetupGuideModel: ObservableObject {
             String(localized: "Continue")
         case .import:
             importTitle
-        case .options:
+        case .options, .signIn:
+            optionalPage(after: step) == nil ? finishTitle : String(localized: "Continue")
+        case .usageData:
             finishTitle
         }
     }
@@ -234,9 +269,59 @@ internal final class SetupGuideModel: ObservableObject {
             continueFromImport()
         case .firstConnection:
             go(to: .options)
-        case .options:
+        case .options, .signIn:
+            if let next = optionalPage(after: step) {
+                go(to: next)
+            } else {
+                end(ending)
+            }
+        case .usageData:
+            if dependencies.offersUsageData(), let before = sharedUsageDataBefore, sharesUsageData != before {
+                dependencies.setSharesUsageData(sharesUsageData)
+            }
             end(ending)
         }
+    }
+
+    // Skip ends the guide from these pages too, and changes neither the sign-in nor the setting.
+    private func optionalPage(after step: SetupGuideStep) -> SetupGuideStep? {
+        if step == .options, !dependencies.isSignedIn() { return .signIn }
+        if step == .options || step == .signIn, dependencies.offersUsageData() { return .usageData }
+        return nil
+    }
+
+    internal func signIn() {
+        guard step == .signIn, !dependencies.isSignedIn() else { return }
+        presentsSignIn = true
+    }
+
+    // The pages the current choice leads through. A page the run is on or passed stays, so a sign-in on its page
+    // renumbers nothing until Back retires it.
+    internal var path: [SetupGuideStep] {
+        var pages: [SetupGuideStep] = [.origin]
+        if origin == .command(.otherApp) {
+            pages += [.import, .firstConnection]
+        }
+        pages.append(.options)
+        if !dependencies.isSignedIn() || isOnOrPast(.signIn) {
+            pages.append(.signIn)
+        }
+        if dependencies.offersUsageData() || isOnOrPast(.usageData) {
+            pages.append(.usageData)
+        }
+        return pages
+    }
+
+    internal var stepCount: Int {
+        path.count
+    }
+
+    internal func position(of page: SetupGuideStep) -> Int {
+        (path.firstIndex(of: page) ?? 0) + 1
+    }
+
+    private func isOnOrPast(_ page: SetupGuideStep) -> Bool {
+        step == page || history.contains(page)
     }
 
     internal func skip() {
@@ -245,7 +330,11 @@ internal final class SetupGuideModel: ObservableObject {
     }
 
     internal func back() {
-        guard canGoBack, let previous = history.popLast() else { return }
+        guard canGoBack, var previous = history.popLast() else { return }
+        // A sign-in made from its page retires the page, so Back goes past it.
+        if previous == .signIn, dependencies.isSignedIn(), let earlier = history.popLast() {
+            previous = earlier
+        }
         // Origin's Continue recorded the choice; going back to it takes that back.
         if previous == .origin {
             recorded = nil
@@ -298,7 +387,13 @@ internal final class SetupGuideModel: ObservableObject {
         switch next {
         case .import: beginScan()
         case .options: prepareShortcuts()
-        case .origin, .firstConnection: break
+        case .usageData:
+            if sharedUsageDataBefore == nil {
+                let current = dependencies.sharesUsageData()
+                sharedUsageDataBefore = current
+                sharesUsageData = current
+            }
+        case .origin, .firstConnection, .signIn: break
         }
     }
 

@@ -32,7 +32,8 @@ struct MSSQLDashboardProvider: ServerDashboardQueryProvider {
                 durationSeconds: secs,
                 duration: formatDuration(seconds: secs),
                 query: value(row, at: col["query_text"]),
-                canCancel: false
+                canCancel: false,
+                activity: Self.activity(ofStatus: value(row, at: col["status"]))
             )
         }
     }
@@ -137,5 +138,17 @@ private extension MSSQLDashboardProvider {
 
     func formatDuration(seconds: Int) -> String {
         DurationFormatting.string(seconds: seconds)
+    }
+}
+
+extension MSSQLDashboardProvider {
+    // sys.dm_exec_sessions.status and sys.dm_exec_requests.status values.
+    static func activity(ofStatus status: String) -> DashboardSessionActivity {
+        switch status.lowercased() {
+        case "running", "runnable": .running
+        case "sleeping", "dormant": .idle
+        case "suspended": .waiting
+        default: .other
+        }
     }
 }

@@ -31,7 +31,15 @@ extension Array where Element == [String] {
 
 final class RedisPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private let config: DriverConnectionConfig
-    private var redisConnection: (any RedisCommandChannel)?
+    private let channelLock = NSLock()
+    private var _redisConnection: (any RedisCommandChannel)?
+    // The main thread reads the server identity through it while a connect or disconnect swaps it.
+    private var redisConnection: (any RedisCommandChannel)? {
+        get { channelLock.withLock { _redisConnection } }
+        set { channelLock.withLock { _redisConnection = newValue } }
+    }
+    // Shared by every node connection the channel opens, so a Stop holds back a command whichever node it waits for.
+    private let statementTickets = PluginStatementTickets()
 
     var pubSubConnection: RedisPluginConnection? { redisConnection?.pubSubConnection() }
 
@@ -81,6 +89,11 @@ final class RedisPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     var serverVersion: String? {
         redisConnection?.serverVersion()
+    }
+
+    var serverIdentity: PluginServerIdentity? {
+        guard let release = redisConnection?.serverRelease() else { return nil }
+        return PluginServerIdentity(product: release.product, version: release.version)
     }
 
     var capabilities: PluginCapabilities {
@@ -292,10 +305,53 @@ final class RedisPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         try await execute(query: query)
     }
 
+    // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's takes a ticket.
+    func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
+        guard context.isUserStatement else { return try await execute(query: query) }
+        return try await asUserCommand { try await execute(query: query) }
+    }
+
+    // The user's statements, which reach `execute(query:)` like the host's own cleanup does. Run under a ticket, the
+    // commands they send are held back by a Stop that lands before they go out.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        try await asUserCommand {
+            try await PluginParameterBinder.withHostContext(context) {
+                try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+            }
+        }
+    }
+
+    func executeParameterized(
+        query: String,
+        parameters: [PluginCellValue],
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        try await asUserCommand {
+            try await PluginParameterBinder.withHostContext(context) {
+                try await executeParameterized(query: query, parameters: parameters)
+            }
+        }
+    }
+
+    private func asUserCommand<T>(_ body: () async throws -> T) async throws -> T {
+        try await statementTickets.ticketed { ticket in
+            try await RedisUserCommand.$admission.withValue(
+                RedisUserCommand.Admission(tickets: statementTickets, ticket: ticket),
+                operation: body
+            )
+        }
+    }
+
     // MARK: - Query Cancellation
 
+    // Under the ticket lock, so a command either finds its generation cancelled or is held back.
     func cancelQuery() throws {
-        redisConnection?.cancelCurrentQuery()
+        statementTickets.stop { redisConnection?.cancelCurrentQuery() }
     }
 
     func applyQueryTimeout(_ seconds: Int) async throws {}
@@ -432,11 +488,7 @@ final class RedisPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
 
         let keyCount = try await conn.keyCount(inDatabase: Self.databaseIndex(of: table))
-        return PluginTableMetadata(
-            tableName: table,
-            rowCount: keyCount.map(Int64.init),
-            engine: "Redis"
-        )
+        return PluginTableMetadata(tableName: table, rowCount: keyCount.map(Int64.init))
     }
 
     func fetchDatabases() async throws -> [String] {

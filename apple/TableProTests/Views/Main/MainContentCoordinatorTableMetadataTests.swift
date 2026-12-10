@@ -10,6 +10,7 @@ import SwiftUI
 import TableProEditorKit
 import TableProPluginKit
 import TableProTestSupport
+import TableProUIModels
 import Testing
 
 @testable import TablePro
@@ -26,8 +27,7 @@ struct MainContentCoordinatorTableMetadataTests {
         return (coordinator, tabManager)
     }
 
-    /// Stamped by default, the way a tab looks once its rows have arrived. The bug this suite guards
-    /// lives in the moment before that, so the cases about it pass `executedAt: nil`.
+    // Stamped by default, as a tab is once its rows arrive; the cases about the moment before pass `executedAt: nil`.
     private func addTableTab(
         to tabManager: QueryTabManager,
         tableName: String,
@@ -109,8 +109,6 @@ struct MainContentCoordinatorTableMetadataTests {
         #expect(coordinator.currentTableMetadata(for: retargeted) == nil)
     }
 
-    /// A refresh never clears what it refreshes: the panel keeps the last numbers until new ones
-    /// arrive, while the cache reports them stale so the next load refetches.
     @Test("Re-running the tab's query keeps its numbers on screen and makes them stale")
     func reExecutingKeepsTheShownNumbers() throws {
         let (coordinator, tabManager) = makeCoordinator()
@@ -137,8 +135,7 @@ struct MainContentCoordinatorTableMetadataTests {
         #expect(coordinator.currentTableMetadata(for: retargeted) == nil)
     }
 
-    /// The docs say a tab with no table of its own, such as a query, leaves Table Info empty. A
-    /// query tab can still carry the name of the table its result came from.
+    // A query tab can still carry the name of the table its result came from.
     @Test("A query tab has no Table Info, whatever table its result came from")
     func queryTabHasNoTableInfo() {
         let (coordinator, tabManager) = makeCoordinator()
@@ -163,8 +160,7 @@ struct MainContentCoordinatorTableMetadataTests {
         #expect(coordinator.tableMetadataCache[customers.id] != nil)
     }
 
-    /// The inspector rebuilds its snapshot from a trigger that reads the cache, so a write the
-    /// coordinator does not announce never reaches the panel. A comment refetch did exactly that.
+    // The inspector rebuilds from a trigger that reads the cache, so an unannounced write never reaches it.
     @Test("A write to the cache is announced to the views that observe the coordinator")
     func cacheWritesArePublished() throws {
         let (coordinator, tabManager) = makeCoordinator()
@@ -241,8 +237,7 @@ struct MainContentCoordinatorTableMetadataTests {
         #expect(session.coordinator.currentTableMetadata(for: orders) == cached)
     }
 
-    /// The read cannot be cancelled. Landing after the preview tab moved onto the same name in
-    /// another schema, it used to be stored and shown under the table the tab moved to.
+    // Landing after the preview tab moved to the same name in another schema, it was shown under the new table.
     @Test("A read that lands after its tab moved to another table is dropped")
     func lateReadAfterARetargetIsDropped() async throws {
         let session = LiveSession()
@@ -269,8 +264,7 @@ struct MainContentCoordinatorTableMetadataTests {
         #expect(session.coordinator.currentTableMetadata(for: archive) == nil)
     }
 
-    /// The same table under another identity on the same id, with no run in between, as a schema
-    /// that resolves after the read started. The identity alone has to drop it.
+    // A schema that resolves after the read started: only the identity can drop it.
     @Test("A read that lands after its tab's identity changed is dropped, whatever the stamp")
     func lateReadAfterAnIdentityChangeIsDropped() async throws {
         let session = LiveSession()
@@ -290,8 +284,7 @@ struct MainContentCoordinatorTableMetadataTests {
         #expect(session.coordinator.tableMetadataCache[orders.id] == nil)
     }
 
-    /// The load key does not move on a page, so a read dropped here would never run again and the
-    /// panel would stay empty: the reported bug by another route.
+    // The load key does not move on a page, so a dropped read would never run again.
     @Test("A read that lands after its tab ran again is kept, stamped with the run it was read for")
     func lateReadAfterARerunIsKept() async throws {
         let session = LiveSession()
@@ -337,7 +330,6 @@ struct MainContentCoordinatorTableMetadataTests {
 
     // MARK: - Changes that keep the tab on the same table
 
-    /// The comment arm used to drop the entry before its refetch, then never pushed the result.
     @Test("Editing the comment keeps the old numbers on screen until the new ones land")
     func commentEditKeepsTheNumbersUntilTheRefetchLands() async throws {
         let session = LiveSession()
@@ -358,8 +350,7 @@ struct MainContentCoordinatorTableMetadataTests {
         #expect(session.coordinator.hasCurrentTableMetadata(for: orders))
     }
 
-    /// Editing a comment does not run the tab again, so the stamp cannot tell a read made before
-    /// the edit from one made after it. Stored as current, the old comment made the refetch skip.
+    // Editing a comment runs nothing, so the stamp cannot tell a read before the edit from one after it.
     @Test("A read in flight across a comment edit shows, and never marks the numbers current")
     func readAcrossACommentEditStaysStale() async throws {
         let session = LiveSession()
@@ -419,6 +410,31 @@ struct MainContentCoordinatorTableMetadataTests {
         #expect(session.coordinator.currentTableMetadata(for: orders)?.comment == "old")
     }
 
+    @Test("A failed read says why with Try Again, for that table only, and a later read clears it")
+    func failedReadIsShownWithTryAgain() async throws {
+        let session = LiveSession()
+        defer { session.tearDown() }
+        let orders = addTableTab(to: session.tabManager, tableName: "orders")
+        session.paneState.inspector.setOnScreen(true)
+        session.driver.fetchTableMetadataError = DatabaseError.queryFailed("permission denied for table orders")
+
+        await session.coordinator.loadTableMetadata(for: orders)
+
+        let failure = try #require(session.coordinator.currentTableMetadataFailure(for: orders))
+        #expect(failure.title == String(localized: "Couldn't Load Table Info"))
+        #expect(failure.message == "permission denied for table orders")
+        #expect(failure.actions.contains(.retry))
+        var retargeted = orders
+        retargeted.tableContext.tableName = "customers"
+        #expect(session.coordinator.currentTableMetadataFailure(for: retargeted) == nil)
+
+        session.driver.fetchTableMetadataError = nil
+        await session.coordinator.loadTableMetadata(for: orders)
+
+        #expect(session.coordinator.currentTableMetadataFailure(for: orders) == nil)
+        #expect(session.coordinator.currentTableMetadata(for: orders)?.tableName == "orders")
+    }
+
     @Test("Renaming the table keeps its numbers under the new name, with no read")
     func renameKeepsTheNumbers() throws {
         let (coordinator, tabManager) = makeCoordinator()
@@ -449,8 +465,7 @@ struct MainContentCoordinatorTableMetadataTests {
     }
 }
 
-/// PGlite cannot open a pooled connection, so the metadata read lands on the injected driver. The
-/// coordinator holds its pane state weakly, so the session keeps it.
+// PGlite cannot open a pooled connection, so the read lands on the injected driver; the coordinator holds the pane state weakly.
 @MainActor
 private struct LiveSession {
     let connection: DatabaseConnection

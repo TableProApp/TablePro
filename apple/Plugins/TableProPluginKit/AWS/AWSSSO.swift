@@ -82,66 +82,66 @@ public enum AWSSSOError: Error, LocalizedError, Equatable {
         case .configReadFailed:
             return String(localized: "Cannot read ~/.aws/config.")
         case .profileNotFound(let profile):
-            return String(format: String(localized: "Profile \"%@\" not found in ~/.aws/config."), profile)
+            return String(format: String(localized: "Profile “%@” not found in ~/.aws/config."), profile)
         case .profileMissingFields(let profile):
             return String(
-                format: String(localized: "Profile \"%@\" in ~/.aws/config is missing sso_account_id or sso_role_name."),
+                format: String(localized: "Profile “%@” in ~/.aws/config is missing sso_account_id or sso_role_name."),
                 profile
             )
         case .sessionNotFound(let profile, let session):
             return String(
-                format: String(localized: "SSO session \"%@\" referenced by profile \"%@\" was not found in ~/.aws/config."),
+                format: String(localized: "SSO session “%@” referenced by profile “%@” was not found in ~/.aws/config."),
                 session, profile
             )
         case .sessionMissingFields(let session):
             return String(
-                format: String(localized: "SSO session \"%@\" in ~/.aws/config is missing sso_start_url or sso_region."),
+                format: String(localized: "SSO session “%@” in ~/.aws/config is missing sso_start_url or sso_region."),
                 session
             )
         case .profileMissingUrlOrRegion(let profile):
             return String(
-                format: String(localized: "Profile \"%@\" in ~/.aws/config is missing sso_start_url or sso_region."),
+                format: String(localized: "Profile “%@” in ~/.aws/config is missing sso_start_url or sso_region."),
                 profile
             )
         case .tokenCacheNotFound(let profile):
             return String(
-                format: String(localized: "SSO token cache not found for profile \"%@\". Run 'aws sso login --profile %@' first."),
+                format: String(localized: "SSO token cache not found for profile “%@”. Run 'aws sso login --profile %@' first."),
                 profile, profile
             )
         case .tokenCacheMalformed(let profile):
             return String(
-                format: String(localized: "SSO token cache for profile \"%@\" is malformed. Run 'aws sso login --profile %@' to refresh."),
+                format: String(localized: "SSO token cache for profile “%@” is malformed. Run 'aws sso login --profile %@' to refresh."),
                 profile, profile
             )
         case .tokenExpired(let profile), .sessionUnauthorized(let profile):
             return String(
-                format: String(localized: "SSO session for profile \"%@\" has expired. Run 'aws sso login --profile %@' to refresh."),
+                format: String(localized: "SSO session for profile “%@” has expired. Run 'aws sso login --profile %@' to refresh."),
                 profile, profile
             )
         case .urlBuildFailed(let profile):
-            return String(format: String(localized: "Failed to build the SSO portal URL for profile \"%@\"."), profile)
+            return String(format: String(localized: "Failed to build the SSO portal URL for profile “%@”."), profile)
         case .networkFailure(let profile, let underlying):
             return String(
-                format: String(localized: "Failed to reach the SSO portal for profile \"%@\": %@"),
+                format: String(localized: "Failed to reach the SSO portal for profile “%@”: %@"),
                 profile, underlying
             )
         case .invalidResponse(let profile):
-            return String(format: String(localized: "Unexpected response from the SSO portal for profile \"%@\"."), profile)
+            return String(format: String(localized: "Unexpected response from the SSO portal for profile “%@”."), profile)
         case .roleNotAccessible(let role, let account):
             return String(
-                format: String(localized: "Role \"%@\" in account \"%@\" is not accessible via SSO. Check role permissions in IAM Identity Center."),
+                format: String(localized: "Role “%@” in account “%@” is not accessible via SSO. Check role permissions in IAM Identity Center."),
                 role, account
             )
         case .portalError(let profile, let status):
             return String(
-                format: String(localized: "SSO portal returned HTTP %lld for profile \"%@\"."),
+                format: String(localized: "SSO portal returned HTTP %lld for profile “%@”."),
                 Int64(status), profile
             )
         case .responseDecodeFailed(let profile):
-            return String(format: String(localized: "Failed to decode the SSO portal response for profile \"%@\"."), profile)
+            return String(format: String(localized: "Failed to decode the SSO portal response for profile “%@”."), profile)
         case .credentialsAlreadyExpired(let profile):
             return String(
-                format: String(localized: "SSO role credentials for profile \"%@\" were already expired. Run 'aws sso login --profile %@' to refresh."),
+                format: String(localized: "SSO role credentials for profile “%@” were already expired. Run 'aws sso login --profile %@' to refresh."),
                 profile, profile
             )
         }

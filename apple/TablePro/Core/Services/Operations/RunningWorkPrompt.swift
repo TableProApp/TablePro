@@ -73,10 +73,10 @@ internal struct RunningWorkPrompt: Equatable, Sendable {
 
     private static func title(for action: RunningWorkAction) -> String {
         switch action {
-        case .quit: return String(localized: "Quit while work is still running?")
-        case .relaunch: return String(localized: "Relaunch while work is still running?")
-        case .close: return String(localized: "Close while work is still running?")
-        case .disconnect: return String(localized: "Disconnect while work is still running?")
+        case .quit: return String(localized: "Quit While Work Is Still Running?")
+        case .relaunch: return String(localized: "Relaunch While Work Is Still Running?")
+        case .close: return String(localized: "Close While Work Is Still Running?")
+        case .disconnect: return String(localized: "Disconnect While Work Is Still Running?")
         }
     }
 

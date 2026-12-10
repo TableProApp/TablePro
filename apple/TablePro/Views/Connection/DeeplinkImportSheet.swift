@@ -32,28 +32,31 @@ struct DeeplinkImportSheet: View {
         editableName.trimmingCharacters(in: .whitespaces)
     }
 
+    // What runs and where it connects come first: a link is someone else's text, so it is read before it is added.
     var body: some View {
-        VStack(spacing: 0) {
+        DialogScaffold(
+            String(localized: "Add Connection from Link?"),
+            lead: String(
+                format: String(localized: "A link asks to add “%@”. Check where it connects before you add it."),
+                LoadableExtensionPrompt.singleLine(entry?.settings.name ?? "")
+            )
+        ) {
             if let entry {
                 form(for: entry)
             }
-
-            Divider()
-
-            DialogFooter {
-                Button(String(localized: "Cancel")) { onCancel() }
-                    .keyboardShortcut(.cancelAction)
-                    .disabled(isImporting)
-                Button(analyzedRow?.duplicate == nil ? String(localized: "Add Connection") : String(localized: "Add as Copy")) {
-                    isImporting = true
+        } actions: {
+            DialogButtons(
+                primary: DialogAction(
+                    analyzedRow?.duplicate == nil ? String(localized: "Add Connection") : String(localized: "Add as Copy"),
+                    isEnabled: entry != nil && !trimmedName.isEmpty && libraryError == nil && !isImporting,
+                    identifier: "deeplink-import-add"
+                ) { isImporting = true },
+                cancel: DialogAction(String(localized: "Cancel"), isEnabled: !isImporting, identifier: "deeplink-import-cancel") {
+                    onCancel()
                 }
-                .keyboardShortcut(.defaultAction)
-                .disabled(entry == nil || trimmedName.isEmpty || libraryError != nil || isImporting)
-            }
-            .padding()
+            )
         }
-        .frame(width: 420)
-        .frame(maxHeight: 560)
+        .fittedSheet(minWidth: 420, idealWidth: 480, minHeight: 360, idealHeight: 560)
         .task { await analyze() }
         .task(id: isImporting) {
             guard isImporting else { return }
@@ -65,21 +68,13 @@ struct DeeplinkImportSheet: View {
     private func form(for entry: BundleConnection) -> some View {
         let connection = entry.settings
         return Form {
-            Section {
-                HStack(spacing: 10) {
-                    ConnectionTile(
-                        type: DatabaseType(rawValue: connection.type),
-                        iconName: connection.iconName,
-                        identityColor: Self.displayColor(connection.color),
-                        size: 28
-                    )
-                    Text(DatabaseType(rawValue: connection.type).displayName)
-                        .font(.headline)
-                }
-            }
-
             Section(String(localized: "Connection")) {
                 TextField(String(localized: "Name"), text: $editableName)
+
+                LabeledContent(String(localized: "Type")) {
+                    Text(DatabaseType(rawValue: connection.type).displayName)
+                        .foregroundStyle(.secondary)
+                }
 
                 if let socketPath = Self.socketPath(connection) {
                     LabeledContent(String(localized: "Socket")) {
@@ -109,6 +104,8 @@ struct DeeplinkImportSheet: View {
                 }
             }
 
+            startupCommandsSection(connection)
+
             if let ssh = connection.sshConfig {
                 sshSection(ssh)
             }
@@ -123,8 +120,6 @@ struct DeeplinkImportSheet: View {
             }
 
             metadataSection(entry)
-
-            startupCommandsSection(connection)
 
             optionsSection(connection)
 
@@ -208,9 +203,11 @@ struct DeeplinkImportSheet: View {
         let shownAsSocket = Self.socketPath(connection) != nil
         let fields = (connection.additionalFields ?? [:]).filter { !shownAsSocket || $0.key != MySQLLocalSocket.fieldKey }
         if !fields.isEmpty {
+            // In the words the connection form uses, as the Team Library approval names them.
+            let traits = SyncApprovalLookup.live.traits(connection.type)
             Section(String(localized: "Driver Options")) {
                 ForEach(fields.keys.sorted(), id: \.self) { key in
-                    LabeledContent(key) {
+                    LabeledContent(SyncApprovalPresentation.driverLabel(key, traits: traits)) {
                         Text(fields[key] ?? "")
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)

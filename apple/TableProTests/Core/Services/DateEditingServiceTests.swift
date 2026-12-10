@@ -194,4 +194,24 @@ struct DateEditingServiceTests {
             timeZone: .gmt
         ) == "2024-03-14")
     }
+
+    // PostgreSQL reads a timestamptz written with no offset in the session's zone, not the zone it was picked in.
+    @Test("A new value for a column that stores a zone carries the offset it was picked in")
+    func defaultStringCarriesTheOffset() throws {
+        let zone = try #require(TimeZone(secondsFromGMT: 7 * 3_600))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let instant = try #require(calendar.date(from: DateComponents(year: 2_026, month: 12, day: 10, hour: 16, minute: 30)))
+        #expect(DateEditingService.defaultString(from: instant, columnType: .timestamp(rawType: "timestamptz"), timeZone: zone)
+            == "2026-12-10 16:30:00+07:00")
+        #expect(DateEditingService.defaultString(
+            from: instant,
+            columnType: .timestamp(rawType: "timestamp with time zone"),
+            timeZone: zone
+        ) == "2026-12-10 16:30:00+07:00")
+        #expect(DateEditingService.defaultString(from: instant, columnType: .timestamp(rawType: "timestamp"), timeZone: zone)
+            == "2026-12-10 16:30:00")
+        let west = try #require(TimeZone(secondsFromGMT: -(3 * 3_600 + 30 * 60)))
+        #expect(DateEditingService.offsetSuffix(for: west, at: instant) == "-03:30")
+    }
 }

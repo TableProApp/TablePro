@@ -16,14 +16,15 @@ use secrecy::{ExposeSecret as _, SecretString};
 use tablepro_cloud_api::v2::types;
 use tablepro_cloud_api::{ApiError, StepUpChallenge, dpop_nonce, dpop_nonce_challenge, read_capped};
 use tablepro_keys::dpop::{DpopRequest, proof as dpop_proof};
-use tablepro_keys::encoding::{AccountId, Origin, TeamId, Version};
+use tablepro_keys::encoding::{AccountId, KeyDeviceId, Origin, TeamId, Version};
 
 use crate::api::ids::{Cursor, DeviceRowId, ScopeName};
-use crate::api::scopes::ScopesAnswer;
+use crate::api::scopes::{ScopesAnswer, SignInMethod};
 use crate::api::transport::{
-    DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport, Transport,
-    TransportError,
+    ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport,
+    Transport, TransportError,
 };
+use crate::engine::Backoff;
 
 // A page stops at 4 MiB of records but never inside a change set, which can itself take a 4 MiB push and its 10,000
 // records' columns (0051, Limits; Pull), so a page is bounded well above both. A push's answer holds one outcome per
@@ -35,6 +36,36 @@ const DEVICE_PAGE: u32 = 200;
 const DEVICE_PAGES: usize = 10;
 const DPOP: &str = "DPoP";
 const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
+const IF_KEY_DEVICE: &str = "If-Key-Device";
+// Every `/v2/sync` call asks for personal records sealed (0114, Clients ask for sealed records).
+const SEALED_RECORDS: &str = "TablePro-Sealed-Records";
+const KEY_DEVICE: &str = "Key-Device";
+
+// A page or a push keeps going while its bytes move, so a slow link still syncs and a stalled one fails: its answer
+// starts within the first-byte time, each read of the answer comes within `idle_read` of the last, and the call ends
+// by `deadline` in place of the client's whole-call timeout (0105). A push's first byte waits on its upload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TransferBudget {
+    pub page_first_byte: Duration,
+    pub push_first_byte: Duration,
+    pub idle_read: Duration,
+    pub deadline: Duration,
+}
+
+impl TransferBudget {
+    pub const STANDARD: Self = Self {
+        page_first_byte: Duration::from_secs(30),
+        push_first_byte: Duration::from_secs(60),
+        idle_read: Duration::from_secs(30),
+        deadline: Duration::from_secs(10 * 60),
+    };
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Transfer {
+    Page,
+    Push,
+}
 
 // The sign-in a bearer is of.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,8 +152,12 @@ pub struct HttpTransport {
     binding: Binding,
     // The server's last `DPoP-Nonce`, which the next proof carries (RFC 9449 section 8).
     nonce: Mutex<Option<String>>,
+    // Until when the last 429's `Retry-After` holds every call: the limit counts all of the sign-in's `/v2` calls, so
+    // one call's 429 is every call's (0051, Rate limits).
+    held_until: Mutex<Option<tokio::time::Instant>>,
     // How long the scopes body, a pass's first call, waits for its answer to start.
     answer_within: Duration,
+    transfers: TransferBudget,
 }
 
 impl std::fmt::Debug for HttpTransport {
@@ -141,6 +176,7 @@ struct Call<'a> {
     headers: Vec<(&'static str, String)>,
     body: Option<Vec<u8>>,
     proof: Option<&'a DpopKey>,
+    transfer: Option<Transfer>,
 }
 
 impl HttpTransport {
@@ -152,7 +188,9 @@ impl HttpTransport {
             http,
             binding,
             nonce: Mutex::new(None),
+            held_until: Mutex::new(None),
             answer_within: tablepro_cloud_api::ANSWER_TIMEOUT,
+            transfers: TransferBudget::STANDARD,
         })
     }
 
@@ -162,12 +200,43 @@ impl HttpTransport {
         self
     }
 
+    #[must_use]
+    pub fn transferring_within(mut self, budget: TransferBudget) -> Self {
+        self.transfers = budget;
+        self
+    }
+
     pub fn binding(&self) -> &Binding {
         &self.binding
     }
 
     fn nonce(&self) -> MutexGuard<'_, Option<String>> {
         self.nonce.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn held_until(&self) -> MutexGuard<'_, Option<tokio::time::Instant>> {
+        self.held_until.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    // A call inside the hold answers the 429 again, with the wait left, and never reaches the server.
+    fn waited(&self) -> Result<(), TransportError> {
+        let now = tokio::time::Instant::now();
+        match *self.held_until() {
+            Some(until) if until > now => Err(TransportError::RateLimited {
+                retry_after_ms: Some(u64::try_from((until - now).as_millis()).unwrap_or(u64::MAX).max(1)),
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    // The scheduler's wait has the same cap, so a hold never outlasts the retry it gates.
+    fn hold(&self, retry_after_ms: u64) {
+        let wait = Duration::from_millis(retry_after_ms.min(Backoff::MAX_RETRY_AFTER_MS));
+        let until = tokio::time::Instant::now() + wait;
+        let mut held = self.held_until();
+        if held.is_none_or(|held| held < until) {
+            *held = Some(until);
+        }
     }
 
     async fn token(&self) -> Result<SecretString, TransportError> {
@@ -189,6 +258,9 @@ impl HttpTransport {
         }
         for (name, value) in &call.headers {
             request = request.header(*name, value);
+        }
+        if call.path.starts_with("/sync/") || call.path == "/sync" {
+            request = request.header(SEALED_RECORDS, "1");
         }
         if let Some(key) = call.proof {
             let nonce = self.nonce().clone();
@@ -217,11 +289,18 @@ impl HttpTransport {
                 .header(reqwest::header::CONTENT_TYPE, "application/json")
                 .body(body.clone());
         }
+        if call.transfer.is_some() {
+            request = request.timeout(self.transfers.deadline);
+        }
         Ok(request)
     }
 
     async fn send(&self, call: &Call<'_>) -> Result<(Response, SecretString), TransportError> {
-        self.send_within(call, None).await
+        let within = call.transfer.map(|transfer| match transfer {
+            Transfer::Page => self.transfers.page_first_byte,
+            Transfer::Push => self.transfers.push_first_byte,
+        });
+        self.send_within(call, within).await
     }
 
     // One retry with the server's nonce and one with a fresh token; a 401 after both ends the sign-in's calls. Every
@@ -235,6 +314,7 @@ impl HttpTransport {
     ) -> Result<(Response, SecretString), TransportError> {
         let (mut nonce_retried, mut token_retried) = (false, false);
         loop {
+            self.waited()?;
             let token = self.token().await?;
             let sent = self.request(call, &token)?.send();
             let sent = match within {
@@ -276,20 +356,45 @@ impl HttpTransport {
         let (status, headers) = (answer.status(), answer.headers().clone());
         let body = read_capped(answer, limit).await.map_err(|error| match error {
             ApiError::Unreachable(detail) => TransportError::Network { detail },
-            // Past the cap: a retry reads the same answer, so no status lets the scheduler try again.
-            _ => TransportError::Server {
-                status: 0,
-                code: "answer_too_large".to_owned(),
-                retry_after_ms: None,
-            },
+            _ => too_large_answer(),
         })?;
         Ok((status, headers, body))
+    }
+
+    async fn transfer_body(
+        &self,
+        mut answer: Response,
+        limit: usize,
+    ) -> Result<(StatusCode, HeaderMap, Vec<u8>), TransportError> {
+        let (status, headers) = (answer.status(), answer.headers().clone());
+        let idle = self.transfers.idle_read;
+        let mut body = Vec::new();
+        loop {
+            let read = tokio::time::timeout(idle, answer.chunk())
+                .await
+                .map_err(|_| TransportError::Network {
+                    detail: format!("the answer stopped for {idle:?}"),
+                })?;
+            let chunk = read.map_err(|error| TransportError::Network {
+                detail: tablepro_cloud_api::http_text(error),
+            })?;
+            let Some(chunk) = chunk else {
+                return Ok((status, headers, body));
+            };
+            if body.len() + chunk.len() > limit {
+                return Err(too_large_answer());
+            }
+            body.extend_from_slice(&chunk);
+        }
     }
 
     // A 2xx answer's body; any other status as its refusal.
     async fn answered(&self, call: &Call<'_>, limit: usize) -> Result<Vec<u8>, TransportError> {
         let (answer, token) = self.send(call).await?;
-        let (status, headers, body) = Self::body(answer, limit).await?;
+        let (status, headers, body) = match call.transfer {
+            Some(_) => self.transfer_body(answer, limit).await?,
+            None => Self::body(answer, limit).await?,
+        };
         if status.is_success() {
             Ok(body)
         } else {
@@ -307,8 +412,12 @@ impl HttpTransport {
         body: &[u8],
     ) -> TransportError {
         let error = errors::refusal(status, headers, body);
-        if error == TransportError::DeviceRemoved {
-            self.sign_in.device_removed(token).await;
+        match &error {
+            TransportError::DeviceRemoved => self.sign_in.device_removed(token).await,
+            TransportError::RateLimited {
+                retry_after_ms: Some(wait),
+            } => self.hold(*wait),
+            _ => {}
         }
         error
     }
@@ -318,6 +427,15 @@ impl HttpTransport {
             Proof::None => None,
             Proof::Dpop(key) => Some(key),
         }
+    }
+}
+
+// Past the cap: a retry reads the same answer, so no status lets the scheduler try again.
+fn too_large_answer() -> TransportError {
+    TransportError::Server {
+        status: 0,
+        code: "answer_too_large".to_owned(),
+        retry_after_ms: None,
     }
 }
 
@@ -355,6 +473,7 @@ impl Transport for HttpTransport {
             headers: Vec::new(),
             body: None,
             proof: Self::proof(&request.proof),
+            transfer: Some(Transfer::Page),
         };
         let body = self.answered(&call, PAGE_BYTES).await?;
         wire::page(&body).map_err(|_| errors::malformed(StatusCode::OK))
@@ -372,6 +491,7 @@ impl Transport for HttpTransport {
             headers: vec![(IDEMPOTENCY_KEY, key.0.clone())],
             body: Some(body),
             proof: Self::proof(&batch.proof),
+            transfer: Some(Transfer::Push),
         };
         let answer = self.answered(&call, ANSWER_BYTES).await?;
         let outcomes = wire::outcomes(&answer, &batch.changes).map_err(|_| errors::malformed(StatusCode::OK))?;
@@ -392,6 +512,7 @@ impl ServiceTransport for HttpTransport {
                 .collect(),
             body: None,
             proof: Self::proof(&proof),
+            transfer: None,
         };
         let (answer, token) = self.send_within(&call, Some(self.answer_within)).await?;
         let (status, headers, body) = Self::body(answer, ANSWER_BYTES).await?;
@@ -409,6 +530,7 @@ impl ServiceTransport for HttpTransport {
                 Ok(ScopesAnswer::Body {
                     body: Box::new(wire::scopes(parsed).map_err(|_| errors::malformed(status))?),
                     etag,
+                    served_to: SignInMethod::of_access_token(&token),
                 })
             }
             status => Err(self.refused(&token, status, &headers, &body).await),
@@ -423,6 +545,7 @@ impl ServiceTransport for HttpTransport {
             headers: Vec::new(),
             body: None,
             proof: Some(&proof),
+            transfer: None,
         };
         self.answered(&call, ANSWER_BYTES).await.map(|_| ())
     }
@@ -435,6 +558,7 @@ impl ServiceTransport for HttpTransport {
             headers: Vec::new(),
             body: Some(format!(r#"{{"version":{}}}"#, version.get()).into_bytes()),
             proof: Some(&proof),
+            transfer: None,
         };
         self.answered(&call, ANSWER_BYTES).await.map(|_| ())
     }
@@ -447,11 +571,17 @@ impl ServiceTransport for HttpTransport {
             headers: Vec::new(),
             body: None,
             proof: Some(&proof),
+            transfer: None,
         };
         self.answered(&call, ANSWER_BYTES).await.map(|_| ())
     }
 
-    async fn remove_device_row(&self, device: DeviceRowId, proof: DpopKey) -> Result<(), TransportError> {
+    async fn remove_device_row(
+        &self,
+        device: DeviceRowId,
+        expected: Option<KeyDeviceId>,
+        proof: DpopKey,
+    ) -> Result<ClearedKeyDevice, TransportError> {
         if !wire::device_row_ok(&device) {
             return Err(TransportError::ValidationFailed);
         }
@@ -459,11 +589,27 @@ impl ServiceTransport for HttpTransport {
             method: Method::DELETE,
             path: format!("/devices/{}", device.0),
             query: Vec::new(),
-            headers: Vec::new(),
+            headers: vec![(IF_KEY_DEVICE, wire::key_device_header(expected))],
             body: None,
             proof: Some(&proof),
+            transfer: None,
         };
-        self.answered(&call, ANSWER_BYTES).await.map(|_| ())
+        let (answer, token) = self.send(&call).await?;
+        let (status, headers, body) = Self::body(answer, ANSWER_BYTES).await?;
+        if !status.is_success() {
+            return Err(self.refused(&token, status, &headers, &body).await);
+        }
+        match headers.get(KEY_DEVICE) {
+            None => Ok(ClearedKeyDevice::NotSaid),
+            Some(value) => {
+                let cleared = value
+                    .to_str()
+                    .ok()
+                    .and_then(wire::cleared_key_device)
+                    .ok_or_else(|| errors::malformed(status))?;
+                Ok(ClearedKeyDevice::Said(cleared))
+            }
+        }
     }
 
     async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError> {
@@ -481,6 +627,7 @@ impl ServiceTransport for HttpTransport {
                 headers: Vec::new(),
                 body: None,
                 proof: None,
+                transfer: None,
             };
             let body = self.answered(&call, ANSWER_BYTES).await?;
             let (page, next) = wire::device_page(&body).map_err(|_| errors::malformed(StatusCode::OK))?;

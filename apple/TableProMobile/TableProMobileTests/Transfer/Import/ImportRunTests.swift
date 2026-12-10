@@ -385,6 +385,40 @@ struct ImportRunTests {
         #expect(try await driver.execute(query: "SELECT count(*) FROM t").rows.first?.first == "0")
     }
 
+    @Test("An import confirmed without proof is refused once the level asks for proof", arguments: [
+        SafeModeLevel.confirmWritesWithProof, .confirmAllWithProof
+    ])
+    func proofLevelAtAdmissionRefuses(_ live: SafeModeLevel) async throws {
+        let driver = try await database()
+        _ = try await driver.execute(query: "CREATE TABLE t (a INTEGER)")
+        let host = await FakeSessionHost(driver: driver)
+        await MainActor.run { host.admittedLevel = live }
+        let file = try staged("seed.sql", "INSERT INTO t VALUES (1);\n")
+        let confirmed = request(file, formatId: "sql").confirmed(under: .confirmWrites)
+        let run = ImportRun(request: confirmed, plugin: MobileImportFormats.sql, host: host)
+
+        await #expect(throws: MobileTransferRefusal.self) {
+            _ = try await run.run { _ in }
+        }
+        #expect(try await driver.execute(query: "SELECT count(*) FROM t").rows.first?.first == "0")
+    }
+
+    @Test("An import confirmed under a proof level runs at that level")
+    func proofLevelConfirmedRuns() async throws {
+        let driver = try await database()
+        _ = try await driver.execute(query: "CREATE TABLE t (a INTEGER)")
+        let host = await FakeSessionHost(driver: driver)
+        await MainActor.run { host.admittedLevel = .confirmAllWithProof }
+        let file = try staged("seed.sql", "INSERT INTO t VALUES (1);\n")
+        let confirmed = request(file, formatId: "sql").confirmed(under: .confirmAllWithProof)
+        let run = ImportRun(request: confirmed, plugin: MobileImportFormats.sql, host: host)
+
+        let outcome = try await run.run { _ in }
+
+        #expect(outcome.ending == .completed)
+        #expect(try await driver.execute(query: "SELECT count(*) FROM t").rows.first?.first == "1")
+    }
+
     @Test("A SQL file's temporary table is recorded on the session and the window follows where the file left it")
     func sqlFileSessionEffectsReachTheWindow() async throws {
         let driver = try await database()

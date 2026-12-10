@@ -90,6 +90,14 @@ enum ColumnType: Equatable, Sendable {
             || base == "TIME WITH TIME ZONE"
     }
 
+    // A value of this type names an instant, so text written for it carries the offset it was picked in.
+    var storesTimeZone: Bool {
+        guard isDateType, let raw = rawType?.uppercased() else { return false }
+        let base = raw.prefix { $0 != "(" }.trimmingCharacters(in: .whitespaces)
+        return base == "TIMESTAMPTZ" || base == "TIMETZ" || base == "DATETIMEOFFSET"
+            || base.hasSuffix(" WITH TIME ZONE") || raw.hasSuffix(" WITH TIME ZONE")
+    }
+
     var isLongText: Bool {
         guard let raw = rawType?.uppercased() else {
             return false
@@ -155,7 +163,7 @@ enum ColumnType: Equatable, Sendable {
     var hasEmptyValue: Bool {
         switch self {
         case .text(let rawType):
-            return !Self.nonCharacterTextTypes.contains(Self.baseTypeName(rawType))
+            return Self.isCharacterText(rawType)
         case .set, .blob:
             return true
         case .enumType(_, let values):
@@ -163,6 +171,35 @@ enum ColumnType: Equatable, Sendable {
         case .date, .timestamp, .datetime, .integer, .decimal, .boolean, .json, .spatial, .vector, .array:
             return false
         }
+    }
+
+    // Servers refuse the letters NULL in a typed column, coerce them or keep them as text, so typed there they mean NULL.
+    func readsAsNull(_ text: String) -> Bool {
+        guard !text.isEmpty else { return !hasEmptyValue }
+        let word = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard word.caseInsensitiveCompare("NULL") == .orderedSame else { return false }
+        return !holdsNullWord(text)
+    }
+
+    private func holdsNullWord(_ text: String) -> Bool {
+        switch self {
+        case .text(let rawType):
+            return Self.isCharacterText(rawType)
+        case .blob:
+            return true
+        // Labels not loaded yet cannot show that one spells NULL.
+        case .enumType(_, let values), .set(_, let values):
+            return values?.contains { $0 == text || $0.caseInsensitiveCompare("NULL") == .orderedSame } ?? false
+        // JSON's own `null` is a value, apart from SQL NULL; no other spelling parses as JSON.
+        case .json:
+            return text.trimmingCharacters(in: .whitespacesAndNewlines) == "null"
+        case .date, .timestamp, .datetime, .integer, .decimal, .boolean, .spatial, .vector, .array:
+            return false
+        }
+    }
+
+    private static func isCharacterText(_ rawType: String?) -> Bool {
+        !nonCharacterTextTypes.contains(baseTypeName(rawType))
     }
 
     // Filed under .text by the classifier, by name or as the fallback, yet none of them holds an empty string.
@@ -239,6 +276,13 @@ enum ColumnType: Equatable, Sendable {
         let modifier = rawType[rawType.index(after: open)..<close].trimmingCharacters(in: .whitespaces)
         guard let dimensions = Int(modifier), dimensions > 0 else { return nil }
         return dimensions
+    }
+
+    // The type as the server names it, which the inspector and the value popovers show; the generic word only where
+    // the driver reports none (Redis marks its own kinds).
+    var serverName: String {
+        guard let raw = rawType, !raw.isEmpty, !raw.hasPrefix("Redis") else { return badgeLabel }
+        return raw
     }
 
     var badgeLabel: String {

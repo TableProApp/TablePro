@@ -141,6 +141,24 @@ struct PendingChangeTriggerTests {
         #expect(switched != makeTrigger())
     }
 
+    // `hasDataChanges` stays true from the first staged row on, so the commit title's count needs its own fields.
+    @Test("Another staged row or column, or a switch to Structure, produces unequal triggers")
+    func countsAndTheViewChangeTheTrigger() {
+        var oneRow = makeTrigger(hasDataChanges: true)
+        oneRow.rowChangeCount = 1
+        var twoRows = oneRow
+        twoRows.rowChangeCount = 2
+        #expect(oneRow != twoRows)
+
+        var twoColumns = makeTrigger(hasStructureChanges: true)
+        twoColumns.structureChangeCount = 2
+        #expect(twoColumns != makeTrigger(hasStructureChanges: true))
+
+        var structure = makeTrigger()
+        structure.showsStructure = true
+        #expect(structure != makeTrigger())
+    }
+
     @Test("Same values are equal")
     func sameValuesAreEqual() {
         let truncate = TestFixtures.makeTableRef(name: "t1")

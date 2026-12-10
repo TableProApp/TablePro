@@ -41,7 +41,7 @@ internal struct ConnectionTile: View {
             .frame(width: size, height: size)
             .background {
                 RoundedRectangle(cornerRadius: ConnectionTileMetrics.cornerRadius(for: size), style: .continuous)
-                    .fill(fill)
+                    .fill(.quaternary)
             }
             .accessibilityHidden(true)
     }
@@ -56,16 +56,13 @@ internal struct ConnectionTile: View {
                 width: ConnectionTileMetrics.glyphSide(for: size),
                 height: ConnectionTileMetrics.glyphSide(for: size)
             )
-        if let identityColor {
-            image.foregroundStyle(Color.legibleForeground(on: identityColor.color))
-        } else {
-            image.selectionAwareTint(Color(nsColor: ConnectionTileMetrics.glyphColor(brand: NSColor(type.themeColor))))
-        }
+        image.selectionAwareTint(glyphColor)
     }
 
-    private var fill: AnyShapeStyle {
-        guard let identityColor else { return AnyShapeStyle(.quaternary) }
-        return AnyShapeStyle(identityColor.color)
+    // A connection's color tints its engine symbol on the neutral tile, never the tile itself.
+    private var glyphColor: Color {
+        if let identityColor { return identityColor.color }
+        return Color(nsColor: ConnectionTileMetrics.glyphColor(brand: NSColor(type.themeColor)))
     }
 }
 
@@ -118,17 +115,17 @@ internal struct WelcomeConnectionRow: View {
                     WelcomeConnectionAccessories(model: model)
                 }
 
-                if model.hasSecondLine {
-                    HStack(spacing: 8) {
-                        Text(model.detail)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Spacer(minLength: 6)
-                        WelcomeConnectionLabels(model: model)
-                    }
+                HStack(spacing: 8) {
+                    Text(model.detailLine)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 6)
+                    Text(model.labelsText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
             }
         }
         .padding(.trailing, 8)
@@ -144,7 +141,7 @@ private struct WelcomeConnectionAccessories: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            ConnectionEnvironmentLabel(environment: model.environment)
+            ConnectionEnvironmentLabel(environment: model.environment, safeMode: model.safeModeLevel)
 
             if model.isDriverRejected {
                 Image(systemName: "exclamationmark.triangle.fill")
@@ -154,11 +151,12 @@ private struct WelcomeConnectionAccessories: View {
                     .accessibilityLabel(String(localized: "Plugin not loaded"))
             }
 
+            // Not an iCloud symbol: those may only stand for iCloud, and the flag means the same on TablePro Sync.
             if model.isLocalOnly {
-                Image(systemName: "icloud.slash")
+                Image(systemName: "laptopcomputer")
                     .imageScale(.small)
                     .foregroundStyle(.secondary)
-                    .help(String(localized: "Local only, not synced to iCloud"))
+                    .help(WelcomeRowPresentation.localOnlyNote)
                     .accessibilityLabel(String(localized: "Local only"))
             }
 
@@ -167,45 +165,27 @@ private struct WelcomeConnectionAccessories: View {
     }
 }
 
-private struct WelcomeConnectionLabels: View {
-    let model: WelcomeConnectionRowModel
-
-    var body: some View {
-        HStack(spacing: 8) {
-            if let group = model.groupLabel {
-                ConnectionSymbolLabel(label: group)
-            }
-            ForEach(model.tags, id: \.self) { tag in
-                ConnectionSymbolLabel(label: tag)
-            }
-            if model.hiddenTagCount > 0 {
-                Text(String(format: String(localized: "+%lld"), Int64(model.hiddenTagCount)))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .fixedSize()
-    }
-}
-
 internal struct ConnectionEnvironmentLabel: View {
-    let environment: ConnectionEnvironment
+    let badge: ConnectionEnvironmentBadge?
+
+    init(environment: ConnectionEnvironment, safeMode: SafeModeLevel) {
+        badge = ConnectionEnvironmentBadge(environment: environment, safeMode: safeMode)
+    }
 
     var body: some View {
-        if let symbolName = environment.symbolName, let spokenName = environment.accessibilityName {
+        if let badge {
             HStack(spacing: 3) {
-                Image(systemName: symbolName)
+                Image(systemName: badge.safeModeSymbol)
                     .imageScale(.small)
-                    .selectionAwareTint(environment.tint)
                     .accessibilityHidden(true)
-                Text(environment.displayName)
+                Text(badge.title)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+            .foregroundStyle(.secondary)
             .fixedSize()
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(spokenName))
+            .accessibilityLabel(Text(badge.accessibilityLabel))
         }
     }
 }

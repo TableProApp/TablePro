@@ -34,8 +34,7 @@ internal enum PhpParseResult: Equatable {
 internal struct PhpViewerView: View {
     @ObservedObject private var themeEngine = ThemeEngine.shared
     let rawValue: String
-    var onDismiss: (() -> Void)?
-    var onPopOut: ((String) -> Void)?
+    let chrome: ValueViewChrome
 
     @State private var viewMode: PhpViewMode = .tree
     @State private var parseResult: PhpParseResult = .idle
@@ -43,54 +42,67 @@ internal struct PhpViewerView: View {
 
     init(
         rawValue: String,
-        onDismiss: (() -> Void)? = nil,
-        onPopOut: ((String) -> Void)? = nil,
+        chrome: ValueViewChrome = .bare,
         initialViewMode: PhpViewMode = .tree,
         initialParseResult: PhpParseResult = .idle
     ) {
         self.rawValue = rawValue
-        self.onDismiss = onDismiss
-        self.onPopOut = onPopOut
+        self.chrome = chrome
         _viewMode = State(initialValue: initialViewMode)
         _parseResult = State(initialValue: initialParseResult)
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            viewerToolbar
-            Divider()
+        chromed
+            .task(id: rawValue) {
+                await loadParse()
+            }
+    }
+
+    static var modeTitles: [String] {
+        [String(localized: "Tree"), String(localized: "Raw")]
+    }
+
+    @ViewBuilder
+    private var chromed: some View {
+        switch chrome {
+        case .bare:
+            VStack(spacing: 0) {
+                HStack {
+                    modePicker
+                    Spacer()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                viewerContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        case let .popover(heading, onOpenInWindow):
+            PopoverEditorShell(heading, onOpenInWindow: onOpenInWindow.map { open in { open(rawValue) } }) {
+                modePicker
+            } content: {
+                viewerContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        case .window(let modes):
             viewerContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .task(id: rawValue) {
-            await loadParse()
+                .onReceive(modes) { index in
+                    let mode = PhpViewMode.allCases.indices.contains(index) ? PhpViewMode.allCases[index] : .tree
+                    if mode != viewMode { viewMode = mode }
+                }
         }
     }
 
-    // MARK: - Toolbar
-
-    private var viewerToolbar: some View {
-        HStack(spacing: 8) {
-            Picker("View Mode", selection: $viewMode) {
-                Text(String(localized: "Tree")).tag(PhpViewMode.tree)
-                Text(String(localized: "Raw")).tag(PhpViewMode.raw)
-            }
-            .viewSwitcherStyle()
-            .labelsHidden()
-            .fixedSize()
-            .accessibilityIdentifier("php-viewer-mode-picker")
-            Spacer()
-            if let onPopOut {
-                Button { onPopOut(rawValue) } label: {
-                    Image(systemName: "arrow.up.forward.app")
-                }
-                .buttonStyle(.borderless)
-                .help(String(localized: "Open in Window"))
-                .accessibilityLabel(String(localized: "Open in Window"))
-            }
+    private var modePicker: some View {
+        Picker("View Mode", selection: $viewMode) {
+            Text(String(localized: "Tree")).tag(PhpViewMode.tree)
+            Text(String(localized: "Raw")).tag(PhpViewMode.raw)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .viewSwitcherStyle()
+        .labelsHidden()
+        .fixedSize()
+        .accessibilityIdentifier("php-viewer-mode-picker")
     }
 
     // MARK: - Content

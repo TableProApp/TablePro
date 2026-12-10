@@ -74,7 +74,7 @@ internal struct EtcdFilterRefusal: Error, Equatable, PluginDriverError {
 
     static func invalidPattern(_ pattern: String) -> EtcdFilterRefusal {
         EtcdFilterRefusal(pluginErrorMessage: String(
-            format: String(localized: "'%@' is not a valid regular expression."), pattern
+            format: String(localized: "“%@” is not a valid regular expression."), pattern
         ))
     }
 }

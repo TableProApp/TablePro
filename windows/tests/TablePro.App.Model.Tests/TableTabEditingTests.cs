@@ -95,6 +95,19 @@ public sealed class TableTabEditingTests
     }
 
     [Fact]
+    public void TheServerIsTheOneTheConnectionReachesNow()
+    {
+        var upgraded = new ServerIdentity("PostgreSQL", "17.2", "17.2 (Debian 17.2-1.pgdg120+1)", ServerKind.Server);
+
+        var before = _tab.Server;
+        _session.Server = upgraded;
+
+        Assert.NotNull(before);
+        Assert.Equal(ServerKind.Library, before.Kind);
+        Assert.Same(upgraded, _tab.Server);
+    }
+
+    [Fact]
     public async Task AnEditTheCoreRefusesIsNotKeptAndSaysWhy()
     {
         var failure = Errors.Of("edit.invalid_integer");

@@ -239,6 +239,17 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
 
     var serverVersion: String? { lock.withLock { _serverVersion } }
 
+    var serverIdentity: PluginServerIdentity? {
+        serverVersion.map(Self.identity(versionText:))
+    }
+
+    // `version()` is four numbers, which a vendor build can follow with its own name: "23.8.11.29.altinitystable".
+    static func identity(versionText: String) -> PluginServerIdentity {
+        let version = ClickHouseServerVersion(versionText).map { $0.components.map(String.init).joined(separator: ".") }
+        let reported = versionText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return PluginServerIdentity(product: "ClickHouse", version: version, report: reported == version ? nil : reported)
+    }
+
     var serverProfile: ClickHouseServerProfile {
         get { lock.withLock { _serverProfile } }
         set { lock.withLock { _serverProfile = newValue } }
@@ -664,26 +675,35 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
         readOnly: ClickHouseReadOnlyReason?,
         byteLimit: Int?
     ) async throws -> PluginQueryResult {
+        // The read runs in a task of its own, which this one's cancellation reaches only once the stream is abandoned,
+        // so a Stop reaches its request through the box instead, whether or not the request exists yet.
+        try Task.checkCancellation()
         let started = Date()
         let isOutputCut = OSAllocatedUnfairLock(initialState: false)
-        let stream = PluginRowStream.make { continuation, abort in
-            let streamTask = Task {
-                do {
-                    try await self.performBoundedStreamRows(
-                        query: query,
-                        rowCap: rowCap,
-                        readOnly: readOnly,
-                        byteLimit: byteLimit,
-                        isOutputCut: isOutputCut,
-                        continuation: continuation
-                    )
-                } catch {
-                    continuation.finish(throwing: error)
+        let requestBox = PluginURLSessionTaskBox()
+        let result = try await withTaskCancellationHandler {
+            let stream = PluginRowStream.make { continuation, abort in
+                let streamTask = Task {
+                    do {
+                        try await self.performBoundedStreamRows(
+                            query: query,
+                            rowCap: rowCap,
+                            readOnly: readOnly,
+                            byteLimit: byteLimit,
+                            isOutputCut: isOutputCut,
+                            requestBox: requestBox,
+                            continuation: continuation
+                        )
+                    } catch {
+                        continuation.finish(throwing: error)
+                    }
                 }
+                abort.onAbort { streamTask.cancel() }
             }
-            abort.onAbort { streamTask.cancel() }
+            return try await PluginBoundedStream.collect(stream, rowCap: rowCap, startedAt: started)
+        } onCancel: {
+            requestBox.cancel()
         }
-        let result = try await PluginBoundedStream.collect(stream, rowCap: rowCap, startedAt: started)
         guard isOutputCut.withLock({ $0 }) else { return result }
         return PluginQueryResult(
             columns: result.columns,
@@ -701,6 +721,7 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
         readOnly: ClickHouseReadOnlyReason?,
         byteLimit: Int?,
         isOutputCut: OSAllocatedUnfairLock<Bool>,
+        requestBox: PluginURLSessionTaskBox,
         continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation
     ) async throws {
         let queryId = UUID().uuidString
@@ -722,6 +743,7 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
                     rowLimit: min(PluginRowBatcher.defaultRowLimit, rowCap + 1),
                     boundedOutputCut: isOutputCut,
                     byteLimit: byteLimit,
+                    requestBox: requestBox,
                     sink: .stream(continuation)
                 )
             } catch {
@@ -745,6 +767,7 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
         rowLimit: Int,
         boundedOutputCut: OSAllocatedUnfairLock<Bool>? = nil,
         byteLimit: Int? = nil,
+        requestBox: PluginURLSessionTaskBox? = nil,
         sink: ClickHouseRowSink
     ) async throws {
         var decoder = ClickHouseTabSeparatedRowDecoder()
@@ -784,7 +807,7 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
             return false
         }
 
-        let chunks = ClickHouseHTTPChunks(session: session, request: request)
+        let chunks = ClickHouseHTTPChunks(session: session, request: request, requestBox: requestBox)
         do {
             try await chunks.forEachChunk { chunk in
                 try Task.checkCancellation()

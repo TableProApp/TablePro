@@ -10,6 +10,10 @@ const VERSION: u32 = 1;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct AccountFile {
     pub device_id: Option<String>,
+    // The install ID the device registered with (core ADR 0097). None for a row registered without one, which
+    // registers again once the server takes one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install_id: Option<String>,
     // The last entitlement's sub, kept once it expires or a refresh is refused, so an offline file
     // of another account is refused then too.
     #[serde(default)]
@@ -106,6 +110,7 @@ mod tests {
         let path = dir.path().join("state").join("account.json");
         let file = AccountFile {
             device_id: Some("dev_01k8d6wpggfd68tbhz818p4ww4".to_owned()),
+            install_id: Some("ee7300254fff778d3983d41cd5876480cb87bb6a295be376da076ecc7b2751a4".to_owned()),
             account_id: Some("acct_01k8d6wk00f8xsr79e7x052rkk".to_owned()),
             entitlement: Some("header.payload.signature".to_owned()),
             offline_only: false,
@@ -137,6 +142,7 @@ mod tests {
         let file = read(&path).await.expect("read").expect("a file");
 
         assert_eq!(file.device_id.as_deref(), Some("dev_x"));
+        assert_eq!(file.install_id, None);
         assert_eq!(file.account_id, None);
         assert!(!file.offline_only);
         assert_eq!((file.server, file.license), (None, None));

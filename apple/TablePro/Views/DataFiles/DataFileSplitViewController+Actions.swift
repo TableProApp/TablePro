@@ -13,7 +13,7 @@ struct DataFileMenuValidation {
     var state: NSControl.StateValue?
 }
 
-extension DataFileSplitViewController {
+extension DataFileSplitViewController: RowDeleteCommandResponding {
     @objc func addRow(_ sender: Any?) {
         controller.appendRow()
     }
@@ -26,7 +26,7 @@ extension DataFileSplitViewController {
         controller.insertRow(anchoredAtPageRow: anchorRow(from: sender, below: true), below: true)
     }
 
-    @objc func dataFileDeleteSelectedRows(_ sender: Any?) {
+    @objc func deleteSelectedRows(_ sender: Any?) {
         deleteRows(controller.selectedRowIndices)
     }
 
@@ -170,12 +170,15 @@ extension DataFileSplitViewController {
     }
 
     func presentSetCellsToValue(_ target: DataFileCellTarget) {
-        SetCellsToValuePrompt.present(
-            informative: String(localized: "Every targeted cell gets this value."),
-            window: view.window
-        ) { [weak self] value in
-            guard let value else { return }
-            self?.controller.applyCleanup(.setValue(value), target: target, actionName: String(localized: "Set Cells to Value"))
+        guard let window = view.window else { return }
+        let request = SetValueRequest(
+            lead: String(localized: "Every targeted cell gets this value."),
+            detail: nil,
+            choices: [.value],
+            editor: .text
+        )
+        SetValueSheetPresenter.present(request, on: window) { [weak self] _, value in
+            self?.controller.applyCleanup(.setValue(value), target: target, actionName: String(localized: "Set Value"))
         }
     }
 
@@ -225,7 +228,9 @@ extension DataFileSplitViewController {
     }
 
     func clickedColumn(from sender: Any?) -> TabularColumnID? {
-        (sender as? NSMenuItem)?.representedObject as? TabularColumnID
+        let represented = (sender as? NSMenuItem)?.representedObject
+        if let column = represented as? TabularColumnID { return column }
+        return (represented as? DataFileCaseAssignment)?.column
     }
 
     func targetColumns(from sender: Any?) -> [TabularColumnID] {
@@ -250,8 +255,10 @@ extension DataFileSplitViewController {
         return below ? controller.selectedRowIndices.max() : controller.selectedRowIndices.min()
     }
 
-    func validation(for action: Selector?) -> DataFileMenuValidation? {
+    // A header menu item carries the column it was opened on, which is the column it acts on, selected or not.
+    func validation(for action: Selector?, sender: Any? = nil) -> DataFileMenuValidation? {
         guard let action else { return nil }
+        let clicked = clickedColumn(from: sender)
         let editable = controller.isEditable && !controller.isBusy
         let loaded = controller.loadState == .loaded
         switch action {
@@ -260,17 +267,17 @@ extension DataFileSplitViewController {
         case #selector(addRow(_:)), #selector(dataFileInsertRowAbove(_:)), #selector(dataFileInsertRowBelow(_:)),
              #selector(dataFileInsertColumnLeft(_:)), #selector(dataFileInsertColumnRight(_:)):
             return DataFileMenuValidation(isEnabled: editable && !controller.columnNames.ids.isEmpty)
-        case #selector(dataFileDeleteSelectedRows(_:)):
+        case #selector(deleteSelectedRows(_:)):
             return DataFileMenuValidation(isEnabled: editable && !controller.selectedRowIndices.isEmpty)
         case #selector(dataFileRenameColumn(_:)), #selector(dataFileDeleteColumn(_:)), #selector(dataFileSplitColumn(_:)),
              #selector(dataFileReplaceInColumn(_:)):
-            return DataFileMenuValidation(isEnabled: editable && !targetColumns(from: nil).isEmpty)
+            return DataFileMenuValidation(isEnabled: editable && !targetColumns(from: sender).isEmpty)
         case #selector(dataFileMergeColumns(_:)):
-            let index = targetColumns(from: nil).first.flatMap { controller.columnNames.index(of: $0) }
+            let index = targetColumns(from: sender).first.flatMap { controller.columnNames.index(of: $0) }
             return DataFileMenuValidation(isEnabled: editable && index.map { $0 + 1 < controller.columnNames.count } == true)
         case #selector(dataFileFillDown(_:)), #selector(dataFileSetCellsToValue(_:)), #selector(dataFileTrimWhitespace(_:)),
              #selector(dataFileChangeCase(_:)):
-            return DataFileMenuValidation(isEnabled: editable && controller.cellTarget() != nil)
+            return DataFileMenuValidation(isEnabled: editable && controller.cellTarget(explicitColumn: clicked) != nil)
         case #selector(dataFileRemoveDuplicates(_:)):
             return DataFileMenuValidation(isEnabled: editable && controller.visibleRowCount > 1)
         case #selector(dataFileToggleHeaderRow(_:)):
@@ -281,7 +288,7 @@ extension DataFileSplitViewController {
         case #selector(dataFileShowProperties(_:)):
             return DataFileMenuValidation(isEnabled: loaded && controller.kind?.format == .delimited && !controller.isBusy)
         case #selector(dataFileShowStatistics(_:)), #selector(dataFileHideColumn(_:)):
-            return DataFileMenuValidation(isEnabled: loaded && !targetColumns(from: nil).isEmpty)
+            return DataFileMenuValidation(isEnabled: loaded && !targetColumns(from: sender).isEmpty)
         case #selector(dataFileShowAllColumns(_:)):
             return DataFileMenuValidation(isEnabled: !controller.columnLayout.hiddenColumns.isEmpty)
         case #selector(performFind(_:)), #selector(findNext(_:)), #selector(findPrevious(_:)),

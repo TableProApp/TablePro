@@ -449,6 +449,21 @@ struct FilterSettingsStorageTests {
         ))
     }
 
+    @Test("A new install starts filters on Conditions with contains; a saved Raw SQL and equals stay as chosen")
+    func newInstallStartsOnConditions() throws {
+        let (fresh, freshDirectory) = makeStorage()
+        defer { try? FileManager.default.removeItem(at: freshDirectory) }
+        #expect(fresh.settings.defaultColumn == .primaryKey)
+        #expect(fresh.settings.defaultOperator == .contains)
+
+        let (chosen, chosenDirectory) = try storage(reading: """
+        {"defaultColumn":"rawSQL","defaultOperator":"equal","restoreBehavior":"restoreAndApply","alwaysShowPanel":false}
+        """)
+        defer { try? FileManager.default.removeItem(at: chosenDirectory) }
+        #expect(chosen.settings.defaultColumn == .rawSQL)
+        #expect(chosen.settings.defaultOperator == .equal)
+    }
+
     @Test("An order this build does not know keeps every other filter setting")
     func unknownColumnOrderKeepsOtherSettings() throws {
         let (storage, directory) = try storage(reading: """

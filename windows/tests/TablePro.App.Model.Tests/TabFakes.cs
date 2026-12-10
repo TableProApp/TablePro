@@ -173,6 +173,8 @@ internal sealed class FakeSession : ITabSession
 
     public string? Database { get; set; }
 
+    public ServerIdentity? Server { get; set; } = new("SQLite", "3.53.4", null, ServerKind.Library);
+
     // What GetDatabasesAsync lists.
     public List<SchemaEntry> ServerDatabases { get; } = [];
 
@@ -599,6 +601,8 @@ internal sealed class FakeResults : IResultsView
 
     public ResultSet? ShownSet => null;
 
+    public long? SizeLimit { get; private set; }
+
     public bool SortsHeldRows { get; set; } = true;
 
     public event EventHandler? ShownSetChanged;
@@ -614,6 +618,7 @@ internal sealed class FakeResults : IResultsView
         ResultSetCount = 0;
         Outcome = null;
         RowsAffected = null;
+        SizeLimit = null;
         long? rows = null;
         await foreach (var queryEvent in run.ReadEventsAsync(cancellationToken))
         {
@@ -625,6 +630,9 @@ internal sealed class FakeResults : IResultsView
                     break;
                 case QueryEvent.ResultSetFinished ended:
                     rows ??= ended.RowCount;
+                    break;
+                case QueryEvent.ByteLimitReached bytes:
+                    SizeLimit ??= bytes.LimitBytes;
                     break;
                 case QueryEvent.CommandCompleted { RowsAffected: { } affected }:
                     RowsAffected = (RowsAffected ?? 0) + affected;
@@ -669,7 +677,7 @@ internal sealed class FakeResults : IResultsView
         }
     }
 
-    public Task<bool> SortHeldRowsAsync(GridSort sort)
+    public Task<bool> SortHeldRowsAsync(GridSort sort, CancellationToken cancellationToken)
     {
         Shown.Add("sort held");
         if (SortsHeldRows)

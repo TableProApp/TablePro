@@ -15,6 +15,7 @@ final class SnowflakePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private let lock = NSLock()
     private var _connection: SnowflakeConnection?
     private var _serverVersion: String?
+    private var _currentVersion: String?
     private var resolvedSchemaCache: [String: String] = [:]
     private var columnTypeCache: [String: [String: String]] = [:]
 
@@ -55,15 +56,19 @@ final class SnowflakePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     var supportsSchemas: Bool { true }
     var supportsTransactions: Bool { true }
     var serverVersion: String? { lock.withLock { _serverVersion } }
+
+    var serverIdentity: PluginServerIdentity? {
+        lock.withLock { _serverVersion == nil ? nil : PluginServerIdentity(product: "Snowflake", version: _currentVersion) }
+    }
     var currentSchema: String? { connection?.currentSchema }
     var parameterStyle: ParameterStyle { .questionMark }
     var requiresBackslashEscapingInLiterals: Bool { true }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
-        guard !parameters.isEmpty else { return try await execute(query: query) }
+        guard !parameters.isEmpty else { return try await run(query, singleStatement: false, kind: .user) }
         guard let conn = connection else { throw SnowflakeError.notConnected }
         let startTime = Date()
-        let result = try await conn.query(query, parameters: parameters, owner: queryOwner)
+        let result = try await conn.query(query, parameters: parameters, owner: queryOwner, kind: .user)
         return PluginQueryResult(
             columns: result.columns.map(\.name),
             columnTypeNames: result.columns.map(SnowflakeTypeMapper.displayType),
@@ -91,15 +96,20 @@ final class SnowflakePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
         lock.withLock { _connection = conn }
 
-        if let known = conn.serverVersion {
-            lock.withLock { _serverVersion = known }
+        if let known = conn.currentVersion {
+            lock.withLock {
+                _currentVersion = known
+                _serverVersion = "Snowflake \(known)"
+            }
             return
         }
         if let result = try? await conn.query("SELECT CURRENT_VERSION()", owner: queryOwner),
            let first = result.rows.first?.first, case .text(let version) = first {
-            let serverVersion = "Snowflake \(version)"
-            conn.serverVersion = serverVersion
-            lock.withLock { _serverVersion = serverVersion }
+            conn.currentVersion = version
+            lock.withLock {
+                _currentVersion = version
+                _serverVersion = "Snowflake \(version)"
+            }
         } else {
             lock.withLock { _serverVersion = "Snowflake" }
         }
@@ -123,14 +133,22 @@ final class SnowflakePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     // MARK: - Transactions
 
+    // The host ends a transaction through these, after a Stop too, so a Stop never aborts the COMMIT or ROLLBACK.
     func beginTransaction() async throws { _ = try await execute(query: "BEGIN") }
-    func commitTransaction() async throws { _ = try await execute(query: "COMMIT") }
-    func rollbackTransaction() async throws { _ = try await execute(query: "ROLLBACK") }
+    func commitTransaction() async throws { _ = try await run("COMMIT", singleStatement: false, kind: .cleanup) }
+    func rollbackTransaction() async throws { _ = try await run("ROLLBACK", singleStatement: false, kind: .cleanup) }
 
     // MARK: - Query Execution
 
     func execute(query: String) async throws -> PluginQueryResult {
-        try await run(query, singleStatement: false)
+        try await run(query, singleStatement: false, kind: .app)
+    }
+
+    func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
+        let kind = SnowflakeRequestStops.Kind(
+            isUserStatement: context.isUserStatement, isHostCleanup: context.isHostCleanup
+        )
+        return try await run(query, singleStatement: false, kind: kind)
     }
 
     // The host sends a user's statements one at a time, so the server holds each request to one statement.
@@ -139,7 +157,7 @@ final class SnowflakePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         if let parameters, !parameters.isEmpty {
             raw = try await executeParameterized(query: query, parameters: parameters)
         } else {
-            raw = try await run(query, singleStatement: true)
+            raw = try await run(query, singleStatement: true, kind: .user)
         }
         guard let cap = rowCap, cap > 0, raw.rows.count > cap else { return raw }
         return PluginQueryResult(
@@ -153,10 +171,14 @@ final class SnowflakePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         )
     }
 
-    private func run(_ query: String, singleStatement: Bool) async throws -> PluginQueryResult {
+    private func run(
+        _ query: String,
+        singleStatement: Bool,
+        kind: SnowflakeRequestStops.Kind
+    ) async throws -> PluginQueryResult {
         guard let conn = connection else { throw SnowflakeError.notConnected }
         let startTime = Date()
-        let result = try await conn.query(query, owner: queryOwner, singleStatement: singleStatement)
+        let result = try await conn.query(query, owner: queryOwner, singleStatement: singleStatement, kind: kind)
         let executionTime = Date().timeIntervalSince(startTime)
 
         if result.columns.isEmpty {
@@ -308,13 +330,15 @@ final class SnowflakePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
         guard let nameIndex = columnIndex(of: "name", in: result) else { return [] }
         let kindIndex = columnIndex(of: "kind", in: result)
+        let commentIndex = columnIndex(of: "comment", in: result)
         return result.rows.compactMap { row in
             guard let name = Self.text(row, nameIndex) else { return nil }
             let kind = kindIndex.flatMap { Self.text(row, $0) } ?? "TABLE"
             return PluginTableInfo(
                 name: name,
                 type: SnowflakeSchemaQueries.objectType(forKind: kind),
-                schema: targetSchema
+                schema: targetSchema,
+                comment: commentIndex.flatMap { Self.text(row, $0) }?.nilIfEmpty
             )
         }.sorted { $0.name < $1.name }
     }

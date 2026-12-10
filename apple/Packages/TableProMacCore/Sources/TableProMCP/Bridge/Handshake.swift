@@ -16,9 +16,9 @@ public enum MCPHandshakeAcquisitionError: Error, LocalizedError, Equatable {
         case .timeout(let lastFailure):
             return "Timed out waiting for a trusted TablePro MCP handshake (\(lastFailure))"
         case .serverTurnedOff:
-            return "The TablePro MCP server is turned off. Turn it on in TablePro under Settings > MCP."
+            return "The TablePro MCP server is turned off. Turn it on in TablePro under Settings > AI."
         case .serverFailedToStart:
-            return "The TablePro MCP server is turned on but failed to start. Open Settings > MCP in TablePro to see why and try again."
+            return "The TablePro MCP server is turned on but failed to start. Open Settings > AI in TablePro to see why and try again."
         }
     }
 }

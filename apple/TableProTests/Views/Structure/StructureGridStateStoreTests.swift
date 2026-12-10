@@ -183,6 +183,20 @@ struct StructureGridStateStoreTests {
         )
     }
 
+    // Hidden columns are stored by title, so the column once titled Nullable stays hidden as Allow NULL.
+    @Test("A column hidden under its old title stays hidden after the rename, and nothing is written on load")
+    func renamedTitleStaysHidden() {
+        let key = StructureGridStateStore.hiddenColumnsKey(.columns)
+        suite.defaults.set([String(localized: "Nullable"), StructureColumnField.comment.displayName], forKey: key)
+
+        let store = StructureGridStateStore(section: .columns, defaults: suite.defaults)
+
+        #expect(store.columnLayout.hiddenColumns == [
+            StructureColumnField.nullable.displayName, StructureColumnField.comment.displayName,
+        ])
+        #expect(suite.defaults.stringArray(forKey: key)?.contains(String(localized: "Nullable")) == true)
+    }
+
     @Test("Showing every column is kept too, so the defaults do not come back")
     func showingEveryColumnPersists() {
         let store = StructureGridStateStore(section: .columns, defaults: suite.defaults)

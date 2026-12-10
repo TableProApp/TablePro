@@ -5,11 +5,7 @@
 
 import Foundation
 
-/// How the forwarding process is described.
-///
-/// A preset carries parameters rather than a command line, so the argument vector it produces is
-/// fixed and nothing a field holds can become a flag. `.custom` is the only method that stores a
-/// command the user wrote.
+// A preset holds parameters, not a command line; only `.custom` stores a command the user wrote.
 enum TunnelCommandMethod: String, CaseIterable, Identifiable, Codable, Sendable {
     case kubectl
     case awsSSM
@@ -34,6 +30,21 @@ enum TunnelCommandMethod: String, CaseIterable, Identifiable, Codable, Sendable 
     }
 }
 
+// A tag target is looked up at each tunnel start, so a replaced instance is found without editing the connection.
+enum SSMTargetKind: String, CaseIterable, Identifiable, Codable, Sendable {
+    case instance
+    case tag
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .instance: return String(localized: "Instance ID")
+        case .tag: return String(localized: "Tag")
+        }
+    }
+}
+
 struct TunnelCommandConfiguration: Codable, Hashable, Sendable {
     var method: TunnelCommandMethod = .kubectl
     var command: String = ""
@@ -41,12 +52,40 @@ struct TunnelCommandConfiguration: Codable, Hashable, Sendable {
     var kubernetesNamespace: String = ""
     var kubernetesResource: String = ""
     var kubernetesContext: String = ""
+    var awsTargetKind: SSMTargetKind = .instance
     var awsTarget: String = ""
+    var awsTagKey: String = ""
+    var awsTagValue: String = ""
     var awsProfile: String = ""
     var awsRegion: String = ""
 
     var isValid: Bool {
         TunnelCommandBuilder.validationIssues(for: self).isEmpty
+    }
+
+    // What a save or an export keeps: another method's fields would otherwise ride along unseen.
+    var normalized: TunnelCommandConfiguration {
+        var kept = TunnelCommandConfiguration(method: method, executablePath: executablePath)
+        switch method {
+        case .custom:
+            kept.command = command
+        case .kubectl:
+            kept.kubernetesNamespace = kubernetesNamespace
+            kept.kubernetesResource = kubernetesResource
+            kept.kubernetesContext = kubernetesContext
+        case .awsSSM:
+            kept.awsTargetKind = awsTargetKind
+            switch awsTargetKind {
+            case .instance:
+                kept.awsTarget = awsTarget
+            case .tag:
+                kept.awsTagKey = awsTagKey
+                kept.awsTagValue = awsTagValue
+            }
+            kept.awsProfile = awsProfile
+            kept.awsRegion = awsRegion
+        }
+        return kept
     }
 }
 
@@ -54,7 +93,7 @@ extension TunnelCommandConfiguration {
     private enum CodingKeys: String, CodingKey {
         case method, command, executablePath
         case kubernetesNamespace, kubernetesResource, kubernetesContext
-        case awsTarget, awsProfile, awsRegion
+        case awsTargetKind, awsTarget, awsTagKey, awsTagValue, awsProfile, awsRegion
     }
 
     init(from decoder: Decoder) throws {
@@ -65,7 +104,12 @@ extension TunnelCommandConfiguration {
         kubernetesNamespace = try container.decodeIfPresent(String.self, forKey: .kubernetesNamespace) ?? ""
         kubernetesResource = try container.decodeIfPresent(String.self, forKey: .kubernetesResource) ?? ""
         kubernetesContext = try container.decodeIfPresent(String.self, forKey: .kubernetesContext) ?? ""
+        // A kind a newer build added reads as an instance target, so the rest of the connection still opens.
+        awsTargetKind = try container.decodeIfPresent(String.self, forKey: .awsTargetKind)
+            .flatMap(SSMTargetKind.init(rawValue:)) ?? .instance
         awsTarget = try container.decodeIfPresent(String.self, forKey: .awsTarget) ?? ""
+        awsTagKey = try container.decodeIfPresent(String.self, forKey: .awsTagKey) ?? ""
+        awsTagValue = try container.decodeIfPresent(String.self, forKey: .awsTagValue) ?? ""
         awsProfile = try container.decodeIfPresent(String.self, forKey: .awsProfile) ?? ""
         awsRegion = try container.decodeIfPresent(String.self, forKey: .awsRegion) ?? ""
     }

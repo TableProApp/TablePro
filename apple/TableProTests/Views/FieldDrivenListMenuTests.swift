@@ -11,8 +11,7 @@ import Testing
 struct FieldDrivenListMenuTests {
     private static let rowCount = 3
 
-    /// Stands in for the coordinator: row 0 is a section header and carries no menu, row 1 is an
-    /// item, and row 2 belongs to a list that supplies no menu items at all.
+    // Row 0 is a section header with no menu, row 1 an item, row 2 a row whose list supplies no menu items.
     private final class Provider: NSObject, NSTableViewDelegate, FieldDrivenMenuProviding {
         private(set) var askedRows: [Int] = []
         let offersMenus = true
@@ -82,9 +81,7 @@ struct FieldDrivenListMenuTests {
         return list.tableView.menu(for: event)
     }
 
-    /// The regression. `selectRowIndexes` does not consult `tableView(_:shouldSelectRow:)`, so a
-    /// right-click on a day header in the query history drawer used to select the header, which the
-    /// coordinator reads back as an empty selection, and then showed no menu at all.
+    // `selectRowIndexes` skips `tableView(_:shouldSelectRow:)`, so a right-click on a day header once selected it.
     @Test("Right-clicking a row with no menu leaves the selection alone")
     func rightClickWithoutMenuKeepsSelection() {
         let list = makeList()
@@ -107,8 +104,6 @@ struct FieldDrivenListMenuTests {
         #expect(list.tableView.selectedRowIndexes == IndexSet(integer: 1))
     }
 
-    /// A right-click inside an existing selection acts on the whole selection, so it must not
-    /// collapse it down to the clicked row.
     @Test("Right-clicking inside the selection keeps the whole selection")
     func rightClickInsideSelectionKeepsIt() {
         let list = makeList()
@@ -152,5 +147,43 @@ struct FieldDrivenListMenuTests {
         #expect(event.flatMap { list.tableView.menu(for: $0) } == nil)
         #expect(list.tableView.selectedRowIndexes == IndexSet(integer: 2))
         #expect(list.provider.askedRows.isEmpty)
+    }
+
+    private func commandReturn(_ list: List, modifiers: NSEvent.ModifierFlags = .command) -> NSEvent? {
+        NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: modifiers,
+            timestamp: 0,
+            windowNumber: list.window.windowNumber,
+            context: nil,
+            characters: "\r",
+            charactersIgnoringModifiers: "\r",
+            isARepeat: false,
+            keyCode: 36
+        )
+    }
+
+    @Test("A focused list with its own Command-Return takes the key before the Run menu item can")
+    func commandReturnStaysInTheFocusedList() throws {
+        let list = makeList()
+        list.tableView.acceptsFocus = true
+        var alternates = 0
+        list.tableView.onAlternateActivate = {
+            alternates += 1
+            return true
+        }
+        let event = try #require(commandReturn(list))
+
+        #expect(!list.tableView.performKeyEquivalent(with: event))
+        #expect(alternates == 0)
+
+        list.window.makeFirstResponder(list.tableView)
+        #expect(list.tableView.performKeyEquivalent(with: event))
+        #expect(alternates == 1)
+
+        let shifted = try #require(commandReturn(list, modifiers: [.command, .shift]))
+        #expect(!list.tableView.performKeyEquivalent(with: shifted))
+        #expect(alternates == 1)
     }
 }

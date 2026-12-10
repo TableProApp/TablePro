@@ -11,7 +11,7 @@ import TableProSQLGrammar
 internal struct ReadOnlyFunctionPolicy: Sendable, Equatable {
     // The live driver cannot run a statement in the engine's read-only mode, and a function on this engine can write.
     var functionsCanWrite = false
-    // What holds the level up: a read-only engine or file, a configuration profile, Agent mode.
+    // What holds the level up: a read-only engine or file, a configuration profile, an Assistant that runs queries.
     var floor: SafeModeLevel?
 
     var levelThatRunsIt: SafeModeLevel? {

@@ -40,19 +40,23 @@ extension MainContentCommandActions {
 
     // Create Table has no saved state to return to.
     private var discardTarget: DiscardTarget? {
-        guard let tab = coordinator?.tabManager.selectedTab,
-              tab.tabType == .table || tab.tabType == .query else { return nil }
+        guard let tab = coordinator?.tabManager.selectedTab else { return nil }
+        // An object tab stages a view's comment with the sidebar's drops, so it discards them as a table tab does.
+        if tab.tabType == .objectSource {
+            return coordinator?.stagedObjectOperations.isEmpty == false && coordinator?.isSavingSelectedTab != true
+                ? .data(tabId: tab.id) : nil
+        }
+        guard tab.tabType == .table || tab.tabType == .query else { return nil }
         if let session = stagedStructureSession { return .structure(session) }
         return hasDataWork && coordinator?.isSavingSelectedTab != true ? .data(tabId: tab.id) : nil
     }
 
     // Discards nothing once another tab is in front: the grid work it would clear is that tab's.
     private func discardDataWorkAfterConfirming(onTab tabId: UUID) async {
-        let confirmed = await AlertHelper.confirmDestructive(
+        let confirmed = await AlertHelper.confirmLoss(
             title: String(localized: "Discard Changes?"),
             message: String(localized: "The changes you have not saved will be lost."),
             confirmButton: String(localized: "Discard Changes"),
-            cancelButton: String(localized: "Cancel"),
             window: closeAnchorWindow
         )
         guard confirmed, coordinator?.tabManager.selectedTab?.id == tabId else { return }

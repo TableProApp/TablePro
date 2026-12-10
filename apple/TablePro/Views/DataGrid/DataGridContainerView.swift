@@ -38,15 +38,20 @@ final class DataGridContainerView: NSView {
 
     var panes: [DataGridPane] { [main, frozen] }
 
+    private(set) var emptyStateView: DataGridEmptyStateView?
+
     init() {
         super.init(frame: .zero)
         addSubview(main.scrollView)
         addSubview(frozen.scrollView)
         frozen.scrollView.isHidden = true
         frozen.scrollView.wheelTarget = main.scrollView
+        // The clip takes its new height when the scroll view tiles, after this view's own layout pass has run.
         main.scrollView.onTile = { [weak self] in
             self?.layoutFrozenPane()
+            self?.layoutEmptyState()
             self?.controller?.updateFittingHeight()
+            self?.controller?.keepActiveRowInView()
         }
         observeScrolling()
     }
@@ -70,6 +75,43 @@ final class DataGridContainerView: NSView {
         }
         controller?.containerDidLayout()
         layoutFrozenPane()
+        layoutEmptyState()
+    }
+
+    // MARK: - Empty state
+
+    // Over both panes, so the frozen columns' rows sit under it too; nil takes it away.
+    func showEmptyState(_ state: PaneState?, menu: @escaping () -> NSMenu?) {
+        guard let state else {
+            emptyStateView?.removeFromSuperview()
+            emptyStateView = nil
+            return
+        }
+        if let emptyStateView {
+            emptyStateView.show(state)
+        } else {
+            let view = DataGridEmptyStateView(state: state)
+            addSubview(view, positioned: .above, relativeTo: nil)
+            emptyStateView = view
+        }
+        emptyStateView?.emptySpaceMenu = menu
+        layoutEmptyState()
+    }
+
+    // The body of the main pane: its clip view less the header AppKit lays over the clip's top inset.
+    func layoutEmptyState() {
+        guard let emptyStateView else { return }
+        var body = convert(main.scrollView.contentView.frame, from: main.scrollView)
+        if let header = main.tableView.headerView, header.superview != nil {
+            let headerBottom = convert(header.bounds, from: header).maxY
+            if headerBottom > body.minY {
+                body.size.height = max(0, body.maxY - headerBottom)
+                body.origin.y = headerBottom
+            }
+        }
+        if emptyStateView.frame != body {
+            emptyStateView.frame = body
+        }
     }
 
     // Under legacy scrollers the frozen pane stops above the main pane's horizontal scroller, so both clips are one height.

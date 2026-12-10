@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use tablepro_keys::encoding::KeyDeviceId;
+use tablepro_keys::encoding::{KeyDeviceId, RequestId};
 
 use super::scheduler::Wake;
 use crate::api::control::PassReason;
@@ -37,6 +37,8 @@ struct HookState {
     keys: Option<KeyState>,
     // The key devices the account certifies, as the last pass left them.
     roster: Option<BTreeSet<KeyDeviceId>>,
+    // The requests waiting for this device's approval, as the last pass left them.
+    requests: Option<BTreeSet<RequestId>>,
 }
 
 impl std::fmt::Debug for EngineHooks {
@@ -68,12 +70,6 @@ impl EngineHooks {
 
     pub fn locked(&self) -> Option<LockCause> {
         self.state().lock
-    }
-
-    // An approval or a recovery merged into the key tables.
-    pub fn unlock(&self) {
-        self.state().lock = None;
-        self.keys_changed();
     }
 
     // What the key flows hold at the start of a pass, which outlives the process and a flow's own calls here: their
@@ -124,6 +120,22 @@ impl EngineHooks {
         }
     }
 
+    // A request another device made, one approved, refused or taken elsewhere, and one past its expiry move the requests
+    // with no flow here, and the app hears that as a key change, so it tells the person of a new one and clears an
+    // ended one. Requests a launch's first pass finds count as new.
+    pub fn read_requests(&self, requests: BTreeSet<RequestId>) {
+        let mut state = self.state();
+        let changed = state
+            .requests
+            .as_ref()
+            .map_or(!requests.is_empty(), |held| *held != requests);
+        state.requests = Some(requests);
+        drop(state);
+        if changed {
+            self.keys_changed();
+        }
+    }
+
     // The scope writes no secret under its key: stopped until what it waits for is back, or ended for good.
     pub fn holds_secrets(&self, scope: ScopeName) -> bool {
         let state = self.state();
@@ -168,5 +180,9 @@ impl KeyHooks for EngineHooks {
 
     fn pass_soon(&self) {
         self.wake.pass_soon(PassReason::KeyFlow);
+    }
+
+    fn approval_poll_soon(&self) {
+        self.wake.pass_soon(PassReason::ApprovalPoll);
     }
 }

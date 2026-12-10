@@ -48,6 +48,50 @@ struct OracleSchemaQueriesTests {
         #expect(OracleSchemaQueries.parseTableRow([.string("ORDERS"), .string("BASE TABLE")])?.schema == nil)
     }
 
+    @Test func testTableListingsJoinTheCommentOfEachKindOnTheProjectedOwner() throws {
+        let oneSchema = OracleSchemaQueries.tables(schema: "HR")
+        let schemaSet = try #require(OracleSchemaQueries.tables(inSchemas: ["HR", "SALES"]).first)
+        for sql in [oneSchema, schemaSet] {
+            #expect(sql.contains("LEFT JOIN SYS.ALL_TAB_COMMENTS c"))
+            #expect(sql.contains("ON c.owner = x.owner AND c.table_name = x.table_name"))
+            #expect(sql.contains("c.table_type = CASE x.table_type WHEN 'VIEW' THEN 'VIEW' ELSE 'TABLE' END"))
+        }
+        #expect(oneSchema.contains("x.partition_count, NULL AS owner, c.comments"))
+        #expect(oneSchema.contains("WHERE t.owner = 'HR'"))
+        #expect(oneSchema.hasSuffix("ORDER BY 1"))
+        #expect(schemaSet.contains("x.partition_count, x.owner, c.comments"))
+        #expect(schemaSet.hasSuffix("ORDER BY 5, 1"))
+    }
+
+    @Test func testParseTableRowReadsTheComment() {
+        let oneSchema = OracleSchemaQueries.parseTableRow([
+            .string("CUSTOMERS"), .string("BASE TABLE"), .string("N"), .null, .null, .string("客户表")
+        ])
+        #expect(oneSchema == OracleTableRow(name: "CUSTOMERS", isView: false, comment: "客户表"))
+
+        let view = OracleSchemaQueries.parseTableRow([
+            .string("CUSTOMER_VIEW"), .string("VIEW"), .string("N"), .null, .string("SALES"), .string("Recent customers")
+        ])
+        #expect(view == OracleTableRow(name: "CUSTOMER_VIEW", isView: true, schema: "SALES", comment: "Recent customers"))
+
+        let uncommented = OracleSchemaQueries.parseTableRow([
+            .string("ORDERS"), .string("BASE TABLE"), .string("N"), .null, .null, .null
+        ])
+        #expect(uncommented?.comment == nil)
+        let emptied = OracleSchemaQueries.parseTableRow([
+            .string("ORDERS"), .string("BASE TABLE"), .string("N"), .null, .null, .string("")
+        ])
+        #expect(emptied?.comment == nil)
+    }
+
+    @Test func testPartitionCountsKeepTheComment() {
+        let rows = [OracleTableRow(name: "ORDERS", isView: false, isPartitioned: true, schema: "SALES", comment: "Orders by month")]
+        let counts: [[OracleRawCell]] = [[.string("SALES"), .string("ORDERS"), .string("12")]]
+        let merged = OracleSchemaQueries.applyingPartitionCounts(counts, to: rows, defaultOwner: nil)
+        #expect(merged.first?.partitionCount == 12)
+        #expect(merged.first?.comment == "Orders by month")
+    }
+
     @Test func testTableNameIsEscaped() {
         let sql = OracleSchemaQueries.columns(schema: "HR", table: "IT'S", release: release23ai)
         #expect(sql.contains("c.TABLE_NAME = 'IT''S'"))

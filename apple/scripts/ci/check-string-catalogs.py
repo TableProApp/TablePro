@@ -25,6 +25,12 @@ SPECIFIER = re.compile(
     r"%(?:#@[^@]*@|(?:(?P<index>\d+)\$)?[-+ #0]*\d*(?:\.\d*)?(?P<length>ll|hh|l|h|z|q)?(?P<conversion>[@diuUfFeEgGxXoscpaA%]))"
 )
 TOKEN = re.compile(r"\$\{[^}]*\}")
+# A name shown in a message sits in curly quotes, as AppKit's own alerts write it: “orders”, never "orders" or 'orders'.
+STRAIGHT_QUOTED_NAME = re.compile(r"([\"'])%(?:\d+\$)?(?:@|ll[du]|l[du]|[du])\1")
+# One pattern for a failure title, the fragment "Couldn't Save “orders”"; these are the seven it replaced.
+# States a pane shows, not the title of a command that failed.
+STATE_LABELS = {"Transaction Failed", "Sync Failed", "Check Failed", "Some Checks Failed", "Validation Failed"}
+FAILURE_TITLE = re.compile(r"^(?:Could Not|Failed to|Unable to|Error) [A-Z]|^[A-Z%][\w@%$-]*(?: [\w@%$-]+)* Failed$")
 
 
 def specifiers(text: str) -> list[tuple[int | None, str]]:
@@ -88,11 +94,27 @@ def translated_units(payload: dict):
                     yield key, source, source_subs, language, unit["value"], substitutions(localization)
 
 
+def is_title_case(text: str) -> bool:
+    words = [word for word in re.findall(r"[A-Za-z]+", text) if len(word) >= 4]
+    return bool(words) and all(word[0].isupper() for word in words)
+
+
+def copy_offences(key: str) -> list[str]:
+    found = []
+    if STRAIGHT_QUOTED_NAME.search(key):
+        found.append("puts a name in straight quotes, use “ ”")
+    if key not in STATE_LABELS and "\n" not in key and not key.rstrip().endswith((".", ":", "?", "!", "…")) and is_title_case(key) and FAILURE_TITLE.search(key):
+        found.append("is a failure title in another pattern than “Couldn't …”")
+    return found
+
+
 def offenders(name: str, payload: dict) -> list[str]:
     found = []
     for key, entry in sorted(payload["strings"].items()):
         if name == "TablePro" and "..." in key and entry.get("extractionState") != "stale" and not any(t in key for t in TECHNICAL_ELLIPSES):
             found.append(f'{name}: "{key}" spells its ellipsis with three periods, use …')
+        if name == "TablePro" and entry.get("extractionState") != "stale":
+            found += [f'{name}: "{key}" {offence}' for offence in copy_offences(key)]
     for key, source, source_subs, language, value, value_subs in translated_units(payload):
         where = f'{name}:{language}: "{key}" -> "{value}"'
         complaint = mismatch(source, source_subs, value, value_subs)

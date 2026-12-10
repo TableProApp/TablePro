@@ -221,7 +221,8 @@ internal enum ShareFailure: Error, Equatable, Sendable {
             return .signedOut
         case .companyServer(.managed):
             return .managedByOrganization
-        case .oauth, .invalidResponse, .otherIssuer, .offlineFileRejected, .companyServer, .signOutFirst:
+        case .oauth, .invalidResponse, .otherIssuer, .offlineFileRejected, .companyServer, .signOutFirst, .signInTimedOut,
+             .stepUpTimedOut:
             return .server
         }
     }

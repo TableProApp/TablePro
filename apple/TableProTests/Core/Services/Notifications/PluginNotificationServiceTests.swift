@@ -11,16 +11,33 @@ final class RecordingNotificationPresenter: UserNotificationPresenting {
     private(set) var permissionRequests = 0
     private(set) var posted: [UNNotificationRequest] = []
     private(set) var removedIdentifiers: [String] = []
+    // What an earlier run left in Notification Center.
+    var delivered: [String] = []
 
     func authorizationStatus() async -> UNAuthorizationStatus {
         statusReads += 1
         return status
     }
 
+    // Runs while macOS's permission prompt is up.
+    var onPermissionRequest: (@MainActor () -> Void)?
+    // Set, the prompt stays up until `answerPermission` runs, as one the person has not answered.
+    var holdsPermissionPrompt = false
+    private var permissionAnswer: CheckedContinuation<Void, Never>?
+
     func requestAuthorization(options: UNAuthorizationOptions) async -> Bool {
         permissionRequests += 1
+        onPermissionRequest?()
+        if holdsPermissionPrompt {
+            await withCheckedContinuation { permissionAnswer = $0 }
+        }
         status = .authorized
         return true
+    }
+
+    func answerPermission() {
+        permissionAnswer?.resume()
+        permissionAnswer = nil
     }
 
     func setCategories(_ categories: Set<UNNotificationCategory>) {}
@@ -28,6 +45,8 @@ final class RecordingNotificationPresenter: UserNotificationPresenting {
     func post(_ request: UNNotificationRequest) async throws { posted.append(request) }
 
     func removeDelivered(identifiers: [String]) { removedIdentifiers.append(contentsOf: identifiers) }
+
+    func deliveredIdentifiers() async -> [String] { delivered }
 }
 
 @MainActor

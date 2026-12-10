@@ -1,4 +1,5 @@
 import Foundation
+import TableProUIModels
 
 /// What the caller wants done with a query it already has. Two cases rather than two flags,
 /// because "run it, but in the tab already in front" is not a state any caller means, and a pair
@@ -59,8 +60,10 @@ extension MainContentCoordinator {
     private func routeToOwningConnection(_ query: String, connectionId owner: UUID, databaseName: String?) {
         guard connectionExists(owner) else {
             presentError(
-                String(localized: "Could Not Open Query"),
-                String(localized: "The connection this query was recorded against no longer exists."),
+                ErrorPresentation(
+                    title: String(localized: "Couldn't Open the Query"),
+                    message: String(localized: "The connection this query was recorded against no longer exists.")
+                ),
                 contentWindow
             )
             return

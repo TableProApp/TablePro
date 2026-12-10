@@ -8,7 +8,7 @@ final class SidebarAddMenuUITests: UITestCase {
 
         // Scoped to the button: the Database menu carries the same titles.
         let add = window.descendants(matching: .any).matching(identifier: "sidebar-add").firstMatch
-        XCTAssertTrue(waitUntilHittable(add, timeout: 30), "The Tables tab carries an add button at its foot")
+        XCTAssertTrue(waitUntilHittable(add, timeout: 30), "The Objects navigator carries an add button in its filter bar")
         add.click()
         let newTable = add.menuItems["New Table…"].firstMatch
         XCTAssertTrue(newTable.waitToExist(timeout: 10), "The add button offers New Table…")
@@ -47,7 +47,7 @@ final class SidebarAddMenuUITests: UITestCase {
     // Left until the cursor stops on the first column, Return opens its editor, Tab commits and opens the next.
     private func fillFirstColumn(named column: String, type: String, in window: XCUIElement, app: XCUIApplication) {
         let columns = window.descendants(matching: .any).matching(identifier: "structure-section-columns").firstMatch
-        XCTAssertTrue(columns.waitToExist(timeout: 10), "The Definition page lists the draft's columns")
+        XCTAssertTrue(columns.waitToExist(timeout: 10), "Create Table opens on the draft's columns")
         let grid = dataGrid(in: columns)
         XCTAssertTrue(waitForClickableRows(in: grid), "The draft starts with one empty column row")
         let firstRow = grid.tableRows.firstMatch

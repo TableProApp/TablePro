@@ -282,13 +282,14 @@ private struct ThemePreviewGrid: View {
         guard grid.heldRows.rows.isEmpty else { return }
         let rows = ThemePreviewGridSample.tableRows
         var states: [RowID: RowVisualState] = [:]
-        for (index, row) in rows.rows.enumerated() {
-            states[row.id] = ThemePreviewGridSample.visualState(forRow: index)
+        for index in 0..<rows.count {
+            guard let id = rows.rowID(at: index) else { continue }
+            states[id] = ThemePreviewGridSample.visualState(forRow: index)
         }
         grid.visualStates = states
         grid.setRows(rows)
-        if rows.rows.indices.contains(ThemePreviewGridSample.selectedRow) {
-            grid.model.selectRows([rows.rows[ThemePreviewGridSample.selectedRow].id])
+        if let id = rows.rowID(at: ThemePreviewGridSample.selectedRow) {
+            grid.model.selectRows([id])
         }
     }
 }

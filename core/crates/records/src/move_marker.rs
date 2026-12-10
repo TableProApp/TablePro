@@ -77,6 +77,11 @@ impl MoveMarker {
     pub fn members(&self) -> impl Iterator<Item = &String> {
         self.fields.keys()
     }
+
+    // Whether the copy with these archived system fields is the one the marker names.
+    pub fn names(&self, system_fields: &[u8]) -> bool {
+        self.tag == digest(system_fields)
+    }
 }
 
 // Takes the marker out of a pulled record's fields. A member that does not parse goes too, and reads as no marker.
@@ -108,6 +113,8 @@ mod tests {
         assert!(marker.holds("icon_name", None));
         assert!(!marker.holds("icon_name", Some(&json!("database"))));
         assert_eq!(marker.tag, hex::encode(Sha256::digest(b"system fields")));
+        assert!(marker.names(b"system fields"));
+        assert!(!marker.names(b"a later save"));
     }
 
     #[test]

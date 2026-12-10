@@ -273,7 +273,7 @@ enum DynamoDBTableDefinition {
             let type = typeValue.flatMap(DynamoDBAttributeType.init(rawValue:)) ?? .string
             if let existing = types[name], existing != type {
                 throw PluginCreateTableFormError(
-                    message: String(format: String(localized: "\"%@\" is declared as two different types"), name),
+                    message: String(format: String(localized: "“%@” is declared as two different types"), name),
                     fieldId: field
                 )
             }

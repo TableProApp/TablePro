@@ -32,6 +32,9 @@ internal enum ICloudUnavailable: Equatable {
     case leftOutByLicense
     case noAccount
     case restricted
+    case accountNotReady
+    case storageFull
+    case throttled
     case unreachable
     case failed
 
@@ -43,7 +46,14 @@ internal enum ICloudUnavailable: Equatable {
             self = .noAccount
         case "sync.icloud.restricted":
             self = .restricted
-        case "sync.icloud.network", "sync.icloud.account_temporarily_unavailable", "sync.icloud.throttled":
+        case "sync.icloud.account_temporarily_unavailable":
+            self = .accountNotReady
+        case "sync.icloud.quota_exceeded":
+            self = .storageFull
+        // iCloud answered and named a wait, so this Mac is online.
+        case "sync.icloud.throttled":
+            self = .throttled
+        case "sync.icloud.network":
             self = .unreachable
         default:
             self = .failed
@@ -65,6 +75,12 @@ internal enum ICloudUnavailable: Equatable {
             String(localized: "This Mac is not signed in to iCloud.")
         case .restricted:
             String(localized: "iCloud is restricted on this Mac.")
+        case .accountNotReady:
+            String(localized: "iCloud is not ready on this Mac yet.")
+        case .storageFull:
+            String(localized: "TablePro cannot upload changes until there is space in iCloud.")
+        case .throttled:
+            String(localized: "iCloud asked this Mac to wait. Try again in a minute.")
         case .unreachable:
             String(localized: "iCloud cannot be reached.")
         case .failed:
@@ -85,6 +101,8 @@ internal struct ProviderMoveHost {
     var engine: @MainActor (SyncProviderTag) async throws -> any SyncMoveEngine
     var openedEngine: @MainActor (SyncProviderTag) -> (any SyncMoveEngine)?
     var engineChanges: AnyPublisher<Void, Never>
+    var keyChanges: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher()
+    var keyState: @MainActor () async throws -> KeyStateInfo? = { nil }
     var iCloudRuns: @MainActor () -> Bool
     // Why the coordinator keeps iCloud stopped here; nil while it runs.
     var iCloudStopReason: @MainActor () -> DisableReason? = { nil }
@@ -115,6 +133,10 @@ internal final class ProviderMoves: ObservableObject {
     @Published private(set) var engineStatus: SyncStatusInfo?
     // The scopes the service read last, with the server's switches (core ADR 0051, Policies). Empty until it has read them.
     @Published private(set) var scopes: [ScopeStatusInfo] = []
+    // A move this Mac started that the core holds and the stored provider has not taken up (core ADR 0054, Moving
+    // between providers). One that went through is taken up as it is read; an open move back waits for the person.
+    @Published private(set) var openMove: OpenMoveInfo?
+    @Published private(set) var keyState: KeyStateInfo?
 
     private let makeHost: () -> ProviderMoveHost
     private lazy var host = makeHost()
@@ -124,6 +146,14 @@ internal final class ProviderMoves: ObservableObject {
     private var categoriesWatch: AnyCancellable?
     private var isMoving = false
     private var reconciling: Task<Void, Never>?
+    private var openMoveRead: Task<Void, Never>?
+    private var readsOpenMoveAgain = false
+    private var keyRead: Task<Void, Never>?
+    private var readsKeysAgain = false
+    // A service the host installs after its first pass already signalled the keys is read when it opens.
+    private weak var keysReadOn: (any SyncMoveEngine)?
+    // The service the move was last read on: each service that opens is read once, and read again while a move is open.
+    private weak var openMoveReadOn: (any SyncMoveEngine)?
     // Each provider choice the moves did not write themselves, so a move that waited on one gives way to it.
     private var choice = 0
     private var writesProvider = false
@@ -172,6 +202,9 @@ internal final class ProviderMoves: ObservableObject {
         host.engineChanges
             .sink { [weak self] in self?.engineChanged() }
             .store(in: &observers)
+        host.keyChanges
+            .sink { [weak self] in self?.readKeyState() }
+            .store(in: &observers)
         guard settings.value.provider == .tableproSync else { return }
         Task { [weak self] in
             await self?.openEngine()
@@ -200,6 +233,12 @@ internal final class ProviderMoves: ObservableObject {
     // confirms what it deletes on iCloud.
     var awaitsMoveBack: Bool {
         choices.forced == .icloud && settings.value.provider == .tableproSync
+    }
+
+    // A move back to iCloud stopped short: personal data rests on TablePro Sync until the person resumes it or cancels
+    // it, after a restart too.
+    var unfinishedMoveBack: Bool {
+        settings.value.provider == .tableproSync && openMove?.target == .icloud && openMove?.done == false
     }
 
     private var current: SyncProviderTag {
@@ -270,7 +309,7 @@ internal final class ProviderMoves: ObservableObject {
         let from = current
         await leaveICloudService()
         let engine = try await host.engine(from)
-        let keys = try await engine.keyState()
+        let keys = try await readKeys(on: engine)
         try ensureCurrent(asked)
         guard case .approved = keys else { return .needsKeys(keys) }
         // The profile is read again in the same turn as the call, and the core checks it as well. From iCloud the core
@@ -290,6 +329,20 @@ internal final class ProviderMoves: ObservableObject {
             await host.passesFinished()
         }
         return .moved
+    }
+
+    // A service that has not read the key kinds yet, as one a sign-in just opened again, reads them in one key pass, so
+    // the person is not asked to check again for what that pass would say.
+    private func readKeys(on engine: any SyncMoveEngine) async throws -> KeyStateInfo {
+        let keys = try await engine.keyState()
+        guard case .unknown = keys else { return keys }
+        do {
+            try await engine.syncKeysNow()
+        } catch {
+            Self.logger.notice("The key pass before the move did not run: \(error.publicLogShape, privacy: .public)")
+            return keys
+        }
+        return try await engine.keyState()
     }
 
     // The last pass runs first unless the person chose to go on without it (E2E F40).
@@ -365,15 +418,36 @@ internal final class ProviderMoves: ObservableObject {
         try await exclusively {
             let engine = try await host.engine(.tableproSync)
             guard host.session() == session else { throw ProviderMoveError.signInChanged }
-            // iCloud turns on before CloudKit would close again, so the coordinator takes the transport over open.
-            try await withCloudKit(asked) {
-                try await engine.moveToIcloud(confirmedDeletions: confirmedDeletions)
-                guard choice == asked else {
-                    throw ProviderMoveError.superseded
+            do {
+                // iCloud turns on before CloudKit would close again, so the coordinator takes the transport over open.
+                try await withCloudKit(asked) {
+                    try await engine.moveToIcloud(confirmedDeletions: confirmedDeletions)
+                    guard choice == asked else {
+                        throw ProviderMoveError.superseded
+                    }
+                    setProvider(.iCloud)
                 }
-                setProvider(.iCloud)
+            } catch {
+                // One that stopped once its row was written keeps personal data resting until the person decides.
+                readOpenMove(on: engine)
+                throw error
             }
+            openMove = nil
             engineChanged()
+        }
+    }
+
+    // The person cancels a move back that stopped short: the core ends it, and personal data stays on TablePro Sync and
+    // syncs there again. What it already deleted on iCloud stays deleted there, as the person confirmed.
+    func cancelMoveBack() async throws {
+        guard settings.value.provider == .tableproSync else { return }
+        guard choices.providers.contains(.tableproSync) else { throw ProviderMoveError.notAllowed }
+        let asked = choice
+        try await exclusively {
+            let engine = try await host.engine(.tableproSync)
+            try await engine.chooseProvider(provider: .tableproSync)
+            openMove = nil
+            await firstPass(asked)
         }
     }
 
@@ -449,7 +523,104 @@ internal final class ProviderMoves: ObservableObject {
         let engine = host.openedEngine(.off)
         engineStatus = engine?.status()
         scopes = engine?.scopeStatuses() ?? []
+        if let engine, openMove != nil || openMoveReadOn !== engine {
+            readOpenMove(on: engine)
+        }
+        if engine !== keysReadOn {
+            readKeyState()
+        }
         reconcile()
+    }
+
+    // One read at a time so an older answer never lands last; the core signals once its first pass reads the keys.
+    private func readKeyState() {
+        guard keyRead == nil else {
+            readsKeysAgain = true
+            return
+        }
+        keyRead = Task { [weak self] in
+            while let self {
+                readsKeysAgain = false
+                let engine = host.openedEngine(.off)
+                keysReadOn = engine
+                do {
+                    let read = try await host.keyState()
+                    // An answer from a service that closed meanwhile belongs to it.
+                    if host.openedEngine(.off) === engine {
+                        keyState = read
+                    } else {
+                        readsKeysAgain = true
+                    }
+                } catch {
+                    // The core signals only a change, so the next status reads again.
+                    keysReadOn = nil
+                    Self.logger.debug("The key state was not read: \(error.publicLogShape, privacy: .public)")
+                }
+                guard readsKeysAgain else { break }
+            }
+            self?.keyRead = nil
+        }
+    }
+
+    // One read at a time; one asked for meanwhile runs after it, on the service open then. A read that fails keeps what
+    // the last one found, and the next status reads again. One a provider choice overtook is dropped: the person's
+    // choice stands over a move read before it.
+    private func readOpenMove(on engine: any SyncMoveEngine) {
+        openMoveReadOn = engine
+        guard openMoveRead == nil else {
+            readsOpenMoveAgain = true
+            return
+        }
+        let asked = choice
+        openMoveRead = Task { [weak self] in
+            let read: Result<OpenMoveInfo?, any Error>
+            do {
+                read = .success(try await engine.openMove())
+            } catch {
+                read = .failure(error)
+            }
+            guard let self else { return }
+            openMoveRead = nil
+            switch read {
+            case .success where choice != asked:
+                break
+            case .success(let move):
+                if host.openedEngine(.off) === engine {
+                    takeUp(move, asked: asked)
+                }
+            case .failure(let error):
+                Self.logger.error("The open move was not read: \(error.publicLogShape, privacy: .public) \(error.localizedDescription, privacy: .private)")
+                if openMoveReadOn === engine {
+                    openMoveReadOn = nil
+                }
+            }
+            if readsOpenMoveAgain, let current = host.openedEngine(.off) {
+                readsOpenMoveAgain = false
+                readOpenMove(on: current)
+            }
+        }
+    }
+
+    // A move that went through while the stored provider stayed, as when the app quit between the two or the core
+    // finished one a restart cut short as sync opened, is taken up now. A move running here takes up its own, and a
+    // provider chosen since launch stands over a move found finished after it.
+    private func takeUp(_ move: OpenMoveInfo?, asked: Int) {
+        guard let move, move.done else {
+            openMove = move
+            return
+        }
+        guard !isMoving else { return }
+        openMove = nil
+        guard asked == 0 else { return }
+        let target = SyncProviderSetting(move.target)
+        guard settings.value.provider != target else { return }
+        Self.logger.notice("A move the core finished is taken up: \(target.rawValue, privacy: .public)")
+        setProvider(target)
+        guard target == .tableproSync else { return }
+        Task { [weak self] in
+            await self?.host.passesFinished()
+            await self?.firstPass(asked)
+        }
     }
 
     // Off is the person's word, so a service still on iCloud or TablePro Sync stops. A stored TablePro Sync the engine
@@ -573,14 +744,25 @@ extension ProviderMoves {
             return String(localized: "This Mac was removed from your account. Sign in again to use TablePro Sync here.")
         case "sync.locked", "sync.not_allowed", "sync.device_not_approved":
             return String(localized: "This Mac cannot read your account's keys. Approve it from another device, or use your recovery key.")
-        case "sync.network", "sync.server", "sync.rate_limited", "sync.restore_check_unavailable", "account.unreachable":
+        case "sync.network", "account.unreachable":
             return String(localized: "TablePro Sync cannot be reached. Your data stays on this Mac; try again once you are online.")
+        // The server answered and named a wait (core ADR 0051, Rate limits), so this Mac is online.
+        case "sync.rate_limited", "sync.restore_check_unavailable":
+            return String(localized: "TablePro Sync asked this Mac to wait. Your data stays on this Mac; try again in a minute.")
         case "sync.feature_required", "sync.license_expired", "sync.seat_required":
             return String(localized: "Your account no longer includes TablePro Sync uploads. Your data stays on this Mac.")
-        case "sync.signed_out", "sync.interactive_sign_in_required":
+        case "sync.signed_out":
             return String(localized: "Sign in to your TablePro account again, then try again.")
+        case "sync.interactive_sign_in_required":
+            return String(localized: "This Mac signed in with a license key. Sign in to your TablePro account in Settings > Account, then try again.")
         case "sync.changed":
             return String(localized: "This changed while you were deciding. Look again, then choose.")
+        // A server without sealed records takes none of this Mac's library (core ADR 0114, Capability).
+        case "sync.server_too_old":
+            return String(localized: "The server needs an update before it can sync this Mac's library. Your data stays on this Mac.")
+        // Kept as it is for the newer build (core ADR 0105).
+        case "sync.state.newer_format":
+            return String(localized: "A newer version of TablePro last used this Mac's sync data. Update TablePro to sync again.")
         default:
             return String(localized: "TablePro Sync could not finish. Your data stays on this Mac; try again later.")
         }
@@ -602,6 +784,8 @@ extension ProviderMoveHost {
             },
             openedEngine: { provider in engines.openedEngine(for: provider) as? any SyncMoveEngine },
             engineChanges: engines.statusChanges.eraseToAnyPublisher(),
+            keyChanges: engines.keyChanges.eraseToAnyPublisher(),
+            keyState: { try await (engines.openedEngine(for: .off) as? any SyncMoveEngine)?.keyState() },
             iCloudRuns: { coordinator.syncStatus.isEnabled },
             iCloudStopReason: {
                 guard case .disabled(let reason) = coordinator.syncStatus else { return nil }

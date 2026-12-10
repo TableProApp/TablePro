@@ -181,6 +181,9 @@ extension QueryExecutionCoordinator {
             let kept = sameRelation ? tab.tableContext.viewRowEditing : nil
             tab.tableContext.adoptViewAnswer(viewRowEditing ?? kept, tabType: tab.tabType)
         }
+        if parent.tabManager.tabs.indices.contains(index) {
+            parent.releaseStructureSessionBuiltForAnotherKind(ofTab: parent.tabManager.tabs[index].id)
+        }
     }
 
     // Read before and inside `applyPhase1Result`, so rows built off the main actor install as built. A Reveal stays only on its table.
@@ -224,6 +227,7 @@ extension QueryExecutionCoordinator {
         absentCells: [Int: Set<Int>] = [:],
         unloadedCells: [Int: [Int: Int]] = [:],
         columnOrigins: [PluginColumnOrigin?]? = nil,
+        store: StoredResult? = nil,
         prepared: TableRows.PreparedRows? = nil,
         trigger: TableLoadTrigger = .userInitiated
     ) {
@@ -272,7 +276,8 @@ extension QueryExecutionCoordinator {
             exportDocuments: exportDocuments,
             absentCells: absentCells,
             unloadedCells: unloadedCells,
-            shape: shape
+            shape: shape,
+            store: store
         )
 
         let newTableRows = TableRows.from(
@@ -334,12 +339,7 @@ extension QueryExecutionCoordinator {
                 tab.display.replaceUnpinnedResults(with: [rs])
             }
 
-            if isTruncated {
-                tab.pagination.hasMoreRows = true
-                tab.pagination.isLoadingMore = false
-            } else {
-                tab.pagination.resetLoadMore()
-            }
+            tab.pagination.followRead(isTruncated: isTruncated)
             tab.pagination.setBaseQueryForMore(sql, parameterValues: nil)
 
             if tab.display.isResultsCollapsed {
@@ -347,7 +347,7 @@ extension QueryExecutionCoordinator {
             }
         }
         if parent.tabManager.selectedTabId == tabId {
-            parent.toolbarState.isResultsCollapsed = false
+            parent.toolbarState.expandResults()
         }
 
         let resolvedPKs = Self.resolvedPrimaryKeys(
@@ -385,7 +385,7 @@ extension QueryExecutionCoordinator {
         if trigger.recordsHistory {
             recordSuccessfulRun(
                 query: historySQL ?? sql, tabId: tabId,
-                executionTime: executionTime, rowCount: rows.count, timing: timing
+                executionTime: executionTime, rowCount: newTableRows.count, timing: timing
             )
         }
     }
@@ -636,6 +636,7 @@ extension QueryExecutionCoordinator {
             tab.display.activeResultSet?.origin?.objectType = tab.tableContext.objectType
             tab.metadataVersion += 1
         }
+        parent.releaseStructureSessionBuiltForAnotherKind(ofTab: tabId)
 
         let changeManager = parent.changeManager(forTab: tabId)
         if !parsed.primaryKeyColumns.isEmpty {
@@ -967,8 +968,13 @@ extension QueryExecutionCoordinator {
         onTab tabId: UUID,
         recordingExecution: (inout QueryTab) -> Void = { _ in }
     ) {
+        let connectionIsLost = parent.connectionIsLost
         parent.tabManager.mutate(tabId: tabId) { tab in
-            tab.execution.errorMessage = message
+            if connectionIsLost {
+                tab.execution.failBecauseConnectionIsLost(message)
+            } else {
+                tab.execution.errorMessage = message
+            }
             tab.pagination.isLoading = false
             recordingExecution(&tab)
 
@@ -979,7 +985,7 @@ extension QueryExecutionCoordinator {
         }
         // The toolbar mirrors the selected tab, so a background tab's failure leaves the window chrome alone.
         if parent.tabManager.selectedTabId == tabId {
-            parent.toolbarState.isResultsCollapsed = false
+            parent.toolbarState.expandResults()
             parent.toolbarState.clearQueryTiming(forTab: tabId)
             parent.announceQueryError(diagnosis)
         }

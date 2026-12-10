@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import TableProUIModels
 
 extension WelcomeViewModel {
     func publishConnectionsToTeamLibrary(_ connectionsToPublish: [DatabaseConnection], teamID: String) {
@@ -19,7 +20,7 @@ extension WelcomeViewModel {
                 through: library,
                 confirm: { await Self.confirmPublishToTeamLibrary($0, syncsPasswords: syncsPasswords) }
             )
-            TeamLibraryPublishing.present(outcome) {
+            await TeamLibraryPublishing.present(outcome) {
                 self.activeSheet = .teamLibraryConflicts
             }
         }
@@ -46,14 +47,45 @@ extension WelcomeViewModel {
         _ connections: [DatabaseConnection],
         to destination: TeamLibraryDestination,
         through library: TeamLibrary,
-        confirm: @MainActor ([DatabaseConnection]) async -> Bool
+        confirm: @MainActor ([DatabaseConnection]) async -> Bool,
+        refuse: @MainActor ([DatabaseConnection]) async -> Void = { refuseTunnels(of: $0) }
     ) async -> TeamLibraryPublishOutcome {
+        let refused = connectionsWithRefusedTunnels(connections)
+        guard refused.isEmpty else {
+            await refuse(refused)
+            return .declined
+        }
         guard await confirm(connections) else { return .declined }
         do throws(TeamLibraryPublishError) {
             return .finished(try await library.publishConnections(connections, to: destination))
         } catch {
             return .failed(error)
         }
+    }
+
+    // Every member's core hides a team copy whose preset it refuses, so such a copy would vanish once published.
+    static func connectionsWithRefusedTunnels(_ connections: [DatabaseConnection]) -> [DatabaseConnection] {
+        connections.filter { connection in
+            guard let config = connection.resolvedTunnelCommandConfig, config.method != .custom else { return false }
+            return !TunnelCommandBuilder.teamValidationIssues(for: config).isEmpty
+        }
+    }
+
+    static func refuseTunnels(of connections: [DatabaseConnection]) {
+        let names = ListFormatter.localizedString(byJoining: connections.map(\.name))
+        AlertHelper.showError(
+            ErrorPresentation(
+                title: String(localized: "Couldn't Publish to the Team Library"),
+                message: String(
+                format: String(localized: "The tunnel command of %@ has a value your teammates' Macs would refuse."),
+                names
+            ),
+                recoverySuggestion: String(
+                localized: "Edit the connection and use an instance ID such as i-0123456789abcdef0, or a tag, then publish again."
+            )
+            ),
+            window: NSApp.keyWindow
+        )
     }
 
     private static func confirmPublishToTeamLibrary(_ connections: [DatabaseConnection], syncsPasswords: Bool) async -> Bool {
@@ -68,14 +100,14 @@ extension WelcomeViewModel {
         syncsPasswords
             ? String(
                 localized: """
-                    Everyone on your team will see the host, port, user, database and SSH settings, and can use the \
+                    Everyone on your team will see the host, port, user, database, SSH and tunnel settings, and can use the \
                     passwords, which are encrypted so only the team's members can read them. Publishing again \
                     updates the team's copy.
                     """
             )
             : String(
                 localized: """
-                    Everyone on your team will see the host, port, user, database and SSH settings. Publishing again \
+                    Everyone on your team will see the host, port, user, database, SSH and tunnel settings. Publishing again \
                     updates the team's copy. Your team doesn't sync passwords, so they are not included.
                     """
             )

@@ -196,7 +196,7 @@ struct EditorTabLateDragTests {
         let strip = fixture.workspace.panes.tabStrip.stripView
         strip.commands = .stub()
         strip.apply(EditorTabItem.samples(titles: ["Album", "Artist", "Genre"]))
-        fixture.split.tabStripAccessory.setBandVisible(true)
+        fixture.split.tabBarHost.setHidden(false, animated: false)
         fixture.window.layoutIfNeeded()
         strip.layoutSubtreeIfNeeded()
         let tab = try #require(strip.itemView(for: strip.items[1].id))

@@ -98,7 +98,8 @@ struct SidebarContextMenuLogicTests {
 
     @Test("Delete label for table")
     func deleteLabelForTable() {
-        #expect(SidebarContextMenuLogic.deleteLabel(for: .table) == "Delete")
+        #expect(SidebarContextMenuLogic.deleteLabel(for: .table) == "Delete Table…")
+        #expect(SidebarContextMenuLogic.deleteLabel(for: .table, count: 3) == "Delete Tables…")
     }
 
     @Test("Delete label for view")
@@ -116,9 +117,9 @@ struct SidebarContextMenuLogicTests {
         #expect(SidebarContextMenuLogic.deleteLabel(for: .foreignTable) == "Drop Foreign Table")
     }
 
-    @Test("Delete label for nil falls back to Delete")
+    @Test("Delete label for nil falls back to Delete Table")
     func deleteLabelForNil() {
-        #expect(SidebarContextMenuLogic.deleteLabel(for: nil) == "Delete")
+        #expect(SidebarContextMenuLogic.deleteLabel(for: nil) == "Delete Table…")
     }
 
     // MARK: - Maintenance group disabled rule

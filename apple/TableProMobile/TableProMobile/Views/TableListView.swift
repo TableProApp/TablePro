@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 struct TableListView: View {
     @Environment(AppState.self) private var appState
     @Environment(ConnectionCoordinator.self) private var coordinator
+    @Environment(ScenePresenter.self) private var presenter
 
     private var connection: DatabaseConnection { coordinator.connection }
     private var tables: [TableInfo] { coordinator.tables }
@@ -113,9 +114,21 @@ struct TableListView: View {
         }
     }
 
+    // A collapsed split view pushes the picked table; side by side it shows in the detail column at once.
+    private var tableSelection: Binding<TableInfo?> {
+        Binding(
+            get: { coordinator.selectedTable },
+            set: { table in
+                coordinator.selectedTable = table
+                if table != nil {
+                    presenter.showDetail()
+                }
+            }
+        )
+    }
+
     var body: some View {
-        @Bindable var coordinator = coordinator
-        return List(selection: $coordinator.selectedTable) {
+        List(selection: tableSelection) {
             ForEach(tableSections, id: \.0) { sectionTitle, items in
                 Section {
                     ForEach(items) { table in
@@ -196,7 +209,11 @@ struct TableListView: View {
             await coordinator.refreshTables()
         }
         .onAppear {
+            guard coordinator.pendingTableName != nil else { return }
             coordinator.navigateToPendingTable()
+            if coordinator.pendingTableName == nil {
+                presenter.showDetail()
+            }
         }
         .background {
             Button("") { searchFocused = true }
@@ -223,7 +240,7 @@ struct TableListView: View {
             Button(String(localized: "Truncate"), role: .destructive) {
                 if let action = tableToTruncate {
                     Task {
-                        guard let driver = driver(for: action) else { return }
+                        guard await provedOwner(), let driver = driver(for: action) else { return }
                         do {
                             let statement = SQLBuilder.truncateStatement(
                                 table: action.table.name, schema: action.placement.schema,
@@ -254,7 +271,7 @@ struct TableListView: View {
             Button(String(localized: "Drop"), role: .destructive) {
                 if let action = tableToDrop {
                     Task {
-                        guard let driver = driver(for: action) else { return }
+                        guard await provedOwner(), let driver = driver(for: action) else { return }
                         do {
                             let quoted = SQLBuilder.qualifiedIdentifier(
                                 table: action.table.name, schema: action.placement.schema,
@@ -287,6 +304,16 @@ struct TableListView: View {
         } message: {
             Text(errorMessage)
         }
+    }
+
+    // The proof levels check it's you once the person confirmed, before the statement runs; the placement is checked after it.
+    private func provedOwner() async -> Bool {
+        let outcome = await SafeModeProof().checkWrite { connection.safeModeLevel }
+        if let error = outcome.error {
+            errorMessage = [error.message, error.recovery].compactMap { $0 }.joined(separator: " ")
+            showError = true
+        }
+        return outcome == .passed
     }
 
     @ToolbarContentBuilder

@@ -18,7 +18,7 @@ use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptDiagnostic, Scrip
 use tablepro_core::statement::{BoundParam, Statement};
 use tablepro_core::value::Value;
 use tablepro_core::{
-    DriverError, QueryResult, ResultEvent, RowBatch, RowLimit, TransactionState, Truncation, UnsupportedFeature,
+    DriverError, QueryResult, ResultBatch, ResultEvent, RowLimit, TransactionState, Truncation, UnsupportedFeature,
 };
 use tokio::sync::mpsc;
 
@@ -299,6 +299,67 @@ pub(crate) fn run_bound(link: &Link, statement: &Statement, events: &mut Events)
     Ok(outcome)
 }
 
+/// A generated read kept to `limit` rows, read a chunk at a time off DuckDB's
+/// streaming result straight into `events`, so the read stops where the
+/// reader stops instead of the whole result being gathered first. One result
+/// set, finished `ReadPastLimit` when rows followed the kept ones, and no
+/// `RowLimitReached`: the browse sink reads the cut from the finish, as the
+/// other engines send it (`Connection::stream_bound`).
+pub(crate) fn stream_bound(
+    link: &Link,
+    statement: &Statement,
+    limit: RowLimit,
+    events: &mut Events,
+) -> Result<StreamOutcome, DriverError> {
+    let mut outcome = StreamOutcome::default();
+    let (running, shape) = start(link, statement.sql(), statement.params())?;
+    if !events.send(ResultEvent::ResultSetStarted {
+        columns: shape.columns(),
+    }) {
+        outcome.consumer_gone = true;
+        return Ok(outcome);
+    }
+    let keep = limit.get();
+    let mut retained = 0u64;
+    let mut truncation = Truncation::Complete;
+    let mut batch = ResultBatch::new(shape.columns().len());
+    'chunks: while let Some(chunk) = next_chunk(&running)? {
+        for row in 0..chunk.len() {
+            if retained >= keep {
+                truncation = Truncation::ReadPastLimit;
+                break 'chunks;
+            }
+            retained += 1;
+            outcome.rows += 1;
+            if batch.push_row(shape.row(&chunk, row)) && !events.send(ResultEvent::Rows(batch.take())) {
+                outcome.consumer_gone = true;
+                return Ok(outcome);
+            }
+        }
+        // A chunk's rows show without waiting for the next chunk.
+        if !batch.is_empty() && !events.send(ResultEvent::Rows(batch.take())) {
+            outcome.consumer_gone = true;
+            return Ok(outcome);
+        }
+    }
+    let mut closing = Vec::new();
+    if !batch.is_empty() {
+        closing.push(ResultEvent::Rows(batch.take()));
+    }
+    closing.push(ResultEvent::ResultSetFinished {
+        retained,
+        total_rows: (truncation == Truncation::Complete).then_some(retained),
+        truncation,
+    });
+    for event in closing {
+        if !events.send(event) {
+            outcome.consumer_gone = true;
+            break;
+        }
+    }
+    Ok(outcome)
+}
+
 fn run_statement(
     link: &Link,
     sql: &str,
@@ -396,7 +457,7 @@ fn stream_rows(
     let keep = limit.map_or(u64::MAX, RowLimit::get);
     let mut retained = 0u64;
     let mut truncation = Truncation::Complete;
-    let mut batch = RowBatch::new();
+    let mut batch = ResultBatch::new(shape.columns().len());
     'chunks: while let Some(chunk) = next_chunk(running)? {
         for row in 0..chunk.len() {
             if retained >= keep {
@@ -405,7 +466,7 @@ fn stream_rows(
             }
             retained += 1;
             outcome.rows += 1;
-            if batch.push(shape.row(&chunk, row)) && !events.send(ResultEvent::Rows(batch.take())) {
+            if batch.push_row(shape.row(&chunk, row)) && !events.send(ResultEvent::Rows(batch.take())) {
                 outcome.consumer_gone = true;
                 return Ok(());
             }

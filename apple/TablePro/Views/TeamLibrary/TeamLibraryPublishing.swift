@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import TableProUIModels
 
 internal enum TeamLibraryPublishOutcome: Equatable {
     case declined
@@ -66,6 +67,8 @@ internal enum TeamLibraryPublishing {
             return String(localized: "The team's key is being replaced, so passwords wait. Publish again in a moment.")
         case .role:
             return String(localized: "Your role in this team doesn't share passwords.")
+        case .licenseKeySignIn:
+            return String(localized: "This Mac signed in with a license key, so passwords stay here. Sign in to your TablePro account in Settings > Account, then publish again.")
         }
     }
 
@@ -79,6 +82,8 @@ internal enum TeamLibraryPublishing {
             return String(localized: "The team library had a problem on its side.")
         case .signedOut:
             return String(localized: "Sign in again to sync the team library.")
+        case .licenseKeySignIn:
+            return String(localized: "This Mac signed in with a license key. Sign in to your TablePro account in Settings > Account, then try again.")
         case .unreadable:
             return String(localized: "Your account no longer has a seat in this team's library.")
         case .writeForbidden:
@@ -96,17 +101,17 @@ internal enum TeamLibraryPublishing {
         }
     }
 
+    // Returns once the message is read, so a quit that waits on a publish never goes before it.
     @MainActor
-    static func present(_ message: Message, in window: NSWindow? = nil) {
-        if message.isError {
-            AlertHelper.showErrorSheet(title: message.title, message: message.text, window: window)
-        } else {
-            AlertHelper.showInfoSheet(title: message.title, message: message.text, window: window)
-        }
+    static func present(_ message: Message, in window: NSWindow? = nil) async {
+        let alert = message.isError
+            ? ErrorAlert(ErrorPresentation(title: message.title, message: message.text)).alert
+            : AlertHelper.infoAlert(title: message.title, message: message.text)
+        _ = await AlertHelper.response(to: alert, in: window)
     }
 
     @MainActor
-    static func present(_ outcome: TeamLibraryPublishOutcome, showConflicts: () -> Void) {
+    static func present(_ outcome: TeamLibraryPublishOutcome, showConflicts: () -> Void) async {
         switch outcome {
         case .declined:
             return
@@ -114,10 +119,10 @@ internal enum TeamLibraryPublishing {
             showConflicts()
         case .finished(let result):
             if let message = message(for: result) {
-                present(message)
+                await present(message)
             }
         case .failed(let error):
-            present(message(for: error))
+            await present(message(for: error))
         }
     }
 }

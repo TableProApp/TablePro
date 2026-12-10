@@ -336,7 +336,7 @@ struct CoreLibraryStoreTests {
 
         let reopened = makeStore()
         var edited = try reopened.load()
-        #expect(edited.connections.first?.safeModeLevel == .confirmWrites)
+        #expect(edited.connections.first?.safeModeLevel == .confirmAllWithProof)
         edited.connections[0].name = "Renamed"
         try reopened.write(edited, keepingPastedSSHKeys: [:])
 
@@ -542,6 +542,70 @@ struct CoreLibraryStoreTests {
         try reopened.write(loaded, keepingPastedSSHKeys: [:], removingSecrets: true)
 
         #expect(!FileManager.default.fileExists(atPath: reopened.unreadableCopyURL.path))
+    }
+
+    @Test("The device flags an earlier build kept in UserDefaults move into the core's records, and their keys go")
+    func earlierDeviceFlagsMoveIntoTheRecords() throws {
+        let store = makeStore()
+        var library = try store.load()
+        var connection = DatabaseConnection(name: "Orders", type: .postgresql, sslEnabled: true)
+        connection.sslConfiguration = SSLConfiguration(mode: .require)
+        library.connections = [connection]
+        try store.write(library, keepingPastedSSHKeys: [:])
+        defaults.set([connection.id.uuidString], forKey: ConnectionDeviceFlags.legacySSLRequireKey)
+        defaults.set([connection.id.uuidString], forKey: ConnectionDeviceFlags.profileLinksToClearKey)
+
+        let moved = try #require(try makeStore().load().connections.first)
+        let reread = try #require(try makeStore().load().connections.first)
+
+        #expect(moved.sslConfiguration?.isLegacyRequire == true)
+        #expect(moved.clearsSSHProfileLink)
+        #expect(defaults.stringArray(forKey: ConnectionDeviceFlags.legacySSLRequireKey) == nil)
+        #expect(defaults.stringArray(forKey: ConnectionDeviceFlags.profileLinksToClearKey) == nil)
+        #expect(reread.sslConfiguration?.isLegacyRequire == true)
+        #expect(reread.clearsSSHProfileLink)
+    }
+
+    @Test("The flags of a connection the core holds unread stay in UserDefaults for a build that reads it")
+    func earlierFlagsOfAHeldConnectionStay() throws {
+        let store = makeStore()
+        var library = try store.load()
+        let held = DatabaseConnection(name: "Held", type: .postgresql)
+        let orders = DatabaseConnection(name: "Orders", type: .postgresql)
+        library.connections = [held, orders]
+        try store.write(library, keepingPastedSSHKeys: [:])
+        var document = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: coreFile)) as? [String: Any])
+        var entries = try #require(document["connections"] as? [[String: Any]])
+        let index = try #require(entries.firstIndex { ($0["id"] as? String)?.lowercased() == held.id.uuidString.lowercased() })
+        entries[index]["auth_mode"] = "from_the_future"
+        document["connections"] = entries
+        try JSONSerialization.data(withJSONObject: document).write(to: coreFile)
+        defaults.set([held.id.uuidString, orders.id.uuidString], forKey: ConnectionDeviceFlags.profileLinksToClearKey)
+
+        let moved = try makeStore().load()
+        let written = try Data(contentsOf: coreFile)
+        _ = try makeStore().load()
+
+        #expect(moved.connections.map(\.clearsSSHProfileLink) == [true])
+        #expect(defaults.stringArray(forKey: ConnectionDeviceFlags.profileLinksToClearKey) == [held.id.uuidString])
+        #expect(try Data(contentsOf: coreFile) == written, "a held record's flag waits without a write each launch")
+    }
+
+    @Test("An edit the previous stable made after the device flags moved is still taken in at the next launch")
+    func previousStableEditAfterTheFlagsMoved() throws {
+        let store = makeStore()
+        var library = try store.load()
+        let connection = DatabaseConnection(name: "Orders", type: .postgresql)
+        library.connections = [connection]
+        try store.write(library, keepingPastedSSHKeys: [:])
+        defaults.set([connection.id.uuidString], forKey: ConnectionDeviceFlags.profileLinksToClearKey)
+        _ = try makeStore().load()
+
+        var renamed = connection
+        renamed.name = "Renamed by the previous stable"
+        try writeLegacy([renamed])
+
+        #expect(try makeStore().load().connections.map(\.name) == ["Renamed by the previous stable"])
     }
 
     @Test("An older build's SSL require and a dropped profile link survive the core")

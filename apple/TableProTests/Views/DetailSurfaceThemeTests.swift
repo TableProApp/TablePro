@@ -50,8 +50,7 @@ struct DetailSurfaceThemeTests {
             tabId: UUID(),
             subject: .savedQuery(id: UUID()),
             databaseType: .mysql,
-            exportFileName: "query.sql",
-            onOpenInEditor: { _ in }
+            exportFileName: "query.sql"
         )
         .frame(width: Self.size.width, height: Self.size.height)
         try assertSurface(view, at: CGPoint(x: 0.03, y: 0.05), slot: .windowBackdrop, native: .textBackgroundColor)
@@ -64,7 +63,7 @@ struct DetailSurfaceThemeTests {
             connectionId: UUID(),
             databaseType: .mysql,
             objectRef: DatabaseObjectRef(kind: .view, name: "active_orders", database: "shop"),
-            onOpenInEditor: { _ in }
+            coordinator: nil
         )
         .frame(width: Self.size.width, height: Self.size.height)
         try assertSurface(view, at: CGPoint(x: 0.03, y: 0.95), slot: .editorBackground, native: .textBackgroundColor)

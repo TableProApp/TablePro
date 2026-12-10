@@ -130,9 +130,9 @@ internal enum ExternalStatementGate {
 
     internal static let dataStatementRefusal = String(
         localized: """
-        Edit mode runs only queries and data changes, such as SELECT, INSERT, UPDATE, DELETE and MERGE. \
-        A schema, privilege, session or transaction statement, or a change to the database's own tables, \
-        needs Agent mode, or run it yourself in a query tab.
+        The Read & Write level runs only queries and data changes, such as SELECT, INSERT, UPDATE, DELETE and \
+        MERGE. A schema, privilege, session or transaction statement, or a change to the database's own tables, \
+        needs the Full Access level, or run it yourself in a query tab.
         """
     )
 
@@ -152,20 +152,10 @@ internal enum ExternalStatementGate {
         )
     }
 
-    /// Whether a caller that takes scripts may send several statements in one call to this engine.
-    ///
-    /// Only where a script is cut into batches at `GO` lines, as on SQL Server. There the server runs whatever one
-    /// request carries as one batch whether or not its statements end in `;`, and a local variable exists only inside
-    /// the batch that declares it, so one statement per call is neither enforceable nor useful. Every other engine
-    /// keeps one statement per call.
     internal static func acceptsScripts(on databaseType: DatabaseType) -> Bool {
         databaseType.lexicalGrammar.contains(.batchSeparatorLines)
     }
 
-    /// `capabilities`, plus leave to run several statements in one call where the engine takes scripts.
-    ///
-    /// The execution gate refuses a text of several statements to a caller without that leave, before Safe Mode is
-    /// asked anything, so a caller that lets a script past `classify` has to claim it there as well.
     internal static func capabilities(
         _ capabilities: CallerCapabilities,
         takingScriptsOn databaseType: DatabaseType
@@ -174,10 +164,6 @@ internal enum ExternalStatementGate {
         return capabilities.union(.mayRunMultiStatement)
     }
 
-    /// A loaded SQLite extension can add functions that write files or run a nested statement, and
-    /// the classifier reads `SELECT BlobToFile(...)` as a read. So on a connection that loads
-    /// extensions, a statement from outside the app may call only what SQLite itself provides. Nil
-    /// when the statement may go ahead.
     internal static func extensionCallRefusal(sql: String, databaseType: DatabaseType, loadsExtensions: Bool) -> String? {
         guard loadsExtensions,
               !SQLiteExtensionCallScanner.callsOnlyBuiltins(sql, readings: databaseType.lexicalReadings)

@@ -36,7 +36,38 @@ struct WorkspaceRailMetricsTests {
     @Test("No label is smaller than the macOS minimum type size")
     func labelsMeetTheMinimumTypeSize() {
         for layout in [WorkspaceRailMetrics.small, WorkspaceRailMetrics.medium, WorkspaceRailMetrics.large] {
-            #expect(layout.fontSize >= 10)
+            #expect(layout.tileFont.pointSize >= 10)
+            #expect(layout.nameFont.pointSize >= 10)
+            #expect(layout.detailFont.pointSize >= 10)
+        }
+    }
+
+    @Test("The strip lists connections from its list width up and shows tiles below it")
+    func presentationFollowsTheWidth() {
+        for layout in [WorkspaceRailMetrics.small, WorkspaceRailMetrics.medium, WorkspaceRailMetrics.large] {
+            #expect(layout.presentation(forWidth: layout.minimumWidth) == .tiles)
+            #expect(layout.presentation(forWidth: layout.listWidth - 1) == .tiles)
+            #expect(layout.presentation(forWidth: layout.listWidth) == .list)
+            #expect(layout.presentation(forWidth: WorkspaceRailMetrics.maximumWidth) == .list)
+        }
+    }
+
+    @Test("The list width and the width the strip opens at sit inside its range")
+    func listAndDefaultWidthsAreReachable() {
+        for layout in [WorkspaceRailMetrics.small, WorkspaceRailMetrics.medium, WorkspaceRailMetrics.large] {
+            #expect(layout.listWidth > layout.minimumWidth)
+            #expect(layout.listWidth <= WorkspaceRailMetrics.defaultWidth)
+            #expect(WorkspaceRailMetrics.defaultWidth <= WorkspaceRailMetrics.maximumWidth)
+        }
+    }
+
+    @MainActor
+    @Test("Tiles of one connection sit closer than the next connection's")
+    func stackedTilesAreShorter() {
+        for layout in [WorkspaceRailMetrics.small, WorkspaceRailMetrics.medium, WorkspaceRailMetrics.large] {
+            let alone = WorkspaceRailCellView.rowHeight(for: layout)
+            #expect(WorkspaceRailCellView.rowHeight(for: layout, opensGroup: false, closesGroup: true) < alone)
+            #expect(WorkspaceRailCellView.rowHeight(for: layout, opensGroup: true, closesGroup: false) < alone)
         }
     }
 

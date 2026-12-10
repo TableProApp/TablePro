@@ -124,7 +124,7 @@ async fn a_rotation_that_keeps_a_device_this_one_never_compared_is_keys_not_comp
 }
 
 #[tokio::test]
-async fn another_account_s_recovery_key_is_keys_signature_and_bad_text_is_keys_recovery_key() {
+async fn another_account_s_recovery_key_is_wrong_recovery_key_and_bad_text_is_keys_recovery_key() {
     let server = FakeServer::new();
     let account = new_account();
     let a = Device::new(&server, account, "dev_a").await;
@@ -141,7 +141,7 @@ async fn another_account_s_recovery_key_is_keys_signature_and_bad_text_is_keys_r
         .await
         .unwrap_err();
 
-    assert_eq!(wrong.code(), "keys.signature");
+    assert_eq!(wrong.code(), "sync.wrong_recovery_key");
     assert_eq!(garbled.code(), "keys.recovery_key");
 }
 
@@ -202,6 +202,60 @@ async fn removing_a_row_returns_the_key_device_it_held() {
     assert_eq!(c_held, None);
 }
 
+// E2E F38: another device's approval lands between the read right before the removal and the removal itself. The
+// server refuses the read it was sent, the row is read again, and the removal returns the key device it cleared.
+#[tokio::test]
+async fn a_row_approved_between_the_read_and_the_removal_returns_the_key_device_the_server_cleared() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let b = Device::new(&server, account, "dev_b").await;
+    approve(&b, &a).await;
+    let dsk = b
+        .service
+        .device_keys()
+        .await
+        .unwrap()
+        .current
+        .unwrap()
+        .dsk
+        .public()
+        .unwrap()
+        .0;
+    server.unapprove(&b.row);
+    let (approves, row) = (std::sync::Arc::clone(&server), b.row.clone());
+    a.wire.before_next_removal(move || approves.approve(&row, dsk));
+    server.set_step_up(&a.row, true);
+
+    let held = a.service.remove_device_row(b.row.clone()).await.unwrap();
+
+    assert_eq!(held, Some(key_device(&b).await));
+    assert!(!server.is_approved(&b.row));
+}
+
+// A server from before `Key-Device` (0.3.0) checks nothing and says nothing, so the read right before the removal
+// stands.
+#[tokio::test]
+async fn a_removal_on_a_server_that_says_nothing_returns_the_read_before_it() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let b = Device::new(&server, account, "dev_b").await;
+    approve(&b, &a).await;
+    let c = Device::new(&server, account, "dev_c").await;
+    c.pull().await;
+    a.wire.answer_removals_as_before_key_device();
+    server.set_step_up(&a.row, true);
+
+    let b_held = a.service.remove_device_row(b.row.clone()).await.unwrap();
+    let c_held = a.service.remove_device_row(c.row.clone()).await.unwrap();
+
+    assert_eq!(b_held, Some(key_device(&b).await));
+    assert_eq!(c_held, None);
+}
+
 #[tokio::test]
 async fn a_lost_device_cannot_be_kept() {
     let server = FakeServer::new();
@@ -211,6 +265,8 @@ async fn a_lost_device_cannot_be_kept() {
     let b = Device::new(&server, account, "dev_b").await;
     approve(&b, &a).await;
     let b_device = key_device(&b).await;
+    server.set_step_up(&a.row, true);
+    a.service.remove_device_row(b.row.clone()).await.unwrap();
 
     let review = a.service.begin_removal(r, vec![b_device]).await.unwrap();
     let error = a
@@ -259,7 +315,7 @@ async fn recovery_from_zero_devices_carries_the_old_keys_into_the_new_rings() {
 }
 
 #[tokio::test]
-async fn recovery_with_another_recovery_key_is_keys_signature_and_changes_nothing() {
+async fn recovery_with_another_recovery_key_is_wrong_recovery_key_and_changes_nothing() {
     let server = FakeServer::new();
     let account = new_account();
     let a = Device::new(&server, account, "dev_a").await;
@@ -269,7 +325,7 @@ async fn recovery_with_another_recovery_key_is_keys_signature_and_changes_nothin
 
     let error = d.service.recover(other_recovery_key()).await.unwrap_err();
 
-    assert_eq!(error.code(), "keys.signature");
+    assert_eq!(error.code(), "sync.wrong_recovery_key");
     assert!(d.service.device_keys().await.unwrap().pending.is_none());
     assert_eq!(a.av().await, 1);
 }
@@ -493,7 +549,8 @@ async fn a_rotation_another_device_won_runs_no_team_step_of_this_one() {
 }
 
 // A removal whose answer was lost applied on the server. Asked again, the device sends the same objects first, finds
-// them applied, and starts no second rotation that would stand in for it.
+// them applied, and starts no second rotation that would stand in for it: the same removal asked again finishes as
+// the one that applied (0102).
 #[tokio::test]
 async fn a_removal_after_one_whose_answer_was_lost_sends_that_one_again_first() {
     let server = FakeServer::new();
@@ -509,18 +566,16 @@ async fn a_removal_after_one_whose_answer_was_lost_sends_that_one_again_first() 
     let first = a.wire.last_push_by_id();
 
     let review = a.service.begin_removal(r, Vec::new()).await.unwrap();
-    let again = a
-        .service
+    a.service
         .finish_removal(review.review, Vec::new(), Vec::new())
         .await
-        .unwrap_err();
+        .unwrap();
     let second = a.wire.last_push_by_id();
     a.service
         .resume_rotation(tablepro_keys::encoding::Version::new(2).unwrap())
         .await
         .unwrap();
 
-    assert_eq!(again.code(), "sync.not_allowed");
     assert_eq!(first, second);
     assert_eq!(a.av().await, 2);
 }
@@ -646,6 +701,8 @@ async fn a_removal_followed_by_pull_after_a_lost_answer_still_drops_the_removed_
     let b = Device::new(&server, account, "dev_b").await;
     approve(&b, &a).await;
     let b_device = key_device(&b).await;
+    server.set_step_up(&a.row, true);
+    a.service.remove_device_row(b.row.clone()).await.unwrap();
     a.wire.lose_next_answer();
     let review = a.service.begin_removal(r, vec![b_device]).await.unwrap();
     a.service
@@ -804,6 +861,8 @@ async fn a_forged_device_certificate_at_a_removal_s_av_keeps_no_pin_of_the_remov
     let b = Device::new(&server, account, "dev_b").await;
     approve(&b, &a).await;
     let b_device = key_device(&b).await;
+    server.set_step_up(&a.row, true);
+    a.service.remove_device_row(b.row.clone()).await.unwrap();
     a.wire.lose_next_answer();
     let review = a.service.begin_removal(r, vec![b_device]).await.unwrap();
     a.service
@@ -842,14 +901,16 @@ async fn a_replace_that_lost_to_another_device_s_rotation_settles_on_resume() {
     a.wire.fail_next_push(TransportError::Network {
         detail: "offline".to_owned(),
     });
-    a.service
+    let queued = a
+        .service
         .finish_replace(
             draft.recovery.draft,
             crate::harness::typed_back(&draft.recovery),
             Vec::new(),
         )
         .await
-        .unwrap_err();
+        .unwrap();
+    assert_eq!(queued, tablepro_sync::api::key_flows::FinishOutcome::Queued);
     let review = b.service.begin_removal(r, Vec::new()).await.unwrap();
     b.service
         .finish_removal(review.review, vec![a_device], Vec::new())
@@ -1172,8 +1233,9 @@ async fn a_recovery_of_a_device_that_held_its_keys_cut_off_before_its_candidates
         .unwrap()
         .current
         .map(|keys| keys.key_device);
-    // The read of R, the key tables a file with no anchor clears and the flow's row land; the candidates do not.
-    b.fail_commit_after(3);
+    // The read of R and the flow's row land; the candidates do not. A file with no anchor clears its key tables only
+    // in the commit that adopts the recovery.
+    b.fail_commit_after(2);
 
     b.service.recover(r).await.unwrap_err();
     let drawn = b.service.device_keys().await.unwrap().pending.is_some();

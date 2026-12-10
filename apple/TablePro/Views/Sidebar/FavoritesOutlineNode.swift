@@ -5,12 +5,7 @@
 
 import Foundation
 
-/// One row of the Favorites outline.
-///
-/// A reference type because `NSOutlineView` tracks rows by object identity, which is what lets a
-/// reload keep the expansion and selection a user set. The coordinator caches these by `id` and
-/// mutates the cached instance rather than building a new one, exactly as the object tree does.
-/// An `NSObject` for the same cheap hashing as `DatabaseTreeNode`.
+// A class: NSOutlineView tracks rows by identity, which keeps expansion and selection across a reload.
 internal final class FavoritesOutlineNode: NSObject, SidebarOutlineNode {
     internal enum Kind {
         case header(String)
@@ -41,8 +36,7 @@ internal final class FavoritesOutlineNode: NSObject, SidebarOutlineNode {
         }
     }
 
-    /// Tables, Queries and Team Library are buckets rather than objects, so AppKit draws them as
-    /// source list group rows. See `DatabaseTreeNode.isGroupRow` for why that matters beyond styling.
+    // Buckets, not objects, so AppKit draws them as source list group rows.
     internal var isGroupRow: Bool {
         guard case .header = kind else { return false }
         return true
@@ -53,8 +47,7 @@ internal final class FavoritesOutlineNode: NSObject, SidebarOutlineNode {
     internal static let queriesHeaderId = "favorites\u{1}header\u{1}queries"
     internal static let teamHeaderId = "favorites\u{1}header\u{1}team"
 
-    /// Built from the three plain strings the persisted selection carries, so a selection can be
-    /// restored without a live row to hand.
+    // From the persisted selection's strings, so a selection restores without a live row.
     internal static func tableId(database: String?, schema: String?, name: String) -> String {
         ["favtable", database ?? "", schema ?? "", name].joined(separator: "\u{1}")
     }
@@ -68,4 +61,20 @@ internal final class FavoritesOutlineNode: NSObject, SidebarOutlineNode {
     }
 
     internal static func teamQueryId(_ clientId: String) -> String { "favteam\u{1}\(clientId)" }
+}
+
+// Starred tables moved to the Objects navigator; the outline keeps the kind until its table rows go.
+internal struct FavoriteTableRow: Equatable, Identifiable {
+    internal let entry: FavoriteTablesStorage.FavoriteEntry
+    internal let listedTable: TableInfo?
+    internal let isVerified: Bool
+    internal let otherSchema: String?
+
+    internal var id: String {
+        FavoritesOutlineNode.tableId(database: entry.database, schema: entry.schema, name: entry.name)
+    }
+
+    internal var table: TableInfo {
+        listedTable ?? TableInfo(name: entry.name, type: .table, rowCount: nil, schema: entry.schema)
+    }
 }

@@ -127,6 +127,7 @@ async fn saved(core: &Core, path: &Path, safe_mode: SafeModeTag) -> Arc<Database
         project_id: None,
         icon: None,
         order: 0,
+        local_only: None,
     };
     let saved = core
         .library()

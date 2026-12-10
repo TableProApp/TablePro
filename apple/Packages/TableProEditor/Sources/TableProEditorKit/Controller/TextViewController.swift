@@ -12,10 +12,10 @@ import TableProGrammars
 import TableProTextEngine
 import TextFormation
 
-/// # TextViewController
-/// 
-/// A view controller class for managing a source editor. Uses ``TableProTextEngine/TextView`` for input and rendering,
-/// tree-sitter for syntax highlighting, and TextFormation for live editing completions.
+// # TextViewController
+// 
+// A view controller class for managing a source editor. Uses ``TableProTextEngine/TextView`` for input and rendering,
+// tree-sitter for syntax highlighting, and TextFormation for live editing completions.
 public class TextViewController: NSViewController {
     public static let cursorPositionUpdatedNotification: Notification.Name = .init("TextViewController.cursorPositionNotification")
     public static let scrollPositionDidUpdateNotification: Notification.Name = .init("TextViewController.scrollPositionDidUpdateNotification")
@@ -23,14 +23,17 @@ public class TextViewController: NSViewController {
     // MARK: - Views and Child VCs
 
     weak var findViewController: FindViewController?
+    // AppKit's find bar over the editor; the client hands it the text (Edit > Find).
+    let textFinder = NSTextFinder()
+    var textFinderClient: EditorTextFinderClient?
 
     public internal(set) var scrollView: SourceEditorScrollView!
     public internal(set) var textView: TextView!
     var gutterView: GutterView!
     let backgroundView = SourceEditorBackgroundView()
 
-    /// Middleman between the text view to our invisible characters config, with knowledge of things like the
-    ///  /// user's theme and indent option to help correctly draw invisible character placeholders.
+    // Middleman between the text view to our invisible characters config, with knowledge of things like the
+    //  /// user's theme and indent option to help correctly draw invisible character placeholders.
     var invisibleCharactersCoordinator: InvisibleCharactersCoordinator
 
     var editorUndoManager: CEUndoManager!
@@ -39,14 +42,14 @@ public class TextViewController: NSViewController {
     var localEventMonitor: Any?
     var isPostingCursorNotification: Bool = false
 
-    /// A default `NSParagraphStyle` with a set `lineHeight`
+    // A default `NSParagraphStyle` with a set `lineHeight`
     lazy var paragraphStyle: NSMutableParagraphStyle = generateParagraphStyle()
 
     var suggestionTriggerModel = SuggestionTriggerCharacterModel()
 
     // MARK: - Public Variables
 
-    /// Passthrough value for the `textView`s string
+    // Passthrough value for the `textView`s string
     public var text: String {
         get {
             textView.string
@@ -56,7 +59,7 @@ public class TextViewController: NSViewController {
         }
     }
 
-    /// The associated `CodeLanguage`
+    // The associated `CodeLanguage`
     public var language: CodeLanguage {
         didSet {
             highlighter?.setLanguage(language: language)
@@ -69,24 +72,24 @@ public class TextViewController: NSViewController {
         }
     }
 
-    /// The configuration for the editor, when updated will automatically update the controller to reflect the new
-    /// configuration.
+    // The configuration for the editor, when updated will automatically update the controller to reflect the new
+    // configuration.
     public var configuration: SourceEditorConfiguration {
         didSet {
             configuration.didSetOnController(controller: self, oldConfig: oldValue)
         }
     }
 
-    /// The current cursors' positions ordered by the location of the cursor.
+    // The current cursors' positions ordered by the location of the cursor.
     public internal(set) var cursorPositions: [CursorPosition] = []
 
-    /// The provided highlight provider.
+    // The provided highlight provider.
     public var highlightProviders: [HighlightProviding]
 
-    /// A delegate object that can respond to requests for completion items, filtering completion items, and triggering
-    /// the suggestion window. See ``CodeSuggestionDelegate``.
-    /// - Note: The ``TextViewController`` keeps only a `weak` reference to this object. To function properly, ensure a
-    ///         strong reference to the delegate is kept *outside* of this variable.
+    // A delegate object that can respond to requests for completion items, filtering completion items, and triggering
+    // the suggestion window. See ``CodeSuggestionDelegate``.
+    // - Note: The ``TextViewController`` keeps only a `weak` reference to this object. To function properly, ensure a
+    //         strong reference to the delegate is kept *outside* of this variable.
     public weak var completionDelegate: CodeSuggestionDelegate?
 
     public var breakpointLines: Set<Int> = [] {
@@ -107,70 +110,70 @@ public class TextViewController: NSViewController {
 
     // MARK: - Config Helpers
 
-    /// The font to use in the `textView`
+    // The font to use in the `textView`
     public var font: NSFont { configuration.appearance.font }
 
-    /// The  ``EditorTheme`` used for highlighting.
+    // The  ``EditorTheme`` used for highlighting.
     public var theme: EditorTheme { configuration.appearance.theme }
 
-    /// The visual width of tab characters in the text view measured in number of spaces.
+    // The visual width of tab characters in the text view measured in number of spaces.
     public var tabWidth: Int { configuration.appearance.tabWidth }
 
-    /// The behavior to use when the tab key is pressed.
+    // The behavior to use when the tab key is pressed.
     public var indentOption: IndentOption { configuration.behavior.indentOption }
 
-    /// A multiplier for setting the line height. Defaults to `1.0`
+    // A multiplier for setting the line height. Defaults to `1.0`
     public var lineHeightMultiple: CGFloat { configuration.appearance.lineHeightMultiple }
 
-    /// Whether lines wrap to the width of the editor
+    // Whether lines wrap to the width of the editor
     public var wrapLines: Bool { configuration.appearance.wrapLines }
 
-    /// The editorOverscroll to use for the textView over scroll
-    ///
-    /// Measured in a percentage of the view's total height, meaning a `0.3` value will result in overscroll
-    /// of 1/3 of the view.
+    // The editorOverscroll to use for the textView over scroll
+    //
+    // Measured in a percentage of the view's total height, meaning a `0.3` value will result in overscroll
+    // of 1/3 of the view.
     public var editorOverscroll: CGFloat { configuration.layout.editorOverscroll }
 
-    /// Whether the code editor should use the theme background color or be transparent
+    // Whether the code editor should use the theme background color or be transparent
     public var useThemeBackground: Bool { configuration.appearance.useThemeBackground }
 
-    /// Optional insets to offset the text view and find panel in the scroll view by.
+    // Optional insets to offset the text view and find panel in the scroll view by.
     public var contentInsets: NSEdgeInsets? { configuration.layout.contentInsets }
 
-    /// An additional amount to inset text by. Horizontal values are ignored.
-    ///
-    /// This value does not affect decorations like the find panel, but affects things that are relative to text, such
-    /// as line numbers and of course the text itself.
+    // An additional amount to inset text by. Horizontal values are ignored.
+    //
+    // This value does not affect decorations like the find panel, but affects things that are relative to text, such
+    // as line numbers and of course the text itself.
     public var additionalTextInsets: NSEdgeInsets? { configuration.layout.additionalTextInsets }
 
-    /// Whether or not text view is editable by user
+    // Whether or not text view is editable by user
     public var isEditable: Bool { configuration.behavior.isEditable }
 
-    /// Whether or not text view is selectable by user
+    // Whether or not text view is selectable by user
     public var isSelectable: Bool { configuration.behavior.isSelectable }
 
-    /// A multiplier that determines the amount of space between characters. `1.0` indicates no space,
-    /// `2.0` indicates one character of space between other characters.
+    // A multiplier that determines the amount of space between characters. `1.0` indicates no space,
+    // `2.0` indicates one character of space between other characters.
     public var letterSpacing: Double { configuration.appearance.letterSpacing }
 
-    /// The type of highlight to use when highlighting bracket pairs. Leave as `nil` to disable highlighting.
+    // The type of highlight to use when highlighting bracket pairs. Leave as `nil` to disable highlighting.
     public var bracketPairEmphasis: BracketPairEmphasis? { configuration.appearance.bracketPairEmphasis }
 
-    /// If true, uses the system cursor on macOS 14 or greater.
+    // If true, uses the system cursor on macOS 14 or greater.
     public var useSystemCursor: Bool { configuration.appearance.useSystemCursor }
 
-    /// Toggle the visibility of the gutter view in the editor.
+    // Toggle the visibility of the gutter view in the editor.
     public var showGutter: Bool { configuration.peripherals.showGutter }
 
-    /// Configuration for drawing invisible characters.
-    ///
-    /// See ``InvisibleCharactersConfiguration`` for more details.
+    // Configuration for drawing invisible characters.
+    //
+    // See ``InvisibleCharactersConfiguration`` for more details.
     public var invisibleCharactersConfiguration: InvisibleCharactersConfiguration {
         configuration.peripherals.invisibleCharactersConfiguration
     }
 
-    /// Indicates characters that the user may not have meant to insert, such as a zero-width space: `(0x200D)` or a
-    /// non-standard quote character: `“ (0x201C)`.
+    // Indicates characters that the user may not have meant to insert, such as a zero-width space: `(0x200D)` or a
+    // non-standard quote character: `“ (0x201C)`.
     public var warningCharacters: Set<UInt16> { configuration.peripherals.warningCharacters }
 
     // MARK: - Internal Variables
@@ -179,17 +182,17 @@ public class TextViewController: NSViewController {
 
     var highlighter: Highlighter?
 
-    /// The tree sitter client managed by the source editor.
-    ///
-    /// This will be `nil` if another highlighter provider is passed to the source editor.
+    // The tree sitter client managed by the source editor.
+    //
+    // This will be `nil` if another highlighter provider is passed to the source editor.
     public internal(set) var treeSitterClient: TreeSitterClient?
 
-    /// Where a document goes while another is shown, so showing it again rebuilds nothing. `nil` keeps none.
+    // Where a document goes while another is shown, so showing it again rebuilds nothing. `nil` keeps none.
     public var documentCache: EditorDocumentCache?
 
     var foldProvider: LineFoldProvider
 
-    /// Filters used when applying edits..
+    // Filters used when applying edits..
     var textFilters: [TextFormation.Filter] = []
     var isApplyingUnfilteredEdits = false
 
@@ -204,17 +207,17 @@ public class TextViewController: NSViewController {
 
     var executionLineNeedsReveal = false
 
-    /// The width of the view floating along the editor's leading edge: the gutter.
-    /// ``SourceEditorScrollView`` reserves it so the text scrolls clear of it.
+    // The width of the view floating along the editor's leading edge: the gutter.
+    // ``SourceEditorScrollView`` reserves it so the text scrolls clear of it.
     var floatingSubviewInsets: HorizontalEdgeInsets {
         HorizontalEdgeInsets(left: showGutter ? gutterView.frame.width : 0.0, right: 0.0)
     }
 
-    /// Where the editor is scrolled, measured horizontally from where the text starts rather than from the gutter.
-    ///
-    /// The gutter's width is reserved on the clip view, so the clip view's own origin moves whenever the gutter shows,
-    /// hides or gains a digit. This is the position ``SourceEditorState`` records and restores, so a saved position
-    /// means the same text regardless.
+    // Where the editor is scrolled, measured horizontally from where the text starts rather than from the gutter.
+    //
+    // The gutter's width is reserved on the clip view, so the clip view's own origin moves whenever the gutter shows,
+    // hides or gains a digit. This is the position ``SourceEditorState`` records and restores, so a saved position
+    // means the same text regardless.
     public var scrollPosition: CGPoint {
         get {
             let origin = scrollView.contentView.bounds.origin
@@ -287,20 +290,20 @@ public class TextViewController: NSViewController {
         fatalError("init(coder:) has not been implemented")
     }
 
-    /// Set the contents of the editor.
-    /// - Parameter text: The new contents of the editor.
+    // Set the contents of the editor.
+    // - Parameter text: The new contents of the editor.
     public func setText(_ text: String) {
         replaceDocument(with: NSTextStorage(string: text), lines: nil, parse: nil)
     }
 
-    /// Shows another document, as ``setText(_:)`` does.
-    ///
-    /// With a ``documentCache``, the outgoing document keeps its storage, lines and parse there under `outgoing`, and
-    /// an incoming one kept under `id` that still holds `text` comes back with none of them rebuilt.
-    /// - Parameters:
-    ///   - text: The incoming document's text.
-    ///   - id: The incoming document, or `nil` when the owner names none.
-    ///   - outgoing: The document shown until now, or `nil` when it was not named.
+    // Shows another document, as ``setText(_:)`` does.
+    //
+    // With a ``documentCache``, the outgoing document keeps its storage, lines and parse there under `outgoing`, and
+    // an incoming one kept under `id` that still holds `text` comes back with none of them rebuilt.
+    // - Parameters:
+    //   - text: The incoming document's text.
+    //   - id: The incoming document, or `nil` when the owner names none.
+    //   - outgoing: The document shown until now, or `nil` when it was not named.
     public func showDocument(_ text: String, id: AnyHashable?, replacing outgoing: AnyHashable?) {
         guard let documentCache, let textView, let storage = textView.textStorage else {
             setText(text)
@@ -336,6 +339,7 @@ public class TextViewController: NSViewController {
         parse: TreeSitterClient.ParkedParse?
     ) {
         endSnippetSession()
+        textFinderTextWillChange()
         self.textView.setTextStorage(storage, adopting: lines)
         // Before the highlighter is set up, which sets up the client with this storage.
         self.treeSitterClient?.adopt(parse)
@@ -346,22 +350,18 @@ public class TextViewController: NSViewController {
             coordinator.textViewDidReplaceDocument(controller: self)
         }
         revealExecutionLineIfNeeded()
-        // Deferred because the binding replaces the document from inside a SwiftUI update, where the find panel's
-        // model must not publish.
-        DispatchQueue.main.async { [weak findViewController] in
-            findViewController?.viewModel.documentDidReplace()
-        }
+        textFinderTextDidChange()
     }
 
-    /// Release the caches an editor can rebuild (tree-sitter, highlighter, coordinators, observers)
-    /// without waiting for deinit. Called from ``SourceEditor/dismantleNSViewController(_:coordinator:)``
-    /// when SwiftUI removes the editor for good.
-    ///
-    /// It frees caches only. The text storage is the document, not a cache, and nothing here
-    /// rebuilds it: `setUpHighlighter` and `setUpKeyBindings` run in `loadView` alone, so a
-    /// controller that survives this call has no highlighting and no key bindings for the rest of
-    /// its life. Discarding the text here blanked the editor whenever the call was reached on a
-    /// controller that came back.
+    // Release the caches an editor can rebuild (tree-sitter, highlighter, coordinators, observers)
+    // without waiting for deinit. Called from ``SourceEditor/dismantleNSViewController(_:coordinator:)``
+    // when SwiftUI removes the editor for good.
+    //
+    // It frees caches only. The text storage is the document, not a cache, and nothing here
+    // rebuilds it: `setUpHighlighter` and `setUpKeyBindings` run in `loadView` alone, so a
+    // controller that survives this call has no highlighting and no key bindings for the rest of
+    // its life. Discarding the text here blanked the editor whenever the call was reached on a
+    // controller that came back.
     public func releaseHeavyState() {
         foldModel?.destroy()
         if let highlighter {

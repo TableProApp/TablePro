@@ -34,7 +34,7 @@ struct HighlightedSQLTextViewLayoutTests {
             databaseName: "app",
             databaseType: databaseType,
             preview: { _ in statements },
-            onExecute: { _ in }
+            perform: { _ in .cancelled }
         )
     }
 

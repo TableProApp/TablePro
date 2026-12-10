@@ -207,7 +207,7 @@ extension DynamoDBPluginDriver {
             let known = schema.keyType(of: attribute) ?? observed[attribute]
             guard let type = known, type.isKeyType else {
                 throw DynamoDBError.invalidStatement(String(format: String(
-                    localized: "No item read so far holds \"%@\" as a key type. Create this index from the editor with its AttributeDefinitions."
+                    localized: "No item read so far holds “%@” as a key type. Create this index from the editor with its AttributeDefinitions."
                 ), attribute))
             }
             definitions.append(.object([

@@ -71,7 +71,7 @@ struct StatusCommand: ParsableCommand, CLIRunnable {
         case .unreachable(let reason):
             return CLIFailure(.failure, "TablePro's MCP server is not reachable: \(reason)")
         case .turnedOff:
-            return CLIFailure(.refused, "TablePro's MCP server is turned off. Turn it on under Settings > MCP.")
+            return CLIFailure(.refused, "TablePro's MCP server is turned off. Turn it on under Settings > AI.")
         case .reachable:
             switch paired {
             case true?:
@@ -106,7 +106,7 @@ struct PairCommand: ParsableCommand, CLIRunnable {
             // The old token would otherwise stay listed and valid with no one holding it.
             let outcome = try? await CLIServerClient.revoke(token: previous, socketPath: server.socketPath, serverPID: server.serverPID)
             if outcome != .revoked {
-                session.writeError("tablepro: The previous token is still active. Revoke it under Settings > MCP.")
+                session.writeError("tablepro: The previous token is still active. Revoke it under Settings > AI.")
             }
         }
         session.console.out("Paired with TablePro.\n")
@@ -119,7 +119,7 @@ struct UnpairCommand: ParsableCommand, CLIRunnable {
         abstract: "Remove this command's pairing.",
         discussion: """
         Asks TablePro to revoke this command's token, then deletes it from the Keychain. When \
-        TablePro cannot be reached, the token is deleted here and stays listed under Settings > MCP \
+        TablePro cannot be reached, the token is deleted here and stays listed under Settings > AI \
         until you revoke it there. When TablePro cannot save the revocation, the token stays here so \
         you can try again.
         """
@@ -139,7 +139,7 @@ struct UnpairCommand: ParsableCommand, CLIRunnable {
             environment.tokenStore.delete()
             throw CLIFailure(
                 .failure,
-                "Deleted this command's token, but TablePro's MCP server is not reachable to revoke it. It stays listed under Settings > MCP until you revoke it there."
+                "Deleted this command's token, but TablePro's MCP server is not reachable to revoke it. It stays listed under Settings > AI until you revoke it there."
             )
         }
         let outcome = try await CLIServerClient.revoke(token: token, socketPath: server.socketPath, serverPID: server.serverPID)
@@ -151,13 +151,13 @@ struct UnpairCommand: ParsableCommand, CLIRunnable {
             // TablePro still accepts the token, so the copy here stays for another try.
             throw CLIFailure(
                 .failure,
-                "TablePro did not save the revocation, so this command's token still works and stays paired. Try tablepro unpair again, or revoke it under Settings > MCP."
+                "TablePro did not save the revocation, so this command's token still works and stays paired. Try tablepro unpair again, or revoke it under Settings > AI."
             )
         case .refused(let reason):
             environment.tokenStore.delete()
             throw CLIFailure(
                 .failure,
-                "Deleted this command's token, but TablePro did not revoke it (\(reason)). Revoke it under Settings > MCP."
+                "Deleted this command's token, but TablePro did not revoke it (\(reason)). Revoke it under Settings > AI."
             )
         }
     }

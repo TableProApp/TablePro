@@ -48,7 +48,9 @@ extension TextView: @retroactive TextInterface {
             replacementLength: (mutation.string as NSString).length
         )
         layoutManager.invalidateLayoutForRange(mutation.range)
-        // A typing filter edits here, past `replaceCharacters` and its delegate calls, so a snippet's fields hear it here.
+        // A typing filter edits here, past `replaceCharacters` and its delegate calls, so a snippet's fields hear it
+        // here, the way they do from `didReplaceContentsIn` for an ordinary edit. The find panel hears the edit from
+        // the `textDidChange` the enclosing `replaceCharacters` posts either way.
         (delegate as? TextViewController)?.snippetTextDidReplace(in: mutation.range, with: mutation.string)
     }
 }

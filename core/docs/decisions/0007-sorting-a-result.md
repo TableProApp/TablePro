@@ -1,6 +1,6 @@
 # 0007: A sort names its column by name or position, else the core sorts the rows held
 
-- **Status**: Accepted
+- **Status**: Accepted; how the FFI store sorts the rows held amended by [0096](0096-results-travel-and-are-kept-as-typed-columns-and-the-byte-limit-charges-what-the-store-keeps.md)
 - **Date**: 2026-11-03
 
 ## Context

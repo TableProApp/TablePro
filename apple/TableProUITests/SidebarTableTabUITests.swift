@@ -1,7 +1,7 @@
 import XCTest
 
 // #2235 and #2436: a single click opens a table in a preview tab the next click reuses; a double-click
-// on the sidebar row or on the tab keeps it. The restored query tab keeps the tab strip on screen.
+// on the sidebar row or on the tab keeps it.
 // Consecutive clicks never land on the same spot, so none can be coalesced into a double-click.
 final class SidebarTableTabUITests: UITestCase {
     func testAPreviewTabIsReusedUntilItIsKept() throws {
@@ -65,9 +65,5 @@ final class SidebarTableTabUITests: UITestCase {
         waitForPredicate(timeout: 20) {
             present.allSatisfy { self.hasTab($0, in: window) } && !absent.contains { self.hasTab($0, in: window) }
         }
-    }
-
-    private func doubleClickAtCenter(_ element: XCUIElement) {
-        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleClick()
     }
 }

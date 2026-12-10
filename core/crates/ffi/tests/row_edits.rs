@@ -9,10 +9,10 @@ use std::sync::Arc;
 
 use secrecy::SecretString;
 use tablepro_ffi::{
-    CellEdit, ConnectionRecord, ConnectionSecrets, Core, DatabaseSession, EditLock, EditStart, FileOpenRequest,
-    HostConfig, HostSecretError, HostSecrets, ProfileKindTag, ResultSet, RowSaveOutcome, RunListener, RunOutcome,
-    RunSettings, SafeModeTag, SaveGate, SecretDeletionTag, SecretItemTag, SecretKindTag, TableEditor, TableName,
-    TlsModeTag, TlsSettings, ValueKind,
+    CellEdit, ChangeSummaryInfo, ConnectionRecord, ConnectionSecrets, Core, DatabaseSession, EditLock, EditStart,
+    FileOpenRequest, HostConfig, HostSecretError, HostSecrets, ProfileKindTag, ResultSet, RowSaveOutcome, RunListener,
+    RunOutcome, RunSettings, SafeModeTag, SaveGate, SecretDeletionTag, SecretItemTag, SecretKindTag, TableEditor,
+    TableName, TlsModeTag, TlsSettings, ValueKind,
 };
 
 struct NoSecrets;
@@ -180,6 +180,7 @@ async fn saved(core: &Core, path: &Path, safe_mode: SafeModeTag) -> Arc<Database
         project_id: None,
         icon: None,
         order: 0,
+        local_only: None,
     };
     let saved = core
         .library()
@@ -458,7 +459,16 @@ async fn deleting_a_row_then_restoring_it_leaves_nothing_to_save() {
     session.close().await.unwrap();
 
     assert_eq!(deleted.pending_count, 2);
+    assert_eq!(
+        deleted.changes,
+        ChangeSummaryInfo {
+            inserted: 0,
+            updated: 0,
+            deleted: 2,
+        }
+    );
     assert_eq!(restored.pending_count, 0);
+    assert_eq!(restored.changes, ChangeSummaryInfo::default());
     assert!(!restored.has_changes);
     assert_eq!(undone.pending_count, 2);
     assert!(undone.can_redo);

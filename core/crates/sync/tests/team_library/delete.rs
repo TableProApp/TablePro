@@ -97,3 +97,28 @@ async fn a_delete_another_sign_in_made_keeps_team_library_off_until_the_owner_s_
     assert_eq!(report.pushed, 0);
     assert_eq!(mac.items(TeamLibraryKind::Query).len(), 1);
 }
+
+// Sign Out deletes through the service of the sign-in that ended, which the app has closed by then, so its stop holds
+// back no part of the delete.
+#[tokio::test]
+async fn a_delete_after_the_service_stopped_still_takes_the_store_file_and_the_records() {
+    let server = team_server(Role::Owner);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = Mac::new(&server, "dev_mac", dir.path()).await;
+    mac.device
+        .sync
+        .publish_team_saved_queries(team(), Vec::new(), vec![query(3, "Q", None)])
+        .await
+        .unwrap();
+    let before = library_rows(&mac).await;
+
+    mac.sign_out();
+    mac.device.stop.stop();
+    let deleted = mac.device.sync.delete_team_library_data().await;
+
+    assert_eq!(before, 1);
+    assert!(deleted.is_ok(), "{:?}", deleted.map_err(|error| error.code()));
+    assert_eq!(library_rows(&mac).await, 0);
+    assert!(!mac.store.path().exists());
+    assert!(!mac.store.delete_pending_blocking());
+}

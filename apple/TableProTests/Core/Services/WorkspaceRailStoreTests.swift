@@ -344,6 +344,23 @@ struct WorkspaceRailStoreTests {
         #expect(entries.map(\.container) == ["two", "one"])
     }
 
+    @Test("A connection's entries come together at the rank of its first one")
+    func entriesGroupByConnection() {
+        let first = TestFixtures.makeConnection(database: "one")
+        let second = TestFixtures.makeConnection(database: "two")
+        let entries = resolve(
+            openConnectionIds: [first.id, second.id],
+            sessions: [first.id: makeSession(first), second.id: makeSession(second)],
+            opened: [first.id: ["one", "logs"]],
+            storedOrder: [
+                WorkspaceID(connectionId: first.id, container: "one"),
+                WorkspaceID(connectionId: second.id, container: "two"),
+                WorkspaceID(connectionId: first.id, container: "logs"),
+            ]
+        )
+        #expect(entries.map(\.container) == ["one", "logs", "two"])
+    }
+
     @Test("The rail selects the container the window is browsing")
     func selectionFollowsTheBrowsedContainer() {
         let connectionId = UUID()
@@ -574,86 +591,59 @@ struct WorkspaceRailCellTextTests {
         return cell
     }
 
-    @Test("Connection and database occupy stable connection-first lines")
-    func connectionAndDatabaseUseSeparateLines() throws {
+    @Test("A tile names its database on one line")
+    func tileNamesItsDatabase() throws {
         let production = configuredCell(name: "Production", container: "app")
-        let staging = configuredCell(name: "Staging", container: "app")
-
-        #expect(try #require(production.renderedLabel).stringValue == "Production\napp")
-        #expect(try #require(staging.renderedLabel).stringValue == "Staging\napp")
-        #expect(production.renderedLabel?.stringValue != staging.renderedLabel?.stringValue)
-    }
-
-    @Test("One connection keeps distinct second lines for its containers")
-    func oneConnectionKeepsDistinctContainers() throws {
-        let app = configuredCell(name: "Production", container: "app")
         let analytics = configuredCell(name: "Production", container: "analytics")
 
-        #expect(try #require(app.renderedLabel).stringValue == "Production\napp")
-        #expect(try #require(analytics.renderedLabel).stringValue == "Production\nanalytics")
+        #expect(try #require(production.renderedLabel).stringValue == "app")
+        #expect(try #require(analytics.renderedLabel).stringValue == "analytics")
     }
 
-    @Test("A schema uses the same connection-first hierarchy")
-    func schemaUsesConnectionFirstHierarchy() throws {
+    @Test("A tile names its schema the same way")
+    func tileNamesItsSchema() throws {
         let cell = configuredCell(name: "Warehouse", container: "reporting", containerTarget: .schema)
 
-        #expect(try #require(cell.renderedLabel).stringValue == "Warehouse\nreporting")
+        #expect(try #require(cell.renderedLabel).stringValue == "reporting")
     }
 
-    @Test("An unnamed container leaves the connection on one line")
-    func emptyContainerUsesConnectionOnly() throws {
+    @Test("An unnamed container leaves the connection's name")
+    func emptyContainerUsesConnectionName() throws {
         let cell = configuredCell(name: "Local SQLite", container: "", containerTarget: nil)
-        let label = try #require(cell.renderedLabel)
 
-        #expect(label.stringValue == "Local SQLite")
-        #expect(!label.stringValue.contains("\n"))
+        #expect(try #require(cell.renderedLabel).stringValue == "Local SQLite")
     }
 
     @Test("Embedded line separators cannot add visual rows")
     func embeddedLineSeparatorsAreFlattened() throws {
-        let cell = configuredCell(name: "Pro\nduction", container: "app\u{2028}archive")
+        let cell = configuredCell(name: "Production", container: "app\u{2028}archive")
 
-        #expect(try #require(cell.renderedLabel).stringValue == "Pro duction\napp archive")
-        #expect(cell.renderedLabel?.stringValue.components(separatedBy: "\n").count == 2)
+        #expect(try #require(cell.renderedLabel).stringValue == "app archive")
     }
 
-    @Test("A blank connection name falls back without an empty first line")
-    func blankConnectionFallsBackToContainer() throws {
-        let cell = configuredCell(name: " \n ", container: "app")
-        let label = try #require(cell.renderedLabel)
-
-        #expect(label.stringValue == "app")
-        #expect(!label.stringValue.contains("\n"))
-    }
-
-    @Test("A blank container leaves no empty second line")
-    func blankContainerLeavesNoEmptySecondLine() throws {
+    @Test("A blank container falls back to the connection's name")
+    func blankContainerFallsBackToConnection() throws {
         let cell = configuredCell(name: "Production", container: " \u{2028} ")
-        let label = try #require(cell.renderedLabel)
 
-        #expect(label.stringValue == "Production")
-        #expect(!label.stringValue.contains("\n"))
+        #expect(try #require(cell.renderedLabel).stringValue == "Production")
     }
 
-    @Test("Two blank identities leave the label empty rather than blank-lined")
+    @Test("Two blank identities leave the label empty")
     func twoBlankIdentitiesLeaveTheLabelEmpty() throws {
         let cell = configuredCell(name: "  ", container: " ")
 
         #expect(try #require(cell.renderedLabel).stringValue.isEmpty)
     }
 
-    @Test("Long labels keep AppKit's independent middle truncation contract")
+    @Test("A long label stays on one line and truncates in the middle")
     func longLabelsKeepMiddleTruncation() throws {
-        let cell = configuredCell(
-            name: "a-very-long-production-connection",
-            container: "a_very_long_database_name"
-        )
+        let cell = configuredCell(name: "a-very-long-production-connection", container: "a_very_long_database_name")
         let label = try #require(cell.renderedLabel)
 
-        #expect(label.stringValue == "a-very-long-production-connection\na_very_long_database_name")
+        #expect(label.stringValue == "a_very_long_database_name")
         #expect(label.lineBreakMode == .byTruncatingMiddle)
-        #expect(label.maximumNumberOfLines == 2)
-        #expect(!label.usesSingleLineMode)
+        #expect(label.maximumNumberOfLines == 1)
+        #expect(label.usesSingleLineMode)
         #expect(label.allowsExpansionToolTips)
     }
 
@@ -767,7 +757,7 @@ struct WorkspaceRailCellTextTests {
         // The 11 pt mark centres half a point off on a 1x screen.
         let tolerance = 1 / (marked.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1)
 
-        #expect(label.stringValue == "staging\napp")
+        #expect(label.stringValue == "app")
         #expect(abs(mark.frame.midX - tile.frame.maxX) < tolerance)
         #expect(abs(markBottom - tileBottom) < tolerance)
         #expect(mark.frame.width == WorkspaceRailCellView.markSize(forIcon: WorkspaceRailMetrics.medium.iconSize))
@@ -775,15 +765,15 @@ struct WorkspaceRailCellTextTests {
         #expect(label.frame == plain.renderedLabel?.frame)
     }
 
-    /// The rail now draws the tile Welcome and the switcher draw, filled with the identity colour,
-    /// in place of the dot it used to put on a state-tinted glyph.
-    @Test("The tile carries the identity colour and the engine glyph keeps its shape")
+    // The identity color tints the engine symbol on the neutral tile Welcome and the switcher draw too.
+    @Test("The engine symbol carries the identity color and the tile stays neutral")
     func tileCarriesTheIdentity() throws {
         let coloured = try #require(configuredCell(for: makeEntry(color: .red)).renderedTile)
         let plain = try #require(configuredCell(for: makeEntry()).renderedTile)
 
-        #expect(coloured.fillsWithIdentity)
-        #expect(!plain.fillsWithIdentity)
+        #expect(coloured.tintsGlyphWithIdentity)
+        #expect(!plain.tintsGlyphWithIdentity)
+        #expect(resolved(coloured.glyphTint, in: .aqua) == resolved(NSColor(ConnectionColor.red.color), in: .aqua))
         let brand = NSColor(makeEntry().connection.brandColor)
         #expect(resolved(plain.glyphTint, in: .aqua) == resolved(brand, in: .aqua))
         #expect(resolved(plain.glyphTint, in: .darkAqua) == resolved(ConnectionTileMetrics.glyphColor(brand: brand), in: .darkAqua))
@@ -819,7 +809,7 @@ struct WorkspaceRailCellTextTests {
     @Test("The transaction badge tells an open transaction from a failed one")
     func transactionBadgeTellsOpenFromAborted() {
         #expect(WorkspaceRailCellView.transactionSymbolName(for: .open) == "hourglass")
-        #expect(WorkspaceRailCellView.transactionSymbolName(for: .aborted) == "exclamationmark.triangle.fill")
+        #expect(WorkspaceRailCellView.transactionSymbolName(for: .aborted) == NoticeSeverity.error.symbolName)
         #expect(WorkspaceRailCellView.transactionTint(for: .open) == .systemOrange)
         #expect(WorkspaceRailCellView.transactionTint(for: .aborted) == .systemRed)
 
@@ -841,6 +831,26 @@ struct WorkspaceRailCellTextTests {
     func tooltipOmitsMissingParts() {
         let text = WorkspaceRailCellView.tooltipText(for: makeEntry(host: "", container: ""))
         #expect(text == "staging, MySQL")
+    }
+
+    @Test("The tooltip names an API engine's server, never the Host placeholder its editor saves")
+    func tooltipNamesAnAPIEnginesServer() {
+        let connection = DatabaseConnection(
+            name: "edge", host: "localhost", port: 0, type: .libsql,
+            additionalFields: ["libsqlMode": "remote", "databaseUrl": "libsql://shop-acme.turso.io"]
+        )
+        let entry = WorkspaceRailEntry(
+            workspace: WorkspaceID(connectionId: connection.id, container: ""),
+            connection: connection,
+            status: .connected,
+            containerTarget: nil,
+            transaction: nil
+        )
+
+        let text = WorkspaceRailCellView.tooltipText(for: entry)
+
+        #expect(text.contains("shop-acme.turso.io"))
+        #expect(!text.contains("localhost"))
     }
 
     @Test("VoiceOver hears the name, the engine, the container, and the connection state")

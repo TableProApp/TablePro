@@ -63,6 +63,32 @@ internal enum PendingChangeKind: Equatable, Hashable, Sendable {
         }
     }
 
+    // Follows `MainContentCommandActions.saveChanges()`: a diagram or a type saves first and has no count, the Structure
+    // view saves its session, and the Data view saves the rows and table operations while any are staged.
+    internal static func commitCount(
+        of kind: PendingChangeKind?,
+        rowChanges: Int,
+        tableOperations: Int,
+        structureChanges: Int,
+        showsStructure: Bool,
+        hasUncountedSchemaEdits: Bool
+    ) -> Int? {
+        guard kind == .data || kind == .structure, !hasUncountedSchemaEdits else { return nil }
+        let dataWork = rowChanges + tableOperations
+        if structureChanges > 0, showsStructure || dataWork == 0 { return structureChanges }
+        return dataWork > 0 ? dataWork : nil
+    }
+
+    // The moment a table or query tab first holds a row edit that Save has not written yet.
+    internal static func startsUnsavedRowEdits(
+        from previous: PendingChangeKind?,
+        to current: PendingChangeKind?,
+        tabType: TabType?
+    ) -> Bool {
+        guard tabType == .table || tabType == .query else { return false }
+        return current == .data && previous != .data
+    }
+
     // A structure edit rewrites the table the staged rows go into, so it is named before data, and data before a file.
     private static func contentKind(
         hasDataChanges: Bool,

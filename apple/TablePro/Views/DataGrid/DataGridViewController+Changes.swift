@@ -29,6 +29,8 @@ extension DataGridViewController {
         case .allRowsRepainted:
             presenter.rebuildVisualIndex()
             redrawVisibleRows()
+        case .columnBandReformatted(let columns):
+            reformatColumnBand(columns)
         }
         // A moved row view keeps its layer's pixels, and its number and stripe come from the index it now holds.
         redrawRows(change.movedRows(rowCount: model.rowCount))
@@ -38,6 +40,7 @@ extension DataGridViewController {
         selectionDidMove()
         selectionSummaryTracker.dataDidChange()
         wrapDidApply(change)
+        updateEmptyStateView()
     }
 
     func configurationDidChange() {
@@ -54,6 +57,39 @@ extension DataGridViewController {
         redrawVisibleRows()
         updateFittingHeight()
         syncWrapGeometry()
+        updateEmptyStateView()
+    }
+
+    // MARK: - Empty state
+
+    func emptyStateDidChange() {
+        updateEmptyStateView()
+    }
+
+    // An added row is a row, so the state goes as soon as the grid holds one, whatever the owner said.
+    func updateEmptyStateView() {
+        let wasShown = container.emptyStateView != nil
+        defer {
+            if wasShown != (container.emptyStateView != nil) {
+                container.panes.forEach { $0.tableView.needsDisplay = true }
+            }
+        }
+        guard let state = model.emptyState, model.rows.isEmpty else {
+            container.showEmptyState(nil, menu: { nil })
+            return
+        }
+        let owner = model.actions
+        var actions = DataGridEmptyStatePane.Actions()
+        if model.configuration.isEditable, gridCommands.offers(.addRow) {
+            actions.addRow = { [weak owner] in owner?.gridAddRow() }
+        }
+        actions.importData = { [weak owner] in owner?.gridImportData() }
+        actions.clearFilter = { [weak owner] in owner?.gridClearFilter() }
+        actions.editFilter = { [weak owner] in owner?.gridEditFilter() }
+        container.showEmptyState(DataGridEmptyStatePane.paneState(for: state, actions: actions)) { [weak self] in
+            self?.emptySpaceMenu()
+        }
+        container.emptyStateView?.onDoubleClick = { [weak self] in self?.handleDoubleClickBelowRows() }
     }
 
     // MARK: - Structural changes
@@ -149,6 +185,22 @@ extension DataGridViewController {
                 } else {
                     rects.forEach(rowView.redrawCells(inTableRect:))
                 }
+            }
+        }
+    }
+
+    // A reformat changed every drawn row's text in these columns and nothing else, so it repaints the band in place
+    // without touching RowVisualIndex: no row's change state moved, and walking a million rows to re-read it was the cost.
+    private func reformatColumnBand(_ displayColumns: IndexSet) {
+        for pane in panes {
+            let table = pane.tableView
+            let rects = displayColumns.compactMap {
+                pane.tableIndex(forDisplayPosition: $0, columns: model.columns).map(table.rect(ofColumn:))
+            }
+            guard !rects.isEmpty else { continue }
+            table.enumerateAvailableRowViews { rowView, _ in
+                guard let rowView = rowView as? DataGridRowView else { return }
+                rects.forEach(rowView.redrawCells(inTableRect:))
             }
         }
     }
@@ -293,8 +345,9 @@ extension DataGridViewController {
         }
         guard placement.selection != .empty else { return }
         // Selecting publishes the model, which a SwiftUI update or layout pass refuses, so it runs on the next turn.
+        let epoch = adoptionEpoch
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.model.mountedView === self else { return }
+            guard let self, self.isCurrentAdoption(epoch), self.model.mountedView === self else { return }
             self.model.select(placement.selection)
             guard placement.revealsSelection, let row = self.model.selection.affectedRows.first else { return }
             self.reveal(row: row, displayColumn: nil)

@@ -13,6 +13,9 @@ internal struct TeamMemberConfirmSheet: View {
     @ObservedObject var model: TeamKeysModel
     let member: TeamMemberKeys
 
+    // Comparing words is a check by eye, so Return never confirms it (HIG Alerts: no default where people should read).
+    internal static let confirmKeys = DialogFooterKeys(primaryTakesReturn: false)
+
     @Environment(\.dismiss) private var dismiss
     @State private var words: TeamFingerprintLoad = .loading
     @State private var codeCheck: TeamCodeComparison?
@@ -69,13 +72,13 @@ internal struct TeamMemberConfirmSheet: View {
                     .disabled(!hasWords)
             } actions: {
                 Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
+                    .keyboardShortcut(for: Self.confirmKeys.cancel)
                 Button(String(localized: "Confirm")) {
                     Task {
                         if await model.confirm(member) { dismiss() }
                     }
                 }
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(for: Self.confirmKeys.primary)
                 .disabled(!canConfirm)
             }
             .padding(16)

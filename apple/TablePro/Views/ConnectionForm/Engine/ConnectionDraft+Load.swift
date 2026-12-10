@@ -90,7 +90,8 @@ extension ConnectionDraft {
         draft.appearance.tagIds = connection.tagIds
         draft.appearance.groupId = connection.groupId
 
-        return ConnectionEditorEngine.normalized(draft, traits)
+        // What the type can dial; the store narrows it to what its window offers.
+        return ConnectionEditorEngine.normalized(draft, traits, EditorContext())
     }
 
     // Declared fields only: undeclared keys stay in the record and the merge keeps them.

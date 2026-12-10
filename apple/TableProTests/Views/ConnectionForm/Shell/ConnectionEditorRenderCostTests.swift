@@ -13,23 +13,23 @@ import Testing
 
 @MainActor
 private final class RenderCounter {
-    var counts: [ConnectionFacet: Int] = [:]
+    var counts: [ConnectionEditorPane: Int] = [:]
 
-    func hit(_ facet: ConnectionFacet) -> Int {
-        counts[facet, default: 0] += 1
-        return counts[facet, default: 0]
+    func hit(_ pane: ConnectionEditorPane) -> Int {
+        counts[pane, default: 0] += 1
+        return counts[pane, default: 0]
     }
 }
 
-// Observes the store the way every facet view does, so its body runs exactly when the facet's would.
-private struct CountingFacetPage: View {
+// Observes the store the way every pane view does, so its body runs exactly when the pane's would.
+private struct CountingPanePage: View {
     @ObservedObject var store: ConnectionEditorStore
-    let facet: ConnectionFacet
+    let pane: ConnectionEditorPane
     let counter: RenderCounter
 
     var body: some View {
-        let _ = counter.hit(facet)
-        ConnectionEditorFacetPage(store: store, facet: facet)
+        let _ = counter.hit(pane)
+        ConnectionEditorPaneView(store: store, pane: pane)
     }
 }
 
@@ -51,7 +51,7 @@ struct ConnectionEditorRenderCostTests {
         let traits = ConnectionTypeTraits.live(for: type, pluginManager: .shared)
         let base = ConnectionDraft.new(type: type, traits: traits)
         var worst = (cost: Duration.zero, label: "")
-        for transport in ConnectionEditorEngine.availableTransports(base, traits) {
+        for transport in ConnectionEditorEngine.availableTransports(base, traits, EditorContext()) {
             var draft = base
             draft.selectTransport(transport)
             draft.ssh.host = "bastion.example.com"
@@ -81,33 +81,34 @@ struct ConnectionEditorRenderCostTests {
         }
     }
 
-    @Test("Typing in General renders General only, however many facets were visited")
-    func typingRendersTheShownFacetOnly() throws {
+    @Test("Typing in General renders General only, however many panes were visited")
+    func typingRendersTheShownPaneOnly() throws {
         let fixture = try ConnectionEditorStoreFixture()
         let store = fixture.makeStore(.new(type: .postgresql, parsedURL: nil))
         store.selectTransport(.ssh)
         let counter = RenderCounter()
-        let detail = ConnectionEditorDetailViewController(store: store, onCloseMissingRecord: {}) { facet in
-            AnyView(CountingFacetPage(store: store, facet: facet, counter: counter))
+        let detail = ConnectionEditorDetailViewController(store: store, onCloseMissingRecord: {}) { pane in
+            AnyView(CountingPanePage(store: store, pane: pane, counter: counter))
         }
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 700),
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 700),
             styleMask: [.titled],
             backing: .buffered,
             defer: false
         )
         window.isReleasedWhenClosed = false
         defer { window.orderOut(nil) }
-        detail.view.frame = NSRect(x: 0, y: 0, width: 560, height: 700)
+        detail.view.frame = NSRect(x: 0, y: 0, width: 640, height: 700)
         detail.view.autoresizingMask = [.width, .height]
         window.contentView?.addSubview(detail.view)
-        for facet in store.layout.facetIDs + [.general] {
-            detail.show(.facet(facet))
+        let panes = store.layout.panes
+        for pane in panes + [.general] {
+            detail.show(.pane(pane))
             flush(window)
         }
-        #expect(detail.visitedFacets == Set(store.layout.facetIDs))
-        for facet in store.layout.facetIDs where facet != .general {
-            #expect(detail.host(for: facet)?.view.window == nil, "\(facet)")
+        #expect(detail.visitedPanes == Set(panes))
+        for pane in panes where pane != .general {
+            #expect(detail.host(for: pane)?.view.window == nil, "\(pane)")
         }
 
         let before = counter.counts
@@ -116,17 +117,17 @@ struct ConnectionEditorRenderCostTests {
             store.setHost("db\(index).example.com", undoManager: nil)
             flush(window)
         }
-        let rendered = store.layout.facetIDs.reduce(into: [ConnectionFacet: Int]()) { result, facet in
-            result[facet] = counter.counts[facet, default: 0] - before[facet, default: 0]
+        let rendered = panes.reduce(into: [ConnectionEditorPane: Int]()) { result, pane in
+            result[pane] = counter.counts[pane, default: 0] - before[pane, default: 0]
         }
         #expect(rendered[.general, default: 0] >= 1)
         #expect(rendered[.general, default: 0] <= keystrokes)
-        for facet in store.layout.facetIDs where facet != .general {
-            #expect(rendered[facet] == 0, "\(facet)")
+        for pane in panes where pane != .general {
+            #expect(rendered[pane] == 0, "\(pane)")
         }
 
         let parked = counter.counts[.advanced, default: 0]
-        detail.show(.facet(.advanced))
+        detail.show(.pane(.advanced))
         flush(window)
         #expect(counter.counts[.advanced, default: 0] > parked)
     }

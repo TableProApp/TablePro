@@ -28,6 +28,40 @@ internal enum ExtensionsPluginGroup: CaseIterable, Hashable, Sendable {
         case .other: String(localized: "Other")
         }
     }
+
+    internal var singularTitle: String {
+        switch self {
+        case .drivers: String(localized: "Database driver")
+        case .exports: String(localized: "Export format")
+        case .imports: String(localized: "Import format")
+        case .other: String(localized: "Plugin")
+        }
+    }
+}
+
+// A registry plugin this Mac does not have, listed so it can be installed before a connection or export asks for it.
+internal struct ExtensionsAvailableRow: Equatable, Identifiable, Sendable {
+    internal enum Availability: Equatable, Sendable {
+        case installable(version: String)
+        case needsNewerApp
+    }
+
+    let id: String
+    let name: String
+    let iconName: String
+    let group: ExtensionsPluginGroup
+    let typeIds: [String]
+    let formatIds: [String]
+    let availability: Availability
+
+    var caption: String {
+        switch availability {
+        case .installable(let version):
+            String(format: String(localized: "%1$@, version %2$@"), group.singularTitle, version)
+        case .needsNewerApp:
+            String(localized: "Needs a newer version of TablePro")
+        }
+    }
 }
 
 internal struct ExtensionsPluginRow: Equatable, Identifiable, Sendable {
@@ -145,28 +179,39 @@ internal enum ExtensionsPageStatus: Equatable, Sendable {
 internal struct ExtensionsFilteredContent: Equatable {
     let groups: [ExtensionsPluginSection]
     let rejected: [ExtensionsRejectedRow]
+    let available: [ExtensionsAvailableRow]
     let modules: [AppModule]
     let isFiltering: Bool
 
-    var isEmpty: Bool { groups.isEmpty && rejected.isEmpty && modules.isEmpty }
+    var isEmpty: Bool { groups.isEmpty && rejected.isEmpty && available.isEmpty && modules.isEmpty }
 }
 
 internal struct ExtensionsSnapshot: Equatable, Sendable {
     var groups: [ExtensionsPluginSection] = []
     var rejected: [ExtensionsRejectedRow] = []
+    var available: [ExtensionsAvailableRow] = []
     var relaunch: ExtensionsRelaunchReason?
 
     var rows: [ExtensionsPluginRow] { groups.flatMap(\.rows) }
 
     // Tracker entries a row already shows; any other running or failed entry gets an activity row.
     var trackedIds: Set<String> {
-        Set(rows.map(\.id)).union(rejected.compactMap(\.trackerId)).union(rejected.compactMap(\.bundleId))
+        Set(rows.map(\.id))
+            .union(rejected.compactMap(\.trackerId))
+            .union(rejected.compactMap(\.bundleId))
+            .union(available.map(\.id))
     }
 
     func filtered(_ query: String, modules: [AppModule] = AppModule.allCases) -> ExtensionsFilteredContent {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else {
-            return ExtensionsFilteredContent(groups: groups, rejected: rejected, modules: modules, isFiltering: false)
+            return ExtensionsFilteredContent(
+                groups: groups,
+                rejected: rejected,
+                available: available,
+                modules: modules,
+                isFiltering: false
+            )
         }
         let matches: (String) -> Bool = { $0.localizedStandardContains(needle) }
         let filteredGroups = groups.compactMap { section -> ExtensionsPluginSection? in
@@ -178,6 +223,10 @@ internal struct ExtensionsSnapshot: Equatable, Sendable {
         return ExtensionsFilteredContent(
             groups: filteredGroups,
             rejected: rejected.filter { matches($0.name) || matches($0.caption) },
+            available: available.filter { row in
+                matches(row.name) || matches(row.group.title)
+                    || row.typeIds.contains(where: matches) || row.formatIds.contains(where: matches)
+            },
             modules: modules.filter { matches($0.title) || matches($0.summary) },
             isFiltering: true
         )
@@ -268,7 +317,8 @@ internal final class ExtensionsPaneModel: ObservableObject {
         staged: Set<String>,
         manifest: RegistryManifest?,
         isUpdatingEnabled: Bool,
-        canRemove: (RejectedPlugin) -> Bool
+        canRemove: (RejectedPlugin) -> Bool,
+        newestRelease: (RegistryPlugin) throws -> RegistryRelease = { try PluginManager.newestRelease(of: $0) }
     ) -> ExtensionsSnapshot {
         let rejectedURLs = Set(rejected.map(\.url))
         let rows = plugins
@@ -291,7 +341,56 @@ internal final class ExtensionsPaneModel: ObservableObject {
         } else {
             relaunch = nil
         }
-        return ExtensionsSnapshot(groups: groups, rejected: rejectedRows, relaunch: relaunch)
+        let available = availableRows(
+            manifest: manifest,
+            installedIds: Set(plugins.map(\.id)),
+            rejected: rejected,
+            newestRelease: newestRelease
+        )
+        return ExtensionsSnapshot(groups: groups, rejected: rejectedRows, available: available, relaunch: relaunch)
+    }
+
+    // A rejected plugin keeps its own row with its repair, so the catalog never offers it a second time.
+    static func availableRows(
+        manifest: RegistryManifest?,
+        installedIds: Set<String>,
+        rejected: [RejectedPlugin],
+        newestRelease: (RegistryPlugin) throws -> RegistryRelease
+    ) -> [ExtensionsAvailableRow] {
+        guard let manifest else { return [] }
+        let rejectedIds = Set(rejected.flatMap { [$0.registryId, $0.bundleId].compactMap { $0 } }).union(
+            rejected.compactMap { PluginManager.resolveRegistryId(for: $0, in: manifest) }
+        )
+        return manifest.plugins
+            .filter { !installedIds.contains($0.id) && !rejectedIds.contains($0.id) }
+            .compactMap { plugin -> ExtensionsAvailableRow? in
+                let availability: ExtensionsAvailableRow.Availability
+                do {
+                    availability = .installable(version: try newestRelease(plugin).version)
+                } catch PluginError.appTooOldForPlugin {
+                    availability = .needsNewerApp
+                } catch {
+                    return nil
+                }
+                let group: ExtensionsPluginGroup
+                if !plugin.databaseTypeIds.isEmpty {
+                    group = .drivers
+                } else if !plugin.exportFormatIds.isEmpty {
+                    group = .exports
+                } else {
+                    group = .other
+                }
+                return ExtensionsAvailableRow(
+                    id: plugin.id,
+                    name: plugin.name,
+                    iconName: PluginManager.iconName(forPrimaryTypeId: plugin.databaseTypeIds.first),
+                    group: group,
+                    typeIds: plugin.databaseTypeIds,
+                    formatIds: plugin.exportFormatIds,
+                    availability: availability
+                )
+            }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     private static func row(for entry: PluginEntry, isStaged: Bool) -> ExtensionsPluginRow {
@@ -420,6 +519,18 @@ internal final class ExtensionsPaneModel: ObservableObject {
         registryClient.manifest?.plugins.first { $0.id == id }
     }
 
+    // The tracker shows progress and a failure on the row, so nothing is reported here beyond the log.
+    func installAvailable(_ row: ExtensionsAvailableRow) {
+        guard case .installable = row.availability, let registryPlugin = registryPlugin(id: row.id) else { return }
+        Task {
+            do {
+                _ = try await manager.installFromRegistry(registryPlugin, trigger: .user)
+            } catch {
+                Self.logger.info("A registry plugin did not install: \(error.localizedDescription)")
+            }
+        }
+    }
+
     // A rejected plugin that installed is a loaded one now, so its page takes the loaded route.
     func update(_ registryPlugin: RegistryPlugin, context: SettingsPaneContext, replacing route: SettingsRoute? = nil) {
         Task {
@@ -452,11 +563,10 @@ internal final class ExtensionsPaneModel: ObservableObject {
             if isDriver {
                 message += " " + String(localized: "Saved connections that use it stay in your library.")
             }
-            let confirmed = await AlertHelper.confirmDestructive(
+            let confirmed = await AlertHelper.confirm(
                 title: String(format: String(localized: "Uninstall “%@”?"), name),
                 message: message,
-                confirmButton: String(localized: "Uninstall"),
-                cancelButton: String(localized: "Cancel")
+                confirmButton: String(localized: "Uninstall")
             )
             guard confirmed else { return }
             do {
@@ -472,11 +582,10 @@ internal final class ExtensionsPaneModel: ObservableObject {
     func moveToTrash(_ url: URL, context: SettingsPaneContext) {
         guard let plugin = manager.rejectedPlugins.first(where: { $0.url == url }) else { return }
         Task {
-            let confirmed = await AlertHelper.confirmDestructive(
+            let confirmed = await AlertHelper.confirm(
                 title: String(format: String(localized: "Move “%@” to the Trash?"), plugin.name),
                 message: String(localized: "The plugin can't be loaded. You can put it back from the Trash."),
-                confirmButton: String(localized: "Move to Trash"),
-                cancelButton: String(localized: "Cancel")
+                confirmButton: String(localized: "Move to Trash")
             )
             guard confirmed else { return }
             do {

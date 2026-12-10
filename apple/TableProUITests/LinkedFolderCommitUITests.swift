@@ -11,10 +11,10 @@ final class LinkedFolderCommitUITests: UITestCase {
         let launch = try launchWithFixture(arguments: repository.linkedFolderArguments)
         let app = launch.app
         let window = launch.window
-        menuItem("Show Favorites", under: "View", in: app).click()
+        app.typeKey("2", modifierFlags: [.command, .control])
 
         let folderRow = window.outlines.staticTexts[Self.folderName].firstMatch
-        XCTAssertTrue(waitUntilHittable(folderRow, timeout: 30), "The linked folder must be listed in Favorites")
+        XCTAssertTrue(waitUntilHittable(folderRow, timeout: 30), "The linked folder must be listed in the Queries navigator")
         XCTAssertTrue(
             openContextMenuItem("Commit…", on: folderRow, in: app),
             "A linked folder with a changed file offers Commit… once its status has loaded"

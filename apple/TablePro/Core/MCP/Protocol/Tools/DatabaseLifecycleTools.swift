@@ -59,7 +59,7 @@ public struct CreateDatabaseTool: MCPToolImplementation {
             meta: meta,
             allowsDestructive: false,
             forcesUserConsent: true,
-            operationLabel: String(format: String(localized: "creating database '%@'"), name),
+            operationLabel: String(format: String(localized: "creating database “%@”"), name),
             context: context,
             services: services
         )
@@ -197,7 +197,7 @@ public struct DropDatabaseObjectTool: MCPToolImplementation {
             meta: meta,
             allowsDestructive: true,
             operationLabel: String(
-                format: String(localized: "dropping %@ '%@'"),
+                format: String(localized: "dropping %@ “%@”"),
                 kind,
                 name
             ),

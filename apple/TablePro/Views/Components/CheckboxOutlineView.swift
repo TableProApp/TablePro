@@ -6,18 +6,27 @@
 import AppKit
 import SwiftUI
 
-/// Adds the one key an `NSOutlineView` of checkboxes needs and does not get for free. Arrow keys,
-/// Left and Right to collapse and expand, Home and End and type-select are all AppKit's own once
-/// the rows are selectable.
+// Adds the keys an `NSOutlineView` of checkboxes does not get for free: Space, Page Up and Page Down. Arrow keys,
+// Left and Right to collapse and expand, Home and End and type-select are all AppKit's own once the rows are selectable.
 internal final class CheckboxOutlineView: NSOutlineView {
     internal var toggleSelectedRows: (() -> Void)?
 
     override internal func keyDown(with event: NSEvent) {
+        guard !interpretPageKey(event) else { return }
         guard event.charactersIgnoringModifiers == " ", !selectedRowIndexes.isEmpty else {
             super.keyDown(with: event)
             return
         }
         toggleSelectedRows?()
+    }
+
+    // NSResponder implements neither, so neither calls super.
+    override internal func scrollPageUp(_ sender: Any?) {
+        enclosingScrollView?.pageUp(sender)
+    }
+
+    override internal func scrollPageDown(_ sender: Any?) {
+        enclosingScrollView?.pageDown(sender)
     }
 }
 

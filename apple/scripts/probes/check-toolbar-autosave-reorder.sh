@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 #
-# Check how NSToolbar's autosaved configuration treats a reordered default item list, which decides whether
-# MainWindowToolbar.toolbarIdentifier has to be bumped when defaultItemIdentifiers changes order.
+# Check how NSToolbar's autosaved configuration treats a changed default item list, which decides whether
+# MainWindowToolbar.toolbarIdentifier has to be bumped when defaultItemIdentifiers changes.
 #
 # A toolbar nobody customized must take the new order on the next launch, and one a user rearranged must keep
-# theirs. Each launch is a separate process under one autosave identifier, as an app update is.
+# theirs. An item added to the defaults must reach both, after the default it follows. Each launch is a separate
+# process under one autosave identifier, as an app update is.
 #
 # Usage:
 #   scripts/probes/check-toolbar-autosave-reorder.sh
 #
-# Writes only to the probe binary's own defaults domain and deletes it at the end. Exits 0 when both cases hold,
+# Writes only to the probe binary's own defaults domain and deletes it at the end. Exits 0 when every case holds,
 # 1 when one does not, and 3 when the check could not run.
 
 set -uo pipefail
@@ -21,7 +22,7 @@ trap 'defaults delete "$DOMAIN" >/dev/null 2>&1; rm -rf "$WORK"' EXIT
 cat > "$WORK/main.swift" <<'SWIFT'
 import AppKit
 
-let ids = ["a", "b", "c", "d"].map { NSToolbarItem.Identifier("probe." + $0) }
+let ids = ["a", "b", "c", "d", "e"].map { NSToolbarItem.Identifier("probe." + $0) }
 
 final class Delegate: NSObject, NSToolbarDelegate {
     let order: [NSToolbarItem.Identifier]
@@ -40,11 +41,15 @@ final class Delegate: NSObject, NSToolbarDelegate {
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { ids }
 }
 
-let reordered = CommandLine.arguments[1] == "reordered"
+let orders = [
+    "original": [ids[0], ids[1], ids[2], ids[3]],
+    "reordered": [ids[0], ids[2], ids[3], ids[1]],
+    "added": [ids[0], ids[1], ids[4], ids[2], ids[3]],
+]
 let customize = CommandLine.arguments.count > 2 && CommandLine.arguments[2] == "customize"
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
-let delegate = Delegate(order: reordered ? [ids[0], ids[2], ids[3], ids[1]] : ids)
+let delegate = Delegate(order: orders[CommandLine.arguments[1]] ?? ids)
 let window = NSWindow(
     contentRect: NSRect(x: 0, y: 0, width: 600, height: 200),
     styleMask: [.titled, .closable],
@@ -92,6 +97,26 @@ if [ "$customized" = "d,a,b,c" ]; then
     echo "PASS customized toolbar keeps the user's order ($customized)"
 else
     echo "FAIL customized toolbar showed $customized, expected d,a,b,c"
+    status=1
+fi
+
+defaults delete "$DOMAIN" >/dev/null 2>&1
+"$WORK/$DOMAIN" original >/dev/null
+uncustomized="$("$WORK/$DOMAIN" added)"
+if [ "$uncustomized" = "a,b,e,c,d" ]; then
+    echo "PASS uncustomized toolbar gains the added default ($uncustomized)"
+else
+    echo "FAIL uncustomized toolbar showed $uncustomized, expected a,b,e,c,d"
+    status=1
+fi
+
+defaults delete "$DOMAIN" >/dev/null 2>&1
+"$WORK/$DOMAIN" original customize >/dev/null
+customized="$("$WORK/$DOMAIN" added)"
+if [ "$customized" = "d,a,b,e,c" ]; then
+    echo "PASS customized toolbar gains the added default after its neighbor ($customized)"
+else
+    echo "FAIL customized toolbar showed $customized, expected d,a,b,e,c"
     status=1
 fi
 

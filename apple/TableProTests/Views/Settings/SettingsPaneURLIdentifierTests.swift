@@ -6,25 +6,24 @@ struct SettingsPaneURLIdentifierTests {
     // Published at docs.tablepro.app/developers/url-scheme. Changing a value breaks links in other apps.
     private static let published: [SettingsPane: String] = [
         .general: "general",
-        .sidebar: "sidebar",
-        .connections: "connections",
         .appearance: "appearance",
+        .notifications: "notifications",
         .editor: "editor",
         .data: "data",
         .keyboard: "keyboard",
-        .profiles: "profiles",
-        .notifications: "notifications",
+        .connections: "connections",
         .ai: "ai",
-        .mcp: "mcp",
         .plugins: "plugins",
         .sync: "sync",
-        .account: "license",
+        .account: "account",
     ]
 
     private static let publishedPages: [SettingsPage: String] = [
         .softwareUpdate: "general/software-update",
         .commandLineTool: "general/command-line-tool",
         .manageThemes: "appearance/themes",
+        .credentialProfiles: "connections/credential-profiles",
+        .sshProfiles: "connections/ssh-profiles",
         .linkedFolders: "connections/linked-folders",
         .trustedLinks: "connections/trusted-links",
         .sqlFormatting: "editor/sql-formatting",
@@ -32,13 +31,14 @@ struct SettingsPaneURLIdentifierTests {
         .queryHistory: "data/query-history",
         .dataRewind: "data/data-rewind",
         .slashCommands: "ai/slash-commands",
-        .mcpApprovals: "mcp/approvals",
-        .mcpTokens: "mcp/tokens",
-        .accountFeatures: "license/features",
-        .accountDevices: "license/devices",
-        .accountTeams: "license/teams",
-        .accountEncryption: "license/encryption",
-        .accountOffline: "license/offline",
+        .mcpApprovals: "ai/approvals",
+        .mcpTokens: "ai/tokens",
+        .mcpOutsideServers: "ai/outside-servers",
+        .accountFeatures: "account/features",
+        .accountDevices: "account/devices",
+        .accountTeams: "account/teams",
+        .accountEncryption: "account/encryption",
+        .accountOffline: "account/offline",
     ]
 
     private func location(_ path: String) -> SettingsLocation? {
@@ -64,11 +64,10 @@ struct SettingsPaneURLIdentifierTests {
         #expect(Set(ids).count == ids.count)
     }
 
-    @Test("The License pane is license, not its stored rawValue")
-    func licenseIsIndependentOfRawValue() {
-        #expect(SettingsPane.account.urlIdentifier == "license")
+    @Test("The Account pane is account, and the license id it shipped under still opens it")
+    func accountKeepsItsShippedId() {
+        #expect(SettingsPane.account.urlIdentifier == "account")
         #expect(SettingsPane(urlIdentifier: "license") == .account)
-        #expect(SettingsPane(urlIdentifier: "account") == nil)
         #expect(SettingsPane.plugins.urlIdentifier == "plugins")
         #expect(SettingsPane.plugins.rawValue == "plugins")
     }
@@ -104,21 +103,21 @@ struct SettingsPaneURLIdentifierTests {
 
     @Test("A pane link opens the pane root")
     func paneLinksOpenTheRoot() {
+        #expect(location("account") == .root(.account))
         #expect(location("license") == .root(.account))
         #expect(location("plugins") == .root(.plugins))
-        #expect(location("profiles") == .root(.profiles))
     }
 
     @Test("No segment or an unknown pane parses to nothing, so the last-used pane opens")
     func unknownPaneParsesToNothing() {
         #expect(SettingsLocation(urlPathSegments: []) == nil)
         #expect(location("nope") == nil)
-        #expect(location("account/devices") == nil)
+        #expect(location("extensions/devices") == nil)
     }
 
     @Test("An unknown page, a wrong case or extra segments open the pane root")
     func unknownPageOpensThePaneRoot() {
-        #expect(location("mcp/authentication") == .root(.mcp))
+        #expect(location("ai/authentication") == .root(.ai))
         #expect(location("ai/providers/openai") == .root(.ai))
         #expect(location("editor/SQL-Formatting") == .root(.editor))
         #expect(location("license/devices/extra") == SettingsLocation(page: .accountDevices))

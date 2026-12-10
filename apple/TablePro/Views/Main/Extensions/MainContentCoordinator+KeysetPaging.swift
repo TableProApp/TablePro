@@ -111,9 +111,22 @@ extension MainContentCoordinator {
         // A masked cell holds the mask's text, not the key.
         guard indices.count == tab.tableContext.primaryKeyColumns.count,
               !indices.contains(where: rows.masks.isMasked) else { return nil }
-        let saved = { (row: Row) in !row.id.isInserted }
-        guard let row = last ? rows.rows.last(where: saved) : rows.rows.first(where: saved) else { return nil }
-        let key = indices.map { row[$0] }
+        var edge: Int?
+        if last {
+            var position = rows.count - 1
+            while position >= 0 {
+                if let id = rows.rowID(at: position), !id.isInserted { edge = position; break }
+                position -= 1
+            }
+        } else {
+            var position = 0
+            while position < rows.count {
+                if let id = rows.rowID(at: position), !id.isInserted { edge = position; break }
+                position += 1
+            }
+        }
+        guard let edge else { return nil }
+        let key = indices.map { rows.value(at: edge, column: $0) }
         guard key.allSatisfy({ !$0.isNull }) else { return nil }
         return key
     }

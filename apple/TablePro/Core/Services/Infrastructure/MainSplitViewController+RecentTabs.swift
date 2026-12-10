@@ -9,33 +9,20 @@ import AppKit
 // tab that closes, moves or is restored.
 internal extension MainSplitViewController {
     @objc func switchToRecentTab(_ sender: Any?) {
-        switchRecentTab(.forward, sender: sender)
+        switchRecentTab(.forward)
     }
 
     @objc func switchToLeastRecentTab(_ sender: Any?) {
-        switchRecentTab(.backward, sender: sender)
+        switchRecentTab(.backward)
     }
 
-    // Control-Tab is AppKit's window-tab chord, so with no editor tab to switch to it still switches window tabs.
-    private func switchRecentTab(_ direction: RecentTabSwitchDirection, sender: Any?) {
-        guard canSwitchToRecentTab else {
-            switch direction {
-            case .forward:
-                view.window?.selectNextTab(sender)
-            case .backward:
-                view.window?.selectPreviousTab(sender)
-            }
-            return
-        }
+    private func switchRecentTab(_ direction: RecentTabSwitchDirection) {
+        guard canSwitchToRecentTab else { return }
         beginRecentTabSwitch(direction)
     }
 
     var canSwitchToRecentTab: Bool {
-        isConnected && contentMode != .agent && hasRecentTabToSwitchTo
-    }
-
-    var hasOtherWindowTabs: Bool {
-        (view.window?.tabbedWindows?.count ?? 0) > 1
+        isConnected && hasRecentTabToSwitchTo
     }
 
     // A connection with no tab of its own can still switch to another connection's.
@@ -59,7 +46,7 @@ internal extension MainSplitViewController {
         )
     }
 
-    // A tab behind a connecting or failed pane, or behind Agent mode, could not be seen after switching to it.
+    // A tab behind a connecting or failed pane could not be seen after switching to it.
     private var recentTabWorkspaces: [ConnectionWorkspace] {
         workspaces.workspaces.filter(showsTabs)
     }
@@ -68,7 +55,6 @@ internal extension MainSplitViewController {
         workspace.sessionState != nil
             && workspace.phase == .connected
             && workspace.resolvedPane == .content
-            && workspace.resolvedContentMode == .browse
     }
 
     // Decided from the window, not cached per coordinator: a window has one answer and every connection must hear it,
@@ -131,7 +117,7 @@ internal extension MainSplitViewController {
                     reference: reference,
                     title: label?.text ?? tab.title,
                     detail: Self.recentTabDetail(container: label?.container, connectionName: connectionName),
-                    symbolName: Self.recentTabSymbol(for: tab)
+                    symbolName: EditorTabSymbol.name(for: tab)
                 )
             }
         }
@@ -170,36 +156,5 @@ internal extension MainSplitViewController {
 
     private static func recentTabDetail(container: String?, connectionName: String?) -> String {
         [container, connectionName].compactMap { $0 }.joined(separator: ", ")
-    }
-
-    private static func recentTabSymbol(for tab: QueryTab) -> String {
-        switch tab.tabType {
-        case .query:
-            return "doc.text"
-        case .table:
-            return tab.tableContext.isView ? "eye" : "tablecells"
-        case .createTable:
-            return "tablecells.badge.ellipsis"
-        case .erDiagram:
-            return "point.3.connected.trianglepath.dotted"
-        case .serverDashboard:
-            return "speedometer"
-        case .usersRoles:
-            return "person.2"
-        case .insights:
-            return "chart.bar"
-        case .tableHealth:
-            return "stethoscope"
-        case .objectSource:
-            return "curlybraces.square"
-        case .versionHistory:
-            return "clock.arrow.circlepath"
-        case .tableListing:
-            return "list.bullet.rectangle"
-        case .routineDebug:
-            return "ladybug"
-        case .liveMessages:
-            return "dot.radiowaves.left.and.right"
-        }
     }
 }

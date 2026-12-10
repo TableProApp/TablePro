@@ -12,8 +12,11 @@ enum DataGridCellTextMark: Equatable {
 
     // A staged delete outranks the rest: the row is going away whatever was typed into it first.
     static func resolve(state: RowVisualState, columnIndex: Int) -> DataGridCellTextMark? {
-        if state.isDeleted { return .struckThrough }
-        if state.isInserted { return .underlined }
+        // Compare Results names a row's side in its Status column, so only a value that differs takes a mark.
+        if state.vocabulary != .resultComparison {
+            if state.isDeleted { return .struckThrough }
+            if state.isInserted { return .underlined }
+        }
         if state.isStruck(columnIndex: columnIndex) { return .struckThrough }
         return state.isModified(columnIndex: columnIndex) ? .underlined : nil
     }

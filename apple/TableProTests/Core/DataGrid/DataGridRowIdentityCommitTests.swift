@@ -109,8 +109,8 @@ struct DataGridRowIdentityCommitTests {
 
         #expect(manager.isCellModified(rowID: .existing(3), columnIndex: 1))
         #expect(!manager.isCellModified(rowID: .existing(1), columnIndex: 1))
-        #expect(owner.tableRows.rows[3].values[1] == "archived")
-        #expect(owner.tableRows.rows[1].values[1] == "inactive")
+        #expect(owner.tableRows.value(at: 3, column: 1) == "archived")
+        #expect(owner.tableRows.value(at: 1, column: 1) == "inactive")
 
         let statements = try manager.generateSQL()
         let parameters = statements.first?.parameters ?? []
@@ -152,14 +152,14 @@ struct DataGridRowIdentityCommitTests {
         let shown = try #require(model.rowID(at: 1))
 
         model.commit([edit(shown, Self.id, "9")], actionName: "Edit Cell")
-        #expect(owner.tableRows.rows[3].values[0] == "9")
+        #expect(owner.tableRows.value(at: 3, column: 0) == "9")
 
         undoManager.undo()
         let result = try #require(captured)
         _ = RowOperationsManager(changeManager: manager).applyUndoResult(result, tableRows: &owner.tableRows)
 
-        #expect(owner.tableRows.rows[3].values[0] == "4")
-        #expect(owner.tableRows.rows[1].values[0] == "2")
+        #expect(owner.tableRows.value(at: 3, column: 0) == "4")
+        #expect(owner.tableRows.value(at: 1, column: 0) == "2")
         #expect(!manager.isCellModified(rowID: .existing(3), columnIndex: 0))
     }
 
@@ -213,8 +213,8 @@ struct DataGridRowIdentityCommitTests {
         #expect(model.rowID(at: 1) == .existing(3))
         #expect(manager.isCellModified(rowID: .existing(1), columnIndex: 1))
         #expect(!manager.isCellModified(rowID: .existing(3), columnIndex: 1))
-        #expect(owner.tableRows.rows[1].values[1] == .text("archived"))
-        #expect(owner.tableRows.rows[3].values[1] == .text("inactive"))
+        #expect(owner.tableRows.value(at: 1, column: 1) == .text("archived"))
+        #expect(owner.tableRows.value(at: 3, column: 1) == .text("inactive"))
     }
 
     @Test("A commit by row identity still writes a record the filter is hiding")
@@ -229,7 +229,7 @@ struct DataGridRowIdentityCommitTests {
 
         #expect(opened == .existing(0))
         #expect(manager.isCellModified(rowID: .existing(0), columnIndex: 1))
-        #expect(owner.tableRows.rows[0].values[1] == .text("archived"))
+        #expect(owner.tableRows.value(at: 0, column: 1) == .text("archived"))
     }
 
     @Test("A commit naming a record the result no longer holds writes nothing")
@@ -242,6 +242,21 @@ struct DataGridRowIdentityCommitTests {
         #expect(!committed)
         #expect(owner.commitCount == 0)
         #expect(!manager.hasChanges)
-        #expect(owner.tableRows.rows[1].values[1] == .text("inactive"))
+        #expect(owner.tableRows.value(at: 1, column: 1) == .text("inactive"))
+    }
+
+    @Test("A commit tells an edit that changes nothing from one the model refuses")
+    func commitOutcomeSeparatesUnchangedFromRefused() throws {
+        let manager = makeManager()
+        let (model, owner) = makeGrid(manager: manager)
+        defer { withExtendedLifetime(owner) {} }
+
+        #expect(model.commitOutcome([edit(.existing(0), Self.status, "active")], actionName: "Edit Cell") == .unchanged)
+        #expect(model.commitOutcome([edit(.existing(0), Self.status, "archived")], actionName: "Edit Cell") == .committed)
+
+        let original = try #require(owner.tableRows.row(withID: .existing(1)))
+        manager.recordRowDeletion(rowID: .existing(1), originalRow: Array(original.values))
+        #expect(model.commitOutcome([edit(.existing(1), Self.status, "archived")], actionName: "Edit Cell") == .refused)
+        #expect(owner.commitCount == 1)
     }
 }

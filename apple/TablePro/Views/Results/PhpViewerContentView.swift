@@ -7,29 +7,15 @@ import SwiftUI
 
 struct PhpViewerContentView: View {
     let initialValue: String?
-    let columnName: String?
-    let onDismiss: () -> Void
-    var onPopOut: ((String) -> Void)?
-
-    init(
-        initialValue: String?,
-        columnName: String? = nil,
-        onDismiss: @escaping () -> Void,
-        onPopOut: ((String) -> Void)? = nil
-    ) {
-        self.initialValue = initialValue
-        self.columnName = columnName
-        self.onDismiss = onDismiss
-        self.onPopOut = onPopOut
-    }
+    let heading: PopoverEditorHeading
+    var onOpenInWindow: ((String) -> Void)?
 
     var body: some View {
         PhpViewerView(
             rawValue: initialValue ?? "",
-            onDismiss: onDismiss,
-            onPopOut: onPopOut
+            chrome: .popover(heading, onOpenInWindow: onOpenInWindow)
         )
         .frame(width: 560)
-        .frame(minHeight: 200, maxHeight: 480)
+        .frame(minHeight: 200, idealHeight: 360, maxHeight: 480)
     }
 }

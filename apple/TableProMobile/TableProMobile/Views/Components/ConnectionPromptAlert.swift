@@ -1,8 +1,8 @@
 import SwiftUI
 import TableProDatabase
 
-// Attach it to the screen that owns the attempt, never the window root: a root alert makes SwiftUI
-// dismiss the connection cover. `shown` is kept here so a dismissal answers what the user saw.
+// Attach it to a view that stays on screen for the whole attempt: leaving the screen turns pending prompts down.
+// `shown` is kept here so a dismissal answers what the user saw.
 struct ConnectionPromptAlert: ViewModifier {
     @Bindable var queue: ConnectionPromptQueue
 

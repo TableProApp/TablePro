@@ -5,6 +5,7 @@
 
 import SwiftUI
 
+// A system disclosure like the call card's, its state a symbol and a word rather than a green or red tint.
 struct AIChatToolResultBlockView: View {
     let block: ToolResultBlock
 
@@ -13,41 +14,14 @@ struct AIChatToolResultBlockView: View {
     internal static let contentFont = Font.system(.caption, design: .monospaced)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Button {
-                isExpanded.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: block.isError ? "xmark.circle" : "checkmark.circle")
-                        .font(.caption)
-                        .foregroundStyle(accentColor)
-                    Text(headerLabel)
-                        .font(.caption)
-                        .fontWeight(.medium)
-                        .foregroundStyle(.primary)
-                    Image(systemName: "chevron.right")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
-                .contentShape(RoundedRectangle(cornerRadius: 6))
-            }
-            .buttonStyle(.borderless)
-
-            if isExpanded {
-                CodeWell(displayContent, font: Self.contentFont)
-            }
+        DisclosureGroup(isExpanded: $isExpanded) {
+            CodeWell(displayContent, font: Self.contentFont)
+                .padding(.top, 4)
+        } label: {
+            Label(headerLabel, systemImage: block.isError ? "exclamationmark.triangle" : "checkmark.circle")
+                .font(.callout)
         }
         .padding(.horizontal, 8)
-    }
-
-    private var accentColor: Color {
-        block.isError
-            ? .red
-            : .green
     }
 
     private var headerLabel: String {

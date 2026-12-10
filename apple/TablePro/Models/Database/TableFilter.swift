@@ -7,6 +7,7 @@
 
 import Foundation
 import TableProPluginKit
+import TableProUIModels
 
 /// Represents a filter operator for WHERE clause generation
 enum FilterOperator: String, CaseIterable, Identifiable, Codable {
@@ -67,31 +68,32 @@ enum FilterOperator: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    /// Display name for UI
+    // Words lead, so a reader who knows no SQL can pick one; menus show `symbol` under it.
     var displayName: String {
         switch self {
         case .equal: return String(localized: "equals")
-        case .notEqual: return String(localized: "not equals")
+        case .notEqual: return String(localized: "does not equal")
         case .contains: return String(localized: "contains")
-        case .notContains: return String(localized: "not contains")
+        case .notContains: return String(localized: "does not contain")
         case .startsWith: return String(localized: "starts with")
         case .endsWith: return String(localized: "ends with")
         case .greaterThan: return String(localized: "greater than")
         case .greaterOrEqual: return String(localized: "greater or equal")
         case .lessThan: return String(localized: "less than")
         case .lessOrEqual: return String(localized: "less or equal")
-        case .isNull: return String(localized: "is NULL")
-        case .isNotNull: return String(localized: "is not NULL")
+        case .isNull: return String(localized: "has no value (NULL)")
+        case .isNotNull: return String(localized: "has a value")
         case .isEmpty: return String(localized: "is empty")
         case .isNotEmpty: return String(localized: "is not empty")
         case .inList: return String(localized: "in list")
         case .notInList: return String(localized: "not in list")
         case .between: return String(localized: "between")
-        case .regex: return String(localized: "matches regex")
+        case .regex: return String(localized: "matches pattern (regex)")
         }
     }
 
-    /// SQL operator symbol for visual recognition in menus
+    // The generic form of the SQL the filter writes. An engine can spell it its own way: ILIKE when PostgreSQL
+    // ignores case, ~ or REGEXP_LIKE for a pattern, LENGTH(c) = 0 for empty on Oracle.
     var symbol: String {
         switch self {
         case .equal: return "="
@@ -100,15 +102,18 @@ enum FilterOperator: String, CaseIterable, Identifiable, Codable {
         case .greaterOrEqual: return ">="
         case .lessThan: return "<"
         case .lessOrEqual: return "<="
-        case .contains: return "LIKE %..%"
-        case .notContains: return "NOT LIKE %..%"
-        case .startsWith: return "LIKE ..%"
-        case .endsWith: return "LIKE %.."
-        case .inList: return "IN (..)"
-        case .notInList: return "NOT IN (..)"
-        case .between: return "BETWEEN"
-        case .regex: return "~"
-        case .isNull, .isNotNull, .isEmpty, .isNotEmpty: return ""
+        case .contains: return "LIKE %…%"
+        case .notContains: return "NOT LIKE %…%"
+        case .startsWith: return "LIKE …%"
+        case .endsWith: return "LIKE %…"
+        case .isNull: return "IS NULL"
+        case .isNotNull: return "IS NOT NULL"
+        case .isEmpty: return "IS NULL OR = ''"
+        case .isNotEmpty: return "IS NOT NULL AND != ''"
+        case .inList: return "IN (…)"
+        case .notInList: return "NOT IN (…)"
+        case .between: return "BETWEEN … AND …"
+        case .regex: return "REGEXP"
         }
     }
 }
@@ -132,6 +137,9 @@ struct TableFilter: Identifiable, Equatable, Hashable, Codable {
     /// the cell's text would run as SQL. A raw row is made by `rawCondition(_:)` or
     /// `selectingRawCondition()` only.
     private(set) var isRawSQL: Bool
+
+    // A data file's quick search: one text matched against every visible column, so it names no column.
+    private(set) var matchesAnyColumn: Bool
 
     /// The array ancestor of `columnName` whose element this condition binds to, for a document
     /// store where several conditions can be required to match the *same* array element. Empty
@@ -160,6 +168,7 @@ struct TableFilter: Identifiable, Equatable, Hashable, Codable {
         self.isCaseSensitive = isCaseSensitive ?? filterOperator.defaultIsCaseSensitive
         self.elementScope = elementScope
         self.isRawSQL = false
+        self.matchesAnyColumn = false
     }
 
     /// A row holding the reader's own condition, which runs as written.
@@ -180,11 +189,17 @@ struct TableFilter: Identifiable, Equatable, Hashable, Codable {
         return filter
     }
 
+    static func anyColumnSearch(_ term: String, id: UUID = UUID()) -> TableFilter {
+        var filter = TableFilter(id: id, filterOperator: .contains, value: term, isCaseSensitive: false)
+        filter.matchesAnyColumn = true
+        return filter
+    }
+
     /// `rawSQL` is where 0.84 and earlier kept a raw row's text, apart from `value`. `isRawCondition`
     /// is new, so a row from 0.84 is raw by its column name, the only mark that version wrote.
     enum CodingKeys: String, CodingKey {
         case id, columnName, filterOperator, value, secondValue, isEnabled, rawSQL, isCaseSensitive
-        case elementScope, isRawCondition
+        case elementScope, isRawCondition, matchesAnyColumn
     }
 
     init(from decoder: Decoder) throws {
@@ -210,6 +225,7 @@ struct TableFilter: Identifiable, Equatable, Hashable, Codable {
         self.isCaseSensitive = try container.decodeIfPresent(Bool.self, forKey: .isCaseSensitive)
             ?? decodedOperator.defaultIsCaseSensitive
         self.elementScope = try container.decodeIfPresent(String.self, forKey: .elementScope)
+        self.matchesAnyColumn = try container.decodeIfPresent(Bool.self, forKey: .matchesAnyColumn) ?? false
     }
 
     /// A raw row also writes its text under `rawSQL`, because the previous stable reads a raw
@@ -228,11 +244,14 @@ struct TableFilter: Identifiable, Equatable, Hashable, Codable {
         }
         try container.encode(isCaseSensitive, forKey: .isCaseSensitive)
         try container.encodeIfPresent(elementScope, forKey: .elementScope)
+        if matchesAnyColumn {
+            try container.encode(true, forKey: .matchesAnyColumn)
+        }
     }
 
     /// Whether this filter is valid (has enough info to apply)
     var isValid: Bool {
-        if isRawSQL {
+        if isRawSQL || matchesAnyColumn {
             return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
         guard !columnName.isEmpty else { return false }
@@ -278,8 +297,9 @@ extension TableFilter {
     /// back, such as the upper bound after leaving BETWEEN, selects nothing, so it cannot make two
     /// identical conditions look different.
     func hasSameCondition(as other: TableFilter) -> Bool {
-        guard isRawSQL == other.isRawSQL, columnName == other.columnName else { return false }
-        if isRawSQL { return value == other.value }
+        guard isRawSQL == other.isRawSQL, matchesAnyColumn == other.matchesAnyColumn,
+              columnName == other.columnName else { return false }
+        if isRawSQL || matchesAnyColumn { return value == other.value }
         guard filterOperator == other.filterOperator, elementScope == other.elementScope else { return false }
         if filterOperator.requiresValue, value != other.value { return false }
         if filterOperator.requiresSecondValue, (secondValue ?? "") != (other.secondValue ?? "") { return false }
@@ -290,10 +310,22 @@ extension TableFilter {
     /// The row as a comparison on `name`, from a raw condition or another column. The text stays as
     /// typed. A scope names an array of the old column, so it cannot carry over.
     func selectingColumn(_ name: String) -> TableFilter {
-        guard isRawSQL || name != columnName else { return self }
+        guard isRawSQL || matchesAnyColumn || name != columnName else { return self }
         var updated = self
         updated.columnName = name
         updated.isRawSQL = false
+        updated.matchesAnyColumn = false
+        updated.elementScope = nil
+        return updated
+    }
+
+    // The text stays; the operator becomes contains, the one test a search over every column makes.
+    func selectingAnyColumn() -> TableFilter {
+        guard !matchesAnyColumn else { return self }
+        var updated = selectingOperator(.contains)
+        updated.columnName = ""
+        updated.isRawSQL = false
+        updated.matchesAnyColumn = true
         updated.elementScope = nil
         return updated
     }
@@ -304,6 +336,7 @@ extension TableFilter {
         var updated = self
         updated.columnName = Self.rawSQLColumn
         updated.isRawSQL = true
+        updated.matchesAnyColumn = false
         updated.elementScope = nil
         return updated
     }
@@ -336,6 +369,7 @@ extension TableFilter {
             elementScope: elementScope
         )
         copy.isRawSQL = isRawSQL
+        copy.matchesAnyColumn = matchesAnyColumn
         return copy
     }
 
@@ -387,6 +421,10 @@ struct TabFilterState: Equatable, Hashable, Codable {
     var isVisible: Bool
     var keyPattern: String
     var keyTypeScope: String?
+    // Which editor the bar shows and what Apply runs. Never stored: a restore reads it off what ran.
+    var mode: FilterBarMode
+    // The draft as it stood after the last apply or restore, which Escape returns to.
+    var revertPoint: FilterDraft?
 
     init(isVisible: Bool = false) {
         self.filters = []
@@ -395,6 +433,8 @@ struct TabFilterState: Equatable, Hashable, Codable {
         self.isVisible = isVisible
         self.keyPattern = ""
         self.keyTypeScope = nil
+        self.mode = .conditions
+        self.revertPoint = nil
     }
 
     enum CodingKeys: String, CodingKey {
@@ -409,6 +449,9 @@ struct TabFilterState: Equatable, Hashable, Codable {
         self.filterLogicMode = try container.decodeIfPresent(FilterLogicMode.self, forKey: .filterLogicMode) ?? .and
         self.keyPattern = try container.decodeIfPresent(String.self, forKey: .keyPattern) ?? ""
         self.keyTypeScope = try container.decodeIfPresent(String.self, forKey: .keyTypeScope)
+        self.mode = .conditions
+        self.revertPoint = nil
+        restoreMode()
     }
 
     var isFiltering: Bool {
@@ -419,12 +462,27 @@ struct TabFilterState: Equatable, Hashable, Codable {
         applied?.aloneFilterID
     }
 
-    // What Return runs: the row applied alone stays alone, even emptied, otherwise every checked row.
+    // What Return runs: the clause alone in raw mode; else the row applied alone stays alone, even
+    // emptied, otherwise every checked row.
     var applicationInCurrentMode: AppliedFilters? {
-        if let aloneFilterID, let row = filters.first(where: { $0.id == aloneFilterID }) {
+        if mode == .raw {
+            return checkedApplication
+        }
+        if let aloneFilterID, let row = conditionRows.first(where: { $0.id == aloneFilterID }) {
             return .alone(row, logicMode: filterLogicMode)
         }
-        return .checkedRows(of: filters, logicMode: filterLogicMode)
+        return checkedApplication
+    }
+
+    // What Apply runs. The clause runs alone, so the previous stable, which keeps no mode, restores
+    // it as the one row applied.
+    var checkedApplication: AppliedFilters? {
+        switch mode {
+        case .raw:
+            return rawClause.flatMap { AppliedFilters.alone($0, logicMode: filterLogicMode) }
+        case .conditions, .pattern:
+            return .checkedRows(of: conditionRows, logicMode: filterLogicMode)
+        }
     }
 
     var hasUnappliedChanges: Bool {
@@ -434,12 +492,12 @@ struct TabFilterState: Equatable, Hashable, Codable {
     }
 
     var canApplyCheckedRows: Bool {
-        isFiltering || AppliedFilters.checkedRows(of: filters, logicMode: filterLogicMode) != nil
+        isFiltering || checkedApplication != nil
     }
 
     var status: FilterPanelStatus {
         guard isFiltering else {
-            return filters.contains { $0.isEnabled && $0.isValid } ? .notApplied : .empty
+            return checkedApplication == nil ? .empty : .notApplied
         }
         if hasUnappliedChanges { return .changesNotApplied }
         return aloneFilterID == nil ? .applied : .appliedAlone
@@ -460,9 +518,10 @@ struct TabFilterState: Equatable, Hashable, Codable {
     }
 
     var allEnabledState: Bool? {
-        guard !filters.isEmpty else { return false }
-        if filters.allSatisfy({ $0.isEnabled }) { return true }
-        if filters.allSatisfy({ !$0.isEnabled }) { return false }
+        let rows = conditionRows
+        guard !rows.isEmpty else { return false }
+        if rows.allSatisfy({ $0.isEnabled }) { return true }
+        if rows.allSatisfy({ !$0.isEnabled }) { return false }
         return nil
     }
 }

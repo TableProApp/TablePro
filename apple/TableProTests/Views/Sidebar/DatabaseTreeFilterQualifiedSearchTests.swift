@@ -28,6 +28,31 @@ struct DatabaseTreeFilterQualifiedSearchTests {
         DatabaseTreeFilter.objectBuckets(tables: tables, routines: [], triggers: [], searchText: searchText, database: "shop")
     }
 
+    // MARK: - Comments
+
+    @Test("A table found only by its comment is listed by the container pass and judged a match by the listing scan")
+    func commentOnlyTableAgreesAcrossPasses() {
+        let tables = [
+            TableInfo(name: "t_a", type: .table, rowCount: 0, schema: "sales", comment: "客户表"),
+            table("orders", schema: "sales"),
+            TableInfo(name: "t_b", type: .table, rowCount: 0, schema: "hr", comment: "员工")
+        ]
+        let filtered = DatabaseTreeFilter.filteredTables(tables, searchText: "客户", database: "shop")
+        #expect(filtered.map(\.name) == ["t_a"])
+        let matches = listingMatches(listing(tables), searchText: "客户")
+        #expect(matches?.matched == [CatalogName("sales")])
+    }
+
+    @Test("Name matches list before comment matches")
+    func nameMatchesBeforeCommentMatches() {
+        let tables = [
+            TableInfo(name: "accounts", type: .table, rowCount: 0, schema: "public", comment: "one row per user"),
+            table("users", schema: "public")
+        ]
+        let result = DatabaseTreeFilter.filteredTables(tables, searchText: "user", database: "shop")
+        #expect(result.map(\.name) == ["users", "accounts"])
+    }
+
     // MARK: - Object filters
 
     @Test("A qualified search keeps only objects in the schema it names")

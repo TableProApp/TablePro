@@ -31,8 +31,8 @@ public enum TeradataWireError: Error, CustomStringConvertible, LocalizedError {
     private static func unreadableColumnMessage(name: String, typeCode: UInt16) -> String {
         let typeName = TeradataColumnType.knownWireTypeName(typeCode) ?? String(typeCode)
         let format = typeCode & 0xFFFE == TeradataType.number
-            ? String(localized: "Column \"%1$@\" has Teradata type %2$@, which TablePro cannot read yet. CAST it to DECIMAL or VARCHAR in the query.")
-            : String(localized: "Column \"%1$@\" has Teradata type %2$@, which TablePro cannot read yet. CAST it to VARCHAR in the query.")
+            ? String(localized: "Column “%1$@” has Teradata type %2$@, which TablePro cannot read yet. CAST it to DECIMAL or VARCHAR in the query.")
+            : String(localized: "Column “%1$@” has Teradata type %2$@, which TablePro cannot read yet. CAST it to VARCHAR in the query.")
         return String(format: format, name, typeName)
     }
 

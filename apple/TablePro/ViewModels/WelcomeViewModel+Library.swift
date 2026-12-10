@@ -104,17 +104,10 @@ extension WelcomeViewModel {
         }
     }
 
-    /// Opens a connection with its window already in Agent mode.
-    ///
-    /// Through the same chokepoint every other connection intent takes, so a connection already open
-    /// is switched where it stands rather than opened a second time. Nothing about the session is
-    /// held here: the welcome list is an outline built from storage, and a session is neither.
-    func startAgentSession(connectionId: UUID, prompt: String? = nil) {
+    func openWithAssistant(connectionId: UUID) {
         Task {
             do {
-                try await TabRouter.shared.route(
-                    .openAgentSession(connectionId: connectionId, prompt: prompt)
-                )
+                try await TabRouter.shared.route(.openAssistant(connectionId: connectionId))
             } catch {
                 guard let connection = connectionsById[connectionId] else { return }
                 handleConnectError(error, connection: connection)
@@ -467,8 +460,8 @@ extension WelcomeViewModel {
         switch command {
         case .connect(let rows):
             connect(rows: rows)
-        case .startAgentSession(let id):
-            startAgentSession(connectionId: id)
+        case .openWithAssistant(let id):
+            openWithAssistant(connectionId: id)
         case .disconnect(let id):
             let name = connectionsById[id]?.name ?? ""
             Task {
@@ -521,6 +514,8 @@ extension WelcomeViewModel {
             removeFromRecent(ids)
         case .clearRecent:
             clearRecent()
+        case .resetSampleDatabase:
+            SampleDatabaseLauncher.reset()
         case .showInFinder(let id):
             guard let linked = linkedConnections.first(where: { $0.id == id }) else { return }
             NSWorkspace.shared.activateFileViewerSelecting([linked.sourceFileURL])
@@ -541,7 +536,7 @@ extension WelcomeViewModel {
         case .importConnections:
             importConnectionsFromFile()
         case .importFromURL:
-            urlImportPresented = true
+            WindowOpener.shared.openConnectionFormForURL()
         case .importFromApp:
             importConnectionsFromApp()
         case .importFromAWS:

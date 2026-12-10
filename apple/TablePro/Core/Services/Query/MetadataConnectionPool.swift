@@ -852,27 +852,31 @@ final class MetadataConnectionPool {
                 .switchesDatabaseWithoutReconnecting(for: connection.type)
         )
         connection.database = plan.connectDatabase
-        let preparedConfiguration = try await DatabaseDriverFactory.prepareConfiguration(
-            for: connection,
-            purpose: purpose
-        )
+        let dialed = connection
         let deadline = ConnectionDeadline(configuredSeconds: session.connection.connectTimeoutSeconds)
         let timeoutEndpoint = ConnectionTimeoutEndpoint.database(session.connection.timeoutEndpointName)
         let operationTimeoutSeconds = session.effectiveQueryTimeoutSeconds > 0
             ? Double(session.effectiveQueryTimeoutSeconds)
             : nil
 
-        let driver = try await DatabaseDriverFactory.createDriver(
-            for: connection,
-            passwordOverride: session.cachedPassword,
-            awaitPlugins: true,
-            purpose: purpose,
-            deadline: deadline,
-            timeoutEndpoint: timeoutEndpoint,
-            effectiveQueryTimeoutSeconds: queryTimeout,
-            preparedConfiguration: preparedConfiguration,
-            initialSchema: DatabaseManager.hasStartupCommands(session.connection.startupCommands) ? nil : scope.schema
-        )
+        let driver = try await DialedSecrets.$source.withValue(session.connection) {
+            let preparedConfiguration = try await DatabaseDriverFactory.prepareConfiguration(
+                for: dialed,
+                purpose: purpose
+            )
+            return try await DatabaseDriverFactory.createDriver(
+                for: dialed,
+                passwordOverride: session.cachedPassword,
+                awaitPlugins: true,
+                purpose: purpose,
+                deadline: deadline,
+                timeoutEndpoint: timeoutEndpoint,
+                effectiveQueryTimeoutSeconds: queryTimeout,
+                preparedConfiguration: preparedConfiguration,
+                initialSchema: DatabaseManager.hasStartupCommands(session.connection.startupCommands) ? nil : scope.schema,
+                tunnelForwards: DatabaseManager.shared.tunnelForwards(for: session.connection)
+            )
+        }
         do {
             try await driver.connect()
             let startupFailures = try await Self.prepareSession(
@@ -938,7 +942,7 @@ final class MetadataConnectionPool {
         try await bounded(
             driver: driver,
             timeoutSeconds: timeoutSeconds,
-            timeoutMessage: String(format: String(localized: "Switching to database '%@' timed out."), database)
+            timeoutMessage: String(format: String(localized: "Switching to database “%@” timed out."), database)
         ) {
             try await plugin.switchDatabase(to: database)
         }
@@ -954,7 +958,7 @@ final class MetadataConnectionPool {
         try await bounded(
             driver: driver,
             timeoutSeconds: timeoutSeconds,
-            timeoutMessage: String(format: String(localized: "Switching to schema '%@' timed out."), schema)
+            timeoutMessage: String(format: String(localized: "Switching to schema “%@” timed out."), schema)
         ) {
             if unconditionally {
                 try await switchable.switchSchema(to: schema)

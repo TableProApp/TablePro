@@ -41,19 +41,19 @@ internal struct ObjectCopyPlanner {
         try await manager.ensureConnected(connections.target)
         try refuseUpFront(request)
 
-        /// One pass per source namespace. A database-level copy on PostgreSQL spans every schema,
-        /// and each schema's tables have to be read and written in their own scope: one read
-        /// against a nil schema answers only whatever the connection is currently on.
+        // One pass per source namespace. A database-level copy on PostgreSQL spans every schema,
+        // and each schema's tables have to be read and written in their own scope: one read
+        // against a nil schema answers only whatever the connection is currently on.
         var skipped: [ObjectCopySkip] = []
         var tableSteps: [ObjectCopyTableStep] = []
         var definitionSteps: [ObjectCopyDefinitionStep] = []
         var targetNamespaces: [String] = []
-        /// The target catalog is one read per distinct target endpoint, not one per source scope.
-        /// A copy into a chosen target resolves every scope to the same endpoint, so a database
-        /// with twelve schemas read the same catalog twelve times.
+        // The target catalog is one read per distinct target endpoint, not one per source scope.
+        // A copy into a chosen target resolves every scope to the same endpoint, so a database
+        // with twelve schemas read the same catalog twelve times.
         var targetObjectsByEndpoint: [String: [String: ObjectCopySelection]] = [:]
-        /// Every scope is read and drafted before any index is named, because a table a later scope
-        /// replaces frees its index names for an earlier one: every drop runs before any create.
+        // Every scope is read and drafted before any index is named, because a table a later scope
+        // replaces frees its index names for an earlier one: every drop runs before any create.
         var passes: [ScopePass] = []
         var isStructureReadPinned = true
 
@@ -73,8 +73,8 @@ internal struct ObjectCopyPlanner {
                 request, endpoint: targetEndpoint, connection: connections.target, names: names
             )
             var targetObjects: [String: ObjectCopySelection] = [:]
-            /// Only the definition steps and the index names read it, and only when structure takes
-            /// part, so a data-only copy never pays for a catalog it would discard unread.
+            // Only the definition steps and the index names read it, and only when structure takes
+            // part, so a data-only copy never pays for a catalog it would discard unread.
             if request.content.includesStructure {
                 if let cached = targetObjectsByEndpoint[targetEndpoint.id] {
                     targetObjects = cached
@@ -122,8 +122,8 @@ internal struct ObjectCopyPlanner {
             )
         )
 
-        /// Every source scope of a copy to a chosen target lands in the one schema that was chosen,
-        /// so the names its indexes take are allocated across scopes, not afresh for each.
+        // Every source scope of a copy to a chosen target lands in the one schema that was chosen,
+        // so the names its indexes take are allocated across scopes, not afresh for each.
         var indexNamesByEndpoint: [String: Set<String>] = [:]
         for pass in passes {
             skipped += pass.skipped
@@ -177,11 +177,8 @@ internal struct ObjectCopyPlanner {
         )
     }
 
-    /// Settles one dependency order over every scope's tables and puts each pass's drafts in it.
-    ///
-    /// Sorted one scope at a time, a PostgreSQL database with `app.orders` referencing `core.users`
-    /// created `orders` first, because `app` was the first scope. The drafts are reordered before
-    /// any step is built, because a sequence several tables share is created under the first.
+    // One dependency order over every scope, so `app.orders` waits for `core.users`. Drafts reorder before any step
+    // is built, since a sequence several tables share is created with the first.
     private static func orderAcrossScopes(
         _ passes: inout [ScopePass]
     ) -> (ObjectCopySelection, ObjectCopySelection) -> Bool {
@@ -260,26 +257,26 @@ internal struct ObjectCopyPlanner {
         }
     }
 
-    /// The selected objects grouped by the namespace they were found in.
+    // The selected objects grouped by the namespace they were found in.
     internal struct Scope {
         internal let namespace: String?
         internal let objects: [ObjectCopySelection]
 
-        /// Where this namespace's objects land. A duplicate keeps every schema name, so its
-        /// objects go into a schema of the same name in the new database; a copy to a chosen
-        /// target puts them all in the schema that was chosen.
+        // Where this namespace's objects land. A duplicate keeps every schema name, so its
+        // objects go into a schema of the same name in the new database; a copy to a chosen
+        // target puts them all in the schema that was chosen.
         internal func targetNamespace(for request: ObjectCopyRequest) -> String? {
             request.destination.createsDatabase ? namespace : request.target.schema
         }
     }
 
-    /// What one scope read and decided, held until every scope has been drafted.
+    // What one scope read and decided, held until every scope has been drafted.
     private struct ScopePass {
         let scope: Scope
         let sourceEndpoint: DatabaseEndpoint
-        /// The engine's own namespace, not the endpoint's schema. MySQL reports no schema on a
-        /// table while its foreign keys carry the database name, so ordering by the schema alone
-        /// matched no edge and fell through to alphabetical order.
+        // The engine's own namespace, not the endpoint's schema. MySQL reports no schema on a
+        // table while its foreign keys carry the database name, so ordering by the schema alone
+        // matched no edge and fell through to alphabetical order.
         let sourceNamespace: String?
         let targetEndpoint: DatabaseEndpoint
         let sourceReads: [TableStructureRead]
@@ -352,8 +349,8 @@ internal struct ObjectCopyPlanner {
     }
 
 
-    /// A database this run is about to create holds nothing, and asking a driver about a database
-    /// that does not exist yet is an error rather than an empty answer.
+    // A database this run is about to create holds nothing, and asking a driver about a database
+    // that does not exist yet is an error rather than an empty answer.
     private func existingTargetReads(
         _ request: ObjectCopyRequest,
         endpoint: DatabaseEndpoint,
@@ -366,13 +363,7 @@ internal struct ObjectCopyPlanner {
         )
     }
 
-    /// What the target already has, by kind and name.
-    ///
-    /// `tableReads` lists tables and views and nothing else, so matching a routine or a trigger
-    /// against it always answered "not there": Skip would not skip one, Replace would not drop one
-    /// first, and the `CREATE` then failed with "already exists" against a target the user had
-    /// asked to leave alone. Keyed by kind as well as name, because a table and a trigger may share
-    /// one and only the trigger's own presence decides the trigger's step.
+    // Keyed by kind and name: `tableReads` holds only tables and views, and a table and a trigger may share a name.
     private func existingTargetObjects(
         _ request: ObjectCopyRequest,
         endpoint: DatabaseEndpoint,
@@ -386,11 +377,7 @@ internal struct ObjectCopyPlanner {
         )
     }
 
-    /// The names an index created in one target schema may not take, before the run creates any.
-    ///
-    /// `drafts` are every scope's tables bound for that schema, so a table any of them replaces
-    /// frees its index names. The schema's indexes are read only when some table will be created
-    /// with a named index: the read is one query per table on a driver without a bulk one.
+    // Index names a target schema holds, minus those a replaced table frees; read only when a named index is created.
     private func reservedIndexNames(
         _ request: ObjectCopyRequest,
         endpoint: DatabaseEndpoint,
@@ -410,8 +397,8 @@ internal struct ObjectCopyPlanner {
         return occupied.union(ObjectCopyIndexNames.kept(existing, droppingFirst: replaced))
     }
 
-    /// Where the target keeps one namespace of index names per schema, an index on any of its
-    /// tables can refuse a copied one of the same name, including a table the copy never reads.
+    // Where the target keeps one namespace of index names per schema, an index on any of its
+    // tables can refuse a copied one of the same name, including a table the copy never reads.
     private func existingTargetIndexes(
         _ request: ObjectCopyRequest,
         endpoint: DatabaseEndpoint,
@@ -423,10 +410,8 @@ internal struct ObjectCopyPlanner {
         return try await catalog.indexNames(in: endpoint, connection: connection)
     }
 
-    /// A materialized view and a view are one object to the engines that have both, and a
-    /// procedure and a function share a namespace on several, so the key folds those pairs. The
-    /// signature and the trigger's table stay in it, because two overloads and two same-named
-    /// triggers are two objects and only one of them may already be in the target.
+    // Folds pairs that share a namespace (view and materialized view, procedure and function); overloads and
+    // same-named triggers on two tables stay apart.
     nonisolated internal static func objectKey(for selection: ObjectCopySelection) -> String {
         let family: String
         switch selection.kind {
@@ -464,9 +449,9 @@ internal struct ObjectCopyPlanner {
         }
         guard !reads.isEmpty else { return [] }
 
-        /// In the user's own order, not `reads.keys`: Swift seeds Dictionary hashing per process, so
-        /// the tie-break between unrelated tables changed on every launch and shuffled the approved
-        /// script. `orderAcrossScopes` sorts them once every scope is read.
+        // In the user's own order, not `reads.keys`: Swift seeds Dictionary hashing per process, so
+        // the tie-break between unrelated tables changed on every launch and shuffled the approved
+        // script. `orderAcrossScopes` sorts them once every scope is read.
         var drafts: [ObjectCopyTableDraft] = []
         let targetServerVersion = manager.driver(for: request.target.connectionId)?.serverVersion
         for selection in scope.objects {
@@ -477,9 +462,9 @@ internal struct ObjectCopyPlanner {
                 skipped.append(ObjectCopySkip(selection: selection, reason: Self.alreadyThere))
                 continue
             }
-            /// A table the target lists but cannot describe leaves the copy guessing which of its
-            /// columns are writable, so it is refused rather than written to blind. Replacing its
-            /// structure outright needs nothing from it and still goes ahead.
+            // A table the target lists but cannot describe leaves the copy guessing which of its
+            // columns are writable, so it is refused rather than written to blind. Replacing its
+            // structure outright needs nothing from it and still goes ahead.
             if existsInTarget, targetRead?.snapshot == nil, request.existingPolicy != .replace {
                 skipped.append(ObjectCopySkip(
                     selection: selection, reason: targetRead?.failure ?? Self.targetUnreadable
@@ -548,7 +533,8 @@ internal struct ObjectCopyPlanner {
                 hasRowFilter: VerbatimTransferScopes.filtersRows(draft.rowScope),
                 note: draft.note,
                 keyChecks: statements.keyChecks,
-                rollsBack: draft.rollsBack
+                rollsBack: draft.rollsBack,
+                columnChoices: draft.columnChoices
             )
         }
     }
@@ -559,11 +545,7 @@ internal struct ObjectCopyPlanner {
         let sequences: [String]
     }
 
-    /// One `INSERT … SELECT` per table the server can copy on its own.
-    ///
-    /// Built with the target driver's quoting, which is also the source's: the fast path only
-    /// exists when both endpoints are the same connection. Nothing is opened at all unless a table
-    /// qualifies, so a copy between two connections pays nothing for this.
+    // Only when both ends are one connection, so the target's quoting is the source's; nothing opens unless a table qualifies.
     private func buildServerSideInserts(
         _ drafts: [ObjectCopyTableDraft],
         request: ObjectCopyRequest,
@@ -615,15 +597,15 @@ internal struct ObjectCopyPlanner {
         }
     }
 
-    /// One scoped call for every table, because each `withMetadataDriver` either leases a pooled
-    /// connection or takes the session gate.
+    // One scoped call for every table, because each `withMetadataDriver` either leases a pooled
+    // connection or takes the session gate.
     private func readSourceParts(
         _ drafts: [ObjectCopyTableDraft],
         endpoint: DatabaseEndpoint
     ) async throws -> [String: SourceParts] {
-        /// The source's own spellings, which are not always the target's: a case-insensitive
-        /// match can pair `Orders.UserID` with `orders.userid`, and quoting the source's spelling
-        /// into the target's INSERT names a column that engine does not have.
+        // The source's own spellings, which are not always the target's: a case-insensitive
+        // match can pair `Orders.UserID` with `orders.userid`, and quoting the source's spelling
+        // into the target's INSERT names a column that engine does not have.
         let inputs = drafts.map {
             (
                 id: $0.selection.id,
@@ -631,9 +613,9 @@ internal struct ObjectCopyPlanner {
                 schema: $0.sourceSchema,
                 columns: $0.sourceColumns,
                 copiesData: $0.copiesData,
-                /// A sequence is read only where its `CREATE SEQUENCE` could run. Across engines it
-                /// is the source's own DDL, and the column that defaulted from it already carries
-                /// the target's own generated-key attribute instead.
+                // A sequence is read only where its `CREATE SEQUENCE` could run. Across engines it
+                // is the source's own DDL, and the column that defaulted from it already carries
+                // the target's own generated-key attribute instead.
                 writesStructure: $0.writesStructure && !$0.isCrossEngine,
                 scope: $0.rowScope
             )
@@ -644,16 +626,16 @@ internal struct ObjectCopyPlanner {
                 throw ObjectCopyError.refused(Self.noSourceDriver)
             }
             var parts: [String: SourceParts] = [:]
-            /// A sequence several tables default from is created once, under the first of them,
-            /// which the dependency order has already put ahead of the rest.
+            // A sequence several tables default from is created once, under the first of them,
+            // which the dependency order has already put ahead of the rest.
             var claimedSequences: Set<String> = []
             for input in inputs {
                 try Task.checkCancellation()
                 var query = ""
                 var estimatedRows: Int?
-                /// Only the tables whose rows are actually copied. Teradata implements the row
-                /// estimate as `SELECT COUNT(*)`, so preparing every draft made reviewing a
-                /// structure-only copy scan every table it named.
+                // Only the tables whose rows are actually copied. Teradata implements the row
+                // estimate as `SELECT COUNT(*)`, so preparing every draft made reviewing a
+                // structure-only copy scan every table it named.
                 if input.copiesData {
                     query = ObjectCopySelectQuery.build(
                         columns: input.columns, table: input.table, schema: input.schema,
@@ -662,10 +644,7 @@ internal struct ObjectCopyPlanner {
                     let counted = (try? await plugin.fetchApproximateRowCount(
                         table: input.table, schema: input.schema
                     )) ?? nil
-                    /// The driver counts the whole table, so a filtered step would show a bar
-                    /// running to a total it can never reach. A limit is a ceiling the copy will
-                    /// not pass; a `WHERE` has no knowable count without running it, so the
-                    /// estimate is withheld and the review says Unknown.
+                    // The driver counts the whole table: a limit caps the estimate, and a WHERE withholds it.
                     estimatedRows = Self.estimate(
                         counted, scope: input.scope
                     )
@@ -690,8 +669,8 @@ internal struct ObjectCopyPlanner {
         }
     }
 
-    /// What the progress bar counts this table against. Nil for a filtered table, because the only
-    /// count the driver has is of every row, and a bar that can never fill reads as a stall.
+    // What the progress bar counts this table against. Nil for a filtered table, because the only
+    // count the driver has is of every row, and a bar that can never fill reads as a stall.
     nonisolated internal static func estimate(_ counted: Int?, scope: PluginExportRowScope?) -> Int? {
         guard let scope else { return counted }
         guard scope.sanitizedFilter.isEmpty else { return scope.rowLimit }
@@ -700,13 +679,7 @@ internal struct ObjectCopyPlanner {
         return min(counted, limit)
     }
 
-    /// A copied table's default names its sequence, so the sequence has to be there before the
-    /// `CREATE TABLE` runs.
-    ///
-    /// PostgreSQL renders a `SERIAL` column as `integer ... DEFAULT nextval('orders_id_seq')`, and
-    /// the driver keeps that text verbatim. Copied without the sequence it names, the table either
-    /// fails to be created at all or, where the source's own sequence happens to be reachable, is
-    /// created sharing it, so the copy and the original hand out the same keys.
+    // A PostgreSQL SERIAL default names its sequence: without it the CREATE fails, or the copy shares the source's keys.
     nonisolated internal static func sequenceStatements(
         _ sql: [String],
         table: String
@@ -741,8 +714,8 @@ internal struct ObjectCopyPlanner {
         let inputs = drafts.map {
             ObjectCopyDDLInput(
                 id: $0.selection.id,
-                /// The translated structure, so the `CREATE TABLE` the target driver writes names
-                /// types that engine has. Identical to the source's within one type family.
+                // The translated structure, so the `CREATE TABLE` the target driver writes names
+                // types that engine has. Identical to the source's within one type family.
                 snapshot: Self.retargeted(
                     structures[$0.selection.id] ?? $0.targetStructure,
                     from: sourceNamespace,
@@ -753,9 +726,9 @@ internal struct ObjectCopyPlanner {
                 writesStructure: $0.writesStructure,
                 dropsFirst: $0.dropsFirst,
                 emptiesFirst: $0.emptiesFirst,
-                /// Rolling back is only promised where the run wraps the table in a transaction,
-                /// and TRUNCATE commits implicitly on engines that offer it without transactional
-                /// DDL, so a promise of rollback has to be kept with DELETE.
+                // Rolling back is only promised where the run wraps the table in a transaction,
+                // and TRUNCATE commits implicitly on engines that offer it without transactional
+                // DDL, so a promise of rollback has to be kept with DELETE.
                 clearsWithDelete: request.wrapEachTableInTransaction
                     && request.errorHandling != .skipAndContinue
             )
@@ -806,13 +779,7 @@ internal struct ObjectCopyPlanner {
         }
     }
 
-    /// The DROP a replacement needs, whatever the driver offers.
-    ///
-    /// `dropObjectStatement` has a protocol default of nil that MySQL, PostgreSQL, SQL Server,
-    /// SQLite, Oracle, DuckDB and Trino all inherit, so the builder produced no drop at all and the
-    /// CREATE that followed ran against the table that was still there. Replace was unusable on
-    /// every core engine. A quoted `DROP TABLE` is the fallback, built with the driver's own
-    /// quoting.
+    // `dropObjectStatement` defaults to nil on every core driver, so Replace falls back to a quoted DROP TABLE.
     nonisolated private static func dropStatements(
         table: String,
         schema: String?,
@@ -835,14 +802,7 @@ internal struct ObjectCopyPlanner {
         )]
     }
 
-    /// Points the snapshot's foreign keys at the copy rather than at the original.
-    ///
-    /// A snapshot carries each foreign key's `referencedSchema` as the source spelled it. Handed
-    /// unchanged to the target generator, the copied child either names a schema the target does
-    /// not have or, worse, keeps referencing the source's parent, so `prod_copy.orders` stayed
-    /// wired to `prod.customers` and the duplicate was never independent. A reference that names
-    /// the source's own schema is moved to the target's; one that names a third schema is left
-    /// alone, because that schema was not part of the copy.
+    // Keys naming the source's schema move to the target's, so the copy isn't wired to the original; a third schema stays.
     nonisolated internal static func retargeted(
         _ snapshot: TableStructureSnapshot,
         from sourceSchema: String?,
@@ -851,8 +811,8 @@ internal struct ObjectCopyPlanner {
     ) -> TableStructureSnapshot {
         let placedSchema = schema ?? targetSchema
         let source = (sourceSchema ?? "").lowercased()
-        /// Hoisted out of the map: it names neither the key nor the snapshot, so a copy that stays
-        /// in one namespace has nothing to move and can say so once instead of per foreign key.
+        // Hoisted out of the map: it names neither the key nor the snapshot, so a copy that stays
+        // in one namespace has nothing to move and can say so once instead of per foreign key.
         let movesReferences = source != (targetSchema ?? "").lowercased()
         let foreignKeys = !movesReferences ? snapshot.foreignKeys : snapshot.foreignKeys.map { key in
             let referenced = (key.referencedSchema ?? "").lowercased()
@@ -873,9 +833,9 @@ internal struct ObjectCopyPlanner {
         )
     }
 
-    /// Turning the target's checks back on checks nothing already written, so a copy that wrote
-    /// with them off counts what each key would have refused before it commits. Nil when a key's
-    /// columns do not pair up, since that one could not be checked.
+    // Turning the target's checks back on checks nothing already written, so a copy that wrote
+    // with them off counts what each key would have refused before it commits. Nil when a key's
+    // columns do not pair up, since that one could not be checked.
     nonisolated static func keyChecks(
         for snapshot: TableStructureSnapshot,
         schema: String?,
@@ -958,9 +918,9 @@ internal struct ObjectCopyPlanner {
         let sourceNamespace = ObjectCopyNamespace.name(for: sourceEndpoint)
         let targetNamespace = ObjectCopyNamespace.name(for: targetEndpoint)
 
-        /// Asked before the namespace question and for the same reason: it depends on the two
-        /// engines alone, so one skip per object here costs nothing while reading every body first
-        /// and discarding all of them costs a round trip per object.
+        // Asked before the namespace question and for the same reason: it depends on the two
+        // engines alone, so one skip per object here costs nothing while reading every body first
+        // and discarding all of them costs a round trip per object.
         if let reason = ObjectCopyEligibility.definitionEngineRefusal(
             from: request.source.databaseType,
             to: request.target.databaseType,
@@ -971,11 +931,7 @@ internal struct ObjectCopyPlanner {
             return []
         }
 
-        /// Asked once for the whole scope, and before anything is read. It depends only on the two
-        /// namespaces, so a cross-namespace copy rejected every object anyway: asking per object
-        /// first fetched every view body, routine body and trigger body from the source and then
-        /// discarded all of them, and wrote one identical skip row per object where the scope has
-        /// one reason.
+        // Asked once per scope before any body is read: the answer depends only on the two namespaces.
         guard ObjectCopyEligibility.canCopyDefinition(
             sourceNamespace: sourceNamespace, targetNamespace: targetNamespace
         ) else {
@@ -1014,8 +970,8 @@ internal struct ObjectCopyPlanner {
                 definition = runnable
             }
             let existing = targetObjects[Self.objectKey(for: selection)]
-            /// Add rows promises the target's structure is kept, and these objects hold no rows at
-            /// all, so replacing one would be pure destruction with nothing to gain by it.
+            // Add rows promises the target's structure is kept, and these objects hold no rows at
+            // all, so replacing one would be pure destruction with nothing to gain by it.
             if existing != nil, request.existingPolicy != .replace {
                 skipped.append(ObjectCopySkip(selection: selection, reason: Self.alreadyThere))
                 continue
@@ -1037,17 +993,17 @@ internal struct ObjectCopyPlanner {
                 definition: item.definition,
                 read: item.read,
                 targetCarriesIndexes: targetIndexedKinds.contains(item.selection.kind),
-                /// Dropped as the kind the target actually holds. A source view over a target
-                /// materialized view emitted `DROP VIEW`, which those engines refuse.
+                // Dropped as the kind the target actually holds. A source view over a target
+                // materialized view emitted `DROP VIEW`, which those engines refuse.
                 drop: item.target.map { target in
                     CompareObjectResult(
                         identity: CompareObjectIdentity(
                             kind: target.kind,
                             schema: targetSchema ?? target.schema,
                             name: target.name,
-                            /// A trigger's owning table travels in the same slot a routine's
-                            /// argument list does, which is the shape `triggerReads` already uses,
-                            /// and is what lets PostgreSQL spell `DROP TRIGGER name ON table`.
+                            // A trigger's owning table travels in the same slot a routine's
+                            // argument list does, which is the shape `triggerReads` already uses,
+                            // and is what lets PostgreSQL spell `DROP TRIGGER name ON table`.
                             signature: target.signature ?? target.owner
                         ),
                         status: .onlyInTarget
@@ -1128,17 +1084,8 @@ internal struct ObjectCopyPlanner {
 
     // MARK: - Ordering
 
-    /// Parents before children, so a foreign key in a `CREATE TABLE` finds the table it points at.
-    /// A cycle keeps whatever order the sort settles on and fails at the server, which is the same
-    /// answer Compare & Sync gives it.
-    ///
-    /// Every scope goes into one sort, because a key may point into another scope's table. Each
-    /// scope's `namespace` is the one its tables were read in, and it is load-bearing.
-    /// `fetchTables` returns `PluginTableInfo.schema == nil` on MySQL and PostgreSQL while their
-    /// foreign keys carry a non-nil `referencedSchema`, so nodes built from the table's own schema
-    /// were keyed `child` while the dependency named `public.parent`. No edge ever matched, every
-    /// table looked independent, and the sort fell through to alphabetical order: a child could be
-    /// created before its parent and the server rejected it.
+    // Parents first across every scope, since a key may point into another scope; a cycle fails at the server.
+    // Nodes use each scope's `namespace`: `fetchTables` leaves schema nil on MySQL and PostgreSQL while keys carry one.
     nonisolated internal static func orderedByDependency(
         _ scopes: [(namespace: String?, tables: [ObjectCopySelection])],
         reads: [ObjectCopySelection: TableStructureRead]
@@ -1168,17 +1115,17 @@ internal struct ObjectCopyPlanner {
             result.append(selection)
             placed.insert(selection)
         }
-        /// Membership against a set rather than the array being built. A database-wide copy of 500
-        /// tables ran 125,000 equality checks here for a tail that is usually empty.
+        // Membership against a set rather than the array being built. A database-wide copy of 500
+        // tables ran 125,000 equality checks here for a tail that is usually empty.
         for selection in selections where !placed.contains(selection) {
             result.append(selection)
         }
         return result
     }
 
-    /// `created` holds each table whose structure the copy writes, and `rows` each table that gets
-    /// rows, true when it gets every one. Keys are read from the source, which is what the target
-    /// holds only for a table the copy creates: one it keeps may carry keys of its own.
+    // `created` holds each table whose structure the copy writes, and `rows` each table that gets
+    // rows, true when it gets every one. Keys are read from the source, which is what the target
+    // holds only for a table the copy creates: one it keeps may carry keys of its own.
     nonisolated internal static func keysInside(
         _ scopes: [(namespace: String?, tables: [ObjectCopySelection])],
         reads: [ObjectCopySelection: TableStructureRead],
@@ -1221,8 +1168,8 @@ internal struct ObjectCopyPlanner {
         ForeignKeyTopologicalSort.Table(name: read.table.name, schema: read.table.schema ?? selection.schema ?? namespace)
     }
 
-    /// A view selects from a table, a routine calls a view, and a trigger hangs off a table, so the
-    /// kinds run in that order. Within a kind the user's own order is kept.
+    // A view selects from a table, a routine calls a view, and a trigger hangs off a table, so the
+    // kinds run in that order. Within a kind the user's own order is kept.
     nonisolated internal static func orderedByKind(_ selections: [ObjectCopySelection]) -> [ObjectCopySelection] {
         let rank: [CompareObjectKind: Int] = [
             .view: 0, .materializedView: 1, .function: 2, .procedure: 3, .trigger: 4
@@ -1239,8 +1186,8 @@ internal struct ObjectCopyPlanner {
 
     // MARK: - Helpers
 
-    /// A database that does not exist yet cannot be connected to, so planning for one asks the
-    /// server instead. The run switches to the real scope once `CREATE DATABASE` has succeeded.
+    // A database that does not exist yet cannot be connected to, so planning for one asks the
+    // server instead. The run switches to the real scope once `CREATE DATABASE` has succeeded.
     private func targetScope(
         _ request: ObjectCopyRequest,
         endpoint: DatabaseEndpoint
@@ -1249,16 +1196,16 @@ internal struct ObjectCopyPlanner {
         return DatabaseScope(connectionId: endpoint.connectionId, database: "", schema: nil)
     }
 
-    /// Exact spelling first, and a folded match only when it is unambiguous. PostgreSQL allows
-    /// quoted `Orders` and `orders` side by side, and folding first resolved both selections to
-    /// whichever the driver happened to list first.
+    // Exact spelling first, and a folded match only when it is unambiguous. PostgreSQL allows
+    // quoted `Orders` and `orders` side by side, and folding first resolved both selections to
+    // whichever the driver happened to list first.
     private func match(_ selection: ObjectCopySelection, in reads: [TableStructureRead]) -> TableStructureRead? {
         if let exact = reads.first(where: { $0.table.name == selection.name }) { return exact }
         let folded = reads.filter { $0.table.name.lowercased() == selection.name.lowercased() }
         return folded.count == 1 ? folded[0] : nil
     }
 
-    /// Read from inside the scoped-driver closures, which run off the main actor.
+    // Read from inside the scoped-driver closures, which run off the main actor.
     nonisolated private static let missingInSource = String(localized: "Not found in the source.")
     nonisolated private static let unreadable = String(localized: "Its structure could not be read.")
     nonisolated private static let targetUnreadable = String(

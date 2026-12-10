@@ -57,14 +57,31 @@ final class ConnectionCoordinator {
     var failureAlertMessage: String?
     var showFailureAlert = false
 
-    var selectedTab: ConnectedTab = .tables {
-        didSet {
-            UserDefaults.standard.set(selectedTab.rawValue, forKey: ConnectionDefaultsKey.lastTab.name(for: connection.id))
-        }
+    var navigator: ConnectionNavigator = .objects {
+        didSet { persistPlace() }
+    }
+    var detail: ConnectionDetail? {
+        didSet { persistPlace() }
     }
     var pendingQuery: String?
+    let queryEditorRun = QueryEditorRun()
     var pendingTableName: String?
-    var selectedTable: TableInfo?
+
+    var selectedTable: TableInfo? {
+        get {
+            guard case .table(let table) = detail else { return nil }
+            return table
+        }
+        set {
+            if let newValue {
+                detail = .table(newValue)
+            } else if case .table = detail {
+                detail = nil
+            }
+        }
+    }
+
+    var showsQueryEditor: Bool { detail == .queryEditor }
 
     private(set) var queryHistory: [QueryHistoryItem] = []
     private(set) var keepsDamagedHistoryCopy = false
@@ -131,12 +148,26 @@ final class ConnectionCoordinator {
     // MARK: - Persisted State
 
     func restorePersistedState() {
-        let defaults = UserDefaults.standard
-        if let savedTab = defaults.string(forKey: ConnectionDefaultsKey.lastTab.name(for: connection.id)),
-           let tab = ConnectedTab(rawValue: savedTab) {
-            selectedTab = tab
+        let stored = UserDefaults.standard.string(forKey: ConnectionDefaultsKey.lastTab.name(for: connection.id))
+        if let place = ConnectionPlace(stored: stored) {
+            navigator = place.navigator
+            if place.opensQueryEditor {
+                detail = .queryEditor
+            }
         }
         model.restorePersistedPlacement()
+    }
+
+    func openQueryEditor(with text: String? = nil) {
+        if let text {
+            pendingQuery = text
+        }
+        detail = .queryEditor
+    }
+
+    private func persistPlace() {
+        let place = ConnectionPlace(navigator: navigator, opensQueryEditor: showsQueryEditor)
+        UserDefaults.standard.set(place.storedValue, forKey: ConnectionDefaultsKey.lastTab.name(for: connection.id))
     }
 
     // MARK: - Connection Lifecycle
@@ -773,7 +804,7 @@ final class ConnectionCoordinator {
     func navigateToPendingTable() {
         guard let table = TableSelectionResolver.resolve(pendingName: pendingTableName, in: tables) else { return }
         pendingTableName = nil
-        selectedTab = .tables
+        navigator = .objects
         selectedTable = table
     }
 }

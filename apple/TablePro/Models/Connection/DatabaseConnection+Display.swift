@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProConnectionLibrary
 import TableProPluginKit
 import TableProSSHConfig
 
@@ -26,6 +27,10 @@ extension DatabaseConnection {
         if let remote = remoteFileOrigin {
             return remote
         }
+        // A file engine saves Host as localhost, which its driver never reads.
+        if let file = localDatabaseFiles.first {
+            return (file as NSString).abbreviatingWithTildeInPath
+        }
         if let socketPath = sshForwardUnixSocketPath, resolvedSSHConfig.enabled {
             return (socketPath as NSString).abbreviatingWithTildeInPath
         }
@@ -40,7 +45,10 @@ extension DatabaseConnection {
         if let hostList = hostListDescription {
             return hostList
         }
-        if host.isEmpty {
+        if let destination = pluginDestinationDescription {
+            return destination
+        }
+        if host.isEmpty || hostIsPlaceholder {
             let trimmed = database.trimmingCharacters(in: .whitespaces)
             return trimmed.isEmpty ? type.rawValue : (trimmed as NSString).abbreviatingWithTildeInPath
         }
@@ -67,8 +75,9 @@ extension DatabaseConnection {
     }
 
     private var databaseDescriptor: String? {
-        guard activeServerEndpointFields == nil else { return nil }
-        guard !host.isEmpty || hostListDescription != nil || localSocketPath != nil else { return nil }
+        guard activeServerEndpointFields == nil, localDatabaseFiles.isEmpty else { return nil }
+        let namesServer = (!host.isEmpty && !hostIsPlaceholder) || pluginDestinationDescription != nil
+        guard namesServer || hostListDescription != nil || localSocketPath != nil else { return nil }
         switch type.pathFieldRole {
         case .database, .serviceName:
             let trimmed = database.trimmingCharacters(in: .whitespaces)
@@ -82,6 +91,70 @@ extension DatabaseConnection {
             return nil
         }
     }
+
+    // An engine that reaches its database through an SDK, a URL or a file never dials Host, which its editor fills with
+    // the type's default when the field is hidden.
+    var hostIsPlaceholder: Bool {
+        guard let mode = PluginMetadataRegistry.shared.snapshot(for: type)?.connectionMode, mode != .network else { return false }
+        return host == (type.defaultHost ?? "localhost")
+    }
+
+    // Where an API engine's own fields send it: a URL or an emulator before an account, project or region.
+    var pluginDestinationDescription: String? {
+        guard PluginMetadataRegistry.shared.snapshot(for: type)?.connectionMode == .apiOnly else { return nil }
+        if let server = defaultServerAddress {
+            return server
+        }
+        // A URL that does not parse can carry credentials, so only a plain name is shown as typed.
+        return pluginServerAddress ?? pluginDestinationValues.first { !$0.contains("://") && !$0.contains("@") }
+    }
+
+    // A server address one of the engine's own fields holds, which its driver dials in place of Host.
+    var pluginServerAddress: String? {
+        pluginDestinationValues.lazy.compactMap(Self.serverAddress(in:)).first
+    }
+
+    // Attached databases open beside the main one; they never say where the connection goes.
+    private var pluginDestinationValues: [String] {
+        activeDestinationFieldIds
+            .filter { $0 != AttachedDatabaseList.fieldId }
+            .compactMap { additionalFields[$0]?.trimmingCharacters(in: .whitespaces).nilIfEmpty }
+    }
+
+    private struct DefaultServer {
+        let type: DatabaseType
+        let mode: (field: String, value: String)
+        let endpointField: String
+        let address: String
+    }
+
+    // A mode whose driver dials a fixed server while its endpoint field is empty, as its plugin defaults it.
+    private static let defaultServers = [
+        DefaultServer(type: .dynamodb, mode: ("awsAuthMethod", "local"), endpointField: "awsEndpointUrl", address: "localhost:8000"),
+    ]
+
+    private var defaultServerAddress: String? {
+        Self.defaultServers.first { entry in
+            entry.type == type
+                && additionalFields[entry.mode.field] == entry.mode.value
+                && (additionalFields[entry.endpointField] ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+        }?.address
+    }
+
+    // A URL shows its host, and its port when it is not the scheme's own, the way Host and Port show.
+    static func serverAddress(in value: String) -> String? {
+        if let components = URLComponents(string: value), let scheme = components.scheme?.lowercased(),
+           let host = components.host, !host.isEmpty {
+            guard let port = components.port, port != schemePorts[scheme] else { return host }
+            return HostListEndpoint(host: host, port: port).entry
+        }
+        guard let separator = value.lastIndex(of: ":"),
+              let port = Int(value[value.index(after: separator)...]), (1...65_535).contains(port),
+              !value[..<separator].isEmpty, !value.contains("/"), !value.contains("@") else { return nil }
+        return value
+    }
+
+    private static let schemePorts: [String: Int] = ["http": 80, "ws": 80, "https": 443, "wss": 443, "libsql": 443]
 
     private var hostWithOptionalPort: String {
         port == type.defaultPort ? host : "\(host):\(port)"

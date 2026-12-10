@@ -15,7 +15,6 @@ struct QueryContextInput: Sendable {
     let editorLanguage: EditorLanguage
     let grammar: SQLLexicalGrammar
     let engineName: String
-    let serverVersion: String?
     let explainPlan: String?
 
     init(
@@ -25,7 +24,6 @@ struct QueryContextInput: Sendable {
         editorLanguage: EditorLanguage,
         grammar: SQLLexicalGrammar,
         engineName: String,
-        serverVersion: String? = nil,
         explainPlan: String? = nil
     ) {
         self.statement = statement
@@ -34,7 +32,6 @@ struct QueryContextInput: Sendable {
         self.editorLanguage = editorLanguage
         self.grammar = grammar
         self.engineName = engineName
-        self.serverVersion = serverVersion
         self.explainPlan = explainPlan
     }
 }
@@ -45,7 +42,7 @@ extension QueryContextInput {
         statement: String,
         scope: DatabaseScope,
         databaseType: DatabaseType,
-        serverVersion: String?,
+        server: PluginServerIdentity?,
         explainPlan: String?
     ) -> QueryContextInput {
         QueryContextInput(
@@ -54,8 +51,9 @@ extension QueryContextInput {
             namespaceSlot: EngineNamespaceSlot(databaseType: databaseType),
             editorLanguage: PluginManager.shared.editorLanguage(for: databaseType),
             grammar: SQLLexicalResolver.executionGrammar(for: databaseType, connectionId: scope.connectionId),
-            engineName: PluginMetadataRegistry.shared.snapshot(for: databaseType)?.displayName ?? databaseType.rawValue,
-            serverVersion: serverVersion,
+            engineName: server.map { ServerIdentityPresentation($0).promptText }
+                ?? PluginMetadataRegistry.shared.snapshot(for: databaseType)?.displayName
+                ?? databaseType.rawValue,
             explainPlan: explainPlan
         )
     }
@@ -91,7 +89,6 @@ struct QueryContextBuilder {
         return QueryContextSnapshot(
             engineName: input.engineName,
             languageTag: input.editorLanguage.codeBlockTag,
-            serverVersion: input.serverVersion,
             databaseName: input.scope.database,
             schemaName: input.scope.schema,
             tables: ordered,

@@ -126,6 +126,5 @@ private struct PanelStubEntry: CodeSuggestionEntry {
     var targetPosition: CursorPosition? { nil }
     var sourcePreview: String? { nil }
     var image: Image { Image(systemName: "circle") }
-    var imageColor: Color { .gray }
     var deprecated: Bool { false }
 }

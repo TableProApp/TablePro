@@ -55,7 +55,7 @@ extension MainContentCoordinator {
         )
     }
 
-    // File > Export > Export Results… and the Actions menu land here for a Table Health tab.
+    // File > Export > Export Results… lands here for a Table Health tab.
     func openTableHealthExport(forTab tabId: UUID) {
         guard let model = tableHealthModels[tabId] else { return }
         openTableHealthExport(model)
@@ -85,9 +85,9 @@ extension MainContentCoordinator {
             do {
                 try await SQLFileService.writeFile(content: script, to: url, encoding: .utf8)
             } catch {
-                AlertHelper.showErrorSheet(
-                    title: String(localized: "Could Not Save the Fix Script"),
-                    message: error.localizedDescription,
+                AlertHelper.showError(
+                    error,
+                    title: String(localized: "Couldn't Save the Fix Script"),
                     window: self?.contentWindow
                 )
             }

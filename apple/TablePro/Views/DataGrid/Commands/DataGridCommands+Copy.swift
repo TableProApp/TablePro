@@ -104,26 +104,28 @@ extension DataGridCommands {
         )
     }
 
+    // Builds the text off the main actor and drops the row cap: the whole selection is copied, and the window
+    // does not block while a large one formats. The HTML and the private payload build only when a paste asks.
     private func writeTSV(_ ids: [RowID], includeHeaders: Bool) {
-        let copied = copiedRows(ids)
-        guard !copied.isEmpty else { return }
-        let tableRows = model.rows
-        let projection = visibleProjection
-        let columnTypes = projection.columnTypes(tableRows.columnTypes)
-        let columns = projection.columns(tableRows.columns)
-        var lines: [String] = includeHeaders ? [columns.joined(separator: "\t")] : []
-        var htmlRows: [[String]] = []
-        for row in copied {
-            let formatted = Self.formatRowValues(projection.values(Array(row.values)), columnTypes: columnTypes)
-            lines.append(formatted.joined(separator: "\t"))
-            htmlRows.append(formatted)
+        guard !ids.isEmpty else { return }
+        GridRowsCopy.write(GridCopySnapshot(
+            tableRows: model.rows,
+            rowIDs: ids,
+            projection: visibleProjection,
+            includeHeaders: includeHeaders,
+            expressionColumns: expressionColumnsSnapshot()
+        ))
+    }
+
+    // The staged-SQL columns per edited row, taken on the main actor so the off-main build never reads the change manager.
+    private func expressionColumnsSnapshot() -> [RowID: Set<Int>] {
+        guard let changeState = model.changeState else { return [:] }
+        var map: [RowID: Set<Int>] = [:]
+        for id in changeState.insertedRowIDs.union(changeState.modifiedCells.keys) {
+            let columns = changeState.expressionColumns(forRow: id)
+            if !columns.isEmpty { map[id] = columns }
         }
-        let html = includeHeaders ? HtmlTableEncoder.encode(rows: htmlRows, headers: columns) : nil
-        ClipboardService.shared.writeRows(
-            tsv: lines.joined(separator: "\n"),
-            html: html,
-            gridRows: rowsPayload(copied, projection: projection)
-        )
+        return map
     }
 
     private func writeJSON(_ ids: [RowID], projection: VisibleColumnProjection) {
@@ -167,20 +169,6 @@ extension DataGridCommands {
             converter.generateMarkdown(rows: copied.map { projection.values(Array($0.values)) }),
             gridRows: rowsPayload(copied, projection: projection)
         )
-    }
-
-    static func formatRowValues(_ values: [PluginCellValue], columnTypes: [ColumnType]) -> [String] {
-        values.enumerated().map { index, cell in
-            switch cell {
-            case .null:
-                return "NULL"
-            case .text(let value):
-                let columnType = columnTypes.indices.contains(index) ? columnTypes[index] : nil
-                return BlobFormattingService.shared.formatIfNeeded(value, columnType: columnType, for: .copy)
-            case .bytes(let data):
-                return BlobFormattingService.shared.format(data, for: .copy) ?? ""
-            }
-        }
     }
 
     // MARK: - Statements
@@ -367,7 +355,7 @@ extension DataGridCommands {
     // MARK: - Columns
 
     func copyColumnValues(_ column: DataGridColumn) {
-        let rowCount = min(model.rowCount, PluginRowLimits.emergencyMax)
+        let rowCount = model.rowCount
         guard rowCount > 0 else { return }
         let tableRows = model.rows
         let ids = (0..<rowCount).compactMap { model.order.rowID(at: $0, in: tableRows) }
@@ -377,9 +365,11 @@ extension DataGridCommands {
         let current = model.rows
         var lines: [String] = []
         lines.reserveCapacity(ids.count)
+        // Read the one column per row, not the whole row: a column copy of a large result would materialize every cell.
         for rowID in ids {
-            guard let row = current.row(withID: rowID), column.dataIndex < row.values.count else { continue }
-            lines.append(RowValueCopyFormatter.copyText(cell: row.values[column.dataIndex], columnType: column.type) ?? "NULL")
+            guard let storageIndex = current.index(of: rowID) else { continue }
+            let cell = current.value(at: storageIndex, column: column.dataIndex)
+            lines.append(RowValueCopyFormatter.copyText(cell: cell, columnType: column.type) ?? "NULL")
         }
         guard !lines.isEmpty else { return }
         ClipboardService.shared.writeText(lines.joined(separator: "\n"))

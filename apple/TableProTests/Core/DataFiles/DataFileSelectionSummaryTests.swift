@@ -79,7 +79,7 @@ struct DataFileSelectionSummaryTests {
         defer { grid.tearDown() }
         let id = try #require(grid.controller.columnNames.ids.first)
         #expect(grid.controller.kind(of: id) == .integer)
-        #expect(grid.controller.tableRows.rows[1].values[0] == .text(""))
+        #expect(grid.controller.tableRows.value(at: 1, column: 0) == .text(""))
 
         grid.controller.gridModel.setSelection(Self.firstColumn(rows: 0...2))
         await grid.tracker.pendingTask?.value

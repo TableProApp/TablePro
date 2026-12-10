@@ -68,13 +68,10 @@ internal struct TwoConnectionWindow {
     }
 
     func tearDown() {
-        for workspace in [foreground, background] where workspace.contentMode == .agent {
-            controller.setContentMode(.browse, for: workspace.connectionId)
-        }
         if controller.isSidebarCollapsed { controller.toggleSidebar(nil) }
         if controller.isTrailingPaneOpen { controller.hideTrailingPane() }
-        for session in agentSessions.sessions {
-            agentSessions.removeSession(id: session.id)
+        for workspace in [foreground, background] {
+            agentSessions.removeSessions(for: workspace.connectionId)
         }
         window.orderOut(nil)
         window.contentViewController = nil

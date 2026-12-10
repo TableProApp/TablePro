@@ -12,6 +12,9 @@ internal struct TeamKeyChangeSheet: View {
     @ObservedObject var model: TeamKeysModel
     let member: TeamMemberKeys
 
+    // Comparing words is a check by eye, so Return never confirms it (HIG Alerts: no default where people should read).
+    internal static let wordsMatchKeys = DialogFooterKeys(primaryTakesReturn: false)
+
     private enum Load: Equatable {
         case loading
         case loaded(KeyChangeInfo)
@@ -41,9 +44,9 @@ internal struct TeamKeyChangeSheet: View {
             } actions: {
                 if case .loaded(let info) = change {
                     Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
-                        .keyboardShortcut(.cancelAction)
+                        .keyboardShortcut(for: Self.wordsMatchKeys.cancel)
                     Button(String(localized: "Words Match")) { accept(info, compared: true) }
-                        .keyboardShortcut(.defaultAction)
+                        .keyboardShortcut(for: Self.wordsMatchKeys.primary)
                         .disabled(model.work != nil)
                 } else {
                     Button(String(localized: "Close")) { dismiss() }

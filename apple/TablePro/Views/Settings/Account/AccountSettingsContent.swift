@@ -1,4 +1,5 @@
 import Foundation
+import TableProFFI
 
 // What Settings > Account shows for one account state (clients.md, Settings > Account).
 internal struct AccountSettingsContent: Equatable {
@@ -86,12 +87,16 @@ internal struct AccountSettingsContent: Equatable {
     static let expiryWarning: TimeInterval = 3 * 24 * 60 * 60
 
     let identity: Identity
+    // The sign-in came from this Mac's license key: TablePro Sync, end-to-end keys and team management need the
+    // account's own sign-in, which replaces it (core ADR 0112).
+    let signedInWithLicenseKey: Bool
     // The server removed this Mac's row, which ended its sign-in (core ADR 0056, A locked device).
     let removedFromAccount: Bool
     let notices: [Notice]
     let showsPlan: Bool
     let plans: [PlanRow]
-    let isFree: Bool
+    // Set while the account is on Free, which the plan section says beside the purchase.
+    let freePlanPurchase: LicensePurchaseOffer?
     let showsDevices: Bool
     let showsTeams: Bool
     // End-to-end keys belong to a signed-in account (core ADR 0056).
@@ -127,11 +132,14 @@ internal struct AccountSettingsContent: Equatable {
 
         return AccountSettingsContent(
             identity: identity(state: state, profile: profile),
+            signedInWithLicenseKey: state.isSignedIn && state.signInMethod == .licenseKey,
             removedFromAccount: !state.isSignedIn && entitlement == nil && state.signedOutBy == .deviceRevoked,
             notices: notices(state: state, plans: plans, isDeviceLimit: isDeviceLimit, now: now),
             showsPlan: showsPlan,
             plans: plans,
-            isFree: showsPlan && !isDeviceLimit && entitlement != nil && plans.isEmpty && state.server.isProduction,
+            freePlanPurchase: showsPlan && !isDeviceLimit && entitlement != nil && plans.isEmpty && state.server.isProduction
+                ? LicensePurchase.offer(.settings, state: state)
+                : nil,
             showsDevices: state.isSignedIn,
             showsTeams: state.isSignedIn,
             showsEncryption: state.isSignedIn,
@@ -328,7 +336,7 @@ extension AccountSettingsContent.Notice {
     var message: String {
         switch self {
         case .deviceLimit:
-            return String(localized: "Your plan is in use on 3 other devices. Remove one to use it on this Mac. Until then, TablePro works on the Free plan here.")
+            return String(localized: "Every device your plan allows is in use. Remove one to use it on this Mac. Until then, TablePro works on the Free plan here.")
         case .paymentProblem(let plan):
             if plan.billing == nil {
                 return String(format: String(localized: "The last payment for %@ (%@) failed. The team's owner can update the payment method."), plan.title, plan.owner)
@@ -373,10 +381,15 @@ private extension EntitlementRefreshState {
 
 extension AccountCodes {
     static func planName(_ code: String) -> String {
+        knownPlanName(code) ?? String(localized: "Paid plan")
+    }
+
+    // Nil for a plan this build has no name for.
+    static func knownPlanName(_ code: String) -> String? {
         switch code {
         case "starter": String(localized: "Pro")
         case "team": String(localized: "Team")
-        default: String(localized: "Paid plan")
+        default: nil
         }
     }
 

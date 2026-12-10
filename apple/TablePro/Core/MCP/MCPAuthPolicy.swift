@@ -153,7 +153,7 @@ public actor MCPAuthPolicy {
 
         return .requiresUserApproval(
             reason: String(
-                format: String(localized: "An MCP client wants to access '%@' (%@). Allow?"),
+                format: String(localized: "An MCP client wants to access “%@” (%@). Allow?"),
                 snapshot.name,
                 snapshot.databaseType
             )

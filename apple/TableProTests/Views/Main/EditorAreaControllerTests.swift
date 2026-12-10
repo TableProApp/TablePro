@@ -14,18 +14,11 @@ import Testing
 @MainActor
 struct EditorAreaControllerTests {
     private final class Flags {
-        var historyCollapsed = true
         var resultsCollapsed = false
     }
 
     private func input(_ content: EditorAreaContent, flags: Flags) -> EditorAreaInput {
-        EditorAreaInput(
-            content: content,
-            history: AnyView(Text("History")),
-            isHistoryCollapsed: Binding(get: { flags.historyCollapsed }, set: { flags.historyCollapsed = $0 }),
-            historyAutosaveName: "EditorAreaControllerTests.history",
-            contentMinimumHeight: CollapsibleSplitController.combinedMinimumThickness
-        )
+        EditorAreaInput(content: content)
     }
 
     private func query(_ flags: Flags, text: String = "SELECT 1") -> EditorAreaContent {
@@ -34,6 +27,24 @@ struct EditorAreaControllerTests {
             results: AnyView(Text("Results")),
             isResultsCollapsed: Binding(get: { flags.resultsCollapsed }, set: { flags.resultsCollapsed = $0 }),
             resultsAutosaveName: "EditorAreaControllerTests.results"
+        ))
+    }
+
+    private func tableTab() -> EditorAreaContent {
+        .tableTab(TableTabInput(
+            contentToken: TableTabContentToken(
+                tabId: UUID(),
+                content: .grid,
+                gridPresentation: nil,
+                standsInForGrid: false
+            ),
+            featureTip: nil,
+            resultSetBar: nil,
+            errorBanner: nil,
+            outdatedNotice: nil,
+            filterChrome: nil,
+            content: AnyView(Color.clear),
+            statusBar: AnyView(Text("status"))
         ))
     }
 
@@ -49,7 +60,7 @@ struct EditorAreaControllerTests {
         let flags = Flags()
         let area = EditorAreaController(input: input(query(flags), flags: flags))
         defer { area.teardown() }
-        let root = area.drawer.view
+        let root = area.root.view
         root.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
         root.layoutSubtreeIfNeeded()
         let editor = try #require(editors(in: root).first)
@@ -70,7 +81,7 @@ struct EditorAreaControllerTests {
         let flags = Flags()
         let area = EditorAreaController(input: input(query(flags), flags: flags))
         defer { area.teardown() }
-        let root = area.drawer.view
+        let root = area.root.view
         root.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
         root.layoutSubtreeIfNeeded()
         let editor = try #require(editors(in: root).first)
@@ -81,18 +92,29 @@ struct EditorAreaControllerTests {
         #expect(editor.string == "SELECT 2")
     }
 
-    @Test("A divider the user collapses is written back, and the owner's own change is not echoed")
-    func collapseIsReportedOnlyFromTheUser() {
+    @Test("A table tab is held across table switches and released when another tab kind shows")
+    func tableTabReleasedOnSwitch() {
         let flags = Flags()
-        let area = EditorAreaController(input: input(query(flags), flags: flags))
+        let area = EditorAreaController(input: input(tableTab(), flags: flags))
         defer { area.teardown() }
-        area.drawer.view.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
+        let controller = area.tableTab
+        #expect(controller != nil)
 
-        area.drawer.bottomItem.isCollapsed = false
-        #expect(flags.historyCollapsed == false)
+        // A second table tab reuses the one controller.
+        area.apply(input(tableTab(), flags: flags))
+        #expect(area.tableTab === controller)
 
-        flags.historyCollapsed = true
+        // A query tab releases it, so the shown table's rows and its grid's summary ownership are freed.
         area.apply(input(query(flags), flags: flags))
-        #expect(flags.historyCollapsed)
+        #expect(area.tableTab == nil)
+
+        // A table tab after an interlude is a fresh controller, as before #4528.
+        area.apply(input(tableTab(), flags: flags))
+        #expect(area.tableTab != nil)
+        #expect(area.tableTab !== controller)
+
+        // Another tab kind releases it too.
+        area.apply(input(.view(AnyView(Text("other"))), flags: flags))
+        #expect(area.tableTab == nil)
     }
 }

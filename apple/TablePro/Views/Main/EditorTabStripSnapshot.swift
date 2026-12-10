@@ -16,9 +16,11 @@ internal struct EditorTabItem: Equatable, Identifiable {
     internal let id: UUID
     internal let title: String
     internal let tooltip: String
+    internal let symbolName: String
     internal let isSelected: Bool
     internal let isPinned: Bool
     internal let isPreview: Bool
+    internal let hasPendingChanges: Bool
     internal let status: EditorTabStatus
     internal let position: Int
     internal let count: Int
@@ -31,6 +33,9 @@ internal struct EditorTabItem: Equatable, Identifiable {
         }
         if isPreview {
             description = String(format: String(localized: "%@, preview tab"), description)
+        }
+        if hasPendingChanges {
+            description = String(format: String(localized: "%@, unsaved changes"), description)
         }
         switch status {
         case .idle:
@@ -50,7 +55,8 @@ internal enum EditorTabStripSnapshot {
         tabs: [QueryTab],
         selectedId: UUID?,
         target: ContainerSwitchTarget?,
-        isBusy: (UUID) -> Bool
+        isBusy: (UUID) -> Bool,
+        hasPendingChanges: (QueryTab) -> Bool
     ) -> [EditorTabItem] {
         let labels = EditorTabLabelResolver.resolve(tabs: tabs, target: target)
         return tabs.enumerated().map { index, tab in
@@ -60,9 +66,11 @@ internal enum EditorTabStripSnapshot {
                 id: tab.id,
                 title: label?.text ?? tab.title,
                 tooltip: tooltip(description: label?.description ?? tab.title, isPreview: tab.isPreview),
+                symbolName: EditorTabSymbol.name(for: tab),
                 isSelected: isSelected,
                 isPinned: tab.isPinned,
                 isPreview: tab.isPreview,
+                hasPendingChanges: hasPendingChanges(tab),
                 status: status(of: tab, isSelected: isSelected, isBusy: isBusy(tab.id)),
                 position: index + 1,
                 count: tabs.count

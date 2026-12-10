@@ -328,7 +328,7 @@ extension GlobalStateSuites {
         }
 
         @Test("Copy Rows in Data mode copies the rows the model selected")
-        func copySelectedRows_dataMode_readsTheModel() throws {
+        func copySelectedRows_dataMode_readsTheModel() async throws {
             let clipboard = try #require(RecordingClipboard.current)
 
             let (actions, coordinator) = makeSUT()
@@ -338,6 +338,7 @@ extension GlobalStateSuites {
             coordinator.gridModel(forTab: tabId).selectRows([.existing(1)])
 
             actions.copySelectedRows()
+            await GridRowsCopy.drainForTesting()
 
             #expect(clipboard.writes.last == "2\tBob")
         }

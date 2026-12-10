@@ -52,7 +52,7 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP/actionlint" actionlint
           echo "$RUNNER_TEMP/actionlint" >> "$GITHUB_PATH"
 
-      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: zizmor@${{ env.ZIZMOR_VERSION }}
 
@@ -213,6 +213,8 @@ jobs:
           go mod tidy -diff
           GOOS=darwin go vet ./...
           go test ./...
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/tablepro-hana-helper-x64.exe" .
+          CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/tablepro-hana-helper-arm64.exe" .
           # go tool would build staticcheck for GOOS too, and Linux cannot run a darwin binary.
           go build -modfile=tools.mod -o "$RUNNER_TEMP/staticcheck" honnef.co/go/tools/cmd/staticcheck
           GOOS=darwin "$RUNNER_TEMP/staticcheck" ./...

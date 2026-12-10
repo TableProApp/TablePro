@@ -68,7 +68,7 @@ struct ConnectionWindowCloseQuestionTests {
         #expect(window.fixture.window.isVisible)
     }
 
-    // Agent mode while still connecting mounts no browse content, so the window has no command actions.
+    // A window still connecting mounts no browse content, so it has no command actions, yet an Assistant reply can run.
     @Test("A window with no browse content still asks before stopping an agent reply")
     func windowWithoutActionsAsksAboutRunningWork() async throws {
         let fixture = try OffscreenConnectionWindow(size: Self.size)

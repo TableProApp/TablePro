@@ -7,14 +7,14 @@
 
 public extension SourceEditorConfiguration {
     struct Behavior: Equatable {
-        /// Controls whether the text view allows the user to edit text.
+        // Controls whether the text view allows the user to edit text.
         public var isEditable: Bool = true
 
-        /// Controls whether the text view allows the user to select text. If this value is true, and `isEditable` is
-        /// false, the editor is selectable but not editable.
+        // Controls whether the text view allows the user to select text. If this value is true, and `isEditable` is
+        // false, the editor is selectable but not editable.
         public var isSelectable: Bool = true
 
-        /// Determines what character(s) to insert when the tab key is pressed. Defaults to 4 spaces.
+        // Determines what character(s) to insert when the tab key is pressed. Defaults to 4 spaces.
         public var indentOption: IndentOption = .spaces(count: 4)
 
         public init(
@@ -31,8 +31,6 @@ public extension SourceEditorConfiguration {
         func didSetOnController(controller: TextViewController, oldConfig: Behavior?) {
             if oldConfig?.isEditable != isEditable {
                 controller.textView.isEditable = isEditable
-                // Replace is offered by editability, which the find panel cannot observe on its own.
-                controller.findViewController?.viewModel.objectWillChange.send()
                 controller.textView.selectionManager.highlightSelectedLine = isEditable
                 controller.gutterView.highlightSelectedLines = isEditable
                 if !isEditable {

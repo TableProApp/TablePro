@@ -5,23 +5,25 @@ import TableProModels
 import TableProSSHTransport
 
 // The iOS library models as the core stores them (core ADRs 0010 and 0054). Each part a write names keeps the stored
-// value while iOS still reads it as the same, so what only the Mac or the core holds, such as a Safe Mode level iOS has
-// no case for, an SSH key's passphrase flag or a TLS server name, comes back unchanged.
+// value while iOS still reads it as the same, so what only the Mac or the core holds, such as an SSH key's passphrase
+// flag or a TLS server name, comes back unchanged.
 nonisolated enum LibraryRecordMapping {
     static let redisDatabaseKey = "redisDatabase"
 
     // MARK: - Connections
 
+    // `earlier` holds the flags an earlier build kept in UserDefaults, read until they move into the record.
     static func connection(
         _ stored: LibraryConnectionRecord,
         isFavorite: Bool,
-        flags: ConnectionDeviceFlags
+        earlier: ConnectionDeviceFlags = ConnectionDeviceFlags()
     ) -> DatabaseConnection {
         let record = stored.connection
         let details = stored.details
         let id = UUID(uuidString: record.id) ?? derivedId(record.id, "connection")
         let level = safeMode(record.safeMode)
-        let ssl = sslConfiguration(record.tls, legacyRequire: flags.legacySSLRequire.contains(id))
+        let legacyRequire = stored.device.tlsModeUnsettled || earlier.legacySSLRequire.contains(id)
+        let ssl = sslConfiguration(record.tls, legacyRequire: legacyRequire)
         var additionalFields = details.additionalFields
         if let database = details.redisDatabase {
             additionalFields[redisDatabaseKey] = String(database)
@@ -52,7 +54,7 @@ nonisolated enum LibraryRecordMapping {
         )
         connection.projectId = record.projectId.flatMap(UUID.init(uuidString:))
         connection.sshProfileId = details.sshProfileId.flatMap(UUID.init(uuidString:))
-        connection.clearsSSHProfileLink = flags.profileLinksToClear.contains(id)
+        connection.clearsSSHProfileLink = stored.device.sshProfileUnlinked || earlier.profileLinksToClear.contains(id)
         connection.sshRoute = details.sshRoute.flatMap(route)
         return connection
     }
@@ -77,7 +79,7 @@ nonisolated enum LibraryRecordMapping {
             integratedAuth: kept?.integratedAuth ?? false,
             tls: tlsSettings(shownSSL(connection), keeping: kept?.tls),
             ssh: sshSettings(connection, keeping: kept),
-            safeMode: safeModeTag(connection.safeModeLevel, keeping: kept?.safeMode),
+            safeMode: safeModeTag(connection.safeModeLevel),
             queryTimeoutSecs: connection.queryTimeoutSeconds.map { UInt32(clamping: $0) },
             color: colorId(connection.color, keeping: kept?.color),
             groupId: connection.groupId?.uuidString,
@@ -111,6 +113,8 @@ nonisolated enum LibraryRecordMapping {
             tunnelCommand: nil
         )
         device.isSample = connection.isSample
+        device.tlsModeUnsettled = connection.sslConfiguration?.isLegacyRequire == true
+        device.sshProfileUnlinked = connection.clearsSSHProfileLink
         return LibraryConnectionRecord(connection: record, details: details, device: device)
     }
 
@@ -212,24 +216,37 @@ nonisolated enum LibraryRecordMapping {
 
     // MARK: - Safe Mode
 
-    // The Mac's levels between Silent and Read-Only all ask before a write, which is what Confirm Writes does here.
     static func safeMode(_ tag: SafeModeTag) -> SafeModeLevel {
         switch tag {
         case .silent: .off
-        case .alert, .alertFull, .safeMode, .safeModeFull: .confirmWrites
+        case .alert: .confirmWrites
+        case .alertFull: .confirmAll
+        case .safeMode: .confirmWritesWithProof
+        case .safeModeFull: .confirmAllWithProof
         case .readOnly: .readOnly
         }
     }
 
-    static func safeModeTag(_ level: SafeModeLevel, keeping stored: SafeModeTag?) -> SafeModeTag {
-        if let stored, safeMode(stored) == level {
-            return stored
-        }
+    static func safeModeTag(_ level: SafeModeLevel) -> SafeModeTag {
         switch level {
-        case .off: return .silent
-        case .confirmWrites: return .alert
-        case .readOnly: return .readOnly
+        case .off: .silent
+        case .confirmWrites: .alert
+        case .confirmAll: .alertFull
+        case .confirmWritesWithProof: .safeMode
+        case .confirmAllWithProof: .safeModeFull
+        case .readOnly: .readOnly
         }
+    }
+
+    // The previous stable writes every asking level as Confirm Writes, so a copy it wrote keeps the asking level the
+    // core holds rather than dropping its proof or its reads.
+    static func keepingStoredSafeMode(_ connection: DatabaseConnection, stored: LibraryConnectionRecord?) -> DatabaseConnection {
+        guard connection.safeModeLevel == .confirmWrites, let stored else { return connection }
+        let held = safeMode(stored.connection.safeMode)
+        guard held.requiresConfirmation else { return connection }
+        var kept = connection
+        kept.safeModeLevel = held
+        return kept
     }
 
     // MARK: - TLS

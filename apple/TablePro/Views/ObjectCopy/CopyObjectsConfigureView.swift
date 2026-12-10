@@ -14,12 +14,11 @@ internal struct CopyObjectsConfigureView: View {
 
     internal var body: some View {
         HStack(spacing: 0) {
-            /// The column grows with the destination: duplicating a database adds every option
-            /// that engine's `CREATE DATABASE` takes, and the sheet's height is fixed, so the
-            /// settings scroll rather than being clipped off the bottom edge.
+            // Duplicating a database adds every option its engine's CREATE DATABASE takes, so the settings scroll.
+            // No leading padding: the column lines up with the sheet's title.
             ScrollView {
                 settings
-                    .padding(20)
+                    .padding([.vertical, .trailing], 20)
             }
             .frame(width: 320)
             Divider()
@@ -110,6 +109,11 @@ internal struct CopyObjectsConfigureView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if session.existingPolicy == .appendData, session.content.includesData {
+                Toggle(String(localized: "Delete existing rows first"), isOn: $session.emptiesExistingTables)
+                    .toggleStyle(.checkbox)
+                    .accessibilityIdentifier("copy-objects-empties-existing")
+            }
         }
     }
 
@@ -122,7 +126,10 @@ internal struct CopyObjectsConfigureView: View {
                 ? String(localized: "The target's object is dropped and built again from the source.")
                 : String(localized: "The target's rows are removed before the source's are written.")
         case .appendData:
-            return String(localized: "The target keeps its structure and its rows, and the source's rows are added.")
+            if session.emptiesExistingTables, session.content.includesData {
+                return String(localized: "The target keeps its structure, its rows are deleted, and the source's rows are written.")
+            }
+            return String(localized: "The target keeps its structure and its rows, and the source's rows are added. Pair the columns by hand in the next step.")
         }
     }
 

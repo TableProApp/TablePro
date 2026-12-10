@@ -126,7 +126,7 @@ extension GlobalStateSuites {
         }
 
         @Test("Rows a grid without its own row copy shows copy as TSV, ready to paste back as rows")
-        func heldRowsCopyAsTSV() throws {
+        func heldRowsCopyAsTSV() async throws {
             let clipboard = try #require(RecordingClipboard.current)
             let grid = CommandGrid(CommandRows.people, configuration: CommandGrid.readOnly(appliesRowCopyFormat: false))
             grid.model.setSelection(GridSelection(
@@ -136,6 +136,7 @@ extension GlobalStateSuites {
             ))
 
             grid.controller.copySelectedRows(nil)
+            await GridRowsCopy.drainForTesting()
 
             #expect(clipboard.text == "1\tAlice\n3\tCarol")
             #expect(clipboard.html == nil)
@@ -143,12 +144,13 @@ extension GlobalStateSuites {
         }
 
         @Test("Copy with Headers writes a header line, an HTML table and the rows' payload")
-        func copyWithHeaders() throws {
+        func copyWithHeaders() async throws {
             let clipboard = try #require(RecordingClipboard.current)
             let grid = makeGrid()
             grid.select(rows: 0...1, columns: 1...1)
 
             grid.controller.copyRowsWithHeaders(nil)
+            await GridRowsCopy.drainForTesting()
 
             #expect(clipboard.text == "id\tname\n1\tAlice\n2\tBob")
             #expect(clipboard.html?.contains("Alice") == true)
@@ -179,8 +181,9 @@ extension GlobalStateSuites {
             adapter.gridPasteRows()
             await controller.waitForPendingWork()
 
-            #expect(controller.tableRows.rows.count == 2)
-            #expect(controller.tableRows.rows.last.map { Array($0.values) } == [.text("Bob"), .text("Oslo, NO")])
+            #expect(controller.tableRows.count == 2)
+            let lastRow = controller.tableRows.materializedRow(at: controller.tableRows.count - 1)
+            #expect(lastRow.map { Array($0.values) } == [.text("Bob"), .text("Oslo, NO")])
             withExtendedLifetime(undoManager) {}
         }
 

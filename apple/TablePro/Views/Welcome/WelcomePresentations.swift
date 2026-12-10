@@ -16,12 +16,10 @@ internal struct WelcomePresentations: ViewModifier {
             }) { sheet in
                 activeSheetContent(sheet)
             }
-            .modifier(WelcomeConnectionCreationOverlays(vm: vm))
-            .pluginInstallPrompt(for: $vm.pendingInstallType, type: \.self) { type in
-                vm.completePendingInstall(for: type)
-            }
-            .pluginInstallPrompt(for: $vm.pluginInstallConnection, type: \.type) { connection in
-                vm.connectAfterInstall(connection)
+            .onChange(of: vm.pendingExport?.id) { _ in
+                guard let request = vm.pendingExport else { return }
+                vm.pendingExport = nil
+                Task { await ConnectionExportFlow.run(request.connections, in: NSApp.keyWindow) }
             }
             .sheet(item: $vm.pluginDiagnostic) { item in
                 PluginDiagnosticSheet(item: item) {
@@ -30,7 +28,7 @@ internal struct WelcomePresentations: ViewModifier {
             }
             .modifier(WelcomeLibraryAlerts(vm: vm))
             .alert(
-                String(localized: "Connection Failed"),
+                String(localized: "Couldn't Connect"),
                 isPresented: $vm.showConnectionError
             ) {
                 if let recovery = vm.connectionErrorRecovery {
@@ -81,8 +79,6 @@ internal struct WelcomePresentations: ViewModifier {
             }
         case .importFile(let url):
             ConnectionImportSheet(fileURL: url, onCancel: { vm.activeSheet = nil }) { vm.finishImport($0, from: .fileOrLink) }
-        case .exportConnections(let conns):
-            ConnectionExportOptionsSheet(connections: conns)
         case .importFromApp:
             ImportFromAppSheet(onCancel: { vm.activeSheet = nil }, onDone: { vm.finishImport($0, from: $1) })
         case .importFromAWS:
@@ -231,39 +227,6 @@ private struct WelcomeImportResultAlert: ViewModifier {
                 if let outcomeMessage {
                     Text(verbatim: outcomeMessage.message)
                 }
-            }
-    }
-}
-
-private struct WelcomeConnectionCreationOverlays: ViewModifier {
-    @ObservedObject var vm: WelcomeViewModel
-
-    func body(content: Content) -> some View {
-        content
-            .sheet(item: $vm.databaseTypeChooser, onDismiss: {
-                WindowOpener.shared.openStagedConnectionForm()
-            }) { payload in
-                DatabaseTypeChooserSheet(
-                    initialType: payload.initialType,
-                    onSelected: { type in
-                        vm.selectDatabaseType(type, for: payload)
-                    },
-                    onImportFromURL: { vm.presentURLImport() },
-                    onCancel: { vm.databaseTypeChooser = nil }
-                )
-            }
-            .sheet(isPresented: $vm.urlImportPresented, onDismiss: {
-                WindowOpener.shared.openStagedConnectionForm()
-            }) {
-                ImportFromURLSheet(
-                    onImported: { parsed in
-                        vm.urlImportPresented = false
-                        WindowOpener.shared.stageConnectionFormDraft(parsedURL: parsed)
-                    },
-                    onCancel: {
-                        vm.urlImportPresented = false
-                    }
-                )
             }
     }
 }

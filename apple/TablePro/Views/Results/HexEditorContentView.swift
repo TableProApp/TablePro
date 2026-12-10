@@ -11,203 +11,62 @@ import SwiftUI
 
 @MainActor
 internal enum HexEditorMetrics {
-    /// A dump line is a fixed count of monospaced characters, so the popover is only as wide as
-    /// that count in the value font. Fixing the width instead wraps every line and breaks the
-    /// column alignment the dump exists for.
+    // A dump line is a fixed count of monospaced characters, so the popover is only as wide as
+    // that count in the value font. Fixing the width instead wraps every line and breaks the
+    // column alignment the dump exists for.
     static var popoverWidth: CGFloat {
         let line = ThemeEngine.shared.dataGridFonts.monoCharWidth
             * CGFloat(HexDumpLayout.lineWidthInCharacters)
         return line + textViewChromeWidth
     }
 
-    /// The text container's own inset on both edges, the layout manager's line fragment padding,
-    /// and room for the vertical scroller.
+    // The text container's own inset on both edges, the layout manager's line fragment padding,
+    // and room for the vertical scroller.
     private static let textViewChromeWidth: CGFloat = 42
 }
 
+// A binary value shown once: as hex bytes to edit where the cell can take them, as the dump (offset, bytes, text)
+// where it cannot. The popover's heading carries the byte count and its footer the reason Done is off.
 struct HexEditorBody: View {
     @ObservedObject private var themeEngine = ThemeEngine.shared
-    let initialValue: String?
     let isEditable: Bool
-    let onCommit: (String) -> Void
-    let onCommitBytes: ((Data) -> Void)?
-    let onDismiss: () -> Void
+    let onDraftChange: ((String) -> Void)?
 
-    @State private var hexDumpText: String
     @State private var editableHex: String
-    @State private var isValid: Bool = true
-    @State private var isTruncated: Bool = false
-    @State private var byteCount: Int = 0
-    @State private var validateTask: Task<Void, Never>?
+    private let dumpText: String
 
-    /// Whether the value this editor opened on was already a prefix. It is a fact about the stored
-    /// value, so it is settled once here and never recomputed from what the user types. Deriving it
-    /// from the draft instead let deleting the ellipsis re-enable Save over a value the editor only
-    /// ever held the first 10,240 bytes of, which then overwrote the rest of the blob.
-    private let sourceIsTruncated: Bool
-
-    init(
-        initialValue: String?,
-        isEditable: Bool = true,
-        onCommit: @escaping (String) -> Void = { _ in },
-        onCommitBytes: ((Data) -> Void)? = nil,
-        onDismiss: @escaping () -> Void
-    ) {
-        self.initialValue = initialValue
+    // `draft` reopens the editor on text typed before a switch to the dump, rather than on the stored value.
+    init(initialValue: String?, isEditable: Bool = true, draft: String? = nil, onDraftChange: ((String) -> Void)? = nil) {
         self.isEditable = isEditable
-        self.onCommit = onCommit
-        self.onCommitBytes = onCommitBytes
-        self.onDismiss = onDismiss
-
+        self.onDraftChange = onDraftChange
         let service = BlobFormattingService.shared
-        if let value = initialValue, !value.isEmpty {
-            let editHex = service.format(value, for: .edit) ?? ""
-            let truncated = editHex.hasSuffix("…")
-            self._hexDumpText = State(initialValue: service.format(value, for: .detail) ?? "")
-            self._editableHex = State(initialValue: editHex)
-            self._byteCount = State(initialValue: value.data(using: .isoLatin1)?.count ?? 0)
-            self._isTruncated = State(initialValue: truncated)
-            self._isValid = State(initialValue: !truncated)
-            self.sourceIsTruncated = truncated
-        } else {
-            self._hexDumpText = State(initialValue: "")
-            self._editableHex = State(initialValue: "")
-            self._byteCount = State(initialValue: 0)
-            self.sourceIsTruncated = false
-        }
+        let value = initialValue ?? ""
+        self._editableHex = State(initialValue: draft ?? (value.isEmpty ? "" : (service.format(value, for: .edit) ?? "")))
+        self.dumpText = value.isEmpty ? "" : (service.format(value, for: .detail) ?? "")
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HexDumpDisplayView(text: hexDumpText, font: themeEngine.valueFont)
-
+        Group {
             if isEditable {
-                Divider()
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Editable Hex")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    HexInputTextView(text: $editableHex, font: themeEngine.valueFont)
-                        .frame(height: 80)
-
-                    HStack(spacing: 4) {
-                        Text("\(byteCount) bytes")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-
-                        if sourceIsTruncated || isTruncated {
-                            Text(String(localized: "Truncated, read only"))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        } else if !isValid, !editableHex.isEmpty {
-                            NoticeLabel(String(localized: "Invalid hex"), severity: .error)
-                                .font(.caption)
-                        }
-
-                        Spacer()
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-
-                Divider()
-
-                HStack {
-                    Spacer()
-                    Button("Cancel") { onDismiss() }
-                        .keyboardShortcut(.cancelAction)
-                    Button("Save") { saveHex() }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(!isValid || isTruncated || sourceIsTruncated)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                HexInputTextView(text: $editableHex, font: themeEngine.valueFont)
+                    .accessibilityIdentifier("hex-editor-bytes")
             } else {
-                Divider()
-
-                HStack(spacing: 4) {
-                    Text("\(byteCount) bytes")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                    Spacer()
-                    Button("Close") { onDismiss() }
-                        .keyboardShortcut(.cancelAction)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                HexDumpDisplayView(text: dumpText, font: themeEngine.valueFont)
+                    .accessibilityIdentifier("hex-editor-dump")
             }
         }
-        .onChange(of: editableHex) { newValue in
-            scheduleValidation(newValue)
-        }
+        .onChange(of: editableHex) { onDraftChange?($0) }
     }
 
-    // MARK: - Actions
-
-    private func saveHex() {
-        guard isValid, !sourceIsTruncated else { return }
-
-        if editableHex.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            if initialValue != nil, initialValue != "" {
-                if let onCommitBytes {
-                    onCommitBytes(Data())
-                } else {
-                    onCommit("")
-                }
-            }
-            onDismiss()
-            return
-        }
-
-        guard let rawValue = BlobFormattingService.shared.parseHex(editableHex) else { return }
-        if rawValue != initialValue {
-            if let onCommitBytes, let data = rawValue.data(using: .isoLatin1) {
-                onCommitBytes(data)
-            } else {
-                onCommit(rawValue)
-            }
-        }
-        onDismiss()
+    // "39 bytes" for the heading; nil while the hex does not parse.
+    static func byteCount(ofHex hex: String) -> Int? {
+        if hex.allSatisfy(\.isWhitespace) { return 0 }
+        guard !hex.hasSuffix("…"), let raw = BlobFormattingService.shared.parseHex(hex) else { return nil }
+        return raw.data(using: .isoLatin1)?.count
     }
 
-    private func scheduleValidation(_ hex: String) {
-        validateTask?.cancel()
-        validateTask = Task { @MainActor in
-            do {
-                try await Task.sleep(for: .milliseconds(100))
-            } catch {
-                return
-            }
-            validateHex(hex)
-        }
-    }
-
-    private func validateHex(_ hex: String) {
-        if hex.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            isValid = true
-            isTruncated = false
-            byteCount = 0
-            hexDumpText = ""
-            return
-        }
-
-        if hex.hasSuffix("…") {
-            isTruncated = true
-            isValid = false
-            return
-        }
-
-        isTruncated = false
-        if let parsed = BlobFormattingService.shared.parseHex(hex) {
-            isValid = true
-            byteCount = parsed.data(using: .isoLatin1)?.count ?? 0
-            hexDumpText = parsed.formattedAsHexDump() ?? ""
-        } else {
-            isValid = false
-            byteCount = 0
-        }
+    static func byteCountText(_ count: Int) -> String {
+        count.formatted(.byteCount(style: .memory))
     }
 }
 

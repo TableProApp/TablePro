@@ -139,6 +139,34 @@ async fn consumer_gone_sends_nothing_after_the_running_statement() {
     }
 }
 
+// A scalar subquery that returns two rows from the sixth row on, which the server finds only as it sends the rows.
+const FAILS_AT_THE_SIXTH_ROW: &str = "WITH RECURSIVE s (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 10) \
+     SELECT n, (SELECT 1 UNION ALL SELECT 2 FROM DUAL WHERE n > 5) AS x FROM s";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_statement_that_fails_partway_keeps_the_rows_sent_before_and_no_end() {
+    for flavour in FLAVOURS {
+        let fixture = start(flavour).await;
+        let connection = connect(&fixture, false).await;
+        let editor = session(connection.as_ref()).await;
+
+        let (summary, events) = crate::support::run(editor.as_ref(), FAILS_AT_THE_SIXTH_ROW).await;
+
+        assert!(
+            matches!(summary.end, RunEnd::Failed(_)),
+            "{flavour:?}: {:?}",
+            summary.end
+        );
+        let kept: Vec<String> = events.rows().iter().map(|row| text(&row[0])).collect();
+        assert_eq!(kept, ["1", "2", "3", "4", "5"], "{flavour:?}");
+        assert_eq!(events.started(), 1, "{flavour:?}");
+        assert!(events.finished().is_empty(), "{flavour:?}");
+        editor.close().await;
+        connection.close().await.expect("a close");
+    }
+}
+
 /// Stop `sql` half a second in, as the Stop button does.
 async fn stopped_after(editor: &dyn EditorSession, sql: &str) -> RunEnd {
     let cancel = CancellationToken::new();

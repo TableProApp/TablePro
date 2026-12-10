@@ -205,8 +205,8 @@ struct ResultRowsBuildOffMainTests {
         let rows = fixture.coordinator.tabSessionRegistry.tableRows(for: tab.id)
         let hidden = pageMasks.value(.text("jane@example.com"), column: 1)
         #expect(rows.rows.map { $0.id } == [.existing(0), .existing(1), .existing(2)])
-        #expect(rows.rows.map { $0.values[0] } == [.text("1"), .text("2"), .text("3")])
-        #expect(rows.rows.allSatisfy { $0.values[1] == hidden })
+        #expect((0..<rows.count).map { rows.value(at: $0, column: 0) } == [.text("1"), .text("2"), .text("3")])
+        #expect((0..<rows.count).allSatisfy { rows.value(at: $0, column: 1) == hidden })
         #expect(rows.masks == pageMasks)
     }
 }

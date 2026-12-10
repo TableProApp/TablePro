@@ -6,6 +6,8 @@ The Go bridge in `Native/HanaBridge` is built by `scripts/build-hana.sh` into `t
 
 Xcode copies the helper into the bundle and does not build it. Run `scripts/build-hana.sh` with no argument, which builds a universal arm64 and x86_64 helper, before building `HanaDriver` or `AllPlugins`. A thin build, `scripts/build-hana.sh arm64` or `x86_64`, only works in a build of that one architecture. The copy phase signs the helper with the plugin's identity, so a release build gives it Developer ID, the hardened runtime and a timestamp.
 
+The same protocol helper can be cross-compiled for the Windows app while its shared-core driver is developed. From the repository root, run `windows/scripts/build-hana.ps1 -Architecture x64` or `-Architecture arm64`. The executable is written under `windows/_build/hana/<runtime>` by default. It remains out of process and uses no SAP HANA Client, ODBC or local SAP install.
+
 What the plugin does:
 
 - User name and password login, with TLS in every TablePro mode. Preferred and Required encrypt without checking the certificate, Verify CA checks the chain only, and Verify Identity checks the chain and the host name, against the system roots unless a CA file is set. A client certificate and key can be added for mutual TLS. The TLS Server Name field overrides the name checked by Verify Identity when the certificate names another host.

@@ -74,7 +74,7 @@ enum IOSConnectionExportService {
             sslConfig: portableSSL(connection),
             color: connection.color == .none ? nil : connection.color.rawValue,
             iconName: LibrarySymbolCatalog.normalizedName(connection.iconName),
-            safeModeLevel: connection.safeModeLevel == .off ? nil : connection.safeModeLevel.rawValue,
+            safeModeLevel: connection.safeModeLevel == .off ? nil : connection.safeModeLevel.wireValue,
             connectTimeoutSeconds: connection.connectTimeoutSeconds,
             queryTimeoutSeconds: connection.queryTimeoutSeconds.flatMap {
                 DatabaseConnection.queryTimeoutSecondsRange.contains($0) ? $0 : nil

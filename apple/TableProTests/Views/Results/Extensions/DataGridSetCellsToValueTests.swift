@@ -76,7 +76,7 @@ private enum CellsToValueFixture {
     }
 
     static func deleteRow(_ row: Int, in grid: CommandGrid) {
-        grid.owner.changeManager.recordRowDeletion(rowID: .existing(row), originalRow: Array(grid.owner.tableRows.rows[row].values))
+        grid.owner.changeManager.recordRowDeletion(rowID: .existing(row), originalRow: Array(grid.owner.tableRows.materializedRow(at: row)!.values))
     }
 }
 
@@ -93,7 +93,7 @@ struct DataGridSetCellsToValueTests {
 
         for row in 0...2 {
             #expect(grid.owner.staged(row, Fixture.note)?.value == .text("archived"))
-            #expect(grid.owner.tableRows.rows[row].values[Fixture.note] == .text("archived"))
+            #expect(grid.owner.tableRows.value(at: row, column: Fixture.note) == .text("archived"))
         }
         #expect(grid.owner.staged(3, Fixture.note) == nil)
         #expect(grid.owner.staged(0, Fixture.label) == nil)
@@ -146,7 +146,7 @@ struct DataGridSetCellsToValueTests {
         #expect(grid.owner.staged(0, Fixture.note)?.value == .text(""))
         #expect(grid.owner.staged(1, Fixture.seen)?.value == .null)
         #expect(grid.owner.staged(0, Fixture.born) == nil)
-        #expect(grid.owner.tableRows.rows[1].values[Fixture.born] == .text("2024-01-02"))
+        #expect(grid.owner.tableRows.value(at: 1, column: Fixture.born) == .text("2024-01-02"))
     }
 
     @Test("A function name stages as SQL on a timestamp and as text on a text column, as typing it does")
@@ -270,7 +270,7 @@ extension GlobalStateSuites {
             #expect(grid.owner.staged(1, Fixture.note)?.value == .null)
             #expect(grid.owner.staged(2, Fixture.note)?.value == .null)
             #expect(grid.owner.staged(1, Fixture.label) == nil)
-            #expect(grid.owner.tableRows.rows[2].values[Fixture.label] == .text("l2"))
+            #expect(grid.owner.tableRows.value(at: 2, column: Fixture.label) == .text("l2"))
         }
 
         @Test("A block, or a single selected cell, keeps the paste anchored at the cursor")

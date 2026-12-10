@@ -75,6 +75,16 @@ final class ERDiagramSchemaEdits {
         sessions.values.contains { $0.changeManager.hasChanges }
     }
 
+    // The diagram's staged edits counted the way the Structure view counts one table's.
+    var changeSummary: PendingChangeSummary {
+        sessions.values.reduce(into: PendingChangeSummary()) { summary, session in
+            let table = session.changeManager.changeSummary
+            summary.added += table.added
+            summary.edited += table.edited
+            summary.deleted += table.deleted
+        }
+    }
+
     var isSaving: Bool {
         isApplyingQueue || sessions.values.contains { $0.isApplying || $0.changeManager.isHeldForSave }
     }

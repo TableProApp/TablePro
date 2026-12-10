@@ -177,9 +177,10 @@ internal struct TeamLibraryContent: Equatable, Sendable {
         try? JSONDecoder().decode(type, from: Data(item.fieldsJson.utf8))
     }
 
-    // Another account wrote it, and it lands here with no confirmation step, so the core reads it with nothing the app
-    // would run by itself, and a copy whose SSH host ssh would refuse as none. The row is never saved and asks before it
-    // signs in with a credential this Mac holds, so its sign-in choice stays.
+    // Another account wrote it. The core reads a kubectl or AWS SSM tunnel preset only once the person approved it,
+    // never a custom command, startup commands or an executable path, and reads a copy whose SSH host ssh would refuse
+    // as none. The row is never saved and asks before it signs in with a credential this Mac holds, its AWS profile and
+    // kube context included, so its sign-in choice stays.
     private static func connection(_ item: TeamLibraryItemInfo, id: String) -> DatabaseConnection? {
         guard var record = item.connection else { return nil }
         record.connection.id = LinkedFolderWatcher.stableId(namespace: connectionNamespace, key: id).uuidString

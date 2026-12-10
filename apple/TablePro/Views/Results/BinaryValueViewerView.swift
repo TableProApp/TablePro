@@ -17,7 +17,6 @@ internal struct BinaryValueViewerView: View {
     @ObservedObject private var themeEngine = ThemeEngine.shared
     let data: Data
     let format: BinaryValueFormat
-    var onPopOut: (() -> Void)?
 
     @State private var viewMode: BinaryValueViewMode = .tree
     @State private var document: BinaryValueDocument?
@@ -26,10 +25,9 @@ internal struct BinaryValueViewerView: View {
     @State private var searchText = ""
     @State private var schemaRevision = 0
 
-    init(data: Data, format: BinaryValueFormat, onPopOut: (() -> Void)? = nil) {
+    init(data: Data, format: BinaryValueFormat) {
         self.data = data
         self.format = format
-        self.onPopOut = onPopOut
     }
 
     var body: some View {
@@ -85,14 +83,6 @@ internal struct BinaryValueViewerView: View {
                     .font(.headline)
             }
             Spacer()
-            if let onPopOut {
-                Button { onPopOut() } label: {
-                    Image(systemName: "arrow.up.forward.app")
-                }
-                .buttonStyle(.borderless)
-                .help(String(localized: "Open in Window"))
-                .accessibilityLabel(String(localized: "Open in Window"))
-            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)

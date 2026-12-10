@@ -153,11 +153,12 @@ internal enum WorkspaceRailStore {
             }
         }
 
-        let ranked = WorkspaceRailOrdering.ranked(
+        // Grouped here so the rows, the keyboard cycle and a reorder all walk one order.
+        let ranked = WorkspaceRailGrouping.flattened(WorkspaceRailGrouping.groups(WorkspaceRailOrdering.ranked(
             openIds: workspaces,
             storedOrder: storedOrder,
             openedAt: openedAt
-        )
+        )))
 
         return ranked.compactMap { workspace in
             guard let connection = connections[workspace.connectionId],

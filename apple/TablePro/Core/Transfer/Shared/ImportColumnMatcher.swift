@@ -35,11 +35,19 @@ nonisolated enum ImportMappingOverride: Codable, Equatable, Sendable {
     }
 }
 
-// Unlike `TableColumnMatcher`, exact matches come first and a column goes to one field at most: the sheet refuses
-// two fields mapped to one column.
+// Exact matches come first and a column goes to one field at most: an INSERT naming a column twice is refused.
 nonisolated enum ImportColumnMatcher {
     static func byName(fields: [String], columns: [String]) -> [ImportFieldChoice] {
         resolve(fields: fields, columns: columns, preferring: [])
+    }
+
+    static func nameMapping(fields: [String], columns: [String]) -> [String: String] {
+        var mapping: [String: String] = [:]
+        for (field, choice) in zip(fields, byName(fields: fields, columns: columns)) {
+            guard let column = choice.mappedColumn else { continue }
+            mapping[field] = column
+        }
+        return mapping
     }
 
     static func byPosition(fields: [String], columns: [String]) -> [ImportFieldChoice] {

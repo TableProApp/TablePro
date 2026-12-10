@@ -246,7 +246,7 @@ extension DataGridViewController {
         }
         restoreGridFocus()
         let rows = model.rows
-        if let index = rows.index(of: session.target.rowID), rows.rows[index].values == session.originalRow {
+        if let row = rows.row(withID: session.target.rowID), row.values == session.originalRow {
             _ = commitText(suspended.text, for: session)
         } else if suspended.text != session.originalText {
             NSSound.beep()
@@ -322,8 +322,49 @@ extension DataGridViewController {
             guard let self, let popover else { return }
             self.textPopoverDidEnd(popover, ending: ending, text: text)
         }
+        let held = heldRow(cell)
+        let baseline = original ?? text
+        let name = cell.column.name
+        let subtitle = valueWindowSubtitle(for: cell)
+        popover.onDetach = { [weak self] typed in
+            self?.openTextWindow(typed, baseline: baseline, columnName: name, subtitle: subtitle, held: held, edits: isEditable)
+        }
         popover.show(relativeTo: frame.rect, of: frame.pane.tableView, selection: selection)
         return true
+    }
+
+    // The text popover dragged off its cell: a text window that stages on close and follows its row, as JSON's does.
+    private func openTextWindow(
+        _ text: String,
+        baseline: String,
+        columnName: String,
+        subtitle: String?,
+        held: DataGridHeldRow,
+        edits: Bool
+    ) -> NSWindow? {
+        guard edits else {
+            return TextViewerWindowController.open(
+                session: ValueEditSession(value: text, format: .text, stage: nil),
+                columnName: columnName,
+                subtitle: subtitle,
+                ordersFront: false
+            ).window
+        }
+        releasePoppedOutEditor()
+        let session = ValueEditSession(
+            value: baseline,
+            draft: text,
+            format: .text,
+            stage: poppedOutStager(for: held.target, format: .text)
+        )
+        let controller = TextViewerWindowController.open(
+            session: session,
+            columnName: columnName,
+            subtitle: subtitle,
+            ordersFront: false
+        )
+        adoptPoppedOutEditor(controller, session: session, row: held)
+        return controller.window
     }
 
     @discardableResult

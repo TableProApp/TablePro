@@ -26,6 +26,8 @@ struct SqlWalkthroughPresentation: Equatable, Sendable {
 
     let sourceLines: [String]
     let hiddenSourceLines: Int
+    // Unified lines left out when the unified layout is drawn from the capped pairs, as the shared diff view does.
+    let hiddenUnifiedLinesOfPairs: Int
 
     init(beforeSQL: String, afterSQL: String?) {
         let allBefore = SqlNormalizer.lines(beforeSQL)
@@ -42,6 +44,7 @@ struct SqlWalkthroughPresentation: Equatable, Sendable {
 
         splitPairs = Array(pairs.prefix(Self.maxDisplayedLines))
         hiddenSplitPairs = pairs.count - min(pairs.count, Self.maxDisplayedLines)
+        hiddenUnifiedLinesOfPairs = unified.count - DiffComputer.computeUnified(from: splitPairs).count
 
         unifiedLines = Array(unified.prefix(Self.maxDisplayedLines))
         hiddenUnifiedLines = unified.count - min(unified.count, Self.maxDisplayedLines)
@@ -57,6 +60,14 @@ struct SqlWalkthroughPresentation: Equatable, Sendable {
     func hiddenLines(for style: SqlWalkthroughDiffStyle) -> Int {
         switch style {
         case .unified: return hiddenUnifiedLines + droppedInputLines
+        case .split: return hiddenSplitPairs + droppedInputLines
+        }
+    }
+
+    // The lines a layout drawn from `splitPairs` leaves out, in that layout's own lines.
+    func hiddenLinesDrawnFromPairs(for style: SqlWalkthroughDiffStyle) -> Int {
+        switch style {
+        case .unified: return hiddenUnifiedLinesOfPairs + droppedInputLines
         case .split: return hiddenSplitPairs + droppedInputLines
         }
     }

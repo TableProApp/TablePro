@@ -21,7 +21,7 @@ internal enum TabRouterError: Error, LocalizedError {
         switch self {
         case .connectionNotFound(let id):
             return String(
-                format: String(localized: "No saved connection with ID \"%@\"."), id.uuidString
+                format: String(localized: "No saved connection with ID “%@”."), id.uuidString
             )
         case .malformedDatabaseURL(let url):
             return String(
@@ -69,8 +69,8 @@ internal final class TabRouter {
         case .openQuery(let id, let sql):
             try await openQuery(connectionId: id, sql: sql)
 
-        case .openAgentSession(let id, let prompt):
-            try await openAgentSession(connectionId: id, prompt: prompt)
+        case .openAssistant(let id):
+            try await openAssistant(connectionId: id)
 
         case .openDatabaseURL(let url):
             try await openDatabaseURL(url)
@@ -108,18 +108,6 @@ internal final class TabRouter {
         try await openConnection(id: connection.id, transientConnection: connection)
     }
 
-    /// Open a saved connection in a window of its own. One some window already hosts takes the
-    /// ordinary route instead, which selects it where it already is.
-    ///
-    /// The host is checked here rather than by the caller. A caller decides on a modifier key and
-    /// the work runs a main-actor job later, and anything else that opens a connection in between,
-    /// the MCP tool among them, would leave that answer stale and two workspaces restoring the same
-    /// tabs. Nothing is awaited between the question and the window.
-    ///
-    /// No pre-connect script prompt here, matching the window-opening half of `openConnection`. A
-    /// window whose connection carries a script does not auto-connect at all: it waits in its
-    /// not-connected state, where Connect asks. Asking first would put the same question twice and
-    /// the first answer would change nothing.
     internal func openConnectionPreferringNewWindow(id: UUID) async throws {
         guard WindowManager.shared.window(for: id) == nil else {
             try await openConnection(id: id)
@@ -133,8 +121,7 @@ internal final class TabRouter {
         WindowManager.shared.openInNewWindow(
             payload: payload,
             activate: true,
-            autoConnect: true,
-            joinsTabGroup: false
+            autoConnect: true
         )
         AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
         WindowOpener.shared.closeWelcome()
@@ -152,18 +139,9 @@ internal final class TabRouter {
         }
         if let existing = WindowLifecycleMonitor.shared.mostRecentWindow(for: id)
             ?? WindowManager.shared.window(for: id) {
-            /// A window that is a background member of a tab group is one AppKit will make key
-            /// without bringing to the front of its group, so the tab has to be selected first or
-            /// the user is left looking at a different one.
-            if let group = existing.tabGroup, group.selectedWindow !== existing {
-                group.selectedWindow = existing
-            }
             existing.makeKeyAndOrderFront(nil)
             AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
             WindowOpener.shared.closeWelcome()
-            /// Raising the window is not the same as showing the connection the user picked, and a
-            /// window hosts several. Whether to dial is the workspace phase's call: no driver is
-            /// installed for the whole of a connect, so asking the driver restarted one in flight.
             if let host = existing.contentViewController as? MainSplitViewController {
                 if host.workspaces.contains(id) {
                     // A team row the team moved since dials where it points now, never where the window last dialed.
@@ -202,29 +180,14 @@ internal final class TabRouter {
         WindowOpener.shared.closeWelcome()
     }
 
-    /// Opens a connection and hands its window to the agent.
-    ///
-    /// The same reuse-or-open path every other connection intent takes, rather than a second route
-    /// into a window: a connection already open is switched into Agent mode where it stands, and one
-    /// that is not is opened the ordinary way and switched once its workspace exists.
-    private func openAgentSession(connectionId: UUID, prompt: String?) async throws {
+    // The same reuse-or-open path as any connection intent; the pane shows the conversation once the connect lands.
+    private func openAssistant(connectionId: UUID) async throws {
         try await openConnection(id: connectionId)
         await MainActor.run {
-            let session = AgentSessionRegistry.shared.resolveSession(
-                for: connectionId,
-                startingIfNeeded: true
-            )
-            /// Held rather than sent. The connect may still be in flight, and what the user typed is
-            /// what they are waiting with; the conversation column sends it once the session can.
-            if let prompt, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                session?.pendingPrompt = prompt
-            }
-            /// Through the setter alone. Assigning `contentMode` first made the setter's
-            /// unchanged-mode guard skip the pane rebuild, the toolbar refresh and the floor, so a
-            /// connection that was already open stayed visibly in Browse with nothing to repair it.
             guard let host = WindowManager.shared.window(for: connectionId)?
                 .contentViewController as? MainSplitViewController else { return }
-            host.setContentMode(.agent, for: connectionId)
+            host.selectHostedConnection(connectionId)
+            host.showAssistant()
         }
     }
 
@@ -245,8 +208,6 @@ internal final class TabRouter {
         } else {
             throw TabRouterError.connectionNotFound(connectionId)
         }
-        /// A filtered open gets a new tab with the filter in its payload, so the filter is in place
-        /// before the first load and a tab already showing the table keeps its own filters.
         if initialFilterState == nil,
            focusExistingTableTab(connectionId: connectionId, database: database, schema: schema, table: table) {
             AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
@@ -300,15 +261,8 @@ internal final class TabRouter {
             throw TabRouterError.connectionNotFound(connectionId)
         }
 
-        let preview = previewForSQL(sql)
-        let confirmed = await AlertHelper.runCrossProcessApproval(
-            title: String(localized: "Open Query from Link"),
-            message: String(
-                format: String(localized: "An external link wants to open a query on \"%@\":\n\n%@"),
-                connection.name, preview
-            ),
-            confirm: String(localized: "Open Query"),
-            cancel: String(localized: "Cancel")
+        let confirmed = await AlertHelper.runQueryLinkApproval(
+            connectionName: connection.name, sql: sql, databaseType: connection.type
         )
         guard confirmed else { throw TabRouterError.userCancelled }
 
@@ -333,22 +287,13 @@ internal final class TabRouter {
         try await DatabaseManager.shared.ensureConnected(connection)
     }
 
-    /// Through the reveal, which selects the tab's connection workspace too. Selecting the tab
-    /// alone left the window showing another connection while reporting the tab found.
+    // Through the reveal, which selects the connection's workspace too; selecting the tab alone left another showing.
     internal static func revealExistingQueryTab(
         connectionId: UUID, sql: String, routing: HostedTabRouting
     ) -> Bool {
         routing.revealFirstTab(of: connectionId) { tab in
             tab.tabType == .query && tab.content.query == sql
         }
-    }
-
-    private func previewForSQL(_ sql: String) -> String {
-        let nsSQL = sql as NSString
-        guard nsSQL.length > 300 else { return sql }
-        let head = nsSQL.substring(to: 300)
-        let hidden = nsSQL.length - 300
-        return head + String(format: String(localized: "\n\n… (%d more characters not shown)"), hidden)
     }
 
     // MARK: - Database URL
@@ -450,10 +395,6 @@ internal final class TabRouter {
 
     // MARK: - Database File
 
-    /// A driver that opens a local file keeps the path in whichever field it declares, and DuckDB
-    /// and libSQL leave `database` empty. Reading it directly missed a live session on the same
-    /// file, and a second `duckdb_open` is an independent read-write instance whose writes the
-    /// first one never sees.
     private func openDatabaseFile(_ url: URL, type: DatabaseType) async throws {
         let filePath = url.path(percentEncoded: false)
         let connectionName = url.deletingPathExtension().lastPathComponent
@@ -467,13 +408,7 @@ internal final class TabRouter {
             return
         }
 
-        guard await PluginInstallPrompt.ensureInstalled(for: type, opening: url) else {
-            throw TabRouterError.userCancelled
-        }
-
-        /// Installing the driver can take long enough for the file to be renamed or removed under
-        /// us, and both engines create a database at a path that no longer exists. An empty one
-        /// left where the original stood is worse than reporting that it is gone.
+        // A driver this Mac lacks is asked for in the window's pane, as on every other connect.
         guard FileManager.default.fileExists(atPath: filePath) else {
             throw TabRouterError.fileNoLongerExists(url)
         }
@@ -543,9 +478,6 @@ internal final class TabRouter {
         AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
     }
 
-    /// The connection on screen, so the script lands where the user is looking. The last one to
-    /// connect is only a fallback for when no window shows a connected one: switching to a
-    /// connection that is already up never updates it.
     internal static func sqlFileConnectionId(
         shownConnectionId: UUID?,
         lastActiveConnectionId: UUID?,
@@ -585,7 +517,6 @@ internal final class TabRouter {
     internal func bringConnectionWindowToFront(_ connectionId: UUID) {
         if let window = WindowLifecycleMonitor.shared.mostRecentWindow(for: connectionId)
             ?? WindowManager.shared.window(for: connectionId) {
-            /// A window hosts several connections, so raising it can still show another one.
             if let host = window.contentViewController as? MainSplitViewController,
                host.workspaces.contains(connectionId) {
                 host.selectHostedConnection(connectionId)

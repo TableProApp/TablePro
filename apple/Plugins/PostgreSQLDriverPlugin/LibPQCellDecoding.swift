@@ -23,6 +23,23 @@ nonisolated internal enum LibPQCellDecoding {
         }
     }
 
+    // The column-batch sink twin of `value(from:oid:)` (#4523), branch for branch: the engine's bytes go straight into
+    // the column lane, and only bool builds a String. A non-null cell the caller already checked for.
+    static func write(_ bytes: UnsafeRawBufferPointer, oid: UInt32, column: Int, into sink: PluginColumnBatchSink) {
+        switch oid {
+        case byteaOid:
+            if let data = LibPQByteaDecoder.decode(bytes: bytes) {
+                sink.appendBytes(column: column, data)
+            } else {
+                sink.appendText(column: column, bytes)
+            }
+        case booleanOid:
+            sink.appendText(column: column, utf8: text(from: bytes) == "t" ? "true" : "false")
+        default:
+            sink.appendText(column: column, bytes)
+        }
+    }
+
     static func text(from bytes: UnsafeRawBufferPointer) -> String {
         String(decoding: bytes, as: UTF8.self) // swiftlint:disable:this optional_data_string_conversion
     }

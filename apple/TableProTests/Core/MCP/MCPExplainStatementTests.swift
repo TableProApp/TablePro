@@ -59,7 +59,7 @@ struct MCPExplainStatementTests {
         let refusal = message { try statement("SELECT 1", .cockroachdb, variant: "explain", analyze: true) }
         #expect(refusal == String(
             format: String(
-                localized: "The '%1$@' variant does not run the statement. Leave 'analyze' off, or pass one that does: %2$@."
+                localized: "The “%1$@” variant does not run the statement. Leave 'analyze' off, or pass one that does: %2$@."
             ),
             "explain",
             "analyze"
@@ -123,7 +123,7 @@ struct MCPExplainStatementTests {
         let refusal = message { try driverRequest("SELECT 1", variant: "estimated", analyze: true).statement }
         #expect(refusal == String(
             format: String(
-                localized: "The '%1$@' variant does not run the statement. Leave 'analyze' off, or pass one that does: %2$@."
+                localized: "The “%1$@” variant does not run the statement. Leave 'analyze' off, or pass one that does: %2$@."
             ),
             "estimated",
             "actual"

@@ -18,15 +18,14 @@ enum FilterDefaultColumn: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .rawSQL: return String(localized: "Raw SQL")
         case .primaryKey: return String(localized: "Primary Key")
-        case .anyColumn: return String(localized: "Any Column")
+        case .anyColumn: return String(localized: "First Column")
         }
     }
 
-    func columnName(columns: [String], primaryKeyColumn: String?, offersRawFilter: Bool) -> String {
+    // The clause opens a mode of its own, so a new condition row under it takes the primary key.
+    func columnName(columns: [String], primaryKeyColumn: String?) -> String {
         switch self {
-        case .rawSQL:
-            return offersRawFilter ? TableFilter.rawSQLColumn : columns.first ?? ""
-        case .primaryKey:
+        case .rawSQL, .primaryKey:
             return primaryKeyColumn ?? columns.first ?? ""
         case .anyColumn:
             return columns.first ?? ""
@@ -41,15 +40,26 @@ enum FilterDefaultOperator: String, CaseIterable, Identifiable, Codable {
     var id: String { rawValue }
 
     var displayName: String {
-        let op = toFilterOperator()
-        if op.symbol.isEmpty { return op.displayName }
-        return "\(op.symbol)  \(op.displayName)"
+        switch self {
+        case .equal: return FilterOperator.equal.displayName
+        case .contains: return FilterOperator.contains.displayName
+        }
     }
 
-    func toFilterOperator() -> FilterOperator {
+    var settingsFooter: String {
+        switch self {
+        case .equal:
+            return String(localized: "New conditions match a value exactly.")
+        case .contains:
+            return String(localized: "Text columns start with contains, which ignores case. Other columns start with equals.")
+        }
+    }
+
+    // Contains on a number or a date is a text match the engine may refuse, so only text columns take it.
+    func filterOperator(isTextColumn: Bool) -> FilterOperator {
         switch self {
         case .equal: return .equal
-        case .contains: return .contains
+        case .contains: return isTextColumn ? .contains : .equal
         }
     }
 }
@@ -141,8 +151,8 @@ struct FilterSettings: Codable, Equatable {
     var columnOrder: FilterColumnOrder
 
     init(
-        defaultColumn: FilterDefaultColumn = .rawSQL,
-        defaultOperator: FilterDefaultOperator = .equal,
+        defaultColumn: FilterDefaultColumn = .primaryKey,
+        defaultOperator: FilterDefaultOperator = .contains,
         restoreBehavior: FilterRestoreBehavior = .restoreAndApply,
         alwaysShowPanel: Bool = false,
         columnOrder: FilterColumnOrder = .table
@@ -165,10 +175,10 @@ struct FilterSettings: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let legacy = try container.decodeIfPresent(LegacyFilterPanelDefaultState.self, forKey: .panelState)
-        self.defaultColumn = try container.decodeIfPresent(FilterDefaultColumn.self, forKey: .defaultColumn) ?? .rawSQL
+        self.defaultColumn = try container.decodeIfPresent(FilterDefaultColumn.self, forKey: .defaultColumn) ?? .primaryKey
         self.defaultOperator = try container.decodeIfPresent(
             FilterDefaultOperator.self, forKey: .defaultOperator
-        ) ?? .equal
+        ) ?? .contains
         self.restoreBehavior = try container.decodeIfPresent(
             FilterRestoreBehavior.self, forKey: .restoreBehavior
         ) ?? legacy?.restoreBehavior ?? .restoreAndApply

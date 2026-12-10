@@ -25,6 +25,9 @@ public sealed record TablePage(long Offset, int Size, long Rows, long? Total, bo
     // The server that pages the table said no row follows this page, however full it is.
     public bool EndsTable { get; init; }
 
+    // The core's byte limit cut the page before it filled, so rows follow its last one (core ADR 0096).
+    public bool CutForSize { get; init; }
+
     public long FirstRow => Rows == 0 ? 0 : Offset + 1;
 
     public long LastRow => Offset + Rows;
@@ -32,24 +35,27 @@ public sealed record TablePage(long Offset, int Size, long Rows, long? Total, bo
     public bool HasPrevious => Offset > 0;
 
     // Without a count, a full page may have more after it.
-    public bool HasNext => !EndsTable && (Total is { } total ? LastRow < total : Rows >= Size);
+    public bool HasNext => !EndsTable && (CutForSize || (Total is { } total ? LastRow < total : Rows >= Size));
 
     public bool HasLast => CanSeek && Total is not null && LastOffset > Offset;
 
     public long PreviousOffset => Math.Max(0, Offset - Size);
 
-    public long NextOffset => Offset + Size;
+    // A page the byte limit cut is followed from its first row not shown.
+    public long NextOffset => CutForSize ? Offset + Rows : Offset + Size;
 
     public long LastOffset => Total is { } total && total > 0 ? (total - 1) / Size * Size : 0;
 
     public bool IsPaged => HasPrevious || HasNext;
 
-    public long Number => (Offset / Size) + 1;
+    // A page that starts past a cut page's last row is numbered as the next page.
+    public long Number => ((Offset + Size - 1) / Size) + 1;
 
     // Known once the table is counted; an empty table is one page.
     public long? Count => Total is { } total ? Math.Max(1, (total / Size) + (total % Size == 0 ? 0 : 1)) : null;
 
-    public TablePage At(long offset) => this with { Offset = Math.Max(0, offset), Rows = 0, EndsTable = false };
+    public TablePage At(long offset) =>
+        this with { Offset = Math.Max(0, offset), Rows = 0, EndsTable = false, CutForSize = false };
 
     // Only a page the count holds, as macOS goes to a page only within an exact total.
     public bool Accepts(long number) => CanSeek && number >= 1 && Count is { } count && number <= count;
@@ -60,11 +66,18 @@ public sealed record TablePage(long Offset, int Size, long Rows, long? Total, bo
     public TablePage Resized(int size)
     {
         var clamped = Clamp(size);
-        return this with { Size = clamped, Offset = Offset / clamped * clamped, Rows = 0, EndsTable = false };
+        return this with { Size = clamped, Offset = Offset / clamped * clamped, Rows = 0, EndsTable = false, CutForSize = false };
     }
 
     public TablePage AllRows() =>
         Total is { } total
-            ? this with { Size = (int)Math.Clamp(total, 1, LargestSize), Offset = 0, Rows = 0, EndsTable = false }
+            ? this with
+            {
+                Size = (int)Math.Clamp(total, 1, LargestSize),
+                Offset = 0,
+                Rows = 0,
+                EndsTable = false,
+                CutForSize = false,
+            }
             : this;
 }

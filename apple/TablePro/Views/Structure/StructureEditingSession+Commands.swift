@@ -40,7 +40,7 @@ internal extension StructureEditingSession {
 
     // MARK: - Rows
 
-    private var takesRowCommands: Bool { pane == .definition && hasBaseline }
+    private var takesRowCommands: Bool { pane.section != nil && hasBaseline }
 
     var canAddRow: Bool { takesRowCommands && editor.canAdd(editor.commandSection) }
     var canRemoveRows: Bool { takesRowCommands && editor.canRemoveSelection(in: editor.commandSection) }
@@ -62,7 +62,7 @@ internal extension StructureEditingSession {
     }
 
     func copySelectedRows() {
-        guard pane == .definition else { return }
+        guard pane.section != nil else { return }
         editor.copySelection()
     }
 
@@ -97,11 +97,10 @@ internal extension StructureEditingSession {
     }
 
     func confirmDiscard(message: String) async -> Bool {
-        await AlertHelper.confirmDestructive(
+        await AlertHelper.confirmLoss(
             title: String(localized: "Discard Changes?"),
             message: message,
             confirmButton: String(localized: "Discard Changes"),
-            cancelButton: String(localized: "Cancel"),
             window: coordinator?.contentWindow
         )
     }
@@ -116,7 +115,7 @@ internal extension StructureEditingSession {
             return
         }
         guard changeManager.canCommit else {
-            AlertHelper.showErrorSheet(
+            AlertHelper.showError(
                 title: String(localized: "Some Changes Are Incomplete"),
                 message: changeManager.validationSummary,
                 window: coordinator.contentWindow

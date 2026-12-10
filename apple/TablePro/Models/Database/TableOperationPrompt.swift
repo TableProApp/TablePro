@@ -16,18 +16,20 @@ internal struct TableOperationPrompt: Equatable {
         switch operationType {
         case .drop:
             return tableCount > 1
-                ? String(format: String(localized: "Drop %d tables"), tableCount)
-                : String(format: String(localized: "Drop table '%@'"), tableName)
+                ? String(format: String(localized: "Drop %lld Tables?"), tableCount)
+                : String(format: String(localized: "Drop the Table “%@”?"), tableName)
         case .truncate:
             return tableCount > 1
-                ? String(format: String(localized: "Truncate %d tables"), tableCount)
-                : String(format: String(localized: "Truncate table '%@'"), tableName)
+                ? String(format: String(localized: "Delete All Rows from %lld Tables?"), tableCount)
+                : String(format: String(localized: "Delete All Rows from “%@”?"), tableName)
         }
     }
 
+    // Sidebar drops and truncates wait for Save (D-22), so the message says so.
     internal var informativeText: String {
-        guard tableCount > 1 else { return "" }
-        return String(localized: "Same options will be applied to all selected tables.")
+        let waits = String(localized: "Nothing changes in the database until you save.")
+        guard tableCount > 1 else { return waits }
+        return String(localized: "The same options apply to every selected table.") + " " + waits
     }
 
     internal var confirmButtonTitle: String {
@@ -35,7 +37,7 @@ internal struct TableOperationPrompt: Equatable {
         case .drop:
             return String(localized: "Drop")
         case .truncate:
-            return String(localized: "Truncate")
+            return String(localized: "Delete All Rows")
         }
     }
 
@@ -74,7 +76,7 @@ internal struct TableOperationPrompt: Equatable {
             guard cascadeSupported else {
                 return String(localized: "Not supported for TRUNCATE with this database")
             }
-            return String(localized: "Truncate all tables linked by foreign keys")
+            return String(localized: "Also delete all rows from tables linked by foreign keys")
         }
     }
 

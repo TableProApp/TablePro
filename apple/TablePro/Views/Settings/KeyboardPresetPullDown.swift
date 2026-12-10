@@ -25,5 +25,6 @@ struct KeyboardPresetPullDown: View {
         }
         .fixedSize()
         .accessibilityIdentifier("shortcut-preset-menu")
+        .menuAccessibilityLabel(String(localized: "Use Shortcuts From"))
     }
 }

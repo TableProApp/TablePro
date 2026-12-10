@@ -305,6 +305,25 @@ struct DashboardTileBoardTests {
         #expect(fixture.executed == [Self.queued, saved.query])
     }
 
+    @Test("A catalog read that brings an edited saved query makes its tile due on the next cycle")
+    func reloadedEditIsDue() async throws {
+        var saved = favorite()
+        let fixture = try Fixture(favorites: [saved])
+        let board = fixture.makeBoard()
+        board.add(favoriteId: saved.id)
+        let tile = try #require(board.tiles.first)
+        try await waitUntil { board.state(for: tile.id).display != nil }
+        board.setInterval(.oneHour, for: tile.id)
+
+        saved.query = "SELECT count(*) FROM jobs WHERE state = 'failed'"
+        fixture.catalog = DashboardSavedQueryCatalog(favorites: [saved], folders: [])
+        await board.reloadCatalog()
+        #expect(board.state(for: tile.id).lastRun == nil)
+
+        await board.refresh(force: false)
+        #expect(fixture.executed == [Self.queued, saved.query])
+    }
+
     @Test("Pause, Off and leaving the dashboard all stop edit reruns")
     func dashboardStateDrivesTileActivity() {
         let viewModel = ServerDashboardViewModel(connectionId: UUID(), databaseType: .mysql, services: .live)
@@ -396,6 +415,23 @@ struct DashboardTileBoardTests {
         #expect(board.tiles.map { $0.id } == [ids[0], ids[2], ids[1]])
 
         #expect(fixture.makeBoard().tiles.map { $0.id } == [ids[0], ids[2], ids[1]])
+    }
+
+    @Test("A tile's size is kept across launches, and changing it runs nothing and keeps the result")
+    func sizePersists() async throws {
+        let saved = favorite()
+        let fixture = try Fixture(favorites: [saved])
+        let board = fixture.makeBoard()
+        board.add(favoriteId: saved.id)
+        let tile = try #require(board.tiles.first)
+        try await waitUntil { board.state(for: tile.id).display != nil }
+
+        board.setSize(.large, for: tile.id)
+
+        #expect(board.tiles.first?.size == .large)
+        #expect(fixture.executed == [Self.queued])
+        #expect(board.state(for: tile.id).display == .value("12"))
+        #expect(fixture.makeBoard().tiles.first?.size == .large)
     }
 
     @Test("A saved query already on the dashboard is not added twice")

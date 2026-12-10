@@ -318,7 +318,7 @@ struct RedisStatementGenerator {
             default:
                 throw PluginRowWriteRefusal(
                     rowIndex: change.rowIndex,
-                    reason: String(format: String(localized: "'%@' cannot be changed from the grid."), cellChange.columnName)
+                    reason: String(format: String(localized: "“%@” cannot be changed from the grid."), cellChange.columnName)
                 )
             }
         }

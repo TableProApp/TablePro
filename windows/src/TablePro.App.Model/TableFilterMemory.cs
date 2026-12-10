@@ -34,6 +34,13 @@ public sealed class TableFilterMemory
     public static string ConnectionKey(Guid? connectionId, string? filePath) =>
         connectionId is { } id ? "id:" + id.ToString("D") : "file:" + (filePath ?? string.Empty);
 
+    // A team's copy by its team and the id the team stores, which no saved connection's key can take.
+    public static string ConnectionKey(SessionTeamRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return "team:" + row.Team + "/" + row.Item.ToLowerInvariant();
+    }
+
     public ITableFilters For(string connection, string? database) => new Scope(this, connection, database);
 
     public TableFilter? Recall(string connection, string? database, TableName table)

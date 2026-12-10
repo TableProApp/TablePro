@@ -128,7 +128,7 @@ public struct DatabaseConnection: Identifiable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, type, host, port, username, database, color, colorTag, iconName
-        case isReadOnly, safeModeLevel, queryTimeoutSeconds, additionalFields
+        case isReadOnly, safeModeLevel, exactSafeModeLevel, queryTimeoutSeconds, additionalFields
         case sshEnabled, sshConfiguration, sshProfileId, clearsSSHProfileLink, sshRoute, sslEnabled, sslConfiguration
         case groupId, projectId, tagId, tagIds, sortOrder, isFavorite, isSample
     }
@@ -153,7 +153,9 @@ extension DatabaseConnection: Codable {
         }
         iconName = try container.decodeIfPresent(String.self, forKey: .iconName)
         isReadOnly = try container.decodeIfPresent(Bool.self, forKey: .isReadOnly) ?? false
-        if let level = try container.decodeIfPresent(SafeModeLevel.self, forKey: .safeModeLevel) {
+        if let exact = try container.decodeIfPresent(SafeModeLevel.self, forKey: .exactSafeModeLevel) {
+            safeModeLevel = exact
+        } else if let level = try container.decodeIfPresent(SafeModeLevel.self, forKey: .safeModeLevel) {
             safeModeLevel = level
         } else {
             safeModeLevel = isReadOnly ? .readOnly : .off
@@ -194,7 +196,15 @@ extension DatabaseConnection: Codable {
         try container.encode(color, forKey: .color)
         try container.encodeIfPresent(iconName, forKey: .iconName)
         try container.encode(isReadOnly, forKey: .isReadOnly)
-        try container.encode(safeModeLevel, forKey: .safeModeLevel)
+        // The previous stable reads this file and has three levels; a level it has no case for also goes in a key it skips.
+        if encoder.userInfo[.deviceLibraryFile] as? Bool == true {
+            try container.encode(safeModeLevel.previousStableValue, forKey: .safeModeLevel)
+            if safeModeLevel.previousStableValue != safeModeLevel.rawValue {
+                try container.encode(safeModeLevel, forKey: .exactSafeModeLevel)
+            }
+        } else {
+            try container.encode(safeModeLevel, forKey: .safeModeLevel)
+        }
         try container.encodeIfPresent(queryTimeoutSeconds, forKey: .queryTimeoutSeconds)
         try container.encode(additionalFields, forKey: .additionalFields)
         try container.encode(sshEnabled, forKey: .sshEnabled)

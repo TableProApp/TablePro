@@ -186,7 +186,7 @@ struct PluginStatusSection: View {
                     }
                 case .staged:
                     LabeledContent {
-                        Button(String(localized: "Relaunch")) {
+                        Button(UpdateStatus.installActionTitle) {
                             UpdateCenter.shared.relaunch()
                         }
                     } label: {

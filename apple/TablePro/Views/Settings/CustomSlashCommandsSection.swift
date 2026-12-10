@@ -1,5 +1,6 @@
 import SwiftUI
 
+// AI > Slash Commands.
 struct SlashCommandsPage: View {
     private struct Editing: Identifiable {
         let command: CustomSlashCommand
@@ -9,82 +10,81 @@ struct SlashCommandsPage: View {
     }
 
     @ObservedObject var storage: CustomSlashCommandStorage
+    @State private var selection: UUID?
     @State private var editing: Editing?
-    @State private var pendingDelete: CustomSlashCommand?
+    @State private var removal: SettingsRemoval?
 
     var body: some View {
-        Form {
-            Section {
-                if storage.commands.isEmpty {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("No slash commands")
-                        Text("Add one to reuse a prompt in the chat.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .accessibilityElement(children: .combine)
-                } else {
-                    ForEach(storage.commands) { command in
-                        row(command)
-                    }
-                }
-                SettingsHelpRow("Type / in the chat to run one. A template can use {{query}}, {{schema}}, {{database}} and {{body}}.")
-            } footer: {
-                SettingsSectionActions {
-                    Button("Add Command…") {
-                        editing = Editing(command: CustomSlashCommand(), isNew: true)
-                    }
-                    .accessibilityIdentifier("slash-command-add")
+        SettingsListPage(
+            identifier: SettingsPage.slashCommands.pageIdentifier,
+            note: String(localized: "Type / in the chat to run one. A template can use {{query}}, {{schema}}, {{database}} and {{body}}.")
+        ) {
+            List(selection: $selection) {
+                ForEach(storage.commands) { command in
+                    SettingsListRowLabel(title: "/\(command.name)", detail: command.description)
+                        .tag(command.id)
+                    .accessibilityIdentifier("slash-command-\(command.id.uuidString)")
                 }
             }
+            .accessibilityIdentifier("slash-commands-list")
+            .settingsListCommands(
+                selection: selection,
+                onEdit: edit,
+                removeTitle: String(localized: "Delete…"),
+                onRemove: requestRemoval
+            )
+        } emptyState: {
+            if storage.commands.isEmpty {
+                UnavailableStateView(
+                    String(localized: "No Slash Commands"),
+                    systemImage: "text.badge.plus",
+                    description: Text("Add one to reuse a prompt in the chat.")
+                )
+            }
+        } bar: {
+            SettingsListBar(
+                addLabel: String(localized: "Add Command…"),
+                removeLabel: String(localized: "Delete…"),
+                canRemove: selection != nil,
+                addIdentifier: "slash-command-add",
+                removeIdentifier: "slash-command-remove",
+                onAdd: { editing = Editing(command: CustomSlashCommand(), isNew: true) },
+                onRemove: { if let selection { requestRemoval(selection) } },
+                actionsIdentifier: "slash-command-actions",
+                actions: {
+                    Button(String(localized: "Edit…")) { if let selection { edit(selection) } }
+                        .disabled(selection == nil)
+                }
+            )
         }
-        .formStyle(.grouped)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(SettingsPage.slashCommands.pageIdentifier)
         .sheet(item: $editing) { editing in
             CustomSlashCommandEditorSheet(
                 initial: editing.command,
                 isCreating: editing.isNew,
                 isDuplicate: { name in storage.isDuplicate(name, excluding: editing.isNew ? nil : editing.command.id) },
-                onSave: { command in save(command, isNew: editing.isNew) },
-                onDelete: editing.isNew ? nil : { storage.delete(id: editing.command.id) }
+                onSave: { command in save(command, isNew: editing.isNew) }
             )
         }
-        .alert(
-            pendingDelete.map { String(format: String(localized: "Delete “/%@”?"), $0.name) } ?? "",
-            isPresented: deleteBinding,
-            presenting: pendingDelete
-        ) { command in
-            Button(String(localized: "Delete"), role: .destructive) {
-                storage.delete(id: command.id)
-                pendingDelete = nil
-            }
-            Button(String(localized: "Cancel"), role: .cancel) {
-                pendingDelete = nil
-            }
-        } message: { _ in
-            Text("The command is removed from this Mac and from every Mac that syncs settings. This cannot be undone.")
+        .settingsRemovalPrompt($removal)
+        .onChange(of: storage.commands.map(\.id)) { ids in
+            if let selection, !ids.contains(selection) { self.selection = nil }
         }
     }
 
-    private func row(_ command: CustomSlashCommand) -> some View {
-        SettingsRecordRow(
-            title: "/\(command.name)",
-            subtitle: command.description.isEmpty ? nil : command.description
-        )
-        .infoButton(
-            onEdit: { editing = Editing(command: command, isNew: false) },
-            removal: .delete { pendingDelete = command },
-            identifier: "slash-command-edit-\(command.id.uuidString)"
-        )
-        .accessibilityIdentifier("slash-command-\(command.id.uuidString)")
+    private func edit(_ id: UUID) {
+        guard let command = storage.commands.first(where: { $0.id == id }) else { return }
+        editing = Editing(command: command, isNew: false)
     }
 
-    private var deleteBinding: Binding<Bool> {
-        Binding(
-            get: { pendingDelete != nil },
-            set: { if !$0 { pendingDelete = nil } }
-        )
+    private func requestRemoval(_ id: UUID) {
+        guard let command = storage.commands.first(where: { $0.id == id }) else { return }
+        let storage = storage
+        removal = SettingsRemoval(
+            title: String(format: String(localized: "Delete “/%@”?"), command.name),
+            message: String(localized: "The command is removed from this Mac and from every Mac that syncs settings. This cannot be undone.")
+        ) {
+            storage.delete(id: id)
+        }
     }
 
     // Returns the error to show in the sheet, or nil once the command is stored.
@@ -107,25 +107,21 @@ struct CustomSlashCommandEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: CustomSlashCommand
     @State private var saveError: String?
-    @State private var confirmsDelete = false
 
     private let isCreating: Bool
     private let isDuplicate: (String) -> Bool
     private let onSave: (CustomSlashCommand) -> String?
-    private let onDelete: (() -> Void)?
 
     init(
         initial: CustomSlashCommand,
         isCreating: Bool,
         isDuplicate: @escaping (String) -> Bool,
-        onSave: @escaping (CustomSlashCommand) -> String?,
-        onDelete: (() -> Void)?
+        onSave: @escaping (CustomSlashCommand) -> String?
     ) {
         _draft = State(initialValue: initial)
         self.isCreating = isCreating
         self.isDuplicate = isDuplicate
         self.onSave = onSave
-        self.onDelete = onDelete
     }
 
     // A leading slash is what the chat types, not part of the name.
@@ -152,7 +148,16 @@ struct CustomSlashCommandEditorSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        DialogScaffold(
+            isCreating ? String(localized: "New Slash Command") : String(localized: "Edit Slash Command"),
+            primary: DialogAction(
+                isCreating ? String(localized: "Add") : String(localized: "Save"),
+                isEnabled: canSave,
+                identifier: "slash-command-save",
+                perform: save
+            ),
+            cancel: DialogAction(String(localized: "Cancel"), identifier: "slash-command-cancel") { dismiss() }
+        ) {
             Form {
                 Section {
                     TextField(text: $draft.name, prompt: Text(verbatim: "summarize")) {
@@ -182,29 +187,6 @@ struct CustomSlashCommandEditorSheet: View {
                 }
             }
             .formStyle(.grouped)
-
-            Divider()
-
-            DialogFooter {
-                if onDelete != nil {
-                    Button(String(localized: "Delete Command…"), role: .destructive) {
-                        confirmsDelete = true
-                    }
-                    .accessibilityIdentifier("slash-command-delete")
-                }
-            } actions: {
-                Button(String(localized: "Cancel"), role: .cancel) {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-                Button(isCreating ? String(localized: "Add") : String(localized: "Save")) {
-                    save()
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!canSave)
-                .accessibilityIdentifier("slash-command-save")
-            }
-            .padding()
         }
         .frame(minWidth: 480, minHeight: 400)
         .alert(
@@ -217,18 +199,6 @@ struct CustomSlashCommandEditorSheet: View {
             }
         } message: { message in
             Text(verbatim: message)
-        }
-        .alert(
-            String(format: String(localized: "Delete “/%@”?"), name),
-            isPresented: $confirmsDelete
-        ) {
-            Button(String(localized: "Delete"), role: .destructive) {
-                onDelete?()
-                dismiss()
-            }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: {
-            Text("The command is removed from this Mac and from every Mac that syncs settings. This cannot be undone.")
         }
     }
 

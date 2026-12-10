@@ -32,7 +32,7 @@ struct SoftwareUpdatePage: View {
     }
 
     var body: some View {
-        Form {
+        SettingsFormPage(identifier: SettingsPage.softwareUpdate.pageIdentifier) {
             Section {
                 LabeledContent {
                     Button(summary.actionTitle) {
@@ -48,6 +48,11 @@ struct SoftwareUpdatePage: View {
                 }
                 .accessibilityElement(children: .contain)
 
+                if let url = updates.status.app.release?.releaseNotesURL {
+                    Link(String(localized: "Release Notes"), destination: url)
+                        .accessibilityIdentifier("release-notes-link")
+                }
+
                 Button(String(localized: "What's New")) {
                     NSApp.sendAction(#selector(AppDelegate.openChangelog(_:)), to: nil, from: nil)
                 }
@@ -55,16 +60,27 @@ struct SoftwareUpdatePage: View {
                 .accessibilityIdentifier("whats-new-link")
             }
 
-            Section {
-                Toggle("Automatically check for updates", isOn: automaticallyChecksForUpdates)
-                    .accessibilityIdentifier("automatic-update-check-toggle")
-
-                Toggle(isOn: automaticallyDownloadsUpdates) {
-                    Text("Download and install updates automatically")
-                    Text("A new version downloads in the background and installs the next time you quit TablePro.")
+            // The plugins a relaunch installs, named, now no titlebar popover lists them.
+            if let title = updates.status.stagedPluginsTitle {
+                Section {
+                    ForEach(updates.status.stagedPlugins, id: \.self) { plugin in
+                        Text(plugin.displayName)
+                    }
+                } header: {
+                    Text(title)
                 }
-                .disabled(!updater.allowsAutomaticUpdates || !updater.automaticallyChecksForUpdates)
-                .accessibilityIdentifier("automatic-update-install-toggle")
+                .accessibilityIdentifier("update-ready-plugins")
+            }
+
+            Section {
+                Toggle(isOn: automaticallyChecksForUpdates) { SettingsRowLabel(.automaticUpdateChecks) }
+                    .accessibilityIdentifier("automatic-update-check-toggle")
+                    .settingsRow(.automaticUpdateChecks)
+
+                Toggle(isOn: automaticallyDownloadsUpdates) { SettingsRowLabel(.automaticUpdateDownloads) }
+                    .disabled(!updater.allowsAutomaticUpdates || !updater.automaticallyChecksForUpdates)
+                    .accessibilityIdentifier("automatic-update-install-toggle")
+                    .settingsRow(.automaticUpdateDownloads)
             } header: {
                 Text("Automatic Updates")
             }
@@ -74,14 +90,11 @@ struct SoftwareUpdatePage: View {
                     Text("Stable").tag(UpdateChannel.stable)
                     Text("Beta").tag(UpdateChannel.beta)
                 } label: {
-                    Text("Update channel")
-                    Text("Betas get new features first. Switching back to Stable keeps the beta you have until a newer release ships.")
+                    SettingsRowLabel(.updateChannel)
                 }
                 .accessibilityIdentifier("update-channel-picker")
+                .settingsRow(.updateChannel)
             }
         }
-        .formStyle(.grouped)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(SettingsPage.softwareUpdate.pageIdentifier)
     }
 }

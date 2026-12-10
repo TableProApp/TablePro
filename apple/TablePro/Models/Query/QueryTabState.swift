@@ -64,6 +64,8 @@ struct PersistedTab: Codable {
     var objectRef: DatabaseObjectRef?
     var versionHistorySubject: VersionHistorySubject?
     var queryParameters: [QueryParameter]?
+    // Run binds only while the panel shows, so a tab restored with it closed opened it on the first press instead.
+    var isParameterPanelVisible: Bool = false
     var sortColumns: [PersistedSortColumn]?
     // Nil in files written before this existed: decodes to .user when columns were saved, .unset when none were.
     var sortSource: SortSource?
@@ -100,6 +102,7 @@ struct PersistedTab: Codable {
         objectRef: DatabaseObjectRef? = nil,
         versionHistorySubject: VersionHistorySubject? = nil,
         queryParameters: [QueryParameter]? = nil,
+        isParameterPanelVisible: Bool = false,
         sortColumns: [PersistedSortColumn]? = nil,
         sortSource: SortSource? = nil,
         restoredPage: Int? = nil,
@@ -130,6 +133,7 @@ struct PersistedTab: Codable {
         self.objectRef = objectRef
         self.versionHistorySubject = versionHistorySubject
         self.queryParameters = queryParameters
+        self.isParameterPanelVisible = isParameterPanelVisible
         self.sortColumns = sortColumns
         self.sortSource = sortSource
         self.restoredPage = restoredPage
@@ -148,6 +152,7 @@ struct PersistedTab: Codable {
     private enum CodingKeys: String, CodingKey {
         case id, title, automaticTitle, query, tabType, tableName, isView, objectTypeRawValue, databaseName, schemaName
         case sourceFileURL, sourceFileEncoding, erDiagramSchemaKey, objectRef, versionHistorySubject, queryParameters
+        case isParameterPanelVisible
         case sortColumns, sortSource, restoredPage, restoredPageSize, cursorOffset, cursorLength
         case collapsedFoldRanges
         case columnWidths, columnContentWidths, wrapsText, windowGroupIndex
@@ -174,6 +179,7 @@ struct PersistedTab: Codable {
         objectRef = try container.decodeIfPresent(DatabaseObjectRef.self, forKey: .objectRef)
         versionHistorySubject = try container.decodeIfPresent(VersionHistorySubject.self, forKey: .versionHistorySubject)
         queryParameters = try container.decodeIfPresent([QueryParameter].self, forKey: .queryParameters)
+        isParameterPanelVisible = try container.decodeIfPresent(Bool.self, forKey: .isParameterPanelVisible) ?? false
         sortColumns = try container.decodeIfPresent([PersistedSortColumn].self, forKey: .sortColumns)
         sortSource = try container.decodeIfPresent(SortSource.self, forKey: .sortSource)
         restoredPage = try container.decodeIfPresent(Int.self, forKey: .restoredPage)
@@ -459,6 +465,16 @@ struct PaginationState: Equatable {
         baseQueryParameterValues = nil
     }
 
+    // Every read that installs a result takes this from what the read reported, so a cut one keeps Fetch All offered.
+    mutating func followRead(isTruncated: Bool) {
+        if isTruncated {
+            hasMoreRows = true
+            isLoadingMore = false
+        } else {
+            resetLoadMore()
+        }
+    }
+
     // Goes through setPage to re-derive the offset; setting currentPage alone ran LIMIT 100 OFFSET 40 shown as page 1.
     mutating func updatePageSize(_ newSize: Int) {
         guard newSize > 0 else { return }
@@ -560,6 +576,9 @@ struct TabExecutionState: Equatable {
     var errorQuery: String?
     var rowsAffected: Int = 0
     var lastExecutedAt: Date?
+    var readOnlyRefusal: ReadOnlyRefusal?
+    // The error a lost connection caused, so a reconnect clears it while it is still the one shown.
+    var lostConnectionError: String?
 
     // Set when work finished out of sight, cleared on select; survives missed banners, denied notifications and Focus.
     var unseenOutcome: TabUnseenOutcome?
@@ -571,6 +590,22 @@ struct TabExecutionState: Equatable {
             && lhs.errorMessage == rhs.errorMessage
             && lhs.rowsAffected == rhs.rowsAffected
             && lhs.unseenOutcome == rhs.unseenOutcome
+            && lhs.readOnlyRefusal == rhs.readOnlyRefusal
+    }
+}
+
+// A run Safe Mode's Read-Only level refused, kept so the notice can offer the statement to copy.
+struct ReadOnlyRefusal: Equatable {
+    let statement: String
+    let reason: String
+
+    static func message(connectionName: String) -> String {
+        String(format: String(localized: "%@ is read-only. The statement was not run."), connectionName)
+    }
+
+    // The plain write refusal only repeats the notice; a function call refused at Read-Only says why.
+    var detail: String? {
+        reason == DefaultExecutionGate.readOnlyWriteRefusal ? nil : reason
     }
 }
 
@@ -627,6 +662,22 @@ struct TabTableContext: Equatable {
         guard answer != nil, tabType == .table, resolvedObjectKind() == .table else { return }
         objectType = .view
         isView = true
+    }
+
+    // A table tab opened by name alone (a link, a script) takes the kind its catalog entry has, as a sidebar open is
+    // handed it. Names compare by bytes, as the server keeps them; a name listed with two kinds stays unknown.
+    mutating func adoptCatalogKind(from tables: [TableInfo], schema: String?, tabType: TabType) -> Bool {
+        guard tabType == .table, objectType == nil, let tableName else { return false }
+        let name = CatalogName(tableName)
+        let wantedSchema = schema.map { CatalogName($0) }
+        let kinds = Set(tables.lazy.filter { table in
+            CatalogName(table.name) == name
+                && (table.schema == nil || wantedSchema == nil || table.schema.map { CatalogName($0) } == wantedSchema)
+        }.map { $0.type })
+        guard kinds.count == 1, let kind = kinds.first else { return false }
+        objectType = kind
+        isView = !kind.allowsRowEditing
+        return true
     }
 
     var primaryKeyColumn: String? { primaryKeyColumns.first }
@@ -727,7 +778,6 @@ struct TabDisplayState: Equatable {
     var isResultsCollapsed: Bool = false
     var resultSets: [ResultSet] = []
     var activeResultSetId: UUID?
-    var highlightRulesPresentationRequest: Int = 0
 
     var activeResultSet: ResultSet? {
         guard let id = activeResultSetId else { return resultSets.last }
@@ -741,6 +791,9 @@ struct TabDisplayState: Equatable {
 
     @MainActor
     mutating func replaceUnpinnedResults(with newResults: [ResultSet]) {
+        // Seal each store as its result joins the strip so an off-screen one (a multi-statement run's other results)
+        // counts against the memory budget and can spill (#4556); no installed store is grown after this.
+        for result in newResults { result.tableRows.store?.markComplete() }
         resultSets = resultSets.filter { $0.isPinned } + newResults
         activeResultSetId = newResults.last?.id ?? resultSets.last?.id
         leaveOutputModeWithoutOutput()
@@ -749,6 +802,7 @@ struct TabDisplayState: Equatable {
     @MainActor
     mutating func replaceResult(_ outgoingId: UUID, with result: ResultSet) {
         guard let index = resultSets.firstIndex(where: { $0.id == outgoingId }) else { return }
+        result.tableRows.store?.markComplete()
         result.label = resultSets[index].label
         result.isPinned = resultSets[index].isPinned
         resultSets[index] = result
@@ -802,7 +856,6 @@ struct TabDisplayState: Equatable {
             && lhs.isResultsCollapsed == rhs.isResultsCollapsed
             && lhs.resultSets.map(\.id) == rhs.resultSets.map(\.id)
             && lhs.activeResultSetId == rhs.activeResultSetId
-            && lhs.highlightRulesPresentationRequest == rhs.highlightRulesPresentationRequest
     }
 }
 

@@ -5,14 +5,11 @@
 
 import Foundation
 
-/// The keyboard's own answer to "which row does this typing mean", which the rail has to give
-/// itself: a row shows two semantic values, and AppKit's default matcher reads one string per row
-/// from the cell's `textField`, an outlet the rail's cell leaves empty so a source list cannot
-/// restyle its label.
-///
-/// The range AppKit passes is circular: `startRow` is included, `endRow` is excluded, and the range
-/// may wrap past the last row. `startRow == endRow` therefore means one complete scan rather than an
-/// empty one, so the walk is a repeat-and-wrap that visits every row exactly once and stops.
+// The rail answers type select itself: a row draws up to two names, and AppKit's default matcher reads one string per
+// row from the cell's `textField`, an outlet the rail's cells leave empty.
+//
+// AppKit's range is circular: `startRow` included, `endRow` excluded, possibly wrapping past the last row, so
+// `startRow == endRow` means one complete scan.
 internal enum WorkspaceRailTypeSelect {
     internal static let noMatch = -1
 
@@ -22,28 +19,31 @@ internal enum WorkspaceRailTypeSelect {
         to endRow: Int,
         search: String
     ) -> Int {
-        guard !search.isEmpty, entries.indices.contains(startRow) else { return noMatch }
+        nextMatch(inRows: entries.map { [$0.connection.name, $0.container] }, from: startRow, to: endRow, search: search)
+    }
 
-        let stop = wrapped(endRow, count: entries.count)
+    // One list of names per row, in row order.
+    internal static func nextMatch(
+        inRows rows: [[String]],
+        from startRow: Int,
+        to endRow: Int,
+        search: String
+    ) -> Int {
+        guard !search.isEmpty, rows.indices.contains(startRow) else { return noMatch }
+
+        let stop = wrapped(endRow, count: rows.count)
         var row = startRow
         repeat {
-            if matches(entries[row], search: search) { return row }
-            row = wrapped(row + 1, count: entries.count)
+            if rows[row].contains(where: { matchesPrefix($0, search: search) }) { return row }
+            row = wrapped(row + 1, count: rows.count)
         } while row != stop
         return noMatch
     }
 
-    /// An out-of-range bound is a position on the same circle rather than a reason to stop
-    /// answering: an exclusive end spelled as the row count names row 0, and taking it literally
-    /// would turn every such search into "no match" and leave the strip deaf to typing.
+    // An out-of-range bound is a position on the same circle: an exclusive end spelled as the row count names row 0.
     private static func wrapped(_ row: Int, count: Int) -> Int {
         let remainder = row % count
         return remainder < 0 ? remainder + count : remainder
-    }
-
-    private static func matches(_ entry: WorkspaceRailEntry, search: String) -> Bool {
-        matchesPrefix(entry.connection.name, search: search)
-            || matchesPrefix(entry.container, search: search)
     }
 
     private static func matchesPrefix(_ value: String, search: String) -> Bool {

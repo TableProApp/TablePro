@@ -18,7 +18,11 @@ internal enum TableRowsSorting {
         let ordering = state.columns.filter { rows.columns.indices.contains($0.columnIndex) }
         guard !ordering.isEmpty, rows.rows.count > 1 else { return rows }
 
-        let ordered = rows.rows.enumerated().sorted { lhs, rhs in
+        var indexed: [(offset: Int, element: Row)] = []
+        indexed.reserveCapacity(rows.count)
+        rows.forEachRow { offset, row in indexed.append((offset, row)) }
+
+        let ordered = indexed.sorted { lhs, rhs in
             for column in ordering {
                 let index = column.columnIndex
                 let comparison = RowSortComparator.compare(

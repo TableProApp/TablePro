@@ -95,6 +95,38 @@ struct JsonFieldEditorTests {
         #expect(editor.model.displayText == typed)
     }
 
+    @Test("Text that does not parse stays in the field and is not staged, as in the cell popover")
+    func invalidTextIsHeld() {
+        let editor = JsonFieldEditor(storedValue: #"{"a":1}"#, documentID: UUID())
+
+        #expect(editor.enter("SELECT * FROM val") == .held)
+        #expect(editor.heldText == "SELECT * FROM val")
+        #expect(editor.model.displayText == "SELECT * FROM val")
+
+        #expect(editor.enter(#"{"a":2}"#) == .stage(#"{"a":2}"#))
+        #expect(editor.heldText == nil)
+    }
+
+    @Test("A blank field clears the value; Keep as Text stages what does not parse")
+    func blankStagesAndKeepAsTextReleases() {
+        let editor = JsonFieldEditor(storedValue: #"{"a":1}"#, documentID: UUID())
+        #expect(editor.enter("") == .stage(""))
+
+        _ = editor.enter("not json")
+        #expect(editor.keepHeldText() == "not json")
+        #expect(editor.heldText == nil)
+    }
+
+    @Test("Another row's value drops held text")
+    func newDocumentDropsHeldText() {
+        let editor = JsonFieldEditor(storedValue: #"{"a":1}"#, documentID: UUID())
+        _ = editor.enter("{")
+
+        editor.sync(documentID: UUID(), value: #"{"b":2}"#)
+
+        #expect(editor.heldText == nil)
+    }
+
     @Test("Set NULL empties the field and starts a new history")
     func setNullIsAdopted() {
         let document = UUID()

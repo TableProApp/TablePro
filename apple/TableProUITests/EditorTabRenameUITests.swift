@@ -1,6 +1,6 @@
 import XCTest
 
-// The name field sits in a titlebar accessory, so the double-click, the typing and Return all have to reach it there (#4337).
+// The name field sits in the content column's top accessory, so the double-click, the typing and Return all have to reach it there (#4337).
 final class EditorTabRenameUITests: UITestCase {
     func testNamingAQueryTabFromADoubleClickAndFromItsMenu() throws {
         let launch = try launchWithFixture([ConnectionSeed(tabs: [.query("SELECT 1;"), .query("SELECT 2;")])])

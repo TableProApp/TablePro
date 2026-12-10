@@ -1,5 +1,6 @@
 import Foundation
 @testable import TableProProcess
+import TableProTestSupport
 import Testing
 
 private let printf = URL(fileURLWithPath: "/usr/bin/printf")
@@ -9,7 +10,7 @@ private func output(of command: ProcessCommand) throws -> (status: Int32, stdout
     let pipe = Pipe()
     process.standardOutput = pipe
     process.standardError = FileHandle.nullDevice
-    try process.run()
+    try ChildSpawn.run(process)
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
     return (process.terminationStatus, data)

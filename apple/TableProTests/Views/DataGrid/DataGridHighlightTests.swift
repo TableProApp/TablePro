@@ -89,7 +89,7 @@ struct DataGridHighlightTests {
         )
 
         #expect(committed)
-        #expect(grid.owner.tableRows.rows[0].values[1] == .text("paid"))
+        #expect(grid.owner.tableRows.value(at: 0, column: 1) == .text("paid"))
         #expect(grid.rowColor(0) == .green)
     }
 
@@ -99,7 +99,7 @@ struct DataGridHighlightTests {
         grid.apply([paid])
         #expect(grid.rowColor(0) == .green)
 
-        grid.owner.tableRows.rows[0].values[1] = .text("pending")
+        grid.owner.tableRows.edit(row: 0, column: 1, value: .text("pending"))
         grid.model.reloadRows()
 
         #expect(grid.rowColor(0) == nil)

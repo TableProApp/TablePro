@@ -11,14 +11,14 @@ use std::sync::{Arc, Mutex};
 
 use secrecy::SecretString;
 use tablepro_ffi::{
-    AiPolicyTag, CloudflareAuthTag, CloudflareTunnelRecord, ConnectionDetailsRecord, ConnectionRecord,
-    ConnectionSecrets, Core, CredentialPasswordRecord, CredentialProfileRecord, CredentialReferenceRecord,
-    DeviceSettingsRecord, ExternalAccessTag, GroupRecord, HostConfig, HostSecretError, HostSecrets,
-    LibraryConnectionRecord, LibraryWriteRecord, LocalPasswordSourceRecord, ProfileKindTag, ProjectRecord,
+    AiPolicyTag, AwsTargetKindTag, CloudflareAuthTag, CloudflareTunnelRecord, ConnectionDetailsRecord,
+    ConnectionRecord, ConnectionSecrets, Core, CredentialPasswordRecord, CredentialProfileRecord,
+    CredentialReferenceRecord, DeviceSettingsRecord, ExternalAccessTag, GroupRecord, HostConfig, HostSecretError,
+    HostSecrets, LibraryConnectionRecord, LibraryWriteRecord, LocalPasswordSourceRecord, ProfileKindTag, ProjectRecord,
     RemoteFileAccessTag, SafeModeTag, SecretDeletionTag, SecretItemTag, SecretKindTag, SshAuthTag, SshJumpAuthTag,
     SshJumpHostRecord, SshOptionsRecord, SshProfileRecord, SshSettings, SshTotpAlgorithmTag, SshTotpModeTag,
-    SshTotpRecord, TableFolderItemRecord, TableRefRecord, TagRecord, TlsModeTag, TlsSettings, VaultAuthRecord,
-    library_icon_for_symbol, library_icon_symbol, parse_jump_hosts,
+    SshTotpRecord, TableFolderItemRecord, TableRefRecord, TagRecord, TlsModeTag, TlsSettings, TunnelCommandMethodTag,
+    TunnelCommandRecord, VaultAuthRecord, library_icon_for_symbol, library_icon_symbol, parse_jump_hosts,
 };
 
 struct NoSecrets;
@@ -169,6 +169,7 @@ fn record(name: &str) -> ConnectionRecord {
         external_access: None,
         icon: None,
         order: 0,
+        local_only: None,
     }
 }
 
@@ -221,7 +222,20 @@ async fn details_and_device_settings_round_trip_and_a_form_save_keeps_them() {
         }),
         cloud_sql_proxy: None,
         socks_proxy: None,
-        tunnel_command: None,
+        tunnel_command: Some(TunnelCommandRecord {
+            method: TunnelCommandMethodTag::AwsSsm,
+            command: String::new(),
+            executable_path: "/opt/homebrew/bin/aws".to_owned(),
+            kubernetes_namespace: String::new(),
+            kubernetes_resource: String::new(),
+            kubernetes_context: String::new(),
+            aws_target_kind: AwsTargetKindTag::Tag,
+            aws_target: "i-0123456789abcdef0".to_owned(),
+            aws_tag_key: "Name".to_owned(),
+            aws_tag_value: "bastion".to_owned(),
+            aws_profile: "prod".to_owned(),
+            aws_region: "eu-west-1".to_owned(),
+        }),
         tls_mode_unsettled: true,
         ssh_profile_unlinked: true,
     };
@@ -274,6 +288,74 @@ async fn an_origin_a_newer_build_wrote_comes_back_as_written() {
         library.device_settings(saved.id.clone()).await.unwrap().origin,
         "shared_vault"
     );
+}
+
+// A member of the tunnel command a newer build wrote stays through a write of the device settings.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tunnel_command_keeps_the_members_a_newer_build_wrote() {
+    let dir = tempfile::tempdir().unwrap();
+    let id = "6f0b6a4e-3a52-4c2f-9d1e-0c6a2b7f9e11";
+    let entry = format!(
+        r#"{{"id":"{id}","name":"prod","driver_id":"postgres","host":"db","port":5432,"database":"d","username":"u","tls":{{"mode":"disable"}},"safe_mode":"off","external_access":"read_only","ai_policy":"ask","tunnel_command":{{"method":"aws_ssm","aws_target":"i-0123456789abcdef0","aws_target_lookup":"newer"}}}}"#
+    );
+    std::fs::write(
+        dir.path().join("connections.json"),
+        format!(r#"{{"version": 1, "connections": [{entry}]}}"#),
+    )
+    .unwrap();
+    let core = started(dir.path());
+    let library = core.library().unwrap();
+    let mut device = library.device_settings(id.to_owned()).await.unwrap();
+    let tunnel = device.tunnel_command.as_mut().unwrap();
+    assert_eq!(tunnel.aws_target_kind, AwsTargetKindTag::Instance);
+    tunnel.aws_region = "eu-west-1".to_owned();
+
+    library.set_device_settings(id.to_owned(), device).await.unwrap();
+
+    let file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("connections.json")).unwrap()).unwrap();
+    let written = &file["connections"][0]["tunnel_command"];
+    assert_eq!(written["aws_target_lookup"], "newer");
+    assert_eq!(written["aws_region"], "eu-west-1");
+}
+
+// The Mac writes the whole library back on every save, so the members a newer build wrote stay there too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_library_write_keeps_the_tunnel_members_a_newer_build_wrote() {
+    let dir = tempfile::tempdir().unwrap();
+    let id = "6f0b6a4e-3a52-4c2f-9d1e-0c6a2b7f9e11";
+    let entry = format!(
+        r#"{{"id":"{id}","name":"prod","driver_id":"postgres","host":"db","port":5432,"database":"d","username":"u","tls":{{"mode":"disable"}},"safe_mode":"off","external_access":"read_only","ai_policy":"ask","tunnel_command":{{"method":"aws_ssm","aws_target":"i-0123456789abcdef0","aws_target_lookup":"newer"}}}}"#
+    );
+    std::fs::write(
+        dir.path().join("connections.json"),
+        format!(r#"{{"version": 1, "connections": [{entry}]}}"#),
+    )
+    .unwrap();
+    let core = started(dir.path());
+    let library = core.library().unwrap();
+    let read = library.library_contents().await.unwrap();
+
+    library
+        .replace_library(
+            LibraryWriteRecord {
+                connections: read.connections,
+                groups: Vec::new(),
+                tags: Vec::new(),
+                favorites: Vec::new(),
+                projects: Vec::new(),
+                ssh_profiles: Vec::new(),
+                credential_profiles: Vec::new(),
+                removing: Vec::new(),
+            },
+            read.digest,
+        )
+        .await
+        .unwrap();
+
+    let file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("connections.json")).unwrap()).unwrap();
+    assert_eq!(file["connections"][0]["tunnel_command"]["aws_target_lookup"], "newer");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -5,14 +5,14 @@ enum ConnectedScreen {
     case notConnected
     case failed(AppError)
     case lost(AppError)
-    case tabs
+    case navigators
 
     static func resolve(
         phase: ConnectionCoordinator.ConnectionPhase,
         isReconnecting: Bool,
         isHeldByEditor: Bool
     ) -> ConnectedScreen {
-        guard !isHeldByEditor else { return .tabs }
+        guard !isHeldByEditor else { return .navigators }
         switch phase {
         case .notConnected:
             return .notConnected
@@ -23,7 +23,7 @@ enum ConnectedScreen {
         case .lost(let error):
             return isReconnecting ? .connecting : .lost(error)
         case .connected:
-            return .tabs
+            return .navigators
         }
     }
 }

@@ -2,11 +2,11 @@
 //  QueryPlanDetailPane.swift
 //  TablePro
 //
-//  Everything a plan node reports. Shared by the diagram's popover and the tree's detail pane.
+//  Everything a plan node reports, in the window's inspector while the plan is on screen. It sits on the
+//  inspector's glass, so it draws no fill and keeps system text colors.
 //
 
 import SwiftUI
-import TableProTheme
 
 struct QueryPlanDetailPane: View {
     let node: QueryPlanNode?
@@ -15,12 +15,11 @@ struct QueryPlanDetailPane: View {
         if let node {
             content(for: node)
         } else {
-            UnavailableStateView {
-                Label(String(localized: "No Node Selected"), systemImage: "square.dashed")
-            } description: {
-                Text(String(localized: "Select a step in the plan to see what it does."))
-            }
-            .themeBackground(.gridBackground, native: Color(nsColor: .controlBackgroundColor))
+            StatePane(.empty(PaneState.Empty(
+                title: String(localized: "No Step Selected"),
+                message: String(localized: "Select a step in the plan to see what it does."),
+                systemImage: "square.dashed"
+            )))
         }
     }
 
@@ -30,7 +29,6 @@ struct QueryPlanDetailPane: View {
                 HStack(spacing: 6) {
                     Text(node.operation)
                         .font(.headline)
-                        .themeForeground(.gridText, native: .primary)
                     Spacer(minLength: 8)
                     Button {
                         ClipboardService.shared.writeText(QueryPlanNodeSummary.text(for: node))
@@ -48,10 +46,11 @@ struct QueryPlanDetailPane: View {
                 missingIndexes(for: node)
                 properties(for: node)
             }
-            .padding(12)
+            .padding(.horizontal, InspectorMetrics.horizontalInset)
+            .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .themeBackground(.gridBackground, native: Color(nsColor: .controlBackgroundColor))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("query-plan-detail-pane")
     }
 
@@ -94,7 +93,6 @@ struct QueryPlanDetailPane: View {
                 ForEach(Array(node.warnings.enumerated()), id: \.offset) { _, warning in
                     Text(warning)
                         .font(.system(.caption, design: .monospaced))
-                        .themeForeground(.gridText, native: .primary)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -129,8 +127,7 @@ struct QueryPlanDetailPane: View {
                         }
                         Text(index.createStatement)
                             .font(.system(.caption, design: .monospaced))
-                            .themeForeground(.gridText, native: .primary)
-                            .textSelection(.enabled)
+                                .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -161,7 +158,6 @@ struct QueryPlanDetailPane: View {
                 .frame(width: 90, alignment: .trailing)
             Text(value)
                 .font(.system(.caption, design: .monospaced))
-                .themeForeground(.gridText, native: .primary)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

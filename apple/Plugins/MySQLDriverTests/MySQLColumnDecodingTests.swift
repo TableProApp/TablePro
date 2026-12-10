@@ -146,4 +146,101 @@ struct MySQLColumnDecodingTests {
         #expect(utf8.withUnsafeBytes { mysqlSessionText($0, encoding: .utf8) } == "列名")
         #expect(latin1.withUnsafeBytes { mysqlSessionText($0, encoding: .utf8) } == "café")
     }
+
+    // The #4523 sink path must store exactly what the row path shows.
+    private func sunk(
+        _ bytes: [UInt8],
+        with decoding: MySQLColumnDecoding,
+        encoding: MySQLConnectionEncoding = .utf8
+    ) -> PluginCellValue {
+        let sink = RecordingColumnSink()
+        bytes.withUnsafeBytes { decoding.append($0, encoding: encoding, column: 0, into: sink) }
+        return sink.cell
+    }
+
+    @Test("Every decoding branch stores the same cell the row path shows")
+    func sinkMatchesDecodeBranchForBranch() {
+        let validMail = Array(Self.doubleEncodedMail.utf8)
+        let latin1Cafe: [UInt8] = [0x63, 0x61, 0x66, 0xE9]
+        let eucKR: [UInt8] = [0xC5, 0xD7, 0xC0, 0xCC, 0xBA, 0xED]
+        let wkb: [UInt8] = [0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00]
+        let bits: [UInt8] = [0x05]
+
+        let cases: [(MySQLColumnDecoding, [UInt8], MySQLConnectionEncoding)] = [
+            // utf8mb4 text: valid bytes pass through raw, invalid and latin1-repair build a String.
+            (.text(.utf8mb4), validMail, .utf8),
+            (.text(.utf8mb4), validMail, .utf8ViaLatin1),
+            (.text(.utf8mb4), eucKR, .utf8),
+            // latin1 text: valid UTF-8 passes through, non-UTF-8 decodes as MySQL latin1.
+            (.text(.latin1), validMail, .utf8),
+            (.text(.latin1), latin1Cafe, .utf8),
+            (.text(MySQLCharacterSet(serverName: "latin2")), latin1Cafe, .utf8),
+            (.bytes, latin1Cafe, .utf8),
+            (.bytes, [], .utf8),
+            (.bit, bits, .utf8),
+            (.geometry, wkb, .utf8),
+            (.utf8TextOrBytes, Array("계정".utf8), .utf8),
+            (.utf8TextOrBytes, Array("계정".utf8), .utf8ViaLatin1),
+            (.utf8TextOrBytes, eucKR, .utf8),
+        ]
+
+        for (decoding, bytes, encoding) in cases {
+            let row = decode(bytes, with: decoding, encoding: encoding)
+            #expect(sunk(bytes, with: decoding, encoding: encoding) == row, "\(decoding) \(encoding)")
+        }
+    }
+
+    @Test("Databend's rewritten cells store the same bytes through the sink")
+    func sinkMatchesDatabendDecode() {
+        let boolean = MySQLColumnDecoding(typeRaw: 2, length: 1, charsetnr: 63, characterSetName: "binary", flavor: .databend)
+        #expect(sunk(Array("1".utf8), with: boolean) == decode(Array("1".utf8), with: boolean))
+
+        let binary = MySQLColumnDecoding(typeRaw: 252, charsetnr: 63, characterSetName: "binary", flavor: .databend)
+        #expect(sunk(Array("CAFE".utf8), with: binary) == decode(Array("CAFE".utf8), with: binary))
+    }
+
+    @Test("A sink row keeps NULLs and writes every other cell by its column")
+    func sinkRowMatchesRow() {
+        var columns = MySQLResultColumns()
+        columns.append(name: "id", typeCode: 3, typeName: "INT", decoding: .text(.utf8mb4), flags: 0)
+        columns.append(name: "note", typeCode: 253, typeName: "VARCHAR", decoding: .text(.latin1), flags: 0)
+        columns.append(name: "missing", typeCode: 253, typeName: "VARCHAR", decoding: .text(.utf8mb4), flags: 0)
+        let cells: [[UInt8]?] = [Array("7".utf8), [0x63, 0x61, 0x66, 0xE9], nil]
+        let buffers = cells.map { cell in
+            cell.map { bytes -> UnsafeMutableRawBufferPointer in
+                let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: bytes.count, alignment: 1)
+                buffer.copyBytes(from: bytes)
+                return buffer
+            }
+        }
+        defer { buffers.forEach { $0?.deallocate() } }
+
+        let row = columns.row(encoding: .utf8) { index in buffers[index].map { UnsafeRawBufferPointer($0) } }
+        let sink = RecordingColumnSink()
+        _ = columns.writeRow(encoding: .utf8, into: sink) { index in buffers[index].map { UnsafeRawBufferPointer($0) } }
+
+        #expect(sink.cells == row)
+    }
+}
+
+// Rebuilds each cell the sink is handed, so a test can compare it with `MySQLColumnDecoding.decode`.
+private final class RecordingColumnSink: PluginColumnBatchSink, @unchecked Sendable {
+    private(set) var cells: [PluginCellValue] = []
+    var cell: PluginCellValue { cells.last ?? .null }
+
+    func begin(columns: [String], columnTypeNames: [String], columnKinds: [PluginColumnValueKind]?) {}
+    func appendNull(column: Int) { cells.append(.null) }
+    func appendText(column: Int, _ bytes: UnsafeRawBufferPointer) { cells.append(.text(String(decoding: bytes, as: UTF8.self))) }
+    func appendBytes(column: Int, _ bytes: UnsafeRawBufferPointer) { cells.append(.bytes(Data(bytes))) }
+    func appendDecimal(column: Int, _ bytes: UnsafeRawBufferPointer) {}
+    func appendWideInt(column: Int, _ bytes: UnsafeRawBufferPointer) {}
+    func appendBool(column: Int, _ value: Bool) {}
+    func appendInt(column: Int, _ value: Int64) {}
+    func appendInt32(column: Int, _ value: Int32) {}
+    func appendUInt(column: Int, _ value: UInt64) {}
+    func appendDouble(column: Int, _ value: Double) {}
+    func appendDate(column: Int, days: Int64) {}
+    func appendTimestamp(column: Int, micros: Int64) {}
+    func endRow() -> Bool { true }
+    func endBatch() -> Bool { true }
 }

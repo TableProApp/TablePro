@@ -39,7 +39,7 @@ struct ConnectionEditorEngineIssueTests {
             for field in traits.fields where field.isRequired {
                 draft.fieldValues[field.id] = ""
             }
-            for transport in ConnectionEditorEngine.availableTransports(draft, traits) {
+            for transport in ConnectionEditorEngine.availableTransports(draft, traits, EditorContext()) {
                 var withTransport = draft
                 withTransport.selectTransport(transport)
                 var variants = [withTransport]

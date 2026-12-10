@@ -583,7 +583,7 @@ mod tests {
     use std::time::Duration;
 
     use tablepro_core::column::{ColumnType, ResultColumn};
-    use tablepro_core::{EditorSession, ResultEvent, Truncation, Value};
+    use tablepro_core::{EditorSession, ResultBatch, ResultEvent, Truncation, Value};
     use tablepro_test_support::{FakeEditorSession, FakeReply, FakeRun, Replies};
 
     use super::*;
@@ -598,7 +598,7 @@ mod tests {
         let mut runs = Replies::default();
         runs.always(FakeRun::completed(vec![
             ResultEvent::ResultSetStarted { columns },
-            ResultEvent::Rows(vec![vec![Value::Int(1)], vec![Value::Int(2)]]),
+            ResultEvent::Rows(ResultBatch::from_rows(vec![vec![Value::Int(1)], vec![Value::Int(2)]])),
             ResultEvent::RowLimitReached { retained: 2 },
             ResultEvent::ResultSetFinished {
                 retained: 2,

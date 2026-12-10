@@ -10,8 +10,6 @@ import TableProPluginKit
 import TableProTestSupport
 import Testing
 
-/// An Oracle-shaped tree, one row per schema, over a session with no database name so every read stays
-/// on the injected driver. The search finds `timesheet` in two schemas the tree never opened.
 @MainActor
 struct DatabaseTreeHierarchicalSearchTests {
     private struct Fixture {
@@ -69,7 +67,6 @@ struct DatabaseTreeHierarchicalSearchTests {
         coordinator.sidebarState = SharedSidebarState.forConnection(connection.id)
         coordinator.windowState = WindowSidebarState()
         coordinator.activeSchema = "app"
-        coordinator.showRecentTables = false
         coordinator.showSystemContainers = showsSystem
         coordinator.searchText = searchText
         outlineView.dataSource = coordinator

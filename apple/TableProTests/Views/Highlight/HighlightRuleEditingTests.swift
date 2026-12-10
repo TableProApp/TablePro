@@ -26,8 +26,7 @@ struct HighlightRuleEditingTests {
         )
     }
 
-    /// The shape `HighlightRulesPopover.binding(for:)` vends: a whole-rule binding backed by the
-    /// list it edits. `writes` counts the round trips a single user action costs.
+    // The shape `HighlightRulesSheet.binding(for:)` vends; `writes` counts the round trips one user action costs.
     private final class RuleList {
         private(set) var rules: [HighlightRule]
         private(set) var writes = 0
@@ -77,8 +76,7 @@ struct HighlightRuleEditingTests {
         #expect(manual.selectingOperator(.contains) == manual)
     }
 
-    /// The defect behind #3015: two field writes through one binding are two get-modify-set round
-    /// trips, and the second resolves against the value before the first.
+    // #3015: two field writes through one binding resolve the second against the value before the first.
     @Test("Changing the column through the rule binding costs one write and does not revert")
     func changingTheColumnDoesNotRevert() {
         let list = RuleList([rule(columnName: "Added", occurrence: 0)])
@@ -166,24 +164,6 @@ struct HighlightRuleEditingTests {
         let long = String(repeating: "a", count: HighlightCondition.searchLimit + 1) + "("
 
         #expect(!HighlightCondition.isUsableRegexPattern(long))
-    }
-
-    @Test("A rule whose pattern will not compile is not counted among the active rules")
-    func unusablePatternIsNotCountedAsActive() {
-        let broken = rule(filterOperator: .regex, value: "^(Live")
-        let working = rule(filterOperator: .regex, value: "^Live")
-        let state = StatusBarHighlightState(
-            rules: [broken, working],
-            columns: ["Added"],
-            isPersisted: true,
-            presentationRequest: 0,
-            onChange: { _ in },
-            onDismiss: { _ in }
-        )
-
-        #expect(broken.hasUnusablePattern)
-        #expect(!working.hasUnusablePattern)
-        #expect(state.activeRuleCount == 1)
     }
 
     @Test("A rule that cannot compile is still kept, because a half-typed pattern is not a rule to delete")

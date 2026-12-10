@@ -5,7 +5,7 @@ import Foundation
 // any other name goes through the provider's own matcher, so the order never depends on which path a name took.
 public struct SQLCompletionNameIndex: Sendable {
     let names: [String]
-    let isView: [Bool]
+    let relations: [SQLCompletionRelation]
     // The folded key of every simple row, back to back; a row's key is `units[starts[row]..<starts[row + 1]]`.
     let units: [UInt16]
     let starts: [Int32]
@@ -17,20 +17,24 @@ public struct SQLCompletionNameIndex: Sendable {
     public var count: Int { names.count }
 
     public init(tables: [(name: String, isView: Bool)]) {
+        self.init(relations: tables.map { ($0.name, $0.isView ? SQLCompletionRelation.view : .table) })
+    }
+
+    public init(relations tables: [(name: String, relation: SQLCompletionRelation)]) {
         var names: [String] = []
-        var isView: [Bool] = []
+        var relations: [SQLCompletionRelation] = []
         var units: [UInt16] = []
         var starts: [Int32] = [0]
         var isSimple: [Bool] = []
         var complexRows: [Int32] = []
         names.reserveCapacity(tables.count)
-        isView.reserveCapacity(tables.count)
+        relations.reserveCapacity(tables.count)
         starts.reserveCapacity(tables.count + 1)
         isSimple.reserveCapacity(tables.count)
 
         for (row, table) in tables.enumerated() {
             names.append(table.name)
-            isView.append(table.isView)
+            relations.append(table.relation)
             if let key = Self.simpleKey(table.name) {
                 units.append(contentsOf: key)
                 isSimple.append(true)
@@ -53,7 +57,7 @@ public struct SQLCompletionNameIndex: Sendable {
         }
 
         self.names = names
-        self.isView = isView
+        self.relations = relations
         self.units = units
         self.starts = starts
         self.isSimple = isSimple
@@ -62,7 +66,7 @@ public struct SQLCompletionNameIndex: Sendable {
     }
 
     func item(at row: Int) -> SQLCompletionItem {
-        SQLCompletionItem.table(names[row], isView: isView[row])
+        SQLCompletionItem.table(names[row], relation: relations[row])
     }
 
     // The provider's matcher lowercases the label; on printable ASCII that is the same units, one per character.

@@ -9,6 +9,7 @@ import TableProFFI
 internal struct ResetProposalSheet: View {
     @StateObject private var proposal: ResetProposalModel
     private let onFinish: () -> Void
+    private let copySecret: (String) -> Void = { ClipboardService.shared.writeSecretText($0) }
 
     @Environment(\.dismiss) private var dismiss
 
@@ -27,9 +28,9 @@ internal struct ResetProposalSheet: View {
             ZStack(alignment: .topLeading) {
                 switch proposal.phase {
                 case .explain, .preparing:
-                    ResetExplainStep(kind: proposal.kind)
+                    ResetExplainStep(kind: proposal.kind, teamsWarning: proposal.teamsWarning)
                 case .showKey:
-                    ResetRecoveryKeyStep(groups: proposal.groups)
+                    ResetRecoveryKeyStep(groups: proposal.groups, copySecret: copySecret)
                 case .typeBack, .submitting:
                     ResetTypeBackStep(proposal: proposal)
                 case .done:
@@ -52,6 +53,7 @@ internal struct ResetProposalSheet: View {
         }
         .frame(width: 520)
         .interactiveDismissDisabled(proposal.phase == .preparing || proposal.phase == .submitting)
+        .task { await proposal.readTeams() }
         .onDisappear {
             Task { await proposal.close() }
         }
@@ -70,10 +72,6 @@ internal struct ResetProposalSheet: View {
             }
         case .showKey:
             DialogFooter {
-                Button(String(localized: "Copy")) {
-                    ClipboardService.shared.writeSecretText(proposal.groups.joined(separator: "-"))
-                }
-            } actions: {
                 Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button(String(localized: "I Saved It")) { proposal.continueToTypeBack() }
@@ -105,6 +103,7 @@ internal struct ResetProposalSheet: View {
 
 private struct ResetExplainStep: View {
     let kind: ResetKindTag
+    let teamsWarning: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -125,6 +124,9 @@ private struct ResetExplainStep: View {
                 paragraph(String(localized: "Then TablePro Sync deletes everything you synced to it, passwords and query history included. Team libraries stay."))
                 paragraph(String(localized: "Teammates see that your keys changed. An owner or admin of each team confirms you again before you get its passwords."))
             }
+            if let teamsWarning {
+                NoticeLabel(teamsWarning, severity: .warning)
+            }
         }
     }
 
@@ -135,11 +137,10 @@ private struct ResetExplainStep: View {
     }
 }
 
-// R' is shown once (core ADR 0056, The recovery key), in its 14 groups so it reads like the printed key.
+// R' is shown once (core ADR 0056, The recovery key), in the grid the recovery key sheet shows, with Copy and Print.
 private struct ResetRecoveryKeyStep: View {
     let groups: [String]
-
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 7)
+    let copySecret: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -148,19 +149,7 @@ private struct ResetRecoveryKeyStep: View {
             Text("Write it down or save it in your password manager. TablePro shows it only this once, and without it a lost device means another reset.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            GroupBox {
-                LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
-                        // Not selectable: an ordinary Copy would skip the concealed type the Copy button writes.
-                        Text(verbatim: group)
-                            .font(.title3.monospaced())
-                    }
-                }
-                .padding(8)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text("New recovery key"))
-            .accessibilityValue(Text(verbatim: groups.joined(separator: " ")))
+            AccountRecoveryKeyPanel(groups: groups, copySecret: copySecret)
         }
     }
 }
@@ -175,6 +164,10 @@ private struct ResetTypeBackStep: View {
             Text("Type two of its groups from what you saved, so you know the copy is right.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            // Again before the reset goes up, in case the teams were read after the first step.
+            if let teamsWarning = proposal.teamsWarning {
+                NoticeLabel(teamsWarning, severity: .warning)
+            }
             Form {
                 ForEach(Array(proposal.checkedGroups.enumerated()), id: \.offset) { index, group in
                     TextField(String(format: String(localized: "Group %lld"), group), text: typedBinding(index))

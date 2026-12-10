@@ -20,20 +20,29 @@ internal final class EditorTabStripView: NSView {
 
     internal let newTabButton = NSButton()
     internal let scrollView = EditorTabScrollView()
+    // Behind the run only: the + stays outside it, as in the system window tab bar.
+    internal let track = EditorTabTrack()
 
-    private let track = EditorTabTrackView()
     private let document = EditorTabDocumentView()
+    // One surface that moves to the selected tab, so the change reads as the selection travelling, as Safari's does.
+    internal let selectionView = EditorTabSelectionSurface.makeSelection()
+    private lazy var selectionContainer = EditorTabSelectionSurface.makeContainer(holding: selectionView)
     private var itemViews: [UUID: EditorTabItemView] = [:]
     private var lastActivatedId: UUID?
     private var dragHasLeftStrip = false
     private var dragWasCancelled = false
     private var dragCancelMonitor: Any?
+    // Kept for the whole session: an unbind mid-drag drops the commands, and the window under the drag still needs the nil.
+    private var dragReporter: ((NSPoint?) -> Void)?
     private var incomingIndex: Int?
     private var hoverArea: NSTrackingArea?
     private var laidOutWidth: CGFloat = 0
     private var windowSubscriptions: Set<AnyCancellable> = []
-    private var chromeSubscriptions: Set<AnyCancellable> = []
     private var renameSession: EditorTabRenameSession?
+    // Called once when the current edit ends, however it ends.
+    internal var onRenameEnd: (() -> Void)?
+
+    internal var isRenaming: Bool { renameSession != nil }
     private var renameClickMonitor: Any?
     private var pendingRenameId: UUID?
 
@@ -50,9 +59,7 @@ internal final class EditorTabStripView: NSView {
     override nonisolated internal var isFlipped: Bool { true }
 
     private func configure() {
-        addSubview(track)
-
-        // A scroll view in the titlebar would otherwise inset its content for the titlebar it sits in.
+        // Under the toolbar a scroll view would otherwise inset its run for the toolbar above it.
         scrollView.automaticallyAdjustsContentInsets = false
         scrollView.contentInsets = NSEdgeInsetsZero
         scrollView.drawsBackground = false
@@ -62,11 +69,10 @@ internal final class EditorTabStripView: NSView {
         scrollView.horizontalScrollElasticity = .automatic
         scrollView.verticalScrollElasticity = .none
         scrollView.documentView = document
-        scrollView.wantsLayer = true
-        scrollView.layer?.cornerRadius = EditorTabStripLayout.tabHeight / 2
-        scrollView.layer?.cornerCurve = .continuous
-        scrollView.layer?.masksToBounds = true
         scrollView.contentView.postsBoundsChangedNotifications = true
+        selectionView.isHidden = true
+        document.addSubview(selectionContainer)
+        addSubview(track)
         addSubview(scrollView)
 
         let symbol = NSImage.SymbolConfiguration(pointSize: EditorTabStripLayout.newTabGlyphSize, weight: .medium)
@@ -77,12 +83,7 @@ internal final class EditorTabStripView: NSView {
         newTabButton.action = #selector(newTabClicked)
         newTabButton.toolTip = String(localized: "New Tab")
         newTabButton.setAccessibilityLabel(String(localized: "New Tab"))
-        if #available(macOS 26.0, *) {
-            newTabButton.bezelStyle = .glass
-            newTabButton.borderShape = .circle
-        } else {
-            newTabButton.bezelStyle = .circular
-        }
+        newTabButton.applyGlassBezel(.circle, fallback: .circular)
         addSubview(newTabButton)
 
         registerForDraggedTypes([.editorTab])
@@ -93,19 +94,6 @@ internal final class EditorTabStripView: NSView {
             name: NSView.boundsDidChangeNotification,
             object: scrollView.contentView
         )
-        AppEvents.shared.themeChanged
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                MainActor.assumeIsolated { self?.track.needsDisplay = true }
-            }
-            .store(in: &chromeSubscriptions)
-        NSWorkspace.shared.notificationCenter
-            .publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                MainActor.assumeIsolated { self?.track.needsDisplay = true }
-            }
-            .store(in: &chromeSubscriptions)
     }
 
     private var canAnimate: Bool {
@@ -137,7 +125,7 @@ internal final class EditorTabStripView: NSView {
             } else {
                 let view = EditorTabItemView(item: item)
                 view.strip = self
-                view.isWindowActive = isWindowKey
+                view.isWindowActive = isWindowMain
                 document.addSubview(view)
                 itemViews[item.id] = view
                 inserted.insert(item.id)
@@ -145,10 +133,11 @@ internal final class EditorTabStripView: NSView {
         }
 
         let structureChanged = previousIds != newItems.map(\.id)
-        layoutTabs(animated: structureChanged && !previousIds.isEmpty, inserted: inserted)
-
         let selection = newItems.first(where: \.isSelected)?.id
-        if let selection, selection != previousSelection || structureChanged {
+        let selectionMoved = selection != previousSelection
+        layoutTabs(animated: (structureChanged || selectionMoved) && !previousIds.isEmpty, inserted: inserted)
+
+        if let selection, selectionMoved || structureChanged {
             reveal(selection, animated: true)
         }
     }
@@ -179,20 +168,22 @@ internal final class EditorTabStripView: NSView {
     override internal func layout() {
         super.layout()
         let metrics = EditorTabStripLayout.self
-        let buttonX = bounds.width - metrics.stripInset - metrics.newTabButtonSize
-        newTabButton.frame = CGRect(x: buttonX, y: 0, width: metrics.newTabButtonSize, height: metrics.trackHeight)
-        let trackFrame = CGRect(
-            x: metrics.stripInset,
-            y: 0,
-            width: max(buttonX - metrics.trackSpacing - metrics.stripInset, 0),
-            height: metrics.trackHeight
+        let inset = metrics.horizontalInset
+        let buttonSize = metrics.newTabButtonSize
+        let buttonX = bounds.width - inset - buttonSize
+        newTabButton.frame = CGRect(x: buttonX, y: (bounds.height - buttonSize) / 2, width: buttonSize, height: buttonSize)
+        let trackWidth = max(buttonX - metrics.buttonSpacing - inset, 0)
+        track.frame = CGRect(
+            x: inset,
+            y: (bounds.height - metrics.bandHeight) / 2,
+            width: trackWidth,
+            height: metrics.bandHeight
         )
-        track.frame = trackFrame
         // Not `insetBy`: the band starts 1pt wide, and insetting an empty rect returns the null rect at infinity.
         scrollView.frame = CGRect(
-            x: trackFrame.minX + metrics.trackPadding,
-            y: metrics.trackPadding,
-            width: max(trackFrame.width - metrics.trackPadding * 2, 0),
+            x: track.frame.minX + metrics.trackInset,
+            y: (bounds.height - metrics.tabHeight) / 2,
+            width: max(trackWidth - metrics.trackInset * 2, 0),
             height: metrics.tabHeight
         )
         layoutTabs(animated: false)
@@ -213,8 +204,16 @@ internal final class EditorTabStripView: NSView {
             width: max(run.contentWidth, scrollView.bounds.width),
             height: EditorTabStripLayout.tabHeight
         ))
-        let frames = run.frames(offset: scrollView.contentView.bounds.minX)
+        selectionContainer.frame = document.bounds
+        let frames = run.frames
         let shouldAnimate = animated && canAnimate
+        let selection = selectionFrame(slots: slots, frames: frames)
+        // A surface appearing where there was none fades in at its tab rather than flying in from the old frame.
+        let selectionWasHidden = selectionView.isHidden
+        selectionView.isHidden = selection == nil
+        if let selection, selectionWasHidden || !shouldAnimate {
+            selectionView.frame = selection
+        }
 
         let place = {
             for (index, slot) in slots.enumerated() {
@@ -228,8 +227,10 @@ internal final class EditorTabStripView: NSView {
                     view.frame = frames[index]
                 }
             }
+            if let selection, shouldAnimate, !selectionWasHidden {
+                self.selectionView.animator().frame = selection
+            }
         }
-        updateSeparators()
 
         guard shouldAnimate else {
             place()
@@ -242,31 +243,20 @@ internal final class EditorTabStripView: NSView {
         }
     }
 
-    private func updateSeparators() {
-        let ids = slots.compactMap { $0 }
-        let selectedId = items.first(where: \.isSelected)?.id
-        for (index, id) in ids.enumerated() {
-            itemViews[id]?.showsLeadingSeparator = EditorTabStripLayout.showsSeparator(
-                before: index,
-                tabIds: ids,
-                selectedId: selectedId,
-                hoveredId: hoveredId,
-                isReordering: reorder != nil
-            )
-        }
+    // None while the selected tab is lifted out for a drag: its slot is a gap, and a surface there would hold nothing.
+    private func selectionFrame(slots: [UUID?], frames: [CGRect]) -> CGRect? {
+        guard let selected = items.first(where: \.isSelected)?.id,
+              reorder?.draggedId != selected,
+              let index = slots.firstIndex(of: selected),
+              frames.indices.contains(index)
+        else { return nil }
+        return frames[index]
     }
 
     @objc
     private func clipBoundsChanged() {
         guard run.maximumOffset > 0 else { return }
-        layoutTabs(animated: false)
         updateHover()
-        // A tab squeezed into the edge has no room left for its field.
-        if let id = renameSession?.tabId,
-           let width = itemViews[id]?.frame.width,
-           width < EditorTabStripLayout.minimumContentWidth {
-            endRename(commit: true)
-        }
     }
 
     internal func reveal(_ id: UUID, animated: Bool) {
@@ -361,6 +351,11 @@ internal final class EditorTabStripView: NSView {
     internal func endRename(commit: Bool, restoringFocus: Bool = true) {
         guard let session = renameSession else { return }
         renameSession = nil
+        defer {
+            let ended = onRenameEnd
+            onRenameEnd = nil
+            ended?()
+        }
         stopWatchingForClickAway()
         guard let view = itemViews[session.tabId] else { return }
         // Text an input method is still composing has posted no change yet, and resigning commits it into the field.
@@ -466,11 +461,11 @@ internal final class EditorTabStripView: NSView {
         if let hoveredId { itemViews[hoveredId]?.isHovered = false }
         hoveredId = id
         if let id { itemViews[id]?.isHovered = true }
-        updateSeparators()
     }
 
-    private var isWindowKey: Bool {
-        window?.isKeyWindow ?? false
+    // The system window tab bar dims its titles when the window stops being main, not when a panel or sheet takes key.
+    private var isWindowMain: Bool {
+        window?.isMainWindow ?? false
     }
 
     // A connection switch takes the strip out of the window with the field still editing.
@@ -484,7 +479,11 @@ internal final class EditorTabStripView: NSView {
         windowSubscriptions.removeAll()
         updateWindowState()
         guard let window else { return }
-        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+        let names = [
+            NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
+            NSWindow.didBecomeMainNotification, NSWindow.didResignMainNotification,
+        ]
+        for name in names {
             NotificationCenter.default.publisher(for: name, object: window)
                 .receive(on: RunLoop.main)
                 .sink { [weak self] _ in
@@ -495,17 +494,12 @@ internal final class EditorTabStripView: NSView {
     }
 
     private func updateWindowState() {
-        let isKey = isWindowKey
-        if !isKey { endRename(commit: true) }
-        itemViews.values.forEach { $0.isWindowActive = isKey }
-        newTabButton.contentTintColor = isKey ? .secondaryLabelColor : .tertiaryLabelColor
-        if !isKey { setHovered(nil) }
-    }
-
-    override internal func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        track.needsDisplay = true
-        itemViews.values.forEach { $0.needsDisplay = true }
+        if window?.isKeyWindow != true {
+            endRename(commit: true)
+            setHovered(nil)
+        }
+        let isMain = isWindowMain
+        itemViews.values.forEach { $0.isWindowActive = isMain }
     }
 
     // MARK: - Dragging out
@@ -557,7 +551,16 @@ internal final class EditorTabStripView: NSView {
         self.dragCancelMonitor = nil
     }
 
+    internal func dragMoved(to screenPoint: NSPoint) {
+        if dragReporter == nil { dragReporter = commands?.dragMoved }
+        dragReporter?(screenPoint)
+    }
+
     internal func dragDidEnd(of view: EditorTabItemView, at screenPoint: NSPoint, operation: NSDragOperation) {
+        defer {
+            (dragReporter ?? commands?.dragMoved)?(nil)
+            dragReporter = nil
+        }
         let id = view.item.id
         let wasCancelled = dragWasCancelled || isPrimaryButtonDown()
         stopWatchingForDragCancel()
@@ -623,7 +626,7 @@ internal final class EditorTabStripView: NSView {
         return strip(in: window, atWindowPoint: window.convertPoint(fromScreen: screenPoint))
     }
 
-    // The strip sits in the titlebar, outside the content view, so the hit test starts at the frame view.
+    // From the frame view, whose hit test takes the window's coordinates as they are.
     internal static func strip(in window: NSWindow, atWindowPoint point: NSPoint) -> EditorTabStripView? {
         var view = window.contentView?.superview?.hitTest(point)
         while let current = view, !(current is EditorTabStripView) {
@@ -633,10 +636,7 @@ internal final class EditorTabStripView: NSView {
     }
 
     private func slotLocation(atWindowPoint point: NSPoint) -> CGFloat {
-        run.slotLocation(
-            ofContentX: document.convert(point, from: nil).x,
-            offset: scrollView.contentView.bounds.minX
-        )
+        run.slotLocation(ofContentX: document.convert(point, from: nil).x)
     }
 
     // MARK: - Dragging in
@@ -835,33 +835,5 @@ internal final class EditorTabScrollView: NSScrollView {
         let target = min(max(clip.bounds.minX - event.scrollingDeltaY, 0), maximum)
         clip.setBoundsOrigin(NSPoint(x: target, y: clip.bounds.minY))
         reflectScrolledClipView(clip)
-    }
-}
-
-@MainActor
-internal final class EditorTabTrackView: NSView {
-    override nonisolated internal var isFlipped: Bool { true }
-    override internal var mouseDownCanMoveWindow: Bool { false }
-
-    override internal func draw(_ dirtyRect: NSRect) {
-        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        let themed = EditorTabStripPalette.isOverThemedBackdrop(in: effectiveAppearance, highContrast: highContrast)
-        EditorTabStripPalette.drawing(self) { drawTrack(overThemedBackdrop: themed) }
-    }
-
-    private func drawTrack(overThemedBackdrop themed: Bool) {
-        let radius = bounds.height / 2
-        EditorTabStripPalette.trackColor(overThemedBackdrop: themed).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
-
-        let hairline = EditorTabStripLayout.hairline
-        let edge = NSBezierPath(
-            roundedRect: bounds.insetBy(dx: hairline / 2, dy: hairline / 2),
-            xRadius: radius,
-            yRadius: radius
-        )
-        edge.lineWidth = hairline
-        EditorTabStripPalette.trackEdgeColor.setStroke()
-        edge.stroke()
     }
 }

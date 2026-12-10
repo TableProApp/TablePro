@@ -15,6 +15,9 @@ namespace TablePro.App.ConnectionForm;
 
 internal sealed record FormResult(SavedConnection Saved, bool Connect, bool ChangesConnect);
 
+// An edit of a team's copy went to the team: what the publish said.
+internal sealed record TeamEditResult(TeamConnectionRow Row, TeamPublishOutcome Outcome);
+
 // A separate window lets the form stay open while the workspace remains usable.
 public sealed partial class ConnectionFormWindow : Window
 {
@@ -36,6 +39,12 @@ public sealed partial class ConnectionFormWindow : Window
     private bool _busy;
     private bool _fillingTls;
     private TlsRemedy? _remedy;
+    // A team's copy, which a save publishes to the team instead of the library, under the sign-in shown when it opened.
+    private readonly TeamConnectionRow? _teamCopy;
+    private readonly TeamDestination? _teamDestination;
+    // The team's secrets the form opened with, null when they could not be read; a secret changes only when its field
+    // no longer holds what it showed.
+    private readonly ConnectionSecrets? _teamShown;
 
     internal ConnectionFormWindow(
         Workbench workbench, Window owner, SavedConnection? existing, ConnectionDraft? draft = null)
@@ -89,7 +98,34 @@ public sealed partial class ConnectionFormWindow : Window
         _ = LoadGroupsAsync();
     }
 
+    // An owner's, admin's or editor's edit of a team's copy (core ADR 0080), as the macOS app opens it: the copy's
+    // settings with the passwords the team uses, and the edit names only a password whose field changed.
+    internal ConnectionFormWindow(Workbench workbench, Window owner, TeamConnectionRow teamCopy, ConnectionSecrets? shown)
+        : this(workbench, owner, teamCopy.Connection)
+    {
+        _teamCopy = teamCopy;
+        _teamShown = shown;
+        if (workbench.Engine(teamCopy.Connection.EngineId) is { } engine)
+        {
+            var draft = ConnectionDraft.From(teamCopy.Connection, engine);
+            draft.Password = shown?.DatabasePassword ?? string.Empty;
+            draft.SshPassword = shown?.SshPassword ?? string.Empty;
+            ShowDetails(engine, draft);
+        }
+
+        _teamDestination = workbench.TeamLibrary.Destination(teamCopy.Team);
+        Key = TeamKeys(teamCopy);
+        Title = Strings.Get("EditTeamConnectionTitle");
+        FormTitleBar.Title = Title;
+        // The team's copy keeps no group of this computer, and a test would sign in with this computer's credentials.
+        GroupCard.Visibility = Visibility.Collapsed;
+        TestButton.Visibility = Visibility.Collapsed;
+        ConnectButton.Visibility = Visibility.Collapsed;
+    }
+
     internal event EventHandler<FormResult>? Completed;
+
+    internal event EventHandler<TeamEditResult>? TeamEditCompleted;
 
     // A URL pasted on the Connections page while this new connection's form is open replaces what it holds.
     internal void ShowDraft(ConnectionDraft draft)
@@ -103,6 +139,8 @@ public sealed partial class ConnectionFormWindow : Window
     internal string Key { get; }
 
     internal static string Keys(Guid? id) => id?.ToString() ?? "new";
+
+    internal static string TeamKeys(TeamConnectionRow row) => "team/" + row.Team + "/" + row.Id.ToLowerInvariant();
 
     private void Place(Window owner)
     {
@@ -246,6 +284,10 @@ public sealed partial class ConnectionFormWindow : Window
         AiPolicyBox.SelectedIndex = (int)draft.AiPolicy;
         ExternalAccessBox.SelectedIndex = (int)draft.ExternalAccess;
         TimeoutBox.Text = draft.Timeout;
+        LocalOnlyCard.Visibility = ConnectionDraft.OffersLocalOnly(_workbench.Settings.Sync.Provider, _teamCopy is not null)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        LocalOnlySwitch.IsOn = draft.LocalOnly;
         ColorBox.SelectedIndex = Math.Max(0, Array.IndexOf(Colors, draft.Color ?? string.Empty));
         NameBox.PlaceholderText = draft.SuggestedName();
         ClearErrors();
@@ -294,6 +336,7 @@ public sealed partial class ConnectionFormWindow : Window
             ? ExternalAccess.ReadOnly
             : (ExternalAccess)ExternalAccessBox.SelectedIndex;
         draft.Timeout = TimeoutBox.Text;
+        draft.LocalOnly = LocalOnlySwitch.IsOn;
         draft.Color = ColorBox.SelectedItem is ComboBoxItem { Tag: string color } && color.Length > 0 ? color : null;
         draft.GroupId = GroupBox.SelectedItem is ComboBoxItem { Tag: Guid group } ? group : null;
         return draft;
@@ -785,7 +828,17 @@ public sealed partial class ConnectionFormWindow : Window
             {
                 try
                 {
-                    await _workbench.Core.TestConnectionAsync(record, draft.Secrets(), prompter, testing.Token).ConfigureAwait(true);
+                    if (_teamCopy is { } team)
+                    {
+                        await _workbench.Core.TestSharedRowAsync(team.Copy, record, draft.Secrets(), prompter, testing.Token)
+                            .ConfigureAwait(true);
+                    }
+                    else
+                    {
+                        await _workbench.Core.TestConnectionAsync(record, draft.Secrets(), prompter, testing.Token)
+                            .ConfigureAwait(true);
+                    }
+
                     break;
                 }
                 catch (TableProException exception) when (exception.Error.HostKey is { TrustAllowed: true } key && replaced.Add(key.Host))
@@ -836,6 +889,12 @@ public sealed partial class ConnectionFormWindow : Window
             }
 
             var secrets = draft.Secrets();
+            if (_teamCopy is { } row && _teamDestination is { } destination)
+            {
+                await PublishTeamEditAsync(row, destination, draft).ConfigureAwait(true);
+                return;
+            }
+
             // A new connection lands in the project the Connections page shows; an edit keeps its own.
             draft.ProjectId = _existing is null ? _workbench.ActiveProject : null;
             var saved = await _workbench.Library.SaveAsync(draft.ToConnection(), secrets).ConfigureAwait(true);
@@ -851,6 +910,47 @@ public sealed partial class ConnectionFormWindow : Window
             SetFailure(exception.Error);
             SetBusy(false);
         }
+    }
+
+    // A publish the team refused keeps the form open with why; one the team took, queued or holds in conflict closes it.
+    private async Task PublishTeamEditAsync(TeamConnectionRow row, TeamDestination destination, ConnectionDraft draft)
+    {
+        draft.GroupId = row.Connection.GroupId;
+        draft.ProjectId = row.Connection.ProjectId;
+        var outcome = await _workbench.TeamLibrary
+            .PublishConnectionEditAsync(destination, row, draft.ToConnection(), TeamSecretChanges(draft))
+            .ConfigureAwait(true);
+        if (outcome is TeamPublishOutcome.Failed or TeamPublishOutcome.NotWritable or TeamPublishOutcome.SignedOut)
+        {
+            SetStatus(TeamText.Outcome(outcome), false);
+            SetBusy(false);
+            return;
+        }
+
+        TeamEditCompleted?.Invoke(this, new TeamEditResult(row, outcome));
+        Close();
+    }
+
+    // A field that still holds what it opened with keeps the team's secret; an emptied one clears it. A field the
+    // team's secrets could not fill names nothing until something is typed.
+    private List<TeamSecretChange> TeamSecretChanges(ConnectionDraft draft)
+    {
+        var changes = new List<TeamSecretChange>();
+        void Compare(SecretKind kind, bool used, string typed, string? shown)
+        {
+            if (used && !string.Equals(typed, shown ?? string.Empty, StringComparison.Ordinal))
+            {
+                changes.Add(new TeamSecretChange(kind, typed));
+            }
+        }
+
+        Compare(SecretKind.DatabasePassword, !draft.IntegratedAuth, draft.Password, _teamShown?.DatabasePassword);
+        Compare(
+            SecretKind.SshPassword,
+            draft.UseSsh && draft.SshAuth == SshAuthMethod.Password,
+            draft.SshPassword,
+            _teamShown?.SshPassword);
+        return changes;
     }
 
     private async Task CreateFileAsync(ConnectionDraft draft)

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import os
+import TableProUIModels
 
 @MainActor
 internal final class LaunchIntentRouter {
@@ -16,7 +17,7 @@ internal final class LaunchIntentRouter {
             case .openConnection,
                  .openTable,
                  .openQuery,
-                 .openAgentSession,
+                 .openAssistant,
                  .openDatabaseURL,
                  .openDatabaseFile,
                  .openSQLFile,
@@ -44,6 +45,9 @@ internal final class LaunchIntentRouter {
 
             case .openSettings(let location):
                 WindowOpener.shared.openSettings(location)
+
+            case .showAcknowledgements:
+                AcknowledgementsWindowController.present()
 
             case .installPlugin(let url):
                 try await installPlugin(url)
@@ -115,13 +119,14 @@ internal final class LaunchIntentRouter {
               let action = ConnectionFailureClassifier.recoveryAction(for: error)
         else { return false }
         let info = ConnectionFailureClassifier.info(for: error)
-        AlertHelper.showRecoverableErrorSheet(
-            title: title,
-            message: [info.message, info.failureReason].compactMap { $0 }.joined(separator: "\n\n"),
+        let presentation = ErrorPresentation(
+            title: info.title ?? title,
+            message: info.message,
             recoverySuggestion: info.recoverySuggestion,
-            recoveryTitle: action.title,
-            window: NSApp.keyWindow
-        ) {
+            details: info.failureReason,
+            actions: [RecoveryAction(action)]
+        )
+        AlertHelper.showError(presentation, window: NSApp.keyWindow) { _ in
             ConnectionRecoveryPerformer.perform(action, for: connection)
         }
         return true
@@ -158,33 +163,29 @@ internal final class LaunchIntentRouter {
         let title: String
         switch intent {
         case .pairIntegration:
-            title = String(localized: "Pairing Failed")
+            title = String(localized: "Couldn't Pair")
         case .installPlugin:
-            title = String(localized: "Plugin Installation Failed")
-        case .openConnection, .openTable, .openQuery, .openAgentSession, .openDatabaseURL,
+            title = String(localized: "Couldn't Install the Plugin")
+        case .openConnection, .openTable, .openQuery, .openAssistant, .openDatabaseURL,
              .openDatabaseFile, .reopenClosedTab:
-            title = String(localized: "Connection Failed")
+            title = String(localized: "Couldn't Connect")
         case .openSQLFile, .openDataFile:
-            title = String(localized: "Could Not Open File")
-        case .importConnection, .openConnectionShare, .openSharedLink, .startMCPServer, .openSettings:
-            title = String(localized: "Action Failed")
+            title = String(localized: "Couldn't Open the File")
+        case .importConnection, .openConnectionShare, .openSharedLink, .startMCPServer, .openSettings,
+             .showAcknowledgements:
+            title = String(localized: "Couldn't Open the Link")
         }
         if presentRecoverableError(error, for: intent, title: title) { return }
         if error is MCPServerStartError {
-            AlertHelper.showRecoverableErrorSheet(
-                title: title,
-                message: error.localizedDescription,
-                recoverySuggestion: nil,
-                recoveryTitle: String(localized: "Open MCP Settings"),
+            AlertHelper.showError(
+                ErrorPresentation(title: title, message: error.localizedDescription, actions: [.openMCPSettings]),
                 window: NSApp.keyWindow
-            ) {
-                WindowOpener.shared.openSettings(tab: .mcp)
-            }
+            ) { RecoveryActionPerformer.perform($0, connection: nil) }
             return
         }
-        AlertHelper.showErrorSheet(
+        AlertHelper.showError(
+            error,
             title: title,
-            message: error.localizedDescription,
             window: NSApp.keyWindow
         )
     }

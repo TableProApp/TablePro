@@ -1425,3 +1425,15 @@ extension SchemaService.LoadKey {
         hasher.combine(scope?.isSessionBound)
     }
 }
+
+extension SchemaService {
+    // A move back to a scope whose kept catalog is still current, with its completion loaded, reads nothing again.
+    func keepsCurrentCatalog(for connectionId: UUID, browsing scope: DatabaseScope?, providers: SchemaProviderRegistry) -> Bool {
+        guard hasLoadedContent(for: connectionId),
+              isCatalogCurrent(for: connectionId),
+              let scope,
+              loadedScope(for: connectionId) == scope
+        else { return false }
+        return providers.isPopulated(scope)
+    }
+}

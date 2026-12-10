@@ -3,18 +3,21 @@
 // this device's copy.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use serde_json::Value;
+use tablepro_records::Kind;
 use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::{TeamLibraryCopy, TeamLibraryKind};
 
 use super::super::{PassReport, ServiceSync, Session, begin};
-use super::{library_kind, team_of};
+use super::secrets::drop_kept;
+use super::{against_deletion, library_kind, team_of};
 use crate::adapters::conflict::settled;
 use crate::api::control::{ConflictChoice, conflict_digest};
 use crate::api::error::SyncError;
-use crate::api::ids::{RecordKey, ScopeName};
-use crate::api::state::{Row, RowKey};
+use crate::api::ids::{KindName, RecordKey, ScopeName};
+use crate::api::state::{Row, RowKey, RowRange, Table};
 
 impl ServiceSync {
     // A delete left unfinished is finished before anything reads the team scopes; until it is, they stay out. One that
@@ -69,8 +72,14 @@ impl ServiceSync {
             .collect();
         let now = self.clock.now_ms();
         for scope in teams.iter().filter(|scope| !skipped.contains_key(scope)) {
-            self.update_local(*scope, move |local| local.synced_at_ms = Some(now))
-                .await?;
+            let contested = self.contested_against_deletion(*scope).await?;
+            self.update_local(*scope, move |local| {
+                local.synced_at_ms = Some(now);
+                drop_kept(&mut local.kept_envelopes, |connection| {
+                    contested.iter().any(|id| library_ids_match(id, connection))
+                });
+            })
+            .await?;
             self.apply_imports(session, *scope).await?;
             self.settle_ownership(*scope).await?;
         }
@@ -89,9 +98,10 @@ impl ServiceSync {
                 continue;
             }
             self.forget_scope(scope).await?;
+            self.check_stop()?;
             self.drop_library_rows(&[scope]).await?;
             let team = scope.wire();
-            self.store_call(move |store| store.remove_team_blocking(&team)).await?;
+            self.store_write(move |store| store.remove_team_blocking(&team)).await?;
         }
         Ok(())
     }
@@ -103,6 +113,21 @@ impl ServiceSync {
         self.check_stop()?;
         txn.commit().await?;
         Ok(())
+    }
+
+    // The connections this device keeps against a teammate's deletion, while the choice waits.
+    async fn contested_against_deletion(&self, scope: ScopeName) -> Result<Vec<String>, SyncError> {
+        let connections = RowRange::ScopeKind(Table::Conflicts, scope, KindName::of(Kind::LibraryConnection));
+        Ok(begin(&self.state)
+            .await?
+            .scan(&connections)
+            .await?
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Conflict(row) if against_deletion(&row) => Some(row.key.record_id),
+                _ => None,
+            })
+            .collect())
     }
 
     // The device's side of a team library conflict, read before the answer removes it. None for any other record.
@@ -128,6 +153,7 @@ impl ServiceSync {
         key: &RecordKey,
         seen: [u8; 32],
         keep: ConflictChoice,
+        read: Option<&Arc<tablepro_account::PolicyRead>>,
     ) -> Result<(), SyncError> {
         if key.kind.known().and_then(library_kind) != Some(TeamLibraryKind::Connection) {
             return Ok(());
@@ -139,8 +165,15 @@ impl ServiceSync {
             return Err(SyncError::Changed { what: "conflict" });
         }
         let kept = settled(&row, keep);
-        self.settle_envelopes(key.scope, &key.record_id, kept.as_ref(), keep)
-            .await
+        self.settle_envelopes(
+            key.scope,
+            &key.record_id,
+            against_deletion(&row),
+            kept.as_ref(),
+            keep,
+            read,
+        )
+        .await
     }
 
     // Keep Theirs turns this device's copy down, so a later publish leaves the team's alone until the copy here changes,
@@ -150,6 +183,7 @@ impl ServiceSync {
         key: &RecordKey,
         keep: ConflictChoice,
         mine: Option<Value>,
+        read: Option<&Arc<tablepro_account::PolicyRead>>,
     ) -> Result<(), SyncError> {
         let Some(kind) = key.kind.known().and_then(library_kind) else {
             return Ok(());
@@ -158,8 +192,13 @@ impl ServiceSync {
             self.team_commit_check()?;
         }
         let id = key.record_id.clone();
-        self.update_local(key.scope, move |local| {
+        self.update_local_holding(key.scope, read, move |local| {
             let named = |held_kind, held_id: &str| held_kind == kind && library_ids_match(held_id, &id);
+            if kind == TeamLibraryKind::Connection {
+                drop_kept(&mut local.kept_envelopes, |connection| {
+                    !library_ids_match(connection, &id)
+                });
+            }
             local.declined.retain(|copy| !named(copy.kind, &copy.id));
             if keep == ConflictChoice::KeepMine {
                 return;

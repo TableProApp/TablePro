@@ -26,15 +26,31 @@ internal struct LinkedFolderCommitSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
+        DialogScaffold(String(localized: "Commit Changes"), lead: subtitle) {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            footer
+        } auxiliary: {
+            status
+        } actions: {
+            Button(String(localized: "Cancel")) {
+                model.cancel()
+                dismiss()
+            }
+            .keyboardShortcut(.cancelAction)
+            .secondaryActionStyle()
+            Button(String(localized: "Commit")) {
+                Task {
+                    if await model.commit() {
+                        dismiss()
+                    }
+                }
+            }
+            .keyboardShortcut(.defaultAction)
+            .primaryActionStyle()
+            .disabled(!model.canCommit)
+            .accessibilityIdentifier("linked-commit")
         }
-        .frame(minWidth: 640, idealWidth: 780, minHeight: 460, idealHeight: 580)
+        .fittedSheet(minWidth: 640, idealWidth: 780, minHeight: 460, idealHeight: 580)
         .task {
             await model.load()
             if model.phase == .ready, !model.draft.entries.isEmpty {
@@ -43,19 +59,15 @@ internal struct LinkedFolderCommitSheet: View {
         }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Commit Changes")
-                .font(.headline)
-            Text(subtitle)
-                .font(.subheadline)
+    @ViewBuilder
+    private var status: some View {
+        if model.phase == .committing {
+            StatusLine(LinkedFolderGitOperation.commit.progressLabel)
+        } else if model.isBusy {
+            Text("Another Git command is still running in this repository.")
+                .font(.callout)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
     }
 
     private var subtitle: String {
@@ -201,24 +213,22 @@ internal struct LinkedFolderCommitSheet: View {
 
     private var messageEditor: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Message")
-                .font(.subheadline.weight(.semibold))
-            TextEditor(text: $model.draft.message)
-                .font(.body)
-                .frame(height: 72)
-                .focused($isMessageFocused)
-                .disabled(model.phase == .committing)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 4)
-                        .stroke(Color(nsColor: .separatorColor))
-                )
-                .accessibilityLabel(String(localized: "Commit Message"))
+            TextField(
+                String(localized: "Commit Message"),
+                text: $model.draft.message,
+                prompt: Text(String(localized: "Describe the change")),
+                axis: .vertical
+            )
+            .lineLimit(3...6)
+            .textFieldStyle(.roundedBorder)
+            .focused($isMessageFocused)
+            .disabled(model.phase == .committing)
+            .accessibilityIdentifier("linked-commit-message")
             if let error = model.commitError {
                 commitErrorView(error)
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        .padding(.top, 12)
     }
 
     private func commitErrorView(_ error: LinkedFolderGitError) -> some View {
@@ -235,37 +245,5 @@ internal struct LinkedFolderCommitSheet: View {
                 .frame(maxHeight: 90)
             }
         }
-    }
-
-    private var footer: some View {
-        HStack(spacing: 8) {
-            if model.phase == .committing {
-                ProgressView()
-                    .controlSize(.small)
-                Text(LinkedFolderGitOperation.commit.progressLabel)
-                    .foregroundStyle(.secondary)
-            } else if model.isBusy {
-                Text("Another Git command is still running in this repository.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button(String(localized: "Cancel")) {
-                model.cancel()
-                dismiss()
-            }
-            .keyboardShortcut(.cancelAction)
-            Button(String(localized: "Commit")) {
-                Task {
-                    if await model.commit() {
-                        dismiss()
-                    }
-                }
-            }
-            .keyboardShortcut(.defaultAction)
-            .disabled(!model.canCommit)
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
     }
 }

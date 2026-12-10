@@ -71,7 +71,7 @@ extension ConnectionEditorEngine {
         originalTraits: ConnectionTypeTraits?,
         _ context: EditorContext
     ) -> SecretWritePlan {
-        let draft = normalized(draft, traits)
+        let draft = normalized(draft, traits, context)
         var plan = SecretWritePlan()
         func write(_ item: SecretWritePlan.Item, _ value: String) {
             plan.writes.append(SecretWritePlan.Write(item: item, value: value))
@@ -149,12 +149,21 @@ extension ConnectionEditorEngine {
         let mine = secretPlan(draft, traits, originalTraits: originalTraits, context)
         let baselineTraits = baseline.type == traits.type ? traits : originalTraits ?? traits
         let before = secretPlan(baseline, baselineTraits, originalTraits: originalTraits, context)
-        let draft = normalized(draft, traits)
+        let draft = normalized(draft, traits, context)
+        // A plugin field the saved type no longer declares has no place in the record either.
+        func keepsPlace(_ item: SecretWritePlan.Item) -> Bool {
+            guard record(merged, uses: item) else { return false }
+            guard case .pluginField(let fieldId) = item else { return true }
+            return traits.fields.contains { $0.isSecure && $0.id == fieldId }
+        }
         func stands(_ item: SecretWritePlan.Item) -> Bool {
             // A record that still delegates to the profile keeps no copy of its own for the driver to fall back on.
             if delegatesToProfile(item, merged, context) { return true }
             guard mine.disposition(of: item) != before.disposition(of: item) else { return false }
-            return secretValue(item, in: draft).isEmpty || !record(merged, uses: item)
+            // A field the store cleared is empty by no choice of the person's, and its item holds what a pull left there.
+            let empty = secretValue(item, in: draft).isEmpty
+            if empty, context.clearedSecrets.contains(item) { return !keepsPlace(item) }
+            return empty || !record(merged, uses: item)
         }
         var plan = mine
         plan.writes = mine.writes.filter { !delegatesToProfile($0.item, merged, context) }
@@ -175,6 +184,36 @@ extension ConnectionEditorEngine {
         case .cloudSQLServiceAccountKey: return draft.cloudSQLProxy.serviceAccountKeyJSON
         case .socksPassword: return draft.socksProxy.password
         case .pluginField(let fieldId): return draft.fieldValues[fieldId] ?? ""
+        }
+    }
+
+    static func setSecretValue(_ item: SecretWritePlan.Item, to value: String, in draft: inout ConnectionDraft) {
+        switch item {
+        case .password: draft.credentials.password = value
+        case .sshPassword: draft.ssh.password = value
+        case .sshKeyPassphrase: draft.ssh.keyPassphrase = value
+        case .totpSecret: draft.ssh.totpSecret = value
+        case .sslClientKeyPassphrase: draft.ssl.clientKeyPassphrase = value
+        case .cloudflareTokenId: draft.cloudflare.serviceTokenId = value
+        case .cloudflareTokenSecret: draft.cloudflare.serviceTokenSecret = value
+        case .cloudSQLServiceAccountKey: draft.cloudSQLProxy.serviceAccountKeyJSON = value
+        case .socksPassword: draft.socksProxy.password = value
+        case .pluginField(let fieldId): draft.fieldValues[fieldId] = value
+        }
+    }
+
+    static func row(for item: SecretWritePlan.Item) -> EditorRow {
+        switch item {
+        case .password: .builtIn(.password)
+        case .sshPassword: .builtIn(.sshPassword)
+        case .sshKeyPassphrase: .builtIn(.sshKeyPassphrase)
+        case .totpSecret: .builtIn(.sshTOTPSecret)
+        case .sslClientKeyPassphrase: .builtIn(.sslClientKeyPassphrase)
+        case .cloudflareTokenId: .builtIn(.cloudflareTokenId)
+        case .cloudflareTokenSecret: .builtIn(.cloudflareTokenSecret)
+        case .cloudSQLServiceAccountKey: .builtIn(.cloudSQLServiceAccountKey)
+        case .socksPassword: .builtIn(.socksPassword)
+        case .pluginField(let fieldId): .plugin(fieldID: fieldId)
         }
     }
 

@@ -7,8 +7,9 @@ import AppKit
 import SwiftUI
 import TableProConnectionLibrary
 
-// AppKit because the rail is an `NSTableView`. The tile is `ConnectionTile`'s twin, so a connection looks the
-// same in every list. The status mark is a badge on the tile's corner, so the name keeps the column's full width.
+// A tile in the narrow strip. AppKit for its drag image, which snapshots the tile and label as AppKit draws them.
+// The tile is `ConnectionTile`'s twin. The status mark is a badge on the tile's corner, so the label keeps the
+// column's full width.
 @MainActor
 internal final class WorkspaceRailCellView: NSTableCellView {
     internal static let reuseIdentifier = NSUserInterfaceItemIdentifier("WorkspaceRailCell")
@@ -16,7 +17,7 @@ internal final class WorkspaceRailCellView: NSTableCellView {
     private let tile = ConnectionTileView()
     private let label = WorkspaceRailCellView.makeLabel()
     private let statusMark = ConnectionStatusMarkView()
-    // A symbol on the tile's corner, so a held transaction never shares a channel with the identity fill.
+    // A symbol on the tile's corner, so a held transaction never shares a channel with the identity color.
     private let transactionBadge = NSImageView()
     private let content = NSLayoutGuide()
     private var tileWidthConstraint: NSLayoutConstraint?
@@ -25,6 +26,7 @@ internal final class WorkspaceRailCellView: NSTableCellView {
     private var badgeHeightConstraint: NSLayoutConstraint?
     private var markWidthConstraint: NSLayoutConstraint?
     private var markHeightConstraint: NSLayoutConstraint?
+    private var contentTopConstraint: NSLayoutConstraint?
     private var entry: WorkspaceRailEntry?
 
     override init(frame frameRect: NSRect) {
@@ -45,11 +47,10 @@ internal final class WorkspaceRailCellView: NSTableCellView {
         let label = NSTextField(labelWithString: "")
         label.translatesAutoresizingMaskIntoConstraints = false
         label.alignment = .center
-        label.usesSingleLineMode = false
+        label.usesSingleLineMode = true
         label.lineBreakMode = .byTruncatingMiddle
-        label.maximumNumberOfLines = 2
+        label.maximumNumberOfLines = 1
         label.allowsExpansionToolTips = true
-        label.cell?.truncatesLastVisibleLine = true
         return label
     }
 
@@ -68,8 +69,8 @@ internal final class WorkspaceRailCellView: NSTableCellView {
         addSubview(statusMark)
         addSubview(transactionBadge)
         addLayoutGuide(content)
-        // Neither outlet is set. A source list rewrites `textField` to one 13pt run on every layout pass, which
-        // clipped the container line (#3244), and the tile is a view of its own that the drag image adds below.
+        // Neither outlet is set. A source list rewrites `textField` to its own font on every layout pass, which would
+        // undo the caption style, and the tile is a view of its own that the drag image adds below.
 
         let width = tile.widthAnchor.constraint(equalToConstant: 24)
         let height = tile.heightAnchor.constraint(equalToConstant: 24)
@@ -86,10 +87,13 @@ internal final class WorkspaceRailCellView: NSTableCellView {
         markWidthConstraint = markWidth
         markHeightConstraint = markHeight
 
+        let contentTop = content.topAnchor.constraint(equalTo: topAnchor, constant: WorkspaceRailMetrics.medium.padding)
+        contentTopConstraint = contentTop
+
         NSLayoutConstraint.activate([
             content.leadingAnchor.constraint(equalTo: leadingAnchor),
             content.trailingAnchor.constraint(equalTo: trailingAnchor),
-            content.centerYAnchor.constraint(equalTo: centerYAnchor),
+            contentTop,
 
             tile.topAnchor.constraint(equalTo: content.topAnchor),
             tile.centerXAnchor.constraint(equalTo: content.centerXAnchor),
@@ -124,24 +128,32 @@ internal final class WorkspaceRailCellView: NSTableCellView {
         badgeSize(forIcon: iconSize) + 2 * ConnectionStatusMarkView.rim
     }
 
-    internal static func secondaryFontSize(for primaryFontSize: CGFloat) -> CGFloat {
-        max(10, primaryFontSize - 1)
-    }
-
-    /// Every row is as tall as a two-line entry, so the pitch the scroll geometry works in stays
-    /// uniform and a connection that gains or loses its container does not move the rows below it.
-    /// The label height is measured from a label built exactly like the row's, because the line
-    /// heights NSTextField lays out differ from the font's metrics by up to a point, and a row
-    /// declared as a sum of constants left no slack for that.
-    internal static func rowHeight(for layout: WorkspaceRailMetrics.Layout) -> CGFloat {
+    // Measured from a label built like the row's: NSTextField's line height differs from the font's metrics by up
+    // to a point, and a row declared as a sum of constants left no slack for that.
+    internal static func rowHeight(
+        for layout: WorkspaceRailMetrics.Layout,
+        opensGroup: Bool = true,
+        closesGroup: Bool = true
+    ) -> CGFloat {
         let label = makeLabel()
-        label.attributedStringValue = labelValue(lines: ["Ag", "Ag"], layout: layout)
-        return 2 * layout.padding + layout.iconSize + WorkspaceRailMetrics.iconLabelGap
+        label.attributedStringValue = labelValue("Ag", layout: layout)
+        return topPadding(for: layout, opensGroup: opensGroup)
+            + (closesGroup ? layout.padding : layout.stackedPadding)
+            + layout.iconSize + WorkspaceRailMetrics.iconLabelGap
             + ceil(label.intrinsicContentSize.height)
     }
 
-    internal func configure(entry: WorkspaceRailEntry, layout: WorkspaceRailMetrics.Layout) {
+    private static func topPadding(for layout: WorkspaceRailMetrics.Layout, opensGroup: Bool) -> CGFloat {
+        opensGroup ? layout.padding : layout.stackedPadding
+    }
+
+    internal func configure(
+        entry: WorkspaceRailEntry,
+        layout: WorkspaceRailMetrics.Layout,
+        opensGroup: Bool = true
+    ) {
         self.entry = entry
+        contentTopConstraint?.constant = Self.topPadding(for: layout, opensGroup: opensGroup)
         tileWidthConstraint?.constant = layout.iconSize
         tileHeightConstraint?.constant = layout.iconSize
         tile.configure(connection: entry.connection, size: layout.iconSize)
@@ -154,7 +166,7 @@ internal final class WorkspaceRailCellView: NSTableCellView {
         }
         transactionBadge.isHidden = entry.transaction == nil
 
-        label.attributedStringValue = Self.labelValue(lines: Self.labelLines(for: entry), layout: layout)
+        label.attributedStringValue = Self.labelValue(Self.labelText(for: entry), layout: layout)
 
         let markSize = Self.markSize(forIcon: layout.iconSize)
         markWidthConstraint?.constant = markSize
@@ -206,53 +218,34 @@ internal final class WorkspaceRailCellView: NSTableCellView {
         return component
     }
 
-    private static func labelValue(
-        lines: [String],
-        layout: WorkspaceRailMetrics.Layout
-    ) -> NSAttributedString {
-        guard let primary = lines.first else { return NSAttributedString() }
-
+    private static func labelValue(_ text: String, layout: WorkspaceRailMetrics.Layout) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         paragraph.lineBreakMode = .byTruncatingMiddle
-
-        let value = NSMutableAttributedString(
-            string: primary,
+        return NSAttributedString(
+            string: text,
             attributes: [
-                .font: NSFont.systemFont(ofSize: layout.fontSize),
+                .font: layout.tileFont,
                 .foregroundColor: NSColor.labelColor,
                 .paragraphStyle: paragraph,
             ]
         )
-        guard lines.count == 2 else { return value }
-
-        value.append(NSAttributedString(
-            string: "\n\(lines[1])",
-            attributes: [
-                .font: NSFont.systemFont(ofSize: secondaryFontSize(for: layout.fontSize)),
-                .foregroundColor: NSColor.secondaryLabelColor,
-                .paragraphStyle: paragraph,
-            ]
-        ))
-        return value
     }
 
-    /// Blank is the test on both halves, not empty on one of them. A container of spaces reads as
-    /// absent and has to be treated as absent, or the row spends its second line drawing nothing and
-    /// pushes the name it exists to show off centre.
-    private static func labelLines(for entry: WorkspaceRailEntry) -> [String] {
-        let connection = singleLine(entry.connection.name)
+    // The database or schema, as tiles of one connection share its glyph; the connection's name when it has none.
+    // A container of spaces reads as none.
+    internal static func labelText(for entry: WorkspaceRailEntry) -> String {
         let container = singleLine(entry.container)
-        guard !connection.isBlank else { return container.isBlank ? [] : [container] }
-        guard !container.isBlank else { return [connection] }
-        return [connection, container]
+        guard container.isBlank else { return container }
+        let connection = singleLine(entry.connection.name)
+        return connection.isBlank ? "" : connection
     }
 
-    private static func singleLine(_ value: String) -> String {
+    internal static func singleLine(_ value: String) -> String {
         value.components(separatedBy: .newlines).joined(separator: " ")
     }
 
-    // The identity fill stays lit on the selected row: it is the one thing there the selection cannot restate.
+    // A tinted symbol on the accent selection can vanish, so the selected row takes the selected-row foreground.
     override var backgroundStyle: NSView.BackgroundStyle {
         didSet { applyTint() }
     }
@@ -274,16 +267,9 @@ internal final class WorkspaceRailCellView: NSTableCellView {
     }
 
     internal static func tooltipText(for entry: WorkspaceRailEntry) -> String {
-        let connection = entry.connection
-        var parts = [connection.name, connection.type.displayName]
-        if !connection.host.isEmpty {
-            parts.append(connection.host)
-        }
+        var parts = connectionTooltipParts(for: entry.connection)
         if !entry.container.isEmpty {
-            parts.append(entry.container)
-        }
-        if let identity = connection.identityColor {
-            parts.append(String(format: String(localized: "Color: %@"), identity.displayName))
+            parts.insert(entry.container, at: min(parts.count, serverPartsEnd(for: entry.connection)))
         }
         if let help = entry.presentation.help {
             parts.append(help)
@@ -294,15 +280,73 @@ internal final class WorkspaceRailCellView: NSTableCellView {
         return parts.joined(separator: ", ")
     }
 
+    // A connection row with several entries under it: the entries carry their own help.
+    internal static func tooltipText(forConnectionOf entry: WorkspaceRailEntry) -> String {
+        var parts = connectionTooltipParts(for: entry.connection)
+        if let help = entry.presentation.help {
+            parts.append(help)
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    // Name, engine and server, then environment and colour; a container goes after the server.
+    private static func connectionTooltipParts(for connection: DatabaseConnection) -> [String] {
+        var parts = [connection.name, connection.type.displayName]
+        if let server = serverDescription(for: connection) {
+            parts.append(server)
+        }
+        if let environment = environmentName(for: connection) {
+            parts.append(environment)
+        }
+        if let identity = connection.identityColor {
+            parts.append(String(format: String(localized: "Color: %@"), identity.displayName))
+        }
+        return parts
+    }
+
+    private static func serverPartsEnd(for connection: DatabaseConnection) -> Int {
+        serverDescription(for: connection) == nil ? 2 : 3
+    }
+
+    private static func serverDescription(for connection: DatabaseConnection) -> String? {
+        let server = connection.hostIsPlaceholder ? connection.pluginDestinationDescription : connection.host
+        guard let server, !server.isEmpty else { return nil }
+        return server
+    }
+
+    private static func environmentName(for connection: DatabaseConnection) -> String? {
+        let environment = ConnectionEnvironment.stored(in: connection.additionalFields)
+        return environment == .none ? nil : environment.displayName
+    }
+
     internal static func voiceOverLabel(for entry: WorkspaceRailEntry) -> String {
         var parts = [entry.connection.name, entry.connection.type.displayName]
         if !entry.container.isEmpty {
             parts.append(String(format: containerFormat(for: entry.containerTarget), entry.container))
         }
+        if let environment = environmentName(for: entry.connection) {
+            parts.append(environment)
+        }
         parts.append(entry.presentation.accessibilityStatus)
         if let transaction = entry.transaction {
             parts.append(transactionSpoken(for: transaction))
         }
+        if let identity = entry.connection.identityColor {
+            parts.append(String(format: String(localized: "color %@"), identity.displayName))
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    internal static func voiceOverLabel(forConnectionOf entry: WorkspaceRailEntry, entryCount: Int) -> String {
+        var parts = [entry.connection.name, entry.connection.type.displayName]
+        if let environment = environmentName(for: entry.connection) {
+            parts.append(environment)
+        }
+        parts.append(entry.presentation.accessibilityStatus)
+        let format = entry.containerTarget == .schema
+            ? String(localized: "%lld schemas open")
+            : String(localized: "%lld databases open")
+        parts.append(String(format: format, Int64(entryCount)))
         if let identity = entry.connection.identityColor {
             parts.append(String(format: String(localized: "color %@"), identity.displayName))
         }

@@ -707,7 +707,35 @@ fn destinations_scripts_and_allowlists_wait_and_names_apply() {
     }
     assert_eq!(connection.class("password_source"), Class::DeviceOnly);
     assert_eq!(schema(Kind::LibraryConnection).class("startupCommands"), Class::Dropped);
-    assert_eq!(schema(Kind::LibraryConnection).class("tunnelCommand"), Class::Dropped);
+}
+
+// 0126: a team's tunnel preset waits member by member; its command line and executable never come from a team.
+#[test]
+fn a_team_tunnel_preset_waits_member_by_member_and_its_command_and_executable_are_dropped() {
+    let library = schema(Kind::LibraryConnection);
+    let tunnel = library.field("tunnelCommand").expect("the tunnel member");
+    let members = nested(&tunnel.ty).expect("an object");
+    let class = |key: &str| members.iter().find(|field| field.key == key).map(|field| field.class);
+
+    assert_eq!(tunnel.class, Class::Approval(Approval::Always));
+    for key in [
+        "method",
+        "kubernetesNamespace",
+        "kubernetesResource",
+        "kubernetesContext",
+        "awsTargetKind",
+        "awsTarget",
+        "awsTagKey",
+        "awsTagValue",
+        "awsProfile",
+        "awsRegion",
+    ] {
+        assert_eq!(class(key), Some(Class::Approval(Approval::Always)), "{key}");
+    }
+    for key in ["command", "executablePath"] {
+        assert_eq!(class(key), Some(Class::Dropped), "{key}");
+    }
+    assert_eq!(members.len(), 12);
 }
 
 // A driver's field takes the class its driver declares; a team drops scripts on pull (0051, What syncs).

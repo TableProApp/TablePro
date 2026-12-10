@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use tablepro_core::column::ResultColumn;
 use tablepro_core::{
-    DriverError, ErrorCategory, LossPhase, ResultEvent, ResultSink, RowBatch, RowLimit, RunEnd, RunOptions, RunSummary,
-    SinkFlow, TimeoutPhase, TransactionState, Truncation, UserSql, Value, deadline_elapsed,
+    DriverError, ErrorCategory, LossPhase, ResultBatch, ResultEvent, ResultSink, RowLimit, RunEnd, RunOptions,
+    RunSummary, SinkFlow, TimeoutPhase, TransactionState, Truncation, UserSql, Value, deadline_elapsed,
 };
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -85,7 +85,7 @@ impl EditorRun {
                     continue;
                 }
                 () = stop.gave_up(), if stop.fired.is_some() => {
-                    break stop.end(None);
+                    break Ok(stop.end(None));
                 }
             };
             match event {
@@ -96,13 +96,13 @@ impl EditorRun {
                         // The rest of the result is not wanted, so the read
                         // stops on the server before its body is dropped.
                         self.kill(query_id).await;
-                        break stop.fired.map_or(RunEnd::Completed, |_| stop.end(None));
+                        break Ok(stop.fired.map_or(RunEnd::Completed, |_| stop.end(None)));
                     }
                 }
                 Ok(ReadEvent::End) => {
                     self.lingering.ended(query_id);
                     emitter.finish(reader.has_result_set(), reader.written_rows()).await;
-                    break stop.fired.map_or(RunEnd::Completed, |_| stop.end(None));
+                    break Ok(stop.fired.map_or(RunEnd::Completed, |_| stop.end(None)));
                 }
                 // The server refused the query because the session still
                 // runs one it stopped, which the wait above did not see
@@ -111,16 +111,16 @@ impl EditorRun {
                     if let Some(previous) = previous {
                         self.lingering.left(previous);
                     }
-                    return Err(DriverError::EditorSessionBusy);
+                    break Err(DriverError::EditorSessionBusy);
                 }
                 Err(error) if stop.fired.is_some() => {
                     if ended_on_server(&error) {
                         self.lingering.ended(query_id);
                     }
-                    break stop.end(Some(&error));
+                    break Ok(stop.end(Some(&error)));
                 }
                 Err(error) if lost(&error) => {
-                    return Err(DriverError::ConnectionLost {
+                    break Err(DriverError::ConnectionLost {
                         during: LossPhase::Statement,
                     });
                 }
@@ -128,28 +128,30 @@ impl EditorRun {
                 // tab built up there; carrying on in a new one would hide
                 // that.
                 Err(error) if server_code(&error) == Some(code::SESSION_NOT_FOUND) => {
-                    return Err(DriverError::ConnectionLost {
+                    break Err(DriverError::ConnectionLost {
                         during: LossPhase::Idle,
                     });
                 }
                 Err(DriverError::Timeout {
                     phase: TimeoutPhase::Statement,
                     server_cancelled,
-                }) => break RunEnd::TimedOut { server_cancelled },
+                }) => break Ok(RunEnd::TimedOut { server_cancelled }),
                 Err(error) if unreadable(&error) => {
                     // The server is still sending what the driver could not
                     // read, so the query is stopped there before its body
                     // is dropped.
                     self.kill(query_id).await;
-                    break RunEnd::Failed(error);
+                    break Ok(RunEnd::Failed(error));
                 }
-                Err(error) => break RunEnd::Failed(error),
+                Err(error) => break Ok(RunEnd::Failed(error)),
             }
             if emitter.consumer_gone && stop.fired.is_none() {
                 self.fire(&mut stop, Interrupt::ConsumerGone, query_id);
             }
         };
-        Ok(summary(started, end))
+        // Rows read before an error or a stop still go, in a set that gets no end.
+        emitter.flush().await;
+        end.map(|end| summary(started, end))
     }
 
     /// Wait for the query an earlier run stopped to end. The wait is the
@@ -343,7 +345,7 @@ impl Stop {
 struct Emitter {
     sink: Box<dyn ResultSink>,
     limit: RowLimit,
-    batch: RowBatch,
+    batch: ResultBatch,
     retained: u64,
     consumer_gone: bool,
 }
@@ -353,13 +355,14 @@ impl Emitter {
         Self {
             sink,
             limit,
-            batch: RowBatch::new(),
+            batch: ResultBatch::new(0),
             retained: 0,
             consumer_gone: false,
         }
     }
 
     async fn start(&mut self, columns: Arc<[ResultColumn]>) {
+        self.batch = ResultBatch::new(columns.len());
         self.send(ResultEvent::ResultSetStarted { columns }).await;
     }
 
@@ -369,7 +372,7 @@ impl Emitter {
         if self.retained >= self.limit.get() {
             return true;
         }
-        let full = self.batch.push(row);
+        let full = self.batch.push_row(row);
         self.retained += 1;
         if full {
             self.flush().await;
@@ -463,6 +466,28 @@ mod tests {
         (format!("http://{address}"), heads, answering)
     }
 
+    // Answers each request with a result's head and first rows, then closes the connection before the body's end.
+    async fn cut_off_route(body: &'static [u8]) -> (String, JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a listener");
+        let address = listener.local_addr().expect("an address");
+        let answering = tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut request = Vec::new();
+                let mut chunk = [0; 4096];
+                while !request.windows(4).any(|end| end == b"\r\n\r\n") {
+                    match socket.read(&mut chunk).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => request.extend_from_slice(&chunk[..read]),
+                    }
+                }
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len() + 1_000);
+                let _ = socket.write_all(head.as_bytes()).await;
+                let _ = socket.write_all(body).await;
+            }
+        });
+        (format!("http://{address}"), answering)
+    }
+
     /// A route that takes every request and never answers one.
     async fn silent_route() -> (clickhouse::Client, JoinHandle<()>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a listener");
@@ -485,6 +510,17 @@ mod tests {
     }
 
     struct Discard;
+
+    #[derive(Clone, Default)]
+    struct Kept(Arc<Mutex<Vec<ResultEvent>>>);
+
+    #[async_trait]
+    impl ResultSink for Kept {
+        async fn accept(&mut self, event: ResultEvent) -> SinkFlow {
+            self.0.lock().unwrap_or_else(PoisonError::into_inner).push(event);
+            SinkFlow::Continue
+        }
+    }
 
     #[async_trait]
     impl ResultSink for Discard {
@@ -539,6 +575,56 @@ mod tests {
             "the run waited past the grace for a query the server never ended"
         );
         silent.abort();
+    }
+
+    #[tokio::test]
+    async fn rows_read_before_the_response_failed_still_go_in_a_set_with_no_end() {
+        let (url, answering) = cut_off_route(b"[\"n\"]\n[\"UInt8\"]\n[1]\n[2]\n").await;
+        let run = EditorRun {
+            session: clickhouse::Client::default().with_url(url),
+            control: closed_route(),
+            statement_timeout: None,
+            bounds_on_server: false,
+            grace: Duration::from_millis(200),
+            shutdown: CancellationToken::new(),
+            lingering: Arc::new(LingeringQuery::default()),
+        };
+        let kept = Kept::default();
+
+        let running = run.run(
+            UserSql::new("SELECT 1"),
+            RunOptions::new(CancellationToken::new()),
+            Box::new(kept.clone()),
+        );
+        let outcome = tokio::time::timeout(Duration::from_secs(10), running)
+            .await
+            .expect("the run ended");
+
+        let events = kept.0.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let rows: Vec<Vec<Value>> = events
+            .iter()
+            .filter_map(|event| match event {
+                ResultEvent::Rows(batch) => Some(batch.rows().collect::<Vec<_>>()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        assert!(
+            !matches!(&outcome, Ok(summary) if summary.end == RunEnd::Completed),
+            "{outcome:?}"
+        );
+        assert!(
+            matches!(events.first(), Some(ResultEvent::ResultSetStarted { .. })),
+            "{events:?}"
+        );
+        assert_eq!(rows, [[Value::Int(1)], [Value::Int(2)]]);
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, ResultEvent::ResultSetFinished { .. })),
+            "{events:?}"
+        );
+        answering.abort();
     }
 
     #[tokio::test]

@@ -220,21 +220,48 @@ struct StructureDefinitionEditorTests {
         try await waitUntil { editor.adapter(for: .columns).model.configuration.isEditable }
     }
 
-    @Test("A collapsed section stays collapsed for the next table")
-    func collapsedSectionsPersist() {
+    @Test("Switching sections clears the selection left behind, so the inspector names what is on screen")
+    func switchingSectionsClearsTheOldSelection() {
         let editor = makeEditor()
-        editor.setExpanded(.indexes, false)
+        editor.adapter(for: .columns).select(entities: [id(of: "status", in: editor)])
+        #expect(editor.inspectorTarget == .entity(.columns, id(of: "status", in: editor)))
 
-        #expect(!makeEditor().isExpanded(.indexes))
+        editor.show(.indexes)
+
+        #expect(editor.inspectorTarget == .table)
+        #expect(editor.commandSection == .indexes)
     }
 
-    @Test("A filter shows a collapsed section's matches")
-    func filterExpandsCollapsedSections() {
+    @Test("A read-only pane shows no section, which leaves the table in the inspector")
+    func readOnlyPaneShowsTheTable() {
         let editor = makeEditor()
-        editor.setExpanded(.columns, false)
+        editor.adapter(for: .columns).select(entities: [id(of: "status", in: editor)])
+
+        editor.show(nil)
+
+        #expect(editor.inspectorTarget == .table)
+        #expect(editor.shownSection == nil)
+    }
+
+    @Test("Revealing a definition brings its section on screen")
+    func revealShowsTheSection() throws {
+        let editor = makeEditor()
+        var shown: [StructureSection] = []
+        editor.showSection = { shown.append($0) }
+        let index = try #require(editor.manager.workingIndexes.first)
+
+        editor.reveal(section: .indexes, entity: index.id)
+
+        #expect(shown == [.indexes])
+        #expect(editor.shownSection == .indexes)
+        #expect(editor.inspectorTarget == .entity(.indexes, index.id))
+    }
+
+    @Test("A filter narrows the section on screen")
+    func filterNarrowsTheSection() {
+        let editor = makeEditor()
         editor.searchText = "stat"
 
-        #expect(editor.isExpanded(.columns))
         #expect(editor.adapter(for: .columns).visibleRowCount == 1)
     }
 
@@ -326,5 +353,44 @@ struct StructureDefinitionPasteTests {
 
         manager.undo()
         #expect(manager.workingColumns.count == 2)
+    }
+
+    @Test("Pasting under a filter that hides the pasted columns clears it and selects them, as Add does")
+    func pasteRevealsHiddenRows() throws {
+        let suite = try EphemeralDefaults()
+        let manager = StructureChangeManager()
+        manager.loadSchema(
+            tableName: "t",
+            columns: [
+                ColumnInfo(name: "id", dataType: "INT", isNullable: false, isPrimaryKey: false,
+                           defaultValue: nil, extra: nil, charset: nil, collation: nil, comment: nil),
+                ColumnInfo(name: "email", dataType: "TEXT", isNullable: true, isPrimaryKey: false,
+                           defaultValue: nil, extra: nil, charset: nil, collation: nil, comment: nil)
+            ],
+            indexes: [],
+            foreignKeys: [],
+            primaryKey: []
+        )
+        let editor = StructureDefinitionEditor(
+            manager: manager,
+            context: .newTable(connection: TestFixtures.makeConnection(type: .postgresql), databaseName: "db", schemaName: nil),
+            defaults: suite.defaults
+        )
+        editor.refresh()
+        let adapter = editor.adapter(for: .columns)
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("structure-paste-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let email = try #require(manager.workingColumns.last)
+        adapter.copyRows([adapter.rowID(forEntity: email.id)], to: pasteboard)
+        editor.searchText = "id"
+        #expect(adapter.model.rowCount == 1)
+
+        adapter.pasteRows(from: pasteboard)
+
+        let pasted = try #require(manager.workingColumns.last)
+        #expect(pasted.id != email.id)
+        #expect(editor.searchText.isEmpty)
+        #expect(adapter.model.displayIndex(of: adapter.rowID(forEntity: pasted.id)) != nil)
+        #expect(adapter.selectedEntityIDs == [pasted.id])
     }
 }

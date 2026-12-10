@@ -27,6 +27,7 @@ mod pgbouncer;
 mod read_only;
 mod round_trip;
 mod slow_route;
+mod stream_bound;
 mod support;
 mod tls;
 mod value_corpus;

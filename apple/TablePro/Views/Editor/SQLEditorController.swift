@@ -33,6 +33,10 @@ struct SQLEditorInput {
     var onRunStatement: ((String, Int) -> Bool)?
     // A tab runs one thing at a time, so the gutter's run controls go dim for the length of a query.
     var isExecuting = false
+    // The context menu's Run and Explain, aimed at the click; nil Explain hides it on an engine with no plan.
+    var canRunQuery: (() -> Bool)?
+    var onRunTarget: ((AIQueryTarget) -> Void)?
+    var onExplainTarget: ((AIQueryTarget) -> Void)?
     var currentAIAvailability: (() -> AIQueryActionAvailability)?
     var onAIAction: ((AIQueryAction, AIQueryTarget) -> Void)?
     var onSaveAsFavorite: ((String) -> Void)?
@@ -204,6 +208,9 @@ final class SQLEditorController {
         coordinator.onSelectAdjacentTab = input.onSelectAdjacentTab
         coordinator.tabCount = input.tabCount
         coordinator.onRunStatement = input.onRunStatement
+        coordinator.canRunQuery = input.canRunQuery
+        coordinator.onRunTarget = input.onRunTarget
+        coordinator.onExplainTarget = input.onExplainTarget
         coordinator.setStatementRunControlsEnabled(!input.isExecuting)
         coordinator.setStatementHighlightEnabled(AppSettingsManager.shared.editor.highlightCurrentStatement)
         coordinator.currentAIAvailability = input.currentAIAvailability

@@ -324,8 +324,8 @@ struct ThemeEditorWindowTests {
         #expect(ThemePreviewGridSample.configuration.overridesValueColorSetting)
 
         let boolean = try #require(rows.columnTypes.firstIndex { $0.isBooleanType })
-        #expect(Set(rows.rows.map { $0.values[boolean] }) == [.text("true"), .text("false")])
-        #expect(rows.rows.contains { $0.values.contains(.null) })
+        #expect(Set((0..<rows.count).map { rows.value(at: $0, column: boolean) }) == [.text("true"), .text("false")])
+        #expect((0..<rows.count).contains { rows.materializedRow(at: $0)!.values.contains(.null) })
 
         let marked = [
             ThemePreviewGridSample.selectedRow,
@@ -335,7 +335,7 @@ struct ThemeEditorWindowTests {
         ]
         #expect(Set(marked).count == marked.count)
         #expect(marked.allSatisfy { rows.rows.indices.contains($0) })
-        let modified = rows.rows[ThemePreviewGridSample.modifiedRow].values[ThemePreviewGridSample.modifiedColumn]
+        let modified = rows.value(at: ThemePreviewGridSample.modifiedRow, column: ThemePreviewGridSample.modifiedColumn)
         #expect(modified != .null)
     }
 
@@ -395,7 +395,8 @@ struct ThemeEditorWindowTests {
         let null = DataGridSettings.default.nullDisplay
         let rows = ThemePreviewGridSample.tableRows
         for (index, column) in ThemePreviewGridSample.columns.enumerated() where !column.type.isUUIDType {
-            for row in rows.rows {
+            for position in 0..<rows.count {
+                let row = rows.materializedRow(at: position)!
                 let shown = CellDisplayFormatter.format(row.values[index], columnType: column.type) ?? null
                 let width = (shown as NSString).size(withAttributes: [.font: font]).width
                     + 2 * DataGridMetrics.cellHorizontalInset

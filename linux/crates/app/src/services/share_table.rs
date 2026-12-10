@@ -5,7 +5,7 @@ use tablepro_core::browse::{DeclaredPrecisionSink, ExportFields, ExportRequest, 
 use tablepro_core::column::ResultColumn;
 use tablepro_core::export::ResultExtent;
 use tablepro_core::meta::{RowIdentity, TableRef};
-use tablepro_core::{ColumnInfo, FilterSet, ReadStatement, ResultEvent, ResultSink, SinkFlow, Value};
+use tablepro_core::{ColumnInfo, FilterSet, ReadStatement, ResultBatch, ResultEvent, ResultSink, SinkFlow, Value};
 use tablepro_session::{OperationError, OperationKind, Session};
 
 use super::grid::RowSnapshot;
@@ -29,7 +29,8 @@ pub struct TableShare {
 #[derive(Default)]
 struct Collected {
     columns: Option<Arc<[ResultColumn]>>,
-    rows: Vec<Vec<Value>>,
+    batches: Vec<ResultBatch>,
+    rows: usize,
     full: bool,
 }
 
@@ -86,13 +87,11 @@ impl TableShare {
         let columns: Arc<[ResultColumn]> = shown.iter().map(|index| read[*index].clone()).collect();
         let full = collected.full;
         let rows: Vec<RowSnapshot> = collected
-            .rows
-            .into_iter()
-            .map(|row| {
-                let cells: Vec<Value> = shown
-                    .iter()
-                    .map(|index| row.get(*index).cloned().unwrap_or(Value::Null))
-                    .collect();
+            .batches
+            .iter()
+            .flat_map(|batch| (0..batch.len()).map(move |row| (batch, row)))
+            .map(|(batch, row)| {
+                let cells: Vec<Value> = shown.iter().map(|index| batch.value(row, *index)).collect();
                 RowSnapshot::new(cells.into(), Vec::new())
             })
             .collect();
@@ -120,13 +119,16 @@ impl ResultSink for FirstRows {
         match event {
             ResultEvent::ResultSetStarted { columns } if state.columns.is_none() => state.columns = Some(columns),
             ResultEvent::ColumnsResolved { set_index: 0, columns } => state.columns = Some(columns),
-            ResultEvent::Rows(rows) => {
-                let room = self.max_rows.saturating_sub(state.rows.len());
-                state.rows.extend(rows.into_iter().take(room));
+            ResultEvent::Rows(mut batch) => {
+                batch.truncate(self.max_rows.saturating_sub(state.rows));
+                state.rows += batch.len();
+                if !batch.is_empty() {
+                    state.batches.push(batch);
+                }
             }
             _ => {}
         }
-        if state.rows.len() >= self.max_rows {
+        if state.rows >= self.max_rows {
             state.full = true;
             return SinkFlow::ConsumerGone;
         }
@@ -177,7 +179,7 @@ mod tests {
             .collect();
         vec![
             ResultEvent::ResultSetStarted { columns },
-            ResultEvent::Rows(
+            ResultEvent::Rows(ResultBatch::from_rows(
                 (0..rows)
                     .map(|row| {
                         vec![
@@ -187,7 +189,7 @@ mod tests {
                         ]
                     })
                     .collect(),
-            ),
+            )),
             ResultEvent::ResultSetFinished {
                 retained: rows as u64,
                 total_rows: Some(rows as u64),

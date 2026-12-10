@@ -14,6 +14,11 @@ extension MainContentCoordinator {
     }
 
     func safeModePromptDidChange(wasShowing: Bool) {
+        if wasShowing, !isShowingSafeModePrompt, !safeModePromptLoweredWaiters.isEmpty {
+            let waiters = safeModePromptLoweredWaiters
+            safeModePromptLoweredWaiters = []
+            waiters.forEach { $0.resume() }
+        }
         guard wasShowing, !isShowingSafeModePrompt, tableLoadTurnedAwayByPrompt != nil else { return }
         // Once the run that lowered it has started, so a load it starts itself is not asked for twice.
         Task { @MainActor [weak self] in self?.retryTableLoadTurnedAwayByPrompt() }

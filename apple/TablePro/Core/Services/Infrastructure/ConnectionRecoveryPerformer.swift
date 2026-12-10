@@ -1,4 +1,5 @@
 import AppKit
+import TableProUIModels
 
 internal struct PendingConnectionRecovery {
     let action: ConnectionRecoveryAction
@@ -21,17 +22,11 @@ internal enum ConnectionRecoveryPerformer {
         for connection: DatabaseConnection,
         opener: WindowOpener = .shared
     ) {
-        switch action {
-        case .installPlugin:
-            WelcomeRouter.shared.routePluginInstall(connection)
-        case .openPluginSettings(let pluginId):
-            opener.openSettings(revealingPlugin: pluginId)
-        case .editConnection:
-            // A connect refused over its own settings (an SSL mode the driver lacks, an extension) shows as an issue there.
-            opener.openConnectionForm(editing: connection.id, facet: .firstIssue)
-        case .openLocalNetworkSettings:
-            guard let url = localNetworkSettingsURL else { return }
-            NSWorkspace.shared.open(url)
-        }
+        RecoveryActionPerformer.perform(RecoveryAction(action), connection: connection, opener: opener)
+    }
+
+    internal static func openLocalNetworkSettings() {
+        guard let url = localNetworkSettingsURL else { return }
+        NSWorkspace.shared.open(url)
     }
 }

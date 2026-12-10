@@ -58,36 +58,17 @@ struct ImportFromAWSSheet: View {
         .onAppear { preselectProfileRegion() }
     }
 
+    // Nothing found and a failed discovery both lead back to the regions, the one thing to change.
     private func messageView(_ message: String, symbol: String, notice: String?) -> some View {
-        VStack(spacing: 12) {
-            Spacer()
-            Image(systemName: symbol)
-                .font(.title)
-                .foregroundStyle(.secondary)
-            Text(verbatim: message)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
-            if let notice {
-                Text(verbatim: notice)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(3)
-                    .padding(.horizontal)
-                    .help(notice)
-            }
-            Spacer()
-            HStack {
-                Button(String(localized: "Back")) { step = .configure }
-                    .keyboardShortcut(.cancelAction)
-                Spacer()
-                Button(String(localized: "Done")) { onCancel() }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-            }
-            .padding(12)
-        }
+        StatePane(.empty(PaneState.Empty(
+            title: message,
+            message: notice,
+            systemImage: symbol,
+            primary: PaneAction(String(localized: "Change Regions"), identifier: "aws-import-change-regions") {
+                step = .configure
+            },
+            secondary: [PaneAction(String(localized: "Done"), identifier: "aws-import-done") { onCancel() }]
+        )))
     }
 
     private var emptyMessage: String {

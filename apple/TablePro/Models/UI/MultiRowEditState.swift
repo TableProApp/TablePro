@@ -25,7 +25,8 @@ struct FieldEditState: Identifiable {
     var isBinaryValue: Bool = false
 
     var isPrimaryKey: Bool = false
-    var isForeignKey: Bool = false
+    var foreignKey: ForeignKeyInfo?
+    var isForeignKey: Bool { foreignKey != nil }
 
     // Resolved once: it costs a JSONSerialization and a PHP-serialized parse, and view bodies re-parsed it on every hover.
     var resolvedEditor: FieldEditorKind?
@@ -83,6 +84,15 @@ struct FieldEditState: Identifiable {
             return pendingValue
         }
     }
+
+    // The key a Go to jump looks up: the one value every selected row holds, never NULL, DEFAULT or SQL to be written.
+    // Not a binary key: the follow compares text, so the bytes read as Latin-1 match no row.
+    var followedForeignKeyValue: String? {
+        guard foreignKey != nil, !isBinaryValue, !hasMultipleValues, !isAbsent, !isUnloaded,
+              !isPendingNull, !isPendingDefault, !isPendingExpression, !isPendingRemoval,
+              let value = pendingValue ?? originalValue, !value.isEmpty else { return nil }
+        return value
+    }
 }
 
 enum FieldEditContinuity {
@@ -108,6 +118,14 @@ struct InspectorDetachedTarget: Equatable {
     let columnName: String
     let rowIDs: [RowID]
     let rowsAsRead: [[PluginCellValue]]
+    var origin = ValueEditOrigin(table: nil, columns: [])
+}
+
+enum InspectorStagingAvailability: Equatable {
+    case open
+    // Saving or running: the rows are about to be replaced, so an edit waits rather than lands on them.
+    case busy
+    case gone
 }
 
 @MainActor
@@ -115,6 +133,9 @@ protocol InspectorDetachedStaging: AnyObject {
     // Nil once the tab cannot take an edit, or a row is gone or deleted.
     func holdInspectorRows(tabId: UUID, columnIndex: Int, rowIDs: [RowID]) -> InspectorDetachedTarget?
     func stageDetachedInspectorEdit(_ text: String, to target: InspectorDetachedTarget)
+    // The target's records where a reload put them, nil once any of them is gone.
+    func relocateInspectorRows(_ target: InspectorDetachedTarget) -> InspectorDetachedTarget?
+    func inspectorStagingAvailability(tabId: UUID) -> InspectorStagingAvailability
 }
 
 @MainActor
@@ -183,7 +204,7 @@ final class MultiRowEditState: ObservableObject {
         columnTypes: [ColumnType],
         externallyModifiedColumns: Set<Int> = [],
         primaryKeyColumns: Set<String> = [],
-        foreignKeyColumns: Set<String> = [],
+        foreignKeys: [String: ForeignKeyInfo] = [:],
         serverOwnedColumns: Set<String> = [],
         nonNullableColumns: Set<String> = [],
         serverAssignedColumns: Set<String> = [],
@@ -286,7 +307,7 @@ final class MultiRowEditState: ObservableObject {
                 isJson: isJson,
                 isBinaryValue: binaryColumns.contains(colIndex),
                 isPrimaryKey: primaryKeyColumns.contains(columnName),
-                isForeignKey: foreignKeyColumns.contains(columnName),
+                foreignKey: foreignKeys[columnName],
                 isServerOwned: serverOwnedColumns.contains(columnName) || isUnloaded,
                 isNullable: !nonNullableColumns.contains(columnName),
                 serverAssignsValue: serverAssignedColumns.contains(columnName),
@@ -308,7 +329,7 @@ final class MultiRowEditState: ObservableObject {
                 newField.editorID = preservedEditorID
             }
             // Same display format as the grid, or a column set to JSON or PHP-serialized opened a plain text field here.
-            newField.resolvedEditor = FieldEditorResolver.resolve(
+            newField.resolvedEditor = EditorKindResolver.resolve(
                 for: columnTypeEnum,
                 isLongText: isLongText,
                 originalValue: originalValue,
@@ -353,7 +374,7 @@ final class MultiRowEditState: ObservableObject {
         revealsInvisibleCharacters = reveals
         for index in fields.indices {
             let field = fields[index]
-            let resolved = FieldEditorResolver.resolve(
+            let resolved = EditorKindResolver.resolve(
                 for: field.columnTypeEnum,
                 isLongText: field.isLongText,
                 originalValue: field.originalValue,
@@ -405,7 +426,8 @@ final class MultiRowEditState: ObservableObject {
         }
     }
 
-    func updateField(at index: Int, value: String?) {
+    // A field folds its typing into one undo step; a value window stages once per close or Command-S, each its own step.
+    func updateField(at index: Int, value: String?, continuity: FieldEditContinuity = .typing) {
         guard index < fields.count else { return }
         let hadPendingEdit = fields[index].hasEdit
         let original = fields[index].originalValue
@@ -421,9 +443,9 @@ final class MultiRowEditState: ObservableObject {
         fields[index].pendingValue = pending
         // The field keeps its empty text while staging NULL; the NULL pill would take it away mid-typing.
         if let expression {
-            onFieldExpressionChanged?(index, expression, .typing)
+            onFieldExpressionChanged?(index, expression, continuity)
         } else if let staged {
-            onFieldChanged?(index, staged, .typing)
+            onFieldChanged?(index, staged, continuity)
         } else if hadPendingEdit {
             // originalValue nil is a stored NULL, disagreeing rows or a missing field; one value wrote NULL into every row.
             let absentRows = configuredAbsentRows(atColumn: index)
@@ -431,7 +453,7 @@ final class MultiRowEditState: ObservableObject {
             if fields[index].hasMultipleValues || !absentRows.isEmpty || !expressionRows.isEmpty {
                 onFieldReverted?(index, configuredValues(atColumn: index), absentRows, expressionRows)
             } else {
-                onFieldChanged?(index, storedCell(original, atColumn: index), .typing)
+                onFieldChanged?(index, storedCell(original, atColumn: index), continuity)
             }
         }
     }
@@ -482,7 +504,7 @@ final class MultiRowEditState: ObservableObject {
         else { return false }
         if tabId == target.tabId, rowIDs == target.rowIDs, columns[safe: target.columnIndex] == target.columnName,
            fields.indices.contains(target.columnIndex) {
-            updateField(at: target.columnIndex, value: value)
+            updateField(at: target.columnIndex, value: value, continuity: .discrete)
         } else {
             stager.stageDetachedInspectorEdit(value, to: target)
         }

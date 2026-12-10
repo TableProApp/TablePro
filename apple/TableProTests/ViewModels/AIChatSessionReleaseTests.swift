@@ -72,7 +72,7 @@ struct AIChatSessionReleaseTests {
         let conversationId = try #require(vm.activeConversationID)
         try await waitUntil { session.title == "Which orders shipped late?" }
 
-        registry.stopSession(id: session.id)
+        registry.stopSessions(for: connection.id)
         await Self.afterQueuedMainWork()
 
         #expect(vm.messages.isEmpty)
@@ -110,7 +110,7 @@ struct AIChatSessionReleaseTests {
         vm.messages = Self.turns("Which orders shipped late?", "Twelve.")
         vm.persistCurrentConversation()
         let conversationId = try #require(vm.activeConversationID)
-        registry.stopSession(id: session.id)
+        registry.stopSessions(for: connection.id)
 
         session.resume()
         registry.setDisplayedSession(session.id, for: connection.id)
@@ -444,5 +444,25 @@ struct AIChatSessionReleaseTests {
 
         await storage.delete(earlier.id)
         await storage.delete(elsewhere.id)
+    }
+
+    // Clearing the transcript alone left the reply running, with a card nobody could answer.
+    @Test("Deleting the open conversation ends its reply")
+    func deletingTheOpenConversationEndsItsReply() async {
+        let viewModel = AIChatViewModel()
+        let id = UUID()
+        viewModel.activeConversationID = id
+        viewModel.messages = Self.turns("Which orders shipped late?")
+        let reply = Task<Void, Never> { try? await Task.sleep(for: .seconds(60)) }
+        viewModel.streamingTask = reply
+        viewModel.streamingState = .streaming(assistantID: UUID())
+
+        viewModel.deleteConversation(id)
+
+        #expect(reply.isCancelled)
+        #expect(viewModel.activeConversationID == nil)
+        #expect(viewModel.messages.isEmpty)
+        #expect(!viewModel.isBusy)
+        await storage.delete(id)
     }
 }

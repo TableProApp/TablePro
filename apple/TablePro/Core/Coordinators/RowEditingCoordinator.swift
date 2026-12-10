@@ -237,8 +237,10 @@ final class RowEditingCoordinator: ObservableObject {
     }
 
     private static func sampleText(atColumn index: Int, in tableRows: TableRows) -> String? {
-        for row in tableRows.rows where row.values.indices.contains(index) {
-            if case .text(let text) = row.values[index], row.values[index] != .columnDefault { return text }
+        guard index >= 0, index < tableRows.columns.count else { return nil }
+        for position in 0..<tableRows.count {
+            let value = tableRows.value(at: position, column: index)
+            if case .text(let text) = value, value != .columnDefault { return text }
         }
         return nil
     }
@@ -298,7 +300,7 @@ final class RowEditingCoordinator: ObservableObject {
 
     // A claimed execution or a landing save replaces the rows, which clears anything staged on them meanwhile.
     func holdInspectorRows(tabId: UUID, columnIndex: Int, rowIDs: [RowID]) -> InspectorDetachedTarget? {
-        guard !rowIDs.isEmpty, parent.tabManager.tabs.contains(where: { $0.id == tabId }),
+        guard !rowIDs.isEmpty, let tab = parent.tabManager.tabs.first(where: { $0.id == tabId }),
               !isSaving(tabId: tabId), !parent.tabExecution.isExecuting(tabId) else { return nil }
         let tableRows = parent.tabSessionRegistry.tableRows(for: tabId)
         guard tableRows.columns.indices.contains(columnIndex) else { return nil }
@@ -306,9 +308,10 @@ final class RowEditingCoordinator: ObservableObject {
         var rowsAsRead: [[PluginCellValue]] = []
         rowsAsRead.reserveCapacity(rowIDs.count)
         for rowID in rowIDs {
-            guard let storageRow = tableRows.index(of: rowID), !changeManager.isRowDeleted(rowID) else { return nil }
+            guard let storageRow = tableRows.index(of: rowID), !changeManager.isRowDeleted(rowID),
+                  let materialized = tableRows.materializedRow(at: storageRow) else { return nil }
             // As read, so staged edits keep the hold; an inserted row's id names it alone.
-            let current = Array(tableRows.rows[storageRow].values)
+            let current = Array(materialized.values)
             rowsAsRead.append(
                 rowID.isInserted ? [] : changeManager.pending.imageAsRead(ofRow: rowID, current: current, absentColumns: []).row
             )
@@ -318,8 +321,43 @@ final class RowEditingCoordinator: ObservableObject {
             columnIndex: columnIndex,
             columnName: tableRows.columns[columnIndex],
             rowIDs: rowIDs,
-            rowsAsRead: rowsAsRead
+            rowsAsRead: rowsAsRead,
+            origin: ValueEditOrigin(table: tab.valueEditTable, columns: tableRows.columns)
         )
+    }
+
+    // A reload hands row ids out by position, so each record is found again by its key, or on a table without one by
+    // every value it was read with.
+    func relocateInspectorRows(_ target: InspectorDetachedTarget) -> InspectorDetachedTarget? {
+        guard let tab = parent.tabManager.tabs.first(where: { $0.id == target.tabId }) else { return nil }
+        let tableRows = parent.tabSessionRegistry.tableRows(for: target.tabId)
+        guard ValueEditOrigin(table: tab.valueEditTable, columns: tableRows.columns) == target.origin,
+              let columnIndex = tableRows.columns.firstIndex(of: target.columnName) else { return nil }
+        let keyColumns = parent.changeManager(forTab: target.tabId).primaryKeyColumns.compactMap {
+            tableRows.columns.firstIndex(of: $0)
+        }
+        var rowIDs: [RowID] = []
+        for (rowID, asRead) in zip(target.rowIDs, target.rowsAsRead) {
+            switch ValueEditRowLocator.locate(
+                rowID: rowID,
+                values: ContiguousArray(asRead),
+                in: tableRows,
+                keyColumns: keyColumns
+            ) {
+            case .unchanged:
+                rowIDs.append(rowID)
+            case .moved(let row):
+                rowIDs.append(row.id)
+            case .gone:
+                return nil
+            }
+        }
+        return holdInspectorRows(tabId: target.tabId, columnIndex: columnIndex, rowIDs: rowIDs)
+    }
+
+    func inspectorStagingAvailability(tabId: UUID) -> InspectorStagingAvailability {
+        guard parent.tabManager.tabs.contains(where: { $0.id == tabId }) else { return .gone }
+        return isSaving(tabId: tabId) || parent.tabExecution.isExecuting(tabId) ? .busy : .open
     }
 
     // Read from the target's own tab: the selected one may be another table with other column types.
@@ -342,11 +380,11 @@ final class RowEditingCoordinator: ObservableObject {
         } else {
             return
         }
-        // A value window commits per keystroke like its field, so its typing folds into one undo step the same way.
+        // A value window stages once per close or Command-S, so each is its own undo step.
         stageInspectorEdits(
             valuesByRow: Dictionary(target.rowIDs.map { ($0, value) }, uniquingKeysWith: { first, _ in first }),
             columnIndex: columnIndex,
-            continuity: .typing,
+            continuity: .discrete,
             expressionRowIDs: isExpression ? Set(target.rowIDs) : [],
             inTab: target.tabId
         )
@@ -382,8 +420,8 @@ final class RowEditingCoordinator: ObservableObject {
         var removedCells: Set<CellPosition> = []
         changeManager.recordAsOneAction {
             for (rowID, value) in valuesByRow {
-                guard let storageRow = tableRows.index(of: rowID) else { continue }
-                let row = tableRows.rows[storageRow]
+                guard let storageRow = tableRows.index(of: rowID),
+                      let row = tableRows.materializedRow(at: storageRow) else { continue }
                 guard tableRows.unloadedByteCount(rowID, column: columnIndex) == nil else { continue }
                 let values = Array(row.values)
                 let removesField = removedRowIDs.contains(rowID) && changeManager.supportsFieldRemoval

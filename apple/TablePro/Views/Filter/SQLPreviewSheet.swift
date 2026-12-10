@@ -5,47 +5,38 @@
 
 import SwiftUI
 
+// The filter bar's Preview Query: the WHERE clause the conditions build, read-only.
 struct SQLPreviewSheet: View {
     let sql: String
     let databaseType: DatabaseType
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(spacing: 16) {
-            Text("Generated WHERE Clause")
-                .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            HighlightedSQLTextView(sql: sql.isEmpty ? "(no conditions)" : sql, databaseType: databaseType, lineLayout: .wrapped)
-                .frame(maxHeight: 180)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(Color(nsColor: .separatorColor), lineWidth: 0.5)
-                )
-
-            HStack {
-                Button(action: copyToClipboard) {
-                    Label(String(localized: "Copy"), systemImage: "doc.on.doc")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(sql.isEmpty)
-
-                Spacer()
-
-                Button("Close") {
-                    dismiss()
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+        DialogScaffold(
+            String(localized: "WHERE Clause"),
+            lead: String(localized: "The conditions in the filter bar, as the query sends them.")
+        ) {
+            if sql.isEmpty {
+                StatePane(.empty(PaneState.Empty(
+                    title: String(localized: "No Conditions"),
+                    message: String(localized: "Add a condition to the filter bar to build a WHERE clause."),
+                    systemImage: "line.3.horizontal.decrease.circle"
+                )))
+                .frame(minHeight: 160)
+            } else {
+                CodeViewer(sql, databaseType: databaseType)
+                    .frame(minHeight: 120, idealHeight: 200)
             }
+        } auxiliary: {
+            Button(String(localized: "Copy"), action: copyToClipboard)
+                .disabled(sql.isEmpty)
+        } actions: {
+            Button(String(localized: "Done")) { dismiss() }
+                .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
         }
-        .padding(16)
-        .frame(minWidth: 400, idealWidth: 480, maxWidth: 600, minHeight: 250, idealHeight: 300, maxHeight: 450)
-        .onExitCommand {
-            dismiss()
-        }
+        .fittedSheet(minWidth: 420, idealWidth: 520, minHeight: 260)
+        .onExitCommand { dismiss() }
     }
 
     private func copyToClipboard() {

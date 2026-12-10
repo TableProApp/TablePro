@@ -37,30 +37,25 @@ struct ValueTextThemeTests {
         }
     }
 
+    // One view at a time now: the editable bytes where the cell takes a change, the dump where it does not.
     @Test("The hex dump keeps its secondary text and the hex field its label text under a default theme")
     func hexDefaults() throws {
         try ThemeTestFixture.adopting(.builtIn, appearance: .light) {
-            let window = ThemeTestFixture.host(
-                HexEditorBody(initialValue: "Hello", isEditable: true, onDismiss: {}),
-                size: Self.size
-            )
-            let (dump, input) = try hexTextViews(in: window)
+            let (dumpWindow, dump) = try hexTextView(isEditable: false)
+            let (inputWindow, input) = try hexTextView(isEditable: true)
             #expect(dump.backgroundColor === NSColor.textBackgroundColor)
             #expect(dump.textColor == NSColor.secondaryLabelColor)
             #expect(input.backgroundColor === NSColor.textBackgroundColor)
             #expect(input.textColor == NSColor.labelColor)
-            withExtendedLifetime(window) {}
+            withExtendedLifetime((dumpWindow, inputWindow)) {}
         }
     }
 
     @Test("Both hex text views take the editor colors from a theme and hand them back after")
     func hexFollowsTheTheme() throws {
         try ThemeTestFixture.adopting(.builtIn, appearance: .light) {
-            let window = ThemeTestFixture.host(
-                HexEditorBody(initialValue: "Hello", isEditable: true, onDismiss: {}),
-                size: Self.size
-            )
-            let (dump, input) = try hexTextViews(in: window)
+            let (dumpWindow, dump) = try hexTextView(isEditable: false)
+            let (inputWindow, input) = try hexTextView(isEditable: true)
 
             try ThemeTestFixture.withEverySlotOverridden {
                 for textView in [dump, input] {
@@ -72,7 +67,7 @@ struct ValueTextThemeTests {
             #expect(dump.backgroundColor == NSColor.textBackgroundColor)
             #expect(dump.textColor == NSColor.secondaryLabelColor)
             #expect(input.textColor == NSColor.labelColor)
-            withExtendedLifetime(window) {}
+            withExtendedLifetime((dumpWindow, inputWindow)) {}
         }
     }
 
@@ -156,11 +151,10 @@ struct ValueTextThemeTests {
         Int(Double(bitmap.pixelsHigh) * fraction) ..< bitmap.pixelsHigh
     }
 
-    private func hexTextViews(in window: NSWindow) throws -> (dump: NSTextView, input: NSTextView) {
+    private func hexTextView(isEditable: Bool) throws -> (NSWindow, NSTextView) {
+        let window = ThemeTestFixture.host(HexEditorBody(initialValue: "Hello", isEditable: isEditable), size: Self.size)
         let textViews = ThemeTestFixture.textViews(in: window)
-        #expect(textViews.count == 2)
-        let dump = try #require(textViews.first { !$0.isEditable })
-        let input = try #require(textViews.first { $0.isEditable })
-        return (dump, input)
+        #expect(textViews.count == 1)
+        return (window, try #require(textViews.first { $0.isEditable == isEditable }))
     }
 }

@@ -11,7 +11,7 @@ import TableProSSHTransport
 extension ConnectionEditorEngine {
     static func layout(_ draft: ConnectionDraft, _ traits: ConnectionTypeTraits, _ context: EditorContext) -> EditorLayout {
         var facets = [generalFacet(draft, traits, context)]
-        if availableTransports(draft, traits).count > 1 {
+        if availableTransports(draft, traits, context).count > 1 {
             facets.append(transportFacet(draft, traits, context))
         }
         if showsSSL(draft, traits) {
@@ -20,7 +20,10 @@ extension ConnectionEditorEngine {
         facets.append(appearanceFacet())
         facets.append(safeModeFacet(draft, traits, context))
         facets.append(aiFacet(draft, context))
-        facets.append(startupFacet())
+        // A team record carries no startup command or script, so a teammate's copy runs nothing.
+        if !context.isTeamCopy {
+            facets.append(startupFacet())
+        }
         facets.append(advancedFacet(draft, traits, context))
         return EditorLayout(facets: facets, disabledRows: unusedRows(draft, traits))
     }
@@ -120,7 +123,7 @@ extension ConnectionEditorEngine {
             }
             var footer: String?
             if !usesLocalSocket(draft, traits), forwardsToUnixSocket(draft) {
-                footer = String(localized: "Host and Port are unused. The SSH tunnel forwards to the socket path set in SSH & Proxies.")
+                footer = String(localized: "Host and Port are unused. The SSH tunnel forwards to the socket path set on the Network tab.")
             }
             return SectionLayout(id: "connection", title: String(localized: "Connection"), footer: footer, rows: rows)
         }
@@ -246,7 +249,7 @@ extension ConnectionEditorEngine {
                 )
             ]
         case .tunnelCommand:
-            sections += tunnelCommandSections(draft)
+            sections += tunnelCommandSections(draft, context)
         case .remoteDatabaseSession, nil:
             break
         }
@@ -366,10 +369,12 @@ extension ConnectionEditorEngine {
         ]
     }
 
-    private static func tunnelCommandSections(_ draft: ConnectionDraft) -> [SectionLayout] {
+    private static func tunnelCommandSections(_ draft: ConnectionDraft, _ context: EditorContext) -> [SectionLayout] {
         var sections = [
             SectionLayout(id: "tunnelMethod", title: String(localized: "Method"), footer: nil, rows: [.builtIn(.tunnelCommandMethod)])
         ]
+        // A team record has no executable path: a teammate's path would pick the binary this Mac runs.
+        let executable: [SectionLayout] = context.isTeamCopy ? [] : [executableSection()]
         switch draft.tunnelCommand.config.method {
         case .kubectl:
             sections.append(SectionLayout(
@@ -378,15 +383,18 @@ extension ConnectionEditorEngine {
                 footer: nil,
                 rows: [.builtIn(.kubernetesResource), .builtIn(.kubernetesNamespace), .builtIn(.kubernetesContext)]
             ))
-            sections.append(executableSection())
+            sections += executable
         case .awsSSM:
-            sections.append(SectionLayout(
-                id: "tunnelAWS",
-                title: String(localized: "AWS Systems Manager"),
-                footer: nil,
-                rows: [.builtIn(.awsTarget), .builtIn(.awsProfile), .builtIn(.awsRegion)]
-            ))
-            sections.append(executableSection())
+            var rows: [EditorRow] = [.builtIn(.awsTargetKind)]
+            switch draft.tunnelCommand.config.awsTargetKind {
+            case .instance:
+                rows.append(.builtIn(.awsTarget))
+            case .tag:
+                rows += [.builtIn(.awsTagKey), .builtIn(.awsTagValue)]
+            }
+            rows += [.builtIn(.awsProfile), .builtIn(.awsRegion)]
+            sections.append(SectionLayout(id: "tunnelAWS", title: String(localized: "AWS Systems Manager"), footer: nil, rows: rows))
+            sections += executable
         case .custom:
             sections.append(SectionLayout(
                 id: "tunnelCustom",
@@ -437,7 +445,7 @@ extension ConnectionEditorEngine {
         var sections = [
             SectionLayout(
                 id: "sslMode",
-                title: nil,
+                title: ConnectionFacet.sslTLS.title,
                 footer: footerLines.isEmpty ? nil : footerLines.joined(separator: "\n"),
                 rows: modeRows
             )
@@ -482,9 +490,9 @@ extension ConnectionEditorEngine {
         FacetLayout(facet: .appearance, title: ConnectionFacet.appearance.title, sections: [
             SectionLayout(
                 id: "appearance",
-                title: nil,
+                title: ConnectionFacet.appearance.title,
                 footer: String(localized: "The icon and color mark this connection in the connection list and its window."),
-                rows: [.builtIn(.icon), .builtIn(.color), .builtIn(.tags), .builtIn(.group)]
+                rows: [.builtIn(.color), .builtIn(.icon), .builtIn(.group), .builtIn(.tags)]
             )
         ])
     }
@@ -627,7 +635,8 @@ extension ConnectionEditorEngine {
                 rows: [.builtIn(.identifierCase)]
             ))
         }
-        switch context.syncProvider {
+        // A team's copy reaches every member through the team, whatever this Mac syncs.
+        switch context.isTeamCopy ? .off : context.syncProvider {
         case .off:
             break
         case .iCloud:

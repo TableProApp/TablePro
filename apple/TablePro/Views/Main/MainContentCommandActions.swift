@@ -10,8 +10,8 @@ import os
 import SwiftUI
 import TableProPluginKit
 import TableProSQLGrammar
+import TableProUIModels
 import TableProUtilities
-import UniformTypeIdentifiers
 
 // Menu and toolbar commands call methods directly; NotificationCenter stays only for multi-listener broadcasts.
 @MainActor
@@ -145,9 +145,9 @@ final class MainContentCommandActions: ObservableObject {
             try await coordinator?.saveSidebarEdits(editState: editState)
             return true
         } catch {
-            AlertHelper.showErrorSheet(
-                title: String(localized: "Failed to Save Changes"),
-                message: error.localizedDescription,
+            AlertHelper.showError(
+                error,
+                title: String(localized: "Couldn't Save Changes"),
                 window: window
             )
             return false
@@ -209,6 +209,8 @@ final class MainContentCommandActions: ObservableObject {
         let rowIDs = selectedDataRowIDs
         if !rowIDs.isEmpty {
             coordinator?.deleteRows(rowIDs)
+        } else if canDropSelectedPrincipals {
+            coordinator?.usersRolesActions?.dropSelected()
         } else if !selectedTables.wrappedValue.isEmpty, let coordinator {
             // Through the sidebar's own path, which asks this window before it queues a drop.
             coordinator.sidebarViewModel?.batchToggleDelete(
@@ -216,6 +218,13 @@ final class MainContentCommandActions: ObservableObject {
                 from: coordinator.windowSidebarState
             )
         }
+    }
+
+    func deleteSelectedDataGridRows() {
+        guard coordinator?.admitsSheetCommand() == true else { return }
+        let rowIDs = selectedDataRowIDs
+        guard !rowIDs.isEmpty else { return }
+        coordinator?.deleteRows(rowIDs)
     }
 
     func duplicateRow() {
@@ -330,13 +339,9 @@ final class MainContentCommandActions: ObservableObject {
 
     var openContainerSwitcherTitle: String {
         containerSwitchTitle(
-            schema: String(localized: "Open Schema…"),
-            database: String(localized: "Open Database…")
+            schema: String(localized: "Switch Schema…"),
+            database: String(localized: "Switch Database…")
         )
-    }
-
-    var canSwitchSidebarLayout: Bool {
-        PluginManager.shared.supportsDatabaseTree(for: connection.type)
     }
 
     // Reads what loadSessionContexts fetched: Snowflake (the only one today) pays two round trips for the list.
@@ -346,6 +351,11 @@ final class MainContentCommandActions: ObservableObject {
 
     var supportsSchemaSwitching: Bool {
         PluginManager.shared.supportsSchemaSwitching(for: connection.type)
+    }
+
+    var supportsDatabaseSwitching: Bool {
+        PluginManager.shared.connectionMode(for: connection.type) != .fileBased
+            && PluginManager.shared.switchableContainers(for: connection.type).contains(.database)
     }
 
     // Same rule the tree layout is gated on.
@@ -372,12 +382,8 @@ final class MainContentCommandActions: ObservableObject {
         SidebarSchemaFilter().keptSchemas(connectionId: connection.id, database: browseDatabaseName) != nil
     }
 
-    var sidebarLayout: SidebarLayout {
+    private var sidebarLayout: SidebarLayout {
         SharedSidebarState.forConnection(connection.id).sidebarLayout
-    }
-
-    func setSidebarLayout(_ layout: SidebarLayout) {
-        SharedSidebarState.forConnection(connection.id).sidebarLayout = layout
     }
 
     // Not the data tab's state in Structure: Add Row there used to light from the rows' editability.
@@ -463,6 +469,28 @@ final class MainContentCommandActions: ObservableObject {
     // Save As gates on this, not isConnected, which left it lit over a handler that did nothing.
     var isQueryTab: Bool {
         coordinator?.tabManager.selectedTab?.tabType == .query
+    }
+
+    var shownCode: ShownCode? {
+        guard let coordinator else { return nil }
+        return ShownCodeRegistry.shared.code(forTab: coordinator.tabManager.selectedTabId)
+    }
+
+    var hasShownCode: Bool {
+        shownCode != nil
+    }
+
+    func openShownCodeInNewQueryTab() {
+        guard let coordinator, let code = shownCode else { return }
+        WindowManager.shared.openTab(payload: EditorTabPayload(
+            connectionId: coordinator.connectionId,
+            tabType: .query,
+            databaseName: code.database ?? coordinator.browseDatabaseName,
+            schemaName: code.schema,
+            initialQuery: code.queryText ?? code.text,
+            skipAutoExecute: true,
+            tabTitle: code.queryTabTitle
+        ))
     }
 
     var hasResultRows: Bool {
@@ -639,7 +667,6 @@ final class MainContentCommandActions: ObservableObject {
             return .closed
         }
 
-        selectInTabGroup()
         guard hasUnsavedWorkInWindow else {
             guard await confirmsStoppingWork(work) else { return .cancelled }
             stop(work)
@@ -677,17 +704,6 @@ final class MainContentCommandActions: ObservableObject {
         coordinator?.contentWindow ?? window ?? NSApp.keyWindow
     }
 
-    // A background tabbed window is occluded, so its confirmation sheet would animate where the user cannot see it.
-    private func selectInTabGroup() {
-        guard let target = coordinator?.contentWindow ?? window,
-              let tabGroup = target.tabGroup,
-              tabGroup.selectedWindow !== target else { return }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0
-            tabGroup.selectedWindow = target
-        }
-    }
-
     // Called before the close dispatch: two of its three branches tear the window down with no later chance to capture.
     private func captureClosingTabsForRecovery() {
         guard let coordinator else { return }
@@ -711,10 +727,9 @@ final class MainContentCommandActions: ObservableObject {
             return
         }
 
-        let visibleTabbedWindows = (window.tabbedWindows ?? [window]).filter(\.isVisible)
-        Self.logger.info("[close] finish visibleTabs=\(visibleTabbedWindows.count) tabManagerTabs=\(self.coordinator?.tabManager.tabs.count ?? 0)")
+        Self.logger.info("[close] finish tabManagerTabs=\(self.coordinator?.tabManager.tabs.count ?? 0)")
 
-        if visibleTabbedWindows.count > 1 || coordinator?.tabManager.tabs.isEmpty == true {
+        if coordinator?.tabManager.tabs.isEmpty == true {
             window.close()
         } else {
             clearTabsInPlace()
@@ -771,6 +786,7 @@ final class MainContentCommandActions: ObservableObject {
         coordinator?.changeManager.clearChangesAndUndoHistory()
         pendingTruncates.wrappedValue.removeAll()
         pendingDeletes.wrappedValue.removeAll()
+        coordinator?.unstageObjectOperations()
         trailingPaneState.inspector.editState.clearEdits()
         finish(asBatchSurvivor: asBatchSurvivor)
     }
@@ -837,21 +853,6 @@ final class MainContentCommandActions: ObservableObject {
 
     // MARK: - Data Operations (Group A: Called Directly)
 
-    var hasDataWork: Bool {
-        coordinator?.changeManager.hasChanges == true
-            || !pendingTruncates.wrappedValue.isEmpty
-            || !pendingDeletes.wrappedValue.isEmpty
-    }
-
-    // What Save would write for the grid: cell edits and the staged TRUNCATE and DROP.
-    func discardDataWork() {
-        var truncates = pendingTruncates.wrappedValue
-        var deletes = pendingDeletes.wrappedValue
-        coordinator?.handleDiscard(pendingTruncates: &truncates, pendingDeletes: &deletes)
-        pendingTruncates.wrappedValue = truncates
-        pendingDeletes.wrappedValue = deletes
-    }
-
     func restorePreviousValues() {
         guard coordinator?.admitsSheetCommand() == true else { return }
         coordinator?.rewindLastSave()
@@ -902,6 +903,10 @@ final class MainContentCommandActions: ObservableObject {
 
     func saveFileAs() {
         guard let coordinator, coordinator.admitsSheetCommand() else { return }
+        if !isQueryTab, let code = shownCode {
+            Task { await ShownCodeExport.export(code, window: coordinator.contentWindow) }
+            return
+        }
         let tabId = coordinator.tabManager.selectedTab?.id
         Task { await saveFileAsAwaiting(forTab: tabId) }
     }
@@ -942,9 +947,19 @@ final class MainContentCommandActions: ObservableObject {
         QueryFormatterFactory.supportsFormatting(connection.type)
     }
 
+    var explainVariants: [ExplainVariant] {
+        connection.type.explainVariants
+    }
+
     func explainQuery() {
         guard let coordinator, let tabId = coordinator.tabManager.selectedTab?.id else { return }
         coordinator.runExplain(onTab: tabId)
+    }
+
+    func explainQuery(variantId: String) {
+        guard let coordinator, let tabId = coordinator.tabManager.selectedTab?.id,
+              let variant = explainVariants.first(where: { $0.id == variantId }) else { return }
+        coordinator.runExplain(onTab: tabId, variant: variant)
     }
 
     var aiQueryActionAvailability: AIQueryActionAvailability {
@@ -961,6 +976,20 @@ final class MainContentCommandActions: ObservableObject {
 
     func openForeignKeyTable(reference: JSONForeignKeyRef, value: String) {
         coordinator?.navigateToFKReference(reference: reference, value: value)
+    }
+
+    func followForeignKey(value: String, info: ForeignKeyInfo) {
+        coordinator?.navigateToFKReference(value: value, fkInfo: info, intent: .follow)
+    }
+
+    func retryTableInfo() {
+        guard let coordinator, let tab = coordinator.tabManager.selectedTab else { return }
+        Task { await coordinator.loadTableMetadata(for: tab) }
+    }
+
+    func retryInspectorValues(_ failure: InspectorValueReadFailure) {
+        guard let coordinator else { return }
+        Task { await coordinator.loadInspectorRowValues(tabId: failure.tabId, rowID: failure.rowID) }
     }
 
     func exportTables() {
@@ -1004,7 +1033,7 @@ final class MainContentCommandActions: ObservableObject {
         coordinator?.activeSheet = .backupDatabase(databases: [])
     }
 
-    // Per connection: a remote libSQL (Turso) URL cannot go to sqlite3, and its Backup Dump wrote a 52-byte file.
+    // Per connection: a remote libSQL (Turso) URL cannot go to sqlite3, and its backup wrote a 52-byte file.
     var supportsBackup: Bool {
         NativeDumpRegistry.supports(
             connection,
@@ -1023,49 +1052,8 @@ final class MainContentCommandActions: ObservableObject {
 
     private func presentRestoreSourcePicker() async {
         guard coordinator?.admitsSheetCommand() == true else { return }
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = restoreSourceContentTypes
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = restoreAcceptsDirectory
-        panel.title = String(localized: "Choose Dump File")
-        panel.prompt = String(localized: "Choose")
-        panel.message = restoreSourceMessage
-
-        let response: NSApplication.ModalResponse
-        if let window = NSApp.keyWindow {
-            response = await panel.beginSheetModal(for: window)
-        } else {
-            response = panel.runModal()
-        }
-        guard response == .OK, let url = panel.url else { return }
+        guard let url = await RestoreSourcePanel.choose(for: connection.type, window: NSApp.keyWindow) else { return }
         coordinator?.activeSheet = .restoreDatabase(fileURL: url)
-    }
-
-    private var restoreSourceContentTypes: [UTType] {
-        let extensions = NativeDumpRegistry.formats(for: connection.type)
-            .map(\.fileExtension)
-            .filter { !$0.isEmpty }
-        let types = extensions.compactMap { UTType(filenameExtension: $0) }
-        guard restoreAcceptsDirectory else { return types + [.data] }
-        return types + [.folder, .data]
-    }
-
-    // DuckDB restores a .duckdb file or a folder of Parquet.
-    private var restoreAcceptsDirectory: Bool {
-        NativeDumpRegistry.formats(for: connection.type).contains { $0.producesDirectory }
-    }
-
-    private var restoreSourceMessage: String {
-        let descriptions = NativeDumpRegistry.formats(for: connection.type)
-            .map(\.contentDescription)
-            .filter { !$0.isEmpty }
-        guard let joined = descriptions.formatted(.list(type: .or)).nilIfEmpty else {
-            return String(localized: "Select a dump file this engine's own tool wrote.")
-        }
-        return String(format: String(localized: "Select a dump this connection's engine wrote: %@."), joined)
     }
 
     func saveAsFavorite() {
@@ -1167,12 +1155,6 @@ final class MainContentCommandActions: ObservableObject {
 
     // MARK: - UI Operations (Group A: Called Directly)
 
-    func toggleHistoryPanel() {
-        guard let connectionId = coordinator?.connectionId else { return }
-        let state = HistoryPanelState.forConnection(connectionId)
-        state.isVisible.toggle()
-    }
-
     func goToPreviousPage() {
         coordinator?.goToPreviousPage()
     }
@@ -1191,10 +1173,6 @@ final class MainContentCommandActions: ObservableObject {
 
     func focusSidebarSearch() {
         coordinator?.splitViewController?.focusSidebarSearch()
-    }
-
-    func showSidebarTab(_ tab: SidebarTab) {
-        coordinator?.splitViewController?.setSidebarTab(tab)
     }
 
     func toggleResults() {
@@ -1279,18 +1257,23 @@ final class MainContentCommandActions: ObservableObject {
         return tab.autoRefreshInterval
     }
 
+    var tableAutoRefreshPauseNote: String? {
+        coordinator?.tabManager.selectedTab?.autoRefreshPause?.help
+    }
+
     func setTableAutoRefreshInterval(_ interval: TableAutoRefreshInterval) {
         guard let coordinator, let tabId = coordinator.tabManager.selectedTabId else { return }
         coordinator.setAutoRefreshInterval(interval, forTab: tabId)
     }
 
     private var hasPendingTableOps: Bool {
-        !pendingTruncates.wrappedValue.isEmpty || !pendingDeletes.wrappedValue.isEmpty
+        !pendingTruncates.wrappedValue.isEmpty || !pendingDeletes.wrappedValue.isEmpty || coordinator?.stagedObjectOperations.isEmpty == false
     }
 
     private func clearPendingTableOps() {
         pendingTruncates.wrappedValue.removeAll()
         pendingDeletes.wrappedValue.removeAll()
+        coordinator?.unstageObjectOperations()
     }
 
     private func setupDataBroadcastObservers() {
@@ -1340,6 +1323,7 @@ final class MainContentCommandActions: ObservableObject {
     }
 
     private func handleDatabaseDidConnect() {
+        coordinator?.clearLostConnectionErrors()
         Task { [weak coordinator] in
             guard let coordinator, !coordinator.isTearingDown else { return }
             // A reconnect brings a new driver; the query builder would otherwise keep the disconnected one.
@@ -1395,11 +1379,12 @@ final class MainContentCommandActions: ObservableObject {
                 do {
                     try await TabRouter.shared.route(.openSQLFile(url))
                 } catch {
-                    coordinator?.presentError(
-                        String(localized: "Could Not Open File"),
-                        error.localizedDescription,
-                        closeAnchorWindow
-                    )
+                    if let presentation = ErrorPresentationMapper.presentation(
+                        for: error,
+                        title: String(localized: "Couldn't Open the File")
+                    ) {
+                        coordinator?.presentError(presentation, closeAnchorWindow)
+                    }
                 }
             }
         }
@@ -1450,5 +1435,26 @@ extension MainContentCommandActions {
             DataGridCommandScope(selection: model.selection, focus: nil, isRowHeader: true),
             as: commands.rowCopyFormat
         )
+    }
+}
+
+// Same file: these read the private staged truncates and drops.
+extension MainContentCommandActions {
+    var hasDataWork: Bool { hasRowOrTableWork || coordinator?.stagedObjectOperations.isEmpty == false }
+
+    var hasRowOrTableWork: Bool {
+        coordinator?.changeManager.hasChanges == true
+            || !pendingTruncates.wrappedValue.isEmpty
+            || !pendingDeletes.wrappedValue.isEmpty
+    }
+
+    // What Save would write for the grid: cell edits, the staged TRUNCATE and DROP, and the sidebar's object changes.
+    func discardDataWork() {
+        var truncates = pendingTruncates.wrappedValue
+        var deletes = pendingDeletes.wrappedValue
+        coordinator?.handleDiscard(pendingTruncates: &truncates, pendingDeletes: &deletes)
+        pendingTruncates.wrappedValue = truncates
+        pendingDeletes.wrappedValue = deletes
+        coordinator?.unstageObjectOperations()
     }
 }

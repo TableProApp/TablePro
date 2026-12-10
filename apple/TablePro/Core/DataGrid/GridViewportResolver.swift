@@ -207,10 +207,11 @@ internal enum GridViewportResolver {
 
         var rowByKey: [[String]: RowID] = [:]
         var repeated = Set<[String]>()
-        for row in incoming.rows where !row.id.isInserted {
-            let values = indices.compactMap { row[$0].asText }
+        for position in 0..<incoming.count {
+            guard let id = incoming.rowID(at: position), !id.isInserted else { continue }
+            let values = indices.compactMap { incoming.value(at: position, column: $0).asText }
             guard values.count == indices.count else { continue }
-            if rowByKey.updateValue(row.id, forKey: values) != nil {
+            if rowByKey.updateValue(id, forKey: values) != nil {
                 repeated.insert(values)
             }
         }
@@ -232,10 +233,12 @@ internal enum GridViewportResolver {
         }
 
         var match: RowID?
-        for row in incoming.rows where columnValues.allSatisfy({ row[$0.index].asText == $0.value }) {
-            guard match == nil else { return nil }
-            match = row.id
+        var ambiguous = false
+        for position in 0..<incoming.count where !ambiguous {
+            guard columnValues.allSatisfy({ incoming.value(at: position, column: $0.index).asText == $0.value }) else { continue }
+            if match != nil { ambiguous = true; continue }
+            match = incoming.rowID(at: position)
         }
-        return match
+        return ambiguous ? nil : match
     }
 }

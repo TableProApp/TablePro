@@ -33,37 +33,32 @@ private struct AIProviderConnectionSheetContent: View {
     let slice: SettingsSlice<AISettings>
     let onSaved: (AIProviderConnectionSaved) -> Void
 
+    // A title that names the provider, the editor's sections, and the footer under them (DialogScaffold).
     var body: some View {
-        VStack(spacing: 0) {
+        DialogScaffold(String(format: String(localized: "Edit “%@”"), model.draft.displayName)) {
             Form {
                 AIProviderEditorSections(model: model, parts: [.connection, .apiKey])
             }
             .formStyle(.grouped)
-
-            Divider()
-
-            DialogFooter {
-                if let error = model.saveError {
-                    NoticeLabel(error, severity: .error)
-                }
-            } actions: {
-                Button(String(localized: "Cancel"), role: .cancel) {
+        } auxiliary: {
+            if let error = model.saveError {
+                NoticeLabel(error, severity: .error)
+            }
+        } actions: {
+            DialogButtons(
+                primary: DialogAction(
+                    String(localized: "Save"),
+                    isEnabled: model.canSaveConnection,
+                    identifier: "ai-provider-save",
+                    perform: save
+                ),
+                cancel: DialogAction(String(localized: "Cancel"), identifier: "ai-provider-cancel") {
                     model.cancelTasks()
                     dismiss()
                 }
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("ai-provider-cancel")
-
-                Button(String(localized: "Save")) {
-                    save()
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!model.canSaveConnection)
-                .accessibilityIdentifier("ai-provider-save")
-            }
-            .padding()
+            )
         }
-        .frame(minWidth: 480, minHeight: 320)
+        .fittedSheet(minWidth: 480, idealWidth: 520, minHeight: 360)
         .task {
             await model.loadKey()
         }

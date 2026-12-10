@@ -99,8 +99,9 @@ struct SpatialColumn: Identifiable, Equatable, Sendable {
         var undrawableTypes = 0
         var unreadable = 0
         var sampled = 0
-        for row in tableRows.rows {
-            guard index < row.values.count, let reading = row[index].spatialReading else { continue }
+        for position in 0..<tableRows.count {
+            guard let row = tableRows.materializedRow(at: position),
+                  index < row.values.count, let reading = row[index].spatialReading else { continue }
             sampled += 1
             switch reading {
             case .success(let value):

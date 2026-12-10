@@ -45,6 +45,7 @@ struct ResultChartView: View {
     let resultSetId: UUID
     let dataRevision: Int
     let isUnlocked: Bool
+    var onShowData: (@MainActor () -> Void)?
 
     @State private var state = ResultPaneProjectionState<ResultChartProjection, ResultChartProjectionKey>()
 
@@ -99,30 +100,16 @@ struct ResultChartView: View {
 
     @ViewBuilder
     private var content: some View {
-        if tableRows.rows.isEmpty {
-            UnavailableStateView(
-                String(localized: "No Data"),
-                systemImage: "chart.bar.xaxis",
-                description: Text(String(localized: "Execute a query to chart its loaded rows."))
-            )
-        } else if resolved == nil {
-            UnavailableStateView(
-                String(localized: "No Numeric Column"),
-                systemImage: "slider.horizontal.3",
-                description: Text(String(localized: "Charts need a numeric column for the Y axis. This result has none."))
-            )
+        if let unavailable = ResultViewState.chart(
+            hasRows: !tableRows.rows.isEmpty,
+            hasNumericColumn: resolved != nil,
+            hasPoints: shownProjection.map { !$0.points.isEmpty }
+        ) {
+            StatePane(unavailable.paneState(showData: onShowData.map(ResultViewState.showData)))
         } else if let projection = shownProjection {
-            if projection.points.isEmpty {
-                UnavailableStateView(
-                    String(localized: "No Chartable Rows"),
-                    systemImage: "chart.bar.xaxis",
-                    description: Text(String(localized: "The selected axes contain only null, binary, or invalid values."))
-                )
-            } else {
-                chart(projection)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-            }
+            chart(projection)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
         } else {
             ProgressView()
                 .controlSize(.small)

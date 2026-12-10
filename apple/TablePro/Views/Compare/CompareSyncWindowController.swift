@@ -160,31 +160,30 @@ internal final class CompareSyncWindowController: NSWindowController,
     // MARK: - Toolbar
 
     private func installToolbar(on window: NSWindow) {
-        let toolbar = NSToolbar(identifier: "com.TablePro.CompareSyncToolbar")
-        toolbar.delegate = self
-        /// Icon only, the default every other TablePro window and the system apps ship. The source
-        /// and target items still read as words, since an item's title draws in this mode, and a
-        /// user who wants labels sets Icon and Text from Customize Toolbar, which is autosaved and
-        /// restored over this default.
-        toolbar.displayMode = .iconOnly
-        toolbar.allowsUserCustomization = true
-        toolbar.autosavesConfiguration = true
+        let toolbar = Self.makeToolbar(delegate: self)
         window.toolbar = toolbar
         window.toolbarStyle = .unified
         insertSavedComparisonsItemOnce(into: toolbar)
     }
 
-    /// `autosavesConfiguration` restores the identifiers a configuration was saved with, so an item
-    /// added to the defaults afterwards never appears for anyone who already has one. Inserted once,
-    /// recorded once, and never again, so a user who then removes it keeps it removed.
+    internal static func makeToolbar(delegate: NSToolbarDelegate?) -> NSToolbar {
+        let toolbar = NSToolbar(identifier: "com.TablePro.CompareSyncToolbar")
+        toolbar.delegate = delegate
+        // The source and target items still read as words in this mode; an autosaved Icon and Text is restored over it.
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = true
+        toolbar.autosavesConfiguration = SplitViewAutosaveName.allowsAutosave
+        return toolbar
+    }
+
+    // A saved configuration restores only its own identifiers, so the item is inserted once; a user who removes it keeps it out.
     private func insertSavedComparisonsItemOnce(into toolbar: NSToolbar) {
         let defaults = AppStorageEnvironment.shared.defaults
         guard !defaults.bool(forKey: Self.savedComparisonsInsertedKey) else { return }
         if !toolbar.items.contains(where: { $0.itemIdentifier == .compareSaved }) {
             toolbar.insertItem(withItemIdentifier: .compareSaved, at: 0)
         }
-        /// Recorded once the item is in the toolbar, not before. Burning the flag ahead of the
-        /// insert left a window that had not placed the item with no second chance at it.
+        // Recorded only once the item is placed, so a window that failed to place it gets another chance.
         guard toolbar.items.contains(where: { $0.itemIdentifier == .compareSaved }) else { return }
         defaults.set(true, forKey: Self.savedComparisonsInsertedKey)
     }
@@ -295,11 +294,8 @@ internal final class CompareSyncWindowController: NSWindowController,
         item.visibilityPriority = visibility
         item.menuFormRepresentation = NSMenuItem(title: label, action: action, keyEquivalent: "")
         item.menuFormRepresentation?.target = self
-        /// macOS 26 is the first release with a prominent toolbar item style. Before it, weight
-        /// comes from position and grouping alone: a hand-tinted bezel would be this app inventing
-        /// chrome, which is what the rebuild set out to remove.
-        if prominent, #available(macOS 26.0, *) {
-            item.style = .prominent
+        if prominent {
+            item.applyProminentStyle()
         }
         return item
     }
@@ -396,6 +392,18 @@ internal final class CompareSyncWindowController: NSWindowController,
         )
         save.target = self
         menu.addItem(save)
+        let profiles = session.savedProfiles
+        guard !profiles.isEmpty else { return }
+        let delete = NSMenuItem(title: String(localized: "Delete"), action: nil, keyEquivalent: "")
+        let deleteMenu = NSMenu(title: delete.title)
+        for profile in profiles {
+            let entry = NSMenuItem(title: profile.name, action: #selector(deleteProfile(_:)), keyEquivalent: "")
+            entry.target = self
+            entry.representedObject = profile.id
+            deleteMenu.addItem(entry)
+        }
+        delete.submenu = deleteMenu
+        menu.addItem(delete)
     }
 
     private func describe(_ profile: CompareSyncProfile) -> String {
@@ -410,6 +418,12 @@ internal final class CompareSyncWindowController: NSWindowController,
               let profile = session.savedProfiles.first(where: { $0.id == id }) else { return }
         guard session.apply(profile) else { return }
         refreshEndpointChrome()
+    }
+
+    @objc private func deleteProfile(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID,
+              let profile = session.savedProfiles.first(where: { $0.id == id }) else { return }
+        session.deleteProfile(profile)
     }
 
     /// The name is asked for in an alert rather than in the Options popover, because a user who has
@@ -698,7 +712,7 @@ internal final class CompareSyncWindowController: NSWindowController,
 
     private func showApplySheet() {
         guard let window else { return }
-        let sheet = EscapeDismissingHostingController(
+        let sheet = NSHostingController(
             rootView: CompareApplySheetView(session: session) { [weak self] choice in
                 guard let self else { return }
                 self.dismissSheet()
@@ -772,15 +786,5 @@ internal final class CompareSyncWindowController: NSWindowController,
         // Stays listed until the run itself ends: a statement already sent can still be writing.
         session.cancelRunningWork()
         Self.controllers = Self.controllers.filter { $0.value !== self }
-    }
-}
-
-/// Cancel is the sheet's default button, per the HIG's rule for a destructive confirmation, so it
-/// carries the Return shortcut and cannot also carry Escape. A sheet still has to answer Escape,
-/// which is what `cancelOperation` is.
-@MainActor
-private final class EscapeDismissingHostingController<Content: View>: NSHostingController<Content> {
-    override func cancelOperation(_ sender: Any?) {
-        presentingViewController?.dismiss(self)
     }
 }

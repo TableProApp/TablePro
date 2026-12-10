@@ -3,9 +3,25 @@ import Combine
 import SwiftUI
 import TableProEditorKit
 
+// Nil rather than an empty view: a hosting view with nothing to size reports a 10-point height.
 struct QueryEditorPaneInput {
-    var header: (VimMode?) -> AnyView
+    // Above the editor: notices about the file behind the tab.
+    var header: AnyView?
+    // Below it: the parameters pane.
+    var footer: AnyView?
     var editor: SQLEditorInput
+}
+
+struct QueryEditorHeader: View {
+    let content: AnyView?
+
+    var body: some View {
+        if let content {
+            content
+        } else {
+            Color.clear.frame(height: 0)
+        }
+    }
 }
 
 @MainActor
@@ -13,13 +29,25 @@ final class QueryEditorPaneModel: ObservableObject {
     @Published var vimMode: VimMode = .normal
 }
 
-struct QueryEditorHeader: View {
+struct QueryEditorFooter: View {
     @ObservedObject private var editorSettings = AppSettingsManager.shared.editorSlice
     @ObservedObject var model: QueryEditorPaneModel
-    let content: (VimMode?) -> AnyView
+    let content: AnyView?
 
     var body: some View {
-        content(editorSettings.value.keyBindings == .vim ? model.vimMode : nil)
+        let showsVimMode = editorSettings.value.keyBindings == .vim
+        if showsVimMode || content != nil {
+            VStack(spacing: 0) {
+                // Vim reports its mode at the editor's bottom edge.
+                if showsVimMode {
+                    Divider()
+                    VimModeIndicatorView(mode: model.vimMode)
+                }
+                content
+            }
+        } else {
+            Color.clear.frame(height: 0)
+        }
     }
 }
 
@@ -29,10 +57,12 @@ final class QueryEditorPaneController: NSViewController {
     let editor: SQLEditorController
     private let model = QueryEditorPaneModel()
     let header: NSHostingView<QueryEditorHeader>
+    let footer: NSHostingView<QueryEditorFooter>
 
     init(input: QueryEditorPaneInput) {
         editor = SQLEditorController(input: input.editor)
-        header = NSHostingView(rootView: QueryEditorHeader(model: model, content: input.header))
+        header = NSHostingView(rootView: QueryEditorHeader(content: input.header))
+        footer = NSHostingView(rootView: QueryEditorFooter(model: model, content: input.footer))
         super.init(nibName: nil, bundle: nil)
         editor.onVimModeChange = { [weak self] mode in self?.model.vimMode = mode }
     }
@@ -45,11 +75,14 @@ final class QueryEditorPaneController: NSViewController {
     override func loadView() {
         let root = NSView()
         header.sizingOptions = [.intrinsicContentSize]
-        header.translatesAutoresizingMaskIntoConstraints = false
-        header.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        header.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        header.setContentHuggingPriority(.required, for: .vertical)
-        root.addSubview(header)
+        footer.sizingOptions = [.intrinsicContentSize]
+        for bar in [header, footer] as [NSView] {
+            bar.translatesAutoresizingMaskIntoConstraints = false
+            bar.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            bar.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            bar.setContentHuggingPriority(.required, for: .vertical)
+            root.addSubview(bar)
+        }
 
         let textController = editor.textViewController
         addChild(textController)
@@ -67,13 +100,17 @@ final class QueryEditorPaneController: NSViewController {
             editorView.topAnchor.constraint(equalTo: header.bottomAnchor),
             editorView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             editorView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            editorView.bottomAnchor.constraint(equalTo: root.bottomAnchor)
+            footer.topAnchor.constraint(equalTo: editorView.bottomAnchor),
+            footer.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            footer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            footer.bottomAnchor.constraint(equalTo: root.bottomAnchor)
         ])
         view = root
     }
 
     func apply(_ input: QueryEditorPaneInput) {
-        header.rootView = QueryEditorHeader(model: model, content: input.header)
+        header.rootView = QueryEditorHeader(content: input.header)
+        footer.rootView = QueryEditorFooter(model: model, content: input.footer)
         editor.apply(input.editor)
     }
 

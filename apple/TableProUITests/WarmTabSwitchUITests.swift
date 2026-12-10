@@ -41,9 +41,11 @@ final class WarmTabSwitchUITests: UITestCase {
         }
     }
 
+    // Text while the count is settled, a button while the readout offers Count Rows Exactly or Fetch All Rows.
     private func readout(in window: XCUIElement) -> String? {
-        let element = window.staticTexts["result-status-readout"].firstMatch
+        let element = window.descendants(matching: .any).matching(identifier: "result-status-readout").firstMatch
         guard element.exists else { return nil }
-        return (element.value as? String) ?? element.label
+        if let value = element.value as? String, !value.isEmpty { return value }
+        return element.label
     }
 }

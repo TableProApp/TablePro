@@ -8,10 +8,13 @@ import Foundation
 internal struct ConnectionFormDraft {
     internal let type: DatabaseType?
     internal let parsedURL: ParsedConnectionURL?
+    // Import from URL: the editor opens at its URL page rather than the engine step.
+    internal let opensURLPage: Bool
 
-    internal init(type: DatabaseType? = nil, parsedURL: ParsedConnectionURL? = nil) {
+    internal init(type: DatabaseType? = nil, parsedURL: ParsedConnectionURL? = nil, opensURLPage: Bool = false) {
         self.type = type
         self.parsedURL = parsedURL
+        self.opensURLPage = opensURLPage
     }
 }
 

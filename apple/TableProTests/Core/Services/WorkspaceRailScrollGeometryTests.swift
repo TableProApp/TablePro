@@ -30,9 +30,11 @@ struct WorkspaceRailScrollGeometryTests {
     /// An origin is a tile edge when it is the very top, or a row's top sits exactly on it.
     private func isTileEdge(_ origin: CGFloat, in geometry: WorkspaceRailScrollGeometry) -> Bool {
         guard origin > 0.001 else { return true }
-        let offset = origin - geometry.firstRowTop
-        let remainder = offset.truncatingRemainder(dividingBy: geometry.rowHeight)
-        return offset >= -0.001 && (abs(remainder) < 0.001 || abs(remainder - geometry.rowHeight) < 0.001)
+        let firstRowTop = geometry.top(ofRow: 0)
+        let rowHeight = geometry.top(ofRow: 1) - firstRowTop
+        let offset = origin - firstRowTop
+        let remainder = offset.truncatingRemainder(dividingBy: rowHeight)
+        return offset >= -0.001 && (abs(remainder) < 0.001 || abs(remainder - rowHeight) < 0.001)
     }
 
     @Test("A strip whose entries fit cannot rest anywhere but the top")
@@ -216,5 +218,18 @@ struct WorkspaceRailScrollGeometryTests {
         #expect(geometry(rows: 12, viewport: 448).revealOrigin(row: 30, currentOrigin: 0) == nil)
         #expect(geometry(rows: 0, top: Self.sourceListTop, viewport: 448)
             .settledOrigin(proposed: 50, selectedRow: 0) == 0)
+    }
+
+    @Test("Rows of different heights rest on their own top edges")
+    func unevenRowsRestOnTheirEdges() {
+        let geometry = WorkspaceRailScrollGeometry(
+            rowFrames: [(10, 70), (70, 120), (120, 180), (180, 230), (230, 290)],
+            viewportHeight: 130
+        )
+
+        #expect(geometry.maximumRestingOrigin == 180)
+        #expect(geometry.settledOrigin(proposed: 95, selectedRow: nil) == 120)
+        #expect(geometry.settledOrigin(proposed: 80, selectedRow: nil) == 70)
+        #expect(geometry.revealOrigin(row: 4, currentOrigin: 0) == 180)
     }
 }

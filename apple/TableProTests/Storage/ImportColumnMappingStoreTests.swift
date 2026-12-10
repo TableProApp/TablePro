@@ -1,4 +1,5 @@
 import Foundation
+import TableProPluginKit
 import Testing
 
 @testable import TablePro
@@ -130,5 +131,29 @@ struct ImportColumnMappingStoreTests {
 
         #expect(store.overrides(for: deleted).isEmpty)
         #expect(store.overrides(for: kept) == ["Name": .column("full_name")])
+    }
+
+    @Test("A mapping a copy saved for a table is the one a row import into it restores")
+    func copyAndImportShareOneMapping() throws {
+        let store = makeStore()
+        let people = scope(connectionId: UUID())
+        ColumnMapping.remember(
+            fields: ["id", "Name", "notes"],
+            columns: ["id", "full_name"],
+            columnMapping: ["id": "id", "Name": "full_name"],
+            in: people,
+            store: store
+        )
+
+        #expect(store.overrides(for: people) == ["Name": .column("full_name")])
+
+        let mapping = ColumnMapping(store: store)
+        mapping.load(
+            fields: ["id", "Name"].map { PluginImportField(name: $0, sampleValue: nil, inferredType: .text) },
+            columns: ["id", "full_name"],
+            for: people
+        )
+        #expect(mapping.columnMapping == ["id": "id", "Name": "full_name"])
+        #expect(mapping.showsSavedMapping)
     }
 }

@@ -498,7 +498,7 @@ public sealed partial class QueryTab
         _sort = _ranSort;
         if (await RunSqlAsync(sql, record: false).ConfigureAwait(true) && held != GridSort.None && !_work.IsClosed)
         {
-            await _work.RunAsync(_ => SortHeldRowsAsync(held)).ConfigureAwait(true);
+            await _work.RunAsync(token => SortHeldRowsAsync(held, token)).ConfigureAwait(true);
         }
     }
 

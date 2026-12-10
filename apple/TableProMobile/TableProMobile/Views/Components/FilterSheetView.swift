@@ -3,6 +3,7 @@ import TableProCoreTypes
 import TableProModels
 import TableProPluginKit
 import TableProQuery
+import TableProUIModels
 
 struct FilterSheetView: View {
     @Environment(\.dismiss) private var dismiss
@@ -11,24 +12,21 @@ struct FilterSheetView: View {
     let columns: [ColumnInfo]
     let databaseType: DatabaseType
     var operators: [FilterOperator] = FilterOperator.allCases
+    // A clause of the person's own runs unchecked inside the browse read, so it is offered only where Safe Mode is off.
+    var offersSQLClause = false
     let onApply: () -> Void
     let onClear: () -> Void
 
-    @State private var draft: [TableFilter] = []
-    @State private var draftLogicMode: FilterLogicMode = .and
+    @State private var sheet = FilterSheetDraft(filters: [], logicMode: .and, offersClause: false)
     @State private var showClearConfirmation = false
-
-    private var hasValidFilters: Bool {
-        draft.contains { $0.isEnabled && $0.isValid }
-    }
 
     private var isCaseSensitivityAdjustable: Bool {
         PluginSQLCaseFolding.isAdjustable(style: SQLBuilder.caseSensitivityStyle(for: databaseType))
     }
 
     private func bindingForFilter(_ id: UUID) -> Binding<TableFilter>? {
-        guard let index = draft.firstIndex(where: { $0.id == id }) else { return nil }
-        return $draft[index]
+        guard let index = sheet.conditions.firstIndex(where: { $0.id == id }) else { return nil }
+        return $sheet.conditions[index]
     }
 
     private func operatorSelection(_ filter: Binding<TableFilter>) -> Binding<FilterOperator> {
@@ -38,94 +36,70 @@ struct FilterSheetView: View {
         )
     }
 
+    private func row(for filter: TableFilter) -> ConditionRow {
+        let arity: ConditionRow.OperatorArity = switch filter.filterOperator {
+        case .isNull, .isNotNull: .none
+        case .between: .pair
+        default: .single
+        }
+        return ConditionRow(subject: .column(filter.columnName), arity: arity)
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                if draft.count > 1 {
+                if sheet.modes.offersSwitch {
                     Section {
-                        Picker("Logic", selection: $draftLogicMode) {
-                            Text("AND").tag(FilterLogicMode.and)
-                            Text("OR").tag(FilterLogicMode.or)
+                        Picker("Filter Mode", selection: $sheet.mode) {
+                            Text("Conditions").tag(FilterBarMode.conditions)
+                            Text("SQL").tag(FilterBarMode.raw)
                         }
                         .pickerStyle(.segmented)
+                        .labelsHidden()
                     }
                 }
 
-                ForEach(draft) { filter in
-                    if let binding = bindingForFilter(filter.id) {
-                        Section {
-                            Picker("Column", selection: binding.columnName) {
-                                ForEach(columns, id: \.name) { col in
-                                    Text(col.name).tag(col.name)
-                                }
-                            }
-
-                            Picker("Operator", selection: operatorSelection(binding)) {
-                                ForEach(operators, id: \.self) { op in
-                                    Text(op.displayName).tag(op)
-                                }
-                            }
-
-                            if filter.filterOperator.needsValue {
-                                LiteralTextField("Value", text: binding.value)
-                            }
-
-                            if filter.filterOperator.supportsCaseSensitivity, isCaseSensitivityAdjustable {
-                                Toggle("Match Case", isOn: binding.isCaseSensitive)
-                            }
-
-                            if filter.filterOperator == .between {
-                                LiteralTextField("Second value", text: binding.secondValue)
-                            }
-                        }
-                    }
-                }
-                .onDelete { indexSet in
-                    draft.remove(atOffsets: indexSet)
+                switch sheet.mode {
+                case .raw, .pattern:
+                    clauseSection
+                case .conditions:
+                    conditionSections
                 }
 
-                Section {
-                    Button {
-                        draft.append(TableFilter(columnName: columns.first?.name ?? ""))
-                    } label: {
-                        Label("Add Filter", systemImage: "plus.circle")
-                    }
-                }
-
-                if !draft.isEmpty {
+                if sheet.hasAnything || !filters.isEmpty {
                     Section {
-                        Button("Clear All Filters", role: .destructive) {
+                        Button("Clear", role: .destructive) {
                             showClearConfirmation = true
                         }
+                    } footer: {
+                        Text("Removes every condition and shows all rows.")
                     }
                 }
             }
-            .navigationTitle("Filters")
+            .navigationTitle("Filter")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     CancelButton { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    ConfirmButton(title: "Apply") {
-                        filters = draft
-                        logicMode = draftLogicMode
-                        onApply()
-                        dismiss()
-                    }
-                    .disabled(!hasValidFilters)
+                    Button("Apply", action: apply)
+                        .disabled(!sheet.canApply)
+                        .keyboardShortcut(.return, modifiers: .command)
                 }
             }
             .onAppear {
-                draft = filters
-                draftLogicMode = logicMode
+                sheet = FilterSheetDraft(filters: filters, logicMode: logicMode, offersClause: offersSQLClause)
+            }
+            .onChange(of: offersSQLClause) { _, offers in
+                sheet.modes = FilterBarModes(offersRawClause: offers, usesKeyPattern: false)
             }
             .confirmationDialog(
-                String(localized: "Clear All Filters"),
+                String(localized: "Clear Filter?"),
                 isPresented: $showClearConfirmation,
                 titleVisibility: .visible
             ) {
-                Button(String(localized: "Clear All"), role: .destructive) {
+                Button(String(localized: "Clear"), role: .destructive) {
                     filters.removeAll()
                     logicMode = .and
                     onClear()
@@ -135,6 +109,143 @@ struct FilterSheetView: View {
                 Text("All filter conditions will be removed.")
             }
         }
+    }
+
+    @ViewBuilder
+    private var conditionSections: some View {
+        if sheet.conditions.count > 1 {
+            Section {
+                Picker("Show Rows That Match", selection: $sheet.match) {
+                    Text("All Conditions").tag(ConditionMatch.all)
+                    Text("Any Condition").tag(ConditionMatch.any)
+                }
+            }
+        }
+
+        ForEach(sheet.conditions) { filter in
+            if let binding = bindingForFilter(filter.id) {
+                Section {
+                    Toggle("Use This Condition", isOn: binding.isEnabled)
+                    conditionFields(filter: filter, binding: binding)
+                        .disabled(!filter.isEnabled)
+                }
+            }
+        }
+        .onDelete { indexSet in
+            sheet.conditions.remove(atOffsets: indexSet)
+        }
+
+        Section {
+            Button {
+                sheet.conditions.append(TableFilter(columnName: columns.first?.name ?? ""))
+            } label: {
+                Label("Add Condition", systemImage: "plus")
+            }
+            .disabled(columns.isEmpty)
+        }
+    }
+
+    @ViewBuilder
+    private func conditionFields(filter: TableFilter, binding: Binding<TableFilter>) -> some View {
+        let shape = row(for: filter)
+        Picker("Column", selection: binding.columnName) {
+            ForEach(columns, id: \.name) { col in
+                Text(col.name).tag(col.name)
+            }
+        }
+
+        if shape.offersOperatorChoice {
+            Picker("Operator", selection: operatorSelection(binding)) {
+                ForEach(operators, id: \.self) { op in
+                    Text(op.displayName).tag(op)
+                }
+            }
+        }
+
+        switch shape.operand {
+        case .none, .clause:
+            EmptyView()
+        case .text, .choice:
+            LiteralTextField("Value", text: binding.value)
+        case .range:
+            LiteralTextField("From", text: binding.value)
+            LiteralTextField("To", text: binding.secondValue)
+        }
+
+        if filter.filterOperator.supportsCaseSensitivity, isCaseSensitivityAdjustable {
+            Toggle("Match Case", isOn: binding.isCaseSensitive)
+        }
+    }
+
+    private var clauseSection: some View {
+        Section {
+            LiteralTextField("e.g. id = 1", text: $sheet.clause)
+        } header: {
+            Text(verbatim: "WHERE")
+        } footer: {
+            Text("A WHERE condition in this database's SQL. It runs alone, without the conditions.")
+        }
+    }
+
+    private func apply() {
+        let applied = sheet.applied
+        filters = applied.filters
+        logicMode = applied.logicMode
+        onApply()
+        dismiss()
+    }
+}
+
+// What the sheet edits before Apply: the conditions and the clause are kept apart, so switching modes loses neither.
+nonisolated struct FilterSheetDraft {
+    var conditions: [TableFilter]
+    var clause: String
+    var match: ConditionMatch
+    // Changes while the sheet is open when Safe Mode does, and a clause no longer offered then never applies.
+    var modes: FilterBarModes
+    private var chosenMode: FilterBarMode
+
+    init(filters: [TableFilter], logicMode: FilterLogicMode, offersClause: Bool) {
+        let raw = filters.first { $0.columnName == TableFilter.rawSQLColumn }
+        modes = FilterBarModes(offersRawClause: offersClause, usesKeyPattern: false)
+        conditions = filters.filter { $0.columnName != TableFilter.rawSQLColumn }
+        clause = raw?.rawSQL ?? ""
+        match = logicMode == .or ? .any : .all
+        chosenMode = raw == nil ? .conditions : .raw
+    }
+
+    // A clause applied where the sheet no longer offers one opens on the conditions.
+    var mode: FilterBarMode {
+        get { modes.resolving(chosenMode) }
+        set { chosenMode = newValue }
+    }
+
+    var canApply: Bool {
+        switch mode {
+        case .raw, .pattern:
+            return !trimmedClause.isEmpty
+        case .conditions:
+            // Every condition switched off is a filter kept for later, applied as no filter.
+            return conditions.contains { $0.isEnabled && $0.isValid }
+                || (!conditions.isEmpty && !conditions.contains(where: \.isEnabled))
+        }
+    }
+
+    var hasAnything: Bool {
+        !conditions.isEmpty || !clause.isEmpty
+    }
+
+    var applied: (filters: [TableFilter], logicMode: FilterLogicMode) {
+        switch mode {
+        case .raw, .pattern:
+            return ([TableFilter(columnName: TableFilter.rawSQLColumn, rawSQL: trimmedClause)], .and)
+        case .conditions:
+            return (conditions, match == .any ? .or : .and)
+        }
+    }
+
+    private var trimmedClause: String {
+        clause.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 

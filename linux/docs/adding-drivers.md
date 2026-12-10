@@ -308,7 +308,7 @@ A run streams `ResultEvent`s into a `ResultSink`:
 
 - `ResultSetStarted { columns }` opens a result set.
 - `ColumnsResolved { set_index, columns }` replaces the columns of a set whose types the driver could only learn from its rows (SQLite).
-- `Rows` carries a batch of rows. `RowBatch` sends one at 256 rows or 4 MiB of `Value::retained_bytes`, whichever comes first.
+- `Rows` carries a `ResultBatch`: the rows column by column, each cell decoded straight into a typed lane with `push(column, ValueRef)`, or `push_value` for a `Value`, then `end_row`. The first batch of a set is full at 256 rows, each next one at twice as many up to 65,536, every one at 4 MiB of the bytes the store keeps, and after the first at 100 ms. `stream_bound` reads a generated statement this way, and `query_bound` collects it (`core/docs/decisions/0096-results-travel-and-are-kept-as-typed-columns-and-the-byte-limit-charges-what-the-store-keeps.md`).
 - `RowLimitReached { retained }` comes once per set, before `ResultSetFinished`.
 - `ByteLimitReached { retained }` comes once per set the run's byte limit cut, before `ResultSetFinished`. The session's `ByteLimitSink` sends it; a driver sends it only when it holds a set before its first event (The row-limit rule, below).
 - `ResultSetFinished { retained, total_rows, truncation }` closes the set. `Truncation` is `Complete`, `ServerStopped`, `ReadPastLimit` or `ByteLimit`, and `total_rows` is `None` when the driver did not read the rest.

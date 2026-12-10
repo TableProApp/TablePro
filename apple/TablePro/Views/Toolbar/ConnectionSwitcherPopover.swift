@@ -138,14 +138,6 @@ struct ConnectionSwitcherPopover: View {
         databaseManager.activeSessions
     }
 
-    // A connection dialing, lost or failed keeps a footer saying so after its session has gone.
-    private var currentConnection: DatabaseConnection? {
-        guard let id = currentConnectionId else { return nil }
-        if let session = activeSessions[id] { return session.connection }
-        guard ConnectionStatusPresentation(statuses[id] ?? .notConnected).symbol != nil else { return nil }
-        return hostedWithoutSession.first { $0.id == id } ?? savedConnections.first { $0.id == id }
-    }
-
     private var sortedSessions: [ConnectionSession] {
         Array(activeSessions.values).sorted { $0.lastActiveAt > $1.lastActiveAt }
     }
@@ -229,13 +221,6 @@ struct ConnectionSwitcherPopover: View {
             if movedTabTitle == nil {
                 Divider()
 
-                ConnectionActivityFooter(
-                    connection: currentConnection,
-                    status: currentConnectionId.flatMap { statuses[$0] } ?? .notConnected
-                )
-
-                Divider()
-
                 manageButton
             }
         }
@@ -293,7 +278,7 @@ struct ConnectionSwitcherPopover: View {
     private var searchField: some View {
         NativeSearchField(
             text: $searchText,
-            placeholder: String(localized: "Search connections"),
+            placeholder: String(localized: "Search"),
             onMoveUp: { moveSelection(by: -1) },
             onMoveDown: { moveSelection(by: 1) },
             onSubmit: { activateSelected() },
@@ -339,7 +324,6 @@ struct ConnectionSwitcherPopover: View {
                 set: { selectedConnectionId = $0.first }
             ),
             rowHeight: 40,
-            usesSourceListStyle: true,
             onSingleClickAction: { activate(connectionId: $0) },
             onPrimaryAction: { activate(connectionId: $0) },
             row: { entry in
@@ -349,42 +333,32 @@ struct ConnectionSwitcherPopover: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    @ViewBuilder
     private var emptyState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .font(.title3)
-                .foregroundStyle(.secondary)
-            if searchText.isEmpty {
-                Text(String(localized: "No connections"))
-                    .font(.callout.weight(.medium))
-            } else {
-                Text(String(format: String(localized: "No connections match “%@”"), searchText))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
+        if searchText.isEmpty {
+            StatePane(.empty(PaneState.Empty(
+                title: String(localized: "No Connections"),
+                message: String(localized: "Connections you add in the Welcome window show here."),
+                systemImage: "server.rack"
+            )))
+        } else {
+            StatePane(.filteredEmpty(subject: searchText, clear: { searchText = "" }, edit: nil))
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.vertical, 12)
     }
 
+    // The library's own command, as a borderless button in the bar under the list rather than a row drawn to look like one.
     private var manageButton: some View {
-        Button {
-            dismiss()
-            WindowOpener.shared.openWelcome()
-        } label: {
-            HStack {
-                Image(systemName: "gear")
-                    .foregroundStyle(.secondary)
-                Text("Manage Connections…")
-                    .foregroundStyle(.primary)
-                Spacer()
+        HStack {
+            Button(String(localized: "Manage Connections…")) {
+                dismiss()
+                WindowOpener.shared.openWelcome()
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .contentShape(Rectangle())
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("connection-switcher-manage")
+            Spacer()
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 
     private func connectionRow(_ entry: ConnectionSwitcherEntry) -> some View {
@@ -404,7 +378,10 @@ struct ConnectionSwitcherPopover: View {
                     Text(connection.name)
                         .font(.body.weight(entry.isActive ? .semibold : .regular))
                         .lineLimit(1)
-                    ConnectionEnvironmentLabel(environment: ConnectionEnvironment.stored(in: connection.additionalFields))
+                    ConnectionEnvironmentLabel(
+                        environment: ConnectionEnvironment.stored(in: connection.additionalFields),
+                        safeMode: connection.safeModeLevel
+                    )
                 }
 
                 HStack(spacing: 6) {
@@ -437,7 +414,11 @@ struct ConnectionSwitcherPopover: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
         .contentShape(Rectangle())
-        .help(connection.type.displayName)
+        .help(server(of: connection.id)?.text ?? connection.type.displayName)
+    }
+
+    private func server(of connectionId: UUID) -> ServerIdentityPresentation? {
+        activeSessions[connectionId]?.driver?.serverIdentity.map(ServerIdentityPresentation.init)
     }
 
     // MARK: - Selection
@@ -514,9 +495,9 @@ struct ConnectionSwitcherPopover: View {
                 await MainActor.run {
                     // A connect failure reports inline in the window's pane; only a failure to open one does here.
                     guard !WindowManager.shared.hasOpenWindow(for: connectionId) else { return }
-                    AlertHelper.showErrorSheet(
-                        title: String(localized: "Connection Failed"),
-                        message: error.localizedDescription,
+                    AlertHelper.showError(
+                        error,
+                        title: String(localized: "Couldn't Connect"),
                         window: NSApp.keyWindow
                     )
                 }
@@ -586,7 +567,7 @@ internal enum ConnectionSwitcherSections {
         var sections = [
             FieldDrivenListSection(
                 id: "active",
-                title: String(localized: "ACTIVE CONNECTIONS"),
+                title: String(localized: "Active Connections"),
                 items: listedActive
             ),
         ]
@@ -595,7 +576,7 @@ internal enum ConnectionSwitcherSections {
             sections.append(
                 FieldDrivenListSection(
                     id: "saved",
-                    title: String(localized: "SAVED CONNECTIONS"),
+                    title: String(localized: "Saved Connections"),
                     items: listedSaved.map(entry)
                 )
             )
@@ -605,14 +586,14 @@ internal enum ConnectionSwitcherSections {
         if !listedFavorites.isEmpty {
             sections.append(FieldDrivenListSection(
                 id: "favorites",
-                title: String(localized: "FAVORITES"),
+                title: String(localized: "Favorites"),
                 items: listedFavorites.map(entry)
             ))
         }
         if !listedRecent.isEmpty {
             sections.append(FieldDrivenListSection(
                 id: "recent",
-                title: String(localized: "RECENT"),
+                title: String(localized: "Recent"),
                 items: listedRecent.map(entry)
             ))
         }
@@ -637,7 +618,7 @@ internal enum ConnectionSwitcherSections {
             sections.append(
                 FieldDrivenListSection(
                     id: "group-\(flat.id)",
-                    title: names.joined(separator: " / ").localizedUppercase,
+                    title: names.joined(separator: " / "),
                     items: connections.map(entry)
                 )
             )
@@ -651,7 +632,7 @@ internal enum ConnectionSwitcherSections {
         sections.append(
             FieldDrivenListSection(
                 id: "ungrouped",
-                title: hasGroups ? String(localized: "UNGROUPED") : String(localized: "SAVED CONNECTIONS"),
+                title: hasGroups ? String(localized: "Ungrouped") : String(localized: "Saved Connections"),
                 items: ungrouped.map(entry)
             )
         )

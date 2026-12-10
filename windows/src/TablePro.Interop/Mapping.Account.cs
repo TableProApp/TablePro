@@ -18,16 +18,29 @@ internal static partial class Mapping
         configuration.MachineGuid,
         Native.AppClientTag.Windows,
         MachineId: null,
-        Policy: new Native.ManagedPolicyArg.Read(new Native.ManagedPolicyValues(
-            AccountServerUrl: null,
-            AllowOtherAccountServers: null,
-            PersonalSyncProvider: null,
-            UsageDataAllowed: null,
-            PluginCatalogAllowed: null,
-            UpdateChecksAllowed: null,
-            IcloudSyncAllowed: null)),
+        Policy: Policy(configuration.Policy),
         LegacyEntitlementFile: null,
-        LicenseKeys: []);
+        LicenseKeys: [.. configuration.LicenseKeys]);
+
+    // Windows has no plugin registry and no iCloud, so those two keys are never read here (core ADR 0055, Keys).
+    public static Native.ManagedPolicyArg Policy(ManagedPolicy policy) => policy.IsRefused
+        ? new Native.ManagedPolicyArg.Refused()
+        : new Native.ManagedPolicyArg.Read(new Native.ManagedPolicyValues(
+            AccountServerUrl: policy.AccountServerUrl,
+            AllowOtherAccountServers: policy.AllowOtherAccountServers,
+            PersonalSyncProvider: policy.PersonalSyncProvider is { } providers ? [.. providers] : null,
+            UsageDataAllowed: policy.UsageDataAllowed,
+            PluginCatalogAllowed: null,
+            UpdateChecksAllowed: policy.UpdateChecksAllowed,
+            IcloudSyncAllowed: null));
+
+    public static SignOutCause Cause(Native.SignOutCauseTag cause) => cause switch
+    {
+        Native.SignOutCauseTag.Refused => SignOutCause.Refused,
+        Native.SignOutCauseTag.DeviceRevoked => SignOutCause.DeviceRevoked,
+        Native.SignOutCauseTag.ServerChanged => SignOutCause.ServerChanged,
+        _ => SignOutCause.Requested,
+    };
 
     public static AccountStatus Status(Native.AccountStatusInfo status) => new(
         status.State switch
@@ -53,6 +66,7 @@ internal static partial class Mapping
         status.Remembered)
     {
         SessionId = status.SessionId,
+        HasPaid = status.HasPaid,
     };
 
     public static FeatureAccess Access(Native.FeatureAccessTag access) => access switch
@@ -64,6 +78,28 @@ internal static partial class Mapping
         Native.FeatureAccessTag.DeviceLimitReached => FeatureAccess.DeviceLimitReached,
         _ => FeatureAccess.SignedOut,
     };
+
+    public static AccountServer Server(Native.ServerInfo server) => new(
+        new Uri(server.ApiOrigin),
+        server.AccountOrigin is { } account && Uri.TryCreate(account, UriKind.Absolute, out var origin) ? origin : null,
+        server.Host,
+        server.IsProduction,
+        server.IsManaged,
+        server.OthersAllowed);
+
+    public static ServerLicense ServerLicense(Native.ServerLicenseInfo license) => new(
+        license.Id,
+        license.LicenseType,
+        (int)Math.Min(license.Seats, int.MaxValue),
+        [.. license.Features],
+        Time(license.ExpiresAtSecs),
+        Time(license.GraceEndsAtSecs),
+        license.State switch
+        {
+            Native.LicenseStateTag.Grace => ServerLicenseState.Grace,
+            Native.LicenseStateTag.Lapsed => ServerLicenseState.Lapsed,
+            _ => ServerLicenseState.Active,
+        });
 
     public static AccountProfile Profile(Native.ProfileInfo profile) => new(
         profile.Id,

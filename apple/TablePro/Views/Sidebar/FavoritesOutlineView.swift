@@ -6,8 +6,6 @@
 import AppKit
 import SwiftUI
 
-/// Everything the outline needs from `FavoritesTabView`, which keeps owning the row content, the
-/// menus and the actions. Only the list container moved to AppKit.
 internal struct FavoritesOutlineInput {
     internal let connectionId: UUID
     internal let activeDatabase: String?
@@ -38,23 +36,15 @@ internal struct FavoritesOutlineTeamQuery {
     }
 }
 
-/// Both actions carry the row's own kind rather than the persisted `FavoriteSelection`, because a
-/// selection cannot name a Team Library row: those queries live outside the favorites tree and have
-/// no `FavoriteNode` to look up.
 internal struct FavoritesOutlineActions {
     internal let primaryAction: (FavoritesOutlineNode.Kind) -> Void
     internal let deleteSelection: (FavoritesOutlineNode.Kind) -> Void
     internal let commitRename: (SQLFavoriteFolder, String) -> Void
     // The folder whose rename ended, so the end of one never clears a request made for another.
     internal let cancelRename: (UUID) -> Void
-    /// Menu commands go back to the view, because several of them end in a confirmation the view
-    /// owns. The menu itself stays a pure function of values either way.
     internal let performMenuCommand: (FavoritesMenuCommand) -> Void
 }
 
-/// The Favorites list as an `NSOutlineView`, for dragging a favorite out and in-place rename.
-/// Rows stay SwiftUI: AppKit publishes `NSTableCellView.backgroundStyle` into the hosted view's
-/// environment, so the row content needs no emphasis plumbing of its own.
 internal struct FavoritesOutlineView<Row: View>: NSViewRepresentable {
     internal let input: FavoritesOutlineInput
     @Binding internal var selection: FavoriteSelection?
@@ -84,8 +74,6 @@ internal struct FavoritesOutlineView<Row: View>: NSViewRepresentable {
         outlineView.doubleAction = #selector(FavoritesOutlineCoordinator<Row>.handleDoubleClick)
         outlineView.favoritesCoordinator = context.coordinator
 
-        /// The table owns the menu, so AppKit sets `clickedRow`, draws the clicked-row highlight,
-        /// and answers a right-click below the last row. The same shape the object list uses.
         let menu = NSMenu()
         menu.delegate = context.coordinator
         outlineView.menu = menu
@@ -100,7 +88,6 @@ internal struct FavoritesOutlineView<Row: View>: NSViewRepresentable {
     }
 }
 
-/// Return commits, Delete removes. `NSOutlineView` routes neither on its own.
 internal final class FavoritesNSOutlineView: SidebarOutlineView {
     internal weak var favoritesCoordinator: (any FavoritesOutlineKeyHandling)?
 

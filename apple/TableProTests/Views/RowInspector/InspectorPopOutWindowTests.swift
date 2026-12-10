@@ -2,8 +2,8 @@
 //  InspectorPopOutWindowTests.swift
 //  TableProTests
 //
-//  Open in Window on a geometry field's Text segment opens the window that segment's editor
-//  would: GeoJSON in the JSON window, WKT in the text window. The map has a window of its own.
+//  Open in Window on a geometry field opens the window of the segment it shows: the map window on Map, and on Text
+//  the window that segment's editor would: GeoJSON in the JSON window, WKT in the text window.
 //
 
 import Foundation
@@ -33,5 +33,30 @@ struct InspectorPopOutWindowTests {
         #expect(InspectorPopOutWindow.resolve(for: .binaryValue(.protobuf)) == .binary(.protobuf))
         #expect(InspectorPopOutWindow.resolve(for: .multiLine) == .text)
         #expect(InspectorPopOutWindow.resolve(for: .singleLine) == .text)
+    }
+
+    @Test("A geometry field showing its map opens the map window")
+    func mapOpensTheMapWindow() {
+        #expect(InspectorPopOutWindow.resolve(for: geometry(.multiLine, .spatialColumn), geometryShowsMap: true) == .map(.spatialColumn))
+        #expect(InspectorPopOutWindow.resolve(for: geometry(.json, .jsonColumn), geometryShowsMap: true) == .map(.jsonColumn))
+    }
+
+    @Test("An image field opens the image window, not the text one")
+    func imageOpensTheImageWindow() {
+        #expect(InspectorPopOutWindow.resolve(for: .image(.svg)) == .image(.svg))
+    }
+
+    @Test("Open in Window is offered only for the kinds a window shows")
+    func windowKinds() {
+        #expect(FieldEditorContent.opensWindow(kind: .json))
+        #expect(FieldEditorContent.opensWindow(kind: .multiLine))
+        #expect(FieldEditorContent.opensWindow(kind: .image(.svg)))
+        #expect(!FieldEditorContent.opensWindow(kind: .singleLine))
+        #expect(!FieldEditorContent.opensWindow(kind: .boolean))
+    }
+
+    @Test("A geometry stored as bytes never opens the text window, which would write it back as text")
+    func binaryGeometryOpensTheMap() {
+        #expect(InspectorPopOutWindow.resolve(for: geometry(.hex, .spatialColumn)) == .map(.spatialColumn))
     }
 }

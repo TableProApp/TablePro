@@ -186,7 +186,6 @@ struct DatabaseTreeFilterMemoTests {
         coordinator.viewModel = viewModel
         coordinator.activeDatabase = "shop"
         coordinator.activeSchema = "public"
-        coordinator.showRecentTables = false
         coordinator.searchText = searchText
         outlineView.dataSource = coordinator
         outlineView.delegate = coordinator

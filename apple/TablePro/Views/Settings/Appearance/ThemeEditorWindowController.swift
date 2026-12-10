@@ -126,13 +126,18 @@ internal final class ThemeEditorWindows: ThemeEditorPresenting {
     }
 
     internal static func askToQuitWithoutSaving(name: String, reason: String) -> Bool {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = String(format: String(localized: "Couldn't Save “%@”"), name)
-        alert.informativeText = reason
-        alert.addButton(withTitle: String(localized: "Cancel"))
-        alert.addButton(withTitle: String(localized: "Quit Without Saving"))
-        return alert.runModal() == .alertSecondButtonReturn
+        discardAlert(name: name, reason: reason, discardTitle: String(localized: "Quit Without Saving"))
+            .runModal() == .alertFirstButtonReturn
+    }
+
+    // The save failed, so leaving loses the edits: a loss the person did not choose, which no button takes Return for,
+    // and Cancel takes Escape, never Return (HIG Alerts).
+    internal static func discardAlert(name: String, reason: String, discardTitle: String) -> NSAlert {
+        AlertHelper.makeAlert(AlertContent(
+            title: String(format: String(localized: "Couldn't Save “%@”"), name),
+            message: reason,
+            kind: .loss(discardTitle)
+        ))
     }
 }
 
@@ -275,14 +280,13 @@ internal final class ThemeEditorWindowController: NSWindowController, NSWindowDe
     }
 
     private func confirmDiscard(name: String, reason: String, in window: NSWindow) {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = String(format: String(localized: "Couldn't Save “%@”"), name)
-        alert.informativeText = reason
-        alert.addButton(withTitle: String(localized: "Cancel"))
-        alert.addButton(withTitle: String(localized: "Close Without Saving"))
+        let alert = ThemeEditorWindows.discardAlert(
+            name: name,
+            reason: reason,
+            discardTitle: String(localized: "Close Without Saving")
+        )
         alert.beginSheetModal(for: window) { [weak self] response in
-            guard response == .alertSecondButtonReturn else { return }
+            guard response == .alertFirstButtonReturn else { return }
             self?.isCloseConfirmed = true
             self?.window?.close()
         }

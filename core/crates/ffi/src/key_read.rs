@@ -147,7 +147,7 @@ impl ReadState {
             .collect();
         let has_more = page.next.is_some();
         let held = self.store.as_ref().map_or(0, |store| {
-            store.append(&rows);
+            store.append_rows(rows);
             let truncation = if has_more || page.rows.truncated {
                 Truncation::ReadPastLimit
             } else {

@@ -103,7 +103,7 @@ extension MainContentCoordinator {
             detail: comparisonDetail(for: tab),
             columns: rows.columns,
             columnTypes: rows.columnTypes,
-            rows: rows.rows,
+            rows: rows.materializedRows(),
             absentColumns: rows.absentColumnsByRow,
             isTruncated: resultSet.isTruncated,
             primaryKeyColumns: primaryKey

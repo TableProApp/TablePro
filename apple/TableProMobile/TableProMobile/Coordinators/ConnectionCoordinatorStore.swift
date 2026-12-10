@@ -31,6 +31,15 @@ final class ConnectionCoordinatorStore {
         return created
     }
 
+    func existing(_ id: UUID) -> ConnectionCoordinator? {
+        coordinators[id]
+    }
+
+    // Ends the session in every window that shares it; opening the connection again dials anew.
+    func disconnect(_ id: UUID) {
+        invalidate(id)
+    }
+
     func presentedRecord(for id: UUID, in connections: [DatabaseConnection]) -> DatabaseConnection? {
         connections.first { $0.id == id } ?? coordinators[id]?.connection ?? removedRecords[id]
     }
@@ -92,16 +101,16 @@ final class ConnectionCoordinatorStore {
     // An import holding the session ends its own transaction first; the edit's drop lands once it has.
     private func dropSession(of retired: ConnectionCoordinator?, _ id: UUID) {
         guard let retired else {
-            disconnect(id)
+            endSession(id)
             return
         }
         retired.afterImport { [weak self] in
             retired.dropSession()
-            self?.disconnect(id)
+            self?.endSession(id)
         }
     }
 
-    private func disconnect(_ id: UUID) {
+    private func endSession(_ id: UUID) {
         let manager = connectionManager
         Task { await manager.disconnect(id) }
     }
@@ -135,8 +144,13 @@ nonisolated extension DatabaseConnection {
             && sshConfiguration == other.sshConfiguration
             && (!sshEnabled || tunnelSignsInTheSameWay(as: other))
             && sslDialed == other.sslDialed
-            && additionalFields == other.additionalFields
+            && dialedFields == other.dialedFields
             && isSample == other.isSample
+    }
+
+    // The environment labels the record and no driver reads it.
+    private var dialedFields: [String: String] {
+        additionalFields.filter { $0.key != ConnectionEnvironment.fieldKey }
     }
 
     // The profile supplies the tunnel's password and TOTP secret, and the Mac's route, while it applies, its hops.

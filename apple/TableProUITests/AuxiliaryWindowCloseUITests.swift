@@ -17,9 +17,9 @@ final class AuxiliaryWindowCloseUITests: UITestCase {
         XCTAssertTrue(activity.waitToExist(timeout: 10), "MCP Activity must open its window")
         assertCommandWCloses(activity, leaving: welcome, in: app)
 
-        menuItem("Support TablePro", under: "Help", in: app).click()
+        menuItem("Buy a License…", under: "Help", in: app).click()
         let support = window("support", in: app)
-        XCTAssertTrue(support.waitToExist(timeout: 10), "Help > Support TablePro must open the support window")
+        XCTAssertTrue(support.waitToExist(timeout: 10), "Help > Buy a License… must open the support window")
         // Asserted, never clicked: either hands the default browser a URL.
         XCTAssertTrue(
             support.descendants(matching: .any)["support-buy-license"].waitToExist(timeout: 5),

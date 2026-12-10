@@ -3,6 +3,7 @@ import Foundation
 @MainActor
 final class UsersRolesActionHandler {
     var hasChanges: () -> Bool = { false }
+    var canDropSelection: () -> Bool = { false }
     var canUndo: () -> Bool = { false }
     var canRedo: () -> Bool = { false }
     var undoMenuTitle: () -> String = { String(localized: "Undo") }

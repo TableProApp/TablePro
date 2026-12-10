@@ -28,39 +28,33 @@ private struct AIProviderAddSheetContent: View {
     let onAdd: (AIProviderConfig, Bool) -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
+        DialogScaffold(
+            String(format: String(localized: "Add %@"), model.draft.kindName),
+            lead: subtitle
+        ) {
             Form {
-                Section {
-                    header
-                }
                 AIProviderEditorSections(model: model, parts: .all)
             }
             .formStyle(.grouped)
-
-            Divider()
-
-            DialogFooter {
-                if let error = model.saveError {
-                    NoticeLabel(error, severity: .error)
-                }
-            } actions: {
-                Button(String(localized: "Cancel"), role: .cancel) {
+        } auxiliary: {
+            if let error = model.saveError {
+                NoticeLabel(error, severity: .error)
+            }
+        } actions: {
+            DialogButtons(
+                primary: DialogAction(
+                    String(localized: "Add"),
+                    isEnabled: model.canAdd,
+                    identifier: "ai-provider-save",
+                    perform: add
+                ),
+                cancel: DialogAction(String(localized: "Cancel"), identifier: "ai-provider-cancel") {
                     model.cancelTasks()
                     dismiss()
                 }
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("ai-provider-cancel")
-
-                Button(String(localized: "Add")) {
-                    add()
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!model.canAdd)
-                .accessibilityIdentifier("ai-provider-save")
-            }
-            .padding()
+            )
         }
-        .frame(minWidth: 520, minHeight: 480)
+        .fittedSheet(minWidth: 520, idealWidth: 560, minHeight: 480)
         .task {
             model.prepare()
             switch model.draft.type {
@@ -79,24 +73,6 @@ private struct AIProviderAddSheetContent: View {
             model.cancelTasks()
             CopilotService.shared.stopIfDisallowed(by: AppSettingsManager.shared.aiSlice.value)
         }
-    }
-
-    private var header: some View {
-        HStack(spacing: 12) {
-            BrandIconView(icon: model.draft.icon)
-                .foregroundStyle(.secondary)
-                .frame(width: 32, height: 32)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: String(format: String(localized: "Add %@"), model.draft.kindName))
-                    .font(.headline)
-                if let subtitle {
-                    Text(verbatim: subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .accessibilityElement(children: .combine)
     }
 
     private var subtitle: String? {

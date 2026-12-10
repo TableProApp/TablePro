@@ -9,7 +9,6 @@ internal struct BinaryValueFieldView: View {
     @ObservedObject private var themeEngine = ThemeEngine.shared
     let context: FieldEditorContext
     let format: BinaryValueFormat
-    var onPopOut: ((String) -> Void)?
     var isExpanded = false
 
     var body: some View {
@@ -22,11 +21,7 @@ internal struct BinaryValueFieldView: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
             } else {
-                BinaryValueViewerView(
-                    data: bytes,
-                    format: format,
-                    onPopOut: onPopOut.map { popOut in { popOut(context.value.wrappedValue) } }
-                )
+                BinaryValueViewerView(data: bytes, format: format)
                 .frame(height: isExpanded ? ResizableFieldMetrics.expandedHeight : nil)
                 .frame(minHeight: isExpanded ? nil : 80, maxHeight: isExpanded ? nil : 200)
             }

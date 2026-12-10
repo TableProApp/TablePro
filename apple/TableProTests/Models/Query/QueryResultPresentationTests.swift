@@ -189,7 +189,7 @@ struct QueryResultPresentationTests {
         #expect(QueryResultPresentation(inputs: inputs).content == .grid)
     }
 
-    @Test("A failed execution shows the banner and does not claim success")
+    @Test("A failed execution with nothing loaded is the failed pane, with no notice over it")
     func failedExecution() {
         var inputs = QueryResultInputs()
         inputs.hasExecuted = true
@@ -198,10 +198,24 @@ struct QueryResultPresentationTests {
 
         let presentation = QueryResultPresentation(inputs: inputs)
 
+        #expect(presentation.content == .failed(message: "syntax error"))
+        #expect(presentation.showsErrorBanner == false)
+    }
+
+    @Test("A failure over rows still on screen keeps the grid and shows the error as a notice")
+    func failureOverRows() {
+        var inputs = QueryResultInputs()
+        inputs.hasExecuted = true
+        inputs.hasActiveResultSet = true
+        inputs.activeResultHasColumns = true
+        inputs.loadedColumnCount = 3
+        inputs.loadedRowCount = 10
+        inputs.executionErrorMessage = "server closed the connection"
+
+        let presentation = QueryResultPresentation(inputs: inputs)
+
+        #expect(presentation.content == .grid)
         #expect(presentation.showsErrorBanner)
-        if case .statementSucceeded = presentation.content {
-            Issue.record("A failed execution must never resolve to the success view")
-        }
     }
 
     @Test("A query plan replaces the content and keeps the bar that chooses it")
@@ -232,7 +246,7 @@ struct QueryResultPresentationTests {
 
         let presentation = QueryResultPresentation(inputs: inputs)
 
-        #expect(presentation.showsErrorBanner)
+        #expect(presentation.content == .failed(message: "syntax error"))
         if case .statementSucceeded = presentation.content {
             Issue.record("A pinned failure must never resolve to the success view")
         }

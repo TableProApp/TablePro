@@ -3,23 +3,29 @@ import TableProPluginKit
 import TableProSQLGrammar
 
 extension DamengPluginDriver {
+    // The listing's 'TABLE' and 'VIEW' are the values `ALL_TAB_COMMENTS.TABLE_TYPE` holds, so a view joins its own comment.
     func fetchTables(schema: String?) async throws -> [PluginTableInfo] {
         let result = try await executeParameterized(
             query: """
-                SELECT TABLE_NAME, 'TABLE' AS TABLE_TYPE
-                FROM SYS.ALL_TABLES
-                WHERE OWNER = ?
-                UNION ALL
-                SELECT VIEW_NAME, 'VIEW'
-                FROM SYS.ALL_VIEWS
-                WHERE OWNER = ?
+                SELECT x.TABLE_NAME, x.TABLE_TYPE, CAST(c.COMMENTS AS VARCHAR(8188)) AS COMMENTS
+                FROM (
+                    SELECT OWNER, TABLE_NAME, 'TABLE' AS TABLE_TYPE FROM SYS.ALL_TABLES WHERE OWNER = ?
+                    UNION ALL
+                    SELECT OWNER, VIEW_NAME, 'VIEW' FROM SYS.ALL_VIEWS WHERE OWNER = ?
+                ) x
+                LEFT JOIN SYS.ALL_TAB_COMMENTS c
+                  ON c.OWNER = x.OWNER AND c.TABLE_NAME = x.TABLE_NAME AND c.TABLE_TYPE = x.TABLE_TYPE
                 ORDER BY 1
                 """,
             parameters: [.text(effectiveSchema(schema)), .text(effectiveSchema(schema))]
         )
         return result.rows.compactMap { row in
             guard let name = row[safe: 0]?.asText else { return nil }
-            return PluginTableInfo(name: name, type: row[safe: 1]?.asText ?? "TABLE")
+            return PluginTableInfo(
+                name: name,
+                type: row[safe: 1]?.asText ?? "TABLE",
+                comment: DamengSchemaValue.nonEmpty(row[safe: 2]?.asText)
+            )
         }
     }
 
@@ -32,20 +38,26 @@ extension DamengPluginDriver {
             let placeholders = Array(repeating: "?", count: owners.count).joined(separator: ", ")
             let result = try await executeParameterized(
                 query: """
-                    SELECT TABLE_NAME, 'TABLE' AS TABLE_TYPE, OWNER
-                    FROM SYS.ALL_TABLES
-                    WHERE OWNER IN (\(placeholders))
-                    UNION ALL
-                    SELECT VIEW_NAME, 'VIEW', OWNER
-                    FROM SYS.ALL_VIEWS
-                    WHERE OWNER IN (\(placeholders))
+                    SELECT x.TABLE_NAME, x.TABLE_TYPE, x.OWNER, CAST(c.COMMENTS AS VARCHAR(8188)) AS COMMENTS
+                    FROM (
+                        SELECT OWNER, TABLE_NAME, 'TABLE' AS TABLE_TYPE FROM SYS.ALL_TABLES WHERE OWNER IN (\(placeholders))
+                        UNION ALL
+                        SELECT OWNER, VIEW_NAME, 'VIEW' FROM SYS.ALL_VIEWS WHERE OWNER IN (\(placeholders))
+                    ) x
+                    LEFT JOIN SYS.ALL_TAB_COMMENTS c
+                      ON c.OWNER = x.OWNER AND c.TABLE_NAME = x.TABLE_NAME AND c.TABLE_TYPE = x.TABLE_TYPE
                     ORDER BY 3, 1
                     """,
                 parameters: (owners + owners).map { .text($0) }
             )
             tables += result.rows.compactMap { row in
                 guard let name = row[safe: 0]?.asText, let owner = row[safe: 2]?.asText else { return nil }
-                return PluginTableInfo(name: name, type: row[safe: 1]?.asText ?? "TABLE", schema: owner)
+                return PluginTableInfo(
+                    name: name,
+                    type: row[safe: 1]?.asText ?? "TABLE",
+                    schema: owner,
+                    comment: DamengSchemaValue.nonEmpty(row[safe: 3]?.asText)
+                )
             }
         }
         return tables
@@ -353,8 +365,7 @@ extension DamengPluginDriver {
             tableName: table,
             avgRowLength: row[safe: 1]?.asText.flatMap(Int64.init),
             rowCount: row[safe: 0]?.asText.flatMap(Int64.init),
-            comment: DamengSchemaValue.nonEmpty(row[safe: 2]?.asText),
-            engine: "DM8"
+            comment: DamengSchemaValue.nonEmpty(row[safe: 2]?.asText)
         )
     }
 

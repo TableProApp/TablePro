@@ -67,10 +67,12 @@ extension MainContentCoordinator {
     // All keyed by tab id, so a stale entry would hand another tab's state to the next tab given that id.
     func cleanupTabCaches(openTabIds: Set<UUID>) {
         prune(&displayFormatsCache, keeping: openTabIds)
+        objectInspectors = objectInspectors.filter { openTabIds.contains($0.key) }
         for tabId in Array(dataGridEntries.keys) where !openTabIds.contains(tabId) {
             releaseGridModel(forTab: tabId)
         }
         prune(&tableMetadataCache, keeping: openTabIds)
+        prune(&tableMetadataFailures, keeping: openTabIds)
         prune(&createTableDrafts, keeping: openTabIds)
         prune(&userTypeEditors, keeping: openTabIds)
         prune(&erDiagramModels, keeping: openTabIds)
@@ -87,6 +89,7 @@ extension MainContentCoordinator {
             session.releaseViewWiring()
             structureSessions.removeValue(forKey: tabId)
         }
+        prune(&structureKindRechecks, keeping: openTabIds)
     }
 
     // Rewrites only when something went, so a tab change does not pay for a filtered copy every time.
@@ -98,9 +101,11 @@ extension MainContentCoordinator {
     // A retarget keeps the id, so stale caches (staged ALTERs) would prompt to apply the previous table's changes.
     func releaseRetargetedTabState(for tabId: UUID) {
         tableMetadataCache.removeValue(forKey: tabId)
+        tableMetadataFailures.removeValue(forKey: tabId)
         forgetCatalogPage(ofTab: tabId)
         tabSessionRegistry.forgetFreshness(for: tabId)
         structureSessions.removeValue(forKey: tabId)?.releaseViewWiring()
+        structureKindRechecks.removeValue(forKey: tabId)
         createTableDrafts.removeValue(forKey: tabId)
         erDiagramModels.removeValue(forKey: tabId)
         discardTableHealthModels([tabId])
@@ -116,6 +121,7 @@ extension MainContentCoordinator {
     private func releaseResources(of tab: QueryTab) {
         tabsWithStagedPrincipals.remove(tab.id)
         structureSessions.removeValue(forKey: tab.id)?.releaseViewWiring()
+        structureKindRechecks.removeValue(forKey: tab.id)
         createTableDrafts.removeValue(forKey: tab.id)
         userTypeEditors.removeValue(forKey: tab.id)
         erDiagramModels.removeValue(forKey: tab.id)
@@ -125,6 +131,7 @@ extension MainContentCoordinator {
         editorUndoHistories.forget(tab.id)
         releaseGridModel(forTab: tab.id)
         tableMetadataCache.removeValue(forKey: tab.id)
+        tableMetadataFailures.removeValue(forKey: tab.id)
         releaseEdits(ofTab: tab.id)
         guard isSelectedTab(tab) else { return }
         toolbarState.hasCreateTablePending = false

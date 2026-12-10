@@ -4,11 +4,18 @@
 //
 
 import AppKit
+import Combine
 import SwiftUI
 @testable import TablePro
 import TableProPluginKit
 import TableProTestSupport
 import Testing
+
+@MainActor
+private final class CountRecorder {
+    var counts: [Int] = []
+    func append(_ count: Int) { counts.append(count) }
+}
 
 // A second controller over a model that already has an owner, the way a tab switch remounts its grid.
 @MainActor
@@ -215,6 +222,165 @@ struct DataGridMountTests {
         #expect(grid.frozen.numberOfRows == 2)
         #expect(grid.tableColumn(named: "id") == nil)
         #expect(grid.tableColumn(named: "name") != nil)
+    }
+
+    // MARK: - Adopt across tabs
+
+    @Test("Adopting another model dismisses an open value filter, whose Apply would resolve against the new model")
+    func adoptDismissesValueFilterPopover() {
+        let grid = HostedDataGrid(rows: GridFixtureRows.people)
+        defer { grid.close() }
+        let popover = EditingCloseCountingPopover()
+        grid.controller.menuState.valueFilterPopover = popover
+
+        let otherOwner = GridTestOwner(Self.numbered(2))
+        let other = DataGridModel()
+        other.dataSource = otherOwner
+        other.actions = otherOwner
+        other.reloadRows()
+        grid.controller.adopt(other)
+
+        #expect(popover.closeCount == 1)
+        #expect(grid.controller.menuState.valueFilterPopover == nil)
+    }
+
+    // Every sheet, file-panel or deferred callback on the reused controller captures this epoch and drops on mismatch.
+    @Test("adopt() bumps the adoption epoch, so a callback from the outgoing model reads as stale")
+    func adoptBumpsTheAdoptionEpoch() {
+        let grid = HostedDataGrid(rows: GridFixtureRows.people)
+        defer { grid.close() }
+        let epoch = grid.controller.adoptionEpoch
+        #expect(grid.controller.isCurrentAdoption(epoch))
+
+        let otherOwner = GridTestOwner(Self.numbered(2))
+        let other = DataGridModel()
+        other.dataSource = otherOwner
+        other.actions = otherOwner
+        other.reloadRows()
+        grid.controller.adopt(other)
+
+        #expect(!grid.controller.isCurrentAdoption(epoch))
+        #expect(grid.controller.isCurrentAdoption(grid.controller.adoptionEpoch))
+    }
+
+    private static func numericModel(_ values: [Int], sharing summary: SelectionSummaryState) -> (DataGridModel, GridTestOwner) {
+        let owner = GridTestOwner(TableRows.from(
+            queryRows: values.map { [PluginCellValue.text(String($0))] },
+            columns: ["n"],
+            columnTypes: [.integer(rawType: "INT")]
+        ))
+        let model = DataGridModel(selectionSummary: summary)
+        model.dataSource = owner
+        model.actions = owner
+        owner.model = model
+        model.reloadRows()
+        return (model, owner)
+    }
+
+    private static func columnSelection(rows: ClosedRange<Int>) -> GridSelection {
+        .single(
+            GridRect(rows: rows, columns: 0...0),
+            anchor: GridCoord(row: rows.lowerBound, displayColumn: 0),
+            active: GridCoord(row: rows.upperBound, displayColumn: 0)
+        )
+    }
+
+    @Test("Adopting another model recomputes the summary the tabs share, for the new model's selection")
+    func adoptRecomputesSharedSelectionSummary() async throws {
+        let summary = SelectionSummaryState()
+        // The model holds its owner weakly, so the test keeps both until the end.
+        let (modelA, ownerA) = Self.numericModel([1, 2, 3], sharing: summary)
+        let (modelB, ownerB) = Self.numericModel([4, 5, 6], sharing: summary)
+        modelB.setSelection(Self.columnSelection(rows: 0...1))
+
+        let remount = Remount(modelA)
+        defer { remount.close() }
+        let tracker = remount.controller.selectionSummaryTracker
+        try await waitUntil { tracker.state === summary }
+        modelA.setSelection(Self.columnSelection(rows: 0...2))
+        await tracker.pendingTask?.value
+        #expect(summary.summary?.valueCount == 3)
+
+        remount.controller.adopt(modelB)
+        await tracker.pendingTask?.value
+        #expect(summary.summary?.valueCount == 2)
+        withExtendedLifetime((ownerA, ownerB)) {}
+    }
+
+    // The status bar subscribes here instead of observing the whole model; it shows the selected and displayed row
+    // counts, not editability.
+    @Test("statusCountRevisions fires on a selection or display change, not on an editability change")
+    func statusCountRevisionsIgnoreEditability() {
+        // The model holds its owner weakly, so the test keeps it until the end.
+        let (model, owner) = Self.numericModel([1, 2, 3], sharing: SelectionSummaryState())
+        defer { withExtendedLifetime(owner) {} }
+        var count = 0
+        let cancellable = model.statusCountRevisions.sink { _ in count += 1 }
+        defer { cancellable.cancel() }
+        count = 0
+
+        model.setSelection(Self.columnSelection(rows: 0...1))
+        let afterSelection = count
+        model.reloadRows()
+        let afterDisplay = count
+        var configuration = model.configuration
+        configuration.isEditable.toggle()
+        model.configuration = configuration
+        let afterEditability = count
+
+        #expect(afterSelection > 0)
+        #expect(afterDisplay > afterSelection)
+        #expect(afterEditability == afterDisplay)
+    }
+
+    @Test("The status-bar reader re-renders its selected-row count when the selection changes")
+    func statusBarReaderRefreshesSelectedCount() async throws {
+        let (model, owner) = Self.numericModel([1, 2, 3], sharing: SelectionSummaryState())
+        defer { withExtendedLifetime(owner) {} }
+        let recorder = CountRecorder()
+        let host = NSHostingView(rootView: StatusBarModelReader(model: model) { count in
+            let _ = recorder.append(count)
+            Color.clear
+        })
+        host.frame = NSRect(x: 0, y: 0, width: 200, height: 40)
+        let window = GridTestWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.orderOut(nil) }
+
+        try await waitUntil { host.layoutSubtreeIfNeeded(); return !recorder.counts.isEmpty }
+        model.setSelection(Self.columnSelection(rows: 0...2))
+        try await waitUntil { host.layoutSubtreeIfNeeded(); return recorder.counts.last == 3 }
+        model.setSelection(Self.columnSelection(rows: 0...0))
+        try await waitUntil { host.layoutSubtreeIfNeeded(); return recorder.counts.last == 1 }
+    }
+
+    @Test("A status-bar reader keyed to the model follows a switch to another tab's model")
+    func statusBarReaderFollowsModelSwitch() async throws {
+        let (first, ownerA) = Self.numericModel([1, 2, 3], sharing: SelectionSummaryState())
+        let (second, ownerB) = Self.numericModel([4, 5, 6, 7], sharing: SelectionSummaryState())
+        defer { withExtendedLifetime((ownerA, ownerB)) {} }
+        let recorder = CountRecorder()
+        func reader(_ model: DataGridModel) -> AnyView {
+            AnyView(StatusBarModelReader(model: model) { count in
+                let _ = recorder.append(count)
+                Color.clear
+            }
+            .id(ObjectIdentifier(model)))
+        }
+        let host = NSHostingView(rootView: reader(first))
+        host.frame = NSRect(x: 0, y: 0, width: 200, height: 40)
+        let window = GridTestWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.orderOut(nil) }
+
+        first.setSelection(Self.columnSelection(rows: 0...2))
+        try await waitUntil { host.layoutSubtreeIfNeeded(); return recorder.counts.last == 3 }
+
+        host.rootView = reader(second)
+        second.setSelection(Self.columnSelection(rows: 0...1))
+        try await waitUntil { host.layoutSubtreeIfNeeded(); return recorder.counts.last == 2 }
     }
 
     @Test("Taking the grid view out of SwiftUI unmounts it from its model")

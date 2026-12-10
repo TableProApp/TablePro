@@ -79,7 +79,7 @@ public enum RealtimeDatabaseCell {
         case RealtimeDatabaseTypeName.number:
             guard let json = try? FirebaseJSON.parse(trimmed), case .int = json else {
                 guard let number = Double(trimmed), number.isFinite else {
-                    throw FirebaseError.configuration(String(format: String(localized: "\"%@\" is not a number."), text))
+                    throw FirebaseError.configuration(String(format: String(localized: "“%@” is not a number."), text))
                 }
                 return .double(number)
             }
@@ -88,7 +88,7 @@ public enum RealtimeDatabaseCell {
             switch trimmed.lowercased() {
             case "true", "1": return .bool(true)
             case "false", "0": return .bool(false)
-            default: throw FirebaseError.configuration(String(format: String(localized: "\"%@\" is not true or false."), text))
+            default: throw FirebaseError.configuration(String(format: String(localized: "“%@” is not true or false."), text))
             }
         case RealtimeDatabaseTypeName.object, RealtimeDatabaseTypeName.array:
             return try FirebaseJSON.parse(trimmed)

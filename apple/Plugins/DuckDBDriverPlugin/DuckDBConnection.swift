@@ -322,32 +322,77 @@ actor DuckDBConnectionActor {
         throw DuckDBPluginError.queryFailed(Self.errorMessage(from: &result))
     }
 
+    // Host cleanup after a Stop comes here, and runs in the cancelled task.
     func executeQuery(_ query: String) throws -> DuckDBRawResult {
-        try executePrepared(query, parameters: [])
+        try executePrepared(query, parameters: [], isUserStatement: false)
     }
 
-    func executePrepared(_ query: String, parameters: [PluginCellValue]) throws -> DuckDBRawResult {
-        try run(query, parameters: parameters, limit: PluginRowLimits.emergencyMax, unread: .drain)
+    func executePrepared(
+        _ query: String, parameters: [PluginCellValue], isUserStatement: Bool
+    ) throws -> DuckDBRawResult {
+        try run(
+            query, parameters: parameters, limit: PluginRowLimits.emergencyMax, unread: .drain,
+            isUserStatement: isUserStatement
+        )
     }
 
     func executeBounded(_ query: String, parameters: [PluginCellValue], rowCap: Int) throws -> DuckDBRawResult {
-        try run(query, parameters: parameters, limit: rowCap, unread: .abandonWhenIdle)
+        try run(query, parameters: parameters, limit: rowCap, unread: .abandonWhenIdle, isUserStatement: true)
     }
 
     private func run(
-        _ query: String, parameters: [PluginCellValue], limit: Int, unread: DuckDBUnreadRows
+        _ query: String, parameters: [PluginCellValue], limit: Int, unread: DuckDBUnreadRows, isUserStatement: Bool
     ) throws -> DuckDBRawResult {
         try ensureOpen()
         guard let conn = connection else {
             throw DuckDBPluginError.notConnected
         }
         closePulledRead()
+        // A Stop that came while this waited for the executor interrupted nothing, and DuckDB clears it at the start.
+        if isUserStatement { try Task.checkCancellation() }
 
         let startTime = Date()
         noteActivity(query)
         var opened = try openResult(query: query, parameters: parameters, connection: conn, unread: unread)
         defer { close(&opened, on: conn) }
         let result = try extractResult(from: opened, limit: limit, startTime: startTime)
+        try finish(&opened, on: conn)
+        return result
+    }
+
+    // Sink twin of `executeBounded`/`executePrepared`: the user read written straight into the sink, no
+    // `[[PluginCellValue]]`. The cap picks the same limit and unread handling the frozen path uses.
+    func executeUserQuery(
+        _ query: String, parameters: [PluginCellValue], rowCap: Int?, into sink: PluginColumnBatchSink
+    ) throws -> DuckDBSinkedResult {
+        guard let cap = rowCap, cap > 0 else {
+            return try runSinked(
+                query, parameters: parameters, limit: PluginRowLimits.emergencyMax, unread: .drain,
+                isUserStatement: true, into: sink
+            )
+        }
+        return try runSinked(
+            query, parameters: parameters, limit: cap, unread: .abandonWhenIdle, isUserStatement: true, into: sink
+        )
+    }
+
+    // Sink twin of `run`.
+    private func runSinked(
+        _ query: String, parameters: [PluginCellValue], limit: Int, unread: DuckDBUnreadRows, isUserStatement: Bool,
+        into sink: PluginColumnBatchSink
+    ) throws -> DuckDBSinkedResult {
+        try ensureOpen()
+        guard let conn = connection else {
+            throw DuckDBPluginError.notConnected
+        }
+        closePulledRead()
+        if isUserStatement { try Task.checkCancellation() }
+
+        let startTime = Date()
+        noteActivity(query)
+        var opened = try openResult(query: query, parameters: parameters, connection: conn, unread: unread)
+        defer { close(&opened, on: conn) }
+        let result = try writeSinkedResult(from: opened, limit: limit, startTime: startTime, into: sink)
         try finish(&opened, on: conn)
         return result
     }
@@ -378,17 +423,46 @@ actor DuckDBConnectionActor {
         parameters: [PluginCellValue],
         rowCap: Int? = nil,
         byteLimit: Int? = nil,
-        reason: DuckDBReadOnlyStatement.Reason
+        reason: DuckDBReadOnlyStatement.Reason,
+        isUserStatement: Bool
     ) throws -> DuckDBRawResult {
         let conn = try readOnlyConnection()
         let startTime = Date()
         return try DuckDBReadOnlyStatement.run(on: conn, session: sessionTransactionState(), reason: reason) {
+            if isUserStatement { try Task.checkCancellation() }
             var opened = try openResult(
                 query: query, parameters: parameters, connection: conn, unread: .abandon, session: .inTransaction
             )
             defer { close(&opened, on: conn) }
             let result = try extractResult(
                 from: opened, limit: rowCap ?? PluginRowLimits.emergencyMax, byteLimit: byteLimit, startTime: startTime
+            )
+            try finish(&opened, on: conn)
+            return result
+        }
+    }
+
+    // Sink twin of `executeReadOnly`: the read runs in the same read-only transaction, each cell written into the sink.
+    func executeReadOnly(
+        _ query: String,
+        parameters: [PluginCellValue],
+        rowCap: Int? = nil,
+        byteLimit: Int? = nil,
+        reason: DuckDBReadOnlyStatement.Reason,
+        isUserStatement: Bool,
+        into sink: PluginColumnBatchSink
+    ) throws -> DuckDBSinkedResult {
+        let conn = try readOnlyConnection()
+        let startTime = Date()
+        return try DuckDBReadOnlyStatement.run(on: conn, session: sessionTransactionState(), reason: reason) {
+            if isUserStatement { try Task.checkCancellation() }
+            var opened = try openResult(
+                query: query, parameters: parameters, connection: conn, unread: .abandon, session: .inTransaction
+            )
+            defer { close(&opened, on: conn) }
+            let result = try writeSinkedResult(
+                from: opened, limit: rowCap ?? PluginRowLimits.emergencyMax, byteLimit: byteLimit,
+                startTime: startTime, into: sink
             )
             try finish(&opened, on: conn)
             return result
@@ -1088,6 +1162,80 @@ actor DuckDBConnectionActor {
         )
     }
 
+    // Sink twin of `extractResult`: the same chunk loop, projection decision, row cap, byte bound and Stop, each cell
+    // written into the sink from the chunk instead of a `PluginCellValue`. Truncation is the driver's own.
+    private func writeSinkedResult(
+        from opened: OpenedResult,
+        limit: Int,
+        byteLimit: Int? = nil,
+        startTime: Date,
+        into sink: PluginColumnBatchSink
+    ) throws -> DuckDBSinkedResult {
+        sink.begin(columns: opened.schema.names, columnTypeNames: opened.schema.typeNames, columnKinds: nil)
+
+        var budget = DuckDBFetchBudget(limit: limit)
+        var bytes = 0
+        var stoppedAtByteLimit = false
+        let columnCount = opened.schema.names.count
+        let needsProjection = DuckDBLogicalType.requiresTextProjection(anyOf: opened.schema.logicalTypes)
+
+        var source = opened.result
+        let sourceTypes: [duckdb_type] = needsProjection ? [] : Self.storageTypes(of: &source)
+        var projection: duckdb_prepared_statement?
+        defer { duckdb_destroy_prepare(&projection) }
+
+        var reachedEnd = true
+        while true {
+            if opened.isStreaming { try Task.checkCancellation() }
+            var chunk = duckdb_fetch_chunk(source)
+            guard let fetched = chunk else {
+                if let message = duckdb_result_error(&source) {
+                    throw DuckDBPluginError.queryFailed(String(cString: message))
+                }
+                break
+            }
+            defer { duckdb_destroy_data_chunk(&chunk) }
+            guard duckdb_data_chunk_get_size(fetched) > 0 else { continue }
+
+            let keepGoing: Bool
+            if needsProjection {
+                guard let resultReader else { throw DuckDBPluginError.notConnected }
+                if projection == nil {
+                    projection = try resultReader.prepareProjection(of: source, columns: opened.schema.projectionColumns)
+                }
+                guard let projection else { throw DuckDBPluginError.notConnected }
+                var rendered = try resultReader.render(fetched, of: source, with: projection)
+                defer { duckdb_destroy_result(&rendered) }
+                keepGoing = try Self.writeRenderedChunks(
+                    of: &rendered, columnCount: columnCount, budget: &budget, byteLimit: byteLimit, bytes: &bytes,
+                    stoppedAtByteLimit: &stoppedAtByteLimit, into: sink
+                )
+            } else {
+                keepGoing = Self.writeChunk(
+                    fetched, types: sourceTypes, columnCount: columnCount, budget: &budget, byteLimit: byteLimit,
+                    bytes: &bytes, stoppedAtByteLimit: &stoppedAtByteLimit, into: sink
+                )
+            }
+            if !keepGoing {
+                reachedEnd = false
+                break
+            }
+        }
+
+        _ = sink.endBatch()
+        if !reachedEnd {
+            try finishUnreadRows(of: opened)
+        }
+
+        return DuckDBSinkedResult(
+            columns: opened.schema.names,
+            columnTypeNames: opened.schema.typeNames,
+            rowsAffected: Int(opened.rowsChanged),
+            executionTime: Date().timeIntervalSince(startTime),
+            isTruncated: budget.isExceeded || stoppedAtByteLimit
+        )
+    }
+
     // Text as UTF-8, bytes as they are, null as nothing: never more than the host counts for the same row, so a read
     // never stops before the host's own budget is full.
     static func decodedByteCount(of row: [PluginCellValue]) -> Int {
@@ -1226,6 +1374,85 @@ actor DuckDBConnectionActor {
         }
     }
 
+    // Sink twin of `renderedRows`: writes each rendered chunk's rows into the sink. Returns false once a bound is hit.
+    private static func writeRenderedChunks(
+        of rendered: inout duckdb_result,
+        columnCount: Int,
+        budget: inout DuckDBFetchBudget,
+        byteLimit: Int?,
+        bytes: inout Int,
+        stoppedAtByteLimit: inout Bool,
+        into sink: PluginColumnBatchSink
+    ) throws -> Bool {
+        let types = storageTypes(of: &rendered)
+        while true {
+            var chunk = duckdb_fetch_chunk(rendered)
+            guard let fetched = chunk else {
+                if let message = duckdb_result_error(&rendered) {
+                    throw DuckDBPluginError.queryFailed(String(cString: message))
+                }
+                return true
+            }
+            defer { duckdb_destroy_data_chunk(&chunk) }
+            guard writeChunk(
+                fetched, types: types, columnCount: columnCount, budget: &budget, byteLimit: byteLimit, bytes: &bytes,
+                stoppedAtByteLimit: &stoppedAtByteLimit, into: sink
+            ) else {
+                return false
+            }
+        }
+    }
+
+    // Sink twin of `rows`: writes a chunk's rows cell by cell from its vectors, holding `extractResult`'s row cap and
+    // byte bound. Returns false once the cap or byte limit is reached, keeping the row that crossed the bound.
+    private static func writeChunk(
+        _ chunk: duckdb_data_chunk,
+        types: [duckdb_type],
+        columnCount: Int,
+        budget: inout DuckDBFetchBudget,
+        byteLimit: Int?,
+        bytes: inout Int,
+        stoppedAtByteLimit: inout Bool,
+        into sink: PluginColumnBatchSink
+    ) -> Bool {
+        let kept = budget.take(Int(duckdb_data_chunk_get_size(chunk)))
+        let vectors = (0..<columnCount).map { duckdb_data_chunk_get_vector(chunk, idx_t($0)) }
+        for row in 0..<kept {
+            var rowBytes = 0
+            for column in 0..<columnCount {
+                rowBytes += writeCell(chunkValue(vectors[column], type: types[column], row: idx_t(row)), column: column, into: sink)
+            }
+            // The driver owns truncation, so endRow's return is ignored; the row is committed either way.
+            _ = sink.endRow()
+            guard let byteLimit else { continue }
+            bytes += rowBytes
+            if bytes > byteLimit {
+                stoppedAtByteLimit = true
+                return false
+            }
+        }
+        return !budget.isExceeded && !stoppedAtByteLimit
+    }
+
+    // Sink twin of `DuckDBChunkValue.pluginValue`: each branch writes the same bytes, no String for text or bytes.
+    // Returns the byte count `decodedByteCount` charges for the value, so the byte bound stops at the same row.
+    private static func writeCell(_ value: DuckDBChunkValue, column: Int, into sink: PluginColumnBatchSink) -> Int {
+        switch value {
+        case .null:
+            sink.appendNull(column: column)
+            return 0
+        case .text(let utf8):
+            sink.appendText(column: column, utf8)
+            return utf8.count
+        case .bytes(let bytes):
+            sink.appendBytes(column: column, bytes)
+            return bytes.count
+        case .spelled(let text):
+            sink.appendText(column: column, utf8: text)
+            return text.utf8.count
+        }
+    }
+
     private static func storageTypes(of result: inout duckdb_result) -> [duckdb_type] {
         (0..<duckdb_column_count(&result)).map { duckdb_column_type(&result, $0) }
     }
@@ -1331,6 +1558,15 @@ nonisolated struct DuckDBRawResult: @unchecked Sendable {
     let columns: [String]
     let columnTypeNames: [String]
     var rows: [[PluginCellValue]]
+    let rowsAffected: Int
+    let executionTime: TimeInterval
+    let isTruncated: Bool
+}
+
+// The shape and run of a sink-filled read, whose rows went into the sink.
+nonisolated struct DuckDBSinkedResult: Sendable {
+    let columns: [String]
+    let columnTypeNames: [String]
     let rowsAffected: Int
     let executionTime: TimeInterval
     let isTruncated: Bool

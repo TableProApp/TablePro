@@ -59,7 +59,6 @@ struct SheetCommandGateTests {
     private static func toolbarContext(isPresentingSheet: Bool) -> ToolbarContext {
         ToolbarContext(
             tabKind: .table,
-            pane: .content,
             isConnected: true,
             hasSelectedWorkspace: true,
             pendingChange: .data,
@@ -166,16 +165,13 @@ struct SheetCommandGateTests {
         #expect(!MainSplitViewController.isEnabled(selector, context: Self.menuContext(isPresentingSheet: true)))
     }
 
-    @Test("Disconnect dims under a sheet in Browse and Agent mode")
+    @Test("Disconnect dims under a sheet")
     func disconnectMenuItem() {
         let selector = #selector(MainSplitViewController.requestDisconnect)
-        for agentMode in [false, true] {
-            var context = Self.menuContext(isPresentingSheet: false)
-            context.isAgentMode = agentMode
-            #expect(MainSplitViewController.isEnabled(selector, context: context))
-            context.isPresentingSheet = true
-            #expect(!MainSplitViewController.isEnabled(selector, context: context))
-        }
+        var context = Self.menuContext(isPresentingSheet: false)
+        #expect(MainSplitViewController.isEnabled(selector, context: context))
+        context.isPresentingSheet = true
+        #expect(!MainSplitViewController.isEnabled(selector, context: context))
     }
 
     @Test("Every sheet command is one the window validates, so a sheet dims each of them")

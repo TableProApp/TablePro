@@ -86,12 +86,13 @@ extension GlobalStateSuites {
         }
 
         @Test("Copying rows records which fields each lacked, in the copied column order")
-        func copyWritesAbsence() throws {
+        func copyWritesAbsence() async throws {
             let (manager, _) = makeManager()
             let clipboard = try #require(RecordingClipboard.current)
             let tableRows = rows([["1", "Ada", .null], ["2", "Bo", .null]], absentCells: [1: [2]])
 
             manager.copyRowsToClipboard([.existing(0), .existing(1)], tableRows: tableRows, visibleColumnIndices: [2, 1])
+            await GridRowsCopy.drainForTesting()
 
             let payload = try #require(clipboard.gridRows)
             #expect(payload.columns == ["deletedAt", "name"])

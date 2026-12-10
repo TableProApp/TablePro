@@ -3,30 +3,26 @@
 // from the profile and a member's name and email from the team's member list, which the server serves to owners and
 // admins only, so each is None where the account cannot read it.
 
-use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
 use secrecy::SecretString;
-use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId};
-use tablepro_keys::envelope::{EnvelopeId, ParentKind};
-use tablepro_session::runtime::Tasks;
-use tablepro_storage::ConnectionStore;
+use tablepro_keys::encoding::{AccountId, TeamId};
 use tablepro_sync::SyncError;
 use tablepro_sync::api::ScopeName;
 use tablepro_sync::api::control::{PassReason, SyncControl};
 use tablepro_sync::api::key_flows::{
-    Acceptance, AccountDevice, AccountFlows, ApprovalFlows, CancelWith, DeviceFlows, LockCause, RemovalReview,
-    ResetFlows, ReviewedMember, TeamFlows, TeamKeys,
+    Acceptance, AccountFlows, ApprovalFlows, CancelWith, DeviceFlows, LockCause, RemovalReview, ResetFlows,
+    ReviewedMember, TeamFlows, TeamKeys,
 };
 use tablepro_sync::keys::KeyService;
-use uuid::Uuid;
+use tablepro_sync_host::engines::ServiceEngine;
+use tablepro_sync_host::keys::{CredentialToRotate, named_key_device};
+use tablepro_sync_host::names::Names;
 
-use super::engines::ServiceEngine;
 use super::key_records::{
     account_arg, draft_arg, ik_arg, key_device_arg, notice_arg, request_arg, reset_arg, team_arg, team_text, typed_arg,
 };
-use super::names::{DeviceRows, Names};
 use super::service::SyncService;
 use crate::error::CoreError;
 use crate::runtime::on_runtime;
@@ -64,6 +60,9 @@ pub enum KeyStateInfo {
     Locked { cause: LockCauseTag },
     // The plan gives this account no keys: neither TablePro Sync nor a Team Library seat.
     NotIncluded,
+    // The sign-in came from a license key, which gets no personal scope and writes no key: the account's own sign-in
+    // is needed (core ADR 0112).
+    InteractiveSignInRequired,
 }
 
 // R, shown once, and the two of its 14 groups the person types back.
@@ -78,6 +77,15 @@ pub struct RecoveryKeyDraftInfo {
 pub enum GenesisOutcomeTag {
     Created,
     AnotherDeviceWon,
+    // Never answered: it goes up again on the next pass, and the recovery key shown is the account's once it applies.
+    Queued,
+}
+
+// A replace never answered is queued: it goes up again on the next pass and can no longer be taken back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FinishOutcomeTag {
+    Applied,
+    Queued,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -119,6 +127,9 @@ pub enum StopCauseTag {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum KeyNoticeKindTag {
     RecoveryKeyReplaced { account: String },
+    // This account's recovery key was replaced, from this device or another of the account's (core ADR 0056, Replace
+    // Recovery Key). The person sees it as their own, never as a teammate's.
+    OwnRecoveryKeyReplaced,
     KeysChanged { account: String },
     TeamKeyRestarted { team: String },
     RestartHeld { team: String, signer: String },
@@ -147,6 +158,7 @@ pub struct ApprovalRequestInfo {
     pub device_name: Option<String>,
     pub platform: Option<String>,
     pub requested_at_us: i64,
+    pub expires_at_us: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -173,6 +185,10 @@ pub enum SessionPhaseTag {
     // "Being approved on Mac mini."
     TakenElsewhere,
     Cancelled { reason: SessionEndTag },
+    // The new device turned down an approval that had applied, for `code`'s reason, and took it back.
+    Refused { code: String },
+    // The new device's person ended the session after the approval had applied, so it was taken back.
+    Withdrawn { reason: SessionEndTag },
     Expired,
 }
 
@@ -233,6 +249,26 @@ pub struct PendingResetInfo {
     pub held_until_us: i64,
 }
 
+// A finished reset, with each team that has not taken the account's new certificate yet; later passes send it again.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ResetActivatedInfo {
+    pub teams_waiting: Vec<TeamWaitingInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TeamNameInfo {
+    pub team: String,
+    pub team_name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TeamWaitingInfo {
+    pub team: String,
+    pub team_name: Option<String>,
+    // Why it waits, as the core's error code: `sync.seat_required` for a team this account has no seat in.
+    pub code: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum KeyVersionStateTag {
     Ok,
@@ -275,6 +311,14 @@ pub struct TeamKeysInfo {
     pub stopped_cause: Option<StopCauseTag>,
     pub rotation_due: bool,
     pub holder: bool,
+    // The device read who holds the version; until then no holder is known to be left, and no restart is offered.
+    pub holders_known: bool,
+    // The device read the team's roster; until then it cannot tell whether the team has a key, and no team key action is
+    // offered (E2E O5).
+    pub roster_known: bool,
+    // This account is the team's only owner or admin while another member holds the key: no one else there confirms
+    // it after a reset of this account (core ADR 0106).
+    pub sole_confirmer: bool,
     pub members: Vec<MemberKeysInfo>,
     pub stopped: Vec<StoppedDeviceInfo>,
 }
@@ -337,7 +381,7 @@ impl SyncService {
         T: Send + 'static,
         F: Future<Output = Result<T, SyncError>> + Send + 'static,
     {
-        let slot = Arc::clone(&self.service);
+        let slot = Arc::clone(self.host.slot());
         on_runtime(&self.tasks, async move {
             let engine = slot.engine().await?;
             work(engine).await.map_err(CoreError::from)
@@ -354,41 +398,8 @@ impl SyncService {
     }
 
     fn names_account(&self) -> Option<tablepro_account::Account> {
-        self.account.as_ref().map(|service| service.account.clone())
+        self.host.account().cloned()
     }
-}
-
-// A row's key device as `account_devices` names it, or from the row alone before this device pulled its certificate.
-// Naming is best-effort: once the row is gone, a failed read must not lose the key device the key change takes.
-async fn named_key_device(
-    engine: &ServiceEngine,
-    account: Option<&tablepro_account::Account>,
-    row: tablepro_sync::api::DeviceRowId,
-    held: Option<KeyDeviceId>,
-) -> Option<AccountDeviceInfo> {
-    let key_device = held?;
-    let certified = match engine.keys.account_devices().await {
-        Ok(devices) => devices.into_iter().find(|certified| certified.key_device == key_device),
-        Err(error) => {
-            tracing::warn!(code = error.code(), "a removed row's key device was not named");
-            None
-        }
-    };
-    let mut device = certified.unwrap_or(AccountDevice {
-        key_device,
-        device: None,
-        requested_by: None,
-        name: None,
-        platform: None,
-        added_at_us: None,
-        this_device: false,
-        compared: false,
-    });
-    device.device = Some(row);
-    let rows = engine
-        .seen_rows
-        .with(DeviceRows::read(account, engine.binding.as_ref()).await);
-    Some(AccountDeviceInfo::from(rows.name(device)))
 }
 
 pub(crate) fn team_keys_info(keys: TeamKeys, names: &Names, me: AccountId) -> TeamKeysInfo {
@@ -401,6 +412,9 @@ pub(crate) fn team_keys_info(keys: TeamKeys, names: &Names, me: AccountId) -> Te
         stopped_cause: keys.stopped_cause.map(StopCauseTag::from),
         rotation_due: keys.rotation_due,
         holder: keys.holder,
+        holders_known: keys.holders_known,
+        roster_known: keys.roster_known,
+        sole_confirmer: keys.sole_confirmer(me),
         members: keys
             .members
             .into_iter()
@@ -470,43 +484,17 @@ pub(crate) fn reviewed_member_arg(member: &ReviewedMemberInfo) -> Result<Reviewe
     })
 }
 
-// The name and driver id of this Core's connections, by id; a store that cannot be read names none.
-async fn connection_names(tasks: &Tasks, store: ConnectionStore) -> HashMap<Uuid, (String, String)> {
-    let loaded = tasks.spawn_blocking_task(move || store.load_blocking()).await;
-    match loaded {
-        Ok(Ok(connections)) => connections
-            .iter()
-            .map(|connection| (connection.id, (connection.name.clone(), connection.driver_id.clone())))
-            .collect(),
-        Ok(Err(error)) => {
-            tracing::debug!(%error, "the connection store gave no names");
-            HashMap::new()
+impl From<CredentialToRotate> for CredentialToRotateInfo {
+    fn from(credential: CredentialToRotate) -> Self {
+        Self {
+            envelope: credential.envelope.to_wire(),
+            parent_kind: credential.envelope.parent_kind.name(),
+            parent_id: credential.envelope.parent_id.clone(),
+            connection: credential.connection,
+            connection_name: credential.connection_name,
+            connection_driver: credential.connection_driver,
+            field: credential.envelope.secret_kind.name(),
         }
-        Err(error) => {
-            tracing::debug!(%error, "the connection store gave no names");
-            HashMap::new()
-        }
-    }
-}
-
-pub(crate) fn credential_info(
-    envelope: &EnvelopeId,
-    names: &HashMap<Uuid, (String, String)>,
-) -> CredentialToRotateInfo {
-    let connection = (envelope.parent_kind == ParentKind::Connection).then(|| envelope.parent_id.clone());
-    let stored = connection
-        .as_deref()
-        .and_then(|id| tablepro_keys::encoding::uuid_from_wire(id).ok())
-        .and_then(|id| names.get(&id).cloned());
-    let (connection_name, connection_driver) = stored.map_or((None, None), |(name, driver)| (Some(name), Some(driver)));
-    CredentialToRotateInfo {
-        envelope: envelope.to_wire(),
-        parent_kind: envelope.parent_kind.name(),
-        parent_id: envelope.parent_id.clone(),
-        connection,
-        connection_name,
-        connection_driver,
-        field: envelope.secret_kind.name(),
     }
 }
 
@@ -541,7 +529,7 @@ impl SyncService {
     // A draft already gone, or a service with no engine running, holds nothing to discard.
     pub fn discard_key_draft(&self, draft: String) -> Result<(), CoreError> {
         let draft = draft_arg(&draft)?;
-        if let Ok(engine) = self.service.now() {
+        if let Ok(engine) = self.host.slot().now() {
             engine.keys.drafts().remove(draft);
         }
         Ok(())
@@ -557,9 +545,7 @@ impl SyncService {
         let account = self.names_account();
         self.on_engine(move |engine| async move {
             let draft = engine.keys.begin_replace(recovery_key).await?;
-            let rows = engine
-                .seen_rows
-                .with(DeviceRows::read(account.as_ref(), engine.binding.as_ref()).await);
+            let rows = engine.device_rows(account.as_ref()).await;
             Ok(RotationDraftInfo {
                 recovery: draft.recovery.into(),
                 devices: draft
@@ -578,10 +564,14 @@ impl SyncService {
         draft: String,
         typed: Vec<SecretString>,
         keep: Vec<String>,
-    ) -> Result<(), CoreError> {
+    ) -> Result<FinishOutcomeTag, CoreError> {
         let (draft, typed, keep) = (draft_arg(&draft)?, typed_arg(typed)?, ids(&keep, key_device_arg)?);
-        self.on_keys(move |keys| async move { keys.finish_replace(draft, typed, keep).await })
-            .await
+        self.on_keys(move |keys| async move {
+            keys.finish_replace(draft, typed, keep)
+                .await
+                .map(FinishOutcomeTag::from)
+        })
+        .await
     }
 
     pub async fn own_fingerprint(&self) -> Result<FingerprintInfo, CoreError> {
@@ -628,8 +618,12 @@ impl SyncService {
 
     pub async fn key_notices(&self) -> Result<Vec<KeyNoticeInfo>, CoreError> {
         self.on_keys(move |keys| async move {
+            let own = keys.account();
             let notices = keys.notices().await?;
-            Ok(notices.into_iter().map(KeyNoticeInfo::from).collect())
+            Ok(notices
+                .into_iter()
+                .map(|notice| KeyNoticeInfo::of(notice, own))
+                .collect())
         })
         .await
     }
@@ -652,9 +646,7 @@ impl SyncService {
             if requests.is_empty() {
                 return Ok(Vec::new());
             }
-            let rows = engine
-                .seen_rows
-                .with(DeviceRows::read(account.as_ref(), engine.binding.as_ref()).await);
+            let rows = engine.device_rows(account.as_ref()).await;
             Ok(requests
                 .into_iter()
                 .map(|request| ApprovalRequestInfo::from(rows.name_request(request)))
@@ -704,9 +696,7 @@ impl SyncService {
         let account = self.names_account();
         self.on_engine(move |engine| async move {
             let devices = engine.keys.account_devices().await?;
-            let rows = engine
-                .seen_rows
-                .with(DeviceRows::read(account.as_ref(), engine.binding.as_ref()).await);
+            let rows = engine.device_rows(account.as_ref()).await;
             Ok(devices
                 .into_iter()
                 .map(|device| AccountDeviceInfo::from(rows.name(device)))
@@ -721,7 +711,9 @@ impl SyncService {
         let account = self.names_account();
         self.on_engine(move |engine| async move {
             let held = engine.keys.row_key_device(row.clone()).await?;
-            Ok(named_key_device(&engine, account.as_ref(), row, held).await)
+            Ok(named_key_device(&engine, account.as_ref(), row, held)
+                .await
+                .map(AccountDeviceInfo::from))
         })
         .await
     }
@@ -733,7 +725,9 @@ impl SyncService {
         let account = self.names_account();
         self.on_engine(move |engine| async move {
             let held = engine.keys.remove_device_row(row.clone()).await?;
-            Ok(named_key_device(&engine, account.as_ref(), row, held).await)
+            Ok(named_key_device(&engine, account.as_ref(), row, held)
+                .await
+                .map(AccountDeviceInfo::from))
         })
         .await
     }
@@ -748,10 +742,8 @@ impl SyncService {
         self.on_engine(move |engine| async move {
             let mut review = engine.keys.begin_removal(recovery_key, lost).await?;
             let teams: Vec<TeamId> = review.members.iter().map(|member| member.team).collect();
-            let names = Names::read(account.as_ref(), engine.binding.as_ref(), &teams).await;
-            let rows = engine
-                .seen_rows
-                .with(DeviceRows::read(account.as_ref(), engine.binding.as_ref()).await);
+            let names = engine.names(account.as_ref(), &teams).await;
+            let rows = engine.device_rows(account.as_ref()).await;
             review.devices = review
                 .devices
                 .into_iter()
@@ -811,10 +803,43 @@ impl SyncService {
             .await
     }
 
-    pub async fn activate_reset(&self, reset: String) -> Result<(), CoreError> {
+    pub async fn activate_reset(&self, reset: String) -> Result<ResetActivatedInfo, CoreError> {
         let reset = reset_arg(&reset)?;
-        self.on_keys(move |keys| async move { keys.activate_reset(reset).await })
-            .await
+        let account = self.names_account();
+        self.on_engine(move |engine| async move {
+            let activated = engine.keys.activate_reset(reset).await?;
+            let teams: Vec<TeamId> = activated.teams_waiting.iter().map(|waiting| waiting.team).collect();
+            let names = engine.names(account.as_ref(), &teams).await;
+            Ok(ResetActivatedInfo {
+                teams_waiting: activated
+                    .teams_waiting
+                    .into_iter()
+                    .map(|waiting| TeamWaitingInfo {
+                        team: team_text(waiting.team),
+                        team_name: names.team(waiting.team),
+                        code: waiting.error.code().to_owned(),
+                    })
+                    .collect(),
+            })
+        })
+        .await
+    }
+
+    // The teams a reset of this account would leave with no one to confirm it again, which the reset sheet names.
+    pub async fn teams_only_this_account_confirms(&self) -> Result<Vec<TeamNameInfo>, CoreError> {
+        let account = self.names_account();
+        self.on_engine(move |engine| async move {
+            let teams = engine.keys.teams_only_this_account_confirms().await?;
+            let names = engine.names(account.as_ref(), &teams).await;
+            Ok(teams
+                .into_iter()
+                .map(|team| TeamNameInfo {
+                    team: team_text(team),
+                    team_name: names.team(team),
+                })
+                .collect())
+        })
+        .await
     }
 
     pub async fn team_keys(&self, team: String) -> Result<TeamKeysInfo, CoreError> {
@@ -822,7 +847,7 @@ impl SyncService {
         let account = self.names_account();
         self.on_engine(move |engine| async move {
             let team_keys = engine.keys.team_keys(team).await?;
-            let names = Names::read(account.as_ref(), engine.binding.as_ref(), &[team]).await;
+            let names = engine.names(account.as_ref(), &[team]).await;
             Ok(team_keys_info(team_keys, &names, engine.keys.account()))
         })
         .await
@@ -866,28 +891,12 @@ impl SyncService {
             .await
     }
 
-    // The envelope ids a removed party could read, for "Credentials to rotate".
+    // The envelope ids a removed party could read, for "Credentials to rotate", judged with the team's copies this
+    // device holds (core ADR 0101).
     pub async fn credentials_to_rotate(&self, scope: String) -> Result<Vec<CredentialToRotateInfo>, CoreError> {
         let scope = ScopeName::parse(&scope)?;
-        let (store, tasks) = (self.connections.clone(), self.tasks.clone());
-        self.on_keys(move |keys| async move {
-            let envelopes = keys.credentials_to_rotate(scope).await?;
-            let names = match store {
-                Some(store)
-                    if envelopes
-                        .iter()
-                        .any(|envelope| envelope.parent_kind == ParentKind::Connection) =>
-                {
-                    connection_names(&tasks, store).await
-                }
-                _ => HashMap::new(),
-            };
-            Ok(envelopes
-                .iter()
-                .map(|envelope| credential_info(envelope, &names))
-                .collect())
-        })
-        .await
+        let credentials = self.run(self.host.credentials_to_rotate(scope)).await?;
+        Ok(credentials.into_iter().map(CredentialToRotateInfo::from).collect())
     }
 
     // A kind 3 reset of this device that a restore lost, proposed again after a fresh step-up, as the

@@ -206,7 +206,6 @@ struct QueryContextTable: Equatable, Sendable {
 struct QueryContextSnapshot: Equatable, Sendable {
     let engineName: String
     let languageTag: String
-    let serverVersion: String?
     let databaseName: String?
     let schemaName: String?
     let tables: [QueryContextTable]
@@ -218,7 +217,6 @@ struct QueryContextSnapshot: Equatable, Sendable {
     init(
         engineName: String,
         languageTag: String = "sql",
-        serverVersion: String? = nil,
         databaseName: String? = nil,
         schemaName: String? = nil,
         tables: [QueryContextTable] = [],
@@ -229,7 +227,6 @@ struct QueryContextSnapshot: Equatable, Sendable {
     ) {
         self.engineName = engineName
         self.languageTag = languageTag
-        self.serverVersion = serverVersion
         self.databaseName = databaseName.flatMap { $0.isEmpty ? nil : $0 }
         self.schemaName = schemaName.flatMap { $0.isEmpty ? nil : $0 }
         self.tables = tables
@@ -263,7 +260,6 @@ extension QueryContextSnapshot {
         return QueryContextSnapshot(
             engineName: engineName,
             languageTag: languageTag,
-            serverVersion: serverVersion,
             databaseName: databaseName,
             schemaName: schemaName,
             tables: trimmed,

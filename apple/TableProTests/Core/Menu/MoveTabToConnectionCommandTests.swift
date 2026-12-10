@@ -21,7 +21,7 @@ struct MoveTabToConnectionShortcutTests {
     func listedUnderConnections() {
         #expect(ShortcutAction.moveTabToConnection.category == .connections)
         #expect(ShortcutAction.moveTabToConnection.context == .global)
-        #expect(ShortcutAction.moveTabToConnection.displayName == String(localized: "Move Tab to Connection"))
+        #expect(ShortcutAction.moveTabToConnection.displayName == String(localized: "Move Tab to Connection…"))
     }
 }
 
@@ -63,16 +63,5 @@ struct MoveTabToConnectionMenuTests {
             MainSplitViewController.resolvedEnablement(Self.selector, context: context) == true,
             "The SQL text is what moves, so a lost connection does not hold it back"
         )
-    }
-
-    @Test("Agent mode shows no tab, so it dims")
-    func dimsInAgentMode() {
-        var context = MenuValidationContext()
-        context.hasSelectedWorkspace = true
-        context.isConnected = true
-        context.canMoveTabToConnection = true
-        context.isAgentMode = true
-
-        #expect(MainSplitViewController.resolvedEnablement(Self.selector, context: context) == false)
     }
 }

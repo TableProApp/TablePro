@@ -57,6 +57,10 @@ struct SessionRecoveryNetworkTests {
         await SchemaService.shared.invalidate(connectionId: fixture.id)
     }
 
+    private func loopTask(_ fixture: Fixture) throws -> Task<Void, Never> {
+        try #require(fixture.manager.recoveryLoops[fixture.id]?.task)
+    }
+
     @Test("A loop with no network waits for the path and spends no attempt")
     func noAttemptWhileThePathIsDown() async throws {
         let fixture = makeFixture()
@@ -85,10 +89,12 @@ struct SessionRecoveryNetworkTests {
         fixture.manager.networkPathChanged(to: Self.down)
 
         fixture.manager.beginRecovery(for: fixture.id, cause: .stoppedResponding)
+        let loop = try loopTask(fixture)
         await fixture.clock.waitUntilSleeping()
         fixture.clock.advance(by: .seconds(DatabaseManager.maxRecoveryDelay))
-        try await waitUntil { FakeMSSQLPlugin.configurations(for: fixture.id).count == 1 }
+        await loop.value
 
+        #expect(FakeMSSQLPlugin.configurations(for: fixture.id).count == 1)
         await cleanUp(fixture)
     }
 
@@ -98,13 +104,16 @@ struct SessionRecoveryNetworkTests {
         fixture.manager.networkPathChanged(to: Self.wifi)
 
         fixture.manager.beginRecovery(for: fixture.id, cause: .stoppedResponding)
+        let loop = try loopTask(fixture)
         await fixture.clock.waitUntilSleeping()
         #expect(FakeMSSQLPlugin.configurations(for: fixture.id).isEmpty)
+        try await waitUntil { fixture.manager.networkChangeWaiters.count == 1 }
 
         fixture.manager.networkPathChanged(to: Self.down)
         fixture.manager.networkPathChanged(to: Self.wifi)
-        try await waitUntil { FakeMSSQLPlugin.configurations(for: fixture.id).count == 1 }
+        await loop.value
 
+        #expect(FakeMSSQLPlugin.configurations(for: fixture.id).count == 1)
         await cleanUp(fixture)
     }
 
@@ -114,10 +123,13 @@ struct SessionRecoveryNetworkTests {
         fixture.manager.networkPathChanged(to: Self.wifi)
 
         fixture.manager.beginRecovery(for: fixture.id, cause: .stoppedResponding)
+        let loop = try loopTask(fixture)
         await fixture.clock.waitUntilSleeping()
+        try await waitUntil { fixture.manager.networkChangeWaiters.count == 1 }
         fixture.manager.networkPathChanged(to: NetworkPathSnapshot(isSatisfied: true, interfaces: ["en0", "utun4"]))
-        try await waitUntil { FakeMSSQLPlugin.configurations(for: fixture.id).count == 1 }
+        await loop.value
 
+        #expect(FakeMSSQLPlugin.configurations(for: fixture.id).count == 1)
         await cleanUp(fixture)
     }
 

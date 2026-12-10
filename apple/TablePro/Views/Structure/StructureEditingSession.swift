@@ -58,24 +58,30 @@ internal final class StructureEditingSession: ObservableObject {
     @Published internal private(set) var tableOptionsCatalog: MetadataLoadState<TableOptionsCatalog?> = .idle
     internal var tableOptionsCatalogRead: Task<Void, Never>?
 
-    @Published internal var pane: StructurePane = .definition
+    @Published internal var pane: StructurePane = .columns {
+        didSet {
+            guard pane != oldValue else { return }
+            editor.show(pane.section)
+        }
+    }
     @Published internal var partsReloadToken = 0
 
     @Published internal var serverSupport = StructureServerSupport.unrestricted {
         didSet {
             editor.serverSupport = serverSupport
             if !availablePanes.contains(pane) {
-                pane = .definition
+                pane = .columns
             }
         }
     }
 
     internal var availablePanes: [StructurePane] {
         StructurePane.allCases.filter { pane in
+            if let section = pane.section { return editor.offers(section) }
             switch pane {
-            case .definition, .ddl: true
-            case .triggers: connection.type.supportsTriggers
-            case .parts: serverSupport.offersStorageParts
+            case .triggers: return connection.type.supportsTriggers
+            case .parts: return serverSupport.offersStorageParts
+            default: return true
             }
         }
     }
@@ -146,6 +152,9 @@ internal final class StructureEditingSession: ObservableObject {
         }
         editor.moveColumnHandler = { [weak self] from, to in
             self?.beginColumnReorder(fromIndex: from, toIndex: to)
+        }
+        editor.showSection = { [weak self] section in
+            self?.pane = StructurePane(section)
         }
         changeManager.objectWillChange
             .sink { [weak self] in self?.objectWillChange.send() }
@@ -281,9 +290,8 @@ internal enum AutoIncrementReadState: Equatable {
 }
 
 extension StructureEditingSession: ActiveGridModelProviding {
-    // The section that holds the selection while the Definition page is on screen; the other panes draw no grid.
+    // The grid of the definitions on screen; the read-only panes draw none.
     var activeGridModel: DataGridModel? {
-        guard pane == .definition else { return nil }
-        return editor.focusedModel ?? editor.adapter(for: .columns).model
+        pane.section.map { editor.adapter(for: $0).model }
     }
 }

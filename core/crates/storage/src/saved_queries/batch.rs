@@ -56,7 +56,17 @@ impl SavedQueries {
     }
 
     pub async fn write(&self, write: &SavedQueryWrite) -> Result<SavedQuerySettlement, StorageError> {
-        self.commit(None, write).await
+        self.commit(None, None, write).await
+    }
+
+    // As `write`, refused with `ImportOutdated`, writing nothing, when `expected` is not the digest of what the store
+    // holds, so a change the caller never read survives.
+    pub async fn write_over(
+        &self,
+        expected: &str,
+        write: &SavedQueryWrite,
+    ) -> Result<SavedQuerySettlement, StorageError> {
+        self.commit(Some(expected), None, write).await
     }
 
     // The store comes to hold exactly these records. Refused with `ImportOutdated`, writing nothing, when
@@ -70,7 +80,6 @@ impl SavedQueries {
         let kept_queries: HashSet<Uuid> = queries.iter().map(|query| query.id).collect();
         let kept_folders: HashSet<Uuid> = folders.iter().map(|folder| folder.id).collect();
         let replace = Replace {
-            expected,
             kept_queries,
             kept_folders,
         };
@@ -80,22 +89,28 @@ impl SavedQueries {
             removed_queries: Vec::new(),
             removed_folders: Vec::new(),
         };
-        self.commit(Some(replace), &write).await
+        self.commit(expected, Some(replace), &write).await
     }
 
     async fn commit(
         &self,
-        replace: Option<Replace<'_>>,
+        expected: Option<&str>,
+        replace: Option<Replace>,
         write: &SavedQueryWrite,
     ) -> Result<SavedQuerySettlement, StorageError> {
         let mut connection = self.pool.acquire().await?;
         let mut transaction = connection.begin_with(AssertSqlSafe("BEGIN IMMEDIATE")).await?;
-        let (removed_queries, removed_folders) = match &replace {
-            Some(replace) => {
-                let held = read_contents(&mut transaction).await?;
-                if replace.expected.is_some_and(|expected| expected != held.digest) {
-                    return Err(StorageError::ImportOutdated);
-                }
+        let held = match expected.is_some() || replace.is_some() {
+            true => Some(read_contents(&mut transaction).await?),
+            false => None,
+        };
+        if let (Some(expected), Some(held)) = (expected, &held)
+            && expected != held.digest
+        {
+            return Err(StorageError::ImportOutdated);
+        }
+        let (removed_queries, removed_folders) = match (&replace, &held) {
+            (Some(replace), Some(held)) => {
                 let gone_queries = held
                     .queries
                     .iter()
@@ -110,7 +125,7 @@ impl SavedQueries {
                     .collect();
                 (gone_queries, gone_folders)
             }
-            None => (write.removed_queries.clone(), write.removed_folders.clone()),
+            _ => (write.removed_queries.clone(), write.removed_folders.clone()),
         };
         let removed_queries = remove_rows(&mut transaction, &self.files, "saved_queries", &removed_queries).await?;
         let removed_folders =
@@ -158,8 +173,7 @@ impl SavedQueries {
     }
 }
 
-struct Replace<'a> {
-    expected: Option<&'a str>,
+struct Replace {
     kept_queries: HashSet<Uuid>,
     kept_folders: HashSet<Uuid>,
 }

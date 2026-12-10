@@ -25,7 +25,7 @@ public enum RealtimeDatabasePath {
     public static func validateKey(_ key: String) throws {
         guard !key.isEmpty, key.rangeOfCharacter(from: forbidden) == nil, key.utf8.count <= 768 else {
             throw FirebaseError.configuration(String(
-                format: String(localized: "\"%@\" is not a valid key. Keys cannot be empty or contain . # $ [ ] or /."),
+                format: String(localized: "“%@” is not a valid key. Keys cannot be empty or contain . # $ [ ] or /."),
                 key
             ))
         }

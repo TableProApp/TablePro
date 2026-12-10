@@ -44,7 +44,7 @@ internal struct VectorFieldEditorView: View {
         .buttonStyle(.borderless)
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
-        .background(.quinary, in: RoundedRectangle(cornerRadius: 5))
+        .valueWell()
         .popover(isPresented: $isViewerPresented) {
             VectorValueView(
                 literal: context.valueState.editableText,

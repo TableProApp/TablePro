@@ -58,7 +58,7 @@ internal struct SymbolPickerPopover: View {
     private var grid: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVGrid(columns: columns, spacing: 4, pinnedViews: [.sectionHeaders]) {
+                LazyVGrid(columns: columns, spacing: 4) {
                     if model.showsDefault {
                         Section {
                             defaultCell
@@ -169,6 +169,7 @@ private enum SymbolPickerGroupGlyphs {
     }
 }
 
+// A plain header that scrolls with its symbols: a pinned one needed a band of its own, glass on the popover's glass.
 private struct SymbolPickerSectionHeader: View {
     let title: String
 
@@ -177,8 +178,8 @@ private struct SymbolPickerSectionHeader: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 4)
-            .background(.regularMaterial)
+            .padding(.top, 8)
+            .padding(.bottom, 2)
             .accessibilityAddTraits(.isHeader)
     }
 }

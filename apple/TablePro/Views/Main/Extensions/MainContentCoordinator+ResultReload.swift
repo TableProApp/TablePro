@@ -75,8 +75,8 @@ extension MainContentCoordinator {
                   self.tabManager.mutate(tabId: tabId, { tab in
                       tab.sortState = newState
                       tab.hasUserInteraction = true
+                      // Load-more state stays until the sorted read lands: a denied, stopped or failed one leaves the cut rows on screen.
                       tab.pagination.reset()
-                      tab.pagination.resetLoadMore()
                   }) else { return }
             self.rerunActiveResult(orderQuery, viewport: .firstRow, onTab: tabId)
         }

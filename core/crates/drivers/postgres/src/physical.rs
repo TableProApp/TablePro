@@ -192,7 +192,14 @@ pub(crate) async fn server_info(client: &Client) -> Result<ServerInfo, DriverErr
     };
     check_server_version(number)?;
     let (major, minor) = split_version_number(number);
-    Ok(ServerInfo::new("PostgreSQL", version, major, minor, 0))
+    let release = release_of(&version).to_owned();
+    Ok(ServerInfo::new("PostgreSQL", version, major, minor, 0).with_release(release))
+}
+
+/// A packager's `--with-extra-version` text follows the release after a
+/// space, as in `16.4 (Debian 16.4-1.pgdg120+1)`.
+fn release_of(server_version: &str) -> &str {
+    server_version.split_whitespace().next().unwrap_or_default()
 }
 
 // The oldest release the catalog reads are written for. 9.6 has no
@@ -239,5 +246,13 @@ mod tests {
     fn version_numbers_split_into_major_and_minor() {
         assert_eq!(split_version_number(130_016), (13, 16));
         assert_eq!(split_version_number(180_000), (18, 0));
+    }
+
+    #[test]
+    fn the_release_leaves_out_the_packagers_text() {
+        assert_eq!(release_of("16.4 (Debian 16.4-1.pgdg120+1)"), "16.4");
+        assert_eq!(release_of("17.2"), "17.2");
+        assert_eq!(release_of("18beta1"), "18beta1");
+        assert_eq!(release_of(""), "");
     }
 }

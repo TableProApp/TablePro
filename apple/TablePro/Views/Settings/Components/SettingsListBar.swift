@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// Only the row: SettingsFullPageList draws the bar's divider and fill inside the list's border.
+// Only the row: BorderedList draws the bar's divider and fill inside the list's border.
 struct SettingsListBar<AddMenu: View, Actions: View, Leading: View, Trailing: View>: View {
     private struct AddRemove {
         let addLabel: String

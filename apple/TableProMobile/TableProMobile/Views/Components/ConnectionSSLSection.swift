@@ -9,11 +9,9 @@ struct ConnectionSSLSection: View {
     var body: some View {
         Section {
             Picker(String(localized: "SSL Mode"), selection: $viewModel.sslMode) {
-                Text(String(localized: "Disabled")).tag(SSLModeChoice.disable)
-                Text(String(localized: "Preferred")).tag(SSLModeChoice.preferred)
-                Text(String(localized: "Required")).tag(SSLModeChoice.require)
-                Text(String(localized: "Verify CA")).tag(SSLModeChoice.verifyCa)
-                Text(String(localized: "Verify Identity")).tag(SSLModeChoice.verifyFull)
+                ForEach(SSLModeChoice.allChoices, id: \.self) {
+                    Text($0.title).tag($0)
+                }
             }
 
             if viewModel.showsCertificateRows {

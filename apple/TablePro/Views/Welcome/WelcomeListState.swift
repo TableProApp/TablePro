@@ -6,6 +6,7 @@
 import Foundation
 
 internal enum WelcomeListState: Equatable {
+    case unreadable
     case firstRun
     case emptyProject(String)
     case noSearchMatch(String)
@@ -14,6 +15,7 @@ internal enum WelcomeListState: Equatable {
     case content
 
     internal struct Input {
+        internal let libraryUnreadable: Bool
         internal let hasAnyConnection: Bool
         internal let hasVisibleContent: Bool
         internal let searchText: String
@@ -22,12 +24,14 @@ internal enum WelcomeListState: Equatable {
         internal let activeProjectName: String?
 
         internal init(
+            libraryUnreadable: Bool = false,
             hasAnyConnection: Bool,
             hasVisibleContent: Bool,
             searchText: String,
             isTagFiltered: Bool,
             activeProjectName: String? = nil
         ) {
+            self.libraryUnreadable = libraryUnreadable
             self.hasAnyConnection = hasAnyConnection
             self.hasVisibleContent = hasVisibleContent
             self.searchText = searchText
@@ -37,6 +41,8 @@ internal enum WelcomeListState: Equatable {
     }
 
     internal static func resolve(_ input: Input) -> WelcomeListState {
+        // Linked and team rows would hide that the person's own connections did not load.
+        if input.libraryUnreadable { return .unreadable }
         if input.hasVisibleContent { return .content }
         guard let project = input.activeProjectName else {
             if !input.hasAnyConnection { return .firstRun }
@@ -48,5 +54,26 @@ internal enum WelcomeListState: Equatable {
         if !input.searchText.isEmpty { return .noProjectSearchMatch(input.searchText, project: project) }
         if input.isTagFiltered { return .noFilterMatch }
         return .emptyProject(project)
+    }
+}
+
+// New Connection leads as on an empty project; the sample comes before an import, since it needs nothing set up.
+internal enum WelcomeFirstRunAction: Equatable {
+    case newConnection
+    case openSample
+    case importFromApp
+
+    internal static let primary: WelcomeFirstRunAction = .newConnection
+
+    internal static func secondary(hasImportableApp: Bool) -> [WelcomeFirstRunAction] {
+        hasImportableApp ? [.openSample, .importFromApp] : [.openSample]
+    }
+
+    internal var identifier: String {
+        switch self {
+        case .newConnection: "welcome-empty-new-connection"
+        case .openSample: "welcome-empty-open-sample"
+        case .importFromApp: "welcome-empty-import-app"
+        }
     }
 }

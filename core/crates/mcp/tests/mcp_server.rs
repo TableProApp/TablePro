@@ -1209,6 +1209,9 @@ async fn a_database_the_window_holds_answers_from_its_own_session() {
         "{counted}"
     );
     assert!(own_failed, "the connection's own database has no invoices");
+    let recorded = harness.host.recorded.lock().expect("recorded");
+    let databases: Vec<Option<&str>> = recorded.iter().map(|entry| entry.details.database.as_deref()).collect();
+    assert_eq!(databases, [Some("archive")], "the history names where the query went");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

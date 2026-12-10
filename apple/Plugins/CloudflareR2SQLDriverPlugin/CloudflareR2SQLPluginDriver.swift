@@ -42,6 +42,9 @@ final class CloudflareR2SQLPluginDriver: PluginDatabaseDriver, @unchecked Sendab
     var supportsSchemas: Bool { true }
     var supportsTransactions: Bool { false }
     var serverVersion: String? { nil }
+    var serverIdentity: PluginServerIdentity? {
+        lock.withLock { isConnected ? PluginServerIdentity(product: "Cloudflare R2 SQL") : nil }
+    }
 
     var currentSchema: String? {
         lock.withLock { namespace }

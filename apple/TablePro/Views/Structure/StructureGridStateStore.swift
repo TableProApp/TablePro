@@ -33,12 +33,17 @@ final class StructureGridStateStore: DataGridStateStore {
         self.defaults = defaults
         var layout = ColumnLayoutState()
         if let stored = defaults.stringArray(forKey: Self.hiddenColumnsKey(section)) {
-            layout.hiddenColumns = Set(stored)
+            layout.hiddenColumns = Set(stored.map { Self.renamedTitles[$0] ?? $0 })
         } else {
             layout.hiddenColumns = Self.defaultHiddenColumns(section)
         }
         columnLayout = layout
     }
+
+    // A hidden column is kept by its title, so a stored title from before a rename reads as the new one.
+    private static let renamedTitles: [String: String] = [
+        String(localized: "Nullable"): StructureColumnField.nullable.displayName,
+    ]
 
     static func hiddenColumnsKey(_ section: StructureSection) -> String {
         "structure.hiddenColumns.\(section.rawValue)"

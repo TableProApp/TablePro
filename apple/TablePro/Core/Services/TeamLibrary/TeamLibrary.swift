@@ -28,6 +28,8 @@ internal enum TeamPasswordsLeftOut: Equatable, Sendable {
     case rotationDue
     // The role this account holds writes no team secret.
     case role
+    // This Mac signed in with a license key, which holds no keys and writes no team secret.
+    case licenseKeySignIn
 
     init?(code: String?) {
         switch code {
@@ -35,6 +37,7 @@ internal enum TeamPasswordsLeftOut: Equatable, Sendable {
         case "sync.team_library.not_confirmed": self = .notConfirmed
         case "sync.team_library.rotation_due": self = .rotationDue
         case "sync.team_library.passwords_role": self = .role
+        case "sync.team_library.interactive_sign_in_required": self = .licenseKeySignIn
         default: return nil
         }
     }
@@ -106,7 +109,7 @@ internal final class TeamLibrary: ObservableObject {
         reportDiscarded: @escaping @MainActor ([String]) -> Void = TeamLibraryUnsentChanges.presentDiscarded,
         forgetSecrets: @escaping @MainActor () -> Void = {
             ConnectionStorage.shared.removeSharedRowSecrets()
-            ConnectionEditorWindowController.closeTeamCopyEditors()
+            ConnectionEditorSheetController.closeTeamCopyEditors()
         }
     ) {
         self.source = source
@@ -146,7 +149,14 @@ internal final class TeamLibrary: ObservableObject {
 
     // A failed read keeps what shows.
     func refresh() async {
-        guard let session = shownSession, let owner else { return }
+        guard let session = shownSession, let owner else {
+            // Personal conflicts need no Team Library, only a sign-in: TablePro Sync chosen again after Off can open
+            // some (core ADR 0104).
+            if account.access.state.isSignedIn {
+                await conflicts.refresh()
+            }
+            return
+        }
         generation += 1
         let started = generation
         do {
@@ -202,6 +212,7 @@ internal final class TeamLibrary: ObservableObject {
 
     nonisolated static func signsInAlike(_ lhs: DatabaseConnection, _ rhs: DatabaseConnection) -> Bool {
         lhs.destination == rhs.destination && lhs.username == rhs.username
+            && lhs.tunnelPresetDestination == rhs.tunnelPresetDestination
     }
 
     // MARK: - Publishing
@@ -428,6 +439,9 @@ internal final class TeamLibrary: ObservableObject {
             }
             shownSession = session
             clear()
+        } else if session == nil, !state.isSignedIn {
+            // Personal conflicts show without Team Library, so a sign-out ends them too.
+            conflicts.end()
         }
         let isLaunch = !hasRestored
         hasRestored = true

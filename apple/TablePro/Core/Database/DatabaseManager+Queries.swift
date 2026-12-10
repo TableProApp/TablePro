@@ -39,8 +39,19 @@ extension DatabaseManager {
         sshPassword: String? = nil,
         passwordOverride: String? = nil
     ) async throws -> ConnectionTestResult {
-        // A shared row is tested through the SSH profile as it stands, the one its question names.
-        let connection = requested.isSharedRow ? SSHProfileStorage.shared.refreshingLinkedProfile(requested) : requested
+        // Through the SSH profile as it stands, as a connect dials it; a shared row's question names that profile too.
+        let connection = SSHProfileStorage.shared.refreshingLinkedProfile(requested)
+        // The row as the test dials it, before a tunnel rewrites it, so its profiles' secrets go only there.
+        return try await DialedSecrets.$source.withValue(connection) {
+            try await dialTest(connection, sshPassword: sshPassword, passwordOverride: passwordOverride)
+        }
+    }
+
+    private func dialTest(
+        _ connection: DatabaseConnection,
+        sshPassword: String?,
+        passwordOverride: String?
+    ) async throws -> ConnectionTestResult {
         let timeoutEndpoint = ConnectionTimeoutEndpoint.database(connection.timeoutEndpointName)
         let queryTimeoutSeconds = ConnectionTimeoutPolicy.effectiveQueryTimeoutSeconds(
             configuredSeconds: connection.queryTimeoutSeconds,
@@ -48,9 +59,9 @@ extension DatabaseManager {
         )
 
         // A shared row's test signs in as its connect would, with this Mac's SSH credentials or files, so it asks first.
-        if connection.isSharedRow {
-            try await localCredentialConsent.check(connection, trigger: .request)
-        }
+        let approvedSSHChain = connection.isSharedRow
+            ? try await localCredentialConsent.check(connection, trigger: .request)
+            : nil
 
         // A remote file answers the only question this button asks without moving the file.
         if connection.activeTunnelKind == .remoteFile {
@@ -58,6 +69,7 @@ extension DatabaseManager {
                 let reached = try await testRemoteDatabaseFile(
                     connection,
                     sshPassword: sshPassword,
+                    approvedSSHChain: approvedSSHChain,
                     deadline: ConnectionDeadline(configuredSeconds: connection.connectTimeoutSeconds)
                 )
                 return ConnectionTestResult(succeeded: reached)
@@ -77,9 +89,12 @@ extension DatabaseManager {
 
         let testConnection: DatabaseConnection
         do {
+            // A profile that moves while the test runs is refused, never followed, so its secrets reach only this route.
             testConnection = try await buildEffectiveConnection(
                 for: dialled,
                 sshPasswordOverride: sshPassword,
+                approvedSSHChain: approvedSSHChain,
+                pinnedSSHRoute: connection.destinationTunnel,
                 deadline: deadline
             )
         } catch {
@@ -104,13 +119,14 @@ extension DatabaseManager {
                 deadline: deadline,
                 timeoutEndpoint: timeoutEndpoint,
                 effectiveQueryTimeoutSeconds: queryTimeoutSeconds,
-                preparedConfiguration: preparedConfiguration
+                preparedConfiguration: preparedConfiguration,
+                tunnelForwards: tunnelForwards(for: connection)
             )
             let succeeded = try await driver.testConnection()
             result = ConnectionTestResult(
                 succeeded: succeeded,
                 warning: driver.connectionWarning,
-                serverVersion: driver.serverVersion
+                server: driver.serverIdentity
             )
         } catch {
             let reportedError = await Self.preferredTunnelFailure(replacing: error) {

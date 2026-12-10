@@ -37,9 +37,10 @@ internal enum FeatureTipsBootstrap {
         }
 
         do {
+            // Each tip explains the action that just happened and shows once, so none waits a day behind another.
             try Tips.configure([
                 .datastoreLocation(.url(resolved.datastoreDirectory)),
-                .displayFrequency(resolved.visibility == .normal ? .daily : .immediate)
+                .displayFrequency(.immediate)
             ])
         } catch {
             logger.error("Could not configure tips: \(error.publicLogShape, privacy: .public)")
@@ -55,15 +56,23 @@ internal enum FeatureTipsBootstrap {
 @MainActor
 internal enum FeatureTipSignals {
     static func sidebarTableOpened() {
-        donate(OpenQuicklyTip.sidebarTableOpened, for: OpenQuicklyTip(), enough: nil)
+        donate(OpenQuicklyTip.sidebarTableOpened, for: OpenQuicklyTip(), enough: OpenQuicklyTip.opensCounted)
     }
 
     static func previewTabReplaced() {
-        donate(KeepTableOpenTip.previewTabReplaced, for: KeepTableOpenTip(), enough: nil)
+        donate(KeepTableOpenTip.previewTabReplaced, for: KeepTableOpenTip(), enough: KeepTableOpenTip.replacementsCounted)
     }
 
     static func editorQueryRan() {
         donate(FindPastQueriesTip.editorQueryRan, for: FindPastQueriesTip(), enough: FindPastQueriesTip.queryRunsCounted)
+    }
+
+    static func editStaged() {
+        donate(UnsavedEditsTip.editStaged, for: UnsavedEditsTip(), enough: UnsavedEditsTip.editsCounted)
+    }
+
+    static func changesSaved() {
+        invalidate(UnsavedEditsTip())
     }
 
     static func tableKeptOpen() {

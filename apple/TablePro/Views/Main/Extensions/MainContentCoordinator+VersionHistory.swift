@@ -5,6 +5,7 @@
 
 import Foundation
 import os
+import TableProUIModels
 
 extension MainContentCoordinator {
     private static let versionHistoryLogger = Logger(subsystem: "com.TablePro", category: "VersionHistory")
@@ -29,7 +30,12 @@ extension MainContentCoordinator {
                 try await provider.prepareRestore(.tabVersion(id: versionId)).apply()
             } catch {
                 Self.versionHistoryLogger.error("Reverting a query tab failed: \(error.publicLogShape, privacy: .public)")
-                presentError(String(localized: "Couldn't Restore Version"), error.localizedDescription, contentWindow)
+                if let presentation = ErrorPresentationMapper.presentation(
+                    for: error,
+                    title: String(localized: "Couldn't Restore the Version")
+                ) {
+                    presentError(presentation, contentWindow)
+                }
             }
         }
     }
@@ -69,17 +75,6 @@ extension MainContentCoordinator {
         }
     }
 
-    func openVersionInEditor(_ content: String) {
-        let payload = EditorTabPayload(
-            connectionId: connectionId,
-            tabType: .query,
-            databaseName: browseDatabaseName,
-            initialQuery: content,
-            skipAutoExecute: true
-        )
-        WindowManager.shared.openTab(payload: payload)
-    }
-
     func discardChanges(to linked: LinkedSQLFavorite, confirm: () async -> Bool) async {
         do {
             let plan = try await LinkedFileVersionHistoryProvider(fileURL: linked.fileURL).prepareDiscard()
@@ -89,9 +84,9 @@ extension MainContentCoordinator {
             LinkedFolderGitStatusStore.shared.scheduleRefresh(after: .zero)
         } catch {
             Self.versionHistoryLogger.error("Discarding changes failed: \(error.publicLogShape, privacy: .public)")
-            AlertHelper.showErrorSheet(
+            AlertHelper.showError(
+                error,
                 title: String(localized: "Couldn't Discard Changes"),
-                message: error.localizedDescription,
                 window: nil
             )
         }

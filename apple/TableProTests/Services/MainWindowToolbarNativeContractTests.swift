@@ -5,11 +5,10 @@
 
 import AppKit
 @testable import TablePro
+import TableProUIModels
 import Testing
 
-/// The rules the toolbar rewrite exists to hold, each pinned because breaking it is what produced
-/// the toolbar it replaced: a hosted SwiftUI status item AppKit could only drop whole, seventeen
-/// controls in a titlebar that fits nine, and the connection, database and schema drawn twice.
+// Each rule is pinned because breaking it produced the toolbar this one replaced.
 @MainActor
 struct MainWindowToolbarNativeContractTests {
     private func vendedItems() -> [NSToolbarItem] {
@@ -24,30 +23,21 @@ struct MainWindowToolbarNativeContractTests {
             }
     }
 
-    /// The rule the whole rewrite rests on. A view-backed item is opaque to AppKit: the header says
-    /// `validate()` does nothing for one ("items with custom views don't always have meaningful
-    /// target/actions"), it answers no display-mode change, it cannot be compressed, and on a group
-    /// the parent's view suppresses every subitem ("properties that get set on the parent toolbar
-    /// item, such as label or view, apply to the entire item"). AppKit can only drop it whole, and
-    /// it did: at 1200pt the hosted status item held its width while seven commands went to the
-    /// overflow menu.
-    @Test("No command is backed by a view")
+    // AppKit can only drop a view-backed item whole. The activity area and the view switcher are views on purpose, each
+    // with its own `validate()` and overflow entry; a command is never one.
+    @Test("No command is backed by a view; only the activity area and the view switcher are")
     func noCommandIsViewBacked() {
+        let views: Set<NSToolbarItem.Identifier> = [MainWindowToolbar.activity, MainWindowToolbar.viewSwitcher]
         for item in vendedItems() {
-            #expect(item.view == nil, "\(item.itemIdentifier.rawValue) must not be view-backed")
+            #expect((item.view != nil) == views.contains(item.itemIdentifier), "\(item.itemIdentifier.rawValue)")
+            if views.contains(item.itemIdentifier) {
+                #expect(item.menuFormRepresentation?.submenu != nil, "\(item.itemIdentifier.rawValue) overflows inert")
+            }
         }
     }
 
-    /// Availability is `isEnabled`, never presence. Measured on three running Apple apps, Xcode,
-    /// Finder in column view and System Settings all keep the 75pt Back/Forward capsule and dim the
-    /// direction that has nowhere to go; the HIG says the same for the menu bar, "disable the action
-    /// instead of hiding it".
-    ///
-    /// This asserts on the VENDED item and on a toolbar with no coordinator, which is the state a
-    /// hidden pair would report. Testing the pure `ToolbarContextResolver.isEnabled` predicate
-    /// cannot catch the regression this replaces: four such cases stayed green for the whole life
-    /// of the hiding commit, because they never look at composition. The pair is offered by
-    /// Customize Toolbar rather than the default set, and a user who puts it back gets it whole.
+    // Xcode, Finder and System Settings keep the Back/Forward capsule and dim the direction with nowhere to go. Asserted
+    // on the vended item: four pure-predicate cases stayed green through the commit that hid the pair.
     @Test("Back and forward are present and dimmed, never absent")
     func navigationIsPresentAndDimmed() throws {
         let owner = MainWindowToolbar()
@@ -61,9 +51,6 @@ struct MainWindowToolbarNativeContractTests {
 
         #expect(group.subitems.count == 2, "The pair is installed unconditionally")
         #expect(group.subitems.map(\.itemIdentifier) == [MainWindowToolbar.navigateBack, MainWindowToolbar.navigateForward])
-        /// What puts the pair on the leading edge, where the HIG keeps items that return to the
-        /// previous document, once a user has dragged it in from Customize Toolbar. The default set
-        /// no longer carries it; ⌃⌘[ and ⌃⌘] and the Actions pull-down on a table tab do instead.
         #expect(group.isNavigational)
 
         for subitem in group.subitems {
@@ -71,9 +58,7 @@ struct MainWindowToolbarNativeContractTests {
         }
     }
 
-    /// A `title` on either subitem would split the shared platter into two capsules. Measured: two
-    /// titled subitems draw two platters, untitled ones share a single platter spanning the group,
-    /// which is the one capsule Finder, Xcode and System Settings all draw.
+    // Measured: titled subitems draw two platters; untitled ones share the one capsule Finder and Xcode draw.
     @Test("Neither navigation arrow carries a title")
     func navigationArrowsShareOneCapsule() throws {
         let owner = MainWindowToolbar()
@@ -90,20 +75,24 @@ struct MainWindowToolbarNativeContractTests {
         }
     }
 
-    /// Finder ships 8 controls and Xcode 13. The default set was 17 hit targets behind 11
-    /// identifiers, and the guard that stood here counted identifiers, which is how a two-segment
-    /// control was added to a full titlebar and passed. So this counts what a pointer can hit, with
-    /// every group vended and expanded to the subitems it draws. Spaces and tracking separators take
-    /// no click and are not counted.
+    // Counts what a pointer can hit, groups expanded: counting identifiers once let a two-segment control into a full
+    // titlebar. Counted per tab, since Filter and Add Row stand only on a table tab and Run and Stop only on a query tab.
+    // Ten is the query tab (sidebar, Back, Forward, activity, New Tab, views, Save, Stop, Run, inspector) and the table
+    // tab (New Tab, Filter and Add Row for Stop and Run); Finder ships 8 and Xcode 13.
     @available(macOS 14.0, *)
-    @Test("The default set is at most eight things to click")
-    func defaultSetIsNotCrowded() {
+    @Test("No tab shows more than ten things to click", arguments: [TabType.query, .table])
+    func defaultSetIsNotCrowded(tabKind: TabType) {
         let owner = MainWindowToolbar()
         let spaces: Set<NSToolbarItem.Identifier> = [
             .flexibleSpace, .space, .sidebarTrackingSeparator, .inspectorTrackingSeparator,
         ]
+        // With a change staged, the most this tab ever shows.
+        let hidden = ToolbarContextResolver.visibility(
+            for: ToolbarContext(tabKind: tabKind, resultsMode: .data, pendingChange: .data, acceptsNewRows: true)
+                .visibilityKey
+        ).hidden
         let targets = MainWindowToolbar.defaultItemIdentifiers
-            .filter { !spaces.contains($0) }
+            .filter { !spaces.contains($0) && !hidden.contains($0) }
             .map { identifier -> Int in
                 let item = owner.toolbar(
                     owner.managedToolbar,
@@ -113,46 +102,24 @@ struct MainWindowToolbarNativeContractTests {
                 return (item as? NSToolbarItemGroup).map { max($0.subitems.count, 1) } ?? 1
             }
             .reduce(0, +)
-        #expect(targets <= 8, "default set has \(targets) hit targets")
+        #expect(targets <= 10, "a \(tabKind) tab shows \(targets) hit targets")
     }
 
-    /// The HIG's centre area is for "common, useful controls", and SwiftUI's `principal` placement
-    /// names the shape: "the location field for a web browser is a principal item... This item
-    /// takes precedent over a title." The connection and the container are this window's location
-    /// field, and both are controls that open a chooser. Xcode centres the same shape, measured
-    /// through its accessibility tree: a list of role "path" holding Active Scheme and Active Run
-    /// Destination.
-    ///
-    /// Two top-level items, not a group. Measured on macOS 27, a popover anchored on a subitem
-    /// raised `NSInvalidArgumentException` whenever its group was hidden or clipped, and a
-    /// top-level item raised in none of 16 presentations across the same states.
-    @Test("The connection and container are the centred principal pair, as two top-level items")
-    func centredPairIsTwoTopLevelItems() throws {
+    // Xcode's shape: the activity area is the one principal item, a top-level item so a popover can anchor on it.
+    @Test("The activity area is the one centred item, and not a group")
+    func activityIsTheCentredItem() {
         let owner = MainWindowToolbar()
-        let pair: Set<NSToolbarItem.Identifier> = [MainWindowToolbar.connection, MainWindowToolbar.database]
-        #expect(owner.managedToolbar.centeredItemIdentifiers == pair)
-
-        let identifiers = MainWindowToolbar.defaultItemIdentifiers
-        let connection = try #require(identifiers.firstIndex(of: MainWindowToolbar.connection))
-        #expect(identifiers.indices.contains(connection + 1))
-        #expect(identifiers[connection + 1] == MainWindowToolbar.database, "The pair centres as one run")
-
-        for identifier in pair {
-            let item = owner.toolbar(
-                owner.managedToolbar,
-                itemForItemIdentifier: identifier,
-                willBeInsertedIntoToolbar: true
-            )
-            #expect(item != nil)
-            #expect(!(item is NSToolbarItemGroup), "\(identifier.rawValue) must not be a group")
-        }
+        #expect(owner.managedToolbar.centeredItemIdentifiers == [MainWindowToolbar.activity])
+        let item = owner.toolbar(
+            owner.managedToolbar,
+            itemForItemIdentifier: MainWindowToolbar.activity,
+            willBeInsertedIntoToolbar: true
+        )
+        #expect(item is ToolbarActivityItem)
     }
 
-    /// The centre is the first region AppKit sheds, and the two names it carries have no length
-    /// limit, so without this every command went to the overflow menu at 1200pt while the scope
-    /// chip held 314pt. Raising the commands rather than lowering the centre is what the HIG
-    /// describes: trailing items "remain visible at all window sizes" and centre items
-    /// "automatically collapse into the system-managed overflow menu".
+    // The HIG: trailing items "remain visible at all window sizes", centre items "collapse into the overflow menu". The
+    // prominent action outranks the rest, so it goes last; before any validation it ranks with them.
     @Test("Commands outrank the centred item when space runs out")
     func commandsOutrankTheCentre() {
         let owner = MainWindowToolbar()
@@ -162,74 +129,28 @@ struct MainWindowToolbarNativeContractTests {
                 itemForItemIdentifier: identifier,
                 willBeInsertedIntoToolbar: true
             ) else { continue }
-            let centred = identifier == MainWindowToolbar.connection || identifier == MainWindowToolbar.database
-            let expected: NSToolbarItem.VisibilityPriority = centred ? .standard : .high
+            let expected: NSToolbarItem.VisibilityPriority = identifier == MainWindowToolbar.activity ? .standard : .high
             #expect(item.visibilityPriority == expected, "\(identifier.rawValue)")
         }
     }
 
-    /// Measured: an icon-only toolbar suppresses an item's label and still draws its title, which
-    /// is what lets the centred pair read as words while every other item stays a glyph. A centred
-    /// item with no title would be two anonymous glyphs in the middle of the window.
-    @Test("The centred items carry a title, not just a label")
-    func centredItemsCarryTitles() {
-        let owner = MainWindowToolbar()
-        for identifier in [MainWindowToolbar.connection, MainWindowToolbar.database] {
-            let item = owner.toolbar(
-                owner.managedToolbar,
-                itemForItemIdentifier: identifier,
-                willBeInsertedIntoToolbar: true
-            )
-            #expect(item is StatefulToolbarItem, "\(identifier.rawValue)")
-            #expect((item as? StatefulToolbarItem)?.titleProvider != nil, "\(identifier.rawValue)")
-        }
+    @Test("A prominent item outranks every other command, and drops back when it stops being prominent")
+    func prominentItemOverflowsLast() {
+        let item = StatefulToolbarItem(itemIdentifier: MainWindowToolbar.run)
+        item.label = "Run"
+        var isProminent = true
+        item.prominenceProvider = { isProminent }
+        item.validate()
+        #expect(item.visibilityPriority == .prominent)
+        #expect(item.title.isEmpty == false)
+
+        isProminent = false
+        item.validate()
+        #expect(item.visibilityPriority == .high)
+        #expect(item.title.isEmpty)
     }
 
-    /// The pull-down carries no action. Given one, AppKit splits the control into a body that sends
-    /// it and a chevron that opens the menu, so a click on the body would open nothing. Its overflow
-    /// entry is AppKit's: measured on macOS 27, an `NSMenuToolbarItem` answers with a fresh item over
-    /// its own menu whatever was assigned, so a narrow window's overflow offers what the control
-    /// would. If that ever changes, the overflow stops being filled, and this is where it shows.
-    @Test("The Actions item opens a menu its delegate fills, from the control and from the overflow")
-    func actionsItemIsAPullDown() throws {
-        let owner = MainWindowToolbar()
-        let item = try #require(
-            owner.toolbar(
-                owner.managedToolbar,
-                itemForItemIdentifier: MainWindowToolbar.actions,
-                willBeInsertedIntoToolbar: true
-            ) as? NSMenuToolbarItem
-        )
-
-        #expect(item.action == nil)
-        #expect(item.menu.delegate === owner.actionsMenuDelegate)
-        let overflow = try #require(item.menuFormRepresentation)
-        #expect(overflow.submenu === item.menu)
-        #expect(overflow.title == item.label)
-        #expect(!item.label.isEmpty)
-    }
-
-    /// Finder's own Action pull-down, which is a bare ellipsis with no indicator where the item
-    /// has a glass container and a circled one with a chevron where it has none. `ToolbarSymbols`
-    /// owns both answers, so the glyph and the indicator cannot be taken from different releases.
-    @Test("The Actions item draws its indicator only where the More glyph is circled")
-    func actionsIndicatorFollowsTheGlyph() throws {
-        let owner = MainWindowToolbar()
-        let item = try #require(
-            owner.toolbar(
-                owner.managedToolbar,
-                itemForItemIdentifier: MainWindowToolbar.actions,
-                willBeInsertedIntoToolbar: true
-            ) as? NSMenuToolbarItem
-        )
-
-        #expect(item.image != nil)
-        #expect(item.showsIndicator == ToolbarSymbols.moreShowsIndicator())
-    }
-
-    /// Save drew the filled, circled check the rest of the app uses for "succeeded", the one
-    /// filled glyph in a toolbar of outline ones. The bare check is the HIG's glyph for Save, and
-    /// it stays out of the overflow entry: a check in a menu row is the mark of an item that is on.
+    // The bare check is the HIG's glyph for Save; in a menu row a check marks an item that is on, so the entry has none.
     @Test("The commit control draws the bare check, and its overflow entry draws no image")
     func commitGlyphStaysOutOfTheOverflowEntry() throws {
         let owner = MainWindowToolbar()
@@ -250,12 +171,7 @@ struct MainWindowToolbarNativeContractTests {
         #expect(overflow.action == item.action)
     }
 
-    /// The commit control says what its tab commits. The palette, the overflow entry and the
-    /// tooltip all read the label, so a Create Table tab offering to Save Changes is the defect.
-    ///
-    /// Vended with nothing staged on purpose: the label is the tab's, so a definition that does not
-    /// validate yet still reads Create Table, and an edit that makes it valid cannot relabel the
-    /// control and reflow a labelled titlebar.
+    // Vended with nothing staged: the label is the tab's, so an edit cannot relabel the control and reflow the titlebar.
     @Test("The commit control is labelled with the verb its tab commits with")
     func commitControlNamesItsVerb() throws {
         let coordinator = MainContentCoordinator(
@@ -291,147 +207,151 @@ struct MainWindowToolbarNativeContractTests {
         #expect(query.label == String(localized: "Save Changes"), "A query tab saves, whatever is staged")
     }
 
-    /// The Safe Mode glyph and its tooltip both name the level, because the glyph alone cannot:
-    /// `lock` and `lock.open` differ by a few pixels and VoiceOver reads no image at all. Writing a
-    /// bare `toolTip` after `statusProvider` used to overwrite it permanently, since the item only
-    /// rewrites the tooltip when the status it applied changes.
-    @Test("The Safe Mode item's tooltip names the level, not just the control")
-    func safeModeTooltipNamesTheLevel() throws {
-        let owner = MainWindowToolbar()
-        let item = try #require(
-            owner.toolbar(
-                owner.managedToolbar,
-                itemForItemIdentifier: MainWindowToolbar.safeMode,
-                willBeInsertedIntoToolbar: true
-            ) as? SafeModeToolbarItem
-        )
-        let tooltip = try #require(item.toolTip)
-        #expect(tooltip.contains(SafeModeLevel.silent.displayName))
-        #expect(item.image != nil)
-    }
-
-    /// Agent mode raises the floor to Alert, and a connection the user already set stricter keeps
-    /// its level, so the floor arrives and leaves without the level moving. The tooltip is rewritten
-    /// only when what it says changes, and it has to count the floor as part of that or the reason
-    /// would never appear, or never go.
-    @Test("The Safe Mode item's tooltip says why a floor holds the level, and drops it when the floor lifts")
-    func safeModeTooltipCarriesTheFloor() {
-        let item = SafeModeToolbarItem(itemIdentifier: MainWindowToolbar.safeMode)
-        let floor = SafeModeFloor(level: .alert, reason: .agentMode)
-        let source = SafeModeStatusSource(SafeModeStatus(level: .safeMode, floor: nil))
-        item.statusProvider = { source.status }
-        #expect(item.toolTip?.contains(floor.explanation) == false)
-
-        source.status = SafeModeStatus(level: .safeMode, floor: floor)
-        item.validate()
-        #expect(item.toolTip?.contains(SafeModeLevel.safeMode.displayName) == true)
-        #expect(item.toolTip?.contains(floor.explanation) == true)
-
-        source.status = SafeModeStatus(level: .safeMode, floor: nil)
-        item.validate()
-        #expect(item.toolTip?.contains(floor.explanation) == false)
-        #expect(item.toolTip?.contains(SafeModeLevel.safeMode.displayName) == true)
-    }
-
-    /// An overflowed item survives only as its `menuFormRepresentation`, and AppKit writes that
-    /// entry's image once when the item is vended, so a glyph that follows the connection left the
-    /// previous engine's icon in the menu.
-    ///
-    /// Pushed from `refreshConnectionScopedItems` rather than from wherever the image is set.
-    /// Measured: touching `menuFormRepresentation` before the item assigns its own materializes
-    /// AppKit's default one, and the later assignment then does not carry the key equivalent or the
-    /// validation mapping the toolbar put on it.
-    @Test("The connection glyph reaches the overflow entry too")
-    func engineGlyphReachesTheMenuForm() throws {
-        let owner = MainWindowToolbar()
-        let connection = try #require(
-            owner.toolbar(
-                owner.managedToolbar,
-                itemForItemIdentifier: MainWindowToolbar.connection,
-                willBeInsertedIntoToolbar: true
-            )
-        )
-
-        #expect(connection.image != nil)
-        #expect(connection.menuFormRepresentation?.image === connection.image)
-    }
-
-    /// The coordinator's `connection` is fixed at connect. The item reads the toolbar state instead,
-    /// which `handleConnectionRecordChange` updates on every save, so an open window follows a
-    /// rename or a new icon without reconnecting.
-    @Test("A rename or a new icon reaches an open connection's toolbar item")
-    func connectionItemFollowsTheRecord() throws {
-        var record = TestFixtures.makeConnection(name: "Old")
+    // The count lives in the prominent title only, so the palette and overflow keep the verb.
+    @Test("Save's title counts what it writes, and its label keeps the verb")
+    func saveTitleCountsWhatItWrites() throws {
         let coordinator = MainContentCoordinator(
-            connection: record,
+            connection: TestFixtures.makeConnection(database: "db_a"),
             tabManager: QueryTabManager(),
-            toolbarState: ConnectionToolbarState(connection: record)
+            toolbarState: ConnectionToolbarState()
         )
         defer { coordinator.teardown() }
         let owner = MainWindowToolbar()
+        coordinator.tabManager.addTab()
         owner.repoint(to: coordinator)
         let item = try #require(
             owner.toolbar(
                 owner.managedToolbar,
-                itemForItemIdentifier: MainWindowToolbar.connection,
+                itemForItemIdentifier: MainWindowToolbar.saveChanges,
                 willBeInsertedIntoToolbar: true
-            ) as? StatefulToolbarItem
+            )
         )
-        let engine = item.image?.tiffRepresentation
-        #expect(item.title == "Old")
 
-        record.name = "New"
-        record.iconName = "server.rack"
-        coordinator.toolbarState.update(from: record)
+        coordinator.toolbarState.pendingChange = .data
+        coordinator.toolbarState.pendingChangeCount = 3
         item.validate()
+        #expect(item.title == "Save 3 Changes")
+        #expect(item.label == String(localized: "Save Changes"))
 
-        let rack = try #require(NSImage(systemSymbolName: "server.rack", accessibilityDescription: nil))
-        #expect(item.title == "New")
-        #expect(item.image?.tiffRepresentation == rack.tiffRepresentation)
-        #expect(item.image?.tiffRepresentation != engine)
-        #expect(item.image?.isTemplate == true)
-        #expect(item.menuFormRepresentation?.image === item.image)
+        coordinator.toolbarState.pendingChangeCount = 1
+        item.validate()
+        #expect(item.title == "Save 1 Change")
+
+        coordinator.toolbarState.pendingChangeCount = nil
+        item.validate()
+        #expect(item.title == String(localized: "Save Changes"))
+
+        coordinator.toolbarState.pendingChange = nil
+        item.validate()
+        #expect(item.title.isEmpty, "Run is the query tab's prominent item once nothing is staged")
     }
 
-    /// Icon-only is the default because that is what Apple's own toolbars ship and what keeps the
-    /// titlebar one row tall; AppKit's own default is icon-and-label. Measured on macOS 27: an
-    /// autosaved display mode is restored when the toolbar reaches its window, which is after
-    /// `init`, so writing it here sets the default without overruling a reader who changed it.
+    @Test("Run and Stop say why they are dim in their tooltips")
+    func runAndStopTooltipsSayWhy() throws {
+        let coordinator = MainContentCoordinator(
+            connection: TestFixtures.makeConnection(database: "db_a"),
+            tabManager: QueryTabManager(),
+            toolbarState: ConnectionToolbarState()
+        )
+        defer { coordinator.teardown() }
+        let owner = MainWindowToolbar()
+        coordinator.tabManager.addTab()
+        owner.repoint(to: coordinator)
+        let run = try #require(
+            owner.toolbar(owner.managedToolbar, itemForItemIdentifier: MainWindowToolbar.run, willBeInsertedIntoToolbar: true)
+        )
+        let stop = try #require(
+            owner.toolbar(owner.managedToolbar, itemForItemIdentifier: MainWindowToolbar.stop, willBeInsertedIntoToolbar: true)
+        )
+        let runBase = owner.shortcutHint(for: MainWindowToolbar.run)
+
+        run.validate()
+        #expect(run.toolTip == runBase + "\n" + String(localized: "There is nothing to run yet."))
+
+        coordinator.toolbarState.hasQueryText = true
+        run.validate()
+        #expect(run.toolTip == runBase + "\n" + String(localized: "This connection is not available."))
+
+        stop.validate()
+        #expect(stop.toolTip == owner.shortcutHint(for: MainWindowToolbar.stop))
+    }
+
+    @Test("Filter and Results help tags name what a click does now, with the key")
+    func showHideHelpTagsFollowTheState() throws {
+        let owner = MainWindowToolbar()
+        let keyboard = AppSettingsManager.shared.keyboard
+        var shown = false
+        let tag = owner.showHideToolTip(
+            shortcut: .toggleFilters,
+            show: String(localized: "Show the filter bar"),
+            hide: String(localized: "Hide the filter bar")
+        ) { shown }
+
+        #expect(tag() == keyboard.shortcutHint(String(localized: "Show the filter bar"), for: .toggleFilters))
+        shown = true
+        #expect(tag() == keyboard.shortcutHint(String(localized: "Hide the filter bar"), for: .toggleFilters))
+
+        for identifier in [MainWindowToolbar.filter, MainWindowToolbar.results] {
+            let item = try #require(
+                owner.toolbar(owner.managedToolbar, itemForItemIdentifier: identifier, willBeInsertedIntoToolbar: true)
+            )
+            item.validate()
+            #expect(item.toolTip?.hasPrefix(String(localized: "Show the")) == true, "\(identifier.rawValue)")
+        }
+    }
+
+    @Test("Every default command's help tag starts with a verb rather than repeating its label")
+    func helpTagsAreVerbFirst() throws {
+        let owner = MainWindowToolbar()
+        let verbs = ["Show", "Hide", "Run", "Stop", "Open", "Add", "Export", "Import", "Reload", "Restore"]
+        let identifiers = [
+            MainWindowToolbar.filter, MainWindowToolbar.results, MainWindowToolbar.run, MainWindowToolbar.stop,
+            MainWindowToolbar.newTab, MainWindowToolbar.quickSwitcher, MainWindowToolbar.refresh,
+            MainWindowToolbar.addRow, MainWindowToolbar.exportTables, MainWindowToolbar.importTables,
+        ]
+        for identifier in identifiers {
+            let item = try #require(
+                owner.toolbar(owner.managedToolbar, itemForItemIdentifier: identifier, willBeInsertedIntoToolbar: true)
+            )
+            item.validate()
+            let tip = try #require(item.toolTip)
+            #expect(verbs.contains { tip.hasPrefix($0 + " ") }, "\(identifier.rawValue): \(tip)")
+            #expect(tip != item.label)
+        }
+    }
+
+    // Measured on macOS 27: an autosaved display mode is restored after `init`, so this default never overrules a reader.
+    // A private identifier, switched off after: the test host shares the app's real defaults domain.
     @Test("A new toolbar is icon-only, and the user can still change it")
     func displayModeDefaultsToIconOnly() {
-        let owner = MainWindowToolbar()
+        let toolbar = ContextValidatedToolbar(identifier: "com.TablePro.tests.displayMode.\(UUID().uuidString)")
+        let owner = MainWindowToolbar(managedToolbar: toolbar, autosaves: true)
+        defer { toolbar.autosavesConfiguration = false }
         #expect(owner.managedToolbar.displayMode == .iconOnly)
         #expect(owner.managedToolbar.autosavesConfiguration)
         #expect(owner.managedToolbar.allowsUserCustomization)
     }
 
-    /// The HIG's macOS rule: "Make every toolbar item available as a command in the menu bar." The
-    /// rewrite moved the sidebar's two lists out of the toolbar's segmented control and into the
-    /// sidebar's own scope control, which a collapsed sidebar takes away with it, so the menu bar is
-    /// what keeps both lists reachable.
-    ///
-    /// The other relocated commands live in submenus their delegate fills on open, so they are
-    /// checked where that is true of them: `safeModeSubmenuOffersEveryLevel` and
-    /// `schemaSubmenuSurvivesItsDelegate`, and `dynamicSubmenusHaveDelegates` for the per-driver
-    /// Session Context list, which legitimately holds a placeholder until a driver publishes one.
-    @Test("The sidebar lists the toolbar used to own are menu-bar commands")
+    // HIG: "Make every toolbar item available as a command in the menu bar." A collapsed sidebar takes its navigator bar
+    // with it, so the menu bar keeps every navigator reachable.
+    @Test("Every sidebar navigator is a menu-bar command")
     func relocatedCommandsReachTheMenuBar() {
         let menu = MainMenuBuilder.build(keyboard: KeyboardSettings()).bar
         var found: Set<Selector> = []
         collectSelectors(from: menu, into: &found)
 
         let relocated: [Selector] = [
-            #selector(MainSplitViewController.showTablesSidebarTab(_:)),
-            #selector(MainSplitViewController.showFavoritesSidebarTab(_:)),
+            #selector(MainSplitViewController.showObjectsNavigator(_:)),
+            #selector(MainSplitViewController.showQueriesNavigator(_:)),
+            #selector(MainSplitViewController.showHistoryNavigator(_:)),
+            #selector(MainSplitViewController.showSearchNavigator(_:)),
         ]
         for selector in relocated {
             #expect(found.contains(selector), "\(NSStringFromSelector(selector)) has no menu-bar command")
         }
     }
 
-    /// Import Data… takes the driver's first format, and the per-format list used to live only in
-    /// the toolbar, which is not a menu-bar command. The Actions pull-down now offers the list under
-    /// this same title, so the menu bar carries its twin, filled by the same class.
+    // Import Data… takes the driver's first format; the per-format list sits right under it, filled by one class.
     @Test("File > Import offers the command and, right under it, the list of formats")
     func fileImportOffersTheFormatList() throws {
         let menu = MainMenuBuilder.build(keyboard: KeyboardSettings()).bar
@@ -446,27 +366,22 @@ struct MainWindowToolbarNativeContractTests {
         #expect(importMenu.index(of: list) == importMenu.index(of: leaf) + 1)
     }
 
-    /// Safe Mode's list does not depend on a session, so its delegate fills it every time and all
-    /// six levels have to be there. A five-level list would silently strip a level from the only
-    /// menu-bar route to it.
-    @Test("The Safe Mode submenu offers every level")
+    // A short list would strip a level from the only menu-bar route to it: the four choices and the switch reach all six.
+    @Test("The Safe Mode submenu offers every choice and the every-statement switch")
     func safeModeSubmenuOffersEveryLevel() throws {
         let menu = MainMenuBuilder.build(keyboard: KeyboardSettings()).bar
         let database = try #require(menu.items.first { $0.submenu?.title == String(localized: "Database") }?.submenu)
         let safeMode = try #require(
-            database.items.first { $0.title == String(localized: "Safe Mode Level") }?.submenu
+            database.items.first { $0.title == String(localized: "Safe Mode") }?.submenu
         )
 
         safeMode.delegate?.menuNeedsUpdate?(safeMode)
 
         let action = #selector(MainSplitViewController.setSafeModeLevel(_:))
-        #expect(safeMode.items.filter { $0.action == action }.count == SafeModeLevel.allCases.count)
+        #expect(safeMode.items.filter { $0.action == action }.count == SafeModeTile.allCases.count + 1)
     }
 
-    /// A delegate that clears the menu on open destroys anything added when the container was
-    /// built, so a statically added item is gone the first time the submenu is used. The earlier
-    /// version of this suite inspected the freshly built menu and passed while the shipped Schema
-    /// submenu had no Open Schema Switcher command at all.
+    // A delegate that clears the menu on open destroys what was added at build time; a check of the built menu missed it.
     @Test("The Schema submenu still offers its switcher after the delegate fills it")
     func schemaSubmenuSurvivesItsDelegate() throws {
         let menu = MainMenuBuilder.build(keyboard: KeyboardSettings()).bar
@@ -483,15 +398,14 @@ struct MainWindowToolbarNativeContractTests {
         )
     }
 
-    /// A dynamic submenu is empty until it opens, so a delegate that never runs is a submenu that
-    /// is permanently empty and reads as a broken command.
     @Test("The relocated commands' submenus have a delegate to fill them")
     func dynamicSubmenusHaveDelegates() throws {
         let menu = MainMenuBuilder.build(keyboard: KeyboardSettings()).bar
         let database = try #require(menu.items.first { $0.submenu?.title == String(localized: "Database") }?.submenu)
 
-        for title in [String(localized: "Safe Mode Level"), String(localized: "Session Context")] {
-            let submenu = try #require(database.items.first { $0.title == title }?.submenu, "\(title)")
+        let server = try #require(database.items.first { $0.title == String(localized: "Server") }?.submenu)
+        for (title, parent) in [(String(localized: "Safe Mode"), database), (String(localized: "Session Context"), server)] {
+            let submenu = try #require(parent.items.first { $0.title == title }?.submenu, "\(title)")
             #expect(submenu.delegate != nil, "\(title) needs a delegate to fill it")
         }
     }
@@ -504,54 +418,45 @@ struct MainWindowToolbarNativeContractTests {
     }
 }
 
-/// The connection, the database and the schema are drawn once each, by whatever already owns them.
-/// Before the rewrite the window title read "TablePro" while a capsule 200pt away read "TablePro",
-/// the window subtitle read "tablepro_license · public" while a chip beside it read
-/// "tablepro_license › public", and a cylinder button and a cylinder chip opened the same chooser
-/// through two entry points with two different gates.
+// The connection, the database and the schema are each named once: the subtitle, then the activity area's two menus.
 @MainActor
 struct MainWindowToolbarSingleSourceTests {
-    /// The chooser has one entry point, so nothing can reach it past the session gate. The centred
-    /// chip did exactly that: its only condition was the engine's capability, so it opened the
-    /// chooser over a session the health monitor had given up on while the button beside it and the
-    /// menu command were both correctly disabled.
-    @Test("One toolbar control opens the container chooser")
-    func containerChooserHasOneEntryPoint() {
+    // Other… goes through the responder chain, so the window's validation gates it like the menu command; the chip that
+    // once opened the chooser on its own capability alone reached a session the health monitor had given up on.
+    @Test("The activity area's Other… entries are the menu-bar commands, untargeted")
+    func choosersHaveOneGate() {
+        let database = NSMenu()
+        ActivityDatabaseMenuDelegate().menuNeedsUpdate(database)
+        let schema = NSMenu()
+        ActivitySchemaMenuDelegate().menuNeedsUpdate(schema)
+
+        #expect(database.items.last?.action == #selector(MainSplitViewController.openContainerSwitcher(_:)))
+        #expect(schema.items.last?.action == #selector(MainSplitViewController.openSchemaSwitcher(_:)))
+        for item in database.items + schema.items where !item.isSeparatorItem {
+            #expect(item.target == nil, "\(item.title) must reach the window through the responder chain")
+        }
         let owner = MainWindowToolbar()
         let openers = MainWindowToolbar.allowedItemIdentifiers
-            .compactMap {
-                owner.toolbar(owner.managedToolbar, itemForItemIdentifier: $0, willBeInsertedIntoToolbar: true)
-            }
-            .flatMap { item -> [NSToolbarItem] in
-                guard let group = item as? NSToolbarItemGroup else { return [item] }
-                return [item] + group.subitems
-            }
-            .filter { $0.action == #selector(MainWindowToolbar.performOpenDatabaseSwitcher(_:)) }
-
-        #expect(openers.count == 1)
-        #expect(openers.first?.itemIdentifier == MainWindowToolbar.database)
+            .compactMap { owner.toolbar(owner.managedToolbar, itemForItemIdentifier: $0, willBeInsertedIntoToolbar: true) }
+            .filter { $0.action == #selector(MainSplitViewController.openContainerSwitcher(_:)) }
+        #expect(openers.isEmpty, "No toolbar button opens the chooser past the menu")
     }
 
-    /// The container the window is browsing is drawn once, by the centred control that switches
-    /// it. The window subtitle used to carry the same two words a few hundred points away, which
-    /// is the duplication SwiftUI's `principal` documentation means by "takes precedent over a
-    /// title". The title still names the tab, which is a different fact.
-    @Test("The window keeps no subtitle for the toolbar to duplicate")
-    func windowCarriesNoSubtitle() {
+    @Test("The subtitle names the connection and its database, and the title the tab")
+    func subtitleNamesTheConnection() {
         let resolved = WindowTitleResolver.resolveWindow(
             pane: .content,
-            contentMode: .browse,
-            agentSessionTitle: nil,
-            connection: TestFixtures.makeConnection(database: "myapp", type: .postgresql),
+            connection: TestFixtures.makeConnection(name: "Shop (local)", database: "myapp", type: .postgresql),
+            databaseName: "main",
             tab: nil,
             hasTabs: true,
             queryLanguageName: "SQL"
         )
-        #expect(resolved.subtitle.isEmpty)
+        #expect(resolved.subtitle == "Shop (local), main")
+        #expect(resolved.title != "Shop (local)")
     }
 
-    /// Every item still needs a label, which is what the customization palette and the overflow
-    /// menu show. An item with none is a blank tile the user cannot identify.
+    // The palette and the overflow menu show the label; without one an item is a blank tile.
     @Test("Every item carries a palette-visible label")
     func everyItemHasALabel() {
         let owner = MainWindowToolbar()
@@ -564,16 +469,5 @@ struct MainWindowToolbarSingleSourceTests {
         for label in labels {
             #expect(!label.isEmpty, "every item needs a palette-visible label")
         }
-    }
-}
-
-/// What a toolbar item's status provider reads, changed between validation passes the way a
-/// connection's level and floor change under a live item.
-@MainActor
-private final class SafeModeStatusSource {
-    var status: SafeModeStatus
-
-    init(_ status: SafeModeStatus) {
-        self.status = status
     }
 }

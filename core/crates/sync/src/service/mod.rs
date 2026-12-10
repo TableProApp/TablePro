@@ -6,8 +6,11 @@ mod keys;
 mod pull;
 mod push;
 mod refill;
+mod reread;
 mod scopes;
+pub(crate) mod sealed;
 mod team_library;
+mod transfers;
 
 pub use identity::unsent_changes;
 use push::AfterPush;
@@ -21,26 +24,27 @@ use async_trait::async_trait;
 use tablepro_keys::encoding::KeyPurpose;
 use tablepro_records::Kind;
 
-use crate::adapters::approval::{self, Queue};
+use crate::adapters::approval::{self, Earlier, Queue};
 use crate::adapters::categories::DeviceCategories;
 use crate::adapters::conflict::Conflicts;
+use crate::adapters::envelopes;
 use crate::api::adapter::StoreStamp;
 use crate::api::control::{
     ConflictChoice, HeldRecord, HeldRecordReason, MovePlan, NewIdentityChoice, NewIdentityPlan, PassReason,
-    RecordApproval, SyncCategories, SyncControl, SyncPhase, SyncStatus, TeamConflict,
+    RecordApproval, SyncCategories, SyncControl, SyncPhase, SyncStatus, TeamConflict, Unsynced,
 };
 use crate::api::error::SyncError;
 use crate::api::ids::{EpochId, KindName, RecordKey, ScopeName};
 use crate::api::key_flows::{KeyFlows, KeyState, LockCause};
-use crate::api::scopes::{LineageEpoch, ScopeInfo, ScopesBody};
+use crate::api::scopes::{LineageEpoch, ScopeInfo, ScopesBody, SignInMethod};
 use crate::api::state::{
-    KeyVersionState, MovePhase, MoveRow, Provider, Row, RowKey, RowRange, Standing, StateIdentity, StateStore,
-    StateTxn, StoppedCause, StoreRow, StoresKindRow, Table,
+    HeldReason, KeyVersionState, MovePhase, MoveRow, Provider, Row, RowKey, RowRange, Standing, StateIdentity,
+    StateStore, StateTxn, StoppedCause, StoreRow, StoresKindRow, Table,
 };
 use crate::api::transport::{ServiceTransport, TransportError};
 use crate::engine::{
     Adapters, Clock, EngineEvents, EngineHooks, Fence, Journal, JournalEntry, JournalIds, Pass, StopSignal, Waiting,
-    retryable,
+    retry_after_ms, retryable,
 };
 use crate::moves::{Arrival, MoveFence};
 
@@ -98,6 +102,10 @@ pub struct ServiceSync {
     policy_forbids: std::sync::atomic::AtomicBool,
     // A restored or replaced file's move row was dropped, so the rows this engine writes since are its own.
     stale_move_dropped: std::sync::atomic::AtomicBool,
+    // Bumped each time a provider choice ends the moves, so a move begun before it commits nothing more (0086).
+    moves_ended: std::sync::atomic::AtomicU64,
+    // One move, or the end of the moves, at a time.
+    moving: tokio::sync::Mutex<()>,
     // The person chose for the account this engine follows another one with.
     chosen: std::sync::atomic::AtomicBool,
     // The last pass failed as a later try can get past, as the network: the passes after it wait to retry until the
@@ -114,6 +122,7 @@ pub struct ServiceSync {
     history_window: Mutex<Option<u32>>,
     // The scopes as the last body served them, which the app reads while a pass holds the session.
     scopes_seen: Mutex<Vec<ScopeInfo>>,
+    transfers: transfers::Transfers,
     follows: Option<u64>,
     team_library: team_library::TeamLibrarySlot,
 }
@@ -144,6 +153,8 @@ pub struct PassReport {
     pub queued_in: HashMap<ScopeName, usize>,
     // What held the push of the own scopes back.
     pub push_wait: Option<crate::api::state::PushWait>,
+    // The server lists no `sealed_records`, so the personal scope synced its key objects only.
+    pub unsealed_server: bool,
 }
 
 // One store as the pass found it: its identity at the start, and the kinds that still owe a refill.
@@ -174,16 +185,30 @@ struct PassCtx {
     adopt: Vec<(ScopeName, EpochId, Vec<LineageEpoch>)>,
     // Nothing personal syncs while the device is locked, and no secret goes up under a stopped or ended key.
     locked: bool,
+    // A locked device that asks to be approved again pulls the personal scope for its session's steps.
+    asking: bool,
     approved: bool,
     // This device's own key state says it holds its keys, whatever the server says: only then is an envelope checked
     // or sealed.
     keys_ready: bool,
     // A journal pass diffs only these records.
     named: Option<JournalIds>,
+    // An approval sheet's poll, which reads the personal scope and sends nothing a pass over everything owes.
+    approval_poll: bool,
     // The categories as the pass began.
     categories: DeviceCategories,
     // What each history entry sealed this pass was before sealing, so a refusal is remembered by it.
     sealed_prints: HashMap<RecordKey, [u8; 32]>,
+    // Records a push conflict named a stored copy of that no pull since brought.
+    awaiting_copies: HashSet<RecordKey>,
+    // How personal records are sealed and opened this pass; None while they neither go up nor come down (0114).
+    sealing: Option<Arc<sealed::Sealing>>,
+    // The server lists no `sealed_records`: no personal data goes either way.
+    unsealed_server: bool,
+    // What each sealed write of this pass sent, until its answer writes the base and the floor.
+    sealed_sent: HashMap<RecordKey, sealed::SentPlain>,
+    // Scopes the network cut off this pass: the others still pull and push, and the pass fails with the first.
+    cut_off: Vec<(ScopeName, SyncError)>,
     report: PassReport,
 }
 
@@ -196,12 +221,15 @@ impl PassCtx {
         self.stores.get(store).is_some_and(|seen| seen.marked)
     }
 
-    // What a scope takes and sends this pass: in teams-only mode the personal scope keeps to its key objects.
+    // What a scope takes and sends this pass: in teams-only mode, and with a server that seals nothing, the personal
+    // scope keeps to its key objects; a device that cannot seal yet takes and sends no personal record (0114).
     fn categories_in(&self, scope: ScopeName) -> DeviceCategories {
-        if carries_personal(self.mode, scope) {
-            self.categories.clone()
-        } else {
+        if !carries_personal(self.mode, scope) || (scope == ScopeName::Personal && self.unsealed_server) {
             DeviceCategories::keys_only()
+        } else if scope == ScopeName::Personal && self.sealing.is_none() {
+            self.categories.clone().without_personal_data()
+        } else {
+            self.categories.clone()
         }
     }
 }
@@ -222,6 +250,41 @@ fn scope_refusal(error: &SyncError) -> Option<&'static str> {
 }
 
 const ROUNDS: usize = 3;
+
+// Every personal row but the key objects', the floors of sealed records, the batch in flight and where the pull stood.
+async fn drop_personal_rows(txn: &mut dyn StateTxn) -> Result<(), SyncError> {
+    let scope = ScopeName::Personal;
+    for table in [
+        Table::Bases,
+        Table::Held,
+        Table::Deferred,
+        Table::Approvals,
+        Table::Conflicts,
+        Table::SealedFloors,
+    ] {
+        for row in txn.scan(&RowRange::Scope(table, scope)).await? {
+            let key = match &row {
+                Row::Base(row) => &row.key,
+                Row::Held(row) => &row.key,
+                Row::Deferred(row) => &row.key,
+                Row::Approval(row) => &row.key,
+                Row::Conflict(row) => &row.key,
+                Row::SealedFloor(row) => &row.key,
+                _ => continue,
+            };
+            if !key.kind.is_key() {
+                txn.delete(&row.key()).await?;
+            }
+        }
+    }
+    txn.delete(&RowKey::Outbox(scope)).await?;
+    if let Some(Row::Scope(mut row)) = txn.get(&RowKey::Scope(scope)).await? {
+        row.cursor = None;
+        row.read_kinds.clear();
+        txn.put(Row::Scope(row)).await?;
+    }
+    Ok(())
+}
 
 pub(crate) async fn begin(state: &Arc<dyn StateStore>) -> Result<Box<dyn StateTxn>, SyncError> {
     state.begin().await.map_err(SyncError::from)
@@ -283,6 +346,8 @@ impl ServiceSync {
             queued: Mutex::default(),
             policy_forbids: std::sync::atomic::AtomicBool::new(false),
             stale_move_dropped: std::sync::atomic::AtomicBool::new(false),
+            moves_ended: std::sync::atomic::AtomicU64::new(0),
+            moving: tokio::sync::Mutex::new(()),
             chosen: std::sync::atomic::AtomicBool::new(false),
             retrying: std::sync::atomic::AtomicBool::new(false),
             session: tokio::sync::Mutex::new(Session::default()),
@@ -296,12 +361,14 @@ impl ServiceSync {
                 conflicts: 0,
                 held: 0,
                 queued_changes: 0,
+                unsynced: Unsynced::NONE,
             }),
             approvals_mark: Mutex::new(approval::tally(std::iter::empty()).mark),
             waiting_logged: Mutex::default(),
             categories: Mutex::new(DeviceCategories::from(&parts.categories)),
             history_window: Mutex::new(None),
             scopes_seen: Mutex::new(Vec::new()),
+            transfers: transfers::Transfers::default(),
             follows: parts.follows,
             team_library: team_library::TeamLibrarySlot::default(),
         }
@@ -315,8 +382,6 @@ impl ServiceSync {
         *self.history_window.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    // The app's history retention, in entries: a snapshot of the history scope takes that many, newest first, and the
-    // history view pages back for older ones (0051, Pull; F18).
     // Each scope as the last scopes body served it: its policies, whether it takes writes, its role (0051, Scopes;
     // Policies). Empty before the first poll.
     pub fn scopes_seen(&self) -> Vec<ScopeInfo> {
@@ -324,9 +389,11 @@ impl ServiceSync {
     }
 
     // A body that changed what the app shows of its scopes tells the app to read them again.
-    fn saw_scopes(&self, body: &ScopesBody) {
-        self.keys
-            .saw_personal_scope(body.scopes.iter().any(|info| info.scope == ScopeName::Personal));
+    fn saw_scopes(&self, body: &ScopesBody, served_to: Option<SignInMethod>) {
+        self.keys.saw_personal_scope(
+            body.scopes.iter().any(|info| info.scope == ScopeName::Personal),
+            served_to,
+        );
         let changed = {
             let mut seen = self.scopes_seen.lock().unwrap_or_else(PoisonError::into_inner);
             let changed = *seen != body.scopes;
@@ -338,6 +405,8 @@ impl ServiceSync {
         }
     }
 
+    // The app's history retention, in entries: a snapshot of the history scope takes that many, newest first, and the
+    // history view pages back for older ones (0051, Pull; F18).
     pub fn set_history_window(&self, entries: Option<u32>) {
         *self.history_window.lock().unwrap_or_else(PoisonError::into_inner) = entries;
     }
@@ -445,6 +514,7 @@ impl ServiceSync {
             state: &self.state,
             adapters: self.decided_adapters(),
             fence: self,
+            held: None,
         }
     }
 
@@ -464,6 +534,14 @@ impl ServiceSync {
 
     pub fn stop_signal(&self) -> &StopSignal {
         &self.stop
+    }
+
+    // Returns once no pass runs and nothing a stopped one began is still landing, a state file commit or a Team Library
+    // store call, so after a stop nothing more commits or writes.
+    pub async fn idle(&self) {
+        drop(self.session.lock().await);
+        self.state.settled().await;
+        self.team_library_settled().await;
     }
 
     // Where each store's write path tells what it wrote (0060).
@@ -512,17 +590,24 @@ impl ServiceSync {
                 what: "personal data on TablePro Sync while the managed policy forbids it",
             });
         }
+        // A choice that ended the moves while this one read iCloud rested personal sync already, and an arrival that goes
+        // on from an open row meets no other check before the mode below turns it back on. The rest takes the session
+        // lock, so it lands before this check or stops the pass after it.
+        fence.check().await?;
         let from = arrival.from();
-        let open = matches!(
-            self.move_row().await?,
-            Some(MoveRow {
-                target: Provider::Service,
-                phase: MovePhase::Open,
-                ..
-            })
-        );
-        // A move back that went through rests personal data here; a new arrival starts over from it.
-        if !open {
+        let held = self.move_row().await?.filter(|row| row.target == Provider::Service);
+        // One that went through while this one waited for the session leaves nothing to bring: letting go of its bases
+        // would meet the stores again as a new arrival, and a first upload would take the server's copy over edits made
+        // since.
+        if held.is_some_and(|row| row.phase == MovePhase::Done) {
+            return Ok(PassReport::default());
+        }
+        let open = held.is_some();
+        // A move back that went through rests personal data here; a new arrival starts over from it. A return after
+        // Off keeps what the file agreed and only holds the arrival open.
+        if !open && arrival.contests() {
+            self.hold_arrival_open(fence).await?;
+        } else if !open {
             self.let_go_of_personal(matches!(arrival, Arrival::FirstUpload), from, fence)
                 .await?;
         }
@@ -564,15 +649,41 @@ impl ServiceSync {
             phase: MovePhase::Done,
         }))
         .await?;
-        let _held = fence.hold().await?;
+        let held = fence.hold().await?;
         self.check_stop()?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(held)).await?;
         Ok(report)
     }
 
     // The app keeps the move's target as its provider: the row has told it and goes.
     pub async fn clear_done_move(&self) -> Result<(), SyncError> {
         if self.move_row().await?.is_some_and(|row| row.phase == MovePhase::Done) {
+            let mut txn = begin(&self.state).await?;
+            txn.delete(&RowKey::Move).await?;
+            txn.commit().await?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn moving(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.moving.lock().await
+    }
+
+    // How many times a provider choice ended the moves, which a move reads as it begins.
+    pub(crate) fn moves_ended(&self) -> u64 {
+        self.moves_ended.load(Ordering::SeqCst)
+    }
+
+    // The person chose another provider than a move's: a move begun before this commits nothing more, and personal
+    // sync rests here, which ends an arrival in flight before this returns (0086).
+    pub(crate) async fn end_moves(&self) {
+        self.moves_ended.fetch_add(1, Ordering::SeqCst);
+        self.set_mode(ServiceMode::TeamsOnly).await;
+    }
+
+    // The person chose another provider than the move's, so its row goes whatever its phase (0086).
+    pub async fn drop_move(&self) -> Result<(), SyncError> {
+        if self.move_row().await?.is_some() {
             let mut txn = begin(&self.state).await?;
             txn.delete(&RowKey::Move).await?;
             txn.commit().await?;
@@ -605,9 +716,9 @@ impl ServiceSync {
             phase: MovePhase::Open,
         }))
         .await?;
-        let _held = fence.hold().await?;
+        let held = fence.hold().await?;
         self.check_stop()?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(held)).await?;
         Ok(())
     }
 
@@ -622,9 +733,31 @@ impl ServiceSync {
             phase: MovePhase::Done,
         }))
         .await?;
-        let _held = fence.hold().await?;
+        // What this file agreed of personal data now says nothing of the stores iCloud fills, so TablePro Sync chosen
+        // later starts over, never goes on from it (0104).
+        drop_personal_rows(txn.as_mut()).await?;
+        let held = fence.hold().await?;
         self.check_stop()?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(held)).await?;
+        Ok(())
+    }
+
+    // The person keeps personal data here over a move back this file holds open: its row goes and personal sync is on
+    // again. A finished one is the app's to take up, and a file with no move back is left as it is.
+    pub(crate) async fn stay_over_move_back(&self, fence: &MoveFence<'_>) -> Result<(), SyncError> {
+        if !self
+            .move_row()
+            .await?
+            .is_some_and(|row| row.target == Provider::ICloud && row.phase == MovePhase::Open)
+        {
+            return Ok(());
+        }
+        let mut txn = begin(&self.state).await?;
+        txn.delete(&RowKey::Move).await?;
+        let held = fence.hold().await?;
+        self.check_stop()?;
+        txn.commit_holding(Box::new(held)).await?;
+        self.set_mode(ServiceMode::Personal).await;
         Ok(())
     }
 
@@ -670,28 +803,64 @@ impl ServiceSync {
     // What a move of personal data here takes and what stays on the device (0054, Moving between providers).
     pub(crate) async fn personal_plan(&self) -> Result<MovePlan, SyncError> {
         let categories = self.categories();
-        let mut plan = MovePlan {
-            records: 0,
-            staying_behind: 0,
-            secrets_to_seal: 0,
-        };
+        let mut plan = MovePlan::default();
         for adapter in self.adapters.in_scope(ScopeName::Personal) {
             let kind = adapter.kind();
             let local = adapter.records(ScopeName::Personal).await?;
             // Before the keys exist nothing is sealed yet, so the secrets the move will seal read as held.
-            if kind == Kind::SecretEnvelope && categories.syncs(kind) {
-                plan.secrets_to_seal += u64::try_from(local.unreadable.len()).unwrap_or(u64::MAX);
+            if kind == Kind::SecretEnvelope {
+                for id in &local.unreadable {
+                    match categories.syncs_record(kind, id) {
+                        true => plan.secrets_to_seal += 1,
+                        false => plan.turned_off += 1,
+                    }
+                }
             }
             for record in local.records {
-                let goes = record.standing == Standing::Syncs && categories.syncs(kind);
-                match (goes, kind) {
-                    (true, Kind::SecretEnvelope) => plan.secrets_to_seal += 1,
-                    (true, _) => plan.records += 1,
-                    (false, _) => plan.staying_behind += 1,
+                let on = categories.syncs_record(kind, &record.record_id);
+                match (record.standing, on, kind) {
+                    (Standing::Syncs, true, Kind::SecretEnvelope) => plan.secrets_to_seal += 1,
+                    (Standing::Syncs, true, _) => plan.records += 1,
+                    (Standing::Syncs, false, _) => plan.turned_off += 1,
+                    (Standing::LocalOnly, _, Kind::Connection) => plan.local_connections += 1,
+                    (Standing::LocalOnly | Standing::Unknown, _, _) => {}
                 }
             }
         }
         Ok(plan)
+    }
+
+    // The file kept this sign-in's personal bases while personal data rested, with no move back since and no restore
+    // under it: TablePro Sync chosen again goes on from them rather than as a first upload (0104).
+    pub(crate) async fn keeps_personal_bases(&self) -> Result<bool, SyncError> {
+        if self.state.opened().sync_tables == crate::api::state::SyncTrust::Refill || self.awaits_account_choice() {
+            return Ok(false);
+        }
+        if self.move_row().await?.is_some_and(|row| row.target == Provider::ICloud) {
+            return Ok(false);
+        }
+        let rows = begin(&self.state)
+            .await?
+            .scan(&RowRange::Scope(Table::Bases, ScopeName::Personal))
+            .await?;
+        Ok(rows
+            .iter()
+            .any(|row| matches!(row, Row::Base(base) if !base.key.kind.is_key())))
+    }
+
+    // A return after Off holds its arrival open as a first upload does, from no provider, with every row it kept.
+    async fn hold_arrival_open(&self, fence: &MoveFence<'_>) -> Result<(), SyncError> {
+        let mut txn = begin(&self.state).await?;
+        txn.put(Row::Move(MoveRow {
+            from: None,
+            target: Provider::Service,
+            phase: MovePhase::Open,
+        }))
+        .await?;
+        let held = fence.hold().await?;
+        self.check_stop()?;
+        txn.commit_holding(Box::new(held)).await?;
+        Ok(())
     }
 
     // Every personal row but the key objects': bases, held records, refill copies, waiting values and the batch in
@@ -725,36 +894,10 @@ impl ServiceSync {
                 .await?;
             }
         }
-        for table in [
-            Table::Bases,
-            Table::Held,
-            Table::Deferred,
-            Table::Approvals,
-            Table::Conflicts,
-        ] {
-            for row in txn.scan(&RowRange::Scope(table, scope)).await? {
-                let key = match &row {
-                    Row::Base(row) => &row.key,
-                    Row::Held(row) => &row.key,
-                    Row::Deferred(row) => &row.key,
-                    Row::Approval(row) => &row.key,
-                    Row::Conflict(row) => &row.key,
-                    _ => continue,
-                };
-                if !key.kind.is_key() {
-                    txn.delete(&row.key()).await?;
-                }
-            }
-        }
-        txn.delete(&RowKey::Outbox(scope)).await?;
-        if let Some(Row::Scope(mut row)) = txn.get(&RowKey::Scope(scope)).await? {
-            row.cursor = None;
-            row.read_kinds.clear();
-            txn.put(Row::Scope(row)).await?;
-        }
-        let _held = fence.hold().await?;
+        drop_personal_rows(txn.as_mut()).await?;
+        let held = fence.hold().await?;
         self.check_stop()?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(held)).await?;
         Ok(())
     }
 
@@ -786,31 +929,42 @@ impl ServiceSync {
             SyncPhase::Syncing
         });
         self.before_team_pass().await;
-        let taken = self.journal.take();
+        // An approval poll diffs no store outside the personal scope, so the journal keeps what it named for a pass
+        // that does.
+        let taken = match why {
+            PassReason::ApprovalPoll => JournalIds::default(),
+            _ => self.journal.take(),
+        };
         let named = (why == PassReason::Journal).then(|| taken.clone());
-        let journal_only = named.is_some();
-        let outcome = self.run(session, named, arrival).await;
-        self.after_team_pass(session, &outcome).await;
+        let outcome = self.run(session, why, named, arrival).await;
+        // An approval poll reads no team scope, so it says nothing of the teams' last pull.
+        if why != PassReason::ApprovalPoll {
+            self.after_team_pass(session, &outcome).await;
+        }
         if let Ok(keys) = self.keys.key_state().await {
             self.hooks.read_keys(keys);
         }
-        if let Ok(devices) = self.keys.account_devices().await {
-            self.hooks
-                .read_roster(devices.into_iter().map(|device| device.key_device).collect());
+        if let Ok(devices) = self.keys.certified_key_devices().await {
+            self.hooks.read_roster(devices.into_iter().collect());
         }
+        // A device that holds no keys approves none, so its requests read as none.
+        let requests = self.keys.approval_requests().await.unwrap_or_default();
+        self.hooks
+            .read_requests(requests.into_iter().map(|request| request.request).collect());
         if outcome.is_err() {
             self.journal.give_back(taken);
         }
         if let Err(SyncError::Transport(TransportError::DeviceRemoved)) = &outcome {
             crate::api::key_flows::KeyHooks::lock(self.hooks.as_ref(), LockCause::DeviceRemoved);
         }
-        self.finish(&outcome, journal_only).await;
+        self.finish(&outcome, !why.covers_all()).await;
         outcome
     }
 
     async fn run(
         &self,
         session: &mut Session,
+        why: PassReason,
         named: Option<JournalIds>,
         arrival: Option<Arc<Arrival>>,
     ) -> Result<PassReport, SyncError> {
@@ -818,7 +972,9 @@ impl ServiceSync {
         self.refill_stale_file(session).await?;
         self.count_recovery_wait().await?;
         self.owe_account_choice().await?;
+        self.queue().settle_personal(Earlier::Drop).await?;
         self.queue().finish_decided().await?;
+        self.ask_kept_tunnels().await?;
         let body = self.poll_scopes(session).await?;
         if self.retrying.swap(false, Ordering::SeqCst) {
             self.set_phase(SyncPhase::Syncing);
@@ -839,15 +995,29 @@ impl ServiceSync {
             pushed_back: None,
             adopt: Vec::new(),
             locked: false,
+            asking: false,
             approved,
             keys_ready: false,
             named,
+            approval_poll: why == PassReason::ApprovalPoll,
             categories: self.categories(),
             sealed_prints: HashMap::new(),
+            awaiting_copies: HashSet::new(),
+            sealing: None,
+            unsealed_server: false,
+            sealed_sent: HashMap::new(),
+            cut_off: Vec::new(),
             report: PassReport::default(),
         };
         self.read_key_state(&mut ctx).await?;
-        let scopes = self.reachable(&ctx);
+        self.read_sealing(&mut ctx).await?;
+        ctx.report.unsealed_server = ctx.unsealed_server;
+        let mut scopes = self.reachable(&ctx);
+        // The session's steps and the approval arrive in the personal scope alone (0056), so the sheet's poll costs the
+        // scopes body and one pull whatever the teams (0051, Rate limits).
+        if ctx.approval_poll {
+            scopes.retain(|info| info.scope == ScopeName::Personal);
+        }
         self.read_stores(&mut ctx, &scopes).await?;
         // Each scope as the newest scopes body says, which a re-read after an expired cursor may have replaced.
         let names: Vec<ScopeName> = scopes.iter().map(|info| info.scope).collect();
@@ -858,15 +1028,43 @@ impl ServiceSync {
             }
         }
         self.push_back(&mut ctx).await?;
-        self.resume_flows().await;
-        for scope in &names {
+        // A key flow's failure ends the pass only after the rest of it ran, so the records still go up. The sheet's own
+        // session moves on at each of its polls (`approval_session`), so its poll resumes no flow.
+        let flows = if ctx.approval_poll {
+            Ok(())
+        } else {
+            self.resume_flows().await
+        };
+        let pushed = self.push_and_write(&mut ctx, session, &names).await;
+        match (pushed, flows) {
+            (Err(pushed), Err(flow)) => Err(longer_wait(pushed, flow)),
+            (pushed, flows) => pushed.and(flows),
+        }?;
+        Ok(ctx.report)
+    }
+
+    // The pushes, the stores written and the stop actions; a scope a transfer cut off ends the pass once they ran.
+    async fn push_and_write(
+        &self,
+        ctx: &mut PassCtx,
+        session: &mut Session,
+        names: &[ScopeName],
+    ) -> Result<(), SyncError> {
+        for scope in names {
             if let Some(info) = ctx.body.scopes.iter().find(|info| info.scope == *scope).cloned() {
-                self.push_rounds(&mut ctx, session, &info).await?;
+                self.push_rounds(ctx, session, &info).await?;
             }
         }
-        self.write_stores(&ctx).await?;
-        self.stop_actions(&ctx).await?;
-        Ok(ctx.report)
+        self.write_stores(ctx).await?;
+        // A team's stop report goes again on every pass that sends them, so the sheet's poll leaves them to the others.
+        if !ctx.approval_poll {
+            self.stop_actions(ctx).await?;
+        }
+        self.transfers.pass_ended(&ctx.body.limits);
+        match ctx.cut_off.first() {
+            Some((_, error)) => Err(error.clone()),
+            None => Ok(()),
+        }
     }
 
     // An expired cursor reads the scopes body again first, so a new epoch behind it refills (0051, `cursor_expired`).
@@ -880,6 +1078,10 @@ impl ServiceSync {
             pulled = self.pull_scope(ctx, &mut session.waited, &fresh).await;
         }
         match pulled {
+            Err(error) if transfers::cut_off(&error) => {
+                ctx.cut_off.push((info.scope, error));
+                Ok(())
+            }
             Err(error) => match scope_refusal(&error) {
                 Some(code) => {
                     ctx.report.skipped.push((info.scope, code));
@@ -925,16 +1127,32 @@ impl ServiceSync {
         self.hooks.refresh(lock, stopped, ended);
         ctx.locked = self.hooks.locked().is_some();
         ctx.keys_ready = !ctx.locked && matches!(state, Ok(KeyState::Approved { .. }));
+        ctx.asking = ctx.locked
+            && match self.keys.asks_for_approval().await {
+                Ok(asking) => asking,
+                Err(error) => {
+                    tracing::debug!(code = error.code(), "a locked device's session could not be read");
+                    false
+                }
+            };
         Ok(())
     }
 
     async fn push_rounds(&self, ctx: &mut PassCtx, session: &mut Session, info: &ScopeInfo) -> Result<(), SyncError> {
-        if ctx.report.skipped.iter().any(|(scope, _)| *scope == info.scope) {
+        let left_out = |ctx: &PassCtx| {
+            ctx.report.skipped.iter().any(|(scope, _)| *scope == info.scope)
+                || ctx.cut_off.iter().any(|(scope, _)| *scope == info.scope)
+        };
+        if left_out(ctx) {
             return Ok(());
         }
         let mut info = info.clone();
         for _ in 0..ROUNDS {
             let after = match self.push_scope(ctx, &info).await {
+                Err(error) if transfers::cut_off(&error) => {
+                    ctx.cut_off.push((info.scope, error));
+                    return Ok(());
+                }
                 Err(error) => match scope_refusal(&error) {
                     Some(code) => {
                         ctx.report.skipped.push((info.scope, code));
@@ -956,13 +1174,25 @@ impl ServiceSync {
                 }
             }
             self.pull_or_skip(ctx, session, &info).await?;
+            // The cursor passed the copy a conflict named, so the next push would meet the same conflict (0105).
+            let missed = ctx.awaiting_copies.iter().any(|key| key.scope == info.scope);
+            ctx.awaiting_copies.retain(|key| key.scope != info.scope);
+            if missed && !left_out(ctx) {
+                self.read_again(info.scope).await?;
+                self.pull_or_skip(ctx, session, &info).await?;
+            }
+            if ctx.cut_off.iter().any(|(scope, _)| *scope == info.scope) {
+                return Ok(());
+            }
             self.push_back(ctx).await?;
         }
         Ok(())
     }
 
-    // Personal and history calls need this device's key, and nothing personal syncs on a locked device. The history
-    // scope takes no call before approval (0051, Whole-request refusals).
+    // Personal and history calls need this device's key, and nothing personal syncs on a locked device. One that asks to
+    // be approved again still pulls the personal scope, since its session's steps and the approval arrive there and
+    // nowhere else (0056, Rotation, A device left out). It opens no record there: each waits, or is read again once it
+    // can. The history scope takes no call before approval (0051, Whole-request refusals).
     fn reachable(&self, ctx: &PassCtx) -> Vec<ScopeInfo> {
         let locked = ctx.locked;
         ctx.body
@@ -970,7 +1200,7 @@ impl ServiceSync {
             .iter()
             .filter(|info| match info.scope {
                 ScopeName::Team(_) => !self.team_library_off(),
-                ScopeName::Personal => ctx.keyed && !locked,
+                ScopeName::Personal => ctx.keyed && (!locked || ctx.asking),
                 ScopeName::History => {
                     ctx.mode == ServiceMode::Personal && ctx.keyed && !locked && info.approved == Some(true)
                 }
@@ -979,10 +1209,10 @@ impl ServiceSync {
             .collect()
     }
 
-    // Each store's identity against what the state saw (0054, Store identity; 0060). A new generation or a lower
-    // sequence, or a store the state never saw, as on the first pass or after a stale file, owes each of its kinds a
-    // refill in `stores_kinds`, in the commit that moves its row (0066, Per-kind refills). A kind takes it once its
-    // category is on, so a pass cut short, or a kind that is off, refills later.
+    // Each store's identity against what the state saw (0054, Store identity; 0060). A store whose adapter refills, on
+    // a new generation or a lower sequence, or when the state never saw it, as on the first pass or after a stale file,
+    // owes each of its kinds a refill in `stores_kinds`, in the commit that moves its row (0066, Per-kind refills). A
+    // kind takes it once its category is on, so a pass cut short, or a kind that is off, refills later.
     async fn read_stores(&self, ctx: &mut PassCtx, scopes: &[ScopeInfo]) -> Result<(), SyncError> {
         // The stores the file held rows of as this pass began, before it writes any.
         let known: HashSet<String> = begin(&self.state)
@@ -1170,8 +1400,9 @@ impl ServiceSync {
         Ok(now.generation == seen.start.generation && now.sequence >= seen.start.sequence)
     }
 
-    // A restored, replaced or uncertain state file trusts none of its sync tables: every store refills, so the pull
-    // wins and what the provider never saw goes up as creates (0054, A stale file).
+    // A restored, replaced or uncertain state file trusts none of its sync tables: every store that refills does, so
+    // the pull wins, and what the provider never saw goes up as creates once the person picks Move my data (0054, A
+    // stale file; 0073).
     async fn refill_stale_file(&self, session: &mut Session) -> Result<(), SyncError> {
         if session.stale_handled {
             return Ok(());
@@ -1190,10 +1421,11 @@ impl ServiceSync {
         Ok(())
     }
 
-    // A journal pass diffs only what it was told of, so the count it saw is not what waits.
-    async fn finish(&self, outcome: &Result<PassReport, SyncError>, journal_only: bool) {
-        let counts = self.counts().await;
-        if let (Ok(report), false) = (outcome, journal_only) {
+    // A journal pass diffs only what it was told of and an approval poll reads only the personal scope, so the count
+    // either saw is not what waits.
+    async fn finish(&self, outcome: &Result<PassReport, SyncError>, partial: bool) {
+        let counts = self.counts(Naming::Opened).await;
+        if let (Ok(report), false) = (outcome, partial) {
             self.queued
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -1213,9 +1445,14 @@ impl ServiceSync {
         match outcome {
             Ok(report) => {
                 status.last_synced_ms = Some(now);
-                // A record the store refused is held, never dropped silently: the pass that held it says so.
-                status.problem = (!report.store_refused.is_empty()).then_some(crate::api::error::UNREADABLE);
-                if !journal_only {
+                // A record the store refused is held, never dropped silently: the pass that held it says so. A server
+                // that seals no personal record syncs none, and the app says it needs an update (0114, Capability).
+                status.problem = if report.unsealed_server {
+                    Some(TransportError::ServerTooOld.code())
+                } else {
+                    (!report.store_refused.is_empty()).then_some(crate::api::error::UNREADABLE)
+                };
+                if !partial {
                     status.queued_changes = queued;
                 }
                 status.phase = if report.push_wait.is_some() {
@@ -1252,14 +1489,15 @@ impl ServiceSync {
         }
     }
 
-    async fn counts(&self) -> Result<Counts, SyncError> {
+    async fn counts(&self, naming: Naming) -> Result<Counts, SyncError> {
         let mut txn = begin(&self.state).await?;
         let shown = |rows: Vec<Row>| -> Vec<Row> {
             rows.into_iter()
                 .filter(|row| match row {
-                    Row::Held(row) => self.shows(&row.key),
+                    Row::Held(row) => self.shows(&row.key) && !envelopes::is_landing_mark(&row.key),
                     Row::Conflict(row) => self.shows(&row.key),
                     Row::Approval(row) => self.shows(&row.key),
+                    Row::Refused(row) => self.shows(&row.key),
                     _ => false,
                 })
                 .collect()
@@ -1267,6 +1505,7 @@ impl ServiceSync {
         let held = shown(txn.scan(&RowRange::Table(Table::Held)).await?);
         let conflicts = shown(txn.scan(&RowRange::Table(Table::Conflicts)).await?);
         let approvals = shown(txn.scan(&RowRange::Table(Table::Approvals)).await?);
+        let refused = shown(txn.scan(&RowRange::Table(Table::Refused)).await?);
         drop(txn);
         let counted = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
         Ok(Counts {
@@ -1276,8 +1515,58 @@ impl ServiceSync {
                 Row::Approval(row) => Some(row),
                 _ => None,
             })),
+            unsynced: self.unsynced(&held, &refused, naming).await,
             waiting: Waiting::of(held.iter().chain(&approvals)),
         })
+    }
+
+    // Personal and history only, since Team Library words its own; a wait is kept for later and not counted.
+    async fn unsynced(&self, held: &[Row], refused: &[Row], naming: Naming) -> Unsynced {
+        let personal = |key: &RecordKey| matches!(key.scope, ScopeName::Personal | ScopeName::History);
+        let mut unsynced = Unsynced::NONE;
+        let mut copies = Vec::new();
+        for row in held {
+            let Row::Held(row) = row else { continue };
+            if !personal(&row.key) {
+                continue;
+            }
+            match row.reason {
+                _ if sealed::is_refused_copy(row) => copies.push(row),
+                // The keys refused these, so an update would not read them.
+                HeldReason::Unreadable
+                    if row.record.fields.is_none()
+                        || matches!(row.key.kind.known(), Some(Kind::SecretEnvelope | Kind::HistoryEntry)) =>
+                {
+                    unsynced.other += 1;
+                }
+                HeldReason::Unreadable | HeldReason::RefusedInRefill => unsynced.unreadable += 1,
+                HeldReason::Collides => unsynced.other += 1,
+                HeldReason::UnknownKind
+                | HeldReason::AwaitingApproval
+                | HeldReason::AwaitingDeviceApproval
+                | HeldReason::AwaitingStore => {}
+            }
+        }
+        for row in refused {
+            if let Row::Refused(row) = row
+                && personal(&row.key)
+            {
+                unsynced.count_refusal(&row.code);
+            }
+        }
+        if copies.is_empty() {
+            return unsynced;
+        }
+        match naming {
+            Naming::Opened => unsynced.plus(self.refused_copies(&copies).await),
+            // Opening calls no key, which could finish a cut-off Sign Out over the network; the first pass names them.
+            Naming::Unnamed => Unsynced {
+                other: unsynced
+                    .other
+                    .saturating_add(u32::try_from(copies.len()).unwrap_or(u32::MAX)),
+                ..unsynced
+            },
+        }
     }
 
     // Into the status; the app hears of a change to the values waiting, whatever their count.
@@ -1286,6 +1575,7 @@ impl ServiceSync {
             let mut status = self.status_lock();
             status.held = counts.held;
             status.conflicts = counts.conflicts;
+            status.unsynced = counts.unsynced;
             status.waiting_approvals = counts.approvals.records;
         }
         let changed = {
@@ -1299,20 +1589,30 @@ impl ServiceSync {
 
     // The status counts from the state file as it opens, before the first pass ends.
     pub async fn read_counts(&self) {
-        self.refresh_counts().await;
-    }
-
-    async fn refresh_counts(&self) {
-        if let Ok(counts) = self.counts().await {
+        if let Ok(counts) = self.counts(Naming::Unnamed).await {
             self.take_counts(&counts);
         }
     }
+
+    async fn refresh_counts(&self) {
+        if let Ok(counts) = self.counts(Naming::Opened).await {
+            self.take_counts(&counts);
+        }
+    }
+}
+
+// Naming why a refused copy stays out opens it again under the keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Naming {
+    Opened,
+    Unnamed,
 }
 
 struct Counts {
     held: u32,
     conflicts: u32,
     approvals: approval::Tally,
+    unsynced: Unsynced,
     waiting: Waiting,
 }
 
@@ -1448,16 +1748,22 @@ impl SyncControl for ServiceSync {
             });
         }
         let mine = self.team_conflict_side(&key).await?;
+        // Keep Mine on a team's conflict writes what goes up, a kept password put back first: the read is taken before
+        // any of it, so a policy that forbids the server refuses it with the store as it was (0055).
+        let read = match (&mine, keep) {
+            (Some(_), ConflictChoice::KeepMine) => Some(self.team_keep_mine().await?),
+            _ => None,
+        };
         if mine.is_some() {
-            self.team_choosing(&key, seen, keep).await?;
+            self.team_choosing(&key, seen, keep, read.as_ref()).await?;
         }
-        if let (Some(_), ConflictChoice::KeepMine) = (&mine, keep) {
-            let _read = self.team_keep_mine().await?;
+        if let Some(read) = &read {
             let fence = team_library::TeamCommitFence(self);
             Conflicts {
                 state: &self.state,
                 adapters: self.decided_adapters(),
                 fence: &fence,
+                held: Some(Arc::clone(read) as Arc<dyn Send + Sync>),
             }
             .resolve(&key, seen, keep)
             .await?;
@@ -1465,9 +1771,9 @@ impl SyncControl for ServiceSync {
             self.conflict_table().resolve(&key, seen, keep).await?;
         }
         if let Some(mine) = mine {
-            self.team_resolved(&key, keep, mine).await?;
+            self.team_resolved(&key, keep, mine, read.as_ref()).await?;
         }
-        drop(session);
+        drop((read, session));
         self.refresh_counts().await;
         self.decided(&key);
         Ok(())
@@ -1488,7 +1794,7 @@ impl SyncControl for ServiceSync {
             .await?
             .into_iter()
             .filter_map(|row| match row {
-                Row::Held(row) => Some(HeldRecord {
+                Row::Held(row) if !envelopes::is_landing_mark(&row.key) => Some(HeldRecord {
                     key: row.key,
                     reason: HeldRecordReason::Held(row.reason),
                 }),
@@ -1509,5 +1815,15 @@ impl SyncControl for ServiceSync {
         );
         held.retain(|record| self.shows(&record.key));
         Ok(held)
+    }
+}
+
+// Of a pass's failure and a key flow's, the one the scheduler waits on: the pass's, unless both pass by themselves and
+// the flow's server named the longer wait.
+fn longer_wait(pass: SyncError, flow: SyncError) -> SyncError {
+    if retryable(&pass) && retry_after_ms(&flow) > retry_after_ms(&pass) {
+        flow
+    } else {
+        pass
     }
 }

@@ -5,38 +5,43 @@
 
 import SwiftUI
 
-internal enum RecentTabSwitcherMetrics {
-    static let width: CGFloat = 480
-    static let rowHeight: CGFloat = 40
-}
-
-/// The list Control-Tab walks, drawn on the same surface as Open Quickly so the app has one kind of
-/// floating panel. It takes no clicks and no focus: the chord held in the window behind it drives
-/// it, and holding Control turns a click into a secondary click anyway.
+// The list Control-Tab walks, in the same floating panel as Open Quickly. It takes no clicks and no focus:
+// the chord held in the window behind it drives it.
 internal struct RecentTabSwitcherView: View {
     @ObservedObject var model: RecentTabSwitcherModel
 
     var body: some View {
         QuickSwitcherGlassGroup {
-            QuickSwitcherList(
-                rows: model.session.candidates,
-                selection: model.session.highlighted.id,
-                height: listHeight
+            ChooserList(
+                sections: [ChooserSection(id: "recent", title: nil, items: model.session.candidates)],
+                selection: Binding(get: { model.session.highlighted.id }, set: { _ in })
             ) { candidate in
-                RecentTabSwitcherRow(
-                    candidate: candidate,
-                    isHighlighted: candidate.id == model.session.highlighted.id
-                )
+                HStack {
+                    Label(candidate.title, systemImage: candidate.symbolName)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .layoutPriority(1)
+
+                    Spacer(minLength: 8)
+
+                    if !candidate.detail.isEmpty {
+                        Text(candidate.detail)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    }
+                }
+                .accessibilityElement(children: .combine)
             }
+            .padding(.vertical, 6)
             .frame(width: RecentTabSwitcherMetrics.width)
             .quickSwitcherSurface(cornerRadius: QuickSwitcherMetrics.cornerRadius)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Recent Tabs"))
     }
+}
 
-    private var listHeight: CGFloat {
-        let visibleRows = min(model.session.candidates.count, QuickSwitcherMetrics.maxVisibleRows)
-        return CGFloat(visibleRows) * RecentTabSwitcherMetrics.rowHeight + QuickSwitcherMetrics.listVerticalPadding * 2
-    }
+internal enum RecentTabSwitcherMetrics {
+    static let width: CGFloat = 480
 }

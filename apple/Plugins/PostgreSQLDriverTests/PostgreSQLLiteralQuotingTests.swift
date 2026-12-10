@@ -40,6 +40,7 @@ struct PostgreSQLLiteralQuotingTests {
             CockroachRelationSQL.columnsQuery(schema: schema, table: table),
             CockroachRelationSQL.tablesQuery(schema: schema),
             CockroachRelationSQL.tablesQuery(inSchemas: [schema, table]),
+            CockroachRelationSQL.relationCommentQuery(name: table, schema: schema),
             RedshiftTableCatalog.listingQuery(schema: schema),
             RedshiftTableCatalog.listingQuery(inSchemas: [schema, table]),
             PostgreSQLSchemaQueries.fetchPartitions(schema: schema, table: table),

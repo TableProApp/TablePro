@@ -40,6 +40,8 @@ struct MCPTokenListView: View {
 
     @ObservedObject var model: MCPSettingsModel
     let configuredPort: () -> Int
+    // The MCP Server switch in the AI pane, so the empty page offers its next step.
+    var turnOnServer: (() -> Void)?
 
     @State private var selection: Set<UUID> = []
     @State private var confirmation: Confirmation?
@@ -52,8 +54,8 @@ struct MCPTokenListView: View {
                 ForEach(rows) { token in
                     MCPTokenRow(
                         token: token,
-                        onRevoke: token.isActive ? { requestRevoke([token]) } : nil,
-                        onDelete: { requestDelete([token]) }
+                        onRevoke: model.canManageTokens && token.isActive ? { requestRevoke([token]) } : nil,
+                        onDelete: model.canManageTokens ? { requestDelete([token]) } : nil
                     )
                     .tag(token.id)
                 }
@@ -63,6 +65,7 @@ struct MCPTokenListView: View {
                 menu(for: ids)
             }
             .onDeleteCommand {
+                guard model.canManageTokens else { return }
                 requestDelete(tokens(in: selection))
             }
             .alert(
@@ -90,14 +93,23 @@ struct MCPTokenListView: View {
             SettingsListBar(
                 addLabel: String(localized: "Generate Token"),
                 removeLabel: String(localized: "Delete"),
-                canAdd: model.tokenStore != nil,
-                canRemove: !tokens(in: selection).isEmpty,
+                canAdd: model.canManageTokens,
+                canRemove: model.canManageTokens && !tokens(in: selection).isEmpty,
                 addHelp: String(localized: "Generate Token…"),
                 removeHelp: String(localized: "Delete…"),
                 addIdentifier: "mcp-token-add",
                 removeIdentifier: "mcp-token-remove",
                 onAdd: { showsCreateSheet = true },
-                onRemove: { requestDelete(tokens(in: selection)) }
+                onRemove: { requestDelete(tokens(in: selection)) },
+                leading: {
+                    if !model.canManageTokens, !model.tokens.isEmpty {
+                        Text("Turn on the MCP server to change tokens.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .accessibilityIdentifier("mcp-tokens-read-only-note")
+                    }
+                }
             )
         }
         .sheet(isPresented: $showsCreateSheet) {
@@ -117,9 +129,8 @@ struct MCPTokenListView: View {
         .accessibilityIdentifier(SettingsPage.mcpTokens.pageIdentifier)
     }
 
-    // Tokens from a stopped server stay loaded but are not shown, since nothing can change them.
     private var rows: [MCPAuthToken] {
-        model.tokenStore == nil ? [] : model.tokens
+        model.tokens
     }
 
     private func tokens(in ids: Set<UUID>) -> [MCPAuthToken] {
@@ -128,22 +139,35 @@ struct MCPTokenListView: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        if model.tokenStore == nil {
+        if model.tokensUnreadable {
             UnavailableStateView(
-                String(localized: "Tokens Unavailable"),
+                String(localized: "Couldn't Read Tokens"),
                 systemImage: "key",
-                description: Text("Tokens load while the MCP server is running.")
+                description: Text("TablePro could not read the tokens saved in the Keychain.")
             )
         } else if model.hasLoadedTokens && model.tokens.isEmpty {
-            UnavailableStateView {
-                Label("No Tokens", systemImage: "key")
-            } description: {
-                Text("Generate a token so external clients can connect with their own credentials.")
-            } actions: {
-                Button(String(localized: "Generate Token…")) {
-                    showsCreateSheet = true
+            if model.canManageTokens {
+                UnavailableStateView {
+                    Label("No Tokens", systemImage: "key")
+                } description: {
+                    Text("Generate a token so external clients can connect with their own credentials.")
+                } actions: {
+                    Button(String(localized: "Generate Token…")) {
+                        showsCreateSheet = true
+                    }
+                    .accessibilityIdentifier("mcp-token-generate-empty")
                 }
-                .accessibilityIdentifier("mcp-token-generate-empty")
+            } else {
+                UnavailableStateView {
+                    Label("No Tokens", systemImage: "key")
+                } description: {
+                    Text("Turn on the MCP server to generate a token.")
+                } actions: {
+                    if let turnOnServer {
+                        Button(String(localized: "Turn On MCP Server"), action: turnOnServer)
+                            .accessibilityIdentifier("mcp-token-turn-on-server")
+                    }
+                }
             }
         }
     }
@@ -152,7 +176,7 @@ struct MCPTokenListView: View {
     private func menu(for ids: Set<UUID>) -> some View {
         let targets = tokens(in: ids)
         if !targets.isEmpty {
-            if targets.contains(where: { $0.isActive }) {
+            if model.canManageTokens, targets.contains(where: { $0.isActive }) {
                 Button(String(localized: "Revoke…")) {
                     requestRevoke(targets)
                 }
@@ -162,9 +186,11 @@ struct MCPTokenListView: View {
                     ClipboardService.shared.writeText(token.id.uuidString)
                 }
             }
-            Divider()
-            Button(String(localized: "Delete…"), role: .destructive) {
-                requestDelete(targets)
+            if model.canManageTokens {
+                Divider()
+                Button(String(localized: "Delete…"), role: .destructive) {
+                    requestDelete(targets)
+                }
             }
         }
     }
@@ -251,7 +277,7 @@ struct MCPTokenListView: View {
 private struct MCPTokenRow: View {
     let token: MCPAuthToken
     let onRevoke: (() -> Void)?
-    let onDelete: () -> Void
+    let onDelete: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 10) {
@@ -259,15 +285,13 @@ private struct MCPTokenRow: View {
                 Text(verbatim: token.name)
                     .lineLimit(1)
 
-                HStack(spacing: 4) {
-                    Text(token.permissions.displayName)
-                    Text(verbatim: "·")
+                HStack(spacing: 0) {
+                    Text(verbatim: token.permissions.displayName + ", ")
                     connectionsText
-                    Text(verbatim: "·")
+                    Text(verbatim: ", ")
                     Text(verbatim: token.prefix + "…")
                         .font(.subheadline.monospaced())
-                    Text(verbatim: "·")
-                    Text(lastUsedText)
+                    Text(verbatim: ", " + lastUsedText)
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -290,7 +314,9 @@ private struct MCPTokenRow: View {
             if let onRevoke {
                 Button(String(localized: "Revoke"), action: onRevoke)
             }
-            Button(String(localized: "Delete"), action: onDelete)
+            if let onDelete {
+                Button(String(localized: "Delete"), action: onDelete)
+            }
         }
     }
 

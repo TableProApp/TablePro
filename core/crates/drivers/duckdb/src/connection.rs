@@ -14,7 +14,7 @@ use tablepro_core::{
     EditorSessionOptions, FileEndpoint, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LossPhase, OwnedCalls,
     QueryResult, ReadOnlyRefusal, ReadStatement, ResultSink, RowLimit, ServerInfo, SinkFlow, StopRequest,
     StreamSummary, TimeoutPhase, TransactionState, WorkspaceSettings, WriteAtomicity, WriteBatch, WriteKind,
-    WriteLedger, WriteReport,
+    WriteLedger, WriteReport, bridged_sink,
 };
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -22,10 +22,14 @@ use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 use crate::catalog;
 use crate::dialect::DuckDbDialect;
 use crate::editor_session::DuckDbEditorSession;
+use crate::errors::is_interrupt;
 use crate::instance::{Instance, Link};
 use crate::pool::{DuckCall, LinkPool, build_pool, probe_timeouts};
-use crate::result_stream::{Events, StreamOutcome, batch, collect, controls_transaction, count, run_bound, run_script};
-use crate::stop::DuckStop;
+use crate::result_stream::{
+    Events, StreamOutcome, batch, collect, controls_transaction, count, run_bound, run_script,
+    stream_bound as stream_bound_rows,
+};
+use crate::stop::{DuckStop, interrupt_until_settled};
 use crate::write_batch;
 
 /// The workspace's link to one database file: a pool of connections to
@@ -169,14 +173,15 @@ impl DuckDbConnection {
     }
 }
 
+// `version()` reads `v1.5.6`; the release is named without the `v`.
 fn server_info(version: &str) -> ServerInfo {
-    let numbers: Vec<u32> = version
-        .trim_start_matches('v')
+    let release = version.strip_prefix('v').unwrap_or(version);
+    let numbers: Vec<u32> = release
         .split(|c: char| !c.is_ascii_digit())
         .filter_map(|part| part.parse().ok())
         .collect();
     let part = |index: usize| numbers.get(index).copied().unwrap_or(0);
-    ServerInfo::new("DuckDB", version, part(0), part(1), part(2))
+    ServerInfo::library("DuckDB", version, part(0), part(1), part(2)).with_release(release)
 }
 
 // DuckDB reads, prints and saves the file's expressions one call per level with no limit of its own; 8 MiB is the
@@ -222,20 +227,41 @@ pub(crate) async fn stream_into<P>(
 where
     P: FnOnce(&Link, &mut Events) -> Result<StreamOutcome, DriverError> + Send + 'static,
 {
+    let handle = call.stop_handle();
     let (sender, mut receiver) = tokio::sync::mpsc::channel(2);
     let running = call.run(request, move |link| produce(link, &mut Events::new(sender)));
     let forwarding = async move {
+        let mut gone = false;
         while let Some(event) = receiver.recv().await {
             if sink.accept(event).await == SinkFlow::ConsumerGone {
-                return true;
+                gone = true;
+                break;
             }
         }
-        false
+        if gone {
+            // Stop reading and interrupt the chunk the worker is on, so it gives way at once
+            // instead of finishing an expensive chunk no one will read and holding the connection
+            // until the deadline. Dropping the receiver first makes the worker's next send fail fast.
+            drop(receiver);
+            if let Some(handle) = &handle {
+                interrupt_until_settled(handle).await;
+            }
+        }
+        gone
     };
     let (outcome, gone) = tokio::join!(running, forwarding);
-    let mut outcome = outcome?;
-    outcome.consumer_gone |= gone;
-    Ok(outcome)
+    match outcome {
+        Ok(mut outcome) => {
+            outcome.consumer_gone |= gone;
+            Ok(outcome)
+        }
+        // The interrupt above stopped the worker's chunk; that is the gone sink, not a failure.
+        Err(error) if gone && is_interrupt(&error) => Ok(StreamOutcome {
+            consumer_gone: true,
+            ..StreamOutcome::default()
+        }),
+        Err(error) => Err(error),
+    }
 }
 
 #[async_trait]
@@ -411,6 +437,55 @@ impl Connection for DuckDbConnection {
         let statement = statement.clone();
         self.read(options, move |link, _| collect(link, &statement, Some(limit)))
             .await
+    }
+
+    // Inside a read-only transaction, the Arrow chunks stream into the sink as the driver reads them
+    // off DuckDB's streaming result, so the rows are not gathered whole first. The sink bounds what one
+    // chunk of large values keeps, and a gone sink ends the read.
+    async fn stream_bound(
+        &self,
+        statement: &Statement,
+        limit: RowLimit,
+        sink: &mut dyn ResultSink,
+        options: CallOptions,
+    ) -> Result<(), DriverError> {
+        self.ensure_open()?;
+        let statement = statement.clone();
+        let options = self.statement_bounded(options);
+        let pool = self.pool.clone();
+        let timeouts = pool.timeouts();
+        bridged_sink(sink, move |relay| {
+            let stop = Arc::new(DuckStop::new());
+            let armed = stop.clone();
+            async move {
+                let mut relay = relay;
+                let streamed = self
+                    .calls
+                    .run_read(options, DuckCall::new(), stop, move |mut call, request| async move {
+                        if let Err(error) = call.acquire(&pool, &timeouts, &request).await {
+                            return (call, Err(error));
+                        }
+                        armed.arm(call.stop_handle());
+                        let outcome = stream_into(&mut call, Some(&request), relay.as_mut(), move |link, events| {
+                            batch(link, "BEGIN TRANSACTION READ ONLY")?;
+                            let streamed = stream_bound_rows(link, &statement, limit, events);
+                            link.hold_stops();
+                            let _ = batch(link, "ROLLBACK");
+                            streamed
+                        })
+                        .await;
+                        (call, outcome)
+                    })
+                    .await;
+                let streamed = self.watch(streamed).await?;
+                // The sink stopped reading, so the read did not run to its end.
+                if streamed.consumer_gone {
+                    return Err(DriverError::Cancelled);
+                }
+                Ok(())
+            }
+        })
+        .await
     }
 
     async fn count_rows(&self, statement: &Statement, options: CallOptions) -> Result<u64, DriverError> {
@@ -596,6 +671,10 @@ mod tests {
     fn the_version_reads_as_its_parts() {
         let info = server_info("v1.5.6");
 
-        assert_eq!(info, ServerInfo::new("DuckDB", "v1.5.6", 1, 5, 6));
+        assert_eq!(
+            info,
+            ServerInfo::library("DuckDB", "v1.5.6", 1, 5, 6).with_release("1.5.6")
+        );
+        assert_eq!(info.report(), None, "a leading v says nothing more");
     }
 }

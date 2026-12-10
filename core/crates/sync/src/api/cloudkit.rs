@@ -4,8 +4,8 @@ use async_trait::async_trait;
 
 // 0054, The CloudKit transport. Swift implements it over CloudKit's operations; the FFI's foreign trait of the same
 // name bridges to this one. The core never calls it under a lock, and dropping a call's future cancels the Swift task.
-// Swift decides nothing: it maps each `CKError` to an outcome or a failure and returns. Every call names the iCloud
-// user record name the pass's state file is bound to.
+// Swift decides nothing: it maps each `CKError` to an outcome or a failure and returns. Every call but
+// `account_status` names the iCloud user record name the pass's state file is bound to.
 #[async_trait]
 pub trait CloudKitTransport: Send + Sync {
     async fn account_status(&self) -> Result<CloudKitAccount, CloudKitFailure>;

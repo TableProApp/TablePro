@@ -29,10 +29,4 @@ enum TableAutoRefreshInterval: Int, CaseIterable, Identifiable, Sendable {
         case .fiveMinutes: String(localized: "Every 5 Minutes")
         }
     }
-
-    // The status bar's regular tier names the interval beside the glyph, so it has to stay short in every language.
-    var shortTitle: String {
-        guard isOn else { return String(localized: "Off") }
-        return duration.formatted(.units(allowed: [.minutes, .seconds], width: .narrow))
-    }
 }

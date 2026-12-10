@@ -8,10 +8,8 @@ struct IntegrationsActivityLogPane: View {
     @State private var tokens: [MCPAuthToken] = []
     @State private var clientNames: [String] = []
     @State private var connections: [DatabaseConnection] = []
-    @State private var selectedToken: ActivityTokenFilter?
-    @State private var selectedClient: String?
-    @State private var selectedCategory: AuditCategory?
-    @State private var selectedRange: ActivityTimeRange = .last7Days
+    @State private var filter = ActivityLogFilter.default
+    @State private var loggedCount = 0
     @State private var searchText: String = ""
     @State private var sortOrder: [KeyPathComparator<AuditEntry>] = [
         KeyPathComparator(\AuditEntry.timestamp, order: .reverse)
@@ -20,6 +18,7 @@ struct IntegrationsActivityLogPane: View {
     @State private var isLoading = false
     @State private var hasLoaded = false
     @State private var showInspector = false
+    @State private var showsClientSetup = false
 
     var body: some View {
         ActivityLogTable(
@@ -38,14 +37,14 @@ struct IntegrationsActivityLogPane: View {
         .toolbar(content: toolbar)
         .navigationTitle(IntegrationsActivitySection.activityLog.title)
         .navigationSubtitle(retentionSubtitle)
+        .sheet(isPresented: $showsClientSetup) {
+            MCPClientSetupSheet()
+        }
         .task { await reload() }
         .onReceive(AppEvents.shared.mcpAuditLogChanged) { _ in
             Task { await reload() }
         }
-        .onChange(of: selectedToken) { _ in Task { await reload() } }
-        .onChange(of: selectedClient) { _ in Task { await reload() } }
-        .onChange(of: selectedCategory) { _ in Task { await reload() } }
-        .onChange(of: selectedRange) { _ in Task { await reload() } }
+        .onChange(of: filter) { _ in Task { await reload() } }
         .onChange(of: sortOrder) { newValue in
             entries.sort(using: newValue)
         }
@@ -68,20 +67,46 @@ struct IntegrationsActivityLogPane: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            UnavailableStateView.search(text: searchText)
-        } else if hasNoFilters {
-            UnavailableStateView(
-                String(localized: "No activity yet"),
-                systemImage: "tray",
-                description: Text(String(localized: "External integrations and MCP client requests will appear here."))
-            )
-        } else {
-            UnavailableStateView(
-                String(localized: "No matching activity"),
+        switch ActivityLogEmptyState.resolve(
+            visibleCount: filteredEntries.count,
+            searchText: searchText,
+            filter: filter,
+            loggedCount: loggedCount
+        ) {
+        case .none:
+            EmptyView()
+        case .noSearchResults(let text):
+            UnavailableStateView.search(text: text)
+        case .noActivityYet:
+            StatePane(.empty(PaneState.Empty(
+                title: String(localized: "No Activity Yet"),
+                message: String(localized: "Requests from MCP clients show here."),
+                systemImage: "list.bullet.rectangle",
+                primary: PaneAction(
+                    String(localized: "Connect a Client…"),
+                    identifier: "mcp-activity-connect-client"
+                ) { showsClientSetup = true }
+            )))
+        case .nothingRecent:
+            StatePane(.empty(PaneState.Empty(
+                title: String(localized: "No Activity in the Last 7 Days"),
+                message: String(localized: "Older requests are still in the log."),
+                systemImage: "list.bullet.rectangle",
+                primary: PaneAction(
+                    String(localized: "Show All Activity"),
+                    identifier: "mcp-activity-show-all"
+                ) { filter.range = .all }
+            )))
+        case .noMatches:
+            StatePane(.empty(PaneState.Empty(
+                title: String(localized: "No Matching Activity"),
+                message: String(localized: "No activity matches the filters."),
                 systemImage: "line.3.horizontal.decrease.circle",
-                description: Text(String(localized: "No activity matches the current filters."))
-            )
+                primary: PaneAction(
+                    String(localized: "Clear Filters"),
+                    identifier: "mcp-activity-clear-filters"
+                ) { filter = .default }
+            )))
         }
     }
 
@@ -95,24 +120,24 @@ struct IntegrationsActivityLogPane: View {
 
     private var filterMenu: some View {
         Menu {
-            Picker(String(localized: "Range"), selection: $selectedRange) {
+            Picker(String(localized: "Range"), selection: $filter.range) {
                 ForEach(ActivityTimeRange.allCases) { option in
                     Text(option.displayName).tag(option)
                 }
             }
-            Picker(String(localized: "Category"), selection: $selectedCategory) {
+            Picker(String(localized: "Category"), selection: $filter.category) {
                 Text(String(localized: "All categories")).tag(AuditCategory?.none)
                 ForEach(AuditCategory.allCases) { category in
                     Text(category.displayName).tag(Optional(category))
                 }
             }
-            Picker(String(localized: "Client"), selection: $selectedClient) {
+            Picker(String(localized: "Client"), selection: $filter.client) {
                 Text(String(localized: "All clients")).tag(String?.none)
                 ForEach(clientNames, id: \.self) { name in
                     Text(verbatim: name).tag(Optional(name))
                 }
             }
-            Picker(String(localized: "Token"), selection: $selectedToken) {
+            Picker(String(localized: "Token"), selection: $filter.token) {
                 Text(String(localized: "All tokens")).tag(ActivityTokenFilter?.none)
                 ForEach(ActivityTokenFilter.ownCredentialNames, id: \.self) { name in
                     Text(IntegrationsFormatting.displayTokenName(name)).tag(Optional(ActivityTokenFilter.named(name)))
@@ -124,10 +149,7 @@ struct IntegrationsActivityLogPane: View {
             if hasActiveFilters {
                 Divider()
                 Button(String(localized: "Clear Filters")) {
-                    selectedToken = nil
-                    selectedClient = nil
-                    selectedCategory = nil
-                    selectedRange = .last7Days
+                    filter = .default
                 }
             }
         } label: {
@@ -172,15 +194,7 @@ struct IntegrationsActivityLogPane: View {
     }
 
     private var hasActiveFilters: Bool {
-        selectedToken != nil || selectedClient != nil || selectedCategory != nil || selectedRange != .last7Days
-    }
-
-    private var hasNoFilters: Bool {
-        selectedToken == nil
-            && selectedClient == nil
-            && selectedCategory == nil
-            && selectedRange == .all
-            && searchText.isEmpty
+        !filter.isDefault
     }
 
     private var retentionSubtitle: String {
@@ -223,17 +237,20 @@ struct IntegrationsActivityLogPane: View {
 
         if let store = mcpServerManager.tokenStore {
             tokens = await store.list().filter(\.isUserManaged)
+        } else {
+            tokens = await Task.detached(priority: .userInitiated) { MCPTokenStore.storedUserTokens() ?? [] }.value
         }
         connections = ConnectionStorage.shared.loadConnections()
 
         let storage = MCPAuditLogStorage.shared
         clientNames = await storage.clientNames()
+        loggedCount = await storage.count()
         let result = await storage.query(
-            category: selectedCategory,
-            tokenId: selectedToken?.tokenId,
-            tokenName: selectedToken?.tokenName,
-            clientName: selectedClient,
-            since: selectedRange.startDate,
+            category: filter.category,
+            tokenId: filter.token?.tokenId,
+            tokenName: filter.token?.tokenName,
+            clientName: filter.client,
+            since: filter.range.startDate,
             limit: 1_000
         )
         entries = result.sorted(using: sortOrder)
@@ -262,9 +279,9 @@ struct IntegrationsActivityLogPane: View {
             try Self.csvString(for: filteredEntries, connectionName: connectionName)
                 .write(to: url, atomically: true, encoding: .utf8)
         } catch {
-            AlertHelper.showErrorSheet(
-                title: String(localized: "Could not export activity log"),
-                message: error.localizedDescription,
+            AlertHelper.showError(
+                error,
+                title: String(localized: "Couldn't Export the Activity Log"),
                 window: nil
             )
         }

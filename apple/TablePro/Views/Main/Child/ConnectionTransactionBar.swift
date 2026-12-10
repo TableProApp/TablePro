@@ -9,7 +9,7 @@ import SwiftUI
 /// What one hold's row says, kept apart from the view so the wording is pinned by a test.
 internal struct ConnectionTransactionBarContent: Equatable {
     static let openSymbolName = "hourglass"
-    static let abortedSymbolName = "exclamationmark.triangle.fill"
+    static let abortedSymbolName = NoticeSeverity.error.symbolName
 
     let isAborted: Bool
     let title: String
@@ -46,14 +46,11 @@ internal struct ConnectionTransactionBarContent: Equatable {
     }
 }
 
-/// Shown above every tab of a connection while one of its session connections holds a transaction.
-internal struct ConnectionTransactionBar: View {
+// One notice per hold, above every tab of the connection, while one of its session connections holds a transaction.
+internal struct ConnectionTransactionNotices: View {
     let connectionId: UUID
     @ObservedObject var transactions: SessionTransactionTracker
     let databaseManager: DatabaseManager
-    // Passed from the toolbar state the window observes, so the bar redraws when the level changes; the session's own
-    // level publishes nothing. Commit follows the gate's level, read in `content(for:in:)`.
-    let safeModeLevel: SafeModeLevel
 
     @State private var actingOn: SessionTransactionTracker.Key?
 
@@ -62,8 +59,7 @@ internal struct ConnectionTransactionBar: View {
         if let session = databaseManager.session(for: connectionId), !holds.isEmpty {
             VStack(spacing: 0) {
                 ForEach(holds) { hold in
-                    row(hold, content: content(for: hold, in: session))
-                    Divider()
+                    notice(hold, content: content(for: hold, in: session))
                 }
             }
             .accessibilityElement(children: .contain)
@@ -86,49 +82,28 @@ internal struct ConnectionTransactionBar: View {
         return session.resolvedBrowseDatabase
     }
 
-    private func row(_ hold: SessionTransactionTracker.Hold, content: ConnectionTransactionBarContent) -> some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 8) {
-                if actingOn == hold.key {
-                    ProgressView()
-                        .controlSize(.small)
-                } else {
-                    Image(systemName: content.symbolName)
-                        .foregroundStyle(content.isAborted ? Color.red : Color.orange)
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(content.title)
-                        .font(.callout.weight(.semibold))
-                    Text(content.subtitle)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .truncationMode(.middle)
-                }
-                .lineLimit(1)
+    private func notice(_ hold: SessionTransactionTracker.Hold, content: ConnectionTransactionBarContent) -> some View {
+        var actions = [PaneAction(String(localized: "Roll Back"), identifier: "transaction-roll-back") {
+            act(on: hold) {
+                try await ConnectionTransactionActions.rollBack(hold, databaseManager: databaseManager, window: NSApp.keyWindow)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(content.accessibilityLabel)
-
-            Spacer(minLength: 8)
-
-            Button(String(localized: "Roll Back")) {
-                act(on: hold) {
-                    try await ConnectionTransactionActions.rollBack(
-                        hold, databaseManager: databaseManager, window: NSApp.keyWindow
-                    )
-                }
-            }
-            if content.offersCommit {
-                Button(String(localized: "Commit")) {
-                    act(on: hold) { try await ConnectionTransactionActions.commit(hold, databaseManager: databaseManager) }
-                }
-            }
+        }]
+        if content.offersCommit {
+            actions.append(PaneAction(String(localized: "Commit"), identifier: "transaction-commit") {
+                act(on: hold) { try await ConnectionTransactionActions.commit(hold, databaseManager: databaseManager) }
+            })
         }
-        .controlSize(.small)
+        return NoticeBar(
+            severity: content.isAborted ? .error : .info,
+            message: content.title,
+            detail: content.subtitle,
+            actions: actions,
+            showsProgress: actingOn == hold.key,
+            systemImage: content.symbolName,
+            detailLineLimit: 1
+        )
         .disabled(actingOn != nil)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .paneBarBackground()
+        .accessibilityLabel(content.accessibilityLabel)
     }
 
     private func act(on hold: SessionTransactionTracker.Hold, _ action: @escaping @MainActor () async throws -> Void) {

@@ -57,9 +57,9 @@ struct ResultComparisonGridModelTests {
         let rows = ResultComparisonGridModel.tableRows(for: lines, left: Self.left, right: Self.right, pairing: Self.pairing)
 
         #expect(rows.columns == ["Status", "Side", "id", "name"])
-        #expect(Array(rows.rows[1].values) == [.text("Changed"), .text("Left"), .text("2"), .text("x")])
-        #expect(Array(rows.rows[2].values) == [.text("Changed"), .text("Right"), .text("2"), .text("b")])
-        #expect(Array(rows.rows[4].values) == [.text("Only Right"), .text("Right"), .text("3"), .text("c")])
+        #expect(Array(rows.materializedRow(at: 1)!.values) == [.text("Changed"), .text("Left"), .text("2"), .text("x")])
+        #expect(Array(rows.materializedRow(at: 2)!.values) == [.text("Changed"), .text("Right"), .text("2"), .text("b")])
+        #expect(Array(rows.materializedRow(at: 4)!.values) == [.text("Only Right"), .text("Right"), .text("3"), .text("c")])
     }
 
     @Test("A field one document lacks stays absent on its line")
@@ -100,7 +100,7 @@ struct ResultComparisonGridModelTests {
         let rowMenu = controller.rowMenu(forRow: 0, displayColumn: 3, in: .main)
         let headerMenu = controller.headerMenu(for: name)
 
-        #expect(rowMenu?.items.contains { $0.title == String(localized: "Copy as") } == true)
+        #expect(rowMenu?.items.contains { $0.title == String(localized: "Copy Special") } == true)
         #expect(headerMenu?.items.contains { $0.title == String(localized: "Display As") } == true)
     }
 
@@ -113,5 +113,16 @@ struct ResultComparisonGridModelTests {
 
         #expect(DataGridCellTextMark.accessibilityDescription(state: onlyLeft, columnIndex: 2) == "only in the left result")
         #expect(DataGridCellTextMark.accessibilityDescription(state: rightLine, columnIndex: 2) == "right value, differs")
+    }
+
+    @Test("A row on one side only is not underlined or struck; its Status column names the side")
+    func wholeRowsCarryNoTextMark() {
+        let onlyLeft = RowVisualState(isDeleted: false, isInserted: true, modifiedColumns: [], vocabulary: .resultComparison)
+        let onlyRight = RowVisualState(isDeleted: true, isInserted: false, modifiedColumns: [], vocabulary: .resultComparison)
+        let changed = RowVisualState(isDeleted: false, isInserted: false, modifiedColumns: [3], vocabulary: .resultComparison)
+
+        #expect(DataGridCellTextMark.resolve(state: onlyLeft, columnIndex: 3) == nil)
+        #expect(DataGridCellTextMark.resolve(state: onlyRight, columnIndex: 3) == nil)
+        #expect(DataGridCellTextMark.resolve(state: changed, columnIndex: 3) == .underlined)
     }
 }

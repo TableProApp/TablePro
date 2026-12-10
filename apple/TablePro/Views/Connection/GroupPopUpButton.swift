@@ -7,9 +7,7 @@ import AppKit
 import SwiftUI
 import TableProConnectionLibrary
 
-/// One row of a group pop-up menu. `indentationLevel` is the menu's own way of showing nesting,
-/// which a run of leading spaces is not: spaces are read aloud by VoiceOver and lay out on the
-/// wrong side in a right-to-left language.
+// Nesting is the menu's indentation level: leading spaces are read aloud and land on the wrong side in right-to-left.
 internal struct GroupMenuEntry: Equatable, Identifiable {
     internal let id: UUID?
     internal let title: String
@@ -48,9 +46,7 @@ internal enum GroupMenuEntries {
         return entries(graph: graph, groups: groups, noneTitle: noneTitle, isEnabled: { graph.canCreateSubgroup(under: $0) })
     }
 
-    /// The parents an existing group can move under. Its own subtree is left out, because a group
-    /// cannot sit inside itself, and a parent that would push the subtree past the nesting cap is
-    /// shown dimmed, as one at the cap is when creating a group.
+    // A group can't sit inside its own subtree, and a parent that would push the subtree past the nesting cap is dimmed.
     internal static func forMoving(groupId: UUID, groups: [ConnectionGroup], noneTitle: String) -> [GroupMenuEntry] {
         let graph = LibraryGroupGraph(groups: groups)
         let subtree = graph.descendantIds(of: groupId).union([groupId])
@@ -91,13 +87,15 @@ internal enum GroupMenuEntries {
     }
 }
 
-/// `NSPopUpButton` is the control macOS uses to pick one value from a menu. It carries the
-/// selection, the checkmark, the menu role and the indentation for free; a SwiftUI `Picker` lowers
-/// every option to a plain `NSMenuItem` and drops any layout the option carried.
+// AppKit on purpose: a SwiftUI `Picker` lowers every option to a plain menu item and drops its indentation.
 internal struct GroupPopUpButton: NSViewRepresentable {
     internal let entries: [GroupMenuEntry]
     @Binding internal var selection: UUID?
     internal let accessibilityLabel: String
+    // A last item after a separator, as HIG Pop-up buttons places a Custom choice.
+    internal var onNewGroup: (() -> Void)?
+
+    private static let newGroupMarker = "new-group"
 
     internal func makeCoordinator() -> Coordinator {
         Coordinator(selection: $selection)
@@ -107,26 +105,28 @@ internal struct GroupPopUpButton: NSViewRepresentable {
         let button = NSPopUpButton(frame: .zero, pullsDown: false)
         button.target = context.coordinator
         button.action = #selector(Coordinator.selectionChanged(_:))
-        button.setAccessibilityLabel(accessibilityLabel)
+        button.setCellAccessibilityLabel(accessibilityLabel)
         button.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         return button
     }
 
     internal func updateNSView(_ button: NSPopUpButton, context: Context) {
         context.coordinator.selection = $selection
-        guard context.coordinator.entries != entries else {
+        context.coordinator.onNewGroup = onNewGroup
+        let offersNewGroup = onNewGroup != nil
+        guard context.coordinator.entries != entries || context.coordinator.offersNewGroup != offersNewGroup else {
             context.coordinator.select(selection, in: button)
             return
         }
         context.coordinator.entries = entries
-        button.menu = Self.makeMenu(entries: entries)
+        context.coordinator.offersNewGroup = offersNewGroup
+        button.menu = Self.makeMenu(entries: entries, offersNewGroup: offersNewGroup)
         context.coordinator.select(selection, in: button)
     }
 
-    private static func makeMenu(entries: [GroupMenuEntry]) -> NSMenu {
+    private static func makeMenu(entries: [GroupMenuEntry], offersNewGroup: Bool) -> NSMenu {
         let menu = NSMenu()
-        /// The pop up button owns the action, so its items carry none. Left on, automatic enabling
-        /// would find no target for any of them and grey out the whole menu.
+        // The button owns the action, so automatic enabling would find no target and dim every item.
         menu.autoenablesItems = false
         for entry in entries {
             if entry.hasSeparatorAbove {
@@ -141,12 +141,20 @@ internal struct GroupPopUpButton: NSViewRepresentable {
             }
             menu.addItem(item)
         }
+        if offersNewGroup {
+            menu.addItem(.separator())
+            let item = NSMenuItem(title: String(localized: "New Group…"), action: nil, keyEquivalent: "")
+            item.representedObject = newGroupMarker
+            menu.addItem(item)
+        }
         return menu
     }
 
     @MainActor
     internal final class Coordinator: NSObject {
         internal var entries: [GroupMenuEntry] = []
+        internal var offersNewGroup = false
+        internal var onNewGroup: (() -> Void)?
         internal var selection: Binding<UUID?>
 
         internal init(selection: Binding<UUID?>) {
@@ -161,6 +169,11 @@ internal struct GroupPopUpButton: NSViewRepresentable {
         }
 
         @objc internal func selectionChanged(_ sender: NSPopUpButton) {
+            if sender.selectedItem?.representedObject as? String == GroupPopUpButton.newGroupMarker {
+                select(selection.wrappedValue, in: sender)
+                onNewGroup?()
+                return
+            }
             selection.wrappedValue = sender.selectedItem?.representedObject as? UUID
         }
     }

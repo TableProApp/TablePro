@@ -17,6 +17,16 @@ extension MainContentCoordinator {
         return tabSessionRegistry.tableRows(for: tab.id).hasAuthoritativeSchema
     }
 
+    // What the toolbar shows Add Row for, so it reads only what stays put while the tab is open. Whatever comes and goes
+    // with a load, a save or the results mode is `canAddRow`'s, and dims the item instead.
+    var selectedTableAcceptsNewRows: Bool {
+        guard let tab = tabManager.selectedTab, tab.tabType == .table else { return false }
+        let context = tab.tableContext
+        return context.isEditable && context.allowsRowEditing && !safeModeLevel.blocksAllWrites
+            && activeResultEditRefusal == nil
+            && (context.viewWriteTarget?.operations ?? .all).contains(.insert)
+    }
+
     func addNewRow() {
         rowEditingCoordinator.addNewRow()
     }

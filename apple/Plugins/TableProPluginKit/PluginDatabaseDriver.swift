@@ -118,6 +118,23 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
         context: PluginStatementContext
     ) async throws -> PluginQueryResult
 
+    /// Whether this driver fills a column-batch sink itself (the #4523 sink). The host writes a read straight into the
+    /// core store through the sink only when this is true; the default is false, and the driver keeps the frozen
+    /// `[[PluginCellValue]]` path unchanged.
+    var providesColumnBatchSink: Bool { get }
+
+    /// Runs a user query and writes each row's cells straight into `sink` (the column-batch sink of #4523), returning
+    /// the result's shape and run without its rows. The host calls this only when ``providesColumnBatchSink`` is true.
+    /// The default replays the frozen `[[PluginCellValue]]` path into the sink, so a driver built before this keeps
+    /// loading.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext,
+        into sink: PluginColumnBatchSink
+    ) async throws -> PluginSinkedResult
+
     /// Runs a read and stops once `rowCap` rows are known to be exceeded, instead of materializing
     /// the whole result and discarding the tail. Optional: return nil when the driver cannot bound
     /// the fetch at its source.
@@ -329,6 +346,9 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     // file outside `folder`, because the folder's SQL is untrusted. Nothing runs on this connection.
     func importExportedDatabase(from folder: URL, into file: URL) async throws
     var serverVersion: String? { get }
+    // What the inspector, the connection test and the assistant show. Read on the main thread, so it returns what
+    // `connect()` already read and never asks the server.
+    var serverIdentity: PluginServerIdentity? { get }
     /// The warning the server sent with a login that succeeded, in the server's own words, such as an Oracle
     /// password in its grace period, or `nil` when there was none. The app reads it once `connect()` returns.
     var connectionWarning: String? { get }
@@ -1101,6 +1121,8 @@ public extension PluginDatabaseDriver {
 
     var serverVersion: String? { nil }
 
+    var serverIdentity: PluginServerIdentity? { nil }
+
     var connectionWarning: String? { nil }
 
     var hasLostConnection: Bool { false }
@@ -1714,6 +1736,20 @@ public extension PluginDatabaseDriver {
         try await PluginParameterBinder.withHostContext(context) {
             try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
         }
+    }
+
+    var providesColumnBatchSink: Bool { false }
+
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext,
+        into sink: PluginColumnBatchSink
+    ) async throws -> PluginSinkedResult {
+        let result = try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters, context: context)
+        sink.append(result: result)
+        return PluginSinkedResult(from: result)
     }
 
     func executeParameterized(

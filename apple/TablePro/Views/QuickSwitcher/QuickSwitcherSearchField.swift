@@ -21,7 +21,7 @@ internal struct QuickSwitcherSearchField: NSViewRepresentable {
         field.isBezeled = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 22)
+        field.font = .preferredFont(forTextStyle: .title1)
         field.placeholderString = placeholder
         field.maximumNumberOfLines = 1
         field.lineBreakMode = .byTruncatingTail

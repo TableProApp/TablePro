@@ -42,6 +42,113 @@ public sealed class TeamKeysTests
         Assert.Equal(TeamKeyStatus.Holder, TeamKeysModel.StatusOf(Keys(), Admin));
     }
 
+    // Every member sees what someone who left could read, as the macOS app lists Credentials to Rotate.
+    [Fact]
+    public async Task TheCredentialsALeaverCouldReadAreListedForEveryMemberAndAFailedReadKeepsTheLast()
+    {
+        _calls.Keys = Keys();
+        _calls.ToRotate = [new CredentialToRotate("env_1", "library_connection", "C-1", null, null, "password")];
+        var member = Model(new KeysTeam(Team, "Data", TeamRole.Member));
+
+        await member.LoadAsync();
+        _calls.Fails["credentials"] = SyncErrors.Of("sync.network");
+        await member.LoadAsync();
+
+        Assert.Equal("password", Assert.Single(member.ToRotate).Field);
+        Assert.Equal(2, _calls.Calls.Count(call => call == "credentials " + Team));
+    }
+
+    // E2E W12: the approval brought the team's version before this computer read who holds it. No one on the roster reads
+    // as holding it yet, and Start over then would replace a key the account holds, so an owner is offered none.
+    [Fact]
+    public void AnOwnerWhoseComputerHasNotReadWhoHoldsTheKeyIsOfferedNoRestart()
+    {
+        var unread = Keys(holder: false, members: [Member("A", MemberKeyStatus.AwaitingConfirmation, self: true)])
+            with { HoldersKnown = false };
+
+        Assert.Equal(TeamKeyStatus.ReadingKeys, TeamKeysModel.StatusOf(unread, Owner));
+        Assert.Equal(TeamKeyStatus.NoHolderLeft, TeamKeysModel.StatusOf(unread with { HoldersKnown = true }, Owner));
+    }
+
+    // E2E O5: the web portal made the team after this computer's last pass, so no version yet says nothing about its keys.
+    [Fact]
+    public void AnOwnerWhoseComputerHasNotReadTheTeamIsOfferedNoCreate()
+    {
+        var unread = Keys(version: null, holder: false) with { RosterKnown = false };
+
+        Assert.Equal(TeamKeyStatus.ReadingKeys, TeamKeysModel.StatusOf(unread, Owner));
+        Assert.Equal(TeamKeyStatus.NoKeys, TeamKeysModel.StatusOf(unread with { RosterKnown = true }, Owner));
+    }
+
+    [Fact]
+    public async Task ShowingATeamThisComputerHasNotReadRunsOnePassThenOffersCreate()
+    {
+        _calls.Keys = Keys(version: null, holder: false) with { RosterKnown = false };
+        _calls.KeysAfterPass = Keys(version: null, holder: false);
+        var owner = Model(Owner);
+
+        await owner.RefreshAsync();
+
+        Assert.Equal(1, _calls.Calls.Count(call => call == "keys now"));
+        Assert.Equal(TeamKeyStatus.NoKeys, owner.Status);
+        Assert.Null(owner.LoadFailure);
+    }
+
+    [Fact]
+    public async Task TeamsAPageShowsUnreadShareOnePass()
+    {
+        _calls.Keys = Keys(version: null, holder: false) with { RosterKnown = false };
+        _calls.KeysAfterPass = Keys(version: null, holder: false);
+        var gate = new TaskCompletionSource();
+        _calls.KeysPassGate = gate;
+        var pass = new SharedKeysPass(() => Task.FromResult<ITeamCalls>(_calls));
+        var first = new TeamKeysModel(Owner, () => Task.FromResult<ITeamCalls>(_calls), new StepUpRetry(_ => Task.CompletedTask), pass);
+        var second = new TeamKeysModel(Admin, () => Task.FromResult<ITeamCalls>(_calls), new StepUpRetry(_ => Task.CompletedTask), pass);
+
+        var refreshes = Task.WhenAll(first.RefreshAsync(), second.RefreshAsync());
+        gate.SetResult();
+        await refreshes;
+
+        Assert.Equal(1, _calls.Calls.Count(call => call == "keys now"));
+        Assert.Equal(TeamKeyStatus.NoKeys, first.Status);
+        Assert.Equal(TeamKeyStatus.NoKeys, second.Status);
+    }
+
+    [Fact]
+    public async Task ShowingATeamThisComputerHasReadRunsNoPass()
+    {
+        _calls.Keys = Keys();
+        var admin = Model(Admin);
+
+        await admin.RefreshAsync();
+
+        Assert.DoesNotContain("keys now", _calls.Calls);
+        Assert.Equal(TeamKeyStatus.Holder, admin.Status);
+    }
+
+    [Fact]
+    public async Task APassThatFailsWhileTheTeamIsUnreadSaysWhyAndOffersNoKeyAction()
+    {
+        _calls.Keys = Keys(version: null, holder: false) with { RosterKnown = false };
+        _calls.Fails["keys"] = SyncErrors.Of("sync.network");
+        var owner = Model(Owner);
+
+        await owner.RefreshAsync();
+
+        Assert.Equal(TeamKeyStatus.ReadingKeys, owner.Status);
+        Assert.Equal("sync.network", owner.LoadFailure?.Code);
+    }
+
+    [Fact]
+    public void AComputerWaitingWhileItIsTheOnlyOwnerOrAdminIsToldToMakeAnAdmin()
+    {
+        var waiting = Keys(holder: false, members: [Member("A", MemberKeyStatus.Holder)]) with { SoleConfirmer = true };
+        var holding = Keys() with { SoleConfirmer = true };
+
+        Assert.Equal(TeamKeyStatus.AwaitingAnotherAdmin, TeamKeysModel.StatusOf(waiting, Owner));
+        Assert.Equal(TeamKeyStatus.Holder, TeamKeysModel.StatusOf(holding, Owner));
+    }
+
     [Fact]
     public async Task OnlyAHolderWhoManagesKeysConfirmsAndAKeyChangeIsComparedFirst()
     {
@@ -72,7 +179,10 @@ public sealed class TeamKeysTests
 
         Assert.True(accepted);
         Assert.Equal(
-            [$"team keys {Team}", "notices", "accept change B IK True", $"confirm {Team} B", $"team keys {Team}", "notices"],
+            [
+                $"team keys {Team}", "notices", $"credentials {Team}", "accept change B IK True", $"confirm {Team} B",
+                $"team keys {Team}", "notices", $"credentials {Team}",
+            ],
             _calls.Calls);
     }
 

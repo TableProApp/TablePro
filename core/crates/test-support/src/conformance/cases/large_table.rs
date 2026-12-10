@@ -9,7 +9,8 @@ use tablepro_core::browse::{ExportFields, ExportRequest, PageRead, PageRequest, 
 use tablepro_core::export::{CsvEncoder, CsvOptions, CsvQuote, RowEncoder};
 use tablepro_core::meta::{PagePosition, RowIdentity, TableRef};
 use tablepro_core::{
-    ColumnInfo, Connection, FilterSet, ReadStatement, ResultEvent, ResultSink, SinkFlow, UserSql, Value, WriteKind,
+    ColumnInfo, Connection, FilterSet, ReadStatement, ResultBatch, ResultEvent, ResultSink, SinkFlow, UserSql, Value,
+    WriteKind,
 };
 
 use crate::conformance::support::{
@@ -515,18 +516,18 @@ impl CsvFileSink {
         SinkFlow::Continue
     }
 
-    fn rows(&mut self, rows: &[Vec<Value>]) -> SinkFlow {
+    fn rows(&mut self, batch: &ResultBatch) -> SinkFlow {
         let Some(encoder) = self.encoder.as_mut() else {
             lock(&self.tally).failure = Some("rows arrived before their result set started".to_owned());
             return SinkFlow::ConsumerGone;
         };
-        for row in rows {
+        for row in batch.rows() {
             if let Err(error) = encoder.row(&mut self.buffer, &mut row.iter()) {
                 lock(&self.tally).failure = Some(error.to_string());
                 return SinkFlow::ConsumerGone;
             }
         }
-        lock(&self.tally).rows += rows.len() as u64;
+        lock(&self.tally).rows += batch.len() as u64;
         if self.buffer.len() >= CHUNK_BYTES {
             return self.flush();
         }
@@ -550,7 +551,7 @@ impl ResultSink for CsvFileSink {
                 self.encoder = Some(encoder);
                 SinkFlow::Continue
             }
-            ResultEvent::Rows(rows) => self.rows(&rows),
+            ResultEvent::Rows(batch) => self.rows(&batch),
             ResultEvent::ResultSetFinished { .. } => {
                 if let Some(encoder) = self.encoder.as_mut() {
                     encoder.finish(&mut self.buffer);

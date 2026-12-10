@@ -19,12 +19,12 @@ final class SetupGuideUITests: UITestCase {
         XCTAssertTrue(waitForPredicate(timeout: 5) { !guide.exists }, "Skip must close the guide")
         let welcome = welcomeWindow(in: app)
         XCTAssertTrue(
-            welcome.buttons["Open Sample Database"].waitToExist(timeout: 5),
+            welcome.staticTexts["Connect to a Database"].waitToExist(timeout: 5),
             "Skip with nothing chosen lands on Welcome's empty library"
         )
 
         XCTAssertTrue(app.menuBars.firstMatch.waitToExist(timeout: 10), "The app must publish its menu bar")
-        menuItem("Setup Guide", under: "Help", in: app).click()
-        XCTAssertTrue(guide.waitToExist(timeout: 10), "Help > Setup Guide must open the guide again after it was seen")
+        menuItem("Set Up TablePro…", under: "Help", in: app).click()
+        XCTAssertTrue(guide.waitToExist(timeout: 10), "Help > Set Up TablePro… must open the guide again after it was seen")
     }
 }

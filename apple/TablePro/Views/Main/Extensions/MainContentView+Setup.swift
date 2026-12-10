@@ -79,7 +79,9 @@ extension MainContentView {
     // One resolution of what is staged, so commit, its verb and Preview SQL agree; staged principals once left Cmd+S dim.
     func updateToolbarPendingState() {
         let selectedTab = tabManager.selectedTab
+        let stagedObjectCount = coordinator.stagedObjectOperations.count
         let hasDataChanges = changeManager.hasChanges || !pendingTruncates.isEmpty || !pendingDeletes.isEmpty
+            || stagedObjectCount > 0
         // The session, not the mounted view: leaving Structure for Data used to dim Save over staged edits.
         let hasStagedStructure = selectedStructureSession?.hasChanges ?? false
         let previewsSchemaChanges = toolbarState.hasTypeChanges || coordinator.selectedDiagramHasStagedEdits
@@ -93,27 +95,48 @@ extension MainContentView {
             hasPrincipalChanges: toolbarState.hasPrincipalChanges,
             isFileDirty: selectedTab?.content.isFileDirty ?? false
         )
-        toolbarState.pendingChange = kind
-        toolbarState.hasPendingChanges = kind != nil
-        toolbarState.hasDataPendingChanges = PendingChangeKind.offersPreview(
+        let hasPending = kind != nil
+        let hasDataPending = PendingChangeKind.offersPreview(
             of: kind,
             hasDataChanges: hasDataChanges,
             previewsSchemaChanges: previewsSchemaChanges
         )
+        let count = PendingChangeKind.commitCount(
+            of: kind,
+            rowChanges: changeManager.changes.count,
+            tableOperations: pendingTruncates.count + pendingDeletes.count + stagedObjectCount,
+            structureChanges: hasStagedStructure ? selectedStructureSession?.pendingChangeCount ?? 0 : 0,
+            showsStructure: selectedTab?.display.resultsViewMode == .structure,
+            hasUncountedSchemaEdits: toolbarState.hasTypeChanges || coordinator.selectedDiagramHasStagedEdits
+        )
+        // Compared before writing: this runs on every selection and edit, and three unconditional
+        // `@Published` writes woke the toolbar even when the pending state had not moved.
+        if PendingChangeKind.startsUnsavedRowEdits(
+            from: toolbarState.pendingChange,
+            to: kind,
+            tabType: selectedTab?.tabType
+        ), #available(macOS 14.0, *) {
+            FeatureTipSignals.editStaged()
+        }
+        if toolbarState.pendingChange != kind { toolbarState.pendingChange = kind }
+        if toolbarState.pendingChangeCount != count { toolbarState.pendingChangeCount = count }
+        if toolbarState.hasPendingChanges != hasPending { toolbarState.hasPendingChanges = hasPending }
+        if toolbarState.hasDataPendingChanges != hasDataPending {
+            toolbarState.hasDataPendingChanges = hasDataPending
+        }
     }
 
     var selectedStructureSession: StructureEditingSession? {
         tabManager.selectedTabId.flatMap { coordinator.structureSessions[$0] }
     }
 
-    // The edited dot is written directly: the unsaved work it reports stays in the window under an agent conversation.
     func updateWindowTitleAndFileState() {
         let selectedTab = tabManager.selectedTab
         let resolved = WindowTitleResolver.resolveWindow(
             pane: .content,
-            contentMode: .browse,
-            agentSessionTitle: nil,
             connection: connection,
+            databaseName: toolbarState.currentDatabase.isEmpty ? connection.database : toolbarState.currentDatabase,
+            toolbarNamesDatabase: coordinator.splitViewController?.toolbarNamesDatabase(for: connection) ?? false,
             tab: selectedTab,
             hasTabs: !tabManager.visibleTabs.isEmpty,
             queryLanguageName: PluginManager.shared.queryLanguageName(for: connection.type)
@@ -136,7 +159,6 @@ extension MainContentView {
         )
         let isPreview = tabManager.selectedTab?.isPreview ?? payload?.isPreview ?? false
 
-        window.tabbingIdentifier = WindowManager.mainTabbingIdentifier
         coordinator.windowId = windowId
 
         WindowLifecycleMonitor.shared.register(

@@ -59,12 +59,6 @@ impl Value {
     }
 }
 
-pub(crate) fn row_bytes(row: &[Value]) -> u64 {
-    row.iter()
-        .map(|value| u64::try_from(value.retained_bytes()).unwrap_or(u64::MAX))
-        .fold(0, u64::saturating_add)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,13 +127,5 @@ mod tests {
         assert_eq!(undecodable.retained_bytes(), SLOT + size_of::<UndecodedValue>() + 8);
         assert_eq!(array.retained_bytes(), SLOT + SLOT + SLOT + 2);
         assert_eq!(Value::Array(Vec::new()).retained_bytes(), SLOT);
-    }
-
-    #[test]
-    fn a_row_is_the_sum_of_its_values() {
-        let row = [Value::Int(1), Value::Text("abc".to_owned())];
-
-        assert_eq!(row_bytes(&row), (SLOT * 2 + 3) as u64);
-        assert_eq!(row_bytes(&[]), 0);
     }
 }

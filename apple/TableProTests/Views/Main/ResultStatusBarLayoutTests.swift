@@ -8,15 +8,8 @@ import Testing
 
 @testable import TablePro
 
-/// Every width from a wide window down well past the narrowest pane the window can produce.
-///
-/// The pane's floor is `defaultDetailMinThickness`, 400pt, and it cannot go below that:
-/// `NSSplitViewItem.minimumThickness` is a required constraint, measured to hold against both a
-/// window resize and a divider drag. The ladder's narrowest tier holds its shape down to 280pt, so
-/// the widths below 380 are the recorded margin rather than states the window can reach.
-///
-/// File scope rather than a member: `@Test(arguments:)` reads its arguments from a nonisolated
-/// context, which cannot touch a static on a `@MainActor` suite.
+// The pane's floor is `defaultDetailMinThickness`, 400pt; the widths below 380 are margin, not states the window reaches.
+// File scope: `@Test(arguments:)` reads its arguments from a nonisolated context, which cannot touch a `@MainActor` static.
 private let statusBarHostWidths: [CGFloat] = [1_400, 1_200, 900, 720, 600, 500, 440, 400, 380, 320, 300]
 
 @MainActor
@@ -29,8 +22,7 @@ struct ResultStatusBarLayoutTests {
         pagination: PaginationState = PaginationState(),
         statusMessage: String? = nil,
         selectionSummary: SelectionSummaryState? = nil,
-        lastTiming: PluginQueryTiming? = nil,
-        autoRefresh: StatusBarAutoRefreshState = .unavailable
+        lastTiming: PluginQueryTiming? = nil
     ) -> ResultStatusBar {
         let snapshot = StatusBarSnapshot(
             tabId: UUID(),
@@ -39,48 +31,14 @@ struct ResultStatusBarLayoutTests {
             hasColumns: hasColumns,
             rowCount: rowCount,
             hasTableName: tabType == .table,
-            availableModes: ResultsModeAvailability.modes(
-                tabType: tabType,
-                hasTableName: tabType == .table,
-                hasColumns: hasColumns
-            ),
             pagination: pagination,
             statusMessage: statusMessage
         )
         return ResultStatusBar(
             model: ResultStatusModel(snapshot: snapshot, viewMode: viewMode, selectedRowCount: 0),
             snapshot: snapshot,
-            filterState: TabFilterState(),
-            columnState: StatusBarColumnState(
-                hidden: [],
-                columns: [
-                    GridColumnEntry(name: "id", dataIndex: 0, typeName: "INTEGER", position: 1, isHidden: false),
-                    GridColumnEntry(name: "name", dataIndex: 1, typeName: "TEXT", position: 2, isHidden: false)
-                ],
-                onToggle: { _ in },
-                onShowAll: {},
-                onHideAll: { _ in },
-                onReset: {},
-                onJumpToColumn: nil
-            ),
-            highlightState: StatusBarHighlightState(
-                rules: [],
-                columns: hasColumns ? ["id", "name"] : [],
-                isPersisted: tabType == .table,
-                presentationRequest: 0,
-                onChange: { _ in },
-                onDismiss: { _ in }
-            ),
-            paginationCallbacks: PaginationCallbacks(
-                onFirst: {},
-                onPrevious: {},
-                onNext: {},
-                onLast: {},
-                onPageSizeChange: { _ in },
-                onShowAll: {},
-                onGoToPage: { _ in },
-                onRequestExactCount: {}
-            ),
+            paginationCallbacks: Self.paginationCallbacks,
+            readoutCallbacks: Self.readoutCallbacks,
             execution: ExecutionReadout(
                 tabId: UUID(),
                 execution: TabExecutionRegistry(),
@@ -89,14 +47,20 @@ struct ResultStatusBarLayoutTests {
             ),
             selectionSummary: selectionSummary ?? SelectionSummaryState(),
             isRefreshingSchema: false,
-            viewMode: .constant(viewMode),
             resultSetMenu: ResultSetMenuModel(entries: [], activeOrdinal: 0, total: 0),
-            resultSetActions: .none,
-            onToggleFilters: {},
-            onFetchAll: {},
-            autoRefresh: autoRefresh
+            resultSetActions: .none
         )
     }
+
+    private static let paginationCallbacks = PaginationCallbacks(
+        onPrevious: {},
+        onNext: {},
+        onPageSizeChange: { _ in },
+        onShowAll: {},
+        onGoToPage: { _ in }
+    )
+
+    private static let readoutCallbacks = ResultReadoutCallbacks(onCountExactly: {}, onFetchAll: {})
 
     private func measuredHeight(of bar: ResultStatusBar) -> CGFloat {
         let host = NSHostingView(rootView: bar)
@@ -105,8 +69,7 @@ struct ResultStatusBarLayoutTests {
         return host.fittingSize.height
     }
 
-    /// A fresh query tab used to render an 8pt sliver that snapped to 28pt on the first execution,
-    /// shoving the grid up by 20pt every time.
+    // A fresh query tab rendered an 8pt sliver that snapped to 28pt on the first execution.
     @Test("The bar is the same height before and after a result arrives")
     func heightIsConstantAcrossResultStates() {
         let empty = measuredHeight(of: makeBar(
@@ -123,9 +86,7 @@ struct ResultStatusBarLayoutTests {
         #expect(empty >= StatusBarChrome.height)
     }
 
-    /// The reported bug rendered as motion: clicking between tables collapsed the bar to two
-    /// controls and refilled it in waves. Measuring the hosted view at each instant of that sequence
-    /// is the view-level counterpart to the control-set invariance asserted in ResultStatusModelTests.
+    // Clicking between tables collapsed the bar and refilled it in waves.
     @Test("The bar keeps its footprint at every instant of a table reload")
     func heightIsConstantAcrossAReload() {
         var loading = PaginationState(pageSize: 1_000)
@@ -162,28 +123,6 @@ struct ResultStatusBarLayoutTests {
         #expect(Set(heights).count == 1, "controls must not change the bar's height when the mode changes")
     }
 
-    /// The switcher leads the bar in every mode, so leaving Structure never needs a control that
-    /// only Structure renders.
-    @Test("The mode switcher is on the bar in every mode")
-    func modeSwitcherIsAlwaysReachable() {
-        let pagination = PaginationState(totalRowCount: 5_000, pageSize: 1_000)
-        for mode in [ResultsViewMode.data, .structure, .json, .chart] {
-            let snapshot = StatusBarSnapshot(
-                tabId: UUID(),
-                tabType: .table,
-                hasRows: true,
-                hasColumns: true,
-                rowCount: 1_000,
-                hasTableName: true,
-                availableModes: ResultsModeAvailability.modes(tabType: .table, hasTableName: true, hasColumns: true),
-                pagination: pagination,
-                statusMessage: nil
-            )
-            let model = ResultStatusModel(snapshot: snapshot, viewMode: mode, selectedRowCount: 0)
-            #expect(model.controls.showsModeSwitcher)
-        }
-    }
-
     @Test("Chart mode keeps the controls that decide which rows it is drawing")
     func resultScopeVisibilityByMode() {
         #expect(ResultsViewMode.data.showsResultScope)
@@ -209,8 +148,10 @@ struct ResultStatusBarLayoutTests {
     func revealedSpinnerOutlivesATierChangeAtTheLanding() async throws {
         let tab = QueryTab(title: "Query 1", query: "SELECT 1", tabType: .query)
         var registry = TabExecutionRegistry()
+        // A point under the result's widest tier, so the landing itself has to drop the bar a tier.
+        let width = NSHostingView(rootView: queryBar(tab: tab, rows: Self.resultRows, registry: registry)).fittingSize.width - 1
         let host = NSHostingView(rootView: queryBar(tab: tab, rows: TableRows(), registry: registry))
-        let window = hostingWindow(for: host, width: Self.widthThatDropsAResultATier)
+        let window = hostingWindow(for: host, width: width)
         defer { window.contentView = nil }
 
         #expect(spinners(in: host).isEmpty, "An idle tab showed a spinner")
@@ -223,10 +164,9 @@ struct ResultStatusBarLayoutTests {
         host.rootView = landed
         host.layoutSubtreeIfNeeded()
 
-        #expect(landed.model.controls.showsModeSwitcher)
         #expect(
-            views(NSSegmentedControl.self, in: host).isEmpty,
-            "The result did not drop the bar to the narrow tier, so no tier change was tested"
+            host.frame.width < NSHostingView(rootView: landed).fittingSize.width,
+            "The result fits the bar at its widest tier, so no tier change was tested"
         )
         #expect(
             !spinners(in: host).isEmpty,
@@ -277,29 +217,6 @@ struct ResultStatusBarLayoutTests {
         )
     }
 
-    @Test("Structure mode keeps its segmented switcher at the narrowest pane the window allows")
-    func structureModeKeepsItsSegmentedSwitcherAtThePaneFloor() {
-        let bar = makeBar(
-            rowCount: 1_000,
-            hasColumns: true,
-            tabType: .table,
-            viewMode: .structure
-        )
-        let host = NSHostingView(rootView: bar)
-        host.sizingOptions = []
-        host.frame = NSRect(x: 0, y: 0, width: MainSplitViewController.defaultDetailMinThickness, height: 28)
-        host.layoutSubtreeIfNeeded()
-
-        let modeCount = bar.snapshot.availableModes.count
-        #expect(modeCount > 1)
-        #expect(
-            views(NSSegmentedControl.self, in: host).contains { $0.segmentCount == modeCount },
-            "Structure mode reserved room for a readout it cannot show and fell back to the pull-down"
-        )
-    }
-
-    private static let widthThatDropsAResultATier: CGFloat = 300
-
     private static let resultRows = TableRows.from(
         queryRows: [[.text("1"), .text("a")]],
         columns: ["id", "name"],
@@ -316,42 +233,13 @@ struct ResultStatusBarLayoutTests {
         return ResultStatusBar(
             model: ResultStatusModel(snapshot: snapshot, viewMode: .data, selectedRowCount: 0),
             snapshot: snapshot,
-            filterState: TabFilterState(),
-            columnState: StatusBarColumnState(
-                hidden: [],
-                columns: [],
-                onToggle: { _ in },
-                onShowAll: {},
-                onHideAll: { _ in },
-                onReset: {},
-                onJumpToColumn: nil
-            ),
-            highlightState: StatusBarHighlightState(
-                rules: [],
-                columns: rows.columns,
-                isPersisted: false,
-                presentationRequest: 0,
-                onChange: { _ in },
-                onDismiss: { _ in }
-            ),
-            paginationCallbacks: PaginationCallbacks(
-                onFirst: {},
-                onPrevious: {},
-                onNext: {},
-                onLast: {},
-                onPageSizeChange: { _ in },
-                onShowAll: {},
-                onGoToPage: { _ in },
-                onRequestExactCount: {}
-            ),
+            paginationCallbacks: Self.paginationCallbacks,
+            readoutCallbacks: Self.readoutCallbacks,
             execution: ExecutionReadout(tabId: tab.id, execution: registry, lastTiming: timing, onCancel: {}),
             selectionSummary: SelectionSummaryState(),
             isRefreshingSchema: false,
-            viewMode: .constant(.data),
             resultSetMenu: ResultSetMenuModel(entries: [], activeOrdinal: 0, total: 0),
-            resultSetActions: .none,
-            onToggleFilters: {},
-            onFetchAll: {}
+            resultSetActions: .none
         )
     }
 
@@ -392,14 +280,7 @@ struct ResultStatusBarLayoutTests {
     at character 15
     """
 
-    /// The bar must never report a width larger than the pane hosting it.
-    ///
-    /// This is the defect in one assertion. Both of the bar's clusters were pinned with
-    /// `.fixedSize()`, so on a table tab in Data mode it wanted 766pt. The tab content column
-    /// adopted that width, `sizingOptions = []` kept the need invisible to Auto Layout, and SwiftUI
-    /// centred the oversized column inside the 440pt pane the window's own 720pt minimum leaves:
-    /// 163pt was unreachable at each edge, taking the grid's row numbers, its whole first column and
-    /// the entire pagination cluster with it.
+    // A bar wider than its pane centred the tab column past both edges, hiding the row numbers and the paging.
     @Test("The bar is never wider than its host", arguments: statusBarHostWidths)
     func barNeverExceedsItsHost(width: CGFloat) {
         let bar = makeBar(
@@ -435,9 +316,7 @@ struct ResultStatusBarLayoutTests {
         expectFills(bar, at: width)
     }
 
-    /// A wordy driver message must truncate rather than widen the bar. It is also why the readout
-    /// reports a constant ideal width: `ViewThatFits` chooses on a candidate's ideal size, so a width
-    /// read off the sentence would drop the whole bar a tier by itself.
+    // `ViewThatFits` chooses on ideal size, so a width read off the sentence would drop the bar a tier by itself.
     @Test("A wordy driver message does not widen the bar", arguments: statusBarHostWidths)
     func wordyStatusMessageDoesNotWidenTheBar(width: CGFloat) {
         let bar = makeBar(
@@ -466,29 +345,20 @@ struct ResultStatusBarLayoutTests {
         expectFills(bar, at: width)
     }
 
-    /// `ViewThatFits` picks a tier from each candidate's ideal width. With Count Exactly counted
-    /// inside the readout's constant, a table with an estimate stayed on the regular tier at widths
-    /// with no room for the sentence and the button together, and the bar drew "1-22 of ~22 r…"
-    /// beside "Count Ex…".
-    @Test("Count Exactly adds its own width to the width the bar asks for")
-    func exactCountActionWidensTheIdealWidth() {
-        let estimated = makeBar(
+    // Count Exactly moved into the readout's popover, so offering it no longer changes the tier.
+    @Test("Offering Count Rows Exactly adds nothing to the width the bar asks for")
+    func readoutOfferLeavesTheIdealWidthAlone() {
+        let offering = makeBar(
             rowCount: 22, hasColumns: true, tabType: .table, viewMode: .data, pagination: Self.estimatedPagination
         )
-        let exact = makeBar(
-            rowCount: 22,
-            hasColumns: true,
-            tabType: .table,
-            viewMode: .data,
-            pagination: PaginationState(totalRowCount: 22, pageSize: 1_000)
-        )
-        #expect(!exact.model.controls.showsExactCountAction)
-
-        let extra = idealWidth(of: estimated) - idealWidth(of: exact)
-        #expect(extra > 40, "the bar asked for \(extra)pt more with Count Exactly on it")
+        var counting = Self.estimatedPagination
+        counting.isCountingExact = true
+        let settling = makeBar(rowCount: 22, hasColumns: true, tabType: .table, viewMode: .data, pagination: counting)
+        #expect(!offering.model.readoutOffers.isEmpty)
+        #expect(settling.model.readoutOffers.isEmpty)
+        #expect(idealWidth(of: offering) == idealWidth(of: settling))
     }
 
-    /// A wordy driver message still adds nothing: it truncates instead of dropping the tier.
     @Test("A driver message adds nothing to the width the bar asks for")
     func statusMessageLeavesTheIdealWidthAlone() {
         let plain = makeBar(
@@ -511,7 +381,7 @@ struct ResultStatusBarLayoutTests {
 
     // MARK: - Selection summary
 
-    /// Wide figures with a fraction, so the full line is the longest the ladder can draw.
+    // Wide figures with a fraction, so the full line is the longest the readout can draw.
     private static func publishedSummary(coversWholeColumn: Bool = false) -> SelectionSummaryState {
         var accumulator = NumericSummaryAccumulator()
         for value in ["98765432109.875", "12345678901.5", "-4.25"] {
@@ -554,8 +424,7 @@ struct ResultStatusBarLayoutTests {
         #expect(width(of: Self.publishedSummary()) > 0)
     }
 
-    /// The Count Exactly treatment would drop the bar a tier every time a drag starts and bring it
-    /// back on the click that ends it, taking the titles off Columns and Filters mid-gesture.
+    // Otherwise the bar would drop a tier every time a drag starts and return on the click that ends it.
     @Test("A selection summary adds nothing to the width the bar asks for")
     func selectionSummaryLeavesTheIdealWidthAlone() {
         let plain = makeBar(rowCount: 1_000, hasColumns: true, tabType: .table, viewMode: .data, pagination: pagedTable)
@@ -588,8 +457,7 @@ struct ResultStatusBarLayoutTests {
         #expect(summarized >= StatusBarChrome.height)
     }
 
-    /// Every element the readout zone can hold, at once: the sentence beside Count Exactly, then the
-    /// summary, a wordy driver message and the last run's timing in the report slot.
+    // Every element the readout zone can hold at once.
     @Test("A bar carrying every readout element is never wider than its host", arguments: statusBarHostWidths)
     func crowdedReadoutNeverExceedsItsHost(width: CGFloat) {
         let bar = makeBar(
@@ -614,10 +482,7 @@ struct ResultStatusBarLayoutTests {
         return host.intrinsicContentSize.width
     }
 
-    /// The narrowest tier has to fit the narrowest pane the window can produce, or `ViewThatFits`
-    /// falls through to a row that overflows anyway. `resolveDetailMinimumThickness` sets that
-    /// floor, so the two are checked against each other rather than against a literal that could
-    /// drift away from either.
+    // Checked against `defaultDetailMinThickness`, not a literal that could drift from it.
     @Test("The narrowest tier fits the narrowest pane the window allows")
     func narrowestTierFitsTheNarrowestPane() {
         let pane = MainSplitViewController.defaultDetailMinThickness
@@ -631,50 +496,7 @@ struct ResultStatusBarLayoutTests {
         expectFills(bar, at: pane)
     }
 
-    private static var autoRefreshOn: StatusBarAutoRefreshState {
-        StatusBarAutoRefreshState(interval: .fiveSeconds, pause: nil, onChange: { _ in })
-    }
-
-    @Test("A table tab with Auto Refresh on is never wider than its host", arguments: statusBarHostWidths)
-    func autoRefreshBarNeverExceedsItsHost(width: CGFloat) {
-        let bar = makeBar(
-            rowCount: 1_000,
-            hasColumns: true,
-            tabType: .table,
-            viewMode: .data,
-            pagination: PaginationState(totalRowCount: 5_000, pageSize: 1_000),
-            autoRefresh: Self.autoRefreshOn
-        )
-        #expect(bar.model.controls.showsAutoRefresh)
-        expectFills(bar, at: width)
-    }
-
-    @Test("The Auto Refresh glyph keeps its own color only while an interval runs")
-    func autoRefreshGlyphShowsTheOnState() throws {
-        let on = try #require(ResultStatusBar.autoRefreshSymbol(isOn: true))
-        let off = try #require(ResultStatusBar.autoRefreshSymbol(isOn: false))
-
-        #expect(!on.isTemplate, "a template image draws in the control's color and hides the on state")
-        #expect(off.isTemplate)
-        #expect(on.size == off.size, "the glyph must not change width when the interval turns on")
-    }
-
-    @Test("The narrowest tier still holds 280pt with Auto Refresh on the bar")
-    func narrowestTierHoldsWithAutoRefresh() {
-        let bar = makeBar(
-            rowCount: 1_000,
-            hasColumns: true,
-            tabType: .table,
-            viewMode: .data,
-            pagination: PaginationState(totalRowCount: 5_000, pageSize: 1_000),
-            autoRefresh: Self.autoRefreshOn
-        )
-        expectFills(bar, at: 280)
-    }
-
-    /// The grid shares a `VStack` with the bar, closed by a `.frame(maxWidth: .infinity)` that can
-    /// never report less than its widest child, which is how the bar's width reached the grid at
-    /// all. Measuring the column rather than the bar alone is what pins that path.
+    // The grid shares a `VStack` with the bar, whose `.frame(maxWidth: .infinity)` reports its widest child.
     @Test("The content column around the bar is never wider than its host", arguments: statusBarHostWidths)
     func contentColumnNeverExceedsItsHost(width: CGFloat) {
         let bar = makeBar(
@@ -698,13 +520,7 @@ struct ResultStatusBarLayoutTests {
         #expect(measured.minX == 0, "the bar was placed at \(measured.minX) instead of the host's leading edge", sourceLocation: sourceLocation)
     }
 
-    /// Where the content actually landed inside its host.
-    ///
-    /// A marker view rather than a rasterised image: SwiftUI draws these controls with no child
-    /// `NSView`s of their own, so walking the view tree finds nothing, and an offscreen bitmap of an
-    /// AppKit container reports its own artefacts. `sizingOptions = []` mirrors `WorkspacePanes`,
-    /// and it is the reason the defect is visible here at all: without it the host would simply grow
-    /// to whatever the bar asked for.
+    // A marker view: SwiftUI draws these controls without child `NSView`s. `sizingOptions = []` mirrors `WorkspacePanes`.
     private func measureFrame(of content: some View, at width: CGFloat) -> CGRect {
         let box = StatusBarFrameBox()
         let host = NSHostingView(rootView: AnyView(content.overlay(StatusBarFrameProbe(box: box))))

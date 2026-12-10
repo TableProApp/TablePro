@@ -9,14 +9,13 @@ import AppKit
 
 public extension SourceEditorConfiguration {
     struct Layout: Equatable {
-        /// The distance to overscroll the editor by, as a multiple of the visible editor height.
+        // The distance to overscroll the editor by, as a multiple of the visible editor height.
         public var editorOverscroll: CGFloat = 0
 
-        /// Insets to use to offset the content in the enclosing scroll view. Leave as `nil` to let the scroll view
-        /// automatically adjust content insets.
+        // Insets to use to offset the content in the enclosing scroll view. Leave as `nil` to let the scroll view
+        // automatically adjust content insets.
         public var contentInsets: NSEdgeInsets?
 
-        /// An additional amount to inset the text of the editor by.
         public var additionalTextInsets: NSEdgeInsets?
 
         public init(
@@ -35,12 +34,8 @@ public extension SourceEditorConfiguration {
                 controller.textView.overscrollAmount = editorOverscroll
             }
 
-            if oldConfig?.contentInsets != contentInsets {
+            if oldConfig?.contentInsets != contentInsets || oldConfig?.additionalTextInsets != additionalTextInsets {
                 controller.updateContentInsets()
-            }
-
-            if oldConfig?.additionalTextInsets != additionalTextInsets {
-                controller.styleScrollView()
             }
         }
     }

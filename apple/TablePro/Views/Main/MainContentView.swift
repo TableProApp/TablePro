@@ -7,6 +7,7 @@ import Combine
 import os
 import SwiftUI
 import TableProPluginKit
+import TableProUIModels
 
 struct MainContentView: View {
     nonisolated static let lifecycleLogger = Logger(subsystem: "com.TablePro", category: "NativeTabLifecycle")
@@ -87,9 +88,13 @@ struct MainContentView: View {
 
     var body: some View {
         bodyContent
-            .sheet(item: $coordinator.activeSheet) { sheet in
+            .sheet(item: $coordinator.activeSheet, onDismiss: {
+                let action = coordinator.afterSheetDismissal
+                coordinator.afterSheetDismissal = nil
+                action?()
+            }, content: { sheet in
                 sheetContent(for: sheet)
-            }
+            })
             .confirmationDialog(
                 coordinator.containerDropRequest?.title ?? "",
                 isPresented: dropConfirmationBinding,
@@ -97,7 +102,8 @@ struct MainContentView: View {
                 presenting: coordinator.containerDropRequest
             ) { request in
                 Button(request.confirmButtonTitle, role: .destructive) {
-                    Task { await dropContainers(request) }
+                    coordinator.stageContainerDrop(request)
+                    coordinator.containerDropRequest = nil
                 }
                 Button(String(localized: "Cancel"), role: .cancel) {
                     coordinator.containerDropRequest = nil
@@ -114,11 +120,6 @@ struct MainContentView: View {
                 if !newValue { coordinator.containerDropRequest = nil }
             }
         )
-    }
-
-    private func dropContainers(_ request: DatabaseDropRequest) async {
-        await coordinator.dropContainers(request)
-        coordinator.containerDropRequest = nil
     }
 
     // MARK: - Sheet Content
@@ -143,14 +144,45 @@ struct MainContentView: View {
 
     // Its own function: sheetContent(for:) switches over every sheet and is already at the function length limit.
     @ViewBuilder
-    func transferSheet(tables: Set<String>, schema: String?, dismiss: Binding<Bool>) -> some View {
+    func transferSheet(launch: TableTransferLaunch, dismiss: Binding<Bool>) -> some View {
         TableTransferSheet(
             isPresented: dismiss,
-            sourceConnection: connectionWithCurrentDatabase,
-            preselectedTables: tables,
-            preselectedSchema: schema,
+            sourceConnection: transferSource(launch),
+            launch: launch,
             sheetWork: coordinator.sheetWork
         )
+    }
+
+    // The object copy may have read another database than the one this window browses.
+    private func transferSource(_ launch: TableTransferLaunch) -> DatabaseConnection {
+        var source = connectionWithCurrentDatabase
+        if let database = launch.sourceDatabase, !database.isEmpty { source.database = database }
+        return source
+    }
+
+    // Copy Rows Instead closes this sheet first: one sheet at a time.
+    @ViewBuilder
+    func copyObjectsSheet(launch: ObjectCopyLaunchRequest) -> some View {
+        CopyObjectsSheet(launch: launch, connection: connection) { transfer in
+            coordinator.afterSheetDismissal = { [weak coordinator] in
+                coordinator?.openTableTransferSheet(transfer)
+            }
+            coordinator.activeSheet = nil
+        }
+    }
+
+    // Live: each edit reaches the grid behind the sheet. A rule left without a value is dropped when the sheet closes.
+    @ViewBuilder
+    func highlightRulesSheet(tabId: UUID) -> some View {
+        if let tab = coordinator.tabManager.tabs.first(where: { $0.id == tabId }) {
+            HighlightRulesSheet(
+                columns: coordinator.tabSessionRegistry.existingTableRows(for: tabId)?.columns ?? [],
+                rules: coordinator.highlightRules(for: tab),
+                isPersisted: coordinator.highlightRuleScope(for: tab) != nil,
+                onChange: { [coordinator] rules in coordinator.setHighlightRules(rules, forTab: tabId) },
+                onDismiss: { [coordinator] in coordinator.discardIncompleteHighlightRules(forTab: tabId) }
+            )
+        }
     }
 
     @ViewBuilder
@@ -209,9 +241,7 @@ struct MainContentView: View {
                 }
             )
         case .copyObjects(let launch):
-            CopyObjectsSheet(launch: launch, connection: connection)
-        case .editObjectComment(let target):
-            ObjectCommentSheet(target: target, connection: connection)
+            copyObjectsSheet(launch: launch)
         case .setSequenceNextValue(let target):
             SetSequenceValueSheet(target: target, connection: connection)
         case .editSequence(let target):
@@ -227,10 +257,6 @@ struct MainContentView: View {
                     coordinator.openCreatedUserType(definition, database: database ?? coordinator.browseDatabaseName)
                 }
             )
-        case .searchDatabase(let session):
-            DatabaseSearchSheet(session: session) { result in
-                coordinator.openDatabaseSearchResult(result, in: session)
-            }
         case .joinBuilder(let launch):
             JoinBuilderSheet(model: JoinBuilderViewModel(launch: launch, connection: connection)) { sql in
                 coordinator.openJoinQuery(sql, database: launch.database)
@@ -239,6 +265,8 @@ struct MainContentView: View {
             GenerateRowsSheet(session: session)
         case .share(let request):
             ShareSheet(model: .live(request))
+        case .highlightRules(let tabId):
+            highlightRulesSheet(tabId: tabId)
         case .exportDialog, .exportQueryResults, .exportDataSource, .importDialog, .rowImport, .rowImportBatch,
              .transferTables, .backupDatabase, .restoreDatabase:
             transferSheetContent(for: sheet, dismiss: dismissBinding)
@@ -256,8 +284,8 @@ struct MainContentView: View {
                         options: options
                     )
                 },
-                onExecute: { options in
-                    coordinator.executeMaintenance(
+                perform: { options in
+                    await coordinator.runMaintenance(
                         operation: operation,
                         tableName: tableName,
                         options: options,
@@ -309,16 +337,30 @@ struct MainContentView: View {
             isPresented: dismiss,
             statements: coordinator.toolbarState.previewStatements,
             databaseType: coordinator.toolbarState.databaseType,
-            primaryAction: coordinator.activeStructureSession.flatMap { session -> SQLReviewSheet.PrimaryAction? in
-                guard session.hasChanges else { return nil }
-                return SQLReviewSheet.PrimaryAction(
-                    title: String(localized: "Save Changes"),
-                    isDestructive: false,
-                    work: .immediate {
-                        coordinator.activeSheet = nil
-                        session.save()
-                    }
-                )
+            primaryAction: sqlPreviewPrimaryAction
+        )
+    }
+
+    // The sheet saves what it shows: the staged structure, or else the grid's edits and the sidebar's table operations.
+    private var sqlPreviewPrimaryAction: SQLReviewSheet.PrimaryAction? {
+        if let session = coordinator.activeStructureSession, session.hasChanges {
+            return SQLReviewSheet.PrimaryAction(
+                title: String(localized: "Save Changes"),
+                isDestructive: false,
+                work: .immediate {
+                    coordinator.activeSheet = nil
+                    session.save()
+                }
+            )
+        }
+        guard let commandActions, commandActions.hasDataWork,
+              coordinator.saveBlockingIssue(forTab: tabManager.selectedTabId) == nil else { return nil }
+        return SQLReviewSheet.PrimaryAction(
+            title: String(localized: "Save Changes"),
+            isDestructive: false,
+            work: .immediate {
+                coordinator.afterSheetDismissal = { commandActions.saveChanges() }
+                coordinator.activeSheet = nil
             }
         )
     }
@@ -326,8 +368,12 @@ struct MainContentView: View {
     private var pendingChangeTrigger: PendingChangeTrigger {
         PendingChangeTrigger(
             hasDataChanges: changeManager.hasChanges,
+            rowChangeCount: changeManager.changes.count,
+            structureChangeCount: selectedStructureSession?.pendingChangeCount ?? 0,
+            showsStructure: tabManager.selectedTab?.display.resultsViewMode == .structure,
             pendingTruncates: pendingTruncates,
             pendingDeletes: pendingDeletes,
+            stagedObjectCount: coordinator.stagedObjectOperations.count,
             hasStructureChanges: selectedStructureSession?.hasChanges ?? false,
             diagramEditsRevision: toolbarState.diagramEditsRevision,
             selectedTabId: tabManager.selectedTabId,
@@ -401,6 +447,9 @@ struct MainContentView: View {
             .onChange(of: tableMetadataForCurrentTab) { _ in
                 updateInspectorContext()
             }
+            .onChange(of: tableInfoFailureForCurrentTab) { _ in
+                updateInspectorContext()
+            }
             // An edit in the fields rendering moves nothing InspectorTrigger watches; the two renderings are never on screen together.
             .onValueChange(of: \.viewMode, in: trailingPaneState.inspector) { _, _ in
                 updateInspectorContext()
@@ -463,6 +512,7 @@ struct MainContentView: View {
                     Self.lifecycleLogger.debug("[switch] selectedTabId SKIPPED (nil→nil) windowId=\(windowId, privacy: .public)")
                     return
                 }
+                trailingPaneState.inspector.historyInspection = nil
                 let seq = MainContentCoordinator.nextSwitchSeq()
                 Self.lifecycleLogger.debug(
                     "[switch] selectedTabId changed seq=\(seq) from=\(oldTabId?.uuidString ?? "nil", privacy: .public) to=\(newTabId?.uuidString ?? "nil", privacy: .public) windowId=\(windowId, privacy: .public)"
@@ -505,6 +555,10 @@ struct MainContentView: View {
 
     // Any grid's selection counts, a query result's as much as a table's: the setting is "on row select", not on cursor moves.
     private func handleGridSelectionChange(rowsChanged: Bool) {
+        // A row picked in the grid takes the inspector back from the History navigator's selection.
+        if rowsChanged {
+            trailingPaneState.inspector.historyInspection = nil
+        }
         if rowsChanged,
            coordinator.activeGridModel?.selection.isEmpty == false,
            AppSettingsManager.shared.dataGrid.autoShowInspector {
@@ -521,18 +575,14 @@ struct MainContentView: View {
                 ConnectionWarningBanner(message: warning) {
                     DatabaseManager.shared.dismissConnectionWarning(for: connection.id)
                 }
-                Divider()
             }
-            ConnectionTransactionBar(
-                connectionId: connection.id,
-                transactions: DatabaseManager.shared.sessionTransactions,
-                databaseManager: DatabaseManager.shared,
-                safeModeLevel: toolbarState.safeModeLevel
-            )
             editorContentView
         }
         .onChange(of: toolbarState.connectionWarning) { warning in
             announceConnectionWarning(warning)
+        }
+        .onChange(of: toolbarState.currentDatabase) { _ in
+            updateWindowTitleAndFileState()
         }
     }
 
@@ -541,23 +591,16 @@ struct MainContentView: View {
         MainEditorContentView(
             tabManager: tabManager,
             coordinator: coordinator,
-            historyState: HistoryPanelState.forConnection(connection.id),
             selectedEdits: selectedEdits,
             catalogSnapshot: catalogSnapshot,
             connection: connection,
             windowId: windowId,
             connectionId: connection.id,
-            onFirstPage: {
-                coordinator.goToFirstPage()
-            },
             onPreviousPage: {
                 coordinator.goToPreviousPage()
             },
             onNextPage: {
                 coordinator.goToNextPage()
-            },
-            onLastPage: {
-                coordinator.goToLastPage()
             },
             onPageSizeChange: { newSize in
                 coordinator.updatePageSize(newSize)
@@ -567,7 +610,12 @@ struct MainContentView: View {
             },
             onGoToPage: { page in
                 coordinator.goToPage(page)
-            }
+            },
+            stagedObjects: StagedObjectNames(
+                truncated: pendingTruncates.map(\.table.name),
+                dropped: pendingDeletes.map(\.table.name),
+                objectChanges: coordinator.stagedObjectOperations.map(\.summary)
+            )
         )
     }
 }
@@ -600,7 +648,15 @@ private struct StructureChangeWatcher: View {
         Color.clear
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
-            .onChange(of: session.hasChanges) { _ in onChange() }
+            .onChange(of: StagedStructure(hasChanges: session.hasChanges, count: session.pendingChangeCount)) { _ in
+                onChange()
+            }
+    }
+
+    // The count too, so the commit title follows a second staged column; `hasChanges` alone flips only at the first.
+    private struct StagedStructure: Equatable {
+        let hasChanges: Bool
+        let count: Int
     }
 }
 

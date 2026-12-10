@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProUtilities
 
 internal enum FavoriteDatabaseGrouping {
     internal static func groups(
@@ -11,10 +12,10 @@ internal enum FavoriteDatabaseGrouping {
         searchText: String,
         filter: FavoriteDatabaseEnvironmentFilter
     ) -> [FavoriteDatabaseGroup] {
+        let query = SidebarNameQuery(searchText)
         let filtered = entries.filter { entry in
             guard filter.environment == nil || entry.environment == filter.environment else { return false }
-            guard !searchText.isEmpty else { return true }
-            return entry.database.localizedStandardContains(searchText)
+            return query.tier(of: entry.database) != nil
         }
 
         return FavoriteDatabaseEnvironment.allCases.compactMap { environment in

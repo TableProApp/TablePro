@@ -24,31 +24,52 @@ pub(crate) fn decode_cell(raw: SqliteValueRef<'_>) -> Value {
     if raw.is_null() {
         return Value::Null;
     }
-    let class = raw.type_info().name().to_owned();
-    match class.as_str() {
-        "INTEGER" => match <i64 as Decode<Sqlite>>::decode(raw) {
+    // Read the storage class into a Copy token so the borrow of `raw` ends here: `decode` below
+    // consumes `raw`, and the old `name().to_owned()` was there only to release that borrow. The
+    // class name the error paths report is one of five fixed strings, so no per-cell allocation.
+    let class = classify(raw.type_info().name());
+    match class {
+        Some(Class::Integer) => match <i64 as Decode<Sqlite>>::decode(raw) {
             Ok(integer) => Value::Int(integer),
-            Err(_) => undecodable(&class, UndecodableReason::OutOfRange),
+            Err(_) => undecodable("INTEGER", UndecodableReason::OutOfRange),
         },
-        "REAL" => match <f64 as Decode<Sqlite>>::decode(raw) {
+        Some(Class::Real) => match <f64 as Decode<Sqlite>>::decode(raw) {
             Ok(real) => Value::Float64(real),
-            Err(_) => undecodable(&class, UndecodableReason::OutOfRange),
+            Err(_) => undecodable("REAL", UndecodableReason::OutOfRange),
         },
         // SQLite does not check that TEXT is UTF-8. Text that is not
         // stays unreadable rather than being repaired into other text.
-        "TEXT" => match <&[u8] as Decode<Sqlite>>::decode(raw) {
+        Some(Class::Text) => match <&[u8] as Decode<Sqlite>>::decode(raw) {
             Ok(bytes) => match std::str::from_utf8(bytes) {
                 Ok(text) => Value::Text(text.to_owned()),
-                Err(_) => undecodable(&class, UndecodableReason::InvalidEncoding),
+                Err(_) => undecodable("TEXT", UndecodableReason::InvalidEncoding),
             },
-            Err(_) => undecodable(&class, UndecodableReason::InvalidEncoding),
+            Err(_) => undecodable("TEXT", UndecodableReason::InvalidEncoding),
         },
-        "BLOB" => match <&[u8] as Decode<Sqlite>>::decode(raw) {
+        Some(Class::Blob) => match <&[u8] as Decode<Sqlite>>::decode(raw) {
             Ok(bytes) => Value::Bytes(bytes.to_vec()),
-            Err(_) => undecodable(&class, UndecodableReason::InvalidEncoding),
+            Err(_) => undecodable("BLOB", UndecodableReason::InvalidEncoding),
         },
-        _ => undecodable(&class, UndecodableReason::UnsupportedType),
+        None => undecodable("", UndecodableReason::UnsupportedType),
     }
+}
+
+#[derive(Clone, Copy)]
+enum Class {
+    Integer,
+    Real,
+    Text,
+    Blob,
+}
+
+fn classify(name: &str) -> Option<Class> {
+    Some(match name {
+        "INTEGER" => Class::Integer,
+        "REAL" => Class::Real,
+        "TEXT" => Class::Text,
+        "BLOB" => Class::Blob,
+        _ => return None,
+    })
 }
 
 fn undecodable(type_name: &str, reason: UndecodableReason) -> Value {

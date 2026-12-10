@@ -479,8 +479,8 @@ public sealed partial class QueryTab : IWorkspaceTab
             : SortedQuery(_statement, columns, sort.Column, sort.Direction == SortDirection.Ascending);
         if (sorted is null)
         {
-            // The close waits for it, since it clears the sets the sort reads.
-            await _work.RunAsync(_ => SortHeldRowsAsync(sort)).ConfigureAwait(true);
+            // The close cancels it and waits for it, since it clears the sets the sort reads.
+            await _work.RunAsync(token => SortHeldRowsAsync(sort, token)).ConfigureAwait(true);
             return;
         }
 
@@ -794,6 +794,8 @@ public sealed partial class QueryTab : IWorkspaceTab
 
             var startedAt = DateTimeOffset.Now;
             var started = Stopwatch.GetTimestamp();
+            // Where the run begins, before a typed USE moves the editor.
+            var ranIn = editor.Database ?? ShownDatabase;
             var settings = _settings();
             _run = editor.Run(sql, RunOptions(settings), cancellationToken);
             await _results.ShowRunAsync(_run, _sort, int.MaxValue, settings.ResultSetsKeptPerRun, cancellationToken)
@@ -810,7 +812,7 @@ public sealed partial class QueryTab : IWorkspaceTab
 
                 if (record)
                 {
-                    ran = Ran(sql, startedAt, Stopwatch.GetElapsedTime(started));
+                    ran = Ran(sql, startedAt, Stopwatch.GetElapsedTime(started), ranIn);
                     ended = Ended(Stopwatch.GetElapsedTime(began));
                     LastFailure = _results.Outcome is QueryOutcome.Failed failed
                         ? new RunFailure(sql, _view.WordError(failed.Error))
@@ -929,6 +931,8 @@ public sealed partial class QueryTab : IWorkspaceTab
             LastFailure = null;
             var startedAt = DateTimeOffset.Now;
             var started = Stopwatch.GetTimestamp();
+            // Where the script begins, before a USE in it moves the editor.
+            var ranIn = editor.Database ?? ShownDatabase;
             var settings = _settings();
             var log = new ScriptLog(text, plan.Batches, plan.Warnings, settings.ResultSetsKeptPerRun);
             _scriptRun = editor.RunScript(
@@ -945,7 +949,7 @@ public sealed partial class QueryTab : IWorkspaceTab
                     _view.ShowErrorPosition(offset);
                 }
 
-                ran = Ran(text, startedAt, Stopwatch.GetElapsedTime(started));
+                ran = Ran(text, startedAt, Stopwatch.GetElapsedTime(started), ranIn);
                 ended = Ended(Stopwatch.GetElapsedTime(began));
                 LastFailure = failure is { Batch: { } batch, Entry: ScriptEntry.Failed failed }
                     && log.Statement(batch) is { } statement
@@ -990,7 +994,7 @@ public sealed partial class QueryTab : IWorkspaceTab
     }
 
     // As the Linux app keeps a run: a timeout is a failure, and a run with no end is not kept.
-    private HistoryRun? Ran(string sql, DateTimeOffset startedAt, TimeSpan waited)
+    private HistoryRun? Ran(string sql, DateTimeOffset startedAt, TimeSpan waited, string? database)
     {
         if (_history is null)
         {
@@ -1013,7 +1017,7 @@ public sealed partial class QueryTab : IWorkspaceTab
 
         // The time the results pane showed, where the core gave one.
         var duration = outcome is QueryOutcome.Completed completed ? completed.Elapsed : waited;
-        return new HistoryRun(sql, startedAt, duration, _results.RowsAffected, kept);
+        return new HistoryRun(sql, startedAt, duration, _results.RowsAffected, kept, database);
     }
 
     // A run with no end, as one whose connection dropped, has no outcome to tell.
@@ -1309,12 +1313,12 @@ public sealed partial class QueryTab : IWorkspaceTab
         }
     }
 
-    private async Task SortHeldRowsAsync(GridSort sort)
+    private async Task SortHeldRowsAsync(GridSort sort, CancellationToken cancellationToken)
     {
         _sorting = true;
         try
         {
-            if (await _results.SortHeldRowsAsync(sort).ConfigureAwait(true))
+            if (await _results.SortHeldRowsAsync(sort, cancellationToken).ConfigureAwait(true))
             {
                 _sort = sort;
                 _view.ShowSortedHeld(_results.ShownRowCount);

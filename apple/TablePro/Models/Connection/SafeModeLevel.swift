@@ -3,7 +3,8 @@
 //  TablePro
 //
 
-import SwiftUI
+import Foundation
+import TableProUIModels
 
 internal enum SafeModeLevel: String, Codable, CaseIterable, Identifiable {
     case silent = "silent"
@@ -33,18 +34,12 @@ internal extension SafeModeLevel {
 
     var id: String { rawValue }
 
+    // The picker's words: the tile, and for the two Ask tiles whether they ask for every statement.
     var displayName: String {
-        switch self {
-        case .silent: return String(localized: "Silent")
-        case .alert: return String(localized: "Alert")
-        case .alertFull: return String(localized: "Alert (Full)")
-        case .safeMode: return String(localized: "Safe Mode")
-        case .safeModeFull: return String(localized: "Safe Mode (Full)")
-        case .readOnly: return String(localized: "Read-Only")
-        }
+        presentation.name(proof: .recent)
     }
 
-    /// Ordered weakest to strongest by what each level actually prevents, not by declaration order.
+    // Weakest to strongest by what each level prevents, not by declaration order.
     var strictness: Int {
         switch self {
         case .silent: return 0
@@ -81,25 +76,9 @@ internal extension SafeModeLevel {
         }
     }
 
-    /// Filled exactly when `appliesToAllQueries`, so the fill says one thing: this level gates
-    /// reads as well as writes. Silent and Read-Only differ by the padlock's shape instead.
+    // The tile's symbol; the name in help and VoiceOver says whether it asks for every statement.
     var iconName: String {
-        switch self {
-        case .silent: return "lock.open"
-        case .alert: return "exclamationmark.triangle"
-        case .alertFull: return "exclamationmark.triangle.fill"
-        case .safeMode: return "lock.shield"
-        case .safeModeFull: return "lock.shield.fill"
-        case .readOnly: return "lock"
-        }
-    }
-
-    var badgeColor: Color {
-        switch self {
-        case .silent: return .secondary
-        case .alert, .alertFull: return .orange
-        case .safeMode, .safeModeFull, .readOnly: return .red
-        }
+        presentation.tile.symbolName(proof: .recent)
     }
 
     static func from(urlInteger value: Int) -> SafeModeLevel? {
@@ -109,5 +88,16 @@ internal extension SafeModeLevel {
         case 2: return .readOnly
         default: return nil
         }
+    }
+}
+
+// The picker's choice for each level: the stored values are the presentation's, one to one.
+internal extension SafeModeLevel {
+    var presentation: SafeModePresentation {
+        SafeModePresentation(storedValue: rawValue)
+    }
+
+    init(_ presentation: SafeModePresentation) {
+        self = SafeModeLevel(rawValue: presentation.storedValue) ?? .readOnly
     }
 }

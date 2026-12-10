@@ -13,8 +13,8 @@ use tablepro_ffi::{
     ColumnSort, CombinatorTag, Core, CoreError, DatabaseSession, FileOpenRequest, FilterOpTag, FilterRuleArg,
     FilterValueArg, FollowedReference, HostConfig, HostSecretError, HostSecrets, ObjectEntry, ObjectKindTag,
     ObjectScopeArg, ProfileKindTag, ReferenceRefusal, RowEstimate, RowReferenceChoice, RunEvent, RunListener,
-    RunOutcome, RunSettings, SecretDeletionTag, SecretItemTag, SecretKindTag, TableFilterArg, TableName, TablePageRead,
-    TransactionStateTag, TruncationTag,
+    RunOutcome, RunSettings, SecretDeletionTag, SecretItemTag, SecretKindTag, ServerKind, TableFilterArg, TableName,
+    TablePageRead, TransactionStateTag, TruncationTag,
 };
 
 struct NoSecrets;
@@ -315,6 +315,51 @@ async fn a_tables_info_has_its_estimate_and_its_size_but_sqlite_keeps_no_comment
     if let (Some(data), Some(index), Some(total)) = (info.data_bytes, info.index_bytes, info.total_bytes) {
         assert_eq!(total, data + index);
     }
+}
+
+#[tokio::test]
+async fn a_file_engine_names_the_library_it_runs_on_in_this_process() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, sqlite) = fixture(dir.path(), PEOPLE).await;
+    let duckdb = core
+        .open_file(
+            FileOpenRequest {
+                path: dir.path().join("browse.duckdb").display().to_string(),
+                driver_id: Some("duckdb".to_owned()),
+                read_only: false,
+                create: true,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+
+    let sqlite_server = sqlite.server().unwrap();
+    let duckdb_server = duckdb.server().unwrap();
+    sqlite.close().await.unwrap();
+    duckdb.close().await.unwrap();
+
+    assert_eq!(sqlite_server.product, "SQLite");
+    assert_eq!(sqlite_server.kind, ServerKind::Library);
+    assert!(
+        sqlite_server
+            .version
+            .as_deref()
+            .is_some_and(|version| version.starts_with("3.")),
+        "{sqlite_server:?}"
+    );
+    assert_eq!(sqlite_server.report, None);
+    assert_eq!(duckdb_server.product, "DuckDB");
+    assert_eq!(duckdb_server.kind, ServerKind::Library);
+    assert!(
+        duckdb_server
+            .version
+            .as_deref()
+            .is_some_and(|version| version.starts_with(|first: char| first.is_ascii_digit())),
+        "the v stayed: {duckdb_server:?}"
+    );
+    assert_eq!(duckdb_server.report, None, "{duckdb_server:?}");
+    assert_eq!(sqlite.server(), None, "a closed session kept its server");
 }
 
 #[tokio::test]
@@ -699,7 +744,7 @@ async fn a_null_part_leads_nowhere_an_empty_text_is_a_value_and_a_sorted_set_rea
             .is_empty()
     );
     // Descending by id, so the sorted set's first row is the last one read.
-    let sorted = children.sorted(0, false).unwrap();
+    let sorted = children.sorted(0, false, None).await.unwrap();
     let first = keys.row_references(sorted.clone(), 0, None).unwrap();
     let (_, filter) = filter_of(followed(&keys, sorted, 0, &first.referenced[0])).unwrap();
     assert_eq!(filter.rules[0], rule("code", FilterOpTag::Eq, Some("")));

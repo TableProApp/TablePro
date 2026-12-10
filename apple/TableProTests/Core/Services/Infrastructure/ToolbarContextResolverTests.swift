@@ -8,50 +8,48 @@ import AppKit
 import Testing
 
 struct ToolbarContextResolverTests {
-    /// `TabType` is not `CaseIterable`, so the list is written out. A ninth kind fails the
-    /// exhaustive switch in the resolver before it can fail here.
+    // `TabType` is not `CaseIterable`; a new kind fails the exhaustive switches in the resolver first.
     private static let tabKinds: [TabType] = [
-        .query, .table, .createTable, .erDiagram, .serverDashboard, .usersRoles, .insights, .objectSource,
+        .query, .table, .createTable, .erDiagram, .serverDashboard, .usersRoles, .insights, .tableHealth,
+        .objectSource, .versionHistory, .tableListing, .routineDebug, .liveMessages,
     ]
 
-    private static let panes: [ConnectionWindowPane] = [
-        .connecting, .unavailable(.notConnected), .content, .empty,
-    ]
-
-    /// The hit targets in the default set: one sidebar toggle, the centred pair, the three content
-    /// commands, Safe Mode and the trailing-pane toggle. Spacers and tracking separators take no
-    /// click and are not counted.
-    private static let defaultHitTargets: [NSToolbarItem.Identifier] = [
+    // The default items that take a click. Spaces and tracking separators are not counted.
+    private static let defaultItems: [NSToolbarItem.Identifier] = [
         .toggleSidebar,
-        MainWindowToolbar.connection,
-        MainWindowToolbar.database,
-        MainWindowToolbar.refresh,
+        MainWindowToolbar.backForwardGroup,
+        MainWindowToolbar.activity,
+        MainWindowToolbar.newTab,
+        MainWindowToolbar.filter,
+        MainWindowToolbar.addRow,
+        MainWindowToolbar.viewSwitcher,
         MainWindowToolbar.saveChanges,
-        MainWindowToolbar.actions,
-        MainWindowToolbar.safeMode,
+        MainWindowToolbar.stop,
+        MainWindowToolbar.run,
         MainWindowToolbar.inspector,
     ]
 
     private static func context(
         tabKind: TabType? = .table,
         resultsMode: ResultsViewMode? = .data,
-        contentMode: ConnectionWorkspaceContentMode = .browse,
-        pane: ConnectionWindowPane = .content,
-        isFileBased: Bool = false,
-        supportsContainerSwitching: Bool = true,
-        isAIEnabled: Bool = true
+        isConnected: Bool = true,
+        pendingChange: PendingChangeKind? = nil,
+        hasQueryText: Bool = false,
+        isQueryExecuting: Bool = false,
+        isQueryStoppable: Bool = false,
+        acceptsNewRows: Bool = false
     ) -> ToolbarContext {
         ToolbarContext(
             tabKind: tabKind,
             resultsMode: resultsMode,
-            contentMode: contentMode,
-            pane: pane,
-            isConnected: pane == .content,
+            isConnected: isConnected,
             hasSelectedWorkspace: true,
-            canToggleTrailingPane: pane == .content,
-            isFileBased: isFileBased,
-            supportsContainerSwitching: supportsContainerSwitching,
-            isAIEnabled: isAIEnabled
+            canToggleTrailingPane: isConnected,
+            pendingChange: pendingChange,
+            hasQueryText: hasQueryText,
+            isQueryExecuting: isQueryExecuting,
+            isQueryStoppable: isQueryStoppable,
+            acceptsNewRows: acceptsNewRows
         )
     }
 
@@ -59,74 +57,107 @@ struct ToolbarContextResolverTests {
         ToolbarContextResolver.visibility(for: context.visibilityKey).hidden
     }
 
-    /// Every context the window can reach, as far as the item set is concerned.
     private static var everyContext: [ToolbarContext] {
         var contexts: [ToolbarContext] = []
         for tabKind in tabKinds + [nil] {
-            for contentMode in ConnectionWorkspaceContentMode.allCases {
-                for pane in panes {
-                    for isFileBased in [true, false] {
-                        for supportsContainerSwitching in [true, false] {
-                            contexts.append(
-                                context(
-                                    tabKind: tabKind,
-                                    contentMode: contentMode,
-                                    pane: pane,
-                                    isFileBased: isFileBased,
-                                    supportsContainerSwitching: supportsContainerSwitching
-                                )
-                            )
-                        }
-                    }
-                }
+            for isConnected in [true, false] {
+                contexts.append(context(tabKind: tabKind, isConnected: isConnected))
             }
         }
         return contexts
     }
 
     private static func visibleCount(_ context: ToolbarContext) -> Int {
-        let hiddenSet = Self.hidden(context)
-        return defaultHitTargets.filter { !hiddenSet.contains($0) }.count
+        let hiddenSet = hidden(context)
+        return defaultItems.filter { !hiddenSet.contains($0) }.count
     }
 
-    // MARK: - The ceiling
+    private static func enabled(_ identifier: NSToolbarItem.Identifier, _ context: ToolbarContext) -> Bool {
+        ToolbarContextResolver.isEnabled(identifier, context: context)
+    }
 
-    /// The whole point of the revamp: no context may put more than eight things to click in the
-    /// titlebar. The guard test this replaces counted identifiers rather than hit targets, which is
-    /// how a two-segment control was added to a full titlebar and passed.
-    @Test("No reachable context exceeds eight hit targets")
-    func hitTargetCeiling() {
-        for tabKind in Self.tabKinds + [nil] {
-            for contentMode in ConnectionWorkspaceContentMode.allCases {
-                for pane in Self.panes {
-                    for isFileBased in [true, false] {
-                        let context = Self.context(
-                            tabKind: tabKind,
-                            contentMode: contentMode,
-                            pane: pane,
-                            isFileBased: isFileBased
-                        )
-                        #expect(Self.visibleCount(context) <= 8)
-                    }
-                }
-            }
+    // MARK: - The item set
+
+    // Sidebar, Back and Forward, the activity area, New Tab, Filter, Add Row, the view switcher, Save, Stop, Run and the
+    // inspector.
+    @Test("The default set is the IA's, in order, with no Actions pull-down")
+    func defaultSetIsTheIAs() {
+        var unclickable: Set<NSToolbarItem.Identifier> = [.flexibleSpace, .space, .sidebarTrackingSeparator]
+        if #available(macOS 14.0, *) {
+            unclickable.insert(.inspectorTrackingSeparator)
+        }
+        let clickable = MainWindowToolbar.defaultItemIdentifiers.filter { !unclickable.contains($0) }
+        #expect(clickable == Self.defaultItems)
+    }
+
+    @Test("A query tab shows the whole set but Filter and Add Row, and Save only with something to save")
+    func queryTabShowsEverything() {
+        #expect(Self.visibleCount(Self.context(tabKind: .query)) == 8)
+        #expect(Self.visibleCount(Self.context(tabKind: .query, pendingChange: .file)) == 9)
+        #expect(Self.hidden(Self.context(tabKind: .query)).contains(MainWindowToolbar.filter))
+        #expect(Self.hidden(Self.context(tabKind: .query, acceptsNewRows: true)).contains(MainWindowToolbar.addRow))
+    }
+
+    @Test("A table tab has Filter and no Run and Stop, Add Row when it takes rows, and Save only with something to save")
+    func tableTabShowsItsSet() {
+        #expect(Self.visibleCount(Self.context(tabKind: .table)) == 7)
+        #expect(Self.visibleCount(Self.context(tabKind: .table, acceptsNewRows: true)) == 8)
+        #expect(Self.visibleCount(Self.context(tabKind: .table, pendingChange: .data, acceptsNewRows: true)) == 9)
+        #expect(!Self.hidden(Self.context(tabKind: .table)).contains(MainWindowToolbar.filter))
+    }
+
+    @Test("Add Row stands on a table tab that takes new rows and nowhere else", arguments: tabKinds + [nil])
+    func addRowFollowsTheEditableTable(tabKind: TabType?) {
+        for accepts in [true, false] {
+            let hidden = Self.hidden(Self.context(tabKind: tabKind, acceptsNewRows: accepts))
+            #expect(hidden.contains(MainWindowToolbar.addRow) == !(tabKind == .table && accepts))
         }
     }
 
-    @Test("Agent mode shows six")
-    func agentModeShowsSix() {
-        #expect(Self.visibleCount(Self.context(contentMode: .agent)) == 6)
+    // The tab bar shows only from a second tab, so with none or one this is the one control on screen that opens a tab.
+    @Test("New Tab stands with no tab, one tab, and every kind of tab")
+    func newTabIsAlwaysOnScreen() {
+        for context in Self.everyContext {
+            #expect(!Self.hidden(context).contains(MainWindowToolbar.newTab))
+        }
+        #expect(Self.enabled(MainWindowToolbar.newTab, Self.context(tabKind: nil)))
+        #expect(!Self.enabled(MainWindowToolbar.newTab, Self.context(tabKind: nil, isConnected: false)))
     }
 
-    @Test("A file-based connection drops the container capsule")
-    func fileBasedShowsSeven() {
-        #expect(Self.visibleCount(Self.context(isFileBased: true)) == 7)
+    // A load, a save or a switch to Structure only dims it, so the toolbar never moves under the pointer.
+    @Test("Add Row dims for what comes and goes and keeps its place")
+    func addRowDimsForTransientState() {
+        let ready = ToolbarContext(
+            tabKind: .table, resultsMode: .data, isConnected: true, hasSelectedWorkspace: true, canAddRow: true,
+            acceptsNewRows: true
+        )
+        let busy = ToolbarContext(
+            tabKind: .table, resultsMode: .data, isConnected: true, hasSelectedWorkspace: true, canAddRow: false,
+            acceptsNewRows: true
+        )
+        #expect(Self.hidden(ready) == Self.hidden(busy))
+        #expect(!Self.hidden(busy).contains(MainWindowToolbar.addRow))
+        #expect(Self.enabled(MainWindowToolbar.addRow, ready))
+        #expect(!Self.enabled(MainWindowToolbar.addRow, busy))
     }
 
-    // MARK: - What may be hidden
+    @Test("Filter stands on a table tab and nowhere else", arguments: tabKinds + [nil])
+    func filterFollowsTheTableTab(tabKind: TabType?) {
+        #expect(Self.hidden(Self.context(tabKind: tabKind)).contains(MainWindowToolbar.filter) == (tabKind != .table))
+    }
 
-    /// An item the user dragged in from the customization palette is opt-in, so it stays where they
-    /// put it and dims. Only the default set may be taken off screen.
+    // The View menu's rule for Show Filter Bar: a mode without rows dims the item rather than moving the toolbar.
+    @Test("Filter is live only where the table's rows can be filtered")
+    func filterEnablementFollowsTheRowModes() {
+        #expect(Self.enabled(MainWindowToolbar.filter, Self.context(tabKind: .table, resultsMode: .data)))
+        #expect(Self.enabled(MainWindowToolbar.filter, Self.context(tabKind: .table, resultsMode: .json)))
+        #expect(!Self.enabled(MainWindowToolbar.filter, Self.context(tabKind: .table, resultsMode: .structure)))
+        #expect(!Self.enabled(MainWindowToolbar.filter, Self.context(tabKind: .table, resultsMode: .chart)))
+        #expect(!Self.enabled(MainWindowToolbar.filter, Self.context(tabKind: .table, isConnected: false)))
+        #expect(!Self.enabled(MainWindowToolbar.filter, Self.context(tabKind: .query)))
+    }
+
+    // An item the user dragged in from the palette is opt-in, so it stays where they put it and dims.
     @Test("The hidden set never reaches past the default set")
     func hiddenStaysInsideTheDefaultSet() {
         for context in Self.everyContext {
@@ -134,22 +165,17 @@ struct ToolbarContextResolverTests {
         }
     }
 
-    /// The other half of the same rule, stated against the list a user actually drags from. With
-    /// the intersection inside the resolver this holds for any context a later change invents,
-    /// not only for the three items the contexts name today.
     @Test("An item only the palette offers is never hidden")
     func paletteOnlyItemsAreNeverHidden() {
         let paletteOnly = Set(MainWindowToolbar.allowedItemIdentifiers)
             .subtracting(MainWindowToolbar.defaultItemIdentifiers)
-        #expect(!paletteOnly.isEmpty)
+        #expect(paletteOnly.contains(MainWindowToolbar.refresh))
         for context in Self.everyContext {
             #expect(Self.hidden(context).isDisjoint(with: paletteOnly))
         }
     }
 
-    /// Spaces and tracking separators are in the hideable set, because it is the default list and
-    /// filtering them out by prefix would take the two pane toggles with them. A context has no
-    /// reason to name one, and hiding a tracking separator would unhook the titlebar from a pane.
+    // Hiding a tracking separator would unhook the titlebar from a pane.
     @Test("No context hides a space or a tracking separator")
     func spacesAreNeverHidden() {
         var spaces: Set<NSToolbarItem.Identifier> = [.flexibleSpace, .space, .sidebarTrackingSeparator]
@@ -161,17 +187,14 @@ struct ToolbarContextResolverTests {
         }
     }
 
-    /// The window's own identity, the pull-down that carries everything displaced, the control that
-    /// says whether a keystroke can reach a live table, and the two pane toggles. None of these has
-    /// a context in which it means nothing, and the connection capsule is also what Switch
-    /// Connection presents from.
-    @Test("The permanent controls are never hidden")
-    func permanentControlsAreNeverHidden() {
+    // The activity area is where a connection that went away says so, and where Safe Mode is set.
+    @Test("The window's own items are never hidden")
+    func permanentItemsAreNeverHidden() {
         let permanent: Set<NSToolbarItem.Identifier> = [
             .toggleSidebar,
-            MainWindowToolbar.connection,
-            MainWindowToolbar.actions,
-            MainWindowToolbar.safeMode,
+            MainWindowToolbar.backForwardGroup,
+            MainWindowToolbar.activity,
+            MainWindowToolbar.newTab,
             MainWindowToolbar.inspector,
         ]
         for context in Self.everyContext {
@@ -179,28 +202,28 @@ struct ToolbarContextResolverTests {
         }
     }
 
+    @Test("Run and Stop stand on a query tab and nowhere else", arguments: tabKinds + [nil])
+    func runAndStopFollowTheQueryTab(tabKind: TabType?) {
+        let hidden = Self.hidden(Self.context(tabKind: tabKind))
+        #expect(hidden.contains(MainWindowToolbar.run) == (tabKind != .query))
+        #expect(hidden.contains(MainWindowToolbar.stop) == (tabKind != .query))
+    }
+
+    @Test("The view switcher stands where the tab kind has result views", arguments: tabKinds + [nil])
+    func viewSwitcherFollowsTheTabKind(tabKind: TabType?) {
+        let offersViews = tabKind == .table || tabKind == .query
+        #expect(Self.hidden(Self.context(tabKind: tabKind)).contains(MainWindowToolbar.viewSwitcher) == !offersViews)
+    }
+
     // MARK: - The anti-reflow rule
 
-    /// `isHidden` is written only from the slow-moving subset, so the item set can change on a tab
-    /// switch, a mode switch or a connection switch and on nothing else. A keystroke in a cell
-    /// editor builds the key, compares it and moves nothing.
-    @Test("Visibility ignores everything transient")
+    // A keystroke or a run starting builds the key, compares it and moves nothing.
+    @Test("Visibility ignores everything transient but whether a change is staged")
     func visibilityIgnoresTransientState() {
-        let quiet = ToolbarContext(
-            tabKind: .table,
-            resultsMode: .data,
-            contentMode: .browse,
-            pane: .content,
-            isConnected: true,
-            hasSelectedWorkspace: true,
-            canToggleTrailingPane: true,
-            supportsContainerSwitching: true
-        )
+        let quiet = Self.context(tabKind: .query, pendingChange: .file)
         let busy = ToolbarContext(
-            tabKind: .table,
+            tabKind: .query,
             resultsMode: .data,
-            contentMode: .browse,
-            pane: .connecting,
             isConnected: false,
             hasSelectedWorkspace: true,
             canToggleTrailingPane: false,
@@ -211,30 +234,43 @@ struct ToolbarContextResolverTests {
             canRestorePreviousValues: true,
             canNavigateBack: true,
             canNavigateForward: true,
-            supportsContainerSwitching: true
+            hasQueryText: true,
+            isQueryExecuting: true,
+            isQueryStoppable: true
         )
 
         #expect(quiet.visibilityKey == busy.visibilityKey)
         #expect(Self.hidden(quiet) == Self.hidden(busy))
     }
 
-    /// The whole context and the key the toolbar builds on its own have to carry the same eight
-    /// facts, or a context built for enablement would disagree with the shape it is drawn over.
+    @Test("A staged change brings in the commit control and moves nothing else", arguments: [TabType.query, .table, .usersRoles])
+    func stagedChangeShowsOnlySave(tabKind: TabType) {
+        let idle = Self.hidden(Self.context(tabKind: tabKind))
+        let staged = Self.hidden(Self.context(tabKind: tabKind, pendingChange: .data))
+        #expect(idle.subtracting(staged) == [MainWindowToolbar.saveChanges])
+        #expect(staged.isSubset(of: idle))
+    }
+
+    // Its pending change rises and falls with every keystroke, which would move the toolbar as the user typed.
+    @Test("Create Table keeps its commit control whether or not it can commit yet")
+    func createTableNeverMovesSave() {
+        let draft = Self.context(tabKind: .createTable)
+        let ready = Self.context(tabKind: .createTable, pendingChange: .createTable)
+        #expect(Self.hidden(draft) == Self.hidden(ready))
+        #expect(!Self.hidden(draft).contains(MainWindowToolbar.saveChanges))
+    }
+
     @Test("A context built over a key carries that key back")
     func contextOverAKeyRoundTrips() {
         let key = ToolbarContext.VisibilityKey(
             tabKind: .createTable,
             resultsMode: .structure,
-            contentMode: .agent,
-            isFileBased: true,
-            supportsContainerSwitching: false,
             supportsImport: true,
-            supportsServerDashboard: true,
-            isAIEnabled: true
+            acceptsNewRows: true,
+            hasPendingChange: true
         )
         let context = ToolbarContext(
             key: key,
-            pane: .content,
             isConnected: true,
             hasSelectedWorkspace: true,
             canToggleTrailingPane: true,
@@ -244,17 +280,25 @@ struct ToolbarContextResolverTests {
             canAddRow: false,
             canRestorePreviousValues: false,
             canNavigateBack: false,
-            canNavigateForward: false
+            canNavigateForward: false,
+            hasQueryText: true,
+            isQueryExecuting: true,
+            isQueryStoppable: true
         )
 
         #expect(context.visibilityKey == key)
         #expect(context.pendingChange == .createTable)
+        #expect(context.hasQueryText && context.isQueryExecuting && context.isQueryStoppable)
+    }
+
+    @Test("The results mode never moves an item", arguments: ResultsViewMode.allCases)
+    func resultsModeNeverMovesAnything(mode: ResultsViewMode) {
+        #expect(Self.hidden(Self.context(resultsMode: mode)) == Self.hidden(Self.context(resultsMode: .data)))
     }
 
     // MARK: - The commit verb
 
-    /// The verb comes from the tab kind, never from what is staged, so an edit that makes a
-    /// definition valid or invalid cannot relabel the control and reflow a labelled titlebar.
+    // From the tab kind, never from what is staged, so a definition turning valid cannot relabel the control.
     @Test("The commit verb follows the tab kind", arguments: tabKinds + [nil])
     func commitVerbFollowsTheTabKind(tabKind: TabType?) {
         let expected: String
@@ -269,31 +313,43 @@ struct ToolbarContextResolverTests {
         #expect(ToolbarContextResolver.commitVerb(for: tabKind) == expected)
     }
 
-    /// Three verbs for three different commits. Two kinds sharing one would have the control offer
-    /// to save a definition that is about to be created.
     @Test("The three commit verbs are distinct")
     func commitVerbsAreDistinct() {
         let verbs = Set([TabType.table, .createTable, .usersRoles].map { ToolbarContextResolver.commitVerb(for: $0) })
         #expect(verbs.count == 3)
     }
 
-    // MARK: - Per-kind sets
-
-    @Test("An unsaved definition has nothing to reload")
-    func createTableHidesRefresh() {
-        let hidden = Self.hidden(Self.context(tabKind: .createTable))
-        #expect(hidden.contains(MainWindowToolbar.refresh))
-        #expect(hidden.contains(MainWindowToolbar.saveChanges) == false)
+    @Test("Save counts what it writes, and falls back to its verb with no count", arguments: [
+        (nil as Int?, "Save Changes"),
+        (0, "Save Changes"),
+        (1, "Save 1 Change"),
+        (2, "Save 2 Changes"),
+        (42, "Save 42 Changes"),
+    ])
+    func saveTitleCountsChanges(count: Int?, expected: String) {
+        #expect(ToolbarContextResolver.commitTitle(for: .table, changeCount: count) == expected)
+        #expect(ToolbarContextResolver.commitTitle(for: nil, changeCount: count) == expected)
     }
 
-    @Test(
-        "The three kinds that can never stage a change lose the commit control",
-        arguments: [TabType.serverDashboard, .insights, .objectSource]
-    )
+    // Each commits one thing, so a count there would be a number the reader cannot match to anything.
+    @Test("Create Table and Apply Changes keep their verb whatever the count", arguments: [TabType.createTable, .usersRoles])
+    func otherVerbsTakeNoCount(tabKind: TabType) {
+        #expect(ToolbarContextResolver.commitTitle(for: tabKind, changeCount: 3) == ToolbarContextResolver.commitVerb(for: tabKind))
+    }
+
+    // MARK: - Per-kind sets
+
+    @Test("An unsaved definition keeps its commit control")
+    func createTableKeepsSaveChanges() {
+        #expect(Self.hidden(Self.context(tabKind: .createTable)).contains(MainWindowToolbar.saveChanges) == false)
+    }
+
+    @Test("The kinds that can never stage a change lose the commit control", arguments: [
+        TabType.serverDashboard, .insights, .tableHealth, .objectSource, .versionHistory, .tableListing,
+        .routineDebug, .liveMessages,
+    ])
     func readOnlyKindsHideSaveChanges(tabKind: TabType) {
-        let hidden = Self.hidden(Self.context(tabKind: tabKind))
-        #expect(hidden.contains(MainWindowToolbar.saveChanges))
-        #expect(hidden.contains(MainWindowToolbar.refresh) == false)
+        #expect(Self.hidden(Self.context(tabKind: tabKind)).contains(MainWindowToolbar.saveChanges))
     }
 
     @Test("A type's tab stages changes, so it keeps the commit control other object tabs lose")
@@ -301,169 +357,200 @@ struct ToolbarContextResolverTests {
         let typeTab = ToolbarContext(
             tabKind: .objectSource,
             resultsMode: nil,
-            pane: .content,
             isConnected: true,
             hasSelectedWorkspace: true,
+            pendingChange: .structure,
             stagesObjectChanges: true
         )
         #expect(Self.hidden(typeTab).contains(MainWindowToolbar.saveChanges) == false)
         #expect(typeTab.visibilityKey.stagesObjectChanges)
     }
 
-    @Test("The four kinds that can stage a change keep both content commands", arguments: [
-        TabType.query, .table, .usersRoles, .erDiagram,
+    @Test("The kinds that can stage a change show the commit control while one is staged", arguments: [
+        TabType.query, .table, .createTable, .usersRoles, .erDiagram,
     ])
-    func editableKindsKeepBoth(tabKind: TabType) {
+    func editableKindsKeepSaveChanges(tabKind: TabType) {
+        let staged = Self.context(tabKind: tabKind, pendingChange: .data)
+        #expect(Self.hidden(staged).contains(MainWindowToolbar.saveChanges) == false)
+    }
+
+    @Test("With nothing staged the commit control leaves every kind but Create Table", arguments: tabKinds + [nil])
+    func nothingStagedHidesSaveChanges(tabKind: TabType?) {
         let hidden = Self.hidden(Self.context(tabKind: tabKind))
-        #expect(hidden.contains(MainWindowToolbar.saveChanges) == false)
-        #expect(hidden.contains(MainWindowToolbar.refresh) == false)
+        #expect(hidden.contains(MainWindowToolbar.saveChanges) == (tabKind != .createTable))
     }
 
-    @Test("Agent mode has no grid to reload and nothing mounted to commit")
-    func agentModeHidesBothContentCommands() {
-        let hidden = Self.hidden(Self.context(contentMode: .agent))
-        #expect(hidden.contains(MainWindowToolbar.refresh))
-        #expect(hidden.contains(MainWindowToolbar.saveChanges))
-    }
-
-    @Test("A window with no selected tab keeps the full set")
-    func noSelectedTabKeepsEverything() {
-        #expect(Self.hidden(Self.context(tabKind: nil)).isEmpty)
-    }
-
-    @Test("The results mode never moves an item", arguments: ResultsViewMode.allCases)
-    func resultsModeNeverMovesAnything(mode: ResultsViewMode) {
+    @Test("A window with no selected tab keeps only the items that need none")
+    func noSelectedTabHidesTheTabCommands() {
         #expect(
-            Self.hidden(Self.context(resultsMode: mode))
-                == Self.hidden(Self.context(resultsMode: .data))
+            Self.hidden(Self.context(tabKind: nil)) == [
+                MainWindowToolbar.viewSwitcher, MainWindowToolbar.run, MainWindowToolbar.stop, MainWindowToolbar.filter,
+                MainWindowToolbar.addRow, MainWindowToolbar.saveChanges,
+            ]
         )
     }
 
-    @Test("The container capsule goes when the engine has nothing to switch to")
-    func containerCapsuleVisibility() {
+    // MARK: - The prominent action
+
+    @Test("Run is the prominent action on a query tab with nothing staged")
+    func runIsProminentOnAQueryTab() {
+        #expect(ToolbarContextResolver.prominentItem(for: Self.context(tabKind: .query)) == MainWindowToolbar.run)
+    }
+
+    @Test("Staged changes take the prominent slot from Run", arguments: [
+        PendingChangeKind.data, .structure, .principals,
+    ])
+    func stagedChangesTakeTheSlot(change: PendingChangeKind) {
+        let context = Self.context(tabKind: .query, pendingChange: change)
+        #expect(ToolbarContextResolver.prominentItem(for: context) == MainWindowToolbar.saveChanges)
+    }
+
+    // Saving the file is on Command-S either way, and running is what a query tab is for.
+    @Test("A dirty query file leaves Run prominent")
+    func dirtyQueryFileKeepsRun() {
+        let context = Self.context(tabKind: .query, pendingChange: .file)
+        #expect(ToolbarContextResolver.prominentItem(for: context) == MainWindowToolbar.run)
+    }
+
+    @Test("A table with staged edits makes Save prominent, and one without has no prominent action")
+    func tableProminence() {
         #expect(
-            Self.hidden(Self.context(isFileBased: false, supportsContainerSwitching: true))
-                .contains(MainWindowToolbar.database) == false
+            ToolbarContextResolver.prominentItem(for: Self.context(tabKind: .table, pendingChange: .data))
+                == MainWindowToolbar.saveChanges
         )
-        #expect(
-            Self.hidden(Self.context(isFileBased: true, supportsContainerSwitching: true))
-                .contains(MainWindowToolbar.database)
-        )
-        #expect(
-            Self.hidden(Self.context(isFileBased: false, supportsContainerSwitching: false))
-                .contains(MainWindowToolbar.database)
-        )
+        #expect(ToolbarContextResolver.prominentItem(for: Self.context(tabKind: .table)) == nil)
+    }
+
+    // Its pending change rises and falls with every keystroke, which would restyle the control as the user typed.
+    @Test("Create Table keeps its commit verb prominent whether or not it can commit yet")
+    func createTableIsAlwaysProminent() {
+        for change in [PendingChangeKind.createTable, nil] {
+            let context = Self.context(tabKind: .createTable, pendingChange: change)
+            #expect(ToolbarContextResolver.prominentItem(for: context) == MainWindowToolbar.saveChanges)
+        }
+    }
+
+    @Test("Nothing is prominent where there is nothing to do", arguments: [
+        TabType.serverDashboard, .insights, .tableHealth, .erDiagram, .tableListing, .liveMessages,
+    ])
+    func nothingProminentWithoutWork(tabKind: TabType) {
+        #expect(ToolbarContextResolver.prominentItem(for: Self.context(tabKind: tabKind)) == nil)
+    }
+
+    @Test("A window with no tab has no prominent action")
+    func noProminenceWithoutATab() {
+        #expect(ToolbarContextResolver.prominentItem(for: Self.context(tabKind: nil)) == nil)
+    }
+
+    @Test("The prominent action overflows after every other command")
+    func prominentPriorityRanksAboveHigh() {
+        #expect(NSToolbarItem.VisibilityPriority.prominent.rawValue > NSToolbarItem.VisibilityPriority.high.rawValue)
+        #expect(NSToolbarItem.VisibilityPriority.prominent.rawValue < NSToolbarItem.VisibilityPriority.user.rawValue)
     }
 
     // MARK: - Enablement
 
-    /// Switch Connection is the window's command and the route back from a connection that failed,
-    /// so it answers in every phase including the one with no session at all.
-    @Test("Only the connection chooser answers over an empty pane")
-    func emptyPaneDisablesEverythingButTheConnection() {
-        let context = Self.context(pane: .empty)
-        for identifier in Self.defaultHitTargets where identifier != MainWindowToolbar.connection {
-            guard identifier != .toggleSidebar else { continue }
-            #expect(ToolbarContextResolver.isEnabled(identifier, context: context) == false)
+    // The editor bar's rule it replaces: one run at a time, from a connected query tab with something to run.
+    @Test("Run needs a session, a query tab, some text and an idle tab")
+    func runTruthTable() {
+        for tabKind in [TabType.query, .table] {
+            for isConnected in [true, false] {
+                for hasQueryText in [true, false] {
+                    for isQueryExecuting in [true, false] {
+                        let context = Self.context(
+                            tabKind: tabKind,
+                            isConnected: isConnected,
+                            hasQueryText: hasQueryText,
+                            isQueryExecuting: isQueryExecuting
+                        )
+                        let expected = tabKind == .query && isConnected && hasQueryText && !isQueryExecuting
+                        #expect(Self.enabled(MainWindowToolbar.run, context) == expected)
+                    }
+                }
+            }
         }
-        #expect(ToolbarContextResolver.isEnabled(MainWindowToolbar.connection, context: context))
     }
 
-    /// The pull-down offers Switch Connection, Reconnect and Close Connection here, so it is the
-    /// route out of a window whose connection went away.
-    @Test("The pull-down answers while connecting and while unavailable", arguments: [
-        ConnectionWindowPane.connecting, .unavailable(.notConnected),
-    ])
-    func actionsAnswersWithoutASession(pane: ConnectionWindowPane) {
-        #expect(ToolbarContextResolver.isEnabled(MainWindowToolbar.actions, context: Self.context(pane: pane)))
+    // A batch whose COMMIT is on the wire cannot be taken back, so Stop does not offer to.
+    @Test("Stop answers while the tab's run can still be stopped")
+    func stopFollowsTheRun() {
+        #expect(!Self.enabled(MainWindowToolbar.stop, Self.context(tabKind: .query)))
+        #expect(!Self.enabled(MainWindowToolbar.stop, Self.context(tabKind: .query, isQueryExecuting: true)))
+        #expect(Self.enabled(
+            MainWindowToolbar.stop,
+            Self.context(tabKind: .query, isQueryExecuting: true, isQueryStoppable: true)
+        ))
     }
 
-    /// The shipped rule was `connected && !isTableTab`, which enabled the command on the five kinds
-    /// that have no results pane at all and then wrote a collapse flag with no tab-kind guard.
+    @Test("Run and Stop are never both live")
+    func runAndStopAreExclusive() {
+        for isQueryExecuting in [true, false] {
+            for isQueryStoppable in [true, false] {
+                let context = Self.context(
+                    tabKind: .query,
+                    hasQueryText: true,
+                    isQueryExecuting: isQueryExecuting,
+                    isQueryStoppable: isQueryStoppable
+                )
+                #expect(!(Self.enabled(MainWindowToolbar.run, context) && Self.enabled(MainWindowToolbar.stop, context)))
+            }
+        }
+    }
+
+    // A connection that is down still names itself there and offers Safe Mode, so the area answers in every phase.
+    @Test("The activity area and the view switcher answer while a connection is on screen")
+    func activityAnswersWithoutASession() {
+        for identifier in [MainWindowToolbar.activity, MainWindowToolbar.viewSwitcher] {
+            #expect(Self.enabled(identifier, Self.context(isConnected: false)))
+            let empty = ToolbarContext(tabKind: nil, hasSelectedWorkspace: false)
+            #expect(!Self.enabled(identifier, empty))
+        }
+    }
+
+    @Test("A window with no connection answers only for the sidebar")
+    func emptyWindowDisablesEverything() {
+        let context = ToolbarContext(tabKind: nil, hasSelectedWorkspace: false)
+        for identifier in Self.defaultItems where identifier != .toggleSidebar {
+            #expect(!Self.enabled(identifier, context), "\(identifier.rawValue) answered with nothing on screen")
+        }
+    }
+
     @Test("Show Results answers on a query tab and nowhere else", arguments: tabKinds)
     func showResultsIsQueryOnly(tabKind: TabType) {
-        let enabled = ToolbarContextResolver.isEnabled(
-            MainWindowToolbar.results,
-            context: Self.context(tabKind: tabKind)
-        )
-        #expect(enabled == (tabKind == .query))
+        #expect(Self.enabled(MainWindowToolbar.results, Self.context(tabKind: tabKind)) == (tabKind == .query))
     }
 
-    /// The drawer is not mounted in Agent mode, and toggling it there flipped a persisted flag that
-    /// sprang it open on the way back to browsing.
-    @Test("Query History answers while browsing a live session and nowhere else")
-    func queryHistoryGating() {
-        #expect(ToolbarContextResolver.isEnabled(MainWindowToolbar.history, context: Self.context()))
-        #expect(
-            ToolbarContextResolver.isEnabled(
-                MainWindowToolbar.history,
-                context: Self.context(contentMode: .agent)
-            ) == false
-        )
-        #expect(
-            ToolbarContextResolver.isEnabled(
-                MainWindowToolbar.history,
-                context: Self.context(pane: .connecting)
-            ) == false
-        )
-    }
-
-    /// A connection that drops with the pane open must still be able to close it, which is the
-    /// state the old `connected` rule disabled on the app's minimum OS.
+    // A connection that drops with the pane open must still be able to close it.
     @Test("The trailing-pane toggle follows whether the pane can be toggled")
     func trailingPaneToggleFollowsItsOwnRule() {
-        var context = Self.context(pane: .unavailable(.notConnected))
-        #expect(ToolbarContextResolver.isEnabled(MainWindowToolbar.inspector, context: context) == false)
+        #expect(!Self.enabled(MainWindowToolbar.inspector, Self.context(isConnected: false)))
 
-        context = ToolbarContext(
+        let context = ToolbarContext(
             tabKind: .table,
-            contentMode: .browse,
-            pane: .unavailable(.notConnected),
             isConnected: false,
             hasSelectedWorkspace: true,
             canToggleTrailingPane: true
         )
-        #expect(ToolbarContextResolver.isEnabled(MainWindowToolbar.inspector, context: context))
+        #expect(Self.enabled(MainWindowToolbar.inspector, context))
     }
 
-    /// The old switch ended in `default: return true`, so every identifier nobody had thought about
-    /// was live, including over a window with no coordinator and no session.
     @Test("An identifier the toolbar does not vend does not answer")
     func unknownIdentifiersDoNotAnswer() {
-        #expect(
-            ToolbarContextResolver.isEnabled(
-                NSToolbarItem.Identifier("com.TablePro.toolbar.nothingAtAll"),
-                context: Self.context()
-            ) == false
-        )
+        #expect(!Self.enabled(NSToolbarItem.Identifier("com.TablePro.toolbar.nothingAtAll"), Self.context()))
     }
 
     @Test("The commit control answers only over staged work a safe mode allows")
     func commitControlGating() {
-        var context = Self.context()
-        #expect(ToolbarContextResolver.isEnabled(MainWindowToolbar.saveChanges, context: context) == false)
+        #expect(!Self.enabled(MainWindowToolbar.saveChanges, Self.context()))
+        #expect(Self.enabled(MainWindowToolbar.saveChanges, Self.context(pendingChange: .data)))
 
-        context = ToolbarContext(
+        let blocked = ToolbarContext(
             tabKind: .table,
-            contentMode: .browse,
-            pane: .content,
             isConnected: true,
             hasSelectedWorkspace: true,
             pendingChange: .data,
-            supportsContainerSwitching: true
+            blocksAllWrites: true
         )
-        #expect(ToolbarContextResolver.isEnabled(MainWindowToolbar.saveChanges, context: context))
-
-        context = ToolbarContext(
-            tabKind: .table,
-            contentMode: .browse,
-            pane: .content,
-            isConnected: true,
-            hasSelectedWorkspace: true,
-            pendingChange: .data,
-            blocksAllWrites: true,
-            supportsContainerSwitching: true
-        )
-        #expect(ToolbarContextResolver.isEnabled(MainWindowToolbar.saveChanges, context: context) == false)
+        #expect(!Self.enabled(MainWindowToolbar.saveChanges, blocked))
     }
 }

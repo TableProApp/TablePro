@@ -147,15 +147,7 @@ enum DataFileDeleteConfirmation {
     }
 
     static func makeAlert(messageText: String) -> NSAlert {
-        let alert = NSAlert()
-        alert.messageText = messageText
-        alert.alertStyle = .warning
-        AlertHelper.addConfirmAndCancel(
-            to: alert,
-            confirmButton: String(localized: "Delete"),
-            cancelButton: String(localized: "Cancel")
-        )
-        return alert
+        AlertHelper.makeAlert(AlertContent(title: messageText, kind: .loss(String(localized: "Delete"))))
     }
 
     static func confirm(messageText: String, window: NSWindow?, proceed: @escaping @MainActor () -> Void) {

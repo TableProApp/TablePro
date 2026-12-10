@@ -28,6 +28,9 @@ extension SyncProviderCoordinator {
             return .licenseUnverified
         case .signedOut, .notIncluded:
             return .licenseRequired
+        // Only TablePro Sync needs the account's own sign-in; a license key's syncs with iCloud.
+        case .interactiveSignInRequired:
+            return nil
         }
     }
 

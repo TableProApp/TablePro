@@ -310,6 +310,74 @@ struct RowDetailViewModelTests {
         #expect(driver.executedQueries[0].uppercased().hasPrefix("UPDATE"))
     }
 
+    @Test("A confirmed save on a proof level runs only once the device owner authenticates")
+    func proofLevelSaveAsksTheOwner() async {
+        let driver = MockDatabaseDriver()
+        driver.scriptedExecuteResults = [
+            .success(QueryResult(columns: [], rows: [], rowsAffected: 1, executionTime: 0))
+        ]
+        let refused = StubDeviceOwnerAuthenticator(answer: false)
+        let vm = RowDetailViewModel(
+            columns: makeColumns(), rows: makeRows(), initialIndex: 0,
+            table: TableInfo(name: "users"), session: makeSession(driver: driver),
+            columnDetails: makeColumns(), safeModeLevel: { .confirmWritesWithProof },
+            proof: SafeModeProof(authenticator: refused)
+        )
+        vm.startEditing()
+        vm.setEditedValue("Charlie", at: 1)
+        _ = await vm.saveChanges()
+
+        #expect(await vm.executePendingSave() == false)
+        #expect(refused.requests == 1)
+        #expect(driver.executedQueries.isEmpty, "no UPDATE runs without the owner's proof")
+    }
+
+    @Test("A confirmed save on a proof level runs once the owner authenticated")
+    func proofLevelSaveRunsAfterProof() async {
+        let driver = MockDatabaseDriver()
+        driver.scriptedExecuteResults = [
+            .success(QueryResult(columns: [], rows: [], rowsAffected: 1, executionTime: 0))
+        ]
+        let allowed = StubDeviceOwnerAuthenticator(answer: true)
+        let vm = RowDetailViewModel(
+            columns: makeColumns(), rows: makeRows(), initialIndex: 0,
+            table: TableInfo(name: "users"), session: makeSession(driver: driver),
+            columnDetails: makeColumns(), safeModeLevel: { .confirmAllWithProof },
+            proof: SafeModeProof(authenticator: allowed)
+        )
+        vm.startEditing()
+        vm.setEditedValue("Charlie", at: 1)
+        _ = await vm.saveChanges()
+
+        #expect(await vm.executePendingSave() == true)
+        #expect(allowed.requests == 1)
+        #expect(driver.executedQueries.count == 1)
+    }
+
+    @Test("A confirmed save whose connection turns Read-Only during the proof writes nothing")
+    func saveTurnedReadOnlyDuringProof() async {
+        let driver = MockDatabaseDriver()
+        driver.scriptedExecuteResults = [
+            .success(QueryResult(columns: [], rows: [], rowsAffected: 1, executionTime: 0))
+        ]
+        var level = SafeModeLevel.confirmWritesWithProof
+        let allowed = StubDeviceOwnerAuthenticator(answer: true)
+        allowed.whileAsking = { level = .readOnly }
+        let vm = RowDetailViewModel(
+            columns: makeColumns(), rows: makeRows(), initialIndex: 0,
+            table: TableInfo(name: "users"), session: makeSession(driver: driver),
+            columnDetails: makeColumns(), safeModeLevel: { level },
+            proof: SafeModeProof(authenticator: allowed)
+        )
+        vm.startEditing()
+        vm.setEditedValue("Charlie", at: 1)
+        _ = await vm.saveChanges()
+
+        #expect(await vm.executePendingSave() == false)
+        #expect(driver.executedQueries.isEmpty)
+        #expect(vm.operationError?.title == SafeModeProof.readOnlyError.title)
+    }
+
     @Test("saveChanges under readOnly never executes")
     func saveReadOnlyBlocks() async {
         let driver = MockDatabaseDriver()
@@ -489,6 +557,53 @@ struct RowDetailViewModelTests {
         let query = driver.executedQueries.first ?? ""
         #expect(query.contains("`deleted_at` = NULL") || query.contains("\"deleted_at\" = NULL"))
         #expect(!query.contains("''"))
+    }
+
+    @Test("Typing NULL into a date field saves NULL, not the text")
+    func typedNullInDateSavesNull() {
+        let vm = RowDetailViewModel(
+            columns: makeDatedColumns(), rows: makeDatedRows(), initialIndex: 0,
+            columnDetails: makeDatedColumns()
+        )
+        vm.startEditing()
+        vm.setEditedValue("null ", at: 2)
+
+        #expect(vm.writtenValue(at: 2) == nil)
+        #expect(vm.hasUnsavedEdits)
+    }
+
+    @Test("Typing NULL into a text field saves the text, and into a NOT NULL timestamp is no edit")
+    func typedNullFollowsTheColumn() {
+        let vm = RowDetailViewModel(
+            columns: makeDatedColumns(), rows: makeDatedRows(), initialIndex: 0,
+            columnDetails: makeDatedColumns()
+        )
+        vm.startEditing()
+        vm.setEditedValue("NULL", at: 1)
+        vm.setEditedValue("NULL", at: 3)
+
+        #expect(vm.writtenValue(at: 1) == "NULL")
+        #expect(vm.writtenValue(at: 3) == "2023-12-01 09:00:00")
+    }
+
+    @Test("A PostgreSQL enum read with its labels saves NULL for the word NULL, and keeps its value when NOT NULL")
+    func typedNullInALabeledEnum() {
+        let columns = makeColumns() + [
+            ColumnInfo(name: "status", typeName: "USER-DEFINED", ordinalPosition: 2, allowedValues: ["open", "closed"]),
+            ColumnInfo(
+                name: "kind", typeName: "USER-DEFINED", isNullable: false, ordinalPosition: 3, allowedValues: ["a", "b"]
+            )
+        ]
+        let vm = RowDetailViewModel(
+            columns: columns, rows: [Row(cells: [.text("1"), .text("Alice"), .text("open"), .text("a")])],
+            initialIndex: 0, columnDetails: columns
+        )
+        vm.startEditing()
+        vm.setEditedValue("NULL", at: 2)
+        vm.setEditedValue("null", at: 3)
+
+        #expect(vm.writtenValue(at: 2) == nil)
+        #expect(vm.writtenValue(at: 3) == "a")
     }
 
     @Test("Clearing a text field still saves an empty string")

@@ -83,7 +83,7 @@ extension ConnectionEditorStore {
             return .failure(.recordMissing)
         }
 
-        let saving = ConnectionEditorEngine.normalized(draft, traits)
+        let saving = ConnectionEditorEngine.normalized(draft, traits, context)
         let edits = ConnectionEditorEngine.edits(saving, traits, originalTraits: originalTraits, context)
         var record: DatabaseConnection
         let reviewed: DatabaseConnection
@@ -119,6 +119,13 @@ extension ConnectionEditorStore {
             record.sortOrder = ConnectionStorage.nextSortOrder(in: connections, groupId: record.groupId)
             reviewed = record
             plan = ConnectionEditorEngine.secretPlan(saving, traits, originalTraits: originalTraits, context)
+        }
+        // A value read into the form goes back to no item of the connection's: on every attempt the item holds it, or
+        // what a pull left there. One read from the linked SSH profile goes to the connection's own items only while
+        // the library still points where it did at the read.
+        plan.writes.removeAll { write in
+            guard let read = secretReadings[write.item] else { return false }
+            return read.fromConnection || !DialedSecrets.holds(read.reading, storage: storage)
         }
 
         let staged = storage.stagingSecretEdits(
@@ -208,7 +215,7 @@ extension ConnectionEditorStore {
         dirtyBaseline = dirtyFingerprint()
         hasUnsavedChanges = false
         isClosing = true
-        dismissAction?()
+        finishAction?(.saved(connecting: connect))
         services.appEvents.connectionUpdated.send(record.id)
         if connect {
             connectAction(record)
@@ -254,6 +261,21 @@ extension ConnectionEditorStore {
         case .cloudSQLServiceAccountKey: storage.saveCloudSQLProxyServiceAccountKey(value, for: id)
         case .socksPassword: storage.saveSOCKSProxyPassword(value, for: id)
         case .pluginField(let fieldId): storage.savePluginSecureField(value, fieldId: fieldId, for: id)
+        }
+    }
+
+    func storedSecret(_ item: SecretWritePlan.Item, for id: UUID) -> String? {
+        switch item {
+        case .password: storage.loadPassword(for: id)
+        case .sshPassword: storage.loadSSHPassword(for: id)
+        case .sshKeyPassphrase: storage.loadKeyPassphrase(for: id)
+        case .totpSecret: storage.loadTOTPSecret(for: id)
+        case .sslClientKeyPassphrase: storage.loadSSLClientKeyPassphrase(for: id)
+        case .cloudflareTokenId: storage.loadCloudflareTokenId(for: id)
+        case .cloudflareTokenSecret: storage.loadCloudflareTokenSecret(for: id)
+        case .cloudSQLServiceAccountKey: storage.loadCloudSQLProxyServiceAccountKey(for: id)
+        case .socksPassword: storage.loadSOCKSProxyPassword(for: id)
+        case .pluginField(let fieldId): storage.loadPluginSecureField(fieldId: fieldId, for: id)
         }
     }
 
@@ -307,11 +329,6 @@ extension ConnectionEditorStore {
             return
         }
         WindowManager.shared.closeWindow(for: connection.id)
-        if case PluginError.pluginNotInstalled = error {
-            logger.info("Plugin not installed for \(connection.type.rawValue, privacy: .public)")
-            WelcomeRouter.shared.routePluginInstall(connection)
-            return
-        }
         logger.error("Failed to connect: \(error.publicLogShape, privacy: .public)")
         WelcomeRouter.shared.routeError(error, for: connection)
     }

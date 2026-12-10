@@ -2,7 +2,7 @@
 //  StructureAvailabilityTests.swift
 //  TableProTests
 //
-//  Which sections the Definition page lists and which panes the Structure view offers.
+//  Which sections and panes the Structure view offers.
 //
 
 import Foundation
@@ -106,13 +106,24 @@ struct StructureAvailabilityTests {
 
     // MARK: - Panes
 
-    @Test("Definition and DDL are offered on every engine, Definition first")
-    func definitionAndDDLEverywhere() {
+    @Test("Columns and DDL are offered on every engine, Columns first")
+    func columnsAndDDLEverywhere() {
         for type in [DatabaseType.mysql, .postgresql, .redis, .clickhouse] {
             let panes = makeSession(type).availablePanes
-            #expect(panes.first == .definition, "\(type.rawValue)")
+            #expect(panes.first == .columns, "\(type.rawValue)")
             #expect(panes.contains(.ddl), "\(type.rawValue)")
         }
+    }
+
+    @Test("Each section the engine offers is its own item, and a withdrawn one is not")
+    func sectionsAreItems() {
+        let session = makeSession(.mysql)
+        #expect(session.availablePanes.contains(.checkConstraints))
+
+        session.serverSupport = Self.legacyMySQL
+
+        #expect(!session.availablePanes.contains(.checkConstraints))
+        #expect(session.availablePanes.contains(.foreignKeys))
     }
 
     @Test("Triggers follows the engine")
@@ -133,14 +144,15 @@ struct StructureAvailabilityTests {
         session.pane = .parts
         session.serverSupport = Self.legacyMySQL
         #expect(!session.availablePanes.contains(.parts))
-        #expect(session.pane == .definition)
+        #expect(session.pane == .columns)
     }
 
-    @Test("Panes keep one order: Definition, Triggers, DDL, Parts")
+    @Test("Panes keep one order: the sections, then Triggers, DDL, Parts")
     func panesKeepTheirOrder() {
-        #expect(makeSession(.mysql).availablePanes == [.definition, .triggers, .ddl])
+        let mysql = makeSession(.mysql)
+        #expect(mysql.availablePanes == mysql.editor.sections.map(StructurePane.init) + [.triggers, .ddl])
         let clickhouse = makeSession(.clickhouse)
         clickhouse.serverSupport = Self.storageParts
-        #expect(clickhouse.availablePanes == [.definition, .ddl, .parts])
+        #expect(clickhouse.availablePanes == clickhouse.editor.sections.map(StructurePane.init) + [.ddl, .parts])
     }
 }

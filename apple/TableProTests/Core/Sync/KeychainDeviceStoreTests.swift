@@ -77,6 +77,17 @@ private final class FakeDeviceKeychain: DeviceKeychainItems, @unchecked Sendable
             return state.items.removeValue(forKey: Self.identity(query)) == nil ? errSecItemNotFound : errSecSuccess
         }
     }
+
+    func accounts(_ query: [String: Any]) -> (status: OSStatus, accounts: [String]) {
+        state.withLockUnchecked { state in
+            if let failure = state.failure { return (failure, []) }
+            let asked = Self.identity(query)
+            let accounts = state.items.keys
+                .filter { $0.service == asked.service && $0.accessGroup == asked.accessGroup && $0.synchronizable == asked.synchronizable }
+                .map(\.account)
+            return accounts.isEmpty ? (errSecItemNotFound, []) : (errSecSuccess, accounts)
+        }
+    }
 }
 
 struct KeychainDeviceStoreTests {
@@ -192,6 +203,32 @@ struct KeychainDeviceStoreTests {
         #expect(keychain.items.values.first?[kSecValueData as String] as? Data == Data([9]))
     }
 
+    @Test("An account's key items are read back from the Keychain's names, and no other account's, anchor or synced item")
+    func accountItemsComeFromTheNames() throws {
+        let store = store()
+        let mine: [DeviceItemTag] = Self.keys + [.accountKeys(origin: Self.origin, account: "ACCOUNT", av: 4)]
+        let others: [DeviceItemTag] = Self.anchor + [
+            .accountKeys(origin: Self.origin, account: "OTHER", av: 1),
+            .resetKeys(origin: "https://api.tablepro.app/b", account: "ACCOUNT", reset: "RESET")
+        ]
+        #expect(try store.accountItems(origin: Self.origin, account: "ACCOUNT").isEmpty)
+        for item in mine + others {
+            try store.store(item: item, value: Data([1]))
+        }
+        keychain.plant([
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: KeychainDeviceStore.service,
+            kSecAttrAccount as String: KeychainDeviceStore.account(.accountKeys(origin: Self.origin, account: "ACCOUNT", av: 9)),
+            kSecAttrAccessGroup as String: Self.group,
+            kSecAttrSynchronizable as String: true
+        ])
+
+        let listed = try store.accountItems(origin: Self.origin, account: "ACCOUNT")
+
+        #expect(Set(listed.map(KeychainDeviceStore.account)) == Set(mine.map(KeychainDeviceStore.account)))
+        #expect(listed.count == mine.count)
+    }
+
     @Test("A locked Keychain refuses every call, and never reads as a missing item")
     func lockedRefuses() throws {
         let store = store()
@@ -202,6 +239,7 @@ struct KeychainDeviceStoreTests {
         #expect(throws: HostSecretError.Locked) { try store.load(item: item) }
         #expect(throws: HostSecretError.Locked) { try store.store(item: item, value: Data([2])) }
         #expect(throws: HostSecretError.Locked) { try store.delete(item: item) }
+        #expect(throws: HostSecretError.Locked) { try store.accountItems(origin: Self.origin, account: "ACCOUNT") }
     }
 
     @Test("An item the Keychain holds but cannot give is an error, never a missing item")
@@ -244,6 +282,10 @@ struct KeychainDeviceStoreTests {
         try store.delete(item: root)
         #expect(try store.load(item: root) == nil)
         #expect(try store.load(item: key) == Data([3]))
+        let reset = DeviceItemTag.resetKeys(origin: "https://api.tablepro.app", account: "ACCOUNT", reset: "RESET")
+        try store.store(item: reset, value: Data([4]))
+        #expect(try store.accountItems(origin: "https://api.tablepro.app", account: "ACCOUNT").map(KeychainDeviceStore.account)
+            == [KeychainDeviceStore.account(reset)])
 
         try Data("not json".utf8).write(to: file)
         #expect(throws: HostSecretError.Failed(detail: "Keychain error \(errSecDecode)")) { try store.load(item: key) }

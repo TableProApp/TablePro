@@ -76,7 +76,8 @@ final class DataFileWindowController: NSWindowController, NSWindowDelegate, NSTo
         window.toolbar = toolbar
         window.toolbarStyle = .unified
 
-        document.controller.$searchText
+        document.controller.$filterState
+            .map(\.quickSearchText)
             .removeDuplicates()
             .sink { [weak self] text in
                 guard let field = self?.searchItem?.searchField, field.stringValue != text else { return }
@@ -117,7 +118,7 @@ final class DataFileWindowController: NSWindowController, NSWindowDelegate, NSTo
                             action: #selector(DataFileSplitViewController.addRow(_:)))
         case .dataFileDeleteRows:
             return makeItem(itemIdentifier, label: String(localized: "Delete"), symbol: "minus",
-                            action: #selector(DataFileSplitViewController.dataFileDeleteSelectedRows(_:)))
+                            action: #selector(DataFileSplitViewController.deleteSelectedRows(_:)))
         case .dataFileFilters:
             return makeItem(itemIdentifier, label: String(localized: "Filters"), symbol: ToolbarSymbols.filter(),
                             action: #selector(DataFileSplitViewController.toggleFilterBar(_:)))
@@ -164,9 +165,8 @@ final class DataFileWindowController: NSWindowController, NSWindowDelegate, NSTo
     }
 
     @objc private func searchFieldChanged(_ sender: NSSearchField) {
-        guard let controller = dataFileDocument?.controller else { return }
-        controller.searchText = sender.stringValue
-        controller.scheduleQuery()
+        guard let controller = dataFileDocument?.controller, controller.searchText != sender.stringValue else { return }
+        controller.setQuickSearch(sender.stringValue)
     }
 
     private func makeColumnsItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {

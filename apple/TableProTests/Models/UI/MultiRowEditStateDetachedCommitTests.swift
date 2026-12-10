@@ -32,6 +32,12 @@ private final class RecordingStager: InspectorDetachedStaging {
     func stageDetachedInspectorEdit(_ text: String, to target: InspectorDetachedTarget) {
         staged.append((text, target))
     }
+
+    func relocateInspectorRows(_ target: InspectorDetachedTarget) -> InspectorDetachedTarget? { nil }
+
+    func inspectorStagingAvailability(tabId: UUID) -> InspectorStagingAvailability {
+        tabs[tabId] == nil ? .gone : .open
+    }
 }
 
 @MainActor

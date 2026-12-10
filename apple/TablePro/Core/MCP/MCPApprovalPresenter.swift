@@ -18,44 +18,50 @@ protocol MCPApprovalPresenting: Sendable {
     func requestApproval(_ request: MCPApprovalRequest) async -> Bool
 }
 
-/// The native prompt, and the only one: a client that could answer this question in its own
-/// interface could also answer it without asking anyone.
-///
-/// It carries no deadline. The previous shape raced the alert against a 30 second sleep inside a
-/// task group, which could not work: the group cannot propagate the timeout until the uncancellable
-/// modal returns, so the request stayed blocked for as long as the alert was up and the user's
-/// eventual Allow was thrown away and replaced with a timeout error. Whoever sent the request owns
-/// its timeout, which is what the MCP lifecycle says, and an answer is recorded whenever it arrives
-/// so that stepping away costs at most the one call.
+// The native prompt, and the only one: a client that could answer this question in its own interface could also answer
+// it without asking anyone. An approval: Return allows nothing and Don't Allow takes Escape (HIG Alerts: no default
+// button for an alert people must read). It carries no deadline: whoever sent the request owns its timeout, as the MCP
+// lifecycle says, and an answer is recorded whenever it arrives.
 struct MCPApprovalAlertPresenter: MCPApprovalPresenting {
     func requestApproval(_ request: MCPApprovalRequest) async -> Bool {
-        await AlertHelper.runCrossProcessApproval(
-            title: String(localized: "MCP Access Request"),
-            message: Self.message(for: request),
-            confirm: String(localized: "Allow"),
-            cancel: String(localized: "Deny")
-        )
+        await Self.ask(request)
+    }
+
+    @MainActor
+    private static func ask(_ request: MCPApprovalRequest) async -> Bool {
+        let alert = makeAlert(for: request)
+        let response = await AlertHelper.presentRequest(alert)
+        return kind.role(for: response) == .answer(0)
+    }
+
+    static let kind = AlertKind.approval(allow: String(localized: "Allow"), decline: String(localized: "Don’t Allow"))
+
+    @MainActor
+    static func makeAlert(for request: MCPApprovalRequest) -> NSAlert {
+        AlertHelper.makeAlert(AlertContent(title: title(for: request), message: message(for: request), kind: kind))
     }
 
     static let maximumClientLabelLength = 80
 
-    /// A paired client names itself, at any length, and the connection it wants comes after that
-    /// name, so the name is cut short enough for the connection to stay on screen.
+    // A paired client names itself, at any length, and the connection it wants comes after that name, so the name is
+    // cut short enough for the connection to stay on screen.
+    static func title(for request: MCPApprovalRequest) -> String {
+        let connection = LoadableExtensionPrompt.singleLine(request.connectionName)
+        guard let label = request.clientLabel.map(Self.bounded) else {
+            return String(format: String(localized: "Allow an MCP Client to Access “%@”?"), connection)
+        }
+        return String(format: String(localized: "Allow “%1$@” to Access “%2$@”?"), label, connection)
+    }
+
     static func message(for request: MCPApprovalRequest) -> String {
-        let client = request.clientLabel.map(Self.bounded) ?? String(localized: "An MCP client")
-        let opening = String(
-            format: String(localized: "%@ wants to access '%@' (%@)."),
-            client,
-            request.connectionName,
-            request.databaseType
-        )
-        let pointer = String(localized: "Change this in Settings > MCP.")
-        return opening + "\n\n" + Self.consequence(of: request.memory) + " " + pointer
+        let database = String(format: String(localized: "“%1$@” is a %2$@ database."), LoadableExtensionPrompt.singleLine(request.connectionName), request.databaseType)
+        return database + " " + consequence(of: request.memory)
     }
 
     private static func bounded(_ label: String) -> String {
-        guard label.count > maximumClientLabelLength else { return label }
-        return String(label.prefix(maximumClientLabelLength)) + "…"
+        let line = LoadableExtensionPrompt.singleLine(label)
+        guard line.count > maximumClientLabelLength else { return line }
+        return String(line.prefix(maximumClientLabelLength)) + "…"
     }
 
     private static func consequence(of memory: MCPApprovalMemory) -> String {
@@ -63,7 +69,7 @@ struct MCPApprovalAlertPresenter: MCPApprovalPresenting {
         case .thisRequestOnly:
             return String(localized: "Allowing covers this request only.")
         case .untilRevoked:
-            return String(localized: "Allowing is remembered for this client until you revoke it.")
+            return String(localized: "Allowing is remembered for this client until you revoke it in Settings.")
         }
     }
 }

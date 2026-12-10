@@ -15,7 +15,7 @@ use crate::recovery::{RecoveryKey, blob_aad};
 use crate::state_mac::{StateSnapshot, state_mac, state_mac_input};
 use crate::words::{EFF_LARGE_SHA256, word_indexes, words};
 
-const LABELS: [Label; 22] = [
+const LABELS: [Label; 25] = [
     Label::RecoveryChecksum,
     Label::Identity,
     Label::RecoveryWrap,
@@ -34,6 +34,9 @@ const LABELS: [Label; 22] = [
     Label::Envelope,
     Label::HistoryKey,
     Label::History,
+    Label::RecordKey,
+    Label::Record,
+    Label::RecordId,
     Label::SasCommit,
     Label::Sas,
     Label::Fingerprint,

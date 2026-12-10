@@ -3,6 +3,7 @@ import TableProPluginKit
 
 struct PrincipalListPane: View {
     @ObservedObject var viewModel: UsersRolesViewModel
+    let onDrop: (Set<PluginPrincipalRef>) -> Void
 
     @State private var sortOrder = [KeyPathComparator(\PrincipalRow.sortName)]
 
@@ -37,7 +38,7 @@ struct PrincipalListPane: View {
                     addIdentifier: "usersroles-add",
                     removeIdentifier: "usersroles-remove",
                     onAdd: { viewModel.activeSheet = .create },
-                    onRemove: { Task { await viewModel.requestDrop(viewModel.selectedRefs) } }
+                    onRemove: { onDrop(viewModel.selectedRefs) }
                 )
             }
             .paneBarBackground(Color(nsColor: .controlBackgroundColor))
@@ -50,23 +51,20 @@ struct PrincipalListPane: View {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let error = viewModel.loadError {
-            EmptyStateView(
-                icon: "exclamationmark.triangle",
-                title: String(localized: "Unable to Load Users and Roles"),
-                description: error,
-                actionTitle: String(localized: "Retry"),
-                action: { Task { await viewModel.load(forceReload: true) } }
-            )
+            StatePane(.failed(PaneState.Failure(
+                title: String(localized: "Couldn't Load Users and Roles"),
+                message: error,
+                primary: PaneAction(String(localized: "Retry")) { Task { await viewModel.load(forceReload: true) } }
+            )))
         } else if rows.isEmpty, !viewModel.principalFilter.isEmpty {
             UnavailableStateView.search(text: viewModel.principalFilter)
         } else if rows.isEmpty {
-            EmptyStateView(
-                icon: "person.2",
+            StatePane(.empty(PaneState.Empty(
                 title: String(localized: "No Users or Roles"),
-                description: String(localized: "This server has no users or roles you can manage."),
-                actionTitle: String(localized: "New User or Role"),
-                action: { viewModel.activeSheet = .create }
-            )
+                message: String(localized: "This server has no users or roles you can manage."),
+                systemImage: "person.2",
+                primary: PaneAction(String(localized: "New User or Role")) { viewModel.activeSheet = .create }
+            )))
         } else {
             table
         }
@@ -79,9 +77,6 @@ struct PrincipalListPane: View {
             .accessibilityIdentifier("usersroles-principal-list")
             .contextMenu(forSelectionType: PluginPrincipalRef.self) { refs in
                 rowMenu(refs)
-            }
-            .onDeleteCommand {
-                Task { await viewModel.requestDrop(viewModel.selectedRefs) }
             }
             .onChange(of: viewModel.selectedRefs) { refs in
                 viewModel.selection = refs.count == 1 ? refs.first : nil
@@ -165,7 +160,7 @@ struct PrincipalListPane: View {
                 }
             }
             Button(String(localized: "Drop…"), role: .destructive) {
-                Task { await viewModel.requestDrop(refs) }
+                onDrop(refs)
             }
         }
     }

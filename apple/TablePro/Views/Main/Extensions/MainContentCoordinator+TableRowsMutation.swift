@@ -82,11 +82,14 @@ extension MainContentCoordinator {
     private func installTableRows(_ tableRows: TableRows, for tabId: UUID) {
         tabSessionRegistry.setTableRows(tableRows, for: tabId)
         let spatialColumns = SpatialColumn.columns(in: tableRows)
-        tabManager.mutate(tabId: tabId) { $0.display.spatialColumns = spatialColumns }
+        // Most installs leave the spatial columns as they were; writing them back then published for nothing.
+        if tabManager.tabs.first(where: { $0.id == tabId })?.display.spatialColumns != spatialColumns {
+            tabManager.mutate(tabId: tabId) { $0.display.spatialColumns = spatialColumns }
+        }
         reconcileResultsViewMode(against: tableRows, spatialColumns: spatialColumns, for: tabId)
     }
 
-    // A mode leaving `availableModes` takes its segment and View menu items (no key equivalent), stranding the tab, as a non-SELECT does.
+    // A mode leaving the offered set takes its segment, menu item and shortcut with it, stranding the tab, as a non-SELECT does.
     private func reconcileResultsViewMode(
         against tableRows: TableRows,
         spatialColumns: [SpatialColumn],
@@ -143,6 +146,8 @@ extension MainContentCoordinator {
         syncLoadMoreState(from: incoming, at: tabIdx)
         adoptOrigin(of: incoming, at: tabIdx)
         notifyFullReplace(tabId: tabId)
+        // The result leaving the strip may put the off-screen total over budget (#4556).
+        OffscreenResultBudget.shared.reconcile()
     }
 
     // The shared buffer is the only copy page loads, Fetch All and edits write to, so hand it back before replacing it.
@@ -194,9 +199,11 @@ extension MainContentCoordinator {
     // A value filter holds strings from the outgoing source, so it narrows an unrelated result to nothing; new rows carry no ORDER BY.
     private func resetViewStateForNewSource(tabId: UUID) {
         clearValueFilter(forTab: tabId)
-        tabManager.mutate(tabId: tabId) { tab in
-            guard tab.tabType == .query, !tab.sortState.columns.isEmpty else { return }
-            tab.sortState = SortState()
+        // The guard is lifted out of the closure: left inside, the closure ran, changed nothing and
+        // still published, because the mutate publishes before the block decides it has no work.
+        if let tab = tabManager.tabs.first(where: { $0.id == tabId }),
+           tab.tabType == .query, !tab.sortState.columns.isEmpty {
+            tabManager.mutate(tabId: tabId) { $0.sortState = SortState() }
         }
         resetSelection(tabId: tabId)
     }
@@ -231,12 +238,7 @@ extension MainContentCoordinator {
         guard tabManager.tabs[tabIdx].tabType == .query else { return }
         let readElsewhere = wasReadElsewhere(resultSet, in: tabManager.tabs[tabIdx])
         tabManager.mutate(at: tabIdx) { tab in
-            if resultSet.isTruncated, !readElsewhere {
-                tab.pagination.hasMoreRows = true
-                tab.pagination.isLoadingMore = false
-            } else {
-                tab.pagination.resetLoadMore()
-            }
+            tab.pagination.followRead(isTruncated: resultSet.isTruncated && !readElsewhere)
             guard !readElsewhere else { return }
             tab.pagination.setBaseQueryForMore(
                 resultSet.baseQuery,

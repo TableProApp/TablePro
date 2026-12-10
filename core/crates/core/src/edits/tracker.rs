@@ -14,6 +14,7 @@ use crate::dml::BuildSqlError;
 use crate::edit::CellInput;
 use crate::meta::RowIdentity;
 use crate::save::{ChangeSet, RowChange, RowUpdate};
+use crate::ui_model::ChangeSummary;
 use crate::value::same_value;
 use crate::{ColumnInfo, Value};
 
@@ -229,6 +230,22 @@ impl TabChangeTracker {
 
     pub fn pending_count(&self) -> usize {
         self.drafts.len() + self.deletes.len() + self.updates.len() + self.set_aside.len()
+    }
+
+    // By row, as a save writes them: a row with edits that is also deleted counts once, as a delete.
+    pub fn change_summary(&self) -> ChangeSummary {
+        let updated: HashSet<&RowKey> = self
+            .updates
+            .keys()
+            .map(|(row_key, _)| row_key)
+            .filter(|row_key| !self.deletes.contains_key(*row_key))
+            .collect();
+        let count = |rows: usize| u64::try_from(rows).unwrap_or(u64::MAX);
+        ChangeSummary {
+            inserted: count(self.drafts.len()),
+            updated: count(updated.len()),
+            deleted: count(self.deletes.len()),
+        }
     }
 
     pub fn apply(&mut self, edit: TrackerEdit) -> TrackerDelta {
@@ -1380,6 +1397,33 @@ mod tests {
         // pending_count drops; undo stack still has 2 ops
         assert_eq!(t.pending_count(), 0);
         assert!(t.can_undo());
+    }
+
+    #[test]
+    fn the_change_summary_counts_rows_not_cells() {
+        let mut t = TabChangeTracker::default();
+        let (edited, both) = (rk(&[Value::Int(1)]), rk(&[Value::Int(2)]));
+        for (row_key, col) in [(&edited, 1), (&edited, 2), (&both, 1)] {
+            t.apply(TrackerEdit::Cell {
+                row_key: row_key.clone(),
+                col,
+                original: Value::Text("a".into()),
+                value: CellInput::Value(Value::Text("b".into())),
+            });
+        }
+        delete(&mut t, both, vec![Value::Int(2)]);
+        insert(&mut t, vec![Value::Null, Value::Null]);
+
+        assert_eq!(
+            t.change_summary(),
+            ChangeSummary {
+                inserted: 1,
+                updated: 1,
+                deleted: 1,
+            }
+        );
+        t.discard();
+        assert!(t.change_summary().is_empty());
     }
 
     #[test]

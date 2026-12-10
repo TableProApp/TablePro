@@ -13,7 +13,7 @@ final class SettingsScreenshotUITests: UITestCase {
         let page: String?
         let preparation: Preparation?
 
-        // `pane` is the SettingsPane rawValue; `urlPane` is its link id where the two differ (Account is "license").
+        // `pane` is the SettingsPane rawValue; `urlPane` is a link id that lands elsewhere on it (mcp lands on its server switch).
         // A prepared location links to its pane, since the page is not there until the preparation runs.
         init(_ pane: String, urlPane: String? = nil, page: String? = nil, title: String, preparation: Preparation? = nil) {
             let linkedPage = preparation == nil ? page : nil
@@ -40,45 +40,45 @@ final class SettingsScreenshotUITests: UITestCase {
         Location("appearance", title: "Appearance"),
         Location("appearance", page: "themes", title: "Manage Themes"),
         Location("notifications", title: "Notifications"),
-        Location("keyboard", title: "Keyboard"),
     ]
 
-    private static let workspaceSection: [Location] = [
-        Location("connections", title: "Connections"),
-        Location("connections", page: "linked-folders", title: "Linked Folders"),
-        Location("connections", page: "trusted-links", title: "Trusted Links"),
-        Location("profiles", title: "Profiles"),
-        Location("sidebar", title: "Sidebar & Tabs"),
+    private static let editingSection: [Location] = [
         Location("editor", title: "Editor"),
         Location("editor", page: "sql-formatting", title: "SQL Formatting"),
         Location("data", title: "Data"),
         Location("data", page: "filters", title: "Filters"),
         Location("data", page: "query-history", title: "Query History"),
         Location("data", page: "data-rewind", title: "Data Rewind"),
+        Location("keyboard", title: "Keyboard"),
     ]
 
-    private static let integrationsSection: [Location] = [
+    private static let servicesSection: [Location] = [
+        Location("connections", title: "Connections"),
+        Location("connections", page: "credential-profiles", title: "Credential Profiles"),
+        Location("connections", page: "ssh-profiles", title: "SSH Profiles"),
+        Location("connections", page: "linked-folders", title: "Linked Folders"),
+        Location("connections", page: "trusted-links", title: "Trusted Links"),
         Location("ai", title: "AI"),
         Location("ai", page: "slash-commands", title: "Slash Commands"),
-        Location("mcp", title: "MCP"),
-        Location("mcp", page: "approvals", title: "Approved Connections", preparation: .enableMCPServer),
-        Location("mcp", page: "tokens", title: "Tokens", preparation: .enableMCPServer),
-        Location("plugins", title: "Extensions"),
+        Location("ai", page: "outside-servers", title: "Outside MCP Servers"),
+        Location("ai", urlPane: "mcp", page: "approvals", title: "Approved Connections", preparation: .enableMCPServer),
+        Location("ai", urlPane: "mcp", page: "tokens", title: "Tokens", preparation: .enableMCPServer),
+        Location("plugins", title: "Plugins"),
         Location("plugins", page: "com.TablePro.SQLiteDriver", title: "SQLite"),
     ]
 
     private static let accountSection: [Location] = [
         Location("sync", title: "Sync"),
-        Location("account", urlPane: "license", title: "Account"),
-        Location("account", urlPane: "license", page: "features", title: "Features"),
-        Location("account", urlPane: "license", page: "offline", title: "Offline File and License Key"),
+        Location("account", title: "Account"),
+        Location("account", page: "features", title: "Features"),
+        Location("account", page: "offline", title: "Offline File and License Key"),
     ]
 
     // xcodebuild passes TEST_RUNNER_TABLEPRO_SETTINGS_SHOTS=1 to the runner as TABLEPRO_SETTINGS_SHOTS.
     override internal func setUpWithError() throws {
         try XCTSkipUnless(
             ProcessInfo.processInfo.environment["TABLEPRO_SETTINGS_SHOTS"] == "1",
-            "56 launches, kept out of the UI plan: run with TEST_RUNNER_TABLEPRO_SETTINGS_SHOTS=1"
+            "58 launches, kept out of the UI plan: run with TEST_RUNNER_TABLEPRO_SETTINGS_SHOTS=1"
         )
         try super.setUpWithError()
     }
@@ -92,20 +92,20 @@ final class SettingsScreenshotUITests: UITestCase {
         try capture(Self.appSection, in: .dark)
     }
 
-    func testWorkspaceSectionInLight() throws {
-        try capture(Self.workspaceSection, in: .light)
+    func testEditingSectionInLight() throws {
+        try capture(Self.editingSection, in: .light)
     }
 
-    func testWorkspaceSectionInDark() throws {
-        try capture(Self.workspaceSection, in: .dark)
+    func testEditingSectionInDark() throws {
+        try capture(Self.editingSection, in: .dark)
     }
 
-    func testIntegrationsSectionInLight() throws {
-        try capture(Self.integrationsSection, in: .light)
+    func testServicesSectionInLight() throws {
+        try capture(Self.servicesSection, in: .light)
     }
 
-    func testIntegrationsSectionInDark() throws {
-        try capture(Self.integrationsSection, in: .dark)
+    func testServicesSectionInDark() throws {
+        try capture(Self.servicesSection, in: .dark)
     }
 
     func testAccountSectionInLight() throws {

@@ -40,7 +40,7 @@ extension LoadableExtensionError: LocalizedError {
         guard let item = failedExtension else {
             return String(localized: "The SQLite extensions for this connection could not be loaded.")
         }
-        return String(format: String(localized: "Could not load the extension \"%@\"."), item.fileName)
+        return String(format: String(localized: "Could not load the extension “%@”."), item.fileName)
     }
 
     public var failureReason: String? {
@@ -52,23 +52,23 @@ extension LoadableExtensionError: LocalizedError {
         case .controlCharacterInPath:
             return String(localized: "The path of an extension in the list contains a line break or another control character.")
         case .relativePath(let item):
-            return String(format: String(localized: "\"%@\" is not a full path."), item.path)
+            return String(format: String(localized: "“%@” is not a full path."), item.path)
         case .pathTooLong(let item):
-            return String(format: String(localized: "The path \"%@\" is too long."), item.path)
+            return String(format: String(localized: "The path “%@” is too long."), item.path)
         case .invalidEntryPoint(let item):
             return String(
-                format: String(localized: "\"%@\" is not a valid entry point name."),
+                format: String(localized: "“%@” is not a valid entry point name."),
                 item.entryPoint ?? ""
             )
         case .duplicate(let item):
-            return String(format: String(localized: "\"%@\" is in the list more than once."), item.path)
+            return String(format: String(localized: "“%@” is in the list more than once."), item.path)
         case .fileNotFound(let item):
-            return String(format: String(localized: "There is no file at \"%@\"."), item.path)
+            return String(format: String(localized: "There is no file at “%@”."), item.path)
         case .notAFile(let item):
-            return String(format: String(localized: "\"%@\" is not a file."), item.path)
+            return String(format: String(localized: "“%@” is not a file."), item.path)
         case .damagedSignature(let item):
             return String(
-                format: String(localized: "The code signature of \"%@\" is damaged, so macOS would stop TablePro when it loads."),
+                format: String(localized: "The code signature of “%@” is damaged, so macOS would stop TablePro when it loads."),
                 item.path
             )
         case .entryPointNotFound(_, let detail), .initializationFailed(_, let detail),

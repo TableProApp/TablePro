@@ -3,11 +3,12 @@
 //  TablePro
 //
 //  The plan diagram's document view. SwiftUI draws the steps and arrows; this view owns every
-//  click, menu, popover and accessibility element on them.
+//  click, key, menu and accessibility element on them. The selected step's details are in the
+//  window's inspector.
 //
 //  SwiftUI inside a magnified scroll view hit-tests in unscaled space: measured on macOS 27, at 50%
 //  a click on a step's drawn centre missed it, and a click on empty canvas twice as far from the
-//  origin opened that step's popover. The layout's own rects, hit-tested through
+//  origin selected that step. The layout's own rects, hit-tested through
 //  `convert(_:from:)`, which accounts for the clip view's scale, find the step under the pointer at
 //  every zoom.
 //
@@ -26,8 +27,6 @@ final class QueryPlanDiagramCanvasView: NSView {
     private var drawingHost: QueryPlanDiagramDrawingHost?
     private var nodeElements: [QueryPlanDiagramNodeElement] = []
     private var pressedNodeId: UUID?
-    private var popover: NSPopover?
-    private var popoverNodeId: UUID?
 
     override nonisolated var isFlipped: Bool { true }
 
@@ -50,7 +49,6 @@ final class QueryPlanDiagramCanvasView: NSView {
             rebuildNodeElements(for: layout)
         }
         nodeElements.forEach { $0.setAccessibilitySelected($0.nodeId == selectedNodeId) }
-        syncPopover()
     }
 
     /// Paint order: the step drawn last is the one on top.
@@ -58,14 +56,48 @@ final class QueryPlanDiagramCanvasView: NSView {
         planLayout?.nodes.last { $0.rect.contains(point) }?.id
     }
 
-    /// Writing the selection it already holds never reaches `update`, so a click on the selected
-    /// step asks for its details directly, which is what brings back a popover that could not show.
+    // Writing the selection it already holds would redraw for nothing.
     func selectNode(_ nodeId: UUID) {
-        guard nodeId != selectedNodeId else {
-            syncPopover()
+        guard nodeId != selectedNodeId else { return }
+        select?(nodeId)
+        if let rect = planLayout?.nodes.first(where: { $0.id == nodeId })?.rect {
+            scrollToVisible(rect)
+        }
+    }
+
+    // MARK: - Keyboard
+
+    override func keyDown(with event: NSEvent) {
+        interpretKeyEvents([event])
+    }
+
+    override func moveUp(_ sender: Any?) {
+        move(.parent)
+    }
+
+    override func moveDown(_ sender: Any?) {
+        move(.firstChild)
+    }
+
+    override func moveLeft(_ sender: Any?) {
+        move(.previousSibling)
+    }
+
+    override func moveRight(_ sender: Any?) {
+        move(.nextSibling)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        guard selectedNodeId != nil else { return }
+        select?(nil)
+    }
+
+    private func move(_ move: QueryPlanStepMove) {
+        guard let target = planLayout?.step(from: selectedNodeId, moving: move) else {
+            NSSound.beep()
             return
         }
-        select?(nodeId)
+        selectNode(target)
     }
 
     // MARK: - Drawing
@@ -135,55 +167,6 @@ final class QueryPlanDiagramCanvasView: NSView {
         menu.popUp(positioning: nil, at: CGPoint(x: rect.minX, y: rect.maxY), in: self)
     }
 
-    // MARK: - Details Popover
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        guard window != nil else { return }
-        syncPopover()
-    }
-
-    /// Leaving Diagram mode takes the view out of its window. The selection is kept, so coming
-    /// back shows the same step's details again.
-    override func viewWillMove(toWindow newWindow: NSWindow?) {
-        super.viewWillMove(toWindow: newWindow)
-        guard newWindow == nil else { return }
-        dismissPopover()
-    }
-
-    private func syncPopover() {
-        guard window != nil,
-              !visibleRect.isEmpty,
-              let selectedNodeId,
-              let positioned = planLayout?.nodes.first(where: { $0.id == selectedNodeId }) else {
-            dismissPopover()
-            return
-        }
-        guard popoverNodeId != selectedNodeId || popover?.isShown != true else { return }
-        dismissPopover()
-
-        let popover = PopoverPresenter.make(behavior: .transient) { _ in
-            QueryPlanDetailPane(node: positioned.node)
-                .frame(minWidth: 260, maxWidth: 420)
-                .padding(4)
-        }
-        popover.delegate = self
-        self.popover = popover
-        popoverNodeId = selectedNodeId
-        scrollToVisible(positioned.rect)
-        popover.show(relativeTo: positioned.rect, of: self, preferredEdge: .maxY)
-    }
-
-    /// The delegate goes first, so closing a popover the selection already moved away from does not
-    /// clear the selection that replaced it.
-    private func dismissPopover() {
-        guard let popover else { return }
-        self.popover = nil
-        popoverNodeId = nil
-        popover.delegate = nil
-        popover.close()
-    }
-
     // MARK: - Accessibility
 
     override func isAccessibilityElement() -> Bool { true }
@@ -208,25 +191,6 @@ final class QueryPlanDiagramCanvasView: NSView {
         let local = convert(window.convertPoint(fromScreen: point), from: nil)
         guard let nodeId = nodeId(at: local) else { return self }
         return nodeElements.first { $0.nodeId == nodeId } ?? self
-    }
-}
-
-extension QueryPlanDiagramCanvasView: NSPopoverDelegate {
-    /// A transient popover closes itself on a click outside it, which is how a step is deselected.
-    func popoverDidClose(_ notification: Notification) {
-        guard let closed = notification.object as? NSPopover, closed === popover else { return }
-        popover = nil
-        popoverNodeId = nil
-        select?(nil)
-    }
-}
-
-/// Coming back to Diagram mode with a step selected shows its details again, but the canvas arrives
-/// in its window before the scroll view has a size or its restored offset, so revealing the step
-/// then would scroll a viewport that is about to be replaced.
-extension QueryPlanDiagramCanvasView: DiagramViewportSettling {
-    func viewportDidSettle() {
-        syncPopover()
     }
 }
 

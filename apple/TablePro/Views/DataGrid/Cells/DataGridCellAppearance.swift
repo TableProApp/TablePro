@@ -50,7 +50,7 @@ struct DataGridCellAppearance: Equatable {
                 valueTone: valueTone,
                 palette: palette
             )
-        case .null, .empty, .absent, .unloaded:
+        case .null, .empty, .absent, .unloaded, .required:
             font = palette.italicFont
             baseColor = deletedTextColor ?? palette.placeholderText
         }

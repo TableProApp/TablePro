@@ -3,7 +3,7 @@ use std::time::SystemTime;
 
 use tablepro_core::dialect::SqlDialect;
 use tablepro_session::ConnectionMetadata;
-use tablepro_storage::query_history::{NewEntry, Outcome};
+use tablepro_storage::query_history::{NewEntry, Outcome, RunDetails};
 
 use crate::services::history_service::HistoryService;
 
@@ -19,6 +19,8 @@ use crate::services::history_service::HistoryService;
 pub(crate) struct RanStatements {
     history: Option<HistoryService>,
     connection: Option<ConnectionMetadata>,
+    // The database of the session the batch runs on; None for a file, or a login that named none.
+    database: Option<String>,
     dialect: Option<Arc<dyn SqlDialect>>,
     sql: String,
     started_at: SystemTime,
@@ -30,12 +32,14 @@ impl RanStatements {
     pub(crate) fn starting(
         history: Option<HistoryService>,
         connection: Option<ConnectionMetadata>,
+        database: Option<String>,
         dialect: Option<Arc<dyn SqlDialect>>,
         statements: impl IntoIterator<Item = String>,
     ) -> Self {
         Self {
             history,
             connection,
+            database,
             dialect,
             sql: join(statements),
             started_at: SystemTime::now(),
@@ -66,7 +70,10 @@ impl RanStatements {
                 .ok()
                 .and_then(|elapsed| i64::try_from(elapsed.as_micros()).ok()),
             rows_affected,
-            details: Default::default(),
+            details: RunDetails {
+                database: self.database,
+                ..RunDetails::default()
+            },
             outcome,
         };
         history.record(entry, self.dialect).await;
@@ -104,6 +111,64 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_save_records_the_database_it_ran_in() {
+        use tokio::sync::watch;
+
+        use crate::services::history_preferences::HistoryPreferences;
+
+        let root = tempfile::tempdir().expect("tempdir");
+        let paths = tablepro_storage::StoragePaths::under(root.path(), "tablepro-test", "app.tablepro.TablePro.Devel");
+        let preferences = HistoryPreferences {
+            retention_days: watch::channel(30).1,
+            save: watch::channel(true).1,
+        };
+        let history = HistoryService::start(paths, preferences, &crate::test_support::paused_tasks());
+        let connection = ConnectionMetadata {
+            id: uuid::Uuid::new_v4(),
+            name: "local".to_owned(),
+            driver_id: "postgres".to_owned(),
+        };
+        let dialect: Arc<dyn SqlDialect> = Arc::new(tablepro_test_support::FakeDialect);
+        let save_in = |database: Option<&str>, sql: &str| {
+            RanStatements::starting(
+                Some(history.clone()),
+                Some(connection.clone()),
+                database.map(str::to_owned),
+                Some(dialect.clone()),
+                [sql.to_owned()],
+            )
+        };
+
+        save_in(Some("analytics"), "UPDATE t SET a = 1")
+            .finished(Some(1), Outcome::Success)
+            .await;
+        save_in(None, "UPDATE t SET a = 2")
+            .finished(Some(1), Outcome::Success)
+            .await;
+
+        let store = history.ready_store().await.expect("the store");
+        let mut ran_in: Vec<(String, Option<String>)> = store
+            .search_page(
+                &tablepro_storage::query_history::HistoryQuery::default(),
+                tablepro_storage::query_history::HistoryPageRequest::first(100),
+            )
+            .await
+            .expect("search")
+            .entries
+            .into_iter()
+            .map(|entry| (entry.query, entry.details.database))
+            .collect();
+        ran_in.sort();
+        assert_eq!(
+            ran_in,
+            [
+                ("UPDATE t SET a = 1;".to_owned(), Some("analytics".to_owned())),
+                ("UPDATE t SET a = 2;".to_owned(), None),
+            ]
+        );
+    }
+
+    #[tokio::test]
     async fn a_save_goes_through_the_history_gate() {
         use tokio::sync::watch;
 
@@ -127,6 +192,7 @@ mod tests {
             RanStatements::starting(
                 Some(history.clone()),
                 Some(connection.clone()),
+                None,
                 Some(dialect.clone()),
                 [sql.to_owned()],
             )

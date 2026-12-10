@@ -11,6 +11,11 @@ nonisolated protocol HarnessTunnel: Sendable {
     func close()
 }
 
+// A tunnel that opens a forward to another address on its own session, as a TNS redirect asks of the Mac's.
+nonisolated protocol ForwardingHarnessTunnel: HarnessTunnel {
+    func addForward(host: String, port: Int) async throws -> Int
+}
+
 nonisolated struct HarnessFailure: Error, CustomStringConvertible {
     let description: String
 }
@@ -32,6 +37,7 @@ nonisolated struct HarnessOptions: Sendable {
     var jumpKey: String?
     var jumpPassphrase: String?
     var target = "redis:6379"
+    var forwardTarget: String?
     var count = 1
     var rounds = 500
     var sizeMegabytes: Int?
@@ -64,6 +70,7 @@ nonisolated struct HarnessOptions: Sendable {
             case "--jump-key": jumpKey = value
             case "--jump-passphrase": jumpPassphrase = value
             case "--target": target = value
+            case "--forward-target": forwardTarget = value
             case "--count": count = try Self.number(value, flag, allowZero: true)
             case "--rounds": rounds = try Self.number(value, flag)
             case "--size": sizeMegabytes = try Self.number(value, flag)
@@ -451,6 +458,8 @@ nonisolated enum TunnelHarness {
             await bulk(options, open: open)
         case "concurrent":
             await concurrent(options, open: open)
+        case "forward":
+            await forward(options, open: open)
         default:
             Output.finish("ERROR harness: unknown --mode \(options.mode)", code: 3)
         }
@@ -465,6 +474,32 @@ nonisolated enum TunnelHarness {
         }
         tunnel.close()
         Output.finish("CONNECTED", code: 0)
+    }
+
+    // The first forward and one added to another address both answer, on the one session the tunnel signed in to.
+    static func forward(_ options: HarnessOptions, open: Opener) async -> Never {
+        guard let forwardTarget = options.forwardTarget else {
+            Output.finish("ERROR harness: forward needs --forward-target", code: 3)
+        }
+        let tunnel = await openOrFinish(options, open: open)
+        guard let forwarding = tunnel as? any ForwardingHarnessTunnel else {
+            Output.finish("ERROR harness: this app's tunnel opens no added forward", code: 3)
+        }
+        let added: Int
+        do {
+            let endpoint = try HarnessOptions.endpoint(forwardTarget)
+            added = try await forwarding.addForward(host: endpoint.host, port: endpoint.port)
+        } catch {
+            Output.finish(Output.errorLine(error), code: 1)
+        }
+        do {
+            try LocalClient.roundTrip(port: tunnel.localPort)
+            try LocalClient.roundTrip(port: added)
+        } catch {
+            Output.finish("ERROR relay: \(error)", code: 1)
+        }
+        tunnel.close()
+        Output.finish("CONNECTED forward", code: 0)
     }
 
     // Every client is connected before any sends, so all of them hold a channel at the same time.

@@ -111,24 +111,6 @@ struct DataGridConfigurationTests {
         #expect(!DataFileContentView.gridConfiguration(for: DataFileController()).colorsValuesByType)
     }
 
-    @Test("An agent session's rows draw values in the grid text")
-    func agentRowsStayPlain() async throws {
-        let run = AgentQueryRun(id: "1", sql: "select total from orders", resultJSON: #"{"columns":["total"],"rows":[["7"]]}"#)
-        let window = ThemeTestFixture.host(
-            AgentResultRowsView(runs: [run], artifacts: AgentArtifactCache(), connection: nil),
-            size: NSSize(width: 600, height: 300)
-        )
-        defer { window.contentView = nil }
-
-        try await waitUntil {
-            window.contentView?.layoutSubtreeIfNeeded()
-            return Self.mainTable(in: window.contentView)?.controller?.model.rowCount == 1
-        }
-        let model = try #require(Self.mainTable(in: window.contentView)?.controller?.model)
-
-        #expect(!model.configuration.colorsValuesByType)
-    }
-
     private static func mainTable(in view: NSView?) -> DataGridTableView? {
         guard let view else { return nil }
         if let table = view as? DataGridTableView, table.paneKind == .main { return table }

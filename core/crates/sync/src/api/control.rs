@@ -63,16 +63,16 @@ pub trait SyncControl: Send + Sync {
         unimplemented("sync.move_to_icloud")
     }
 
-    // What the choice after another account weighs: the changes the last account's file held unsent, and the account
-    // the prompt is for.
+    // What the choice after another account or an integrity recovery weighs: the changes that never went up, and the
+    // account the prompt is for.
     async fn plan_new_identity(&self) -> Result<NewIdentityPlan, SyncError> {
         unimplemented("sync.plan_new_identity")
     }
 
-    // Another account or server: Move my data or Start empty. Nothing goes up without this choice. Start empty takes
-    // the synced records off this device, where the last account keeps them, keeps the Local only ones, and fills
-    // from the new account (orchestrator ruling on 0066). `account` is the plan's: an answer shown for another account
-    // than the one signed in now changes nothing and answers `sync.changed`.
+    // Another account or server, or an integrity recovery: Move my data or Start empty. Nothing goes up without this
+    // choice. Start empty takes the synced records off this device, where the last account keeps them, keeps the Local
+    // only ones, and fills from the new account (orchestrator ruling on 0066). `account` is the plan's: an answer shown
+    // for another account than the one signed in now changes nothing and answers `sync.changed`.
     async fn choose_for_new_identity(&self, choice: NewIdentityChoice, account: String) -> Result<(), SyncError> {
         let _ = (choice, account);
         unimplemented("sync.choose_for_new_identity")
@@ -141,6 +141,9 @@ pub enum PassReason {
     Journal,
     // A key flow wrote something a pass should carry (`KeyHooks::pass_soon`).
     KeyFlow,
+    // An open approval sheet's poll (`KeyHooks::approval_poll_soon`): it reads only the personal scope, where the
+    // session's steps and the approval arrive, so a poll every 1 to 2 seconds stays inside the rate limit (0051).
+    ApprovalPoll,
     // `CKAccountChanged`: the engine reads the account status and opens that account's state file.
     AccountChanged,
     Launch,
@@ -149,6 +152,14 @@ pub enum PassReason {
     CloudKitPush,
     Poll,
     Person,
+}
+
+impl PassReason {
+    // A journal pass diffs only the records the journal named and an approval poll reads only the personal scope, so
+    // neither stands in for a pass over everything.
+    pub const fn covers_all(self) -> bool {
+        !matches!(self, Self::Journal | Self::ApprovalPoll)
+    }
 }
 
 // The kinds turned off on this device, and the password switch.
@@ -186,6 +197,8 @@ pub struct SyncStatus {
     pub conflicts: u32,
     pub held: u32,
     pub queued_changes: u32,
+    // From the state file, so it outlives the pass that held it.
+    pub unsynced: Unsynced,
 }
 
 impl SyncStatus {
@@ -199,7 +212,70 @@ impl SyncStatus {
         conflicts: 0,
         held: 0,
         queued_changes: 0,
+        unsynced: Unsynced::NONE,
     };
+}
+
+// Pulled copies this device did not apply (0114, Reading) and its own changes kept here (0066); a wait is neither.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Unsynced {
+    pub changed_on_server: u32,
+    // Sealed under a key version a rotation replaced since.
+    pub replaced_keys: u32,
+    pub older_copy: u32,
+    pub unreadable: u32,
+    // Held for a reason this device cannot name now.
+    pub other: u32,
+    pub too_large: u32,
+    pub refused: u32,
+}
+
+impl Unsynced {
+    pub const NONE: Self = Self {
+        changed_on_server: 0,
+        replaced_keys: 0,
+        older_copy: 0,
+        unreadable: 0,
+        other: 0,
+        too_large: 0,
+        refused: 0,
+    };
+
+    pub fn total(&self) -> u32 {
+        [
+            self.changed_on_server,
+            self.replaced_keys,
+            self.older_copy,
+            self.unreadable,
+            self.other,
+            self.too_large,
+            self.refused,
+        ]
+        .into_iter()
+        .fold(0, u32::saturating_add)
+    }
+
+    #[must_use]
+    pub fn plus(self, other: Self) -> Self {
+        Self {
+            changed_on_server: self.changed_on_server.saturating_add(other.changed_on_server),
+            replaced_keys: self.replaced_keys.saturating_add(other.replaced_keys),
+            older_copy: self.older_copy.saturating_add(other.older_copy),
+            unreadable: self.unreadable.saturating_add(other.unreadable),
+            other: self.other.saturating_add(other.other),
+            too_large: self.too_large.saturating_add(other.too_large),
+            refused: self.refused.saturating_add(other.refused),
+        }
+    }
+
+    // `key_version_stale` and `rotation_due` clear on a later pass, and the app states `policy` on its own.
+    pub fn count_refusal(&mut self, code: &str) {
+        match code {
+            "too_large" => self.too_large = self.too_large.saturating_add(1),
+            "key_version_stale" | "rotation_due" | "policy" => {}
+            _ => self.refused = self.refused.saturating_add(1),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -214,7 +290,7 @@ pub enum SyncPhase {
     PullOnly,
     // A removed zone waits for Upload Again.
     ZoneRemoved,
-    // Another account or server waits for Move my data or Start empty.
+    // Another account or server, or an integrity recovery, waits for Move my data or Start empty.
     NewIdentity,
     // Idle, with values waiting for the person.
     NeedsApproval,
@@ -230,11 +306,15 @@ impl SyncStatus {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+// What stays is counted by the names the move sheet gives it. A record of a connection that stays, and one whose
+// connection this device does not hold, is in neither count: it goes nowhere either way.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MovePlan {
     pub records: u64,
-    // Local only and sample connections, and categories this device has turned off.
-    pub staying_behind: u64,
+    // Local only and sample connections.
+    pub local_connections: u64,
+    // What a category this device turned off holds back, passwords included: records that would go with it on.
+    pub turned_off: u64,
     pub secrets_to_seal: u64,
 }
 
@@ -245,7 +325,8 @@ pub struct MoveBackPlan {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewIdentityPlan {
-    // Changes the last account's file held that never went up; Start empty leaves them behind.
+    // Changes that never went up, the last account's file's or, after an integrity recovery, this file's; Start empty
+    // leaves them behind.
     pub unsent: u64,
     // The account the choice is for, which the answer names back.
     pub account: String,

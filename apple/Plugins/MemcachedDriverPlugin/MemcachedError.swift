@@ -73,9 +73,9 @@ enum MemcachedError: Error, PluginDriverError {
         case .wrongArguments(_, let usage):
             return String(format: String(localized: "Usage: %@"), usage)
         case .invalidKey(let key):
-            return String(format: String(localized: "'%@' is not a valid key: a key is 1 to 250 bytes with no spaces or control characters"), key)
+            return String(format: String(localized: "“%@” is not a valid key: a key is 1 to 250 bytes with no spaces or control characters"), key)
         case .invalidNumber(let text):
-            return String(format: String(localized: "'%@' is not a valid number here"), text)
+            return String(format: String(localized: "“%@” is not a valid number here"), text)
         case .unterminatedQuote:
             return String(localized: "A quoted value is missing its closing quote")
         }
@@ -90,7 +90,7 @@ enum MemcachedError: Error, PluginDriverError {
         case .emptyList(let op):
             return String(format: String(localized: "Enter at least one value to filter with %@"), op)
         case .invalidPattern(let pattern):
-            return String(format: String(localized: "'%@' is not a valid regular expression"), pattern)
+            return String(format: String(localized: "“%@” is not a valid regular expression"), pattern)
         }
     }
 }

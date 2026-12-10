@@ -31,6 +31,9 @@ public sealed partial class DatabaseSession : IAsyncDisposable
     // The database the connection was asked to open; null for a file or a login that named none.
     public string? Database => _session.Database();
 
+    // The current connection's server, which a reconnect reads again; null once the session is closed.
+    public ServerIdentity? Server => _session.Server() is { } server ? Mapping.Server(server) : null;
+
     internal Native.DatabaseSession Handle => _session;
 
     public async Task<IReadOnlyList<SchemaEntry>> GetSchemasAsync(CancellationToken cancellationToken = default)

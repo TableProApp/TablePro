@@ -20,13 +20,19 @@ extension DatabaseManager {
         guard ownsAttempt() else { throw CancellationError() }
 
         let endpoint = connection.tunnelForwardEndpoint
-        let tunnelPort = try await TunnelCommandManager.shared.createTunnel(
-            connectionId: connection.id,
-            config: config,
-            remoteHost: endpoint.host,
-            remotePort: endpoint.port,
-            deadline: deadline
-        )
+        let tunnelPort: Int
+        do {
+            tunnelPort = try await TunnelCommandManager.shared.createTunnel(
+                connectionId: connection.id,
+                config: config,
+                remoteHost: endpoint.host,
+                remotePort: endpoint.port,
+                deadline: deadline
+            )
+        } catch TunnelCommandError.executableNotFound(let name) where connection.isSharedRow {
+            // A shared row has no field for the tool's path, so the fix is where TablePro looks.
+            throw TunnelCommandError.sharedRowExecutableNotFound(name)
+        }
 
         return tunneledConnection(from: connection, localPort: tunnelPort)
     }

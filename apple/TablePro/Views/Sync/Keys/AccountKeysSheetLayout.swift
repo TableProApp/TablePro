@@ -97,6 +97,32 @@ internal struct AccountRecoveryKeyGrid: View {
     }
 }
 
+// A key shown once, the same in set up, replace and reset: the grid with Copy and Print.
+internal struct AccountRecoveryKeyPanel: View {
+    let groups: [String]
+    let copySecret: (String) -> Void
+
+    var body: some View {
+        VStack(spacing: 16) {
+            AccountRecoveryKeyGrid(groups: groups)
+
+            HStack(spacing: 8) {
+                Button(String(localized: "Copy")) {
+                    copySecret(groups.joined(separator: "-"))
+                    AccessibilityAnnouncement.post(String(localized: "Copied to clipboard"))
+                }
+                .accessibilityLabel(Text("Copy recovery key"))
+                .accessibilityIdentifier("account-recovery-key-copy")
+
+                Button(String(localized: "Print…")) {
+                    AccountRecoveryKeyPrinter.print(groups: groups)
+                }
+                .accessibilityIdentifier("account-recovery-key-print")
+            }
+        }
+    }
+}
+
 // Where the person types or pastes the recovery key they keep. A secure field, so the key never leaves it through an
 // ordinary copy that a clipboard history keeps. The core reads it with or without hyphens and spaces.
 internal struct AccountRecoveryKeyField: View {

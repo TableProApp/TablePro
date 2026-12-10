@@ -148,15 +148,15 @@ struct WelcomeToolbarTests {
         try #require(window.toolbar?.items.first { $0.itemIdentifier == identifier })
     }
 
-    private func viewOptionsMenu() throws -> NSMenu {
-        let menu = try #require((try item(.welcomeViewOptions) as? NSMenuToolbarItem)?.menu)
+    private func menu(_ identifier: NSToolbarItem.Identifier) throws -> NSMenu {
+        let menu = try #require((try item(identifier) as? NSMenuToolbarItem)?.menu)
         controller.menuNeedsUpdate(menu)
         return menu
     }
 
     private func choose(_ title: String, in menu: NSMenu) throws {
         let index = menu.indexOfItem(withTitle: title)
-        try #require(index >= 0, "View Options has no \(title)")
+        try #require(index >= 0, "\(menu.title) has no \(title)")
         menu.performActionForItem(at: index)
     }
 
@@ -174,12 +174,11 @@ struct WelcomeToolbarTests {
         }
     }
 
-    @Test("The project pop-up and the buttons lead the list pane and search trails it")
+    @Test("The project pop-up leads the list pane, and Tags and Sort By sit beside the search field")
     func itemsKeepTheirPlaces() throws {
         let identifiers = try #require(window.toolbar).items.map { $0.itemIdentifier }
         #expect(identifiers == [
-            .sidebarTrackingSeparator, .welcomeProject, .welcomeNewConnection, .welcomeNewGroup, .welcomeViewOptions,
-            .flexibleSpace, .welcomeSearch,
+            .sidebarTrackingSeparator, .welcomeProject, .flexibleSpace, .welcomeTags, .welcomeSort, .welcomeSearch,
         ])
     }
 
@@ -202,52 +201,59 @@ struct WelcomeToolbarTests {
 
     @Test("Each item names itself, which is what VoiceOver and UI tests read")
     func itemsNameThemselves() throws {
-        #expect(try item(.welcomeNewConnection).label == "New Connection")
-        #expect(try item(.welcomeNewConnection).toolTip?.hasPrefix("New Connection") == true)
-        #expect(try item(.welcomeNewGroup).label == "New Group")
-        let viewOptions = try #require(try item(.welcomeViewOptions) as? NSMenuToolbarItem)
-        #expect(viewOptions.label == "View Options")
-        #expect(viewOptions.showsIndicator)
+        let tags = try #require(try item(.welcomeTags) as? NSMenuToolbarItem)
+        #expect(tags.label == "Tags")
+        #expect(tags.showsIndicator)
+        let sort = try #require(try item(.welcomeSort) as? NSMenuToolbarItem)
+        #expect(sort.label == "Sort By")
+        #expect(sort.showsIndicator)
         let search = try #require(try item(.welcomeSearch) as? NSSearchToolbarItem)
         #expect(search.searchField.placeholderString == "Search Connections")
         #expect(search.searchField.accessibilityIdentifier() == "welcome-toolbar-search")
     }
 
-    @Test("View Options sorts, and lists only the tags a connection carries")
-    func viewOptionsSortsAndListsUsedTags() throws {
-        let menu = try viewOptionsMenu()
-        let titles = menu.items.filter { !$0.isSeparatorItem }.map { $0.title }
-        #expect(titles == ["Sort By", "Manual", "Name", "Database Type", "Last Connected", "Filter by Tag", "prod", "eu-west"])
-        #expect(!titles.contains("Match"))
-        #expect(!titles.contains("Clear Filters"))
+    @Test("Sort By lists the four orders and marks the one in force")
+    func sortMenuSorts() throws {
+        let items = try menu(.welcomeSort).items
+        // AppKit's pull-down owns item 0 as its title, action included, so only its missing value says it is no option.
+        #expect(items.first?.representedObject == nil)
+        #expect(items.dropFirst().map { $0.title } == ["Manual", "Name", "Database Type", "Last Connected"])
 
-        try choose("Name", in: menu)
+        try choose("Name", in: try menu(.welcomeSort))
 
         #expect(fixture.viewModel.sortMode == .name)
-        let reopened = try viewOptionsMenu()
+        let reopened = try menu(.welcomeSort)
         #expect(reopened.item(withTitle: "Name")?.state == .on)
         #expect(reopened.item(withTitle: "Manual")?.state == .off)
     }
 
-    @Test("Two tags from View Options add Match and Clear Filters, and fill the glyph")
-    func viewOptionsFiltersByTag() throws {
-        #expect(controller.viewOptionsSymbol == ToolbarSymbols.filter(isActive: false))
+    @Test("Tags lists only the tags a connection carries")
+    func tagsMenuListsUsedTags() throws {
+        let titles = try menu(.welcomeTags).items.dropFirst().filter { !$0.isSeparatorItem }.map { $0.title }
+        #expect(titles == ["prod", "eu-west"])
+    }
 
-        try choose("prod", in: try viewOptionsMenu())
-        try choose("eu-west", in: try viewOptionsMenu())
+    @Test("Two tags add Match and Clear Filters, and fill the Tags glyph and say so")
+    func tagsMenuFiltersByTag() throws {
+        #expect(controller.tagsSymbol == WelcomeToolbarController.tagsSymbol(isActive: false))
+
+        try choose("prod", in: try menu(.welcomeTags))
+        try choose("eu-west", in: try menu(.welcomeTags))
 
         #expect(fixture.viewModel.tagFilterIds == [fixture.prod.id, fixture.euWest.id])
-        #expect(controller.viewOptionsSymbol == ToolbarSymbols.filter(isActive: true))
-        let menu = try viewOptionsMenu()
-        #expect(menu.item(withTitle: "prod")?.state == .on)
-        #expect(menu.item(withTitle: "Any Selected Tag")?.state == .on)
+        #expect(controller.tagsSymbol == WelcomeToolbarController.tagsSymbol(isActive: true))
+        #expect(try item(.welcomeTags).image?.accessibilityDescription == "Tags, Filtered")
+        let tags = try menu(.welcomeTags)
+        #expect(tags.item(withTitle: "prod")?.state == .on)
+        #expect(tags.item(withTitle: "Any Selected Tag")?.state == .on)
 
-        try choose("All Selected Tags", in: menu)
+        try choose("All Selected Tags", in: tags)
         #expect(fixture.viewModel.tagMatch == .all)
 
-        try choose("Clear Filters", in: try viewOptionsMenu())
+        try choose("Clear Filters", in: try menu(.welcomeTags))
         #expect(fixture.viewModel.tagFilterIds.isEmpty)
-        #expect(controller.viewOptionsSymbol == ToolbarSymbols.filter(isActive: false))
+        #expect(controller.tagsSymbol == WelcomeToolbarController.tagsSymbol(isActive: false))
+        #expect(try item(.welcomeTags).image?.accessibilityDescription == "Tags")
     }
 
     @Test("Typing sets the query, and a query the model clears empties the field")
@@ -382,100 +388,5 @@ struct WelcomeTagSuggestionsTests {
         #expect(fixture.viewModel.tagFilterIds == [fixture.prod.id])
         #expect(fixture.viewModel.searchText.isEmpty)
         #expect(suggestions.textField(NSSearchField(), textCompletionFor: item) == nil)
-    }
-}
-
-@MainActor
-struct WelcomeTagFilterBarTests {
-    private let fixture: WelcomeLibraryFixture
-
-    init() throws {
-        fixture = try WelcomeLibraryFixture()
-    }
-
-    private func bar() -> WelcomeTagFilterBar {
-        let bar = WelcomeTagFilterBar(viewModel: fixture.viewModel)
-        bar.apply(fixture.viewModel.tagFilter)
-        return bar
-    }
-
-    @Test("The filter names its tags from storage, in the order they were turned on")
-    func filterFollowsTheOrderTagsWereTurnedOn() {
-        fixture.viewModel.setTagFilter(fixture.euWest.id, isOn: true)
-        fixture.viewModel.setTagFilter(fixture.prod.id, isOn: true)
-
-        let filter = fixture.viewModel.tagFilter
-        let names = filter.tags.map(\.name)
-        #expect(names == ["eu-west", "prod"])
-        #expect(filter.isActive)
-        #expect(filter.offersMatch)
-    }
-
-    @Test("One toggle per active tag, all on, with Any or All once two are on")
-    func oneTogglePerTag() {
-        fixture.viewModel.setTagFilter(fixture.prod.id, isOn: true)
-        let single = bar()
-        let singleTitles = single.tagButtons.map { $0.title }
-        #expect(singleTitles == ["prod"])
-        #expect(single.matchPopUp == nil)
-        #expect(single.clearButton.title == "Clear Filters")
-
-        fixture.viewModel.setTagFilter(fixture.euWest.id, isOn: true)
-        let both = bar()
-        let bothTitles = both.tagButtons.map { $0.title }
-        #expect(bothTitles == ["prod", "eu-west"])
-        #expect(both.tagButtons.allSatisfy { $0.state == .on })
-        let labels = both.tagButtons.map { $0.accessibilityLabel() }
-        #expect(labels == ["prod", "eu-west"])
-        #expect(both.matchPopUp?.titleOfSelectedItem == "Any Selected Tag")
-    }
-
-    @Test("Clicking a tag stops filtering by that tag alone")
-    func clickingATagRemovesIt() throws {
-        fixture.viewModel.setTagFilter(fixture.prod.id, isOn: true)
-        fixture.viewModel.setTagFilter(fixture.euWest.id, isOn: true)
-
-        try #require(bar().tagButtons.first).performClick(nil)
-
-        #expect(fixture.viewModel.tagFilterIds == [fixture.euWest.id])
-    }
-
-    @Test("The match pop-up and Clear Filters reach the model")
-    func matchAndClearReachTheModel() throws {
-        fixture.viewModel.setTagFilter(fixture.prod.id, isOn: true)
-        fixture.viewModel.setTagFilter(fixture.euWest.id, isOn: true)
-        let bar = bar()
-        let popUp = try #require(bar.matchPopUp)
-
-        popUp.selectItem(withTitle: "All Selected Tags")
-        popUp.sendAction(popUp.action, to: popUp.target)
-        #expect(fixture.viewModel.tagMatch == .all)
-
-        bar.clearButton.performClick(nil)
-        #expect(fixture.viewModel.tagFilterIds.isEmpty)
-    }
-
-    @Test("The bar exists only while a tag filters the list")
-    func barComesAndGoesWithTheFilter() throws {
-        let split = WelcomeSplitViewController(viewModel: fixture.viewModel)
-        _ = split.view
-        let listItem = try #require(split.splitViewItems.last)
-        #expect(split.tagFilterBar == nil)
-
-        fixture.viewModel.setTagFilter(fixture.prod.id, isOn: true)
-        let bar = try #require(split.tagFilterBar)
-        if #available(macOS 26.0, *) {
-            let accessories = listItem.topAlignedAccessoryViewControllers
-            #expect(accessories.count == 1)
-            #expect(accessories.first?.view === bar)
-        } else {
-            #expect(bar.superview != nil)
-        }
-
-        fixture.viewModel.clearTagFilters()
-        #expect(split.tagFilterBar == nil)
-        if #available(macOS 26.0, *) {
-            #expect(listItem.topAlignedAccessoryViewControllers.isEmpty)
-        }
     }
 }

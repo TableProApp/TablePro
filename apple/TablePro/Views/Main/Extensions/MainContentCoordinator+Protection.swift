@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 
 // The one answer to "would closing or quitting destroy something the user cannot get back", for close and quit alike.
@@ -6,6 +7,7 @@ extension MainContentCoordinator {
     var hasPendingDestructiveTableOps: Bool {
         guard let session = DatabaseManager.shared.session(for: connectionId) else { return false }
         return !session.pendingTruncates.isEmpty || !session.pendingDeletes.isEmpty
+            || !session.pendingObjectOperations.isEmpty
     }
 
     var hasSidebarEdits: Bool {
@@ -100,6 +102,7 @@ extension MainContentCoordinator {
 
     // For changes that bypass the editor's text binding, which pushes the dot on every keystroke itself.
     func refreshUnsavedIndicator() {
+        unsavedWorkChanged.send()
         guard let tab = tabManager.selectedTab, let window = contentWindow else { return }
         let showsIndicator = showsUnsavedIndicator(for: tab)
         Task { @MainActor in

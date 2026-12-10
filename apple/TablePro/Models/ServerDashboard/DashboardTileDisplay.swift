@@ -28,7 +28,8 @@ enum DashboardTileShape: Equatable, Sendable {
 }
 
 struct DashboardTileTable: Equatable, Sendable {
-    static let maximumRowCount = 5
+    // More than the tallest tile shows, so a bigger tile shows more rows without another fetch.
+    static let maximumRowCount = 40
     static let maximumCellLength = 200
     /// The most a tile fetches: as many rows as a chart draws.
     static let rowCap = ResultChartProjector.maximumPointCount
@@ -39,7 +40,7 @@ struct DashboardTileTable: Equatable, Sendable {
     /// The fetch stopped at `rowCap`, so `totalRowCount` is a floor.
     let isTruncated: Bool
 
-    var hiddenRowCount: Int { max(0, totalRowCount - rows.count) }
+    var isComplete: Bool { !isTruncated && rows.count == totalRowCount }
 
     init(columns: [String], rows: [[PluginCellValue]], isTruncated: Bool = false, nullDisplay: String) {
         self.columns = columns
@@ -57,7 +58,10 @@ struct DashboardTileTable: Equatable, Sendable {
         case .null:
             return nullDisplay
         case .text(let value):
-            let line = value.replacingOccurrences(of: "\n", with: " ", options: .literal)
+            // A one-line Text stops at any line break, CR, CRLF and U+2028 included, so each becomes a space.
+            let line = value.prefix(maximumCellLength + 1)
+                .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+                .joined(separator: " ")
             guard line.count > maximumCellLength else { return line }
             return String(line.prefix(maximumCellLength)) + "…"
         case .bytes(let data):

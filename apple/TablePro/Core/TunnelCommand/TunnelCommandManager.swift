@@ -32,6 +32,7 @@ actor TunnelCommandManager: TunnelManaging {
     private var pidRecords: [UUID: TunnelCommandPidRecord] = [:]
     private let runnerFactory: () -> any SupervisedProcessRunner
     private let executableLookup: (String) -> String?
+    private let targetResolver: SSMTargetResolving
     private var staleSweep: Task<Void, Never>?
     private let reaperTimings: StaleProcessReaper.Timings
 
@@ -40,10 +41,14 @@ actor TunnelCommandManager: TunnelManaging {
     init(
         runnerFactory: @escaping () -> any SupervisedProcessRunner = { ProcessSupervisedRunner() },
         executableLookup: @escaping (String) -> String? = { CLIExecutableFinder.findExecutable($0) },
+        targetResolver: @escaping SSMTargetResolving = {
+            try await SSMTargetResolver().resolve($0, deadline: $1, timeoutEndpoint: $2)
+        },
         reaperTimings: StaleProcessReaper.Timings = .production
     ) {
         self.runnerFactory = runnerFactory
         self.executableLookup = executableLookup
+        self.targetResolver = targetResolver
         self.reaperTimings = reaperTimings
     }
 
@@ -66,6 +71,16 @@ actor TunnelCommandManager: TunnelManaging {
         }
 
         let environment = ProcessEnvironment.addingToolSearchPaths(to: ProcessEnvironment.inherited())
+        // Once per start, not per port: a replaced instance is found on the next start, a reconnect included.
+        let launched = try await resolvingTagTarget(
+            of: config,
+            environment: environment,
+            deadline: deadline,
+            timeoutEndpoint: timeoutEndpoint
+        )
+        try deadline.check(endpoint: timeoutEndpoint)
+        // A newer createTunnel or a close for this connection came during the lookup.
+        guard creations.isNewest(generation, for: connectionId) else { throw CancellationError() }
         var lastError: Error = TunnelCommandError.noAvailablePort
 
         for _ in 0..<Self.portRetryCount {
@@ -74,7 +89,7 @@ actor TunnelCommandManager: TunnelManaging {
                 throw TunnelCommandError.noAvailablePort
             }
             let invocation = try TunnelCommandBuilder.invocation(
-                for: config,
+                for: launched,
                 localPort: port,
                 remoteHost: remoteHost,
                 remotePort: remotePort
@@ -82,7 +97,7 @@ actor TunnelCommandManager: TunnelManaging {
             let binaryPath = try resolveExecutablePath(invocation.executable)
             let executable = URL(fileURLWithPath: binaryPath)
             let arguments = invocation.arguments
-            let command = config.method == .custom
+            let command = launched.method == .custom
                 ? ProcessCommand.userAuthored(executable: executable, arguments: arguments, environment: environment)
                 : ProcessCommand(executable: executable, arguments: arguments, environment: environment)
             let runner = runnerFactory()
@@ -297,7 +312,46 @@ actor TunnelCommandManager: TunnelManaging {
             let remainingNanoseconds = UInt64(max(1, deadline.remainingMilliseconds)) * 1_000_000
             try await Task.sleep(nanoseconds: min(Self.readinessPollInterval, remainingNanoseconds))
         }
-        throw deadline.timeoutError(for: timeoutEndpoint)
+        // The tail usually says why, such as an SSM target whose agent is not connected.
+        throw TunnelCommandError.readinessTimeout(stderrTail: await monitor.tail)
+    }
+
+    // MARK: - Private: SSM tag target
+
+    private func resolvingTagTarget(
+        of config: TunnelCommandConfiguration,
+        environment: [String: String],
+        deadline: ConnectionDeadline,
+        timeoutEndpoint: ConnectionTimeoutEndpoint
+    ) async throws -> TunnelCommandConfiguration {
+        guard config.method == .awsSSM, config.awsTargetKind == .tag else { return config }
+        let tagKey = config.awsTagKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tagValue = config.awsTagValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let lookup = TunnelCommandBuilder.ssmTagLookup(for: config) else {
+            throw TunnelCommandError.ssmLookupFailed(tagKey: tagKey, tagValue: tagValue, detail: "")
+        }
+        let binaryPath = try resolveExecutablePath(lookup.executable)
+        // AWS CLI v2 would page the JSON through `less`; v1 has no pager and refuses `--no-cli-pager`.
+        var lookupEnvironment = environment
+        lookupEnvironment["AWS_PAGER"] = ""
+        let instanceId = try await targetResolver(
+            SSMTargetLookup(
+                command: ProcessCommand(
+                    executable: URL(fileURLWithPath: binaryPath),
+                    arguments: lookup.arguments,
+                    environment: lookupEnvironment
+                ),
+                tagKey: tagKey,
+                tagValue: tagValue,
+                region: SSMTargetResolver.displayedRegion(preset: config.awsRegion, environment: environment)
+            ),
+            deadline,
+            timeoutEndpoint
+        )
+        var resolved = config
+        resolved.awsTargetKind = .instance
+        resolved.awsTarget = instanceId
+        return resolved.normalized
     }
 
     // MARK: - Private: executable
@@ -338,6 +392,12 @@ actor TunnelCommandManager: TunnelManaging {
         return lowered.contains("address already in use") || lowered.contains("bind: address already in use")
     }
 }
+
+typealias SSMTargetResolving = @Sendable (
+    SSMTargetLookup,
+    ConnectionDeadline,
+    ConnectionTimeoutEndpoint
+) async throws -> String
 
 // MARK: - PID record
 

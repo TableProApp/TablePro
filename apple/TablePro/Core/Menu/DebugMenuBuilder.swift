@@ -17,39 +17,34 @@ enum DebugMenuBuilder {
             ),
             MenuItemFactory.separator,
             MenuItemFactory.item(
-                String(localized: "Continue"),
+                .debugContinue,
                 action: #selector(MainSplitViewController.debugContinue(_:)),
-                shortcut: .debugContinue,
                 keyboard: keyboard
             ),
             MenuItemFactory.item(
-                String(localized: "Step Over"),
+                .debugStepOver,
                 action: #selector(MainSplitViewController.debugStepOver(_:)),
-                shortcut: .debugStepOver,
                 keyboard: keyboard
             ),
             MenuItemFactory.item(
-                String(localized: "Step Into"),
+                .debugStepInto,
                 action: #selector(MainSplitViewController.debugStepInto(_:)),
-                shortcut: .debugStepInto,
                 keyboard: keyboard
             ),
             MenuItemFactory.item(
-                String(localized: "Step Out"),
+                .debugStepOut,
                 action: #selector(MainSplitViewController.debugStepOut(_:)),
-                shortcut: .debugStepOut,
                 keyboard: keyboard
             ),
-            // No default: Xcode's Command-Period is Cancel Query here.
+            // No default: Command-Period is Query > Stop. Not "Stop" either, which Query > Stop already titles.
             MenuItemFactory.item(
-                String(localized: "Stop"),
+                String(localized: "Stop Debugging"),
                 action: #selector(MainSplitViewController.debugStop(_:))
             ),
             MenuItemFactory.separator,
             MenuItemFactory.item(
-                String(localized: "Toggle Breakpoint"),
+                .toggleBreakpoint,
                 action: #selector(MainSplitViewController.toggleBreakpoint(_:)),
-                shortcut: .toggleBreakpoint,
                 keyboard: keyboard
             ),
             MenuItemFactory.item(

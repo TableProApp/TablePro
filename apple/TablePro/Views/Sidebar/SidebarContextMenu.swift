@@ -30,7 +30,8 @@ enum SidebarContextMenuLogic {
         TableOperationEligibility.canTruncate(targets, context: context)
     }
 
-    static func deleteLabel(for type: TableInfo.TableType?) -> String {
+    // A table says what goes, since Delete All Rows… sits right above it.
+    static func deleteLabel(for type: TableInfo.TableType?, count: Int = 1) -> String {
         switch type {
         case .view:             return String(localized: "Drop View")
         case .materializedView: return String(localized: "Drop Materialized View")
@@ -38,7 +39,8 @@ enum SidebarContextMenuLogic {
         case .systemTable:      return String(localized: "Drop")
         case .externalTable:    return String(localized: "Drop External Table")
         case .sequence:         return String(localized: "Drop Sequence")
-        case .table, .partitionedTable, .none: return String(localized: "Delete")
+        case .table, .partitionedTable, .none:
+            return count > 1 ? String(localized: "Delete Tables…") : String(localized: "Delete Table…")
         }
     }
 

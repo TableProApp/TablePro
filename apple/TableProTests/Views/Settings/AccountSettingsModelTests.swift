@@ -25,6 +25,65 @@ struct AccountSettingsModelTests {
         #expect(model.content.teams?.first?.hasSeat == false)
     }
 
+    @Test("Signed out, the pane opens one sign-in sheet at a time, at the address step when asked")
+    func presentsOneSignInSheet() throws {
+        let fixture = try AccountFixture()
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
+
+        model.presentSignIn(entersCompanyServer: true)
+        let first = try #require(model.signInRequest)
+        #expect(first.entersCompanyServer)
+
+        model.presentSignIn()
+        #expect(model.signInRequest == first, "A sheet already up is never replaced or stacked")
+
+        model.signInRequest = nil
+        model.presentSignIn()
+        #expect(model.signInRequest?.entersCompanyServer == false)
+    }
+
+    @Test("While the pane's own Sign In has the browser open, a request opens no second sign-in")
+    func paneSignInHoldsTheSheet() async throws {
+        let fixture = try AccountFixture()
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
+        let browser = OpenBrowser()
+
+        let signIn = Task { await model.signIn(using: browser) }
+        try await waitUntil { browser.isOpen }
+        model.presentSignIn()
+
+        #expect(model.signInRequest == nil)
+        browser.cancel()
+        await signIn.value
+        model.presentSignIn()
+        #expect(model.signInRequest != nil)
+    }
+
+    @Test("Signed out on a company server, Use TablePro's Server goes back to tablepro.app")
+    func backToTableProServer() async throws {
+        let fixture = try AccountFixture()
+        try await fixture.services.chooseServer(URL(string: "https://tablepro.example.com")!)
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
+        #expect(!fixture.services.server.isProduction)
+
+        await model.useTableProServer()
+
+        #expect(fixture.services.server.isProduction)
+        #expect(model.signInFailure == nil)
+        #expect(!model.isBusy)
+    }
+
+    @Test("Signed in, a sign-in request opens no sheet: the pane shows the account")
+    func signedInOpensNoSignIn() async throws {
+        let fixture = try AccountFixture()
+        try await fixture.signIn()
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
+
+        model.presentSignIn()
+
+        #expect(model.signInRequest == nil)
+    }
+
     @Test("A reload that fails keeps the teams and devices it loaded before and says why")
     func failedReloadKeepsData() async throws {
         let fixture = try AccountFixture()
@@ -276,7 +335,7 @@ struct AccountSettingsModelTests {
             id: row.id, name: row.name, system: "", lastSeenAt: row.lastSeenAt, isThisDevice: false, offlineUntil: nil
         ))
 
-        #expect(model.actionFailure?.message == AccountError.server(status: 409, code: "offline_file_active").deviceRemovalDescription)
+        #expect(model.actionFailure?.message == AccountError.server(status: 409, code: "offline_file_active").deviceRemovalDescription(signedInWith: nil))
         #expect(model.devices.value?.contains { $0.id == "dev_air" } == true)
     }
 
@@ -712,6 +771,25 @@ struct AccountSettingsModelTests {
         await model.refreshOnVisit()
         #expect(fixture.backend.refreshCount == checks + 1)
         #expect(loads.profile == 2)
+    }
+
+    // The pricing page checks out a guest, whose order goes to the account of the email that paid.
+    @Test("Buy a License on Free opens the portal's checkout for this account, and the account is checked again on the way back")
+    func buyingChecksTheAccountOnReturn() async throws {
+        let fixture = try AccountFixture()
+        try await fixture.signIn()
+        let opened = OpenedURLs()
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle(), openURL: { opened.urls.append($0) })
+        await model.refreshOnVisit()
+        let checks = fixture.backend.refreshCount
+        let checkout = fixture.services.portal.portalBuy(plan: nil, source: "app-settings", account: "acct_test")
+
+        model.buy(LicensePurchase.offer(.settings, state: fixture.services.access.state))
+        #expect(opened.urls == [checkout])
+        #expect(checkout.absoluteString == "https://account.tablepro.app/buy?utm_source=app-settings&account=acct_test")
+        await model.refreshOnVisit()
+
+        #expect(fixture.backend.refreshCount == checks + 1)
     }
 
     private static func directory() -> URL {

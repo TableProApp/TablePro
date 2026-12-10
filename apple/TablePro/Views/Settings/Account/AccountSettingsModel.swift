@@ -11,6 +11,8 @@ internal struct AccountRemote<Value: Equatable>: Equatable {
 internal struct AccountActionFailure: Equatable, Identifiable {
     let title: String
     let message: String
+    // The same action can run again from the alert, as after a confirmation in the browser that timed out.
+    var offersRetry = false
 
     var id: String { title + message }
 }
@@ -80,6 +82,7 @@ internal final class AccountSettingsModel: ObservableObject {
         case removing(String)
         case importing
         case usingKey
+        case choosingServer
     }
 
     struct Loader {
@@ -102,6 +105,8 @@ internal final class AccountSettingsModel: ObservableObject {
     @Published private(set) var signInFailure: String?
     @Published var actionFailure: AccountActionFailure?
     @Published var presentsDeviceLimit = false
+    // The sign-in sheet: Use a Company Server… here, or a sign-in asked for anywhere else in the app.
+    @Published var signInRequest: SignInRequest?
     @Published var presentsLicenseKey = false
     // Read once when the sheet opens, not on every render: it comes from the Keychain.
     @Published private(set) var licenseKeyPrefill: String?
@@ -276,6 +281,19 @@ internal final class AccountSettingsModel: ObservableObject {
         presentDeviceLimitIfReached()
     }
 
+    // The account's own sign-in over this Mac's license key's (core ADR 0112). Closing the page says nothing.
+    func renewSignIn(using authenticator: some WebAuthenticating) async {
+        guard activity == nil else { return }
+        signInFailure = nil
+        activity = .signingIn
+        defer { activity = nil }
+        do throws(AccountError) {
+            try await services.renewSignIn(using: authenticator)
+        } catch {
+            signInFailure = AccountSignInRenewal.failure(error)
+        }
+    }
+
     // The whole of Sign Out. What an upload leaves is asked about again; signed out another way meanwhile, the flow
     // ends and the data stays with its owner. Once signed out, the account's Team Library data is deleted, verified.
     func signOut() async {
@@ -351,6 +369,12 @@ internal final class AccountSettingsModel: ObservableObject {
         openURL(url)
     }
 
+    // A purchase lands on the account on the web too, so the return checks it as a portal visit does.
+    func buy(_ purchase: LicensePurchaseOffer) {
+        Telemetry.shared.upgradeClicked(from: purchase.referrer)
+        openPortal(purchase.url)
+    }
+
     // Remove… on a row: the key flows take a row of an account with end-to-end keys, else the account's own removal
     // asks to confirm.
     func requestRemoval(_ device: AccountSettingsContent.DeviceRow) async {
@@ -365,7 +389,7 @@ internal final class AccountSettingsModel: ObservableObject {
         do throws(AccountError) {
             try await services.removeDevice(device.id)
         } catch {
-            actionFailure = error.deviceRemovalDescription.map {
+            actionFailure = error.deviceRemovalDescription(signedInWith: services.access.state.signInMethod).map {
                 AccountActionFailure(
                     title: String(format: String(localized: "Could not remove “%@”"), device.name),
                     message: $0
@@ -417,6 +441,26 @@ internal final class AccountSettingsModel: ObservableObject {
     func presentLicenseKey() {
         licenseKeyPrefill = services.storedLicenseKey
         presentsLicenseKey = true
+    }
+
+    // A Mac already signed in has nothing to sign in to, and one the pane is signing in waits for that browser page.
+    func presentSignIn(entersCompanyServer: Bool = false) {
+        guard !services.isSignedIn, !isBusy, signInRequest == nil else { return }
+        signInRequest = SignInRequest(entersCompanyServer: entersCompanyServer)
+    }
+
+    // Signed out on a company server that a configuration profile does not lock: back to tablepro.app.
+    func useTableProServer() async {
+        guard activity == nil else { return }
+        signInFailure = nil
+        activity = .choosingServer
+        defer { activity = nil }
+        do throws(AccountError) {
+            // Nil would fall back to a server a configuration profile sets as the default.
+            try await services.chooseServer(AccountServer.production.apiOrigin)
+        } catch {
+            signInFailure = error.friendlyDescription
+        }
     }
 
     func presentDeviceLimitIfReached() {

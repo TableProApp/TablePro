@@ -13,14 +13,14 @@ internal struct EnumPickerView: View {
 
     var body: some View {
         Picker(selection: selectionBinding) {
+            ForEach(values, id: \.self) { value in
+                Text(value).tag(value)
+            }
             FieldPickerStateRows(
                 state: context.valueState,
                 onSetNull: context.canMutate ? onSetNull : nil,
                 onSetDefault: context.canMutate ? onSetDefault : nil
             )
-            ForEach(values, id: \.self) { value in
-                Text(value).tag(value)
-            }
         } label: {
             EmptyView()
         }
@@ -30,8 +30,8 @@ internal struct EnumPickerView: View {
         .disabled(context.isReadOnly)
     }
 
-    /// Reads `valueState`, so a multi-row selection whose rows disagree shows "Multiple values"
-    /// rather than NULL, and a value picked on a NULL column stays picked.
+    // Reads `valueState`, so a multi-row selection whose rows disagree shows "Multiple values"
+    // rather than NULL, and a value picked on a NULL column stays picked.
     private var selectionBinding: Binding<String> {
         Binding(
             get: { FieldPickerSentinel.tag(for: context.valueState) ?? context.valueState.editableText },

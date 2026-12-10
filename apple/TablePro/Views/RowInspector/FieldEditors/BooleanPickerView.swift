@@ -12,16 +12,16 @@ internal struct BooleanPickerView: View {
 
     var body: some View {
         Picker(selection: selectionBinding) {
-            FieldPickerStateRows(
-                state: context.valueState,
-                onSetNull: context.canMutate ? onSetNull : nil,
-                onSetDefault: context.canMutate ? onSetDefault : nil
-            )
             Text("true").tag("1")
             Text("false").tag("0")
             if let stored = Self.unrecognizedValue(of: context.valueState) {
                 Text(verbatim: stored).tag(stored)
             }
+            FieldPickerStateRows(
+                state: context.valueState,
+                onSetNull: context.canMutate ? onSetNull : nil,
+                onSetDefault: context.canMutate ? onSetDefault : nil
+            )
         } label: {
             EmptyView()
         }

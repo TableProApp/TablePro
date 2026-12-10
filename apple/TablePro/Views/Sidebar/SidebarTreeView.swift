@@ -109,7 +109,7 @@ struct SidebarTreeView: View {
             activeDatabase: activeDatabase,
             activeSchema: coordinator?.toolbarState.currentSchema,
             selectedTables: windowState.selectedTables,
-            showRecentTables: sidebarDisplay.options.showRecentTables,
+            showsRowCounts: sidebarDisplay.options.showRowCounts,
             showSystemContainers: sidebarDisplay.options.showSystemContainers,
             showsPartitions: sidebarDisplay.options.showPartitions,
             rowSizePreference: sidebarDisplay.options.rowSize

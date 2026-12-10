@@ -48,6 +48,28 @@ public sealed record SyncStatus(
     int QueuedChanges)
 {
     public static SyncStatus Off { get; } = new(SyncPhase.Off, null, null, null, 0, 0, 0, 0);
+
+    // A pass that failed never moves it, and it outlives a launch.
+    public DateTimeOffset? LastSynced { get; init; }
+
+    public SyncUnsynced Unsynced { get; init; } = SyncUnsynced.None;
+}
+
+// Pulled copies this device did not apply and its own changes kept here, by why; a wait is neither.
+public sealed record SyncUnsynced(
+    int ChangedOnServer,
+    // Sealed under a key version a rotation replaced since.
+    int ReplacedKeys,
+    int OlderCopy,
+    int Unreadable,
+    // Held for a reason the core cannot name now.
+    int Other,
+    int TooLarge,
+    int Refused)
+{
+    public static SyncUnsynced None { get; } = new(0, 0, 0, 0, 0, 0, 0);
+
+    public int Total => ChangedOnServer + ReplacedKeys + OlderCopy + Unreadable + Other + TooLarge + Refused;
 }
 
 // A scope as the server's last scopes answer named it; a switch is null where the scope carries none (core ADR 0051,
@@ -59,8 +81,9 @@ public sealed record SyncScopeStatus(
     bool? PasswordSync,
     bool? HistorySync);
 
-// What the first upload sends, what stays on this device, and the passwords sealed for it.
-public sealed record SyncUploadPlan(long Records, long StayingBehind, long SecretsToSeal);
+// What the first upload sends, what stays on this device, and the passwords sealed for it. LocalConnections are the
+// Local only and sample connections; TurnedOff is what a category turned off holds back, passwords included.
+public sealed record SyncUploadPlan(long Records, long LocalConnections, long TurnedOff, long SecretsToSeal);
 
 // The answer names Account back, so one given for an account signed out meanwhile is refused with sync.changed.
 public sealed record NewIdentityPlan(long Unsent, string Account);
@@ -88,6 +111,9 @@ public enum SyncChanges
 
     // The key state, a session, a reset, a team's keys or the key notices.
     Keys = 2,
+
+    // The changes waiting for approval, after a pass or a decision.
+    Approvals = 4,
 }
 
 public enum SyncLockCause
@@ -156,8 +182,8 @@ public abstract record SyncFailure
 }
 
 // One per app over the core's stores, bound to the sign-in it opened with: after a sign-in, a sign-out or another
-// account the app opens it again. Disposing it stops the engines. Every call throws TableProException with a sync.*
-// or keys.* code.
+// account the app opens it again. Disposing it closes the core's service and frees it once the close returns. Every
+// call throws TableProException with a sync.* or keys.* code.
 public sealed partial class TableProSync : IDisposable
 {
     private readonly Native.SyncService _service;
@@ -204,6 +230,20 @@ public sealed partial class TableProSync : IDisposable
     {
         var reason = Mapping.Reason(why);
         return CoreCall.RunAsync(() => _service.SyncNow(reason));
+    }
+
+    // Returns at once; the core's scheduler runs the pass after any retry delay it holds.
+    public void Wake(SyncPassReason why) => _service.Wake(Mapping.Reason(why));
+
+    // After the app's own store wrote these records of `kind`, so the next pass reads them (core ADR 0060).
+    public Task RecordHostChangesAsync(string kind, IReadOnlyList<string> written, IReadOnlyList<string> deleted)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(kind);
+        ArgumentNullException.ThrowIfNull(written);
+        ArgumentNullException.ThrowIfNull(deleted);
+        string[] wrote = [.. written];
+        string[] gone = [.. deleted];
+        return CoreCall.RunAsync(() => _service.RecordHostChanges(kind, wrote, gone));
     }
 
     public Task SetCategoriesAsync(SyncCategories categories)
@@ -266,11 +306,25 @@ public sealed partial class TableProSync : IDisposable
         return CoreCall.RunAsync(() => _service.ChooseForNewIdentity(native, account));
     }
 
+    // No pass runs after it, and the core's engines let go of their state files, so the service opened next starts on
+    // them at once. Calls after it throw sync.not_allowed.
+    public Task CloseAsync() => CoreCall.RunAsync(() => _service.Close());
+
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         _disposed = true;
         _wake.Close();
-        _service.Dispose();
+        // Freed once the close returns, after any call still running on the service.
+        _ = CloseAsync().ContinueWith(
+            _ => _service.Dispose(),
+            CancellationToken.None,
+            TaskContinuationOptions.None,
+            TaskScheduler.Default);
     }
 }
 
@@ -290,8 +344,8 @@ internal sealed class SyncWake : Native.SyncListener
 
     public void KeysChanged() => Raise(SyncChanges.Keys);
 
-    // The changes waiting for approval are counted in the status.
-    public void ApprovalsChanged() => Raise(SyncChanges.Status);
+    // The status counts them, so it is read again too.
+    public void ApprovalsChanged() => Raise(SyncChanges.Status | SyncChanges.Approvals);
 
     // False once the service is disposed and no change is left.
     public ValueTask<bool> WaitAsync(CancellationToken cancellationToken) =>

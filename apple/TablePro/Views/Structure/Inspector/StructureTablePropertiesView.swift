@@ -3,6 +3,7 @@
 //  TablePro
 //
 
+import Combine
 import SwiftUI
 
 // What the inspector shows for a table with no definition selected: its comment, its default character set and
@@ -11,6 +12,7 @@ struct StructureTablePropertiesView: View {
     @ObservedObject var session: StructureEditingSession
     @ObservedObject var changeManager: StructureChangeManager
     let tableMetadata: TableMetadata?
+    var server: ServerIdentityPresentation?
 
     // A session-bound table belongs to one connection's session, so its definition is not this window's to change.
     private var isReadOnly: Bool {
@@ -20,7 +22,7 @@ struct StructureTablePropertiesView: View {
     var body: some View {
         let offersComment = session.offersTableComment
         let offersOptions = session.offersTableOptionsTab
-        if !offersComment, !offersOptions, tableMetadata == nil {
+        if !offersComment, !offersOptions, tableMetadata == nil, server == nil {
             UnavailableStateView(
                 String(localized: "No Selection"),
                 systemImage: TrailingPaneSurface.inspector.symbolName,
@@ -40,7 +42,9 @@ struct StructureTablePropertiesView: View {
                         )
                     }
                     if let tableMetadata {
-                        TableInfoSections(metadata: tableMetadata, includesComment: false)
+                        TableInfoSections(metadata: tableMetadata, includesComment: false, server: server)
+                    } else if let server {
+                        InspectorServerSection(server: server)
                     }
                 }
                 .padding(.horizontal, InspectorMetrics.horizontalInset)
@@ -60,6 +64,7 @@ private struct StructureTableCommentSection: View {
     @ObservedObject var changeManager: StructureChangeManager
     let isReadOnly: Bool
 
+    @Environment(\.commandActions) private var commandActions
     @FocusState private var isFocused: Bool
 
     private var field: StructureTableCommentPolicy.Field? {
@@ -106,7 +111,26 @@ private struct StructureTableCommentSection: View {
                 changeManager.endTableCommentRun()
             }
             .onDisappear { changeManager.endTableCommentRun() }
+            .onAppear(perform: takeRequestedFocus)
+            .onChange(of: field.isEditable) { _ in takeRequestedFocus() }
+            .onReceive(focusRequests) { _ in takeRequestedFocus() }
         }
+    }
+
+    // Received after the request is stored: `@Published` sends before it sets.
+    private var focusRequests: AnyPublisher<CommentFocusRequest?, Never> {
+        guard let coordinator = commandActions?.coordinator else { return Empty().eraseToAnyPublisher() }
+        return coordinator.$commentFocusRequest.receive(on: RunLoop.main).eraseToAnyPublisher()
+    }
+
+    // Edit Comment… opened this table to this field.
+    private func takeRequestedFocus() {
+        guard field?.isEditable == true,
+              commandActions?.coordinator?.consumeCommentFocus(
+                  name: session.tableName, schema: session.scope.schema, database: session.scope.database
+              ) == true
+        else { return }
+        isFocused = true
     }
 }
 

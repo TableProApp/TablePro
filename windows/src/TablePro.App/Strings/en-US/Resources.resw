@@ -231,6 +231,12 @@
   <data name="MenuSample.AccessKey" xml:space="preserve">
     <value>S</value>
   </data>
+  <data name="MenuSupportTablePro.Text" xml:space="preserve">
+    <value>Support TablePro</value>
+  </data>
+  <data name="MenuSupportTablePro.AccessKey" xml:space="preserve">
+    <value>T</value>
+  </data>
   <data name="MenuAbout.Text" xml:space="preserve">
     <value>About TablePro</value>
   </data>
@@ -743,6 +749,15 @@
   <data name="ConnectionTimeoutBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Query timeout in seconds</value>
   </data>
+  <data name="LocalOnlyCard.Header" xml:space="preserve">
+    <value>Local only</value>
+  </data>
+  <data name="LocalOnlyCard.Description" xml:space="preserve">
+    <value>This connection won't sync to other devices via TablePro Sync.</value>
+  </data>
+  <data name="LocalOnlySwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Local only</value>
+  </data>
   <data name="MaskStyle_Full" xml:space="preserve">
     <value>Full</value>
   </data>
@@ -970,6 +985,32 @@
   <data name="MenuRename" xml:space="preserve">
     <value>Rename...</value>
   </data>
+  <data name="LibraryLocalOnly" xml:space="preserve">
+    <value>Local only</value>
+  </data>
+  <data name="LocalOnlyMark.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Local only, stays on this computer</value>
+  </data>
+  <data name="MenuExcludeFromSync" xml:space="preserve">
+    <value>Exclude from TablePro Sync</value>
+  </data>
+  <data name="MenuIncludeInSync" xml:space="preserve">
+    <value>Include in TablePro Sync</value>
+  </data>
+  <data name="ExcludeFromSyncTitle" xml:space="preserve">
+    <value>Exclude from TablePro Sync?</value>
+  </data>
+  <data name="ExcludeFromSyncMessage_one" xml:space="preserve">
+    <value>It stays on this computer and stops syncing to your other devices.</value>
+    <comment>{0} is the number of connections.</comment>
+  </data>
+  <data name="ExcludeFromSyncMessage_other" xml:space="preserve">
+    <value>The {0:N0} connections stay on this computer and stop syncing to your other devices.</value>
+    <comment>{0} is the number of connections.</comment>
+  </data>
+  <data name="ExcludeFromSyncButton" xml:space="preserve">
+    <value>Exclude</value>
+  </data>
   <data name="DeleteConnectionTitle" xml:space="preserve">
     <value>Delete {0}?</value>
   </data>
@@ -1188,6 +1229,9 @@
   </data>
   <data name="Error_transport_ssh" xml:space="preserve">
     <value>The SSH tunnel couldn't be opened.</value>
+  </data>
+  <data name="Error_transport_tunnel_command_unsupported" xml:space="preserve">
+    <value>TablePro for Windows can't run tunnel commands such as kubectl port-forward or AWS SSM yet, and this connection opens through one. Open it in TablePro on a Mac, or ask your team to share it with an SSH tunnel.</value>
   </data>
   <data name="Error_ssh_open_ssh_client_missing" xml:space="preserve">
     <value>SSH tunnels aren't available in this build of TablePro for Windows yet.</value>
@@ -2900,6 +2944,12 @@ New fingerprint: {2}</value>
   <data name="AccountPlanFree" xml:space="preserve">
     <value>Free</value>
   </data>
+  <data name="AccountPlanTeam" xml:space="preserve">
+    <value>Team</value>
+  </data>
+  <data name="AccountPlanPaid" xml:space="preserve">
+    <value>Paid plan</value>
+  </data>
   <data name="AccountOffline" xml:space="preserve">
     <value>Using an offline file. Sign in to share links.</value>
   </data>
@@ -2939,6 +2989,92 @@ New fingerprint: {2}</value>
   <data name="AccountNotRememberedMessage" xml:space="preserve">
     <value>Credential Manager did not take the sign-in, so TablePro asks for it again the next time it starts.</value>
   </data>
+  <data name="AccountRemovedTitle" xml:space="preserve">
+    <value>Removed from your account</value>
+  </data>
+  <data name="AccountRemovedMessage" xml:space="preserve">
+    <value>This computer was removed from your account. Sign in again to use it here.</value>
+  </data>
+  <data name="AccountSignInTo" xml:space="preserve">
+    <value>Sign in to {0}</value>
+    <comment>{0} is the host name of the organization's TablePro server.</comment>
+  </data>
+  <data name="AccountCompanySignedOut" xml:space="preserve">
+    <value>Your organization's TablePro server. Sign in with your work account.</value>
+  </data>
+  <data name="AccountManagedSignedOut" xml:space="preserve">
+    <value>Your organization set up this TablePro server. Sign in with your work account.</value>
+  </data>
+  <data name="CompanyServerCard.Header" xml:space="preserve">
+    <value>Company server</value>
+  </data>
+  <data name="CompanyServerCard.Description" xml:space="preserve">
+    <value>Sign in to your organization's own TablePro server.</value>
+  </data>
+  <data name="UseCompanyServerButton.Content" xml:space="preserve">
+    <value>Use a company server...</value>
+  </data>
+  <data name="AccountServerCard.Header" xml:space="preserve">
+    <value>Server</value>
+  </data>
+  <data name="AccountServerManaged" xml:space="preserve">
+    <value>{0} · Managed by your organization</value>
+    <comment>{0} is the host name of the server.</comment>
+  </data>
+  <data name="UseTableProServerButton.Content" xml:space="preserve">
+    <value>Use TablePro's server instead</value>
+  </data>
+  <data name="CompanyServerTitle" xml:space="preserve">
+    <value>Use a company server</value>
+  </data>
+  <data name="CompanyServerMessage" xml:space="preserve">
+    <value>Enter the address of your organization's TablePro server. Your administrator has it.</value>
+  </data>
+  <data name="CompanyServerAddressHeader" xml:space="preserve">
+    <value>Server address</value>
+  </data>
+  <data name="CompanyServerAddressPlaceholder" xml:space="preserve">
+    <value>https://tablepro.example.com</value>
+  </data>
+  <data name="CompanyServerContinue" xml:space="preserve">
+    <value>Continue</value>
+  </data>
+  <data name="CompanyServerChecking" xml:space="preserve">
+    <value>Checking the server...</value>
+  </data>
+  <data name="ServerLicense" xml:space="preserve">
+    <value>License</value>
+  </data>
+  <data name="ServerLicenseTrial" xml:space="preserve">
+    <value>Evaluation license</value>
+  </data>
+  <data name="ServerLicenseSeats_one" xml:space="preserve">
+    <value>{0:N0} seat</value>
+    <comment>{0} is the number of seats the server's license holds.</comment>
+  </data>
+  <data name="ServerLicenseSeats_other" xml:space="preserve">
+    <value>{0:N0} seats</value>
+    <comment>{0} is the number of seats the server's license holds.</comment>
+  </data>
+  <data name="ServerLicenseNoEndDate" xml:space="preserve">
+    <value>No end date</value>
+  </data>
+  <data name="ServerLicenseValidUntil" xml:space="preserve">
+    <value>Valid until {0:d}</value>
+    <comment>{0} is the date the license ends.</comment>
+  </data>
+  <data name="ServerLicenseExpired" xml:space="preserve">
+    <value>Expired on {0:d}. Ask your administrator to renew it.</value>
+    <comment>{0} is the date the license ended.</comment>
+  </data>
+  <data name="ServerLicenseGrace" xml:space="preserve">
+    <value>Expired on {0:d}. Team Library takes changes until {1:d}; ask your administrator to renew it.</value>
+    <comment>{0} is the date the license ended, {1} the last day Team Library takes changes.</comment>
+  </data>
+  <data name="ServerLicenseLapsed" xml:space="preserve">
+    <value>Expired on {0:d}. Team Library takes no changes until your administrator renews it.</value>
+    <comment>{0} is the date the license ended.</comment>
+  </data>
   <data name="AccountDetails.Header" xml:space="preserve">
     <value>Plan</value>
   </data>
@@ -2977,6 +3113,16 @@ New fingerprint: {2}</value>
   </data>
   <data name="DeviceRemoveName" xml:space="preserve">
     <value>Remove {0}</value>
+  </data>
+  <data name="DeviceRemoveTitle" xml:space="preserve">
+    <value>Remove “{0}”?</value>
+    <comment>{0} is the device's name.</comment>
+  </data>
+  <data name="DeviceRemoveMessage" xml:space="preserve">
+    <value>TablePro on that device signs out the next time it checks your account. Its paid features keep working until its last check expires.</value>
+  </data>
+  <data name="DeviceLimitRemoveMessage" xml:space="preserve">
+    <value>TablePro on that device signs out the next time it checks your account, and this computer takes its place.</value>
   </data>
   <data name="DeviceThisComputer" xml:space="preserve">
     <value>This computer</value>
@@ -3030,6 +3176,14 @@ New fingerprint: {2}</value>
     <value>{0} needs a paid plan</value>
     <comment>{0} is the name of a feature.</comment>
   </data>
+  <data name="LicenseNeedsNamedPlan" xml:space="preserve">
+    <value>{0} needs a {1} plan</value>
+    <comment>{0} is the name of a feature, {1} the name of a plan, such as Pro or Team.</comment>
+  </data>
+  <data name="LicenseNotInPlan" xml:space="preserve">
+    <value>{0} isn't included in your plan</value>
+    <comment>{0} is the name of a feature.</comment>
+  </data>
   <data name="LicenseDeviceLimitMessage" xml:space="preserve">
     <value>Remove a device in Settings to use your plan on this computer.</value>
   </data>
@@ -3045,28 +3199,52 @@ New fingerprint: {2}</value>
   <data name="LicenseBuy" xml:space="preserve">
     <value>Buy a license</value>
   </data>
-  <data name="LicenseUpgrade" xml:space="preserve">
-    <value>Upgrade plan</value>
+  <data name="PurchaseHintCheckout" xml:space="preserve">
+    <value>Opens checkout for your account in your browser.</value>
+  </data>
+  <data name="PurchaseHintPricing" xml:space="preserve">
+    <value>Opens the pricing page in your browser.</value>
   </data>
   <data name="LicenseOpenAccountSettings" xml:space="preserve">
     <value>Open account settings</value>
   </data>
   <data name="LicenseAskTitle_one" xml:space="preserve">
-    <value>You've used TablePro on {0:N0} day</value>
-    <comment>{0} is the number of days TablePro was in use.</comment>
+    <value>You've used TablePro on {0:N0} different day</value>
+    <comment>{0} is the number of distinct days TablePro was in use.</comment>
   </data>
   <data name="LicenseAskTitle_other" xml:space="preserve">
-    <value>You've used TablePro on {0:N0} days</value>
-    <comment>{0} is the number of days TablePro was in use.</comment>
+    <value>You've used TablePro on {0:N0} different days</value>
+    <comment>{0} is the number of distinct days TablePro was in use.</comment>
   </data>
-  <data name="LicenseAskMessage" xml:space="preserve">
-    <value>TablePro is free for everyone, at work too, and none of it will become paid. If TablePro is part of your work now, please buy a license. Licenses are what pay for the next release.</value>
+  <data name="LicenseAskTip.Subtitle" xml:space="preserve">
+    <value>If TablePro saves you time, please buy a license. Licenses pay for every new release.</value>
   </data>
-  <data name="LicenseAskBuy.Content" xml:space="preserve">
+  <data name="LicenseAskTip.ActionButtonContent" xml:space="preserve">
     <value>Buy a license</value>
   </data>
-  <data name="LicenseAskPersonal.Content" xml:space="preserve">
-    <value>I use it personally</value>
+  <data name="LicenseAskTip.CloseButtonContent" xml:space="preserve">
+    <value>Not now</value>
+  </data>
+  <data name="LicenseAskSignIn.Content" xml:space="preserve">
+    <value>Already bought one? Sign in</value>
+  </data>
+  <data name="SupportTitle" xml:space="preserve">
+    <value>Support TablePro</value>
+  </data>
+  <data name="SupportBusinessModel" xml:space="preserve">
+    <value>TablePro takes no funding, sells no data, and has no investors to answer to. Licenses are the whole business model.</value>
+  </data>
+  <data name="SupportRequest" xml:space="preserve">
+    <value>The app stays free, all of it, at work too. If TablePro saves you time, please buy a license. It is a request, not a condition, and it pays for the next release.</value>
+  </data>
+  <data name="SupportPaidThanks" xml:space="preserve">
+    <value>Thanks. Your license is what pays for the next release.</value>
+  </data>
+  <data name="SupportPaidSponsor" xml:space="preserve">
+    <value>TablePro takes no funding and sells no data. If you want to do more, sponsorship goes to the same place.</value>
+  </data>
+  <data name="SupportSponsor" xml:space="preserve">
+    <value>Sponsor on GitHub</value>
   </data>
   <data name="MenuShareResult.Text" xml:space="preserve">
     <value>Share result...</value>
@@ -3504,6 +3682,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_account_no_machine_id" xml:space="preserve">
     <value>This computer has no machine ID, which the TablePro account needs.</value>
+  </data>
+  <data name="Error_account_no_install_id" xml:space="preserve">
+    <value>TablePro could not tell which Windows user is signed in, which the TablePro account needs.</value>
   </data>
   <data name="Error_account_email_unverified" xml:space="preserve">
     <value>Verify your email address to share links.</value>
@@ -5147,6 +5328,18 @@ New fingerprint: {2}</value>
   <data name="DetailsComment" xml:space="preserve">
     <value>Comment</value>
   </data>
+  <data name="DetailsServer" xml:space="preserve">
+    <value>Server</value>
+    <comment>The database server the connection reached, as PostgreSQL 17.2.</comment>
+  </data>
+  <data name="DetailsLibrary" xml:space="preserve">
+    <value>Library</value>
+    <comment>The database engine that runs inside TablePro for a file, as SQLite 3.50.4, where there is no server.</comment>
+  </data>
+  <data name="DetailsServerVersion" xml:space="preserve">
+    <value>{0} {1}</value>
+    <comment>{0} is the database product, such as PostgreSQL, and {1} its version, such as 17.2.</comment>
+  </data>
   <data name="SummarySentence" xml:space="preserve">
     <value>Sum: {0}   Average: {1}   Count: {2}</value>
   </data>
@@ -5199,13 +5392,13 @@ New fingerprint: {2}</value>
     <value>Notifications</value>
   </data>
   <data name="NotifyCard.Header" xml:space="preserve">
-    <value>Notify when long-running work finishes</value>
+    <value>Show notifications</value>
   </data>
   <data name="NotifyCard.Description" xml:space="preserve">
-    <value>Only when the result is somewhere you are not: another app in front, the window minimized, or another tab selected</value>
+    <value>When long-running work finishes somewhere you are not, or another device asks for your account's keys while TablePro is in the background</value>
   </data>
   <data name="NotifySwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Notify when long-running work finishes</value>
+    <value>Show notifications</value>
   </data>
   <data name="NotifyAfterCard.Header" xml:space="preserve">
     <value>Only after</value>
@@ -6907,11 +7100,20 @@ New fingerprint: {2}</value>
   <data name="SyncDatabaseFavoritesSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Sync database favorites</value>
   </data>
+  <data name="SyncSettingsCard.Header" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="SyncSettingsCard.Description" xml:space="preserve">
+    <value>Editor, data grid, history, notification, shortcut and AI choices. The theme, fonts and MCP server stay on this computer.</value>
+  </data>
+  <data name="SyncSettingsSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Sync settings</value>
+  </data>
   <data name="SyncProviderOffSummary" xml:space="preserve">
     <value>Your connections and saved queries stay on this computer.</value>
   </data>
   <data name="SyncProviderTableProSyncSummary" xml:space="preserve">
-    <value>Sync through your TablePro account with every device signed in to it. Passwords, other secrets and query history are end-to-end encrypted.</value>
+    <value>Sync through your TablePro account with every device signed in to it. Your connections, saved queries, settings, passwords and query history are end-to-end encrypted.</value>
   </data>
   <data name="SyncPasswordsEncrypted" xml:space="preserve">
     <value>End-to-end encrypted with your account's keys. This computer also keeps its own copy of each password.</value>
@@ -6941,12 +7143,407 @@ New fingerprint: {2}</value>
     <value>Changes need approval</value>
   </data>
   <data name="SyncChangesNeedApprovalDetail_one" xml:space="preserve">
-    <value>{0:N0} change needs approval before it syncs.</value>
-    <comment>{0} is the number of changes waiting for approval.</comment>
+    <value>{0:N0} Team Library change needs your approval before it applies here.</value>
+    <comment>{0} is the number of Team Library items waiting for approval.</comment>
   </data>
   <data name="SyncChangesNeedApprovalDetail_other" xml:space="preserve">
-    <value>{0:N0} changes need approval before they sync.</value>
-    <comment>{0} is the number of changes waiting for approval.</comment>
+    <value>{0:N0} Team Library changes need your approval before they apply here.</value>
+    <comment>{0} is the number of Team Library items waiting for approval.</comment>
+  </data>
+  <data name="SyncReviewButton.Content" xml:space="preserve">
+    <value>Review...</value>
+  </data>
+  <data name="SyncApprovalsReviewButton.Content" xml:space="preserve">
+    <value>Review...</value>
+  </data>
+  <data name="SyncResolveButton.Content" xml:space="preserve">
+    <value>Resolve...</value>
+  </data>
+  <data name="SyncResolveButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.HelpText" xml:space="preserve">
+    <value>Shows the Team Library items you and a teammate both changed</value>
+  </data>
+  <data name="SyncConflictsWaiting_one" xml:space="preserve">
+    <value>{0:N0} Team Library conflict</value>
+    <comment>{0} is the number of Team Library items this PC and a teammate both changed.</comment>
+  </data>
+  <data name="SyncConflictsWaiting_other" xml:space="preserve">
+    <value>{0:N0} Team Library conflicts</value>
+    <comment>{0} is the number of Team Library items this PC and a teammate both changed.</comment>
+  </data>
+  <data name="SyncApprovalsTitle.Text" xml:space="preserve">
+    <value>Changes waiting for your approval</value>
+  </data>
+  <data name="SyncApprovalsApproveAll.Content" xml:space="preserve">
+    <value>Approve all</value>
+  </data>
+  <data name="SyncApprovalsApproveAll.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.HelpText" xml:space="preserve">
+    <value>Applies every change listed on this computer</value>
+  </data>
+  <data name="SyncApprovalsIntro.Text" xml:space="preserve">
+    <value>These changes came from Team Library. They can change where a connection signs in, its Safe Mode, or what AI features send, so nothing here applies on this computer until you approve it.</value>
+  </data>
+  <data name="SyncApprovalsTeamLibrary" xml:space="preserve">
+    <value>Team Library</value>
+  </data>
+  <data name="SyncApprovalsWaiting_one" xml:space="preserve">
+    <value>{0:N0} Team Library change needs your approval</value>
+    <comment>{0} is the number of Team Library items waiting for approval.</comment>
+  </data>
+  <data name="SyncApprovalsWaiting_other" xml:space="preserve">
+    <value>{0:N0} Team Library changes need your approval</value>
+    <comment>{0} is the number of Team Library items waiting for approval.</comment>
+  </data>
+  <data name="SyncApprovalsApproving_one" xml:space="preserve">
+    <value>Approving {0:N0} change...</value>
+    <comment>{0} is the number of records being approved.</comment>
+  </data>
+  <data name="SyncApprovalsApproving_other" xml:space="preserve">
+    <value>Approving {0:N0} changes...</value>
+    <comment>{0} is the number of records being approved.</comment>
+  </data>
+  <data name="SyncApprovalsReadFailed" xml:space="preserve">
+    <value>The changes could not be read.</value>
+  </data>
+  <data name="SyncApprovalsLoading" xml:space="preserve">
+    <value>Loading...</value>
+  </data>
+  <data name="SyncApprovalsEmpty" xml:space="preserve">
+    <value>No changes are waiting.</value>
+  </data>
+  <data name="SyncApprovalFailure_ChangedAgain" xml:space="preserve">
+    <value>This item changed again. Review the new version, then choose.</value>
+  </data>
+  <data name="SyncApprovalFailure_SomeChangedAgain" xml:space="preserve">
+    <value>Some items changed again. Review the new versions, then choose.</value>
+  </data>
+  <data name="SyncApprovalFailure_SaveFailed" xml:space="preserve">
+    <value>TablePro couldn't save your choice. Try again.</value>
+  </data>
+  <data name="SyncApprovalUnnamed" xml:space="preserve">
+    <value>Unnamed</value>
+  </data>
+  <data name="SyncApprovalNothingShown" xml:space="preserve">
+    <value>Nothing this computer uses changes.</value>
+  </data>
+  <data name="SyncApprovalNew_TeamConnection" xml:space="preserve">
+    <value>New Team Library connection</value>
+  </data>
+  <data name="SyncApprovalChanged_TeamConnection" xml:space="preserve">
+    <value>Changed Team Library connection</value>
+  </data>
+  <data name="SyncApprovalNew_Other" xml:space="preserve">
+    <value>New item</value>
+  </data>
+  <data name="SyncApprovalChanged_Other" xml:space="preserve">
+    <value>Changed item</value>
+  </data>
+  <data name="SyncApprovalName" xml:space="preserve">
+    <value>{0}, {1}</value>
+    <comment>{0} is the item's name, {1} what kind of change it is.</comment>
+  </data>
+  <data name="SyncApprovalSaving" xml:space="preserve">
+    <value>Saving your choice</value>
+  </data>
+  <data name="SyncApprovalDontApply" xml:space="preserve">
+    <value>Don't apply</value>
+  </data>
+  <data name="SyncApprovalApprove" xml:space="preserve">
+    <value>Approve</value>
+  </data>
+  <data name="SyncApprovalDontApplyName" xml:space="preserve">
+    <value>Don't apply {0}</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="SyncApprovalApproveName" xml:space="preserve">
+    <value>Approve {0}</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="SyncApprovalDontApplyHint" xml:space="preserve">
+    <value>Keeps this computer's values</value>
+  </data>
+  <data name="SyncApprovalDontApplyNewHint" xml:space="preserve">
+    <value>Keeps this item off this computer</value>
+  </data>
+  <data name="SyncApprovalApproveHint" xml:space="preserve">
+    <value>Applies these values on this computer</value>
+  </data>
+  <data name="SyncApprovalLabelMember" xml:space="preserve">
+    <value>{0} ({1})</value>
+    <comment>{0} is a value's name, {1} the name the record gives it.</comment>
+  </data>
+  <data name="SyncApprovalMember" xml:space="preserve">
+    <value>{0}: {1}</value>
+    <comment>{0} is a value's name, {1} the value.</comment>
+  </data>
+  <data name="SyncApprovalSpokenChange" xml:space="preserve">
+    <value>{0}, from {1} to {2}</value>
+    <comment>{0} is a value's name, {1} this computer's value, {2} the value another device sent.</comment>
+  </data>
+  <data name="SyncApprovalOutOfSight" xml:space="preserve">
+    <value>(changed in a part not shown)</value>
+    <comment>After a value that reads the same before and after, because only a hidden part of it changed, such as a URL's password or token.</comment>
+  </data>
+  <data name="SyncApprovalSpokenOutOfSight" xml:space="preserve">
+    <value>{0}, changed in a part not shown</value>
+    <comment>{0} is the spoken change of a value whose only change is in a hidden part, such as a URL's password or token.</comment>
+  </data>
+  <data name="SyncApprovalLabel_Type" xml:space="preserve">
+    <value>Type</value>
+  </data>
+  <data name="SyncApprovalLabel_Host" xml:space="preserve">
+    <value>Host</value>
+  </data>
+  <data name="SyncApprovalLabel_Port" xml:space="preserve">
+    <value>Port</value>
+  </data>
+  <data name="SyncApprovalLabel_Database" xml:space="preserve">
+    <value>Database</value>
+  </data>
+  <data name="SyncApprovalLabel_File" xml:space="preserve">
+    <value>File</value>
+  </data>
+  <data name="SyncApprovalLabel_UserName" xml:space="preserve">
+    <value>User name</value>
+  </data>
+  <data name="SyncApprovalLabel_Authentication" xml:space="preserve">
+    <value>Authentication</value>
+  </data>
+  <data name="SyncApprovalLabel_CredentialProfile" xml:space="preserve">
+    <value>Credential profile</value>
+  </data>
+  <data name="SyncApprovalLabel_PasswordSource" xml:space="preserve">
+    <value>Password source</value>
+  </data>
+  <data name="SyncApprovalLabel_DatabaseIndex" xml:space="preserve">
+    <value>Database index</value>
+  </data>
+  <data name="SyncApprovalLabel_ConnectionOptions" xml:space="preserve">
+    <value>Connection options</value>
+  </data>
+  <data name="SyncApprovalLabel_DnsSeedList" xml:space="preserve">
+    <value>DNS seed list</value>
+  </data>
+  <data name="SyncApprovalLabel_AuthenticationDatabase" xml:space="preserve">
+    <value>Authentication database</value>
+  </data>
+  <data name="SyncApprovalLabel_ReplicaSet" xml:space="preserve">
+    <value>Replica set</value>
+  </data>
+  <data name="SyncApprovalLabel_MoreHosts" xml:space="preserve">
+    <value>Hosts</value>
+  </data>
+  <data name="SyncApprovalLabel_ChannelBinding" xml:space="preserve">
+    <value>Channel binding</value>
+  </data>
+  <data name="SyncApprovalLabel_SshProfile" xml:space="preserve">
+    <value>SSH profile</value>
+  </data>
+  <data name="SyncApprovalLabel_SshRoute" xml:space="preserve">
+    <value>SSH route</value>
+  </data>
+  <data name="SyncApprovalLabel_SshTunnel" xml:space="preserve">
+    <value>SSH tunnel</value>
+  </data>
+  <data name="SyncApprovalLabel_SshHost" xml:space="preserve">
+    <value>SSH host</value>
+  </data>
+  <data name="SyncApprovalLabel_SshPort" xml:space="preserve">
+    <value>SSH port</value>
+  </data>
+  <data name="SyncApprovalLabel_SshUserName" xml:space="preserve">
+    <value>SSH user name</value>
+  </data>
+  <data name="SyncApprovalLabel_SshAuthentication" xml:space="preserve">
+    <value>SSH authentication</value>
+  </data>
+  <data name="SyncApprovalLabel_PrivateKey" xml:space="preserve">
+    <value>Private key file</value>
+  </data>
+  <data name="SyncApprovalLabel_AgentSocket" xml:space="preserve">
+    <value>Agent socket</value>
+  </data>
+  <data name="SyncApprovalLabel_JumpHosts" xml:space="preserve">
+    <value>Jump hosts</value>
+  </data>
+  <data name="SyncApprovalLabel_RemoteFileAccess" xml:space="preserve">
+    <value>Remote file access</value>
+  </data>
+  <data name="SyncApprovalLabel_RemoteFile" xml:space="preserve">
+    <value>Remote file</value>
+  </data>
+  <data name="SyncApprovalLabel_TunnelCommand" xml:space="preserve">
+    <value>Tunnel command</value>
+  </data>
+  <data name="SyncApprovalLabel_TunnelMethod" xml:space="preserve">
+    <value>Tunnel method</value>
+    <comment>Which tunnel command a connection opens through, such as kubectl port-forward or an AWS SSM session.</comment>
+  </data>
+  <data name="SyncApprovalLabel_KubernetesResource" xml:space="preserve">
+    <value>Kubernetes resource</value>
+  </data>
+  <data name="SyncApprovalLabel_KubernetesNamespace" xml:space="preserve">
+    <value>Kubernetes namespace</value>
+  </data>
+  <data name="SyncApprovalLabel_KubernetesContext" xml:space="preserve">
+    <value>Kubernetes context</value>
+  </data>
+  <data name="SyncApprovalLabel_SsmTargetKind" xml:space="preserve">
+    <value>Target kind</value>
+    <comment>How an AWS SSM tunnel picks the server it opens through: by instance ID or by tag.</comment>
+  </data>
+  <data name="SyncApprovalLabel_SsmTarget" xml:space="preserve">
+    <value>SSM target</value>
+    <comment>The AWS SSM managed node an SSM tunnel opens through, such as i-0123456789abcdef0.</comment>
+  </data>
+  <data name="SyncApprovalLabel_SsmTagKey" xml:space="preserve">
+    <value>Target tag key</value>
+    <comment>The AWS tag key an SSM tunnel looks up its server by.</comment>
+  </data>
+  <data name="SyncApprovalLabel_SsmTagValue" xml:space="preserve">
+    <value>Target tag value</value>
+    <comment>The AWS tag value an SSM tunnel looks up its server by.</comment>
+  </data>
+  <data name="SyncApprovalLabel_AwsProfile" xml:space="preserve">
+    <value>AWS profile</value>
+  </data>
+  <data name="SyncApprovalLabel_AwsRegion" xml:space="preserve">
+    <value>AWS region</value>
+  </data>
+  <data name="SyncApprovalLabel_Encryption" xml:space="preserve">
+    <value>Encryption</value>
+  </data>
+  <data name="SyncApprovalLabel_CaCertificate" xml:space="preserve">
+    <value>CA certificate</value>
+  </data>
+  <data name="SyncApprovalLabel_ClientCertificate" xml:space="preserve">
+    <value>Client certificate</value>
+  </data>
+  <data name="SyncApprovalLabel_ClientKey" xml:space="preserve">
+    <value>Client key</value>
+  </data>
+  <data name="SyncApprovalLabel_CertificateHostName" xml:space="preserve">
+    <value>Certificate host name</value>
+  </data>
+  <data name="SyncApprovalLabel_Tls" xml:space="preserve">
+    <value>SSL/TLS</value>
+  </data>
+  <data name="SyncApprovalLabel_SafeMode" xml:space="preserve">
+    <value>Safe Mode</value>
+  </data>
+  <data name="SyncApprovalLabel_StartupCommands" xml:space="preserve">
+    <value>Startup commands</value>
+  </data>
+  <data name="SyncApprovalLabel_ExternalClients" xml:space="preserve">
+    <value>External clients</value>
+  </data>
+  <data name="SyncApprovalLabel_AiAssistant" xml:space="preserve">
+    <value>AI assistant</value>
+  </data>
+  <data name="SyncApprovalLabel_AiRules" xml:space="preserve">
+    <value>AI rules</value>
+  </data>
+  <data name="SyncApprovalLabel_AiToolsAlwaysAllowed" xml:space="preserve">
+    <value>AI tools always allowed</value>
+  </data>
+  <data name="SyncApprovalWord_On" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="SyncApprovalWord_Off" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="SyncApprovalWord_None" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="SyncApprovalWord_NotSet" xml:space="preserve">
+    <value>Not set</value>
+  </data>
+  <data name="SyncApprovalWord_Empty" xml:space="preserve">
+    <value>Empty</value>
+  </data>
+  <data name="SyncApprovalWord_ProfileFromAnotherDevice" xml:space="preserve">
+    <value>A profile from another device</value>
+  </data>
+  <data name="SyncApprovalWord_SafeModeOff" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="SyncApprovalWord_SafeModeConfirmWrites" xml:space="preserve">
+    <value>Confirm writes</value>
+  </data>
+  <data name="SyncApprovalWord_SafeModeReadOnly" xml:space="preserve">
+    <value>Read only</value>
+  </data>
+  <data name="SyncApprovalWord_AiAsk" xml:space="preserve">
+    <value>Ask each time</value>
+  </data>
+  <data name="SyncApprovalWord_AiAllow" xml:space="preserve">
+    <value>Always allow</value>
+  </data>
+  <data name="SyncApprovalWord_AiNever" xml:space="preserve">
+    <value>Never</value>
+  </data>
+  <data name="SyncApprovalWord_ExternalBlocked" xml:space="preserve">
+    <value>Blocked</value>
+  </data>
+  <data name="SyncApprovalWord_ExternalReadOnly" xml:space="preserve">
+    <value>Read only</value>
+  </data>
+  <data name="SyncApprovalWord_ExternalReadWrite" xml:space="preserve">
+    <value>Read and write</value>
+  </data>
+  <data name="SyncApprovalWord_SshAgent" xml:space="preserve">
+    <value>SSH agent</value>
+  </data>
+  <data name="SyncApprovalWord_SshPrivateKey" xml:space="preserve">
+    <value>Private key</value>
+  </data>
+  <data name="SyncApprovalWord_SshPassword" xml:space="preserve">
+    <value>Password</value>
+  </data>
+  <data name="SyncApprovalWord_SshKeyboardInteractive" xml:space="preserve">
+    <value>Keyboard interactive</value>
+  </data>
+  <data name="SyncApprovalWord_TlsDisable" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="SyncApprovalWord_TlsPrefer" xml:space="preserve">
+    <value>Preferred, any certificate</value>
+  </data>
+  <data name="SyncApprovalWord_TlsRequire" xml:space="preserve">
+    <value>Required, any certificate</value>
+  </data>
+  <data name="SyncApprovalWord_TlsVerifyCa" xml:space="preserve">
+    <value>Required, verify the certificate but not the host</value>
+  </data>
+  <data name="SyncApprovalWord_TlsVerifyFull" xml:space="preserve">
+    <value>Required, verify the certificate and host</value>
+  </data>
+  <data name="SyncApprovalWord_AuthPassword" xml:space="preserve">
+    <value>User name and password</value>
+  </data>
+  <data name="SyncApprovalWord_AuthWindows" xml:space="preserve">
+    <value>Windows authentication</value>
+  </data>
+  <data name="SyncApprovalWord_TunnelKubectl" xml:space="preserve">
+    <value>kubectl port-forward</value>
+    <comment>A tunnel command's method. kubectl port-forward is the command's name; keep it as is.</comment>
+  </data>
+  <data name="SyncApprovalWord_TunnelAwsSsm" xml:space="preserve">
+    <value>AWS SSM Session</value>
+    <comment>A tunnel command's method: an AWS Systems Manager session.</comment>
+  </data>
+  <data name="SyncApprovalWord_TunnelCustomNotFromTeam" xml:space="preserve">
+    <value>Custom command (not used from a team)</value>
+    <comment>A tunnel command's method. TablePro never runs a custom command that came from Team Library.</comment>
+  </data>
+  <data name="SyncApprovalWord_SsmTargetInstance" xml:space="preserve">
+    <value>Instance ID</value>
+  </data>
+  <data name="SyncApprovalWord_SsmTargetTag" xml:space="preserve">
+    <value>Tag</value>
+  </data>
+  <data name="SyncApprovalNotFromTeam" xml:space="preserve">
+    <value>{0} (not used from a team)</value>
+    <comment>{0} is a tunnel command's method as another device sent it, one this version of TablePro never runs from Team Library.</comment>
   </data>
   <data name="SyncStatusNeedsRecoveryKey" xml:space="preserve">
     <value>Recovery key needed</value>
@@ -6959,6 +7556,89 @@ New fingerprint: {2}</value>
   </data>
   <data name="SyncStatusUnavailable" xml:space="preserve">
     <value>Sync is unavailable</value>
+  </data>
+  <data name="SyncStatusNotSynced" xml:space="preserve">
+    <value>Some changes not synced</value>
+  </data>
+  <data name="SyncStatusApproveAgain" xml:space="preserve">
+    <value>Needs approval again</value>
+  </data>
+  <data name="SyncStatusRemoved" xml:space="preserve">
+    <value>Removed from your account</value>
+  </data>
+  <data name="SyncStatusKeysLost" xml:space="preserve">
+    <value>Keys couldn't be restored</value>
+  </data>
+  <data name="SyncUnsyncedUnreadable_one" xml:space="preserve">
+    <value>{0:N0} item is in a form this version of TablePro can't read. Update TablePro to apply it.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedUnreadable_other" xml:space="preserve">
+    <value>{0:N0} items are in a form this version of TablePro can't read. Update TablePro to apply them.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedReplacedKeys_one" xml:space="preserve">
+    <value>{0:N0} item was sent with keys your account has since replaced, so this computer didn't apply it.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedReplacedKeys_other" xml:space="preserve">
+    <value>{0:N0} items were sent with keys your account has since replaced, so this computer didn't apply them.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedChangedOnServer_one" xml:space="preserve">
+    <value>{0:N0} item was changed on the server after your devices sent it, so this computer didn't apply it.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedChangedOnServer_other" xml:space="preserve">
+    <value>{0:N0} items were changed on the server after your devices sent them, so this computer didn't apply them.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedOlderCopy_one" xml:space="preserve">
+    <value>The server sent an older version of {0:N0} item, so this computer kept the one it has.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedOlderCopy_other" xml:space="preserve">
+    <value>The server sent older versions of {0:N0} items, so this computer kept the ones it has.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedOther_one" xml:space="preserve">
+    <value>{0:N0} item from TablePro Sync couldn't be read, so this computer didn't apply it.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedOther_other" xml:space="preserve">
+    <value>{0:N0} items from TablePro Sync couldn't be read, so this computer didn't apply them.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedTooLarge_one" xml:space="preserve">
+    <value>{0:N0} change is too large to sync and stays on this computer.</value>
+    <comment>{0} is the number of changes.</comment>
+  </data>
+  <data name="SyncUnsyncedTooLarge_other" xml:space="preserve">
+    <value>{0:N0} changes are too large to sync and stay on this computer.</value>
+    <comment>{0} is the number of changes.</comment>
+  </data>
+  <data name="SyncUnsyncedRefused_one" xml:space="preserve">
+    <value>{0:N0} change couldn't be uploaded and stays on this computer.</value>
+    <comment>{0} is the number of changes.</comment>
+  </data>
+  <data name="SyncUnsyncedRefused_other" xml:space="preserve">
+    <value>{0:N0} changes couldn't be uploaded and stay on this computer.</value>
+    <comment>{0} is the number of changes.</comment>
+  </data>
+  <data name="SyncUnsyncedApproveLeftOut" xml:space="preserve">
+    <value>If one of your devices was left out when your keys changed, approve it again.</value>
+  </data>
+  <data name="SyncUnsyncedAskAdministrator" xml:space="preserve">
+    <value>If this keeps happening, ask your administrator to check the server.</value>
+  </data>
+  <data name="SyncUnsyncedReportSecurity" xml:space="preserve">
+    <value>Report this to TablePro at security@tablepro.app.</value>
+  </data>
+  <data name="SyncUnsyncedContactSupport" xml:space="preserve">
+    <value>If this keeps happening, contact TablePro support at hello@tablepro.app.</value>
+  </data>
+  <data name="SyncUnsyncedRestSynced" xml:space="preserve">
+    <value>Everything else is up to date.</value>
   </data>
   <data name="SyncNeedsApprovalDetail" xml:space="preserve">
     <value>Approve this computer from another device signed in to your account, or use your recovery key.</value>
@@ -7038,6 +7718,40 @@ New fingerprint: {2}</value>
   <data name="SyncUploadKeys_NoDeviceStore" xml:space="preserve">
     <value>This computer has no place to keep its device keys, so it cannot use TablePro Sync.</value>
   </data>
+  <data name="SyncRefusal_ManagedPolicy" xml:space="preserve">
+    <value>Your organization doesn't allow TablePro Sync on this computer.</value>
+  </data>
+  <data name="SyncProviderManaged" xml:space="preserve">
+    <value>Managed by your organization</value>
+  </data>
+  <data name="SyncPolicyUnreadable" xml:space="preserve">
+    <value>Your organization's policy could not be read, so sync stays off. Ask your administrator to check it.</value>
+  </data>
+  <data name="SyncOrganizationUsesTitle" xml:space="preserve">
+    <value>Your organization uses TablePro Sync</value>
+  </data>
+  <data name="SyncOrganizationUsesMessage" xml:space="preserve">
+    <value>This computer starts syncing with TablePro Sync once you review what it uploads.</value>
+  </data>
+  <data name="SyncReviewUpload" xml:space="preserve">
+    <value>Review upload...</value>
+  </data>
+  <data name="SyncUploadsPausedServerMessage" xml:space="preserve">
+    <value>Your server's license has expired. This computer still downloads changes and keeps its own until your administrator renews it.</value>
+  </data>
+  <data name="SyncServerGraceTitle" xml:space="preserve">
+    <value>Your server's license has expired</value>
+  </data>
+  <data name="SyncServerGraceUntil" xml:space="preserve">
+    <value>TablePro Sync takes changes until {0:d}. Ask your administrator to renew it.</value>
+    <comment>{0} is the last day the server takes changes.</comment>
+  </data>
+  <data name="SyncServerGraceMessage" xml:space="preserve">
+    <value>Ask your administrator to renew it. TablePro Sync stops taking changes once the grace period ends.</value>
+  </data>
+  <data name="UpdateManaged" xml:space="preserve">
+    <value>Your organization manages updates for this app.</value>
+  </data>
   <data name="SyncUploadsPausedTitle" xml:space="preserve">
     <value>Uploads paused</value>
   </data>
@@ -7066,7 +7780,7 @@ New fingerprint: {2}</value>
     <value>Upload to TablePro Sync</value>
   </data>
   <data name="SyncUploadExplained" xml:space="preserve">
-    <value>This computer's data goes up to your TablePro account. Passwords, other secrets and query history are end-to-end encrypted; the server can read connections and saved queries.</value>
+    <value>This computer's data goes up to your TablePro account, end-to-end encrypted. The server can't read your connections, saved queries, settings, passwords or query history.</value>
   </data>
   <data name="SyncUploadChecking" xml:space="preserve">
     <value>Checking what this computer uploads...</value>
@@ -7092,17 +7806,23 @@ New fingerprint: {2}</value>
   <data name="SyncUploadSecrets_other" xml:space="preserve">
     <value>{0:N0} passwords are encrypted for TablePro Sync, and this computer keeps its own copy of each.</value>
   </data>
-  <data name="SyncUploadStaying_one" xml:space="preserve">
-    <value>{0:N0} item stays on this computer: a Local only or sample connection, or a category you turned off.</value>
+  <data name="SyncUploadLocalConnections_one" xml:space="preserve">
+    <value>{0:N0} Local only or sample connection stays on this computer.</value>
   </data>
-  <data name="SyncUploadStaying_other" xml:space="preserve">
-    <value>{0:N0} items stay on this computer: Local only and sample connections, and categories you turned off.</value>
+  <data name="SyncUploadLocalConnections_other" xml:space="preserve">
+    <value>{0:N0} Local only and sample connections stay on this computer.</value>
+  </data>
+  <data name="SyncUploadTurnedOff_one" xml:space="preserve">
+    <value>{0:N0} item in a category you turned off stays on this computer.</value>
+  </data>
+  <data name="SyncUploadTurnedOff_other" xml:space="preserve">
+    <value>{0:N0} items in categories you turned off stay on this computer.</value>
   </data>
   <data name="PlanFeature_service_sync" xml:space="preserve">
     <value>TablePro Sync</value>
   </data>
   <data name="PlanFeatureDescription_service_sync" xml:space="preserve">
-    <value>Sync your connections, saved queries and favorites through your TablePro account. Passwords and other secrets are end-to-end encrypted.</value>
+    <value>Sync your connections, saved queries and favorites through your TablePro account, end-to-end encrypted.</value>
   </data>
   <data name="Error_sync_unimplemented" xml:space="preserve">
     <value>This version of TablePro can't do this yet.</value>
@@ -7119,11 +7839,23 @@ New fingerprint: {2}</value>
   <data name="Error_sync_typed_back_wrong" xml:space="preserve">
     <value>Those groups don't match your recovery key. Check them and try again.</value>
   </data>
+  <data name="Error_sync_wrong_recovery_key" xml:space="preserve">
+    <value>That isn't your account's current recovery key. If you replaced it, enter the new one.</value>
+  </data>
+  <data name="Error_sync_key_device_held" xml:space="preserve">
+    <value>That device is still signed in to your account. Remove it from the list first.</value>
+  </data>
+  <data name="Error_sync_earlier_change_applied" xml:space="preserve">
+    <value>An earlier change from this computer just reached the server, so nothing new started. Check your keys, then try again if you still need to.</value>
+  </data>
   <data name="Error_sync_unknown" xml:space="preserve">
     <value>This step has ended. Start again.</value>
   </data>
   <data name="Error_sync_not_allowed" xml:space="preserve">
     <value>This computer can't do this now. It may need approval from another device first.</value>
+  </data>
+  <data name="Error_sync_team_not_read" xml:space="preserve">
+    <value>This computer is still reading the team from the server. Try again in a moment.</value>
   </data>
   <data name="Error_sync_changed" xml:space="preserve">
     <value>This changed while you were deciding. Look again, then choose.</value>
@@ -7185,6 +7917,9 @@ New fingerprint: {2}</value>
   <data name="Error_sync_server_too_old" xml:space="preserve">
     <value>Your server is too old for TablePro Sync. Ask your administrator to update it.</value>
   </data>
+  <data name="Error_sync_key_device_changed" xml:space="preserve">
+    <value>The device changed while it was being removed, so it stays. Try again.</value>
+  </data>
   <data name="Error_sync_signed_out" xml:space="preserve">
     <value>Sign in to your TablePro account, then try again.</value>
   </data>
@@ -7208,6 +7943,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_sync_state_integrity" xml:space="preserve">
     <value>This computer's sync file did not pass its check, so TablePro Sync reads everything again.</value>
+  </data>
+  <data name="Error_sync_state_newer_format" xml:space="preserve">
+    <value>A newer version of TablePro last used this computer's sync file. Update TablePro to sync again.</value>
   </data>
   <data name="Error_sync_state_anchor_unsettled" xml:space="preserve">
     <value>TablePro Sync could not settle this computer's keys. Try again.</value>
@@ -7244,6 +7982,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_sync_team_library_passwords_role" xml:space="preserve">
     <value>The connections went to the team without their passwords, because your role on this team doesn't share passwords.</value>
+  </data>
+  <data name="Error_sync_team_library_interactive_sign_in_required" xml:space="preserve">
+    <value>The connections went to the team without their passwords, because this computer signed in with a license key. Sign in to your TablePro account, then publish again.</value>
   </data>
   <data name="Error_sync_team_library_unknown_team" xml:space="preserve">
     <value>This team is not on your account.</value>
@@ -7341,17 +8082,20 @@ New fingerprint: {2}</value>
   <data name="Error_account_step_up_other_account" xml:space="preserve">
     <value>You confirmed with another account. Confirm with the account signed in here.</value>
   </data>
+  <data name="Error_account_step_up_timed_out" xml:space="preserve">
+    <value>The confirmation in the web browser timed out before it was finished. Try again.</value>
+  </data>
   <data name="Error_account_server_invalid" xml:space="preserve">
-    <value>That isn't a valid server address.</value>
+    <value>Enter the server's https address, such as https://tablepro.example.com.</value>
   </data>
   <data name="Error_account_server_insecure" xml:space="preserve">
-    <value>The server address must start with https.</value>
+    <value>Enter the server's https address, such as https://tablepro.example.com.</value>
   </data>
   <data name="Error_account_server_not_tablepro" xml:space="preserve">
-    <value>That server isn't a TablePro server.</value>
+    <value>This address does not answer as a TablePro server. Check it with your administrator.</value>
   </data>
   <data name="Error_account_server_mismatch" xml:space="preserve">
-    <value>The server answered for another address.</value>
+    <value>This address does not answer as a TablePro server. Check it with your administrator.</value>
   </data>
   <data name="Error_account_server_managed" xml:space="preserve">
     <value>Your organization manages which server TablePro signs in to.</value>
@@ -7360,19 +8104,19 @@ New fingerprint: {2}</value>
     <value>Your company server doesn't support this.</value>
   </data>
   <data name="Error_account_license_not_installed" xml:space="preserve">
-    <value>Your server has no license installed. Ask your administrator.</value>
+    <value>This server has no TablePro license installed. Ask your administrator to install one.</value>
   </data>
   <data name="Error_account_license_other_server" xml:space="preserve">
-    <value>Your server's license is for another server.</value>
+    <value>This server's TablePro license is for another server. Ask your administrator.</value>
   </data>
   <data name="Error_account_license_not_yet_valid" xml:space="preserve">
-    <value>Your server's license isn't valid yet.</value>
+    <value>This server's TablePro license isn't valid yet. Ask your administrator.</value>
   </data>
   <data name="Error_account_license_untrusted" xml:space="preserve">
-    <value>Your server's license wasn't issued by TablePro.</value>
+    <value>This server's TablePro license wasn't issued by TablePro. Ask your administrator.</value>
   </data>
   <data name="Error_account_license_invalid" xml:space="preserve">
-    <value>Your server's license could not be read.</value>
+    <value>This server's TablePro license could not be read. Ask your administrator.</value>
   </data>
   <data name="Error_account_offline_file_unreadable" xml:space="preserve">
     <value>The offline license file could not be read.</value>
@@ -7387,7 +8131,7 @@ New fingerprint: {2}</value>
     <value>End-to-end encryption</value>
   </data>
   <data name="AccountKeysIntro.Text" xml:space="preserve">
-    <value>Passwords, other secrets and query history are sealed on this computer with your account's keys before they sync. Each device holds the keys once another device approves it or you use your recovery key.</value>
+    <value>TablePro Sync seals your connections, saved queries, settings, passwords and query history on this computer with your account's keys before they sync. Team Library seals only its passwords, with each team's key. Each device holds the keys once another device approves it or you use your recovery key.</value>
   </data>
   <data name="KeysResetHeader.Text" xml:space="preserve">
     <value>Reset</value>
@@ -7432,7 +8176,7 @@ New fingerprint: {2}</value>
     <value>Not included in your plan</value>
   </data>
   <data name="KeysNotIncludedMessage" xml:space="preserve">
-    <value>End-to-end encryption protects the passwords TablePro Sync and Team Library carry. Your plan includes neither, so this computer needs no keys.</value>
+    <value>End-to-end encryption protects what TablePro Sync keeps for you and the passwords Team Library carries. Your plan includes neither, so this computer needs no keys.</value>
   </data>
   <data name="KeysNoDeviceStoreTitle" xml:space="preserve">
     <value>This computer can't keep keys</value>
@@ -7500,6 +8244,9 @@ New fingerprint: {2}</value>
   <data name="KeysRemoveFailedTitle" xml:space="preserve">
     <value>Could not remove “{0}”</value>
   </data>
+  <data name="KeysConfirmationTimedOutMessage" xml:space="preserve">
+    <value>The confirmation in the web browser timed out before it was finished.</value>
+  </data>
   <data name="KeysResetPendingTitle" xml:space="preserve">
     <value>A key reset is waiting</value>
   </data>
@@ -7511,6 +8258,21 @@ New fingerprint: {2}</value>
   </data>
   <data name="KeysResetCard_StartEmpty" xml:space="preserve">
     <value>Use this when no approved device and no recovery key is left. After a 7-day wait your account starts again with new keys, and what was sealed before can't be read.</value>
+  </data>
+  <data name="KeysResetSignOutFirst" xml:space="preserve">
+    <value>To reset your keys from this computer, sign out, then sign in again.</value>
+  </data>
+  <data name="KeysResetLockedSignOut" xml:space="preserve">
+    <value>This computer can't reset your keys while it's locked. Sign out, then sign in again to reset them.</value>
+  </data>
+  <data name="KeysResetOnlyYouConfirm" xml:space="preserve">
+    <value>You're the only owner or admin of {0}, and others there hold the team key. Make another holder an admin first, so they can confirm you after the reset.</value>
+  </data>
+  <data name="KeysResetTeamsNeedSeat" xml:space="preserve">
+    <value>{0} didn't get your new keys because you don't have a seat there. Ask an owner for one, and TablePro sends them once you do.</value>
+  </data>
+  <data name="KeysResetTeamsLater" xml:space="preserve">
+    <value>{0} didn't get your new keys yet. TablePro sends them the next time it syncs.</value>
   </data>
   <data name="KeysResetButton" xml:space="preserve">
     <value>Reset...</value>
@@ -7544,6 +8306,15 @@ New fingerprint: {2}</value>
   </data>
   <data name="KeysResetOther" xml:space="preserve">
     <value>“{0}” asked to reset your keys. Cancel it if you didn't ask for it; otherwise it can finish from {1:g}.</value>
+  </data>
+  <data name="KeysNotice_RecoveryKeyReplaced" xml:space="preserve">
+    <value>Your recovery key was replaced. Only the new one works from now on.</value>
+  </data>
+  <data name="KeysNotice_Conflict" xml:space="preserve">
+    <value>The server offered keys for your account that differ from ones this computer already checked. This computer kept the ones it checked.</value>
+  </data>
+  <data name="KeysDismissFailedTitle" xml:space="preserve">
+    <value>Couldn't dismiss the notice</value>
   </data>
   <data name="KeysResetWaitsForStepUp" xml:space="preserve">
     <value>A server restore lost your key reset. Confirm it's you to ask for it again.</value>
@@ -7680,6 +8451,42 @@ New fingerprint: {2}</value>
   <data name="KeysCancelledMessage" xml:space="preserve">
     <value>Nothing was approved.</value>
   </data>
+  <data name="KeysRefusedTitle" xml:space="preserve">
+    <value>This computer wasn't approved</value>
+  </data>
+  <data name="KeysRefusedMessage" xml:space="preserve">
+    <value>The approval didn't check out, so TablePro took it back and kept this computer's keys as they were. Ask again.</value>
+  </data>
+  <data name="KeysRefusedStaleMessage" xml:space="preserve">
+    <value>Your keys changed on another device while it approved this computer, so TablePro took the approval back. Ask again.</value>
+  </data>
+  <data name="KeysRefusedConflictMessage" xml:space="preserve">
+    <value>The server sent keys that differ from ones this computer already checked, so TablePro took the approval back and kept its own.</value>
+  </data>
+  <data name="KeysWithdrawnMismatchMessage" xml:space="preserve">
+    <value>The other device approved this computer first, so TablePro took it back. If you didn't start this request, someone may be trying to get your keys.</value>
+  </data>
+  <data name="KeysTakenBackTitle" xml:space="preserve">
+    <value>Approval taken back</value>
+  </data>
+  <data name="KeysTakenBackMessage" xml:space="preserve">
+    <value>The other device approved this computer before you cancelled, so TablePro took the approval back.</value>
+  </data>
+  <data name="KeysTakenBackPageMessage" xml:space="preserve">
+    <value>The other device approved this computer before you cancelled, so TablePro took the approval back. Ask again when you're ready.</value>
+  </data>
+  <data name="KeysQueuedTitle" xml:space="preserve">
+    <value>Waiting to reach the server</value>
+  </data>
+  <data name="KeysQueuedReplaceMessage" xml:space="preserve">
+    <value>This computer couldn't reach the server. Your new recovery key takes effect once it does, and the current one stops working then.</value>
+  </data>
+  <data name="KeysQueuedSetUpMessage" xml:space="preserve">
+    <value>This computer couldn't reach the server. Your recovery key takes effect once it does. Keep it somewhere safe.</value>
+  </data>
+  <data name="KeysDevicesFailedTitle" xml:space="preserve">
+    <value>Devices didn't load</value>
+  </data>
   <data name="KeysExpiredMessage" xml:space="preserve">
     <value>A request lasts 10 minutes. Nothing was approved.</value>
   </data>
@@ -7808,6 +8615,21 @@ New fingerprint: {2}</value>
   </data>
   <data name="KeysCopied" xml:space="preserve">
     <value>Copied. It stays out of the clipboard history.</value>
+  </data>
+  <data name="KeysPrint" xml:space="preserve">
+    <value>Print...</value>
+  </data>
+  <data name="KeysPrintName" xml:space="preserve">
+    <value>Print recovery key</value>
+  </data>
+  <data name="KeysPrintTitle" xml:space="preserve">
+    <value>TablePro Recovery Key</value>
+  </data>
+  <data name="KeysPrintNote" xml:space="preserve">
+    <value>Keep this page somewhere safe. With it, someone signed in to your TablePro account can read what TablePro Sync keeps for you.</value>
+  </data>
+  <data name="KeysPrintFailed" xml:space="preserve">
+    <value>Windows couldn't open the print dialog. Try again, or copy the key instead.</value>
   </data>
   <data name="KeysLater" xml:space="preserve">
     <value>Later</value>
@@ -8015,6 +8837,31 @@ New fingerprint: {2}</value>
     <value>You and someone in {0} changed the same fields of this item. Choose the version the team library keeps.</value>
     <comment>{0} is the team's name.</comment>
   </data>
+  <data name="PersonalConflictTitle_ChangedAfterYouDeleted" xml:space="preserve">
+    <value>“{0}” changed after you deleted it</value>
+    <comment>{0} is the item's name. A personal item this PC and the person's other devices both changed while this PC's sync was off.</comment>
+  </data>
+  <data name="PersonalConflictTitle_DeletedFromTeam" xml:space="preserve">
+    <value>“{0}” was deleted on your other devices</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="PersonalConflictTitle_BothChanged" xml:space="preserve">
+    <value>“{0}” changed since you last synced</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="PersonalConflictMessage_ChangedAfterYouDeleted" xml:space="preserve">
+    <value>You deleted this item on this PC while sync was off, and it changed on your other devices. Keep mine deletes it, and Keep theirs keeps their version.</value>
+  </data>
+  <data name="PersonalConflictMessage_DeletedFromTeam" xml:space="preserve">
+    <value>Your other devices deleted this item while this PC's sync was off, and you changed it here. Keep mine puts it back with your changes, and Keep theirs leaves it deleted.</value>
+  </data>
+  <data name="PersonalConflictMessage_BothChanged" xml:space="preserve">
+    <value>You changed the same fields of this item on this PC while sync was off and on your other devices. Choose the version to keep.</value>
+  </data>
+  <data name="PersonalConflictTheirs" xml:space="preserve">
+    <value>Your other devices'</value>
+    <comment>Column header beside "Yours" in a conflict between this PC and the person's other devices.</comment>
+  </data>
   <data name="TeamField_name" xml:space="preserve">
     <value>Name</value>
   </data>
@@ -8130,7 +8977,7 @@ New fingerprint: {2}</value>
     <comment>{0} is the number of saved queries, {1} the team's name.</comment>
   </data>
   <data name="TeamPublishExplain" xml:space="preserve">
-    <value>Queries you published before and deleted since are removed from the team library. Team connections are not sent from this computer yet.</value>
+    <value>Queries you published before and deleted since are removed from the team library.</value>
   </data>
   <data name="TeamSignOutTitle" xml:space="preserve">
     <value>Sign out of TablePro on this computer?</value>
@@ -8146,6 +8993,16 @@ New fingerprint: {2}</value>
   <data name="TeamSignOutUnlisted" xml:space="preserve">
     <value>TablePro couldn't list the Team Library changes not uploaded yet. Discarding loses any there are.</value>
   </data>
+  <data name="TeamDiscardedTitle" xml:space="preserve">
+    <value>Team Library changes were discarded</value>
+  </data>
+  <data name="TeamDiscardedMessage" xml:space="preserve">
+    <value>Team Library ended for this sign-in before these changes were uploaded: {0}.</value>
+    <comment>{0} is the list of changes.</comment>
+  </data>
+  <data name="TeamSignOutUnreadable" xml:space="preserve">
+    <value>TablePro couldn't read this computer's sync data for the account, so no Team Library change can be uploaded. Signing out discards any there are.</value>
+  </data>
   <data name="TeamSignOutUpload" xml:space="preserve">
     <value>Upload and sign out</value>
   </data>
@@ -8156,7 +9013,10 @@ New fingerprint: {2}</value>
     <value>Your words</value>
   </data>
   <data name="TeamOwnWordsMessage" xml:space="preserve">
-    <value>Read these words to the owner or admin who confirms you. They are the same on every device of your account.</value>
+    <value>Read these words to the owner or admin who confirms you, or let them take a photo of the code. They are the same on every device of your account.</value>
+  </data>
+  <data name="TeamOwnWordsCodeName" xml:space="preserve">
+    <value>QR code of your words</value>
   </data>
   <data name="TeamLoadingWords" xml:space="preserve">
     <value>Loading the words</value>
@@ -8338,6 +9198,9 @@ New fingerprint: {2}</value>
   <data name="TeamKeyStatus_NoKeysCreate" xml:space="preserve">
     <value>This team has no keys yet. Create them to share passwords with the team end-to-end.</value>
   </data>
+  <data name="TeamKeyStatus_ReadingKeys" xml:space="preserve">
+    <value>This computer is still reading the team's keys from the server, and carries on by itself.</value>
+  </data>
   <data name="TeamKeyStatus_NoHolderLeft" xml:space="preserve">
     <value>No one on this team holds the current team key. An owner needs to start it over.</value>
   </data>
@@ -8346,6 +9209,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamKeyStatus_AwaitingConfirmation" xml:space="preserve">
     <value>Waiting for an owner or admin to confirm you. Show them your words so they can compare.</value>
+  </data>
+  <data name="TeamKeyStatus_AwaitingAnotherAdmin" xml:space="preserve">
+    <value>You're this team's only owner or admin, so no one here can confirm you. In the web portal, make a member who holds the team key an admin, then show them your words.</value>
   </data>
   <data name="TeamKeyStatus_RotationDue" xml:space="preserve">
     <value>A team key rotation is due. New passwords for this team wait until the key is rotated.</value>
@@ -8401,5 +9267,215 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamNotice_Conflict" xml:space="preserve">
     <value>The server offered a team key that differs from one this computer already checked. This computer stopped using this team's keys.</value>
+  </data>
+  <data name="SectionTeamLibrary" xml:space="preserve">
+    <value>Team Library</value>
+  </data>
+  <data name="MenuPublishToTeamLibrary_one" xml:space="preserve">
+    <value>Publish to Team Library</value>
+    <comment>{0} is the number of connections.</comment>
+  </data>
+  <data name="MenuPublishToTeamLibrary_other" xml:space="preserve">
+    <value>Publish {0:N0} connections to Team Library</value>
+    <comment>{0} is the number of connections.</comment>
+  </data>
+  <data name="MenuTeamName" xml:space="preserve">
+    <value>{0}...</value>
+    <comment>{0} is a team's name; the item opens a dialog.</comment>
+  </data>
+  <data name="TeamPublishConnectionTitle" xml:space="preserve">
+    <value>Publish “{0}” to {1}?</value>
+    <comment>{0} is the connection's name, {1} the team's name.</comment>
+  </data>
+  <data name="TeamPublishConnectionsTitle_one" xml:space="preserve">
+    <value>Publish {0:N0} connection to {1}?</value>
+    <comment>{0} is the number of connections, {1} the team's name.</comment>
+  </data>
+  <data name="TeamPublishConnectionsTitle_other" xml:space="preserve">
+    <value>Publish {0:N0} connections to {1}?</value>
+    <comment>{0} is the number of connections, {1} the team's name.</comment>
+  </data>
+  <data name="TeamPublishConnectionsExplain" xml:space="preserve">
+    <value>Everyone on your team will see the host, port, user, database and SSH settings, and can use the passwords, which are encrypted so only the team's members can read them. Publishing again updates the team's copy.</value>
+  </data>
+  <data name="TeamPublishConnectionsExplainNoPasswords" xml:space="preserve">
+    <value>Everyone on your team will see the host, port, user, database and SSH settings. Publishing again updates the team's copy. Your team doesn't sync passwords, so they are not included.</value>
+  </data>
+  <data name="LocalUseTitle" xml:space="preserve">
+    <value>Sign in with credentials from this computer?</value>
+  </data>
+  <data name="LocalUseFileTitle" xml:space="preserve">
+    <value>Open a database file on this computer?</value>
+  </data>
+  <data name="LocalUseConnect" xml:space="preserve">
+    <value>Connect</value>
+  </data>
+  <data name="LocalUseOpen" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="LocalUseSummary" xml:space="preserve">
+    <value>“{0}” signs in to {1} with these from this computer:</value>
+    <comment>{0} is the connection's name, {1} the server it signs in to.</comment>
+  </data>
+  <data name="LocalUseFileSummary" xml:space="preserve">
+    <value>“{0}” opens the database file {1} on this computer, and uses these from this computer:</value>
+    <comment>{0} is the connection's name, {1} the file's path.</comment>
+  </data>
+  <data name="LocalUseFromTeam" xml:space="preserve">
+    <value>This connection comes from your Team Library, so a teammate chose the server and how it signs in.</value>
+  </data>
+  <data name="LocalUseFileFromTeam" xml:space="preserve">
+    <value>This connection comes from your Team Library, so a teammate chose the database file it opens.</value>
+  </data>
+  <data name="LocalUseWarning" xml:space="preserve">
+    <value>Allow this only if you trust where the connection signs in.</value>
+  </data>
+  <data name="LocalUseFileWarning" xml:space="preserve">
+    <value>Allow this only if you trust the file the connection opens.</value>
+  </data>
+  <data name="LocalUseSshAgent" xml:space="preserve">
+    <value>SSH agent: {0}</value>
+    <comment>{0} is the SSH server, host:port.</comment>
+  </data>
+  <data name="LocalUseSshKeyFile" xml:space="preserve">
+    <value>SSH key file: {0}, {1}</value>
+    <comment>{0} is the key file's path, {1} the SSH server, host:port.</comment>
+  </data>
+  <data name="LocalUseSshDefaultKeys" xml:space="preserve">
+    <value>Your SSH keys: {0}</value>
+    <comment>{0} is the SSH server, host:port. The keys SSH finds itself, as the connection names none.</comment>
+  </data>
+  <data name="LocalUseSshProfile" xml:space="preserve">
+    <value>SSH profile: {0}</value>
+    <comment>{0} is the SSH profile's id.</comment>
+  </data>
+  <data name="LocalUseFile" xml:space="preserve">
+    <value>Database file: {0}</value>
+    <comment>{0} is the file's path.</comment>
+  </data>
+  <data name="LocalUseServer" xml:space="preserve">
+    <value>{0}:{1}</value>
+    <comment>{0} is a host name, {1} its port.</comment>
+  </data>
+  <data name="Error_app_local_use_needs_person" xml:space="preserve">
+    <value>TablePro doesn't sign in to a new server with credentials from this computer on its own. Connect again to review the sign-in.</value>
+  </data>
+  <data name="Error_app_local_use_declined" xml:space="preserve">
+    <value>Signing in with credentials from this computer was not approved.</value>
+  </data>
+  <data name="Error_app_team_row_gone" xml:space="preserve">
+    <value>Your team no longer has this connection, or Team Library isn't available. Open it again from Team Library.</value>
+  </data>
+  <data name="TeamToRotateTitle" xml:space="preserve">
+    <value>Credentials to rotate</value>
+  </data>
+  <data name="TeamToRotateExplain" xml:space="preserve">
+    <value>Someone who left this team could read these before they left. Change them on the database servers, then save the new ones in TablePro.</value>
+  </data>
+  <data name="TeamToRotateUnnamed" xml:space="preserve">
+    <value>A team connection</value>
+  </data>
+  <data name="TeamSecret_password" xml:space="preserve">
+    <value>Password</value>
+  </data>
+  <data name="TeamSecret_ssh_password" xml:space="preserve">
+    <value>SSH password</value>
+  </data>
+  <data name="TeamSecret_ssh_key_passphrase" xml:space="preserve">
+    <value>SSH key passphrase</value>
+  </data>
+  <data name="TeamSecret_ssh_totp_secret" xml:space="preserve">
+    <value>SSH one-time code secret</value>
+  </data>
+  <data name="TeamSecret_ssl_key_passphrase" xml:space="preserve">
+    <value>TLS key passphrase</value>
+  </data>
+  <data name="TeamSecret_other" xml:space="preserve">
+    <value>Secret</value>
+  </data>
+  <data name="EditTeamConnectionTitle" xml:space="preserve">
+    <value>Edit team connection</value>
+  </data>
+  <data name="TeamField_type" xml:space="preserve">
+    <value>Type</value>
+  </data>
+  <data name="TeamField_host" xml:space="preserve">
+    <value>Host</value>
+  </data>
+  <data name="TeamField_port" xml:space="preserve">
+    <value>Port</value>
+  </data>
+  <data name="TeamField_database" xml:space="preserve">
+    <value>Database</value>
+  </data>
+  <data name="TeamField_username" xml:space="preserve">
+    <value>User</value>
+  </data>
+  <data name="TeamField_sshConfig" xml:space="preserve">
+    <value>SSH</value>
+  </data>
+  <data name="TeamField_sshProfileId" xml:space="preserve">
+    <value>SSH profile</value>
+  </data>
+  <data name="TeamField_sslConfig" xml:space="preserve">
+    <value>SSL/TLS</value>
+  </data>
+  <data name="TeamField_safeModeLevel" xml:space="preserve">
+    <value>Safe mode</value>
+  </data>
+  <data name="TeamField_aiPolicy" xml:space="preserve">
+    <value>AI policy</value>
+  </data>
+  <data name="TeamField_connectTimeoutSeconds" xml:space="preserve">
+    <value>Connect timeout</value>
+  </data>
+  <data name="TeamField_queryTimeoutSeconds" xml:space="preserve">
+    <value>Query timeout</value>
+  </data>
+  <data name="TeamField_redisDatabase" xml:space="preserve">
+    <value>Database index</value>
+  </data>
+  <data name="TeamField_additionalFields" xml:space="preserve">
+    <value>Driver options</value>
+  </data>
+  <data name="TeamField_color" xml:space="preserve">
+    <value>Color</value>
+  </data>
+  <data name="TeamField_iconName" xml:space="preserve">
+    <value>Icon</value>
+  </data>
+  <data name="TeamField_localOnly" xml:space="preserve">
+    <value>Local only</value>
+  </data>
+  <data name="TeamField_startupCommands" xml:space="preserve">
+    <value>Startup commands</value>
+  </data>
+  <data name="TeamField_tunnelCommand" xml:space="preserve">
+    <value>Tunnel command</value>
+  </data>
+  <data name="MenuResolveTeamConflicts" xml:space="preserve">
+    <value>Resolve Team Library conflicts...</value>
+  </data>
+  <data name="TeamSectionConflicts_one" xml:space="preserve">
+    <value>{0:N0} conflict</value>
+    <comment>{0} is the number of conflicts.</comment>
+  </data>
+  <data name="TeamSectionConflicts_other" xml:space="preserve">
+    <value>{0:N0} conflicts</value>
+    <comment>{0} is the number of conflicts.</comment>
+  </data>
+  <data name="TeamSectionNotUploaded_one" xml:space="preserve">
+    <value>{0:N0} not uploaded</value>
+    <comment>{0} is the number of changes.</comment>
+  </data>
+  <data name="TeamSectionNotUploaded_other" xml:space="preserve">
+    <value>{0:N0} not uploaded</value>
+    <comment>{0} is the number of changes.</comment>
+  </data>
+  <data name="ApprovalBarApprove.Content" xml:space="preserve">
+    <value>Approve...</value>
+  </data>
+  <data name="ApprovalRequestMessage" xml:space="preserve">
+    <value>It asked for your keys at {0:t}. Approve it only if you're signing in to it right now.</value>
   </data>
 </root>

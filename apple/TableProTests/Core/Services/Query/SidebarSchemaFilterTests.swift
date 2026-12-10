@@ -11,7 +11,6 @@ import TableProPluginKit
 import TableProTestSupport
 import Testing
 
-/// PGlite keeps every read on the injected session driver and groups by schema.
 @MainActor
 struct SidebarSchemaFilterTests {
     private let service = DatabaseTreeMetadataService.shared
@@ -273,13 +272,13 @@ struct SidebarSchemaFilterTests {
         await disconnect(connection)
     }
 
-    @Test("Focusing the filter on Favorites reads no listing")
-    func favoritesFocusReadsNoListing() async throws {
+    @Test("Focusing the filter on Queries reads no listing")
+    func queriesFocusReadsNoListing() async throws {
         let (connection, driver) = connect { driver in
             driver.allSchemaTablesToReturn = [table("users", "public"), table("timesheet", "attendance")]
         }
         let viewModel = makeViewModel(connection)
-        SharedSidebarState.forConnection(connection.id).selectedSidebarTab = .favorites
+        SharedSidebarState.forConnection(connection.id).selectedNavigator = .queries
 
         let filter = focusFilter(of: connection)
         await afterQueuedMainWork()
