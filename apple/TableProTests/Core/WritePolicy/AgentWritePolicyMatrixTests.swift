@@ -190,7 +190,7 @@ extension GlobalStateSuites {
                 clicked = true
             case .denied(let reason):
                 return observe(refused: true, reason)
-            case .cancelled:
+            case .rejected, .cancelled:
                 return observe(refused: true, "cancelled")
             }
 

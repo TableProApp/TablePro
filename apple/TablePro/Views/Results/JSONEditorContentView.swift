@@ -5,42 +5,45 @@
 
 import SwiftUI
 
+// The grid's JSON popover. Its draft lives in the session, so a click outside stages it and only Cancel drops it.
 struct JSONEditorContentView: View {
-    let initialValue: String?
+    @ObservedObject var session: ValueEditSession
     let columnName: String?
-    let onCommit: (String) -> Void
     let onDismiss: () -> Void
     var onPopOut: ((String) -> Void)?
 
-    @State private var text: String
+    private let openingText: String
 
     init(
-        initialValue: String?,
+        session: ValueEditSession,
         columnName: String? = nil,
-        onCommit: @escaping (String) -> Void,
         onDismiss: @escaping () -> Void,
         onPopOut: ((String) -> Void)? = nil
     ) {
-        self.initialValue = initialValue
+        self.session = session
         self.columnName = columnName
-        self.onCommit = onCommit
         self.onDismiss = onDismiss
         self.onPopOut = onPopOut
-        self._text = State(initialValue: initialValue ?? "")
+        self.openingText = session.draft
     }
 
     var body: some View {
         JSONViewerView(
-            text: $text,
+            text: .constant(openingText),
             isEditable: true,
-            onDismiss: onDismiss,
-            onCommit: { newValue in
-                if newValue.isEmpty && initialValue == nil { return }
-                if JsonReindenter.normalize(newValue) != JsonReindenter.normalize(initialValue ?? "") {
-                    onCommit(JsonReindenter.staged(newValue, keepingLayoutOf: initialValue))
-                }
+            onDismiss: {
+                session.cancel()
+                onDismiss()
             },
-            onPopOut: onPopOut
+            onCommit: { text in
+                session.draft = text
+                session.commit()
+            },
+            onPopOut: onPopOut,
+            onDraftChange: { session.draft = $0 },
+            footerNotice: session.refusedClose
+                ? String(localized: "Not valid JSON. Fix it, or press Cancel to drop the change.")
+                : nil
         )
         .frame(width: 560)
         .frame(minHeight: 200, maxHeight: 480)

@@ -13,6 +13,7 @@ struct DateTimePickerContentView: View {
     let components: TemporalComponents
     let onCommit: (Date) -> Void
     let onDismiss: () -> Void
+    let onDraftChange: ((Date) -> Void)?
 
     private let calendar: Calendar
     @State private var date: Date
@@ -31,11 +32,13 @@ struct DateTimePickerContentView: View {
         timeZone: TimeZone,
         carriesItsOwnZone: Bool,
         onCommit: @escaping (Date) -> Void,
-        onDismiss: @escaping () -> Void
+        onDismiss: @escaping () -> Void,
+        onDraftChange: ((Date) -> Void)? = nil
     ) {
         self.components = components
         self.onCommit = onCommit
         self.onDismiss = onDismiss
+        self.onDraftChange = onDraftChange
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         self.calendar = calendar
@@ -75,6 +78,7 @@ struct DateTimePickerContentView: View {
             .padding(.vertical, 8)
         }
         .frame(width: components == .timeOnly ? 200 : 252)
+        .onChange(of: date) { picked in onDraftChange?(picked) }
     }
 }
 

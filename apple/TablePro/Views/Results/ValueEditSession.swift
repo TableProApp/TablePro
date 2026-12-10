@@ -8,8 +8,8 @@ enum ValueStageResult: Equatable {
     case rowGone
 }
 
-// One value window's edit. What is typed stays in the window, which says Edited, until the window closes or Command-S
-// stages it; Escape drops it. When the page reloads the owner points the session at the row's new place, or tells it
+// One value window's or editing popover's edit. What is typed stays in the editor until it closes or Command-S stages
+// it; Escape and Cancel drop it. When the page reloads the owner points the session at the row's new place, or tells it
 // the row is gone, and the window keeps the text so it can still be copied.
 @MainActor
 final class ValueEditSession: ObservableObject {
@@ -20,18 +20,30 @@ final class ValueEditSession: ObservableObject {
 
     let format: Format
     let isEditable: Bool
-    @Published var draft: String
+    @Published var draft: String {
+        didSet { if refusedClose { refusedClose = false } }
+    }
     @Published private(set) var staged: String
     @Published private(set) var isRowGone = false
+    // A popover asked to close over a draft it cannot stage, so it stays open and the editor says why.
+    @Published var refusedClose = false
     private var stage: ((String) -> ValueStageResult)?
+    private let accepts: ((String) -> Bool)?
 
     // `draft` differs from `value` when the window opens on an edit a popover had not staged yet.
-    init(value: String?, draft: String? = nil, format: Format, stage: ((String) -> ValueStageResult)?) {
+    init(
+        value: String?,
+        draft: String? = nil,
+        format: Format,
+        stage: ((String) -> ValueStageResult)?,
+        accepts: ((String) -> Bool)? = nil
+    ) {
         self.format = format
         self.isEditable = stage != nil
         self.staged = value ?? ""
         self.draft = draft ?? value ?? ""
         self.stage = stage
+        self.accepts = accepts
     }
 
     var isEdited: Bool {
@@ -53,6 +65,13 @@ final class ValueEditSession: ObservableObject {
         format == .json && isEdited && !draft.isEmpty && !draft.isValidJson
     }
 
+    // An edit the editor cannot turn into a value: JSON or hex that does not parse, an empty expression.
+    var holdsUnstageableDraft: Bool {
+        guard isEdited else { return false }
+        if let accepts { return !accepts(draft) }
+        return holdsInvalidJSON
+    }
+
     @discardableResult
     func commit() -> ValueStageResult {
         guard isEdited else { return .staged }
@@ -71,6 +90,7 @@ final class ValueEditSession: ObservableObject {
 
     func cancel() {
         draft = staged
+        refusedClose = false
     }
 
     // An untouched draft follows the row's current value; an edited one stays and is compared against it.

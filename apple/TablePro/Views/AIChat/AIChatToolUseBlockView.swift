@@ -56,7 +56,7 @@ struct AIChatToolUseBlockView: View {
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        if let status = ChatToolTitle.status(for: block.approvalState) {
+                        if let status = ChatToolTitle.status(for: block.approvalState, result: result) {
                             Text(status)
                                 .foregroundStyle(.secondary)
                                 .fixedSize()
@@ -95,6 +95,15 @@ struct AIChatToolUseBlockView: View {
                     .accessibilityValue(targetDescription)
             }
 
+            if let failure = ChatToolTitle.failure(for: block.approvalState, result: result) {
+                Text(failure)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("chat-tool-failure")
+            }
+
             if shouldShowInput {
                 CodeWell(prettyInput, font: Self.inputFont)
             }
@@ -109,7 +118,8 @@ struct AIChatToolUseBlockView: View {
                     toolUseId: block.id,
                     toolName: block.name,
                     allowsStandingGrant: allowsStandingGrant,
-                    standingGrantUnavailableReason: standingGrantUnavailableReason
+                    standingGrantUnavailableReason: standingGrantUnavailableReason,
+                    isDestructive: isDestructive
                 )
             }
         }
@@ -125,7 +135,12 @@ struct AIChatToolUseBlockView: View {
     }
 
     private var allowsStandingGrant: Bool {
-        ChatToolRegistry.shared.tool(named: block.name)?.mode != .agentOnly
+        !isDestructive
+    }
+
+    // confirm_destructive_operation, the one path a DROP, a TRUNCATE or a DELETE with no WHERE takes.
+    private var isDestructive: Bool {
+        ChatToolRegistry.shared.tool(named: block.name)?.mode == .agentOnly
     }
 
     private var standingGrantUnavailableReason: String? {

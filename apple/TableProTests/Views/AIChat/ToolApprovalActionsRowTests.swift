@@ -1,0 +1,60 @@
+//
+//  ToolApprovalActionsRowTests.swift
+//  TableProTests
+//
+
+import Foundation
+@testable import TablePro
+import TableProMCP
+import TableProTestSupport
+import Testing
+
+@MainActor
+struct ToolApprovalActionsRowTests {
+    @Test("A destructive statement's Run never takes Return, and Escape still rejects it")
+    func destructiveRunTakesNoReturn() {
+        let destructive = ToolApprovalActionsRow.keys(takesKeyboard: true, isDestructive: true)
+        #expect(destructive.run == .none)
+        #expect(destructive.reject == .cancelAction)
+
+        let write = ToolApprovalActionsRow.keys(takesKeyboard: true, isDestructive: false)
+        #expect(write.run == .defaultAction)
+        #expect(write.reject == .cancelAction)
+    }
+
+    @Test("A card that is not the first one waiting takes no key at all")
+    func laterCardsTakeNoKeys() {
+        for isDestructive in [false, true] {
+            let keys = ToolApprovalActionsRow.keys(takesKeyboard: false, isDestructive: isDestructive)
+            #expect(keys.run == .none)
+            #expect(keys.reject == .none)
+        }
+    }
+
+    @Test("Reject is recorded as Rejected and the model hears the person rejected the call")
+    func rejectIsRecordedAsRejected() async throws {
+        let registry = ChatToolRegistry()
+        registry.registerBuiltIn(ConfirmDestructiveOperationChatTool())
+        let viewModel = AIChatViewModel()
+        let assistant = ChatTurn(role: .assistant, blocks: [], modelId: "test-model", providerId: nil)
+        viewModel.messages.append(assistant)
+        let sessionId = viewModel.sessionId
+        let call = ToolUseBlock(
+            id: "call_1",
+            name: ConfirmDestructiveOperationChatTool().name,
+            input: .object(["query": .string("DROP TABLE orders")])
+        )
+
+        let approvals = Task {
+            await viewModel.resolveAndAwaitApprovals(assembledBlocks: [call], assistantID: assistant.id, registry: registry)
+        }
+        try await waitUntil { ToolApprovalCenter.shared.isAwaiting(sessionId: sessionId, toolUseId: "call_1") }
+        ToolApprovalCenter.shared.resolve(sessionId: sessionId, toolUseId: "call_1", decision: .reject)
+        let resolved = await approvals.value
+
+        let states = resolved.blocks.map { $0.approvalState }
+        #expect(states == [.rejected])
+        let replies = AIChatViewModel.synthesizeResults(for: resolved.blocks, executed: []).map { $0.content }
+        #expect(replies == [ChatToolCallRepair.rejectedContent])
+    }
+}

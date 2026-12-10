@@ -577,6 +577,8 @@ struct TabExecutionState: Equatable {
     var rowsAffected: Int = 0
     var lastExecutedAt: Date?
     var readOnlyRefusal: ReadOnlyRefusal?
+    // The error a lost connection caused, so a reconnect clears it while it is still the one shown.
+    var lostConnectionError: String?
 
     // Set when work finished out of sight, cleared on select; survives missed banners, denied notifications and Focus.
     var unseenOutcome: TabUnseenOutcome?

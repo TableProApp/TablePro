@@ -130,6 +130,8 @@ extension AIChatViewModel {
                     self?.persistAlwaysAllowed(toolName: block.name)
                 }
                 decidedState = .approved
+            case .reject:
+                decidedState = .rejected
             case .cancel:
                 decidedState = .cancelled
             }
@@ -344,6 +346,8 @@ extension AIChatViewModel {
             case .alwaysAllow:
                 persistAlwaysAllowed(toolName: block.name)
                 decidedState = .approved
+            case .reject:
+                decidedState = .rejected
             case .cancel:
                 decidedState = .cancelled
             }
@@ -380,6 +384,8 @@ extension AIChatViewModel {
             } catch {
                 result = ChatToolResult(content: "Error: \(error.localizedDescription)", isError: true)
             }
+        case .rejected:
+            result = ChatToolResult(content: ChatToolCallRepair.rejectedContent, isError: true)
         case .cancelled:
             result = ChatToolResult(content: "User cancelled this tool call.", isError: true)
         case .denied(let reason):
@@ -431,6 +437,8 @@ extension AIChatViewModel {
                     content: "Tool approval was not resolved.",
                     isError: true
                 )
+            case .rejected:
+                return ToolResultBlock(toolUseId: block.id, content: ChatToolCallRepair.rejectedContent, isError: true)
             case .cancelled:
                 return ToolResultBlock(
                     toolUseId: block.id,

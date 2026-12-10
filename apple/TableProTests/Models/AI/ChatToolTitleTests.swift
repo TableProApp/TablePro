@@ -40,4 +40,25 @@ struct ChatToolTitleTests {
         #expect(ChatToolTitle.status(for: .denied(reason: "Read-Only")) == "Blocked")
         #expect(ChatToolTitle.status(for: .cancelled) == "Cancelled")
     }
+
+    @Test("A call that ran and failed reads Failed with the server's words; a success says nothing")
+    func failedCallShowsItsError() {
+        let failed = ToolResultBlock(toolUseId: "call_1", content: "Error: query_failed: no such column: total", isError: true)
+        let succeeded = ToolResultBlock(toolUseId: "call_1", content: "{\"rows\":[]}")
+
+        #expect(ChatToolTitle.status(for: .approved, result: failed) == "Failed")
+        #expect(ChatToolTitle.failure(for: .approved, result: failed) == "no such column: total")
+        #expect(ChatToolTitle.status(for: .approved, result: succeeded) == nil)
+        #expect(ChatToolTitle.failure(for: .approved, result: succeeded) == nil)
+        #expect(ChatToolTitle.failure(for: .approved, result: nil) == nil)
+    }
+
+    @Test("A refused call shows why; a rejected one reads Rejected, not Cancelled")
+    func refusedAndRejectedCalls() {
+        let refusal = "TablePro's Safe Mode is set to read-only for this connection."
+        #expect(ChatToolTitle.failure(for: .denied(reason: refusal), result: nil) == refusal)
+        #expect(ChatToolTitle.status(for: .rejected) == "Rejected")
+        #expect(ChatToolTitle.failure(for: .rejected, result: nil) == nil)
+        #expect(ChatToolTitle.failure(for: .cancelled, result: nil) == nil)
+    }
 }

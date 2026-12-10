@@ -118,10 +118,10 @@ struct AIChatTranscriptView: View {
                 if isPinned != tracker.pinning.isPinned {
                     isPinned = tracker.pinning.isPinned
                 }
+                // The size-change anchor leaves a reply that started shorter than the pane where it was, so the pin
+                // scrolls on every OS.
                 guard followsGrowth else { return }
-                if #unavailable(macOS 14) {
-                    scrollToBottom()
-                }
+                scrollToBottom()
             }
     }
 

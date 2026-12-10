@@ -26,7 +26,7 @@ internal struct JsonEditorView: View {
         Binding(
             get: { editor.model.displayText },
             set: { typed in
-                guard !context.isReadOnly, let value = editor.typed(typed) else { return }
+                guard !context.isReadOnly, case .stage(let value) = editor.enter(typed) else { return }
                 context.value.wrappedValue = value
             }
         )
@@ -51,6 +51,9 @@ internal struct JsonEditorView: View {
                 )
                     .valueWell(clipsContent: true)
             }
+            if editor.heldText != nil {
+                heldTextNotice
+            }
         }
         // On a bare container the row's accessibility value lands on the Open in Window button too.
         .accessibilityElement(children: .contain)
@@ -63,6 +66,21 @@ internal struct JsonEditorView: View {
     private struct JsonFieldSource: Equatable {
         let documentID: UUID?
         let value: String
+    }
+
+    private var heldTextNotice: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            NoticeLabel(String(localized: "Not valid JSON. The change is staged once it parses."))
+                .font(.caption)
+            Spacer(minLength: 4)
+            Button(String(localized: "Keep as Text")) {
+                guard let text = editor.keepHeldText() else { return }
+                context.value.wrappedValue = text
+            }
+            .controlSize(.small)
+            .accessibilityIdentifier("inspector-json-keep-as-text")
+        }
+        .padding(.top, 2)
     }
 
     private func header(onPopOut: @escaping (String) -> Void) -> some View {

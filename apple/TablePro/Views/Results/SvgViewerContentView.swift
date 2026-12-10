@@ -12,6 +12,7 @@ internal struct SvgViewerContentView: View {
     let isEditable: Bool
     let onDismiss: () -> Void
     var onCommit: ((String) -> Void)?
+    var onDraftChange: ((String) -> Void)?
     var onPopOut: ((String) -> Void)?
 
     @State private var text: String
@@ -21,12 +22,14 @@ internal struct SvgViewerContentView: View {
         isEditable: Bool,
         onDismiss: @escaping () -> Void,
         onCommit: ((String) -> Void)? = nil,
+        onDraftChange: ((String) -> Void)? = nil,
         onPopOut: ((String) -> Void)? = nil
     ) {
         self.initialValue = initialValue
         self.isEditable = isEditable
         self.onDismiss = onDismiss
         self.onCommit = onCommit
+        self.onDraftChange = onDraftChange
         self.onPopOut = onPopOut
         self._text = State(initialValue: initialValue)
     }
@@ -48,6 +51,7 @@ internal struct SvgViewerContentView: View {
             }
         }
         .frame(width: 520, height: 420)
+        .onChange(of: text) { edited in onDraftChange?(edited) }
     }
 
     private var footer: some View {

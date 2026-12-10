@@ -1296,6 +1296,7 @@ final class MainContentCommandActions: ObservableObject {
     }
 
     private func handleDatabaseDidConnect() {
+        coordinator?.clearLostConnectionErrors()
         Task { [weak coordinator] in
             guard let coordinator, !coordinator.isTearingDown else { return }
             // A reconnect brings a new driver; the query builder would otherwise keep the disconnected one.

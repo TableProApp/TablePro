@@ -968,8 +968,13 @@ extension QueryExecutionCoordinator {
         onTab tabId: UUID,
         recordingExecution: (inout QueryTab) -> Void = { _ in }
     ) {
+        let connectionIsLost = parent.connectionIsLost
         parent.tabManager.mutate(tabId: tabId) { tab in
-            tab.execution.errorMessage = message
+            if connectionIsLost {
+                tab.execution.failBecauseConnectionIsLost(message)
+            } else {
+                tab.execution.errorMessage = message
+            }
             tab.pagination.isLoading = false
             recordingExecution(&tab)
 

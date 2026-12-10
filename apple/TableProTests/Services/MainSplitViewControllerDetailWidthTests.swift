@@ -36,11 +36,23 @@ struct MainSplitViewControllerDetailWidthTests {
         #expect(resolved == MainSplitViewController.defaultDetailMinThickness)
     }
 
-    @Test("Users & Roles declares the width its panes actually need")
+    @Test("Users & Roles declares the width its panes actually need, which a 900 pt window holds")
     func usersRolesDeclaresItsOwnMinimum() {
         let resolved = MainSplitViewController.resolveDetailMinimumThickness(for: .usersRoles)
         #expect(resolved == UsersRolesLayoutMetrics.tabMinimumWidth)
-        #expect(resolved == 560)
+        #expect(
+            resolved == UsersRolesLayoutMetrics.principalListMinimumWidth + 1
+                + UsersRolesLayoutMetrics.privilegeScopeMinimumWidth + 1
+                + UsersRolesLayoutMetrics.privilegeChecklistMinimumWidth
+        )
+        let window = MainSplitViewController.resolveWindowMinWidth(
+            detailMinimum: resolved,
+            sidebarVisible: true,
+            inspectorVisible: false,
+            sidebarMinimum: MainSplitViewController.resolveSidebarMinimumThickness(railAllowance: 0),
+            dividerThickness: 1
+        )
+        #expect(window <= 900)
     }
 
     @Test("Table Health declares the width its pane bar needs, which holds the findings once the checks list collapses")
@@ -109,7 +121,7 @@ struct MainSplitViewControllerDetailWidthTests {
             sidebarMinimum: MainSplitViewController.resolveSidebarMinimumThickness(railAllowance: 0),
             dividerThickness: 1
         )
-        #expect(width == 1_112)
+        #expect(width == 1_164)
     }
 
     @Test("The workspace rail widens the window minimum by its own width")

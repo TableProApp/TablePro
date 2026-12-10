@@ -6,9 +6,11 @@
 import Foundation
 import os
 
+// Reject is the person's answer; cancel is Stop, a new conversation or teardown answering for them.
 enum ToolApprovalDecision: Sendable {
     case run
     case alwaysAllow
+    case reject
     case cancel
 }
 
