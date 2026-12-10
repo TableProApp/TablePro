@@ -101,7 +101,7 @@ internal extension MainSplitViewController {
         let connectionId = workspace.connectionId
         let server = DatabaseManager.shared.activeSessions[connectionId]?.driver?.serverIdentity
             .map(ServerIdentityPresentation.init)
-        PopoverPresenter.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY, behavior: .transient) { _ in
+        PopoverPresenter.show(relativeTo: anchor.bounds, of: anchor, behavior: .transient) { _ in
             ConnectionActivityDetails(
                 connection: connection,
                 status: ConnectionStatusResolver.status(of: workspace),

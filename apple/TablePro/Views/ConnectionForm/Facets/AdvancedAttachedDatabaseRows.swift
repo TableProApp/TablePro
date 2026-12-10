@@ -25,7 +25,8 @@ struct AdvancedAttachedDatabaseRows: View {
                 onAdd: { Task { await attach() } },
                 onRemove: remove,
                 onMove: move,
-                onPrimaryAction: { renaming = $0 }
+                onPrimaryAction: { renaming = $0 },
+                lines: { AttachedDatabaseFileIssue.issue(forPath: $0.path) == nil ? 2 : 3 }
             ) { entry, index in
                 EditorFileRowLabel(path: entry.path, notice: AttachedDatabaseFileIssue.issue(forPath: entry.path)?.message) {
                     name(of: entry, index: index)
@@ -62,6 +63,7 @@ struct AdvancedAttachedDatabaseRows: View {
                 Text(String(localized: "Name"))
             }
             .labelsHidden()
+            .textFieldStyle(.roundedBorder)
             .autocorrectionDisabled()
             .focused($focusedEntry, equals: entry.id)
             .onAppear { focusedEntry = entry.id }

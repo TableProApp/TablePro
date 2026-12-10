@@ -155,7 +155,6 @@ struct ConnectionExportAccessory: View {
             ? String(localized: "1 saved query that every connection shows.")
             : String(format: String(localized: "%d saved queries that every connection shows."), count)
     }
-
 }
 
 // The password for an encrypted export, asked after Save as Keychain Access asks it.

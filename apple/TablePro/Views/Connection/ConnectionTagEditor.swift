@@ -84,41 +84,16 @@ struct ConnectionTagEditor: View {
         }
     }
 
-    // Toggles draw the checkmark themselves; a label built from a stack was flattened to its title.
+    // AppKit on purpose: a SwiftUI menu drops a toggle's icon, and the tag's color is half of what the item says.
     private var tagMenu: some View {
-        Menu {
-            ForEach(allTags) { tag in
-                Toggle(isOn: Binding(
-                    get: { tagIds.contains(tag.id) },
-                    set: { isOn in isOn ? toggleOn(tag.id) : toggleOff(tag.id) }
-                )) {
-                    Label {
-                        Text(verbatim: tag.name)
-                    } icon: {
-                        if let image = ConnectionLibrarySymbols.tagImage(for: tag.color) {
-                            Image(nsImage: image)
-                        }
-                    }
-                }
-            }
-
-            Divider()
-
-            // Typing a name in the field creates the tag, so New Tag only puts the cursor there.
-            Button(String(localized: "New Tag…")) {
-                focusRequest += 1
-            }
-        } label: {
-            Image(systemName: "tag")
-        }
-        .menuStyle(.button)
-        .buttonStyle(.borderless)
-        .menuIndicator(.visible)
+        TagPullDownButton(
+            tags: allTags,
+            selected: Set(tagIds),
+            onToggle: { tag in tagIds.contains(tag.id) ? toggleOff(tag.id) : toggleOn(tag.id) },
+            onNewTag: { focusRequest += 1 }
+        )
         .fixedSize()
         .help(Text("Choose Tags"))
-        // An icon-only pull-down publishes no name of its own.
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text("Choose Tags"))
         .accessibilityIdentifier("connection-form-tags")
     }
 
@@ -203,6 +178,63 @@ private enum TagRenamePrompt {
         guard result.answer == 0 else { return nil }
         let renamed = ConnectionTagTokens.normalized(field.stringValue)
         return renamed.isEmpty ? nil : renamed
+    }
+}
+
+// A pull-down whose items carry a checkmark for a tag on this connection and the tag's color, as Finder's Tags menu does.
+private struct TagPullDownButton: NSViewRepresentable {
+    let tags: [ConnectionTag]
+    let selected: Set<UUID>
+    let onToggle: (ConnectionTag) -> Void
+    let onNewTag: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let button = NSPopUpButton(frame: .zero, pullsDown: true)
+        button.isBordered = false
+        button.setAccessibilityLabel(String(localized: "Choose Tags"))
+        return button
+    }
+
+    func updateNSView(_ button: NSPopUpButton, context: Context) {
+        context.coordinator.onToggle = onToggle
+        context.coordinator.onNewTag = onNewTag
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let title = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        title.image = NSImage(systemSymbolName: "tag", accessibilityDescription: String(localized: "Choose Tags"))
+        menu.addItem(title)
+        for tag in tags {
+            let item = NSMenuItem(title: tag.name, action: #selector(Coordinator.toggle(_:)), keyEquivalent: "")
+            item.target = context.coordinator
+            item.representedObject = tag
+            item.state = selected.contains(tag.id) ? .on : .off
+            item.image = ConnectionLibrarySymbols.tagImage(for: tag.color)
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        let newTag = NSMenuItem(title: String(localized: "New Tag…"), action: #selector(Coordinator.newTag(_:)), keyEquivalent: "")
+        newTag.target = context.coordinator
+        menu.addItem(newTag)
+        button.menu = menu
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var onToggle: (ConnectionTag) -> Void = { _ in }
+        var onNewTag: () -> Void = {}
+
+        @objc func toggle(_ sender: NSMenuItem) {
+            guard let tag = sender.representedObject as? ConnectionTag else { return }
+            onToggle(tag)
+        }
+
+        @objc func newTag(_ sender: NSMenuItem) {
+            onNewTag()
+        }
     }
 }
 

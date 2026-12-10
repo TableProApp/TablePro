@@ -3,6 +3,7 @@
 //  TableProTests
 //
 
+import AppKit
 import Foundation
 @testable import TablePro
 import TableProImport
@@ -119,7 +120,7 @@ struct ConnectionLibrarySurfaceTests {
 
         #expect(colors.items.filter { $0.state == .on }.map(\.title) == [ConnectionColor.orange.displayName])
         let blue = try #require(colors.items.first { $0.title == ConnectionColor.blue.displayName })
-        _ = blue.target?.perform(blue.action, with: blue)
+        _ = (blue.target as? NSObject)?.perform(blue.action, with: blue)
         #expect(received == .setColor("staging", .blue))
     }
 }

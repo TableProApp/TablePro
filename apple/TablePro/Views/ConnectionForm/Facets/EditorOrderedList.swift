@@ -19,13 +19,19 @@ struct EditorOrderedList<Entry: Identifiable, Row: View, Menu: View>: View where
     let onRemove: (Set<UUID>) -> Void
     let onMove: (IndexSet, Int) -> Void
     var onPrimaryAction: (UUID) -> Void = { _ in }
+    // Lines a row takes: its name and folder, and a third when it carries a notice.
+    var lines: (Entry) -> Int = { _ in 2 }
     @ViewBuilder let row: (Entry, Int) -> Row
     @ViewBuilder let menu: (Set<UUID>) -> Menu
 
-    // Two lines a row; the list grows with its rows and scrolls past six.
+    // The list grows with its rows and scrolls past about six.
     private var listHeight: CGFloat {
-        let rowHeight = NSFont.preferredFont(forTextStyle: .body).boundingRectForFont.height * 2 + 14
-        return rowHeight * CGFloat(min(max(entries.count, 2), 6))
+        let lineHeight = NSFont.preferredFont(forTextStyle: .body).boundingRectForFont.height
+        let rowPadding: CGFloat = 14
+        let content = entries.reduce(CGFloat(0)) { $0 + CGFloat(lines($1)) * lineHeight + rowPadding }
+        let floor = (lineHeight * 2 + rowPadding) * 2
+        let cap = (lineHeight * 2 + rowPadding) * 6
+        return min(max(content, floor), cap)
     }
 
     var body: some View {

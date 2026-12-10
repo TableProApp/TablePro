@@ -409,7 +409,8 @@ enum DatabaseSwitcherSizing {
     static let maximumListHeight: CGFloat = 300
 
     static func listHeight(rows: Int, titledSections: Int) -> CGFloat {
-        let content = CGFloat(rows + titledSections) * rowHeight + rowHeight / 2
+        // The inset table pads its rows top and bottom.
+        let content = CGFloat(rows + titledSections + 1) * rowHeight
         return min(max(content, rowHeight * 2), maximumListHeight)
     }
 }

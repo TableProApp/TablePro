@@ -247,6 +247,12 @@ final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegat
     private func hostWillClose(_ closing: NSWindow) {
         guard !hasEnded else { return }
         removeHostObservers()
+        // A New Group sheet goes with its window; the editor comes back on Welcome without the group.
+        if let groupSheet = newGroupSheet {
+            groupSheet.sheetParent?.endSheet(groupSheet)
+            newGroupSheet = nil
+            createdGroupId = nil
+        }
         if let window, window.sheetParent === closing {
             closing.endSheet(window)
         }

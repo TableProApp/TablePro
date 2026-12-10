@@ -25,7 +25,8 @@ struct AdvancedExtensionRows: View {
                 onAdd: { Task { await add() } },
                 onRemove: remove,
                 onMove: move,
-                onPrimaryAction: { focusedEntry = $0 }
+                onPrimaryAction: { focusedEntry = $0 },
+                lines: { LoadableExtensionFileIssue.issue(forPath: $0.path) == nil ? 2 : 3 }
             ) { entry, index in
                 HStack(spacing: 8) {
                     EditorFileRowLabel(path: entry.path, notice: LoadableExtensionFileIssue.issue(forPath: entry.path)?.message) {
@@ -38,6 +39,7 @@ struct AdvancedExtensionRows: View {
                         prompt: Text(String(localized: "Default entry point"))
                     )
                     .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
                     .frame(minWidth: 0, idealWidth: 140, maxWidth: 180)
                     .focused($focusedEntry, equals: entry.id)
