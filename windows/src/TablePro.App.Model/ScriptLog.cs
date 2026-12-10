@@ -147,7 +147,8 @@ public sealed class ScriptLog
         return index >= 0 ? index : null;
     }
 
-    // The first failure, else the first result with rows, else the first line; null for an empty list.
+    // The first failure, else the first result whose rows the run still holds, else the first line; null for an empty
+    // list.
     public int? FirstToShow
     {
         get
@@ -158,7 +159,7 @@ public sealed class ScriptLog
                 return failed;
             }
 
-            var rows = _lines.FindIndex(line => line.Kind == ScriptLineKind.Rows);
+            var rows = _lines.FindIndex(line => line is { Kind: ScriptLineKind.Rows, Released: false });
             return rows >= 0 ? rows : _lines.Count > 0 ? 0 : null;
         }
     }

@@ -109,6 +109,22 @@ public sealed class ScriptLogTests
         Assert.Equal(2, log.NewestHeld);
     }
 
+    // A GO batch reports its sets together, so the limit can let the first go before any is shown.
+    [Fact]
+    public void TheLineShownFirstIsOneTheRunStillHolds()
+    {
+        var log = new ScriptLog(Text, Batches, [], kept: 1);
+
+        log.Apply(
+            FakeScriptRun.Batch(0, BatchVerdict.Completed, FakeScriptRun.Rows(0, 1), FakeScriptRun.Rows(1, 2)),
+            out var released);
+        log.Apply(FakeScriptRun.Batch(1, BatchVerdict.Completed, new ScriptEntry.Command(1)), out _);
+        log.Apply(FakeScriptRun.Finished(), out _);
+
+        Assert.Equal<int>([0], released);
+        Assert.Equal(1, log.FirstToShow);
+    }
+
     [Fact]
     public void NothingIsHeldBeforeAnyRowsCome()
     {
