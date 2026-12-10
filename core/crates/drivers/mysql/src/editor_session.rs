@@ -5,6 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use sqlx::mysql::MySqlConnection;
 use sqlx::{AssertSqlSafe, Connection as _, Executor as _};
+use tablepro_core::sql_syntax::script::{TransactionControl, transaction_control};
 use tablepro_core::sql_syntax::{SqlGrammar, may_change_database};
 use tablepro_core::{
     CallOptions, DriverError, EditorSession, EditorSessionId, EditorSessionOptions, EditorSessionState, LivenessPolicy,
@@ -136,8 +137,16 @@ impl Shared {
             }
             _ => true,
         };
-        // The probe is a statement of its own, which would take ROW_COUNT() and the warnings from the next one.
+        // The probe is a statement of its own, which would take ROW_COUNT() and the warnings from the next one, so
+        // inside a script only a statement that begins or ends a transaction says where it left it.
         let transaction_state = match &supervised {
+            Ok((RunEnd::Completed, true)) if placed && options.script_continues => {
+                match transaction_control(sql.as_str(), SqlGrammar::MySql) {
+                    Some(TransactionControl::Begin) => TransactionState::InTransaction,
+                    Some(TransactionControl::Commit | TransactionControl::Rollback) => TransactionState::Idle,
+                    None => TransactionState::Unknown,
+                }
+            }
             Ok((_, true)) if placed && !options.script_continues => {
                 let asking = self.probe.state(&mut held.connection);
                 tokio::time::timeout(self.liveness.cancel_grace, asking)

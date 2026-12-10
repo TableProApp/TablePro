@@ -69,6 +69,10 @@ pub async fn run_batches(
         let repeat = batch.repeat.max(1);
         for time in 0..repeat {
             if cancel.is_cancelled() {
+                // The runs of the batch before the stop are listed, so the stop is too.
+                if time > 0 {
+                    reporter.report(stopped(index)).await;
+                }
                 break 'batches;
             }
             let script_continues = last_sent != Some(index) || time + 1 < repeat;
@@ -140,6 +144,18 @@ pub async fn run_batches(
 
 // How long a script waits to hear where it left the session.
 const SETTLE_WAIT: Duration = Duration::from_secs(5);
+
+/// A batch stopped before its next run, as `GO n` repeats it.
+fn stopped(batch: usize) -> ScriptBatchReport {
+    ScriptBatchReport {
+        batch,
+        entries: vec![ScriptEntry::Cancelled],
+        verdict: Verdict::Stopped,
+        transaction: None,
+        lost: false,
+        elapsed_ms: 0,
+    }
+}
 
 /// A batch Safe Mode kept from the server, which fails the way a write
 /// the server refused would.

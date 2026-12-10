@@ -44,6 +44,8 @@ pub(crate) struct EditorLink {
     pub select_limit: Option<SelectLimit>,
     // The read-only transaction a run its script goes on from left open, for a SHOW WARNINGS after it.
     pub read_only_open: bool,
+    // The last run said another statement of its script comes next.
+    pub in_script: bool,
 }
 
 impl EditorLink {
@@ -53,6 +55,7 @@ impl EditorLink {
             read_only,
             select_limit: Some(SelectLimit::Server),
             read_only_open: false,
+            in_script: false,
         }
     }
 
@@ -123,10 +126,13 @@ pub(crate) async fn run_script(
     };
     let kinds: Vec<TextKind> = texts.iter().map(|text| text_kind(text)).collect();
     // Once, before the first statement: a SET between two would reset ROW_COUNT() and the warnings. A script's
-    // statement sets the limit its reads after it take, so none of them sets it again.
+    // statement sets the limit its reads after it take, and once a statement of it lifted the limit the rest of it
+    // reads unlimited, as one run of its text does, so none of them sets it again.
     let wanted =
         wanted_select_limit(&kinds, limit).or_else(|| script_continues.then_some(SelectLimit::Editor(limit.get())));
-    if let Some(wanted) = wanted {
+    let lifted = link.in_script && link.select_limit == Some(SelectLimit::Server);
+    link.in_script = script_continues;
+    if let Some(wanted) = wanted.filter(|_| !lifted) {
         link.limit_selects(flavour, wanted).await?;
     }
     let stopping = || stopped.is_cancelled() || halt();

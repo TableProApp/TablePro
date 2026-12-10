@@ -149,6 +149,14 @@ async fn a_script_keeps_row_count_and_warnings_between_its_statements() {
         )
         .await;
         let truncated = run_as_script(&editor, "INSERT IGNORE INTO ws VALUES (4, 'long'); SHOW WARNINGS", &[]).await;
+        // EXECUTE lifts the select limit, which the SELECT after it must not set again.
+        let prepared = run_as_script(
+            &editor,
+            "PREPARE s FROM 'UPDATE ws SET code = ''y'' WHERE id = 3'; EXECUTE s; SELECT ROW_COUNT()",
+            &[],
+        )
+        .await;
+        let held = run_as_script(&editor, "BEGIN; UPDATE ws SET code = 'q' WHERE id = 1; SELECT 1", &[]).await;
 
         assert_eq!(counted.reports.len(), 2, "{flavour:?}");
         assert_eq!(counted.kept.first_cells(counted.last_set()), ["2"], "{flavour:?}");
@@ -159,7 +167,13 @@ async fn a_script_keeps_row_count_and_warnings_between_its_statements() {
                 .contains(&"1265".to_owned()),
             "{flavour:?}"
         );
+        assert_eq!(prepared.kept.first_cells(prepared.last_set()), ["1"], "{flavour:?}");
         assert_eq!(counted.after.transaction, Some(TransactionState::Idle), "{flavour:?}");
+        assert_eq!(
+            held.after.transaction,
+            Some(TransactionState::InTransaction),
+            "{flavour:?}"
+        );
         editor.close().await;
         connection.close().await.expect("a close");
     }

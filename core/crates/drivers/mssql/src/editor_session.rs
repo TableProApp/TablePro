@@ -109,7 +109,7 @@ impl Shared {
         let (end, transaction_state, keep) = match supervised {
             Some(Ok(outcome)) if outcome.reusable => {
                 let follow = may_change_database(sql.as_str(), SqlGrammar::MsSql);
-                let (state, keep) = self.state_after_run(link, follow, !options.script_continues).await;
+                let (state, keep) = self.state_after_run(link, follow).await;
                 (Ok(outcome.end), state, keep)
             }
             // The run ended, but somewhere the connection cannot go on
@@ -180,15 +180,8 @@ impl Shared {
     }
 
     /// Where the transaction stands after a run, within the cancel grace,
-    /// and unknown rather than guessed when the answer does not come or a
-    /// statement of the same script runs next, whose @@ROWCOUNT the
-    /// question would take.
-    async fn state_after_run(
-        &self,
-        link: &mut MssqlLink,
-        follow_database: bool,
-        ask: bool,
-    ) -> (TransactionState, bool) {
+    /// and unknown rather than guessed when the answer does not come.
+    async fn state_after_run(&self, link: &mut MssqlLink, follow_database: bool) -> (TransactionState, bool) {
         if follow_database {
             match tokio::time::timeout(self.cancel_grace, current_database(&mut link.client)).await {
                 Ok(Ok(current)) => *self.database.lock().unwrap_or_else(PoisonError::into_inner) = current,
@@ -196,9 +189,6 @@ impl Shared {
                 // run the next script in the wrong one.
                 Ok(Err(_)) | Err(_) => return (TransactionState::Unknown, false),
             }
-        }
-        if !ask {
-            return (TransactionState::Unknown, true);
         }
         match tokio::time::timeout(self.cancel_grace, transaction_state(&mut link.client)).await {
             Ok(Ok(state)) => (state, true),

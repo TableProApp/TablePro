@@ -441,3 +441,47 @@ async fn a_driver_that_says_where_it_stands_after_each_statement_is_not_asked_ag
     assert_eq!(editor.transaction_asks(), 0);
     assert_eq!(after.transaction, Some(TransactionState::Failed));
 }
+
+struct StopAfterFirst {
+    reports: Vec<ScriptBatchReport>,
+    cancel: CancellationToken,
+}
+
+impl BatchReporter for StopAfterFirst {
+    fn report<'a>(&'a mut self, report: ScriptBatchReport) -> Pin<Box<dyn Future<Output = ReportFlow> + Send + 'a>> {
+        self.reports.push(report);
+        self.cancel.cancel();
+        Box::pin(ready(ReportFlow::Continue))
+    }
+}
+
+// Each run of a GO n batch is listed, so a stop before the rest has to be too, or the script reads as done.
+#[tokio::test]
+async fn a_stop_between_two_runs_of_a_go_batch_says_the_batch_stopped() {
+    let editor = Arc::new(FakeEditorSession::new(answering()));
+    let editor_dyn: Arc<dyn EditorSession> = editor.clone();
+    let store: Arc<dyn ScriptResultStore> = Arc::new(TestStore::default());
+    let cancel = CancellationToken::new();
+    let mut reporter = StopAfterFirst {
+        reports: Vec::new(),
+        cancel: cancel.clone(),
+    };
+
+    run_batches(
+        &editor_dyn,
+        &script("INSERT INTO t VALUES (1)\nGO 3\n", SqlGrammar::MsSql),
+        &cancel,
+        &store,
+        &mut reporter,
+        None,
+    )
+    .await;
+
+    assert_eq!(texts(&editor).len(), 1);
+    let batches: Vec<usize> = reporter.reports.iter().map(|report| report.batch).collect();
+    assert_eq!(batches, [0, 0]);
+    assert!(matches!(
+        reporter.reports[1].entries.as_slice(),
+        [ScriptEntry::Cancelled]
+    ));
+}
