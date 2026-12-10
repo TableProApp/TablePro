@@ -226,7 +226,7 @@ internal enum TagTokenMenu {
         let colors = NSMenu()
         for color in ConnectionColor.allCases where color != .none {
             let item = TagTokenMenuItem(color.displayName) { perform(.setColor(tag.name, color)) }
-            item.image = ConnectionLibrarySymbols.tagImage(for: color)
+            item.setInformativeImage(ConnectionLibrarySymbols.tagImage(for: color))
             item.state = tag.color == color ? .on : .off
             colors.addItem(item)
         }

@@ -217,7 +217,7 @@ private struct TagPullDownButton: NSViewRepresentable {
             item.target = context.coordinator
             item.representedObject = tag
             item.state = selected.contains(tag.id) ? .on : .off
-            item.image = ConnectionLibrarySymbols.tagImage(for: tag.color)
+            item.setInformativeImage(ConnectionLibrarySymbols.tagImage(for: tag.color))
             menu.addItem(item)
         }
         menu.addItem(.separator())
