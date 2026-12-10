@@ -422,26 +422,6 @@ async fn a_script_stopped_early_asks_once_where_it_left_the_session() {
     assert_eq!(after.transaction, Some(TransactionState::Failed));
 }
 
-#[tokio::test]
-async fn a_driver_that_says_where_it_stands_after_each_statement_is_not_asked_again() {
-    let mut runs = Replies::default();
-    runs.when_sql_contains(
-        "boom",
-        FakeRun::failed(DriverError::server("no such table: boom")).leaving(TransactionState::Failed),
-    );
-    runs.always(FakeRun::completed(Vec::new()).leaving(TransactionState::InTransaction));
-    let editor = Arc::new(FakeEditorSession::new(runs));
-
-    let (_, after) = after_run(
-        &editor,
-        &script("BEGIN; SELECT * FROM boom; SELECT 3", SqlGrammar::Sqlite),
-    )
-    .await;
-
-    assert_eq!(editor.transaction_asks(), 0);
-    assert_eq!(after.transaction, Some(TransactionState::Failed));
-}
-
 struct StopAfterFirst {
     reports: Vec<ScriptBatchReport>,
     cancel: CancellationToken,

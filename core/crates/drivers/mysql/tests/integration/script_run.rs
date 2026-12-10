@@ -157,6 +157,20 @@ async fn a_script_keeps_row_count_and_warnings_between_its_statements() {
         )
         .await;
         let held = run_as_script(&editor, "BEGIN; UPDATE ws SET code = 'q' WHERE id = 1; SELECT 1", &[]).await;
+        // INTO lifts the limit, which the first statement sets for the whole script.
+        let saved = run_as_script(
+            &editor,
+            "UPDATE ws SET code = 'x' WHERE id < 3; SELECT ROW_COUNT() INTO @affected; SELECT @affected",
+            &[],
+        )
+        .await;
+        // USE INDEX reads as a USE, whose question waits for the script's end.
+        let found = run_as_script(
+            &editor,
+            "SELECT SQL_CALC_FOUND_ROWS * FROM ws USE INDEX (PRIMARY) LIMIT 1; SELECT FOUND_ROWS()",
+            &[],
+        )
+        .await;
 
         assert_eq!(counted.reports.len(), 2, "{flavour:?}");
         assert_eq!(counted.kept.first_cells(counted.last_set()), ["2"], "{flavour:?}");
@@ -168,6 +182,8 @@ async fn a_script_keeps_row_count_and_warnings_between_its_statements() {
             "{flavour:?}"
         );
         assert_eq!(prepared.kept.first_cells(prepared.last_set()), ["1"], "{flavour:?}");
+        assert_eq!(saved.kept.first_cells(saved.last_set()), ["2"], "{flavour:?}");
+        assert_eq!(found.kept.first_cells(found.last_set()), ["4"], "{flavour:?}");
         assert_eq!(counted.after.transaction, Some(TransactionState::Idle), "{flavour:?}");
         assert_eq!(
             held.after.transaction,

@@ -277,7 +277,7 @@ impl EditorSession for FakeEditorSession {
         let started = Instant::now();
         let _running = self.begin()?;
         lock(&self.texts).push(sql.clone());
-        lock(&self.continues).push(options.script_continues);
+        lock(&self.continues).push(options.script_part.continues());
         let run = lock(&self.runs).next(Some(sql.as_str()));
         let Some(run) = run else {
             return Err(DriverError::Protocol(
@@ -287,7 +287,7 @@ impl EditorSession for FakeEditorSession {
         let loses_session = run.loses_session;
         let end = self.play(run, &options, sink.as_mut()).await;
         self.settle(loses_session, &end);
-        let held_back = options.script_continues && self.holds_back.load(Ordering::SeqCst);
+        let held_back = options.script_part.continues() && self.holds_back.load(Ordering::SeqCst);
         Ok(RunSummary {
             elapsed: started.elapsed(),
             end: end?,

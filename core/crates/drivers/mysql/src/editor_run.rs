@@ -10,8 +10,8 @@ use tablepro_core::sql_syntax::{
     SourceTable, SqlGrammar, StatementAccess, source_table, statement_access, turns_read_write,
 };
 use tablepro_core::{
-    DriverError, ErrorCategory, ReadOnlyRefusal, ResultBatch, ResultEvent, ResultSink, RowLimit, RunOptions, SinkFlow,
-    Truncation,
+    DriverError, ErrorCategory, ReadOnlyRefusal, ResultBatch, ResultEvent, ResultSink, RowLimit, RunOptions,
+    ScriptPart, SinkFlow, Truncation,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -44,8 +44,8 @@ pub(crate) struct EditorLink {
     pub select_limit: Option<SelectLimit>,
     // The read-only transaction a run its script goes on from left open, for a SHOW WARNINGS after it.
     pub read_only_open: bool,
-    // The last run said another statement of its script comes next.
-    pub in_script: bool,
+    // A statement of a script ran a USE, so the session asks where it is once the script ends.
+    pub follow_pending: bool,
 }
 
 impl EditorLink {
@@ -55,7 +55,7 @@ impl EditorLink {
             read_only,
             select_limit: Some(SelectLimit::Server),
             read_only_open: false,
-            in_script: false,
+            follow_pending: false,
         }
     }
 
@@ -91,8 +91,8 @@ pub(crate) struct RunOutcome {
 }
 
 // A sink that stops reading cancels `stopped`; the text already sent is still read to its end, unshown, since only that frees the connection.
-// `options.script_continues`: another statement of the same script runs next, so nothing between the two may reset
-// what ROW_COUNT() and SHOW WARNINGS read.
+// A statement of a script (`options.script_part`) finds the session as the first set it up for all of them, so
+// nothing between two resets what ROW_COUNT() and SHOW WARNINGS read.
 pub(crate) async fn run_script(
     link: &mut EditorLink,
     flavour: MySqlFlavour,
@@ -107,7 +107,7 @@ pub(crate) async fn run_script(
     if link.read_only && turns_read_write(sql, SqlGrammar::MySql) {
         return Err(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard));
     }
-    let (limit, script_continues) = (options.row_limit, options.script_continues);
+    let limit = options.row_limit;
     let texts = script_split::texts(sql);
     // The table is looked up once the run is over, when only a run of one statement still has what that statement read.
     let trace = match texts.as_slice() {
@@ -125,14 +125,17 @@ pub(crate) async fn run_script(
         traced: None,
     };
     let kinds: Vec<TextKind> = texts.iter().map(|text| text_kind(text)).collect();
-    // Once, before the first statement: a SET between two would reset ROW_COUNT() and the warnings. A script's
-    // statement sets the limit its reads after it take, and once a statement of it lifted the limit the rest of it
-    // reads unlimited, as one run of its text does, so none of them sets it again.
-    let wanted =
-        wanted_select_limit(&kinds, limit).or_else(|| script_continues.then_some(SelectLimit::Editor(limit.get())));
-    let lifted = link.in_script && link.select_limit == Some(SelectLimit::Server);
-    link.in_script = script_continues;
-    if let Some(wanted) = wanted.filter(|_| !lifted) {
+    // Once, before the first statement: a SET between two would reset ROW_COUNT() and the warnings. A script's first
+    // statement sets the limit every statement of it needs, as one run of its text would.
+    let wanted = match &options.script_part {
+        ScriptPart::Whole => wanted_select_limit(&kinds, limit),
+        ScriptPart::First(script) => {
+            let every: Vec<TextKind> = script.iter().map(|text| text_kind(text)).collect();
+            wanted_select_limit(&every, limit).or(Some(SelectLimit::Editor(limit.get())))
+        }
+        ScriptPart::Middle | ScriptPart::Last => None,
+    };
+    if let Some(wanted) = wanted {
         link.limit_selects(flavour, wanted).await?;
     }
     let stopping = || stopped.is_cancelled() || halt();
@@ -178,7 +181,7 @@ pub(crate) async fn run_script(
     }
     .await;
     // A failed statement ends a script's read-only transaction too, as it ends a run.
-    let ended = match (in_read_only, script_continues && ran.is_ok()) {
+    let ended = match (in_read_only, options.script_part.continues() && ran.is_ok()) {
         (true, true) => {
             link.read_only_open = true;
             Ok(())
