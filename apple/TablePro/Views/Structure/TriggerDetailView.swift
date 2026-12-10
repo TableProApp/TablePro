@@ -276,8 +276,9 @@ struct TriggerDetailView: View {
                 AutosavingSplitView(
                     autosaveName: "com.TablePro.triggerSplit",
                     isVertical: false,
-                    primaryMinimum: 120,
-                    secondaryMinimum: 180
+                    primaryMinimum: 160,
+                    secondaryMinimum: 180,
+                    primaryThicknessFraction: 0.4
                 ) {
                     // Under the list it adds to and removes from, as Columns has its + and - under its grid.
                     VStack(spacing: 0) {
