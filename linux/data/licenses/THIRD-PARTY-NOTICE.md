@@ -10203,10 +10203,10 @@ Used by:
 - rustix 1.1.6
 - rustversion 1.0.23
 - semver 1.0.28
-- serde 1.0.229
+- serde 1.0.230
 - serde_bytes 0.11.19
-- serde_core 1.0.229
-- serde_derive 1.0.229
+- serde_core 1.0.230
+- serde_derive 1.0.230
 - serde_derive_internals 0.29.1
 - serde_derive_internals 0.30.0
 - serde_json 1.0.157

@@ -52,7 +52,8 @@ struct PairingApprovalSheet: View {
     var body: some View {
         DialogScaffold(
             String(format: String(localized: "Allow “%@” to Access TablePro?"), String(request.clientName.prefix(60))),
-            lead: String(localized: "An external app is asking for an API token. Review the permissions before approving.")
+            lead: String(localized: "An external app is asking for an API token. Review the permissions before approving."),
+            fillsHeight: false
         ) {
             VStack(alignment: .leading, spacing: 8) {
                 destinationLabel

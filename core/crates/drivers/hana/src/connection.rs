@@ -12,8 +12,8 @@ use tablepro_core::statement::Statement;
 use tablepro_core::value::Value;
 use tablepro_core::{
     CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
-    ForeignKeyInfo, LinkState, LinkWatch, LossPhase, QueryResult, ReadStatement, ResultSink, RowLimit, ServerInfo,
-    StreamSummary, UnsupportedFeature, WriteBatch, WriteReport,
+    ForeignKeyInfo, LinkState, LinkWatch, LossPhase, ReadStatement, ResultSink, RowLimit, ServerInfo, StreamSummary,
+    UnsupportedFeature, WriteBatch, WriteReport, send_query_result,
 };
 use tokio::sync::Mutex;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -223,21 +223,24 @@ impl Connection for HanaConnection {
         })
     }
 
-    async fn query_bound(
+    // The helper returns a page whole, so the read is held and then sent.
+    async fn stream_bound(
         &self,
         statement: &Statement,
         limit: RowLimit,
+        sink: &mut dyn ResultSink,
         options: CallOptions,
-    ) -> Result<QueryResult, DriverError> {
+    ) -> Result<(), DriverError> {
         if !statement.params().is_empty() {
             return Err(DriverError::Protocol(
                 "HANA generated parameters are not implemented".to_owned(),
             ));
         }
-        Ok(self
+        let result = self
             .execute(statement.sql(), limit.get(), &options)
             .await?
-            .into_query_result())
+            .into_query_result();
+        send_query_result(result, sink).await
     }
 
     async fn count_rows(&self, statement: &Statement, options: CallOptions) -> Result<u64, DriverError> {

@@ -16,7 +16,7 @@ final class SyncSettingsUITests: UITestCase {
         // Off, the providers are tiles with what each does; choosing one signed out asks for a plan and leaves Off.
         let off = settings.descendants(matching: .any)["settings-sync-choice-off"]
         XCTAssertTrue(waitUntilHittable(off, timeout: 5), "The pane must offer the providers as choices")
-        XCTAssertTrue(isOn(off), "A new Mac syncs with nothing")
+        XCTAssertTrue(isChosen(off), "A new Mac syncs with nothing")
         attachScreenshot(of: settings, named: "settings-sync-off")
 
         for (identifier, provider) in [("tablepro-sync", "TablePro Sync"), ("icloud", "iCloud")] {
@@ -29,11 +29,12 @@ final class SyncSettingsUITests: UITestCase {
             XCTAssertTrue(alert.buttons["Cancel"].exists, "The plan sheet must let the person back out")
             alert.buttons["Cancel"].click()
             XCTAssertTrue(waitForPredicate(timeout: 5) { !alert.exists }, "Cancel must close the plan sheet")
-            XCTAssertTrue(isOn(off), "Backing out of \(provider) must leave the Mac on Off")
+            XCTAssertTrue(isChosen(off), "Backing out of \(provider) must leave the Mac on Off")
         }
     }
 
-    private func isOn(_ toggle: XCUIElement) -> Bool {
+    // Not the base class's isOn: a choice tile can report its pick through isSelected alone.
+    private func isChosen(_ toggle: XCUIElement) -> Bool {
         if let number = toggle.value as? NSNumber { return number.boolValue }
         return (toggle.value as? String) == "1" || toggle.isSelected
     }

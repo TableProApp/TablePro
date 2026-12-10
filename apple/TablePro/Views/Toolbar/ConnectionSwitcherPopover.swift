@@ -282,7 +282,8 @@ struct ConnectionSwitcherPopover: View {
             onMoveUp: { moveSelection(by: -1) },
             onMoveDown: { moveSelection(by: 1) },
             onSubmit: { activateSelected() },
-            focusOnAppear: true
+            focusOnAppear: true,
+            accessibilityIdentifier: "connection-switcher-search"
         )
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
