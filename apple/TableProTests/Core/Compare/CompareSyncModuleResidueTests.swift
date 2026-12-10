@@ -140,13 +140,18 @@ struct CompareSyncModuleResidueTests {
         let items = try databaseMenu(bar).items
         let last = try #require(items.last)
         let commands = (last.submenu?.items ?? []).filter { !$0.isSeparatorItem }
-        let actions = Set(commands.compactMap { $0.action })
-        let targeted = commands.filter { $0.target != nil }.map(\.title)
+        // AppKit targets a submenu's own item at the submenu, so only the commands are checked for a target.
+        let leaves = commands.filter { $0.submenu == nil }
+        let actions = Set(leaves.compactMap { $0.action })
+        let targeted = leaves.filter { $0.target != nil }.map(\.title)
 
         #expect(last.identifier == DatabaseMenuBuilder.compareIdentifier)
         #expect(items[items.count - 2].isSeparatorItem)
         #expect(items[items.count - 2].identifier == DatabaseMenuBuilder.compareSeparatorIdentifier)
-        #expect(commands.count == 8)
+        // The eight commands, plus Saved Comparisons and Group Results By, which left the window's toolbar for here.
+        #expect(commands.count == 10)
+        #expect(commands.filter { $0.submenu != nil }.map(\.title)
+            == [String(localized: "Saved Comparisons"), String(localized: "Group Results By")])
         #expect(actions == Self.commands)
         #expect(targeted.isEmpty)
     }

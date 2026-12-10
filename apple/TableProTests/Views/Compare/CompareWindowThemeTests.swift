@@ -60,7 +60,7 @@ struct CompareWindowThemeTests {
     func statusBarShowsTheBackdrop() throws {
         let (session, suite) = try makeSession()
         defer { withExtendedLifetime(suite) {} }
-        let view = CompareWindowContentView(session: session, onCompare: {}, onGenerateScript: {}, onApply: {})
+        let view = CompareDetailColumn(session: session, onCompare: {}, onGenerateScript: {})
         let statusBar = CGPoint(x: 0.97, y: 1 - 14 / Self.windowSize.height)
         try ThemeTestFixture.adopting(.builtIn, appearance: .dark) {
             let window = try ThemeTestFixture.filled(hex: ThemeTestFixture.windowHex, colorScheme: .dark)

@@ -11,6 +11,8 @@ struct DataFileColumnNameSheet: View {
     let title: String
     let lead: String?
     let confirmTitle: String
+    // A new column may stay unnamed, as a file without a header row has; a rename needs a name.
+    let requiresName: Bool
     let onConfirm: (String) -> Void
     let onCancel: () -> Void
 
@@ -21,12 +23,14 @@ struct DataFileColumnNameSheet: View {
         lead: String? = nil,
         confirmTitle: String,
         initial: String = "",
+        requiresName: Bool = true,
         onConfirm: @escaping (String) -> Void,
         onCancel: @escaping () -> Void
     ) {
         self.title = title
         self.lead = lead
         self.confirmTitle = confirmTitle
+        self.requiresName = requiresName
         self.onConfirm = onConfirm
         self.onCancel = onCancel
         _name = State(initialValue: initial)
@@ -40,14 +44,18 @@ struct DataFileColumnNameSheet: View {
         DialogScaffold(
             title,
             lead: lead,
-            primary: DialogAction(confirmTitle, isEnabled: !trimmed.isEmpty, identifier: "data-file-column-name-confirm") {
-                guard !trimmed.isEmpty else { return }
+            primary: DialogAction(confirmTitle, isEnabled: !requiresName || !trimmed.isEmpty, identifier: "data-file-column-name-confirm") {
+                guard !requiresName || !trimmed.isEmpty else { return }
                 onConfirm(trimmed)
             },
             cancel: DialogAction(String(localized: "Cancel")) { onCancel() }
         ) {
             Form {
-                TextField(String(localized: "Name:"), text: $name, prompt: Text(String(localized: "Required")))
+                TextField(
+                    String(localized: "Name:"),
+                    text: $name,
+                    prompt: Text(requiresName ? String(localized: "Required") : String(localized: "Optional"))
+                )
                     .accessibilityIdentifier("data-file-column-name")
             }
             .formStyle(.columns)
@@ -58,7 +66,7 @@ struct DataFileColumnNameSheet: View {
 
 struct DataFileSplitSheet: View {
     let columnName: String
-    let samples: [String]
+    let samples: [DataFileColumnSample]
     let onSplit: (TabularSplitSeparator) -> Void
     let onCancel: () -> Void
 
@@ -135,7 +143,7 @@ struct DataFileSplitSheet: View {
 struct DataFileMergeSheet: View {
     let leftName: String
     let rightName: String
-    let samples: [[String]]
+    let samples: [[DataFileColumnSample]]
     let onMerge: (String) -> Void
     let onCancel: () -> Void
 

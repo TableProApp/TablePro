@@ -87,7 +87,11 @@ extension DataFileSplitViewController: RowDeleteCommandResponding {
     }
 
     @objc func dataFileAddColumn(_ sender: Any?) {
-        askColumnName(title: String(localized: "Add Column"), confirmTitle: String(localized: "Add Column")) { [weak self] name in
+        askColumnName(
+            title: String(localized: "Add Column"),
+            confirmTitle: String(localized: "Add Column"),
+            requiresName: false
+        ) { [weak self] name in
             guard let self else { return }
             self.controller.insertColumn(named: name, at: self.controller.columnNames.count)
         }
@@ -105,7 +109,11 @@ extension DataFileSplitViewController: RowDeleteCommandResponding {
         let anchor = targetColumns(from: sender).first.flatMap { controller.columnNames.index(of: $0) }
         let count = controller.columnNames.count
         let index = anchor.map { toRight ? $0 + 1 : $0 } ?? (toRight ? count : 0)
-        askColumnName(title: String(localized: "Insert Column"), confirmTitle: String(localized: "Insert Column")) { [weak self] name in
+        askColumnName(
+            title: String(localized: "Insert Column"),
+            confirmTitle: String(localized: "Insert Column"),
+            requiresName: false
+        ) { [weak self] name in
             self?.controller.insertColumn(named: name, at: index)
         }
     }

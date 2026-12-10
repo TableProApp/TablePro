@@ -23,12 +23,14 @@ extension DataFileSplitViewController {
         title: String,
         confirmTitle: String,
         initial: String = "",
+        requiresName: Bool = true,
         completion: @escaping @MainActor (String) -> Void
     ) {
         presentDialog(DataFileColumnNameSheet(
             title: title,
             confirmTitle: confirmTitle,
             initial: initial,
+            requiresName: requiresName,
             onConfirm: { [weak self] name in
                 self?.dismissSheet()
                 completion(name)
@@ -39,7 +41,7 @@ extension DataFileSplitViewController {
 
     func askSplit(_ id: TabularColumnID) {
         guard let name = controller.columnNames.name(for: id) else { return }
-        let samples = controller.sampleValues(of: [id], limit: DataFileColumnPreview.rowLimit).map { $0.first ?? "" }
+        let samples = controller.samples(of: [id], limit: DataFileColumnPreview.rowLimit).compactMap { $0.first }
         presentDialog(DataFileSplitSheet(
             columnName: name,
             samples: samples,
@@ -57,7 +59,7 @@ extension DataFileSplitViewController {
         presentDialog(DataFileMergeSheet(
             leftName: leftName,
             rightName: rightName,
-            samples: controller.sampleValues(of: [left, right], limit: DataFileColumnPreview.rowLimit),
+            samples: controller.samples(of: [left, right], limit: DataFileColumnPreview.rowLimit),
             onMerge: { [weak self] separator in
                 self?.dismissSheet()
                 self?.controller.mergeColumn(left, with: right, separator: separator)

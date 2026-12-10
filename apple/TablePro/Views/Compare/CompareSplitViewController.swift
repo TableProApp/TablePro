@@ -171,7 +171,6 @@ internal struct CompareOptionsSheet: View {
             String(localized: "Comparison Options"),
             content: {
                 CompareOptionsView(session: session)
-                    .scrollContentBackground(.hidden)
             },
             actions: {
                 Button(String(localized: "Done")) { onDone() }
@@ -181,6 +180,8 @@ internal struct CompareOptionsSheet: View {
             }
         )
         .frame(minWidth: 440, idealWidth: 480, minHeight: 420, idealHeight: 560)
+        // The options apply as they change, so Escape closes the sheet as Done does.
+        .onExitCommand { onDone() }
     }
 }
 

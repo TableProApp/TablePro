@@ -6,6 +6,11 @@
 import Foundation
 import TableProTabular
 
+struct DataFileColumnSample: Equatable {
+    let text: String
+    let isNull: Bool
+}
+
 // What a column command will make of the first rows, through the same functions the command runs.
 enum DataFileColumnPreview {
     static let rowLimit = 5
@@ -22,9 +27,13 @@ enum DataFileColumnPreview {
         return .success(.regularExpression(expression))
     }
 
-    // Every row padded to the widest one, as the split fills short rows with empty cells.
-    static func split(_ values: [String], by separator: TabularSplitSeparator) -> [[String]] {
-        let pieces = values.map { separator.pieces(of: $0) }
+    // Every row padded to the widest one, as the split fills short rows with empty cells; a null splits to one empty piece.
+    static func split(_ samples: [DataFileColumnSample], by separator: TabularSplitSeparator) -> [[String]] {
+        split(samples.map { $0.isNull ? nil : $0.text }, by: separator)
+    }
+
+    static func split(_ values: [String?], by separator: TabularSplitSeparator) -> [[String]] {
+        let pieces = values.map { $0.map { separator.pieces(of: $0) } ?? [""] }
         let width = max(1, pieces.map(\.count).max() ?? 1)
         return pieces.map { $0 + Array(repeating: "", count: width - $0.count) }
     }
@@ -33,9 +42,10 @@ enum DataFileColumnPreview {
         (0..<count).map { "\(base) \($0 + 1)" }
     }
 
-    static func merge(_ rows: [[String]], separator: String) -> [String] {
+    // Merge reads each cell's text, a null's included, as `TabularColumnSplit.merge` does.
+    static func merge(_ rows: [[DataFileColumnSample]], separator: String) -> [String] {
         rows.map { row in
-            TabularColumnSplit.mergedText(row.first ?? "", row.dropFirst().first ?? "", separator: separator)
+            TabularColumnSplit.mergedText(row.first?.text ?? "", row.dropFirst().first?.text ?? "", separator: separator)
         }
     }
 }

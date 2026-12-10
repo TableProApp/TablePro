@@ -62,10 +62,14 @@ struct ChoiceTileButton: View {
             }
         )) {
             Label {
+                // A button label stays on one line unless told otherwise, which cut a longer detail short.
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: title)
+                        .lineLimit(nil)
                     Text(verbatim: detail)
                         .font(.subheadline)
+                        .lineLimit(nil)
+                        .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } icon: {

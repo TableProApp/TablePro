@@ -188,7 +188,7 @@ internal struct AccountRecoveryKeySheet: View {
             identifier: "account-recovery-key-queued"
         ) {
             AccountRecoveryKeyPanel(groups: flow.groups, copySecret: copySecret)
-            } actions: {
+        } actions: {
             Button(String(localized: "Done"), action: onClose)
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("account-recovery-key-queued-done")

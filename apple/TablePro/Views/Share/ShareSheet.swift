@@ -69,8 +69,7 @@ internal struct ShareSheet: View {
             StatePane(.unavailable(PaneState.Unavailable(
                 title: String(localized: "Sign In to Share"),
                 message: String(localized: "Links are made with your TablePro account."),
-                systemImage: "person.crop.circle",
-                action: PaneAction(String(localized: "Sign In…"), identifier: "share-sheet-sign-in") { model.signIn() }
+                systemImage: "person.crop.circle"
             )))
         case .loading:
             ProgressView()
@@ -419,6 +418,10 @@ internal struct ShareSheet: View {
         switch model.phase {
         case .signedOut:
             cancelButton
+            Button(String(localized: "Sign In…")) { model.signIn() }
+                .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
+                .accessibilityIdentifier("share-sheet-sign-in")
         case .emailUnverified:
             cancelButton
             Button(String(localized: "Open Account")) {

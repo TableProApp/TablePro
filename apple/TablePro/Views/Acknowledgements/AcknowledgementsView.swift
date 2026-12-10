@@ -192,7 +192,7 @@ private struct ComponentLicenseDetail: View {
 // list item ("-", "*", "1.", "(a)") keep their break, so lists and sections stay as written.
 enum AcknowledgementsText {
     static func reflowed(_ text: String) -> String {
-        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n", options: .literal).components(separatedBy: "\n")
         var paragraphs: [String] = []
         var current = ""
         for raw in lines {

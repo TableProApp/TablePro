@@ -111,8 +111,8 @@ internal enum TeamLibraryPublishing {
         _ = await AlertHelper.response(to: alert, in: window)
     }
 
-    // A publish that went through with a reservation is news, not a decision, so it is a notice under the Team Library
-    // header (HIG Alerts: no alert merely to inform); a failure is still an alert.
+    // A publish that went through with a reservation is news, not a decision, so it is a notice (HIG Alerts: no alert
+    // merely to inform); a failure is still an alert.
     @MainActor
     static func present(_ outcome: TeamLibraryPublishOutcome, showConflicts: () -> Void) async {
         switch outcome {
@@ -128,8 +128,8 @@ internal enum TeamLibraryPublishing {
     }
 }
 
-// The last publish's reservation, shown under the Team Library header of the welcome window and the sidebar until it
-// is dismissed or the next publish replaces it.
+// The last publish's reservation, shown in the welcome window's notice and over the saved queries in the sidebar until
+// it is dismissed or the next publish replaces it.
 @MainActor
 internal final class TeamLibraryPublishNotice: ObservableObject {
     static let shared = TeamLibraryPublishNotice()

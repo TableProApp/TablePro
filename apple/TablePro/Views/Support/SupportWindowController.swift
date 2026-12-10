@@ -33,7 +33,7 @@ internal final class SupportWindowController: NSWindowController {
     // The Help menu item that opens it, without its ellipsis (D-08: one name per idea).
     internal static func windowTitle(for audience: SupportAudience) -> String {
         switch audience {
-        case .prospect: String(localized: "Buy a License")
+        case .prospect: LicensePurchase.title
         case .supporter: String(localized: "Support TablePro")
         }
     }

@@ -45,8 +45,14 @@ struct DataFileColumnCommandTests {
 
     @Test("The merge preview joins as the merge does: no separator next to an empty side")
     func mergePreview() {
-        let merged = DataFileColumnPreview.merge([["Ada", "Lovelace"], ["Grace", ""], ["", "Turing"]], separator: " ")
+        func row(_ left: String, _ right: String) -> [DataFileColumnSample] {
+            [DataFileColumnSample(text: left, isNull: false), DataFileColumnSample(text: right, isNull: false)]
+        }
+        let merged = DataFileColumnPreview.merge([row("Ada", "Lovelace"), row("Grace", ""), row("", "Turing")], separator: " ")
         #expect(merged == ["Ada Lovelace", "Grace", "Turing"])
+        let nullText = [DataFileColumnSample(text: "null", isNull: true), DataFileColumnSample(text: "Ada", isNull: false)]
+        #expect(DataFileColumnPreview.merge([nullText], separator: " ") == ["null Ada"])
+        #expect(DataFileColumnPreview.split([DataFileColumnSample(text: "null", isNull: true)], by: .literal(" ")) == [[""]])
         #expect(DataFileMergeSeparator.space.text(custom: "x") == " ")
         #expect(DataFileMergeSeparator.none.text(custom: "x") == "")
         #expect(DataFileMergeSeparator.custom.text(custom: " | ") == " | ")

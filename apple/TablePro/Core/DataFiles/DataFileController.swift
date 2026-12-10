@@ -45,6 +45,8 @@ final class DataFileController: ObservableObject {
     // While set, the grid shows only these rows: the ragged ones, after Show These Rows.
     @Published var shownRowKeys: Set<Int>?
     @Published var isRaggedNoticeDismissed = false
+    // A new table, from a load or a sheet switch, so work started on the one before never lands on it.
+    private(set) var installRevision = 0
     @Published private(set) var undecodableLineCount = 0
     private(set) var chosenDialect: DelimitedDialect?
 
@@ -209,7 +211,6 @@ final class DataFileController: ObservableObject {
         sheets = content.sheets
         dialect = content.dialect
         raggedRowCount = content.raggedRowCount
-        shownRowKeys = nil
         isRaggedNoticeDismissed = false
         undecodableLineCount = content.undecodableLineCount
         selectedSheetIndex = content.initialSheetIndex
@@ -265,6 +266,8 @@ final class DataFileController: ObservableObject {
         let sheet = sheets[index]
         guard let sheetTable = sheet.table else { return }
         table = sheetTable
+        installRevision &+= 1
+        shownRowKeys = nil
         inferredKinds = sheet.kinds
         kindOverrides = [:]
         filterState = TabFilterState()
