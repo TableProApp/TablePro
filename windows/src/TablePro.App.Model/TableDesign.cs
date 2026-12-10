@@ -499,14 +499,12 @@ public sealed class TableDesign : IDisposable
         Refresh();
     }
 
-    // An index the table has is dropped and made again, so editing one needs the engine to do both.
+    // Only one the draft added: an index the table has would be dropped and made again from a record that keeps no
+    // method, INCLUDE columns or storage, so it is removed and a new one added, each in the review.
     public bool CanEditIndex(DesignIndex index)
     {
         ArgumentNullException.ThrowIfNull(index);
-        return CanEdit
-            && !index.IsRemoved
-            && !index.IsPrimary
-            && (index.Original is null || (index.Removal is null && Abilities.AddIndex));
+        return CanEdit && !index.IsRemoved && !index.IsPrimary && index.Original is null;
     }
 
     public void ReplaceIndex(DesignIndex index, DraftIndex edited)
@@ -564,12 +562,11 @@ public sealed class TableDesign : IDisposable
         Refresh();
     }
 
+    // As for an index: a key the table has keeps what the record does not carry, such as its deferral.
     public bool CanEditForeignKey(DesignForeignKey key)
     {
         ArgumentNullException.ThrowIfNull(key);
-        return CanEdit
-            && !key.IsRemoved
-            && (key.Original is null || (key.Removal is null && Abilities.AddForeignKey));
+        return CanEdit && !key.IsRemoved && key.Original is null;
     }
 
     public void ReplaceForeignKey(DesignForeignKey key, DraftForeignKey edited)

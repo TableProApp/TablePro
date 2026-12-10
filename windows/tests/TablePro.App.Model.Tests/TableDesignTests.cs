@@ -239,20 +239,26 @@ public sealed class TableDesignTests
     }
 
     [Fact]
-    public async Task AnIndexEditedBackToItsKeysShowsNoMark()
+    public async Task AnIndexTheTableHasIsRemovedNotEditedAndADraftedOneIsEdited()
     {
         var people = People() with
         {
             Indexes = [new DraftIndex("by_name", [new DraftIndexKey.Column("name", false)], false, false, null)],
         };
         var (design, _, _) = await OpenAsync(new FakeTableDesigner(people));
-        var index = design.Indexes[0];
+        var kept = design.Indexes[0];
 
-        design.ReplaceIndex(index, index.Current with { Keys = [new DraftIndexKey.Column("name", false)] });
-        Assert.Equal(DesignMark.None, index.Mark);
+        design.ReplaceIndex(kept, kept.Current with { Unique = true });
+        design.AddIndex(new DraftIndex("by_id", [new DraftIndexKey.Column("id", false)], false, false, null));
+        var drafted = design.Indexes[1];
+        design.ReplaceIndex(drafted, drafted.Current with { Unique = true });
+        design.RemoveIndex(kept);
 
-        design.ReplaceIndex(index, index.Current with { Unique = true });
-        Assert.Equal(DesignMark.Changed, index.Mark);
+        Assert.False(kept.Current.Unique);
+        Assert.Equal(DesignMark.Removed, kept.Mark);
+        Assert.True(drafted.Current.Unique);
+        Assert.Equal(DesignMark.Added, drafted.Mark);
+        Assert.True(design.CanEditIndex(drafted));
     }
 
     [Fact]

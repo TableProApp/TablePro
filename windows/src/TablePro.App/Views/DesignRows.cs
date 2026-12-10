@@ -25,6 +25,7 @@ internal static class DesignRows
                 design,
                 current.Name,
                 index.IsRemoved,
+                index.Original is null,
                 design.CanEditIndex(index),
                 index.Removal,
                 async () => await view.EditIndexAsync(index).ConfigureAwait(true),
@@ -54,6 +55,7 @@ internal static class DesignRows
             design,
             current.Name,
             key.IsRemoved,
+            key.Original is null,
             design.CanEditForeignKey(key),
             key.Removal,
             async () => await view.EditForeignKeyAsync(key).ConfigureAwait(true),
@@ -115,6 +117,7 @@ internal static class DesignRows
             TableDesign design,
             string name,
             bool removed,
+            bool drafted,
             bool editable,
             ChangeRefusal? removal,
             Action edit,
@@ -131,7 +134,12 @@ internal static class DesignRows
             }
             else
             {
-                panel.Children.Add(Button(Symbol.Edit, editText, name, editable, null, edit));
+                // One the table has is removed and a new one added, so only a drafted entry opens its form again.
+                if (drafted)
+                {
+                    panel.Children.Add(Button(Symbol.Edit, editText, name, editable, null, edit));
+                }
+
                 panel.Children.Add(Button(Symbol.Delete, removeText, name, design.CanEdit && removal is null, removal, remove));
             }
 

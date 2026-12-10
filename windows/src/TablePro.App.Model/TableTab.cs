@@ -995,16 +995,17 @@ public sealed class TableTab : IWorkspaceTab
         var answer = await _view.AskSaveBeforeCloseAsync(Title, offerSave).ConfigureAwait(true);
         return answer switch
         {
-            SaveBeforeClose.Save when offerSave => await Track(SaveAllAsync()).ConfigureAwait(true),
+            SaveBeforeClose.Save when offerSave => await SaveAllAsync().ConfigureAwait(true),
             SaveBeforeClose.DontSave => true,
             _ => false,
         };
     }
 
-    // The rows first, then the structure, each through its own gate; the close waits for both to land.
+    // The rows first, then the structure, each through its own gate; the close waits for both to land. Only the rows'
+    // save is the tab's save in flight, which the structure's question about the rows waits for.
     private async Task<bool> SaveAllAsync()
     {
-        if (RowsHaveChanges && !await SaveEditsAsync(reload: false).ConfigureAwait(true))
+        if (RowsHaveChanges && !await Track(SaveEditsAsync(reload: false)).ConfigureAwait(true))
         {
             return false;
         }

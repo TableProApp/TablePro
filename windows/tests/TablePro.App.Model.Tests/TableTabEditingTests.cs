@@ -75,6 +75,40 @@ public sealed class TableTabEditingTests
     }
 
     [Fact]
+    public async Task SaveOnCloseSavesTheRowsThenTheStructureWithoutAskingAgain()
+    {
+        var designer = new FakeTableDesigner(new TableDraft(
+            null,
+            "Artist",
+            [
+                new DraftColumn("id", "id", "INTEGER", false, true, false, string.Empty, null, null, null),
+                new DraftColumn("name", "name", "TEXT", true, false, false, string.Empty, null, null, null),
+            ],
+            [],
+            [],
+            null));
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        Assert.Null(_tab.CommitEdit(1, 1, "Accept II"));
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+        _view.CloseAnswer = SaveBeforeClose.Save;
+        Editor.Outcome = () => new RowSaveOutcome.Saved(1);
+        var saving = new Gate();
+        Editor.Saving = saving;
+
+        var closing = _tab.ConfirmCloseAsync(offerSave: true);
+        await saving.Reached;
+        saving.Open();
+        var closed = await closing.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.True(closed);
+        Assert.Single(Editor.Saves);
+        Assert.Equal(1, designer.Runs);
+        Assert.Equal(0, _view.RowsAsked);
+    }
+
+    [Fact]
     public async Task TheDetailsShowEachColumnOfARowWithItsEditAndWhatMayBeEdited()
     {
         await _tab.RunAsync();
