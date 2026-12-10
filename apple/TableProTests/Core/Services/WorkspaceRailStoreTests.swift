@@ -809,7 +809,7 @@ struct WorkspaceRailCellTextTests {
     @Test("The transaction badge tells an open transaction from a failed one")
     func transactionBadgeTellsOpenFromAborted() {
         #expect(WorkspaceRailCellView.transactionSymbolName(for: .open) == "hourglass")
-        #expect(WorkspaceRailCellView.transactionSymbolName(for: .aborted) == "exclamationmark.triangle.fill")
+        #expect(WorkspaceRailCellView.transactionSymbolName(for: .aborted) == NoticeSeverity.error.symbolName)
         #expect(WorkspaceRailCellView.transactionTint(for: .open) == .systemOrange)
         #expect(WorkspaceRailCellView.transactionTint(for: .aborted) == .systemRed)
 

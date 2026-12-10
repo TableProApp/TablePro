@@ -90,14 +90,26 @@ private struct MessageAlertModifier: ViewModifier {
     @Binding var request: MessageAlertRequest?
     @State private var host = MessageAlertHost()
 
+    // The window is found only while a question waits: a platform view under every view that can alert would sit in
+    // each of them, and SwiftUI's renderers draw one as a placeholder. A first question waits for it to land in its
+    // window; a later one reuses the window it found.
     func body(content: Content) -> some View {
         content
-            .background(WindowAccessor { [host] window in host.window = window })
+            .background {
+                if request != nil {
+                    WindowAccessor { [host] window in
+                        host.window = window
+                        present()
+                    }
+                }
+            }
             .onChange(of: request?.id) { id in
                 if id == nil { host.presentedId = nil }
-                present()
+                if host.window != nil { present() }
             }
-            .onAppear(perform: present)
+            .onAppear {
+                if host.window != nil { present() }
+            }
     }
 
     private func present() {

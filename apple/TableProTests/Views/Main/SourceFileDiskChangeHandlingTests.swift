@@ -233,7 +233,10 @@ struct SourceFileDiskChangeHandlingTests {
         let folder = try makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("report.sql")
-        let parked = folder.appendingPathComponent("parked.sql")
+        // Into a Trash, which reads as deleted: a move anywhere else is followed.
+        let trash = folder.appendingPathComponent(".Trash", isDirectory: true)
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+        let parked = trash.appendingPathComponent("report.sql")
         let id = try openFileTab(at: url, editedTo: "SELECT 1", in: harness.coordinator)
 
         try FileManager.default.moveItem(at: url, to: parked)

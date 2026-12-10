@@ -194,8 +194,8 @@ extension GlobalStateSuites {
                 Issue.record("Expected the approval to be elicited")
             } catch let signal as MCPInputRequired {
                 let message = signal.inputRequests.first?.message ?? ""
-                #expect(message.contains("'production'"))
-                #expect(message.contains("'sales'"))
+                #expect(message.contains("“production”"))
+                #expect(message.contains("“sales”"))
             }
             #expect(rig.driver.received.isEmpty)
         }
@@ -249,7 +249,7 @@ extension GlobalStateSuites {
                 )
                 Issue.record("Expected the approval to be elicited")
             } catch let signal as MCPInputRequired {
-                #expect(signal.inputRequests.first?.message.contains("'HR'") == true)
+                #expect(signal.inputRequests.first?.message.contains("“HR”") == true)
             }
             #expect(rig.driver.received.isEmpty)
         }
@@ -391,7 +391,7 @@ extension GlobalStateSuites {
                 DropDatabaseObjectTool(), ["kind": .string("database"), "name": .string("analytics")], on: rig
             )
 
-            #expect(message?.contains("database 'production'") == true)
+            #expect(message?.contains("database “production”") == true)
             #expect(rig.driver.received.isEmpty)
         }
 
@@ -402,7 +402,7 @@ extension GlobalStateSuites {
 
             let message = try #require(try await elicitedMessage(CreateDatabaseTool(), ["name": .string("reports")], on: rig))
 
-            #expect(message.contains("'reports'"))
+            #expect(message.contains("“reports”"))
             #expect(!message.contains(", database '"))
             #expect(rig.driver.received.isEmpty)
         }

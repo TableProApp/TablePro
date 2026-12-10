@@ -84,13 +84,13 @@ extension GlobalStateSuites {
             let tool = ConfirmDestructiveOperationTool.name
 
             let first = try #require(try await elicitation(tool, dropOrders(rig), on: rig))
-            #expect(first.inputRequests.first?.message.contains("'staging'") == true)
+            #expect(first.inputRequests.first?.message.contains("“staging”") == true)
             let state = try #require(first.requestState)
 
             DatabaseManager.shared.updateSession(rig.connection.id) { $0.browseDatabase = "production" }
             let second = try #require(try await elicitation(tool, dropOrders(rig), on: rig, answering: state))
 
-            #expect(second.inputRequests.first?.message.contains("'production'") == true)
+            #expect(second.inputRequests.first?.message.contains("“production”") == true)
             #expect(rig.driver.received.isEmpty)
         }
 
@@ -102,13 +102,13 @@ extension GlobalStateSuites {
             DatabaseManager.shared.updateSession(rig.connection.id) { $0.browseSchema = "archive" }
 
             let first = try #require(try await elicitation(tool, dropOrders(rig), on: rig))
-            #expect(first.inputRequests.first?.message.contains("'archive'") == true)
+            #expect(first.inputRequests.first?.message.contains("“archive”") == true)
             let state = try #require(first.requestState)
 
             DatabaseManager.shared.updateSession(rig.connection.id) { $0.browseSchema = "public" }
             let second = try #require(try await elicitation(tool, dropOrders(rig), on: rig, answering: state))
 
-            #expect(second.inputRequests.first?.message.contains("'public'") == true)
+            #expect(second.inputRequests.first?.message.contains("“public”") == true)
             #expect(rig.driver.received.isEmpty)
         }
 
@@ -205,7 +205,7 @@ extension GlobalStateSuites {
             let asked = try #require(try await elicitation(ExecuteQueryTool.name, arguments, on: rig))
             let message = asked.inputRequests.first?.message ?? ""
 
-            #expect(message.contains("'staging'"))
+            #expect(message.contains("“staging”"))
             #expect(!message.contains("archive"))
             #expect(!message.contains("schema"))
         }
@@ -268,7 +268,7 @@ extension GlobalStateSuites {
             let asked = try #require(try await elicitation(ConfirmDestructiveOperationTool.name, dropOrders(rig), on: rig))
             let message = asked.inputRequests.first?.message ?? ""
 
-            #expect(message.contains("'production'"))
+            #expect(message.contains("“production”"))
             #expect(!message.contains("staging"))
         }
     }
