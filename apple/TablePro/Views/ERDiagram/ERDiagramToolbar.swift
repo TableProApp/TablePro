@@ -57,6 +57,8 @@ struct ERDiagramToolbar: View {
             Toggle(String(localized: "Compact Mode"), isOn: $viewModel.isCompactMode)
             Toggle(String(localized: "Connect to Columns"), isOn: $viewModel.connectsColumns)
                 .accessibilityIdentifier("er-diagram-connect-columns")
+            Toggle(String(localized: "Show Views"), isOn: $viewModel.showsViews)
+                .accessibilityIdentifier("er-diagram-show-views")
             if viewModel.hasJunctionTables {
                 Toggle(String(localized: "Collapse Junction Tables"), isOn: $viewModel.collapseJunctions)
             }

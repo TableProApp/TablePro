@@ -26,6 +26,8 @@ internal final class LiveMessageController: ObservableObject {
 
     let kind: PluginLiveMessageKind
     let request: PluginLiveSubscriptionRequest
+    // Where it subscribed, so listening again stays there whatever the sidebar browses since.
+    var scope: DatabaseScope?
 
     @Published private(set) var phase: Phase = .connecting
     @Published private(set) var shown: [LiveMessageEntry] = []
@@ -34,6 +36,13 @@ internal final class LiveMessageController: ObservableObject {
     @Published private(set) var unseenCount = 0
     @Published var filter = "" {
         didSet { refreshShown() }
+    }
+    // The rows picked in the tab, whose payload the inspector shows.
+    @Published var selection = Set<LiveMessageEntry.ID>()
+
+    var selectedEntry: LiveMessageEntry? {
+        guard selection.count == 1, let id = selection.first else { return nil }
+        return shown.first { $0.id == id }
     }
 
     private(set) var buffer: LiveMessageBuffer

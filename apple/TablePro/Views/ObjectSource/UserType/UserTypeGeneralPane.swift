@@ -6,8 +6,9 @@
 import SwiftUI
 import TableProPluginKit
 
-/// Name, comment and, for a domain, its default and NULL rule. Each field queues one change that
-/// the next edit of the same field replaces, and typing the server's value back removes it.
+// Name, comment and, for a domain, its default and NULL rule. Each field queues one change that the next edit of the
+// same field replaces, and typing the server's value back removes it. The type's facts, its owner among them, are in
+// the object inspector.
 struct UserTypeGeneralPane: View {
     @ObservedObject var model: UserTypeEditorModel
     let draft: UserTypeDraft
@@ -16,7 +17,11 @@ struct UserTypeGeneralPane: View {
     var body: some View {
         Form {
             Section {
-                TextField(String(localized: "Name"), text: binding(model.queuedName ?? draft.name) { .rename(to: $0) })
+                TextField(
+                    String(localized: "Name"),
+                    text: binding(model.queuedName ?? draft.name) { .rename(to: $0) },
+                    prompt: Text(String(localized: "Required"))
+                )
                     .disabled(isDisabled || !model.support.rename)
                     .accessibilityIdentifier("user-type-name")
                 TextField(
@@ -53,13 +58,6 @@ struct UserTypeGeneralPane: View {
                 Section {
                     LabeledContent(String(localized: "Subtype")) {
                         Text(subtype).textSelection(.enabled)
-                    }
-                }
-            }
-            if let owner = model.serverType?.attributes.first(where: { $0.label == "Owner" }) {
-                Section {
-                    LabeledContent(String(localized: "Owner")) {
-                        Text(owner.value).textSelection(.enabled)
                     }
                 }
             }

@@ -78,7 +78,9 @@ extension MainContentView {
             jsonRow: jsonRowSnapshotForSidebar,
             structure: structureInspectorSource,
             queryPlan: coordinator.activeQueryPlanSource,
-            object: objectSource
+            object: objectSource,
+            chart: coordinator.activeChartInspectorSource,
+            liveMessage: coordinator.activeLiveMessageSource
         )
         updateAssistantContext()
     }

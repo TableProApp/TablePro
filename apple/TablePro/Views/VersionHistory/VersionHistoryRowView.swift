@@ -15,7 +15,7 @@ internal struct VersionHistoryRowView: View {
                 .frame(width: 16)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(VersionHistoryFormatting.title(for: entry))
+                Text(VersionHistoryFormatting.rowTitle(for: entry))
                     .bold(entry.isCurrent)
                     .lineLimit(1)
                     .truncationMode(.tail)

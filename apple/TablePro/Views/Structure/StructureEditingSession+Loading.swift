@@ -59,7 +59,7 @@ internal extension StructureEditingSession {
     // A partial read still shows what it got, read-only, so a failed section never hides the ones that loaded.
     func adoptIfCurrent() {
         guard definitionsAreCurrent else {
-            if !changeManager.hasChanges { loadDefinitionsIntoManager() }
+            if !holdsStagedEdits { loadDefinitionsIntoManager() }
             return
         }
         hasLoaded = true
@@ -207,8 +207,14 @@ internal extension StructureEditingSession {
         return rebaseStagedChangesOntoFetchedDefinitions()
     }
 
+    // A save that left a trigger staged (the server refused it) still adopts what it wrote, or the definitions stay
+    // locked; any other reload waits, since loading the definitions clears the staged triggers' undo history.
+    var holdsStagedEdits: Bool {
+        changeManager.hasDefinitionChanges || (!changeManager.stagedTriggers.isEmpty && !isAdoptingAfterSave)
+    }
+
     func adoptFetchedBaseline() {
-        guard !changeManager.hasChanges else {
+        guard !holdsStagedEdits else {
             markStructureStale()
             return
         }
@@ -281,7 +287,9 @@ internal extension StructureEditingSession {
         isReloadingAfterSave = true
         await reloadDefinitions()
         isReloadingAfterSave = false
+        isAdoptingAfterSave = true
         adoptIfCurrent()
+        isAdoptingAfterSave = false
         await loadPaneIfNeeded(pane)
     }
 

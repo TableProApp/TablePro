@@ -78,6 +78,8 @@ extension DataGridDataSource {
 protocol DataGridActions: AnyObject {
     // The owner records one undoable step, updates its rows and reports back through model.apply(_:).
     func gridCommit(_ edits: [DataGridResolvedEdit], actionName: String) -> Bool
+    // Return or a double-click on a grid that edits its rows elsewhere, as the Triggers list does in a sheet.
+    func gridOpenRows(_ rowIDs: [RowID]) -> Bool
     func gridDeleteRows(_ rowIDs: [RowID])
     // True when the owner wrote the pasteboard itself (a format only it knows); false lets the grid copy.
     func gridCopyRows(_ rowIDs: [RowID]) -> Bool
@@ -117,6 +119,7 @@ protocol DataGridActions: AnyObject {
 }
 
 extension DataGridActions {
+    func gridOpenRows(_ rowIDs: [RowID]) -> Bool { false }
     func gridDeleteRows(_ rowIDs: [RowID]) {}
     func gridCopyRows(_ rowIDs: [RowID]) -> Bool { false }
     func gridSetCellsToValue(_ cells: [(rowID: RowID, column: DataGridColumn)]) -> Bool { false }

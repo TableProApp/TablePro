@@ -82,35 +82,29 @@ struct UserTypePendingChangesView: View {
         }
     }
 
+    // The shared bar every staged edit commits through (SC-16); a partial save says what stopped it instead of the count.
     private var bar: some View {
-        HStack(spacing: 12) {
-            if let summary = model.saveSummary {
-                Label(summary, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            } else {
-                Label {
-                    Text("^[\(model.changes.count) change](inflect: true)")
-                } icon: {
-                    Image(systemName: "square.and.pencil")
-                }
-                .foregroundStyle(.secondary)
+        PendingChangesBar(
+            summary: Self.summary(of: model.changes),
+            message: model.saveSummary,
+            isCommitting: model.isSaving,
+            canCommit: canSave && model.hasChanges,
+            onReview: model.hasChanges ? onPreviewSQL : nil,
+            onDiscard: model.hasChanges ? { model.discardChanges() } : nil,
+            onCommit: onSave
+        )
+    }
+
+    static func summary(of changes: [StagedTypeChange]) -> PendingChangeSummary {
+        changes.reduce(into: PendingChangeSummary()) { summary, staged in
+            switch staged.change {
+            case .addEnumLabel, .addCheck, .addField:
+                summary.added += 1
+            case .dropConstraint, .dropField:
+                summary.deleted += 1
+            default:
+                summary.edited += 1
             }
-            Spacer()
-            Button(String(localized: "Discard")) { model.discardChanges() }
-                .disabled(!model.hasChanges || model.isSaving)
-                .accessibilityIdentifier("user-type-discard")
-            Button(String(localized: "Preview SQL"), action: onPreviewSQL)
-                .disabled(!model.hasChanges || model.isSaving)
-                .accessibilityIdentifier("user-type-preview-sql")
-            Button(String(localized: "Save Changes"), action: onSave)
-                .buttonStyle(.borderedProminent)
-                .disabled(!canSave || !model.hasChanges || model.isSaving)
-                .accessibilityIdentifier("user-type-save")
         }
-        .font(.subheadline)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .paneBarBackground(Color(nsColor: .controlBackgroundColor))
     }
 }

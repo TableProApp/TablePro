@@ -96,9 +96,9 @@ internal extension MySQLPluginDriver {
             IFNULL(SUBSTRING_INDEX(TABLE_COLLATION, '_', 1), '') as charset,
             TABLE_COLLATION as collation,
             TABLE_ROWS as estimated_rows,
-            CONCAT(ROUND((DATA_LENGTH + INDEX_LENGTH) / 1024 / 1024, 2), ' MB') as total_size,
-            CONCAT(ROUND(DATA_LENGTH / 1024 / 1024, 2), ' MB') as data_size,
-            CONCAT(ROUND(INDEX_LENGTH / 1024 / 1024, 2), ' MB') as index_size,
+            (DATA_LENGTH + INDEX_LENGTH) as total_size,
+            DATA_LENGTH as data_size,
+            INDEX_LENGTH as index_size,
             TABLE_COMMENT as comment
         FROM information_schema.TABLES
         WHERE TABLE_SCHEMA = '\(effectiveSchemaLiteral(schema))'

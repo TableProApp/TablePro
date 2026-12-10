@@ -96,6 +96,7 @@ struct TableStructureView: View {
         case .triggers:
             TriggerDetailView(
                 triggers: session.triggers,
+                changeManager: session.changeManager,
                 scope: session.scope,
                 connection: session.connection,
                 tableName: session.tableName,

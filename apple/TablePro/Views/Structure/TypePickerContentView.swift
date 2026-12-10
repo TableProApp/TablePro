@@ -2,121 +2,133 @@
 //  TypePickerContentView.swift
 //  TablePro
 //
-//  Searchable type picker for structure view column type editing.
-//
 
 import SwiftUI
 
+// The grid's type popover: a system list the search field moves through with the arrow keys, the column's type
+// checked, and free entry kept (Return with no row selected sets what is typed).
 struct TypePickerContentView: View {
+    let heading: PopoverEditorHeading
     let databaseType: DatabaseType
     let currentValue: String
-    /// The types the user created in the table's own database, already spelled the way a column
-    /// definition names them. Listed first, because a column that uses one is why the picker is
-    /// open more often than not once a schema has any.
+    // Already spelled the way a column definition names them, and listed first.
     var userDefinedTypes: [String] = []
     let onCommit: (String) -> Void
     let onDismiss: () -> Void
 
     @State private var searchText = ""
+    @State private var selection: TypeRow.ID?
 
-    private static let rowHeight: CGFloat = 22
-    private static let sectionHeaderHeight: CGFloat = 28
-    private static let searchAreaHeight: CGFloat = 44
-    private static let maxTotalHeight: CGFloat = 360
+    struct TypeRow: Identifiable, Equatable {
+        let group: String
+        let type: String
 
-    private var allCategories: [(name: String, types: [String])] {
-        let engineCategories = PluginManager.shared.columnTypesByCategory(for: databaseType)
-            .sorted { $0.key < $1.key }
-            .map { (name: $0.key, types: $0.value) }
-        guard !userDefinedTypes.isEmpty else { return engineCategories }
-        return [(name: String(localized: "User-Defined"), types: userDefinedTypes)] + engineCategories
+        var id: String { "\(group)\u{1F}\(type)" }
     }
 
-    private var visibleCategories: [(name: String, types: [String])] {
-        allCategories.compactMap { category in
-            let filtered = filteredTypes(from: category.types)
-            return filtered.isEmpty ? nil : (name: category.name, types: filtered)
+    private var suggestions: TypeSuggestions {
+        TypeSuggestions(
+            engine: PluginManager.shared.columnTypesByCategory(for: databaseType),
+            userDefined: userDefinedTypes
+        )
+        .filtered(searchText)
+    }
+
+    private var sections: [ChooserSection<TypeRow>] {
+        suggestions.groups.map { group in
+            ChooserSection(id: group.name, title: group.name, items: group.types.map { TypeRow(group: group.name, type: $0) })
         }
     }
 
-    private func filteredTypes(from types: [String]) -> [String] {
-        if searchText.isEmpty { return types }
-        let query = searchText.lowercased()
-        return types.filter { $0.lowercased().contains(query) }
-    }
-
-    private var totalFilteredCount: Int {
-        visibleCategories.reduce(0) { $0 + $1.types.count }
-    }
-
-    private var listHeight: CGFloat {
-        let contentHeight = CGFloat(totalFilteredCount) * Self.rowHeight
-            + CGFloat(visibleCategories.count) * Self.sectionHeaderHeight
-            + 8
-        return min(contentHeight, Self.maxTotalHeight - Self.searchAreaHeight)
-    }
+    private var rows: [TypeRow] { sections.flatMap(\.items) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            NativeSearchField(
-                text: $searchText,
-                placeholder: String(localized: "Search or type…"),
-                onSubmit: { commitFreeform() }
-            )
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
-
-            Divider()
-
-            List {
-                ForEach(visibleCategories, id: \.name) { category in
-                    Section(header: Text(category.name)) {
-                        ForEach(category.types, id: \.self) { type in
-                            Button { commitType(type) } label: {
-                                typeRow(type)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .buttonStyle(.plain)
-                            .listRowInsets(EdgeInsets(
-                                top: 2, leading: 6, bottom: 2, trailing: 6
-                            ))
-                        }
-                    }
+        PopoverEditorShell(
+            heading,
+            actions: PopoverEditorActions(canDone: canCommit, onCancel: onDismiss, onDone: commit)
+        ) {
+            EmptyView()
+        } content: {
+            VStack(spacing: 8) {
+                NativeSearchField(
+                    text: $searchText,
+                    placeholder: String(localized: "Search or Type a Type"),
+                    onMoveUp: { move(by: -1) },
+                    onMoveDown: { move(by: 1) },
+                    onSubmit: commit,
+                    focusOnAppear: true,
+                    accessibilityIdentifier: "type-picker-search"
+                )
+                if rows.isEmpty {
+                    Text(String(format: String(localized: "Press Return to use \u{201C}%@\u{201D}."), searchText))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    ChooserList(
+                        sections: sections,
+                        selection: $selection,
+                        search: searchText.count,
+                        onCommit: { row in
+                            onCommit(row.type)
+                            onDismiss()
+                        },
+                        row: typeRow
+                    )
+                    .accessibilityIdentifier("type-picker-list")
                 }
             }
-            .listStyle(.plain)
-            .environment(\.defaultMinListRowHeight, Self.rowHeight)
-            .frame(height: listHeight)
         }
-        .frame(width: 280)
-    }
-
-    @ViewBuilder
-    private func typeRow(_ type: String) -> some View {
-        if type.caseInsensitiveCompare(currentValue) == .orderedSame {
-            Text(type)
-                .font(.system(.callout, design: .monospaced))
-                .foregroundStyle(.tint)
-                .lineLimit(1)
-                .truncationMode(.tail)
-        } else {
-            Text(type)
-                .font(.system(.callout, design: .monospaced))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .truncationMode(.tail)
+        .frame(width: 320)
+        // The user-defined types arrive after the popover opens, so the current one is selected once it is listed.
+        .task(id: rows.count) {
+            guard selection == nil, searchText.isEmpty else { return }
+            selection = rows.first { TypeSuggestions.isCurrent($0.type, current: currentValue) }?.id
+        }
+        .onChange(of: searchText) { _ in
+            // Typing selects only an exact name, so Return keeps "varchar(50)" rather than the first match.
+            selection = searchText.isEmpty
+                ? rows.first { TypeSuggestions.isCurrent($0.type, current: currentValue) }?.id
+                : rows.first { $0.type.caseInsensitiveCompare(searchText.trimmingCharacters(in: .whitespaces)) == .orderedSame }?.id
         }
     }
 
-    private func commitFreeform() {
-        let text = searchText.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty else { return }
-        onCommit(text)
+    private func typeRow(_ row: TypeRow) -> some View {
+        let isCurrent = TypeSuggestions.isCurrent(row.type, current: currentValue)
+        return HStack(spacing: 6) {
+            Image(systemName: "checkmark")
+                .opacity(isCurrent ? 1 : 0)
+                .accessibilityHidden(true)
+            Text(row.type)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+    }
+
+    private var canCommit: Bool {
+        selection != nil || !searchText.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private func move(by offset: Int) {
+        let rows = rows
+        guard !rows.isEmpty else { return }
+        let index = rows.firstIndex { $0.id == selection } ?? (offset > 0 ? -1 : rows.count)
+        selection = rows[min(max(index + offset, 0), rows.count - 1)].id
+    }
+
+    // The selected row, else the text as typed, so a type the list does not know is still set.
+    private func commit() {
+        let selected = selection.flatMap { id in rows.first { $0.id == id }?.type }
+        guard let value = Self.committedValue(selected: selected, typed: searchText) else { return }
+        onCommit(value)
         onDismiss()
     }
 
-    private func commitType(_ type: String) {
-        onCommit(type)
-        onDismiss()
+    static func committedValue(selected: String?, typed: String) -> String? {
+        if let selected { return selected }
+        let text = typed.trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : text
     }
 }

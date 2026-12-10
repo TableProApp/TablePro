@@ -36,17 +36,6 @@ internal struct VersionHistoryDetailHeader: View {
             .labelsHidden()
             .fixedSize()
             .accessibilityIdentifier("version-history-display-mode")
-            if viewModel.displayMode == .changes {
-                Picker(String(localized: "Layout"), selection: $viewModel.diffLayout) {
-                    Text("Split").tag(TextDiffLayout.split)
-                    Text("Unified").tag(TextDiffLayout.unified)
-                }
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-                .labelsHidden()
-                .fixedSize()
-                .accessibilityIdentifier("version-history-diff-layout")
-            }
             Button(String(localized: "Restore This Version"), action: restoreSelection)
                 .disabled(!viewModel.canRestoreSelection)
                 .help(String(localized: "Replace the current text with this version"))

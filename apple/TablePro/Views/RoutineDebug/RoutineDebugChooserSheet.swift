@@ -27,67 +27,76 @@ internal struct RoutineDebugChooserSheet: View {
     @State private var selection: Row.ID?
 
     static func present(
-        on window: NSWindow,
+        on coordinator: MainContentCoordinator,
         setup: RoutineDebugSetup,
         load: @escaping @MainActor () async throws -> [PluginDebugTarget]
     ) async -> PluginDebugTarget? {
-        await RoutineDebugSheet.present(on: window, setup: setup) { finish in
+        await RoutineDebugSheet.present(on: coordinator, setup: setup) { finish in
             RoutineDebugChooserSheet(load: load, onFinish: finish)
         }
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            footer
+        DialogScaffold(
+            String(localized: "Debug Routine"),
+            lead: String(localized: "Routines in this schema the debugger can step through."),
+            primary: DialogAction(
+                String(localized: "Debug…"),
+                isEnabled: selection != nil,
+                identifier: "routine-debug-chooser-debug"
+            ) {
+                if let selection { choose(selection) }
+            },
+            cancel: DialogAction(String(localized: "Cancel")) { onFinish(nil) }
+        ) {
+            VStack(spacing: 8) {
+                NativeSearchField(
+                    text: $searchText,
+                    placeholder: String(localized: "Search"),
+                    accessibilityIdentifier: "routine-debug-chooser-search"
+                )
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
-        .frame(width: 520, height: 420)
+        .fittedSheet(minWidth: 480, idealWidth: 600, minHeight: 360, idealHeight: 440)
         .task { await reload() }
-    }
-
-    private var header: some View {
-        HStack(spacing: 16) {
-            Text(String(localized: "Debug Routine"))
-                .font(.headline)
-            Spacer()
-            NativeSearchField(
-                text: $searchText,
-                placeholder: String(localized: "Search"),
-                accessibilityIdentifier: "routine-debug-chooser-search"
-            )
-            .frame(width: 180)
-        }
-        .padding(20)
     }
 
     @ViewBuilder
     private var content: some View {
         switch loadState {
         case .loading:
-            ProgressView()
+            StatePane(.loading(PaneState.Loading(title: String(localized: "Listing routines…"))))
         case .failed(let message):
-            UnavailableStateView {
-                Label(String(localized: "Can't List Routines"), systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(message)
-            } actions: {
-                Button(String(localized: "Try Again")) {
+            StatePane(.failed(PaneState.Failure(
+                title: String(localized: "Couldn't List the Routines"),
+                message: message,
+                primary: PaneAction(String(localized: "Try Again"), identifier: "routine-debug-chooser-retry") {
                     Task { await reload() }
                 }
-            }
+            )))
         case .loaded(let rows) where rows.isEmpty:
-            UnavailableStateView(String(localized: "Nothing to Debug"), systemImage: "ladybug")
+            StatePane(.empty(PaneState.Empty(
+                title: String(localized: "Nothing to Debug"),
+                message: String(localized: "This schema has no routine the debugger can step through, such as a PL/pgSQL function or procedure."),
+                systemImage: "ladybug"
+            )))
         case .loaded:
             if filteredRows.isEmpty {
-                UnavailableStateView.search(text: searchText)
+                StatePane(.empty(PaneState.Empty(
+                    title: String(localized: "No Matches"),
+                    message: String(format: String(localized: "No routine matches \u{201C}%@\u{201D}."), searchText),
+                    systemImage: "magnifyingglass",
+                    primary: PaneAction(String(localized: "Show All Routines"), identifier: "routine-debug-chooser-show-all") {
+                        searchText = ""
+                    }
+                )))
             } else {
                 Table(filteredRows, selection: $selection) {
                     TableColumn(String(localized: "Name")) { row in
                         Text(row.target.name)
+                            .help(row.target.name)
                     }
                     TableColumn(String(localized: "Kind")) { row in
                         Text(row.target.kindDisplayName)
@@ -101,22 +110,6 @@ internal struct RoutineDebugChooserSheet: View {
                 }
             }
         }
-    }
-
-    private var footer: some View {
-        HStack {
-            Spacer()
-            Button(String(localized: "Cancel")) {
-                onFinish(nil)
-            }
-            .keyboardShortcut(.cancelAction)
-            Button(String(localized: "Debug…")) {
-                if let selection { choose(selection) }
-            }
-            .keyboardShortcut(.defaultAction)
-            .disabled(selection == nil)
-        }
-        .padding(20)
     }
 
     private var filteredRows: [Row] {

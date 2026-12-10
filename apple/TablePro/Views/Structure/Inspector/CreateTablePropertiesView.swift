@@ -32,13 +32,11 @@ struct CreateTablePropertiesView: View {
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
-                    StructureInspectorSectionHeader(title: String(localized: "Table"))
                     VStack(alignment: .leading, spacing: 10) {
                         if offersComment {
                             StructureInspectorRow(label: String(localized: "Comment")) {
                                 TextField(String(localized: "Optional"), text: $draft.tableOptions.comment, axis: .vertical)
                                     .lineLimit(2...6)
-                                    .textFieldStyle(.squareBorder)
                                     .accessibilityLabel(String(localized: "Comment"))
                                     .accessibilityIdentifier("create-table-comment")
                             }

@@ -8,23 +8,33 @@ import SwiftUI
 import TableProPluginKit
 import UniformTypeIdentifiers
 
-// A live tab exists only with a live controller, so a tab that has none says so rather than drawing an empty table.
+// A live tab exists only with a live controller, so a tab that has none says so and offers to listen again.
 internal struct LiveMessageTabContent: View {
     let tabId: UUID
+    var onListenAgain: (@MainActor @Sendable () -> Void)?
+    @ObservedObject private var sessions = LiveMessageSessions.shared
 
     var body: some View {
-        if let controller = LiveMessageSessions.shared.controller(forTab: tabId) {
-            LiveMessageTabView(controller: controller)
+        if let controller = sessions.controller(forTab: tabId) {
+            LiveMessageTabView(controller: controller, onListenAgain: onListenAgain)
         } else {
-            UnavailableStateView(String(localized: "Live Messages Ended"), systemImage: "dot.radiowaves.left.and.right")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            StatePane(.empty(PaneState.Empty(
+                title: String(localized: "Live Messages Ended"),
+                message: nil,
+                systemImage: "dot.radiowaves.left.and.right",
+                primary: onListenAgain.map { action in
+                    PaneAction(String(localized: "Listen Again"), identifier: "live-messages-listen-again", perform: action)
+                }
+            )))
         }
     }
 }
 
+// The tab on the server tools' scaffold (D-25): the subscription and its controls in the pane bar, the messages, newest
+// first, and the selected one's payload in the inspector.
 internal struct LiveMessageTabView: View {
     @ObservedObject var controller: LiveMessageController
-    @State private var selection = Set<LiveMessageEntry.ID>()
+    var onListenAgain: (@MainActor @Sendable () -> Void)?
     @State private var publishChannel = ""
     @State private var publishPayload = ""
     @State private var isPublishing = false
@@ -35,22 +45,100 @@ internal struct LiveMessageTabView: View {
         controller.shown.reversed()
     }
 
+    private var selection: Binding<Set<LiveMessageEntry.ID>> {
+        Binding(get: { controller.selection }, set: { controller.selection = $0 })
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
+        ToolScaffold(state: paneState) {
             controlBar
-                .paneBarBackground()
-            Divider()
-            table
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            publishBar
-                .paneBarBackground()
+        } content: {
+            VStack(spacing: 0) {
+                if let ended = endedNotice {
+                    ended
+                    Divider()
+                }
+                table
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                if let publishError {
+                    Divider()
+                    NoticeBar(
+                        severity: .error,
+                        message: String(format: String(localized: "Couldn't Send to \u{201C}%@\u{201D}"), publishChannel),
+                        detail: publishError,
+                        onDismiss: { self.publishError = nil }
+                    )
+                    .accessibilityIdentifier("live-messages-publish-error")
+                }
+                Divider()
+                publishBar
+                    .paneBarBackground()
+            }
         }
         .onAppear {
             if publishChannel.isEmpty {
                 publishChannel = controller.request.channels.first ?? ""
             }
         }
+    }
+
+    private var channelsText: String {
+        (controller.request.channels + controller.request.patterns).joined(separator: ", ")
+    }
+
+    // While nothing has arrived the list says what it waits for, as Console's stream does before its first message.
+    private var paneState: PaneState? {
+        guard controller.shown.isEmpty else { return nil }
+        if !controller.filter.isEmpty {
+            return .empty(PaneState.Empty(
+                title: String(localized: "No Matches"),
+                message: String(format: String(localized: "No message matches \u{201C}%@\u{201D}."), controller.filter),
+                systemImage: "line.3.horizontal.decrease.circle",
+                primary: PaneAction(String(localized: "Clear Filter"), identifier: "live-messages-clear-filter") {
+                    controller.filter = ""
+                }
+            ))
+        }
+        switch controller.phase {
+        case .connecting:
+            return .loading(PaneState.Loading(title: String(localized: "Connecting…")))
+        case .live, .reconnecting:
+            return .empty(PaneState.Empty(
+                title: String(localized: "No Messages"),
+                message: String(format: String(localized: "Listening on %@."), channelsText),
+                systemImage: "dot.radiowaves.left.and.right"
+            ))
+        case .ended(let error):
+            let listenAgain = onListenAgain.map { action in
+                PaneAction(String(localized: "Listen Again"), identifier: "live-messages-listen-again", perform: action)
+            }
+            if let error {
+                return .failed(PaneState.Failure(title: String(localized: "Live Messages Stopped"), message: error, primary: listenAgain))
+            }
+            return .empty(PaneState.Empty(
+                title: String(localized: "Live Messages Ended"),
+                message: nil,
+                systemImage: "dot.radiowaves.left.and.right",
+                primary: listenAgain
+            ))
+        }
+    }
+
+    private var endedNotice: NoticeBar? {
+        guard case .ended(let error) = controller.phase, !controller.shown.isEmpty else { return nil }
+        let actions = onListenAgain.map { action in
+            [PaneAction(String(localized: "Listen Again"), identifier: "live-messages-listen-again", perform: action)]
+        } ?? []
+        return NoticeBar(
+            severity: error == nil ? .info : .error,
+            message: error == nil ? String(localized: "Live Messages Ended") : String(localized: "Live Messages Stopped"),
+            detail: error,
+            actions: actions
+        )
     }
 
     // MARK: - Control bar
@@ -88,7 +176,7 @@ internal struct LiveMessageTabView: View {
                 ? String(localized: "Show the messages that arrived while paused")
                 : String(localized: "Freeze the list; messages keep arriving underneath"))
             Button(String(localized: "Clear")) {
-                selection.removeAll()
+                controller.selection.removeAll()
                 controller.clear()
             }
             Button(String(localized: "Copy")) { copy() }
@@ -97,16 +185,16 @@ internal struct LiveMessageTabView: View {
                 .disabled(controller.shown.isEmpty)
         }
         .controlSize(.small)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
         .padding(.vertical, 6)
+        .paneBarBackground()
     }
 
     @ViewBuilder
     private var status: some View {
         switch controller.phase {
         case .connecting:
-            Label(String(localized: "Connecting…"), systemImage: "circle.dotted")
-                .foregroundStyle(.secondary)
+            StatusLine(String(localized: "Connecting"))
         case .live:
             Label(LiveMessageController.title(for: controller.request), systemImage: "dot.radiowaves.left.and.right")
                 .lineLimit(1)
@@ -115,16 +203,9 @@ internal struct LiveMessageTabView: View {
             Label(String(localized: "Reconnecting…"), systemImage: "arrow.triangle.2.circlepath")
                 .foregroundStyle(.secondary)
                 .help(reason)
-        case .ended(let error):
-            if let error {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .help(error)
-            } else {
-                Label(String(localized: "Stopped"), systemImage: "stop.circle")
-                    .foregroundStyle(.secondary)
-            }
+        case .ended:
+            Label(String(localized: "Stopped"), systemImage: "stop.circle")
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -134,7 +215,7 @@ internal struct LiveMessageTabView: View {
     private var table: some View {
         switch controller.kind {
         case .pubSub:
-            Table(rows, selection: $selection) {
+            Table(rows, selection: selection) {
                 timeColumn
                 textColumn(.channel)
                 textColumn(.pattern)
@@ -142,7 +223,7 @@ internal struct LiveMessageTabView: View {
             }
             .onCopyCommand { copyProviders() }
         case .topics:
-            Table(rows, selection: $selection) {
+            Table(rows, selection: selection) {
                 timeColumn
                 textColumn(.channel)
                 textColumn(.partition)
@@ -159,7 +240,7 @@ internal struct LiveMessageTabView: View {
     }
 
     private var channelTable: some View {
-        Table(rows, selection: $selection) {
+        Table(rows, selection: selection) {
             timeColumn
             textColumn(.channel)
             textColumn(.payload)
@@ -200,11 +281,6 @@ internal struct LiveMessageTabView: View {
             Button(String(localized: "Send")) { send() }
                 .disabled(!controller.canPublish || isPublishing
                     || publishChannel.trimmingCharacters(in: .whitespaces).isEmpty)
-            if let publishError {
-                Image(systemName: "exclamationmark.triangle")
-                    .foregroundStyle(.secondary)
-                    .help(publishError)
-            }
         }
         .controlSize(.small)
         .padding(.horizontal, 12)
@@ -231,7 +307,7 @@ internal struct LiveMessageTabView: View {
     // MARK: - Copy and export
 
     private var selectedOrAll: [LiveMessageEntry] {
-        let chosen = controller.shown.filter { selection.contains($0.id) }
+        let chosen = controller.shown.filter { controller.selection.contains($0.id) }
         return chosen.isEmpty ? controller.shown : chosen
     }
 
