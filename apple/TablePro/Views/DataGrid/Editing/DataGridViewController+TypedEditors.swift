@@ -470,7 +470,7 @@ extension DataGridViewController {
 
     // Staged against what the cell holds now, which an earlier Command-S may have changed, so a layout-only change
     // writes nothing.
-    func poppedOutStager(for target: DataGridEditTarget, format: ValueEditSession.Format) -> (String) -> ValueStageResult {
+    func poppedOutStager(for target: DataGridEditTarget, format: ValueEditSession.Format = .json) -> (String) -> ValueStageResult {
         { [weak self, weak model = self.model] text in
             // A presentation can name another table after the rows reloaded, so the origin is checked here too.
             guard let self, let model,
