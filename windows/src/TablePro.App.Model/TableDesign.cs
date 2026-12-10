@@ -892,6 +892,8 @@ public sealed class TableDesign : IDisposable
             // A change that may have landed in part leaves the rows on columns that may be gone, so they are read too.
             if (outcome is TableSaveOutcome.Unknown && !IsNewTable && !_disposed && AfterSave is { } unsure)
             {
+                // Held first, so the tab follows no part of the draft the server may not have.
+                SaveWaits = true;
                 await unsure().ConfigureAwait(true);
             }
         }

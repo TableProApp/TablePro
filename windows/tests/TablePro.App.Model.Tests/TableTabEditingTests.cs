@@ -240,13 +240,17 @@ public sealed class TableTabEditingTests
         };
         _session.Designer = designer;
         await _tab.RunAsync();
+        var filter = new TableFilter(FilterCombinator.And, [new FilterRule("name", FilterOperator.IsNotNull, null)], null);
+        await _tab.ApplyFilterAsync(filter);
         var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
         design.SetColumnName(design.Columns[1], "title");
 
         Assert.False(await design.SaveAsync(TestContext.Current.CancellationToken));
 
         Assert.True(design.SaveWaits);
-        Assert.Equal(2, _session.Queries.Count);
+        Assert.Equal(3, _session.Queries.Count);
+        Assert.Same(filter, _tab.Filter);
+        Assert.Equal(0, _view.FiltersFollowed);
     }
 
     [Fact]
