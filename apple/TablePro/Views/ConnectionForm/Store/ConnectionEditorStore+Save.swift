@@ -329,11 +329,6 @@ extension ConnectionEditorStore {
             return
         }
         WindowManager.shared.closeWindow(for: connection.id)
-        if case PluginError.pluginNotInstalled = error {
-            logger.info("Plugin not installed for \(connection.type.rawValue, privacy: .public)")
-            WelcomeRouter.shared.routePluginInstall(connection)
-            return
-        }
         logger.error("Failed to connect: \(error.publicLogShape, privacy: .public)")
         WelcomeRouter.shared.routeError(error, for: connection)
     }

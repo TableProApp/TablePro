@@ -984,19 +984,7 @@ final class WelcomeViewModelTests {
         viewModel.setUp()
 
         #expect(viewModel.activeSheet == nil)
-    }
-
-    @Test func testRequestIsDrainedAheadOfABackgroundPluginInstall() {
-        let connection = DatabaseConnection(name: "Pending", type: .mysql)
-        welcomeRouter.routePluginInstall(connection)
-        let requests = recordingEditorRequests()
-        welcomeRouter.route(.importFromURL)
-
-        viewModel.setUp()
-
-        #expect(opensTheURLPage(requests()))
-        #expect(viewModel.pluginInstallConnection == nil)
-        #expect(welcomeRouter.pendingPluginInstall?.id == connection.id)
+        #expect(viewModel.pendingExport == nil)
     }
 
     // MARK: - Delete
@@ -1176,7 +1164,7 @@ final class WelcomeViewModelTests {
         let missing = TabRouterError.connectionNotFound(UUID())
 
         #expect(WelcomeViewModel.route(for: missing, isShownInWindow: false) == .alert)
-        #expect(WelcomeViewModel.route(for: PluginError.pluginNotInstalled("mysql"), isShownInWindow: false) == .pluginInstall)
+        #expect(WelcomeViewModel.route(for: PluginError.pluginNotInstalled("mysql"), isShownInWindow: false) == .alert)
         #expect(WelcomeViewModel.route(for: CancellationError(), isShownInWindow: false) == .ignore)
         #expect(WelcomeViewModel.route(for: TabRouterError.userCancelled, isShownInWindow: true) == .ignore)
     }

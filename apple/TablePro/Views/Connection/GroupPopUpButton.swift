@@ -92,6 +92,10 @@ internal struct GroupPopUpButton: NSViewRepresentable {
     internal let entries: [GroupMenuEntry]
     @Binding internal var selection: UUID?
     internal let accessibilityLabel: String
+    // A last item after a separator, as HIG Pop-up buttons places a Custom choice.
+    internal var onNewGroup: (() -> Void)?
+
+    private static let newGroupMarker = "new-group"
 
     internal func makeCoordinator() -> Coordinator {
         Coordinator(selection: $selection)
@@ -108,16 +112,19 @@ internal struct GroupPopUpButton: NSViewRepresentable {
 
     internal func updateNSView(_ button: NSPopUpButton, context: Context) {
         context.coordinator.selection = $selection
-        guard context.coordinator.entries != entries else {
+        context.coordinator.onNewGroup = onNewGroup
+        let offersNewGroup = onNewGroup != nil
+        guard context.coordinator.entries != entries || context.coordinator.offersNewGroup != offersNewGroup else {
             context.coordinator.select(selection, in: button)
             return
         }
         context.coordinator.entries = entries
-        button.menu = Self.makeMenu(entries: entries)
+        context.coordinator.offersNewGroup = offersNewGroup
+        button.menu = Self.makeMenu(entries: entries, offersNewGroup: offersNewGroup)
         context.coordinator.select(selection, in: button)
     }
 
-    private static func makeMenu(entries: [GroupMenuEntry]) -> NSMenu {
+    private static func makeMenu(entries: [GroupMenuEntry], offersNewGroup: Bool) -> NSMenu {
         let menu = NSMenu()
         // The button owns the action, so automatic enabling would find no target and dim every item.
         menu.autoenablesItems = false
@@ -134,12 +141,20 @@ internal struct GroupPopUpButton: NSViewRepresentable {
             }
             menu.addItem(item)
         }
+        if offersNewGroup {
+            menu.addItem(.separator())
+            let item = NSMenuItem(title: String(localized: "New Group…"), action: nil, keyEquivalent: "")
+            item.representedObject = newGroupMarker
+            menu.addItem(item)
+        }
         return menu
     }
 
     @MainActor
     internal final class Coordinator: NSObject {
         internal var entries: [GroupMenuEntry] = []
+        internal var offersNewGroup = false
+        internal var onNewGroup: (() -> Void)?
         internal var selection: Binding<UUID?>
 
         internal init(selection: Binding<UUID?>) {
@@ -154,6 +169,11 @@ internal struct GroupPopUpButton: NSViewRepresentable {
         }
 
         @objc internal func selectionChanged(_ sender: NSPopUpButton) {
+            if sender.selectedItem?.representedObject as? String == GroupPopUpButton.newGroupMarker {
+                select(selection.wrappedValue, in: sender)
+                onNewGroup?()
+                return
+            }
             selection.wrappedValue = sender.selectedItem?.representedObject as? UUID
         }
     }

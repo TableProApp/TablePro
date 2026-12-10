@@ -428,79 +428,57 @@ internal struct TeamLibraryFieldConflictContent: View {
     let decideLater: () -> Void
     let keep: (ConflictChoiceTag) -> Void
 
+    // Both choices drop one version, so neither is prominent and Return picks neither (HIG Buttons, SV-9).
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "exclamationmark.triangle")
-                    .font(.largeTitle)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
+        DialogScaffold(presentation.title, lead: presentation.message) {
+            VStack(alignment: .leading, spacing: 10) {
+                TeamLibraryConflictFieldTable(presentation: presentation)
+                    .frame(minHeight: 160, idealHeight: 260, maxHeight: 420)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("team-library-conflict-fields")
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(presentation.title)
-                        .font(.headline)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(presentation.message)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(4)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            // A connection can differ in many fields: the rows scroll so the buttons stay on a small screen.
-            GroupBox {
-                ScrollView {
-                    TeamLibraryConflictFieldGrid(presentation: presentation)
-                        .padding(4)
-                }
-                .frame(maxHeight: 360)
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("team-library-conflict-fields")
-
-            if let writer = presentation.writer {
-                LabeledContent(String(localized: "Changed By"), value: writer)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("team-library-conflict-writer")
-            }
-
-            if let failure {
-                Label(failure, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("team-library-conflict-failure")
-            }
-
-            HStack(spacing: 8) {
-                Button(String(localized: "Decide Later"), action: decideLater)
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("team-library-conflict-later")
-                if remaining > 1 {
-                    Text(String(format: String(localized: "%d conflicts left"), remaining))
+                if let writer = presentation.writer {
+                    LabeledContent(String(localized: "Changed By"), value: writer)
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("team-library-conflict-writer")
                 }
-                Spacer()
-                if isResolving {
-                    ProgressView()
-                        .controlSize(.small)
-                        .accessibilityLabel(Text("Saving your choice"))
+
+                if let failure {
+                    NoticeLabel(failure, severity: .error)
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("team-library-conflict-failure")
                 }
-                Button(String(localized: "Keep Mine")) { keep(.keepMine) }
-                    .accessibilityHint(Text(keepMineHint))
-                    .accessibilityIdentifier("team-library-conflict-keep-mine")
-                // Both choices drop one version, so Return picks neither (HIG Buttons).
-                Button(String(localized: "Keep Theirs")) { keep(.keepTheirs) }
-                    .accessibilityHint(Text(keepTheirsHint))
-                    .accessibilityIdentifier("team-library-conflict-keep-theirs")
             }
-            .disabled(isResolving)
+        } auxiliary: {
+            Button(String(localized: "Decide Later"), action: decideLater)
+                .secondaryActionStyle()
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("team-library-conflict-later")
+            if remaining > 1 {
+                Text(String(format: String(localized: "%d conflicts left"), remaining))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            if isResolving {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel(Text("Saving your choice"))
+            }
+        } actions: {
+            Button(String(localized: "Keep Mine")) { keep(.keepMine) }
+                .secondaryActionStyle()
+                .accessibilityHint(Text(keepMineHint))
+                .accessibilityIdentifier("team-library-conflict-keep-mine")
+                .disabled(isResolving)
+            Button(String(localized: "Keep Theirs")) { keep(.keepTheirs) }
+                .secondaryActionStyle()
+                .accessibilityHint(Text(keepTheirsHint))
+                .accessibilityIdentifier("team-library-conflict-keep-theirs")
+                .disabled(isResolving)
         }
-        .padding(20)
-        .frame(width: 600)
+        .fittedSheet(minWidth: 520, idealWidth: 640)
     }
 
     private var keepMineHint: String {
@@ -522,77 +500,73 @@ internal struct TeamLibraryFieldConflictContent: View {
     }
 }
 
-// One row per field, with a column for each side that still holds the item.
-private struct TeamLibraryConflictFieldGrid: View {
+// One row per field and a column for each side that still holds the item.
+private struct TeamLibraryConflictFieldTable: View {
     let presentation: TeamLibraryFieldConflictPresentation
 
-    private struct Column: Identifiable {
-        let id: String
-        let title: String
-        let value: (TeamLibraryFieldConflictPresentation.Row) -> TeamLibraryFieldConflictPresentation.Value?
+    private var theirsTitle: String {
+        presentation.personal ? String(localized: "Other Devices' Version") : String(localized: "Team's Version")
     }
 
-    private var columns: [Column] {
-        let mine = Column(id: "mine", title: String(localized: "Your Version")) { $0.mine }
-        let theirsTitle = presentation.personal
-            ? String(localized: "Other Devices' Version")
-            : String(localized: "Team's Version")
-        let theirs = Column(id: "theirs", title: theirsTitle) { $0.theirs }
-        switch presentation.shape {
-        case .bothChanged: return [mine, theirs]
-        case .youDeleted: return [theirs]
-        case .teamDeleted: return [mine]
-        }
-    }
-
+    // A table's columns are fixed by its declaration, so each shape declares its own.
     var body: some View {
-        Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 8) {
-            GridRow {
-                Text(String(localized: "Field"))
-                    .foregroundStyle(.secondary)
-                    .gridColumnAlignment(.trailing)
-                ForEach(columns) { column in
-                    Text(column.title)
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, alignment: .leading)
+        switch presentation.shape {
+        case .bothChanged:
+            Table(presentation.rows) {
+                TableColumn(String(localized: "Field")) { row in fieldCell(row) }
+                    .width(min: 100, ideal: 140, max: 200)
+                TableColumn(String(localized: "Your Version")) { row in
+                    cell(row.mine, column: "mine", title: String(localized: "Your Version"), row: row)
+                }
+                TableColumn(theirsTitle) { row in
+                    cell(row.theirs, column: "theirs", title: theirsTitle, row: row)
                 }
             }
-            .accessibilityHidden(true)
-            Divider()
-            ForEach(presentation.rows) { row in
-                GridRow {
-                    Text(row.label)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .frame(maxWidth: 160, alignment: .trailing)
-                        .gridColumnAlignment(.trailing)
-                    ForEach(columns) { column in
-                        TeamLibraryConflictValueCell(value: column.value(row) ?? .notSet)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(
-                                Text(column.title)
-                                    + Text(verbatim: ", ")
-                                    + Text(verbatim: TeamLibraryConflictValueCell.spoken(column.value(row) ?? .notSet))
-                            )
-                            .accessibilityIdentifier("team-library-conflict-\(column.id)-\(row.field)")
-                    }
+        case .youDeleted:
+            Table(presentation.rows) {
+                TableColumn(String(localized: "Field")) { row in fieldCell(row) }
+                    .width(min: 100, ideal: 140, max: 200)
+                TableColumn(theirsTitle) { row in
+                    cell(row.theirs, column: "theirs", title: theirsTitle, row: row)
                 }
-                // Without it the two versions read alike and the choice seems to change nothing.
-                if row.changedOutOfSight {
-                    GridRow {
-                        Color.clear
-                            .gridCellUnsizedAxes([.horizontal, .vertical])
-                        Text(SyncApprovalPresentation.changedOutOfSightNote)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .gridCellColumns(columns.count)
-                    }
+            }
+        case .teamDeleted:
+            Table(presentation.rows) {
+                TableColumn(String(localized: "Field")) { row in fieldCell(row) }
+                    .width(min: 100, ideal: 140, max: 200)
+                TableColumn(String(localized: "Your Version")) { row in
+                    cell(row.mine, column: "mine", title: String(localized: "Your Version"), row: row)
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func fieldCell(_ row: TeamLibraryFieldConflictPresentation.Row) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(row.label)
+                .lineLimit(2)
+            // Without it the two versions read alike and the choice seems to change nothing.
+            if row.changedOutOfSight {
+                Text(SyncApprovalPresentation.changedOutOfSightNote)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func cell(
+        _ value: TeamLibraryFieldConflictPresentation.Value?,
+        column: String,
+        title: String,
+        row: TeamLibraryFieldConflictPresentation.Row
+    ) -> some View {
+        let shown = value ?? .notSet
+        return TeamLibraryConflictValueCell(value: shown)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(title) + Text(verbatim: ", ") + Text(verbatim: TeamLibraryConflictValueCell.spoken(shown)))
+            .accessibilityIdentifier("team-library-conflict-\(column)-\(row.field)")
     }
 }
 
@@ -615,13 +589,11 @@ private struct TeamLibraryConflictValueCell: View {
                 .lineLimit(3)
                 .textSelection(.enabled)
         case .code(let code):
-            ScrollView {
-                Text(code)
-                    .font(.system(.callout, design: .monospaced))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxHeight: 120)
+            Text(code)
+                .font(.system(.callout, design: .monospaced))
+                .lineLimit(4)
+                .textSelection(.enabled)
+                .help(code)
         case .empty, .notSet, .hidden:
             Text(Self.spoken(value))
                 .foregroundStyle(.secondary)

@@ -41,7 +41,7 @@ internal final class ToolbarSwitcherPresenter {
         anchoredTo identifier: NSToolbarItem.Identifier?,
         hiddenBy visibility: ToolbarVisibility?,
         subject: Subject,
-        contentSize: NSSize,
+        contentSize: NSSize?,
         @ViewBuilder content: (_ dismiss: @escaping () -> Void) -> some View
     ) {
         if isPresenting {

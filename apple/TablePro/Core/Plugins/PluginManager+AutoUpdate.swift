@@ -363,18 +363,8 @@ extension PluginManager {
             Self.logger.info("Plugin '\(typeId, privacy: .public)' unavailable to connect: \(String(describing: unavailability), privacy: .public)")
             return
         }
-        Self.logger.info("Plugin '\(typeId)' not installed, installing on demand before connect")
-        do {
-            try await installMissingPlugin(for: type, registryClient: registryClient, trigger: .repair) { _ in }
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            Self.logger.warning("On-demand install for '\(typeId)' did not complete: \(error.localizedDescription)")
-            throw PluginError.pluginInstallFailed(
-                databaseType: Self.registryDisplayName(of: type),
-                reason: error.localizedDescription
-            )
-        }
+        // Adding code to the app is the person's call, so the connect stops here and the window asks.
+        Self.logger.info("Plugin '\(typeId, privacy: .public)' not installed; the window offers to install it")
     }
 
     func ensurePluginReady(forTypeId typeId: String, registryClient: RegistryClient) async {

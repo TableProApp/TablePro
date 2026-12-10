@@ -67,7 +67,8 @@ struct EditorPathRow: View {
     }
 }
 
-// A database file path with Choose… for a file that exists and New… for one the driver creates at connect.
+// A database file: a path control showing where it is, with Choose… for a file that exists and New… for one the driver
+// creates at connect. The path stays editable under it, since a driver also takes names no panel can pick.
 struct EditorDatabaseFileRow: View {
     private let title: String
     @Binding private var path: String
@@ -101,7 +102,17 @@ struct EditorDatabaseFileRow: View {
 
     var body: some View {
         LabeledContent {
-            HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    if PathControl.url(for: path) != nil {
+                        PathControl(path: path, accessibilityLabel: title) { pick($0) }
+                            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("\(row.accessibilityIdentifier)-path-control")
+                    } else {
+                        Spacer(minLength: 0)
+                    }
+                    buttons
+                }
                 TextField(text: store.tracking($path, row: row), prompt: Text(verbatim: EditorFieldPrompt.text(prompt, row: row, store: store))) {
                     Text(verbatim: title)
                 }
@@ -110,25 +121,28 @@ struct EditorDatabaseFileRow: View {
                 .editorPathField(path)
                 .focused($isFocused)
                 .accessibilityIdentifier(row.accessibilityIdentifier)
-
-                Button(String(localized: "Choose…")) {
-                    Task { await chooseExisting() }
-                }
-                .help(String(localized: "Choose an existing database file"))
-                .accessibilityIdentifier(chooseIdentifier)
-
-                if !newFileExtensions.isEmpty {
-                    Button(String(localized: "New…")) {
-                        Task { await nameNew() }
-                    }
-                    .help(String(localized: "Name a new database file, created when you connect"))
-                    .accessibilityIdentifier(newIdentifier)
-                }
             }
         } label: {
             EditorRowLabel(title, row: row, store: store)
         }
         .editorRowFocus(row, store: store, isFocused: $isFocused)
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        Button(String(localized: "Choose…")) {
+            Task { await chooseExisting() }
+        }
+        .help(String(localized: "Choose an existing database file"))
+        .accessibilityIdentifier(chooseIdentifier)
+
+        if !newFileExtensions.isEmpty {
+            Button(String(localized: "New…")) {
+                Task { await nameNew() }
+            }
+            .help(String(localized: "Name a new database file, created when you connect"))
+            .accessibilityIdentifier(newIdentifier)
+        }
     }
 
     private func pick(_ chosen: String) {

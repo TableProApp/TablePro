@@ -69,8 +69,17 @@ struct ConnectionTestFailure: Equatable {
     let recoverySuggestion: String?
     let recoveryAction: ConnectionRecoveryAction?
     let testedConnection: DatabaseConnection?
+    var title: String?
 
-    var summary: String { step.headline }
+    var summary: String { title ?? step.headline }
+
+    // A question to answer before the connection can work, so its button shows beside the status.
+    var asksFirst: Bool {
+        switch recoveryAction {
+        case .installPlugin, .signIn: return true
+        default: return false
+        }
+    }
 
     var suggestion: String? {
         if let recoverySuggestion, !recoverySuggestion.isEmpty { return recoverySuggestion }
@@ -260,20 +269,22 @@ extension ConnectionEditorStore {
         testState = run.fingerprint == current ? state : .idle
     }
 
-    // The existing routing: sign-in offer, plugin install, plugin diagnostic, then an inline failure naming its step.
+    // A sign-in or a missing driver is a question the footer asks; a plugin diagnostic opens its sheet.
     private func routeTestFailure(_ error: Error, context: TestContext) async {
         let testId = context.record.id
         if let provider = ConnectionSignInRegistry.provider(for: error, fields: context.signInFields) {
-            endRun(context, testId: testId, state: .idle)
-            guard !isClosing else { return }
-            if await ConnectionSignInPrompt.offer(provider, for: error, fields: context.signInFields, window: window ?? NSApp.keyWindow) {
-                test()
+            // Only the run on screen decides which sign-in the button runs; a late one is dropped with its result.
+            if isCurrent(context.runId) {
+                pendingSignIn = PendingSignIn(provider: provider, error: error, fields: context.signInFields)
             }
-            return
-        }
-        if case PluginError.pluginNotInstalled = error {
-            endRun(context, testId: testId, state: .idle)
-            pluginInstallConnection = context.record
+            endRun(context, testId: testId, state: .failed(ConnectionTestFailure(
+                step: .authentication,
+                message: provider.message(context.signInFields),
+                recoverySuggestion: nil,
+                recoveryAction: .signIn(provider.kind),
+                testedConnection: context.record,
+                title: provider.title
+            )))
             return
         }
         if let item = PluginDiagnosticItem.classify(error: error, connection: context.record, username: context.record.username) {
@@ -293,7 +304,8 @@ extension ConnectionEditorStore {
                 message: readable([info.message, info.failureReason].compactMap { $0 }.joined(separator: "\n\n")),
                 recoverySuggestion: info.recoverySuggestion,
                 recoveryAction: action,
-                testedConnection: connection
+                testedConnection: connection,
+                title: info.title
             )
         }
         return ConnectionTestFailure(
@@ -362,7 +374,43 @@ extension ConnectionEditorStore {
               let action = failure.recoveryAction,
               let connection = failure.testedConnection
         else { return }
-        ConnectionRecoveryPerformer.perform(action, for: connection)
+        switch action {
+        case .installPlugin:
+            let driverName = PluginManager.registryDisplayName(of: connection.type)
+            recoveryActivity.installDriver(for: connection.type, driverName: driverName) { [weak self] outcome in
+                self?.finishTestRecovery(outcome, failureTitle: String(
+                    format: String(localized: "Couldn't Install the %@ Driver"),
+                    driverName
+                ), connection: connection)
+            }
+        case .signIn:
+            guard let pending = pendingSignIn else { return }
+            recoveryActivity.signIn(
+                pending.provider,
+                error: pending.error,
+                fields: pending.fields,
+                window: window ?? NSApp.keyWindow
+            ) { [weak self] outcome in
+                self?.finishTestRecovery(outcome, failureTitle: pending.provider.failureTitle, connection: connection)
+            }
+        default:
+            ConnectionRecoveryPerformer.perform(action, for: connection)
+        }
+    }
+
+    // Done means Test again; a failure stays in the footer under its own title.
+    private func finishTestRecovery(_ outcome: ConnectionPaneActivity.Outcome, failureTitle: String, connection: DatabaseConnection) {
+        switch outcome {
+        case .finished:
+            pendingSignIn = nil
+            test()
+        case .cancelled:
+            break
+        case .failed(let error):
+            var failure = Self.failure(for: error, connection: connection)
+            failure.title = failureTitle
+            testState = .failed(failure)
+        }
     }
 
     // Test loads extensions for real, so it clears the approval a connect does, lent to the throwaway id.

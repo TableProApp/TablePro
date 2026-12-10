@@ -73,7 +73,9 @@ final class ConnectionEditorStore: ObservableObject {
     @Published var isLibraryUnreadable = false
 
     @Published var testState: ConnectionTestState = .idle
-    @Published var pluginInstallConnection: DatabaseConnection?
+    // An install or a browser sign-in a failed Test offered, run in place under the footer.
+    let recoveryActivity = ConnectionPaneActivity()
+    var pendingSignIn: PendingSignIn?
     @Published var pluginDiagnostic: PluginDiagnosticItem?
 
     @Published var isChoosingType = false
@@ -131,6 +133,8 @@ final class ConnectionEditorStore: ObservableObject {
     var finishAction: ((ConnectionEditorOutcome) -> Void)?
     var connectAction: (DatabaseConnection) -> Void = { ConnectionEditorStore.connectToDatabase($0) }
     var openEditorAction: (UUID) -> Void = { WindowOpener.shared.openConnectionForm(editing: $0) }
+    // Set by the sheet that hosts the editor, which closes for New Group and returns with the group chosen.
+    var newGroupAction: (() -> Void)?
     var presentTeamPublishOutcome: (TeamLibraryPublishOutcome) async -> Void = { outcome in
         await TeamLibraryPublishing.present(outcome) {
             WelcomeRouter.shared.route(.resolveTeamLibraryConflicts)

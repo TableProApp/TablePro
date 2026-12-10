@@ -21,14 +21,18 @@ internal struct GroupEditorSheet: View {
     /// past the cap. A sheet that dismissed on the attempt left the caller holding the id of a
     /// group that was never saved.
     private let onSave: (ConnectionGroupFields) throws -> Void
+    // A sheet AppKit presents ends through its presenter; SwiftUI's dismiss reaches only its own sheets.
+    private let onFinish: (() -> Void)?
 
     internal init(
         mode: GroupEditorMode,
         groups: [ConnectionGroup],
+        onFinish: (() -> Void)? = nil,
         onSave: @escaping (ConnectionGroupFields) throws -> Void
     ) {
         self.mode = mode
         self.groups = groups
+        self.onFinish = onFinish
         self.onSave = onSave
         switch mode {
         case .create(let parentId):
@@ -38,18 +42,21 @@ internal struct GroupEditorSheet: View {
         }
     }
 
+    // Four fields, so labels with colons in columns, as Disk Utility's short dialogs have them.
     internal var body: some View {
-        VStack(spacing: 16) {
-            Text(title)
-                .font(.headline)
-
-            TextField("Group name", text: $draft.name)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 200)
-                .accessibilityIdentifier("group-editor-name")
-
-            VStack(alignment: .leading, spacing: 12) {
-                field(String(localized: "Icon")) {
+        DialogScaffold(
+            title,
+            primary: DialogAction(saveTitle, isEnabled: !trimmedName.isEmpty, identifier: "group-editor-save", perform: save),
+            cancel: DialogAction(String(localized: "Cancel"), identifier: "group-editor-cancel", perform: close)
+        ) {
+            Form {
+                TextField(String(localized: "Name:"), text: $draft.name, prompt: Text("Group name"))
+                    .accessibilityIdentifier("group-editor-name")
+                if let errorMessage {
+                    NoticeLabel(errorMessage, severity: .error)
+                        .font(.callout)
+                }
+                LabeledContent(String(localized: "Icon:")) {
                     SymbolWell(
                         iconName: $draft.iconName,
                         subject: .group,
@@ -57,14 +64,14 @@ internal struct GroupEditorSheet: View {
                         accessibilityIdentifier: "group-editor-icon"
                     )
                 }
-
-                field(String(localized: "Color")) {
-                    ColorPaletteView(selectedColor: $draft.color, includesNone: true, size: .compact)
+                ConnectionColorPicker(selection: $draft.color, symbolName: "folder.fill") {
+                    Text("Color:")
                 }
-
+                .fixedSize()
+                .accessibilityIdentifier("group-editor-color")
                 let entries = parentEntries
                 if entries.count > 1 {
-                    field(String(localized: "Parent Group")) {
+                    LabeledContent(String(localized: "Parent Group:")) {
                         GroupPopUpButton(
                             entries: entries,
                             selection: $draft.parentId,
@@ -74,39 +81,17 @@ internal struct GroupEditorSheet: View {
                     }
                 }
             }
-
-            if let errorMessage {
-                NoticeLabel(errorMessage, severity: .error)
-                    .font(.caption)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            HStack {
-                Button(String(localized: "Cancel")) {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-
-                Button(saveTitle, action: save)
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(trimmedName.isEmpty)
-            }
+            .formStyle(.columns)
         }
-        .padding(20)
-        .frame(width: 300)
+        .fittedSheet(minWidth: 360, idealWidth: 420)
         .onChange(of: draft) { _ in errorMessage = nil }
-        .onExitCommand {
-            dismiss()
-        }
     }
 
-    private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            content()
+    private func close() {
+        if let onFinish {
+            onFinish()
+        } else {
+            dismiss()
         }
     }
 
@@ -143,7 +128,7 @@ internal struct GroupEditorSheet: View {
         saved.name = trimmedName
         do {
             try onSave(saved)
-            dismiss()
+            close()
         } catch {
             errorMessage = error.localizedDescription
         }

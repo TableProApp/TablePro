@@ -16,6 +16,12 @@ internal final class ToolbarActivityItem: NSToolbarItem {
         set { activityView.onStatusAction = newValue }
     }
 
+    // The connected status word opens what the connection carries: server, transport and traffic.
+    internal var onShowDetails: (@MainActor (NSView) -> Void)? {
+        get { activityView.onShowDetails }
+        set { activityView.onShowDetails = newValue }
+    }
+
     private let activityView: ToolbarActivityView
     private let databaseEntry: NSMenuItem
     private let schemaEntry: NSMenuItem
@@ -141,7 +147,8 @@ internal final class ToolbarActivityView: NSView {
     // reveal timer fires outside NSToolbar's validation pass, where the toolbar resized the area a few frames late and a
     // scope fitted to the old width blinked out.
     private let statusSlot = NSView()
-    private let statusLabel = NSTextField(labelWithString: "")
+    // A borderless button, so the word stays a word and a click opens the connection's details.
+    private let statusLabel = NSButton(title: "", target: nil, action: nil)
     private let runSpinner = RunSpinner()
     private let statusButton = NSButton(title: "", target: nil, action: nil)
     private let safeModeButton: NSPopUpButton
@@ -155,6 +162,7 @@ internal final class ToolbarActivityView: NSView {
     private var scopeFit = ToolbarScopeFit.empty
 
     internal var onStatusAction: (@MainActor () -> Void)?
+    internal var onShowDetails: (@MainActor (NSView) -> Void)?
 
     private static let maximumWidth: CGFloat = 520
     private static let databaseSymbol = "cylinder"
@@ -199,9 +207,11 @@ internal final class ToolbarActivityView: NSView {
         }
         runSpinner.helpProvider = { [weak self] in self?.activity.runningText() ?? "" }
 
+        statusLabel.isBordered = false
         statusLabel.font = NSFont.preferredFont(forTextStyle: .body)
-        statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingTail
+        statusLabel.target = self
+        statusLabel.action = #selector(statusLabelClicked(_:))
         statusLabel.setContentCompressionResistancePriority(.defaultHigh + 10, for: .horizontal)
         // Outside a stack a hidden label keeps its constraints, so the slot holds its width.
         for view in [statusLabel, runSpinner] {
@@ -316,8 +326,19 @@ internal final class ToolbarActivityView: NSView {
         setHidden(!next.needsConnection, statusButton)
         setHidden(next.needsConnection, statusSlot)
         show(spinner, next.showsProgress)
-        statusLabel.stringValue = next.needsConnection ? "" : title
+        statusLabel.attributedTitle = NSAttributedString(
+            string: next.needsConnection ? "" : title,
+            attributes: [
+                .font: NSFont.preferredFont(forTextStyle: .body),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ]
+        )
         statusLabel.toolTip = next.needsConnection ? nil : next.statusHelp
+        statusLabel.setAccessibilityHelp(String(localized: "Shows the server and the traffic of this connection"))
+    }
+
+    @objc private func statusLabelClicked(_ sender: NSButton) {
+        onShowDetails?(sender)
     }
 
     @objc private func statusButtonClicked(_ sender: NSButton) {

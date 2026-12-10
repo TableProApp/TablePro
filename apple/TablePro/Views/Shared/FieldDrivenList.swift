@@ -25,12 +25,15 @@ internal struct FieldDrivenMenuItem {
     // A checkmark: how a picker-shaped command says which option is already chosen.
     internal let isOn: Bool
     internal let submenu: [FieldDrivenMenuItem]
+    // Shown with Command, so a shortcut the list answers is written where people look for it.
+    internal var keyEquivalent = ""
     internal let action: () -> Void
 
     internal init(
         title: String,
         isEnabled: Bool = true,
         isOn: Bool = false,
+        keyEquivalent: String = "",
         action: @escaping () -> Void
     ) {
         self.title = title
@@ -38,6 +41,7 @@ internal struct FieldDrivenMenuItem {
         self.isEnabled = isEnabled
         self.isOn = isOn
         self.submenu = []
+        self.keyEquivalent = keyEquivalent
         self.action = action
     }
 
@@ -292,7 +296,7 @@ internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresenta
                     menu.addItem(.separator())
                     continue
                 }
-                let item = NSMenuItem(title: descriptor.title, action: nil, keyEquivalent: "")
+                let item = NSMenuItem(title: descriptor.title, action: nil, keyEquivalent: descriptor.keyEquivalent)
                 item.isEnabled = descriptor.isEnabled
                 guard descriptor.submenu.isEmpty else {
                     item.submenu = makeMenu(from: descriptor.submenu)

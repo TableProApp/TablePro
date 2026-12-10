@@ -262,21 +262,22 @@ struct DriverUnavailabilityTests {
         #expect(PluginManager.databaseTypeIds(of: nil, registryId: "com.example.eager", manifest: nil).isEmpty)
     }
 
-    @Test("A failed on-demand install is thrown with its own reason")
-    func failedInstallSurfacesItsReason() async throws {
+    @Test("Connecting to a registry driver this Mac lacks installs nothing, so the window can ask first")
+    func connectingLeavesAMissingDriverToThePerson() async throws {
         let (manager, root) = try makeManager()
         defer { try? FileManager.default.removeItem(at: root) }
         let registry = try makeUnreachableRegistry()
 
-        do {
-            try await manager.prepareForConnecting(to: .mssql, registryClient: registry)
-            Issue.record("Expected the on-demand install to fail against an unreachable registry")
-        } catch let error as PluginError {
-            guard case .pluginInstallFailed(_, let reason) = error else {
-                Issue.record("Expected pluginInstallFailed, got \(error)")
-                return
-            }
-            #expect(reason == PluginError.registryUnreachable.localizedDescription)
+        try await manager.prepareForConnecting(to: .mssql, registryClient: registry)
+
+        #expect(manager.plugins.isEmpty)
+        let error = manager.driverUnavailableError(for: .mssql)
+        guard case .pluginNotInstalled = error else {
+            Issue.record("Expected pluginNotInstalled, got \(error)")
+            return
         }
+        #expect(ConnectionFailureClassifier.recoveryAction(for: error) == .installPlugin)
+        let info = ConnectionFailureClassifier.info(for: error)
+        #expect(info.title == ConnectionFailureClassifier.missingDriverTitle(PluginManager.registryDisplayName(of: .mssql)))
     }
 }

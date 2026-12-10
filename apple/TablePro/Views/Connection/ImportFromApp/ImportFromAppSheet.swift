@@ -13,9 +13,6 @@ struct ImportFromAppSheet: View {
     @StateObject private var sources = ForeignSourcePickerModel()
     @State private var step: Step = .sourcePicker
     @State private var pendingCollect: PendingCollect?
-    @State private var keychainNotice: KeychainNotice?
-    @State private var awaitingNotice: PendingCollect?
-    @State private var confirmedNotice: PendingCollect?
 
     private enum Step {
         case sourcePicker
@@ -69,82 +66,28 @@ struct ImportFromAppSheet: View {
             guard let pending = pendingCollect else { return }
             await collect(pending)
         }
-        .sheet(item: $keychainNotice, onDismiss: keychainNoticeDidDismiss) { notice in
-            KeychainNoticeView(
-                notice: notice,
-                onContinue: {
-                    confirmedNotice = awaitingNotice
-                    keychainNotice = nil
-                },
-                onCancel: { keychainNotice = nil }
-            )
-            .frame(width: 440)
-        }
     }
 
     private func loadingView(sourceName: String) -> some View {
-        VStack(spacing: 12) {
-            Spacer()
-            ProgressView()
-                .controlSize(.large)
-            Text(String(format: String(localized: "Reading connections from %@…"), sourceName))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Text(String(localized: "If macOS asks for your login password, click Always Allow on each prompt."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-            Spacer()
-            HStack {
-                Spacer()
-                Button(String(localized: "Cancel")) { cancelImport() }
-                    .keyboardShortcut(.cancelAction)
-            }
-            .padding(12)
-        }
+        StatePane(.loading(PaneState.Loading(
+            title: String(format: String(localized: "Reading connections from %@…"), sourceName),
+            detail: String(localized: "If macOS asks for your login password, click Always Allow on each prompt."),
+            cancel: PaneAction(String(localized: "Cancel"), identifier: "import-app-cancel") { cancelImport() }
+        )))
     }
 
     private func errorView(_ message: String) -> some View {
-        VStack(spacing: 12) {
-            Spacer()
-            Image(systemName: "exclamationmark.triangle")
-                .font(.title)
-                .foregroundStyle(.secondary)
-            Text(message)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
-            Spacer()
-            HStack {
-                Button(String(localized: "Back")) { step = .sourcePicker }
-                Spacer()
-                Button(String(localized: "OK")) { onCancel() }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-            }
-            .padding(12)
-        }
+        StatePane(.failed(PaneState.Failure(
+            title: String(localized: "Couldn't Read the Connections"),
+            message: message,
+            primary: PaneAction(String(localized: "Back"), identifier: "import-app-back") { step = .sourcePicker },
+            secondary: [PaneAction(String(localized: "Cancel"), identifier: "import-app-error-cancel") { onCancel() }]
+        )))
     }
 
+    // The Keychain note sits under Include Passwords, so Continue goes straight to the read and macOS's own prompts.
     private func beginImport(importer: any ForeignAppImporter, request: ForeignImportRequest, inventory: ForeignAppInventory) {
-        let pending = PendingCollect(importer: importer, request: request)
-        if let notice = KeychainNotice.needed(for: importer, request: request, inventory: inventory) {
-            awaitingNotice = pending
-            keychainNotice = notice
-            return
-        }
-        start(pending)
-    }
-
-    // The read starts once the notice has closed, so the first Keychain prompt never sits behind it.
-    private func keychainNoticeDidDismiss() {
-        let confirmed = confirmedNotice
-        awaitingNotice = nil
-        confirmedNotice = nil
-        if let confirmed {
-            start(confirmed)
-        }
+        start(PendingCollect(importer: importer, request: request))
     }
 
     private func start(_ pending: PendingCollect) {

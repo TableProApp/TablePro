@@ -30,11 +30,10 @@ struct ConnectionEditorPresentations: ViewModifier {
                     store.pluginDiagnostic = nil
                 }
             }
-            .sheet(item: $store.exportRequest) { request in
-                ConnectionExportOptionsSheet(connections: request.connections)
-            }
-            .pluginInstallPrompt(for: $store.pluginInstallConnection, type: \.type) { _ in
-                store.test()
+            .onChange(of: store.exportRequest?.id) { _ in
+                guard let request = store.exportRequest else { return }
+                store.exportRequest = nil
+                Task { await ConnectionExportFlow.run(request.connections, in: store.window) }
             }
             .alert(
                 retypeTitle,

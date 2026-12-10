@@ -12,17 +12,21 @@ internal enum ConnectionRecoveryAction: Equatable, Sendable {
     // A refused sign-in: the fix is in the connection, but a password asked for at each connect can just be typed again.
     case editSignIn
     case openLocalNetworkSettings
+    // A sign-in that expired or never happened: the provider's browser flow, then the connect again.
+    case signIn(ConnectionSignInKind)
 
     internal var title: String {
         switch self {
         case .installPlugin:
-            return String(localized: "Install Plugin…")
+            return String(localized: "Install Driver")
         case .openPluginSettings:
             return String(localized: "Open Plugin Settings")
         case .editConnection, .editSignIn:
             return String(localized: "Edit Connection…")
         case .openLocalNetworkSettings:
             return String(localized: "Open System Settings")
+        case .signIn:
+            return String(localized: "Sign In with Browser…")
         }
     }
 
@@ -34,6 +38,8 @@ internal enum ConnectionRecoveryAction: Equatable, Sendable {
             return "exclamationmark.triangle"
         case .openLocalNetworkSettings:
             return "network.badge.shield.half.filled"
+        case .signIn:
+            return "person.badge.key"
         }
     }
 
@@ -42,7 +48,7 @@ internal enum ConnectionRecoveryAction: Equatable, Sendable {
         switch self {
         case .openPluginSettings, .openLocalNetworkSettings, .editSignIn:
             return true
-        case .installPlugin, .editConnection:
+        case .installPlugin, .editConnection, .signIn:
             return false
         }
     }

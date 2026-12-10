@@ -72,16 +72,24 @@ internal enum ConnectConsent {
         for connection: DatabaseConnection,
         manager: DatabaseManager = .shared
     ) async -> Bool {
-        if case .live = manager.connectionState(connection.id) { return true }
+        await declined(for: connection, manager: manager) == nil
+    }
+
+    // The first question answered No, so the window can say what it did not do.
+    internal static func declined(
+        for connection: DatabaseConnection,
+        manager: DatabaseManager = .shared
+    ) async -> ConnectConsentKind? {
+        if case .live = manager.connectionState(connection.id) { return nil }
         // First, so the script approval's lifetime does not run down while these prompts are open.
-        guard await manager.localCredentialConsent.confirm(connection) else { return false }
-        guard await manager.envVarReferenceConsent.confirm(connection) else { return false }
+        guard await manager.localCredentialConsent.confirm(connection) else { return .localCredential }
+        guard await manager.envVarReferenceConsent.confirm(connection) else { return .envVarReferences }
         let scriptConsent = manager.preConnectScriptConsent
-        guard await scriptConsent.confirm(connection) else { return false }
+        guard await scriptConsent.confirm(connection) else { return .preConnectScript }
         guard await LoadableExtensionPrompt.confirmIfNeeded(for: connection) else {
             scriptConsent.withdrawApproval(for: connection.id)
-            return false
+            return .extensions
         }
-        return true
+        return nil
     }
 }

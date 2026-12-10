@@ -39,76 +39,51 @@ struct PluginDiagnosticSheet: View {
 
     private static let issuesURL = URL(string: "https://github.com/TableProApp/TablePro/issues")
 
+    // A failure with its fixes, on the sheet scaffold: the steps as a list, the details in the code well, Copy beside
+    // them, and Report Issue as the secondary way out.
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Label(item.diagnostic.title, systemImage: "exclamationmark.triangle.fill")
-                .font(.headline)
-                .foregroundStyle(.primary)
-
-            Text(item.diagnostic.message)
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if !item.diagnostic.suggestedActions.isEmpty {
-                Divider()
-                actionList
-            }
-
-            Divider()
-            diagnosticBlock
-
-            HStack {
-                Button(String(localized: "Copy Diagnostic Info")) {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(diagnosticText, forType: .string)
+        DialogScaffold(item.diagnostic.title, lead: item.diagnostic.message) {
+            VStack(alignment: .leading, spacing: 12) {
+                if !item.diagnostic.suggestedActions.isEmpty {
+                    actionList
                 }
-                if item.diagnostic.supportURL != nil || Self.issuesURL != nil {
-                    Button(String(localized: "Open Issue Tracker")) {
-                        let supportPage = item.diagnostic.supportURL.flatMap { WebPageOpener.page($0.absoluteString, scope: .https) }
-                        if let url = supportPage ?? Self.issuesURL {
-                            WebPageOpener.open(url, scope: .https)
-                        }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(String(localized: "Diagnostic Info"))
+                        .font(.headline)
+                    CodeWell(diagnosticText, font: .system(.callout, design: .monospaced))
+                        .accessibilityIdentifier("plugin-diagnostic-info")
+                }
+            }
+        } auxiliary: {
+            Button(String(localized: "Copy Diagnostic Info")) {
+                ClipboardService.shared.writeText(diagnosticText)
+            }
+            .secondaryActionStyle()
+        } actions: {
+            if item.diagnostic.supportURL != nil || Self.issuesURL != nil {
+                Button(String(localized: "Report Issue…")) {
+                    let supportPage = item.diagnostic.supportURL.flatMap { WebPageOpener.page($0.absoluteString, scope: .https) }
+                    if let url = supportPage ?? Self.issuesURL {
+                        WebPageOpener.open(url, scope: .https)
                     }
                 }
-                Spacer()
-                Button(String(localized: "Close"), action: onDismiss)
-                    .keyboardShortcut(.defaultAction)
+                .secondaryActionStyle()
             }
+            Button(String(localized: "Close"), action: onDismiss)
+                .primaryActionStyle()
+                .keyboardShortcut(.defaultAction)
         }
-        .padding(20)
-        .frame(width: 540)
+        .fittedSheet(minWidth: 460, idealWidth: 540)
     }
 
     private var actionList: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(String(localized: "Suggested Actions"))
-                .font(.subheadline.weight(.semibold))
-            ForEach(Array(item.diagnostic.suggestedActions.enumerated()), id: \.offset) { index, action in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(verbatim: "\(index + 1).")
-                        .foregroundStyle(.tertiary)
-                        .monospacedDigit()
-                    Text(action)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .font(.callout)
-            }
-        }
-    }
-
-    private var diagnosticBlock: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(String(localized: "Diagnostic Info"))
-                .font(.subheadline.weight(.semibold))
-            Text(diagnosticText)
-                .font(.system(.caption, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(nsColor: .textBackgroundColor))
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .textSelection(.enabled)
+            Text(String(localized: "Suggested Actions"))
+                .font(.headline)
+            ForEach(Array(item.diagnostic.suggestedActions.enumerated()), id: \.offset) { index, action in
+                Text(verbatim: "\(index + 1). \(action)")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

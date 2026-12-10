@@ -52,6 +52,20 @@ extension PluginManager {
         return .failedToLoad(pluginId: nil, pluginName: Self.registryDisplayName(of: databaseType), reason: nil)
     }
 
+    // The registry lists no size, so the release's own headers give it. Nil when the registry or the host is out of reach.
+    func driverDownloadSize(for databaseType: DatabaseType, registryClient: RegistryClient = .shared) async -> Int64? {
+        await registryClient.fetch(policy: .ifStale)
+        guard let registryPlugin = Self.registryPlugin(forTypeId: databaseType.pluginTypeId, in: registryClient.manifest),
+              let release = try? Self.newestRelease(of: registryPlugin),
+              let url = URL(string: release.url), url.scheme == "https" else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "HEAD"
+        guard let (_, response) = try? await registryClient.session.data(for: request),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              http.expectedContentLength > 0 else { return nil }
+        return http.expectedContentLength
+    }
+
     nonisolated static func registryDisplayName(of databaseType: DatabaseType) -> String {
         PluginMetadataRegistry.shared.snapshot(for: databaseType)?.displayName ?? databaseType.rawValue
     }

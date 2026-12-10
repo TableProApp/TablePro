@@ -32,7 +32,6 @@ enum WelcomeActiveSheet: Identifiable {
     /// leaves the sheet open with an error on Save rather than empty.
     case editGroup(ConnectionGroup)
     case importFile(URL)
-    case exportConnections([DatabaseConnection])
     case importFromApp
     case importFromAWS
     case projectFolderScan(URL)
@@ -48,7 +47,6 @@ enum WelcomeActiveSheet: Identifiable {
                 + request.movingConnectionIds.map(\.uuidString).joined(separator: ",")
         case .editGroup(let group): "editGroup-\(group.id.uuidString)"
         case .importFile(let u): "importFile-\(u.absoluteString)"
-        case .exportConnections: "exportConnections"
         case .importFromApp: "importFromApp"
         case .importFromAWS: "importFromAWS"
         case .projectFolderScan(let u): "projectFolderScan-\(u.absoluteString)"
@@ -147,7 +145,8 @@ final class WelcomeViewModel: ObservableObject {
     @Published var showDeleteGroupConfirmation = false
     @Published var groupToDelete: ConnectionGroup?
     @Published var activeSheet: WelcomeActiveSheet?
-    @Published var pluginInstallConnection: DatabaseConnection?
+    // Export runs through the save panel, not a sheet; the window presents it and clears this.
+    @Published var pendingExport: ConnectionExportRequest?
 
     @Published var libraryErrorMessage: String?
 
@@ -569,10 +568,6 @@ final class WelcomeViewModel: ObservableObject {
             activeSheet = .deeplinkImport(pendingImport)
             return
         }
-        if let pendingInstall = router.consumePendingPluginInstall() {
-            pluginInstallConnection = pendingInstall
-            return
-        }
         if let pendingError = router.consumePendingError() {
             presentConnectionFailure(pendingError.error, connection: pendingError.connection)
         }
@@ -691,10 +686,6 @@ final class WelcomeViewModel: ObservableObject {
         }
     }
 
-    func connectAfterInstall(_ connection: DatabaseConnection) {
-        connectToDatabase(connection)
-    }
-
     func connectToSharedConnection(_ shared: WelcomeSharedConnection) {
         Task {
             let connection = await signInReady(shared)
@@ -726,7 +717,7 @@ final class WelcomeViewModel: ObservableObject {
 
     func exportConnections(_ connectionsToExport: [DatabaseConnection]) {
         guard !connectionsToExport.isEmpty else { return }
-        activeSheet = .exportConnections(connectionsToExport)
+        pendingExport = ConnectionExportRequest(connections: connectionsToExport)
     }
 
     func importConnectionsFromApp() {
@@ -774,7 +765,6 @@ final class WelcomeViewModel: ObservableObject {
     var hasRoutedPresentation: Bool {
         activeSheet != nil
             || ConnectionEditorSheetController.isPresentingOnWelcome
-            || pluginInstallConnection != nil
             || pluginDiagnostic != nil
             || showConnectionError
             || showImportFilePanel
@@ -859,7 +849,6 @@ final class WelcomeViewModel: ObservableObject {
     internal enum ConnectErrorRoute: Equatable {
         case ignore
         case window
-        case pluginInstall
         case alert
     }
 
@@ -868,7 +857,6 @@ final class WelcomeViewModel: ObservableObject {
     internal static func route(for error: Error, isShownInWindow: Bool) -> ConnectErrorRoute {
         if error.isUserCancellation { return .ignore }
         if isShownInWindow { return .window }
-        if case PluginError.pluginNotInstalled = error { return .pluginInstall }
         return .alert
     }
 
@@ -878,9 +866,6 @@ final class WelcomeViewModel: ObservableObject {
             Self.logger.info("Connection attempt cancelled for \(connection.name, privacy: .private(mask: .hash))")
         case .window:
             Self.logger.info("Connect failed in its window: \(error.publicLogShape, privacy: .public)")
-        case .pluginInstall:
-            Self.logger.info("Plugin not installed for \(connection.type.rawValue, privacy: .public)")
-            pluginInstallConnection = connection
         case .alert:
             Self.logger.error("Failed to open the connection: \(error.publicLogShape, privacy: .public)")
             presentConnectionFailure(error, connection: connection)

@@ -6,6 +6,7 @@
 import AppKit
 import Foundation
 import os
+import SwiftUI
 import TableProConnectionLibrary
 
 /// The rail asks the window which connection it is showing rather than remembering one, so the
@@ -90,6 +91,22 @@ internal extension MainSplitViewController {
             } else {
                 cancelConnectionAttempt(for: connectionId)
             }
+        }
+    }
+
+    // What the connection on screen carries, from the activity area's status word: it describes this connection, not a
+    // choice, so it left the connection switcher.
+    func showConnectionActivity(from anchor: NSView) {
+        guard let workspace = workspaces.selected, let connection = workspace.connection else { return }
+        let connectionId = workspace.connectionId
+        let server = DatabaseManager.shared.activeSessions[connectionId]?.driver?.serverIdentity
+            .map(ServerIdentityPresentation.init)
+        PopoverPresenter.show(relativeTo: anchor.bounds, of: anchor, behavior: .transient) { _ in
+            ConnectionActivityDetails(
+                connection: connection,
+                status: ConnectionStatusResolver.status(of: workspace),
+                server: server
+            )
         }
     }
 
@@ -189,12 +206,83 @@ internal extension MainSplitViewController {
     }
 
     func performUnavailablePrimaryAction(_ reason: ConnectionUnavailableReason, for connectionId: UUID) {
-        guard case .actionRequired(_, let action) = reason else {
+        guard let workspace = workspaces.workspace(for: connectionId),
+              let connection = workspace.connection else { return }
+        switch reason {
+        case .declined(let kind) where ConnectionRecoveryPerformer.canEdit(connection):
+            WindowOpener.shared.openConnectionForm(editing: connectionId, facet: .named(kind.settingsFacet))
+        case .actionRequired(_, .installPlugin):
+            installDriver(for: workspace)
+        case .actionRequired(_, .signIn):
+            signIn(for: workspace)
+        case .actionRequired(_, let action):
+            ConnectionRecoveryPerformer.perform(action, for: connection)
+        default:
             reconnectWorkspace(connectionId)
+        }
+    }
+
+    // Asked in the pane, never on its own: the person sees the size, then the progress and Cancel in the same place.
+    private func installDriver(for workspace: ConnectionWorkspace) {
+        guard let connection = workspace.connection else { return }
+        let connectionId = workspace.connectionId
+        let driverName = PluginManager.registryDisplayName(of: connection.type)
+        workspace.paneActivity.installDriver(for: connection.type, driverName: driverName) { [weak self, weak workspace] outcome in
+            guard let self, let workspace, self.isStillAsking(workspace) else { return }
+            switch outcome {
+            case .finished:
+                self.reconnectWorkspace(connectionId)
+            case .cancelled:
+                break
+            case .failed(let error):
+                let info = ConnectionFailureClassifier.info(for: error)
+                self.transition(to: .unavailable(.actionRequired(ConnectionFailureInfo(
+                    title: String(format: String(localized: "Couldn't Install the %@ Driver"), driverName),
+                    message: info.message,
+                    failureReason: info.failureReason,
+                    recoverySuggestion: info.recoverySuggestion
+                ), .installPlugin)), for: connectionId)
+            }
+        }
+    }
+
+    // The pane's work lands only on the workspace that asked, still on its question: a closed and reopened connection
+    // is a new workspace, and one a newer attempt moved on is no longer asking.
+    private func isStillAsking(_ workspace: ConnectionWorkspace) -> Bool {
+        guard workspaces.workspace(for: workspace.connectionId) === workspace,
+              case .unavailable(.actionRequired) = workspace.phase else { return false }
+        return true
+    }
+
+    private func signIn(for workspace: ConnectionWorkspace) {
+        guard let pending = workspace.pendingSignIn else {
+            reconnectWorkspace(workspace.connectionId)
             return
         }
-        guard let connection = workspaces.workspace(for: connectionId)?.connection else { return }
-        ConnectionRecoveryPerformer.perform(action, for: connection)
+        let connectionId = workspace.connectionId
+        workspace.paneActivity.signIn(
+            pending.provider,
+            error: pending.error,
+            fields: pending.fields,
+            window: view.window
+        ) { [weak self, weak workspace] outcome in
+            guard let self, let workspace, self.isStillAsking(workspace) else { return }
+            switch outcome {
+            case .finished:
+                workspace.pendingSignIn = nil
+                self.reconnectWorkspace(connectionId)
+            case .cancelled:
+                break
+            case .failed(let error):
+                let info = ConnectionFailureClassifier.info(for: error)
+                self.transition(to: .unavailable(.actionRequired(ConnectionFailureInfo(
+                    title: pending.provider.failureTitle,
+                    message: info.message,
+                    failureReason: info.failureReason,
+                    recoverySuggestion: info.recoverySuggestion
+                ), .signIn(pending.provider.kind))), for: connectionId)
+            }
+        }
     }
 
     private func connect(_ connection: DatabaseConnection, cancellingPrevious: Bool, adoptsSSHProfileEdits: Bool) {
@@ -207,8 +295,8 @@ internal extension MainSplitViewController {
         )
 
         Task { [weak self] in
-            guard await ConnectConsent.confirmIfNeeded(for: connection) else {
-                self?.finishAttempt(token, for: connection.id, outcome: .cancelled)
+            if let declined = await ConnectConsent.declined(for: connection) {
+                self?.finishAttempt(token, for: connection.id, outcome: .declined(declined))
                 return
             }
             if cancellingPrevious {
@@ -221,7 +309,8 @@ internal extension MainSplitViewController {
                 Self.connectionLogger.error(
                     "Connect failed for \(connection.id, privacy: .public): \(error.publicLogShape, privacy: .public)"
                 )
-                if await self?.offerSignInAndReconnect(for: connection, error: error) == true {
+                if let outcome = self?.signInOutcome(for: connection, error: error, token: token) {
+                    self?.finishAttempt(token, for: connection.id, outcome: outcome)
                     return
                 }
                 self?.finishAttempt(
@@ -236,33 +325,28 @@ internal extension MainSplitViewController {
         }
     }
 
-    /// A connect that outlives the workspace it was started for has nothing to report to. The
-    /// registry entry going away is the generation check: writing a phase back here would
-    /// resurrect a connection the user already closed.
-    /// A connect that failed only because a sign-in expired is recoverable, so offer it here rather
-    /// than leaving the user on an error screen whose only button repeats the same failure.
-    ///
-    /// Returns true when a sign-in succeeded and a fresh attempt has started. The caller then skips
-    /// `finishAttempt`, because `reconnectWorkspace` has already issued a new attempt token and this
-    /// one is no longer current. Declining returns false and falls through to the normal failure.
-    private func offerSignInAndReconnect(for connection: DatabaseConnection, error: Error) async -> Bool {
-        guard let provider = ConnectionSignInRegistry.provider(
-            for: error,
-            fields: connection.additionalFields
-        ) else {
-            return false
+    // An expired sign-in is a question the pane asks, with the provider's browser flow as its button.
+    private func signInOutcome(for connection: DatabaseConnection, error: Error, token: UUID) -> ConnectionAttemptOutcome? {
+        guard let provider = ConnectionSignInRegistry.provider(for: error, fields: connection.additionalFields) else {
+            return nil
         }
-        let signedIn = await ConnectionSignInPrompt.offer(
-            provider,
-            for: error,
-            fields: ConnectionSignInRegistry.fields(for: connection),
-            window: view.window
+        let fields = ConnectionSignInRegistry.fields(for: connection)
+        // A late failure from an attempt a newer one replaced leaves the newer one's sign-in alone.
+        guard let workspace = workspaces.workspace(for: connection.id), workspace.attemptToken == token else {
+            return .actionRequired(ConnectionFailureInfo(title: provider.title, message: provider.message(fields)), .signIn(provider.kind))
+        }
+        workspace.pendingSignIn = PendingSignIn(
+            provider: provider,
+            error: error,
+            fields: fields
         )
-        guard signedIn else { return false }
-        reconnectWorkspace(connection.id)
-        return true
+        return .actionRequired(
+            ConnectionFailureInfo(title: provider.title, message: provider.message(fields)),
+            .signIn(provider.kind)
+        )
     }
 
+    // The workspace going away is the generation check: writing a phase back would resurrect a closed connection.
     func finishAttempt(_ token: UUID, for connectionId: UUID, outcome: ConnectionAttemptOutcome?) {
         guard let workspace = workspaces.workspace(for: connectionId) else { return }
         let isCurrentAttempt = workspace.attemptToken == token

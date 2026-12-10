@@ -82,6 +82,48 @@ final class TagStorageTests: XCTestCase {
         XCTAssertEqual(storage.loadTags().filter { $0.name.lowercased() == "staging" }.count, 1)
     }
 
+    func testRenamingATagKeepsItsIdAndLowercasesTheName() throws {
+        let tag = customTag
+        try storage.addTag(tag)
+
+        try storage.updateTag(tag.id) { $0.name = "  Release  " }
+
+        XCTAssertEqual(storage.loadTags().first { $0.id == tag.id }?.name, "release")
+        XCTAssertEqual(changeCount, 2)
+    }
+
+    func testRenamingOntoAnotherTagsNameIsRefused() throws {
+        let tag = customTag
+        try storage.addTag(tag)
+        try storage.addTag(ConnectionTag(name: "release", color: .green))
+
+        XCTAssertThrowsError(try storage.updateTag(tag.id) { $0.name = "RELEASE" }) { error in
+            XCTAssertEqual(error as? TagStorageError, .duplicateName("release"))
+        }
+        XCTAssertEqual(storage.loadTags().first { $0.id == tag.id }?.name, tag.name)
+    }
+
+    func testRecoloringATagWritesOnlyThatTag() throws {
+        let tag = customTag
+        try storage.addTag(tag)
+        let before = storage.loadTags()
+
+        try storage.updateTag(tag.id) { $0.color = .purple }
+
+        let after = storage.loadTags()
+        XCTAssertEqual(after.first { $0.id == tag.id }?.color, .purple)
+        XCTAssertEqual(after.filter { $0.id != tag.id }, before.filter { $0.id != tag.id })
+    }
+
+    func testAnUnchangedUpdateAnnouncesNothing() throws {
+        let tag = customTag
+        try storage.addTag(tag)
+
+        try storage.updateTag(tag.id) { $0.name = tag.name }
+
+        XCTAssertEqual(changeCount, 1)
+    }
+
     func testAddingATagAnnouncesTheChange() throws {
         try storage.addTag(customTag)
 

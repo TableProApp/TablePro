@@ -806,6 +806,8 @@ internal final class MainSplitViewController: NSSplitViewController {
             ConnectionUnavailableView(
                 connection: connection,
                 reason: reason,
+                canEditConnection: ConnectionRecoveryPerformer.canEdit(connection),
+                activity: workspace.paneActivity,
                 onPrimaryAction: { [weak self] in
                     self?.performUnavailablePrimaryAction(reason, for: connectionId)
                 },

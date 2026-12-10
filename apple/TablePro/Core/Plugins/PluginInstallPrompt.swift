@@ -6,13 +6,14 @@ import os
 internal enum PluginInstallPrompt {
     nonisolated private static let logger = Logger(subsystem: "com.TablePro", category: "PluginInstallPrompt")
 
-    internal typealias Install = PluginInstallProgressPresenter.Install
+    internal typealias Install = @MainActor @Sendable (_ onBegin: @MainActor (_ pluginId: String) -> Void) async throws -> Void
 
     // Only asks: a sheet that offers the format runs the install in place, so no panel opens on top of it.
     internal static func confirmInstall(_ format: InstallableExportFormat, window: NSWindow?) async -> Bool {
-        await confirm(
-            title: String(format: String(localized: "Install the %@ plugin?"), format.displayName),
+        await AlertHelper.confirm(
+            title: String(format: String(localized: "%@ Plugin Not Installed"), format.displayName),
             message: String(localized: "TablePro writes this format with a plugin it downloads from the plugin registry."),
+            confirmButton: String(localized: "Install Plugin"),
             window: window
         )
     }
@@ -21,41 +22,6 @@ internal enum PluginInstallPrompt {
         { onBegin in
             try await PluginManager.shared.installMissingExportFormat(format, onBegin: onBegin)
         }
-    }
-
-    internal static func ensureInstalled(for type: DatabaseType, opening url: URL) async -> Bool {
-        // A Finder open is routed before eager-path plugins register, so asking first offers one the user has.
-        if !PluginManager.shared.isDriverInstalled(for: type) {
-            await PluginManager.shared.waitForInitialLoad()
-        }
-        guard !PluginManager.shared.isDriverInstalled(for: type) else { return true }
-        // A bundled driver that did not load is disabled or damaged; the connect attempt reports which.
-        guard type.isDownloadablePlugin else { return true }
-
-        let displayName = PluginMetadataRegistry.shared.snapshot(for: type)?.displayName ?? type.rawValue
-        return await confirmAndRun(
-            pluginName: displayName,
-            title: String(
-                format: String(localized: "Install the %@ plugin to open “%@”?"),
-                displayName,
-                url.lastPathComponent
-            ),
-            message: String(localized: "TablePro reads this file with a driver it downloads from the plugin registry."),
-            window: nil
-        ) { onBegin in
-            try await PluginManager.shared.installMissingPlugin(for: type, onBegin: onBegin)
-        }
-    }
-
-    internal static func run(pluginName: String, window: NSWindow?, _ install: @escaping Install) async -> Bool {
-        do {
-            try await PluginInstallProgressPresenter.run(pluginName: pluginName, window: window, install)
-        } catch {
-            reportFailure(error, pluginName: pluginName, window: window)
-            return false
-        }
-        logger.info("Installed the \(pluginName, privacy: .public) plugin")
-        return true
     }
 
     // The caller shows `progress` as its sheet's root. `onEnd` takes it down before a failure alert goes on that sheet.
@@ -89,32 +55,37 @@ internal enum PluginInstallPrompt {
             window: window
         )
     }
+}
 
-    private static func confirm(title: String, message: String, window: NSWindow?) async -> Bool {
-        await AlertHelper.confirm(
-            title: title,
-            message: message,
-            confirmButton: String(localized: "Install"),
-            window: window
-        )
+internal struct PluginInstallDisplay: Equatable {
+    let message: String
+    let fraction: Double?
+    let canCancel: Bool
+
+    static func make(pluginName: String, phase: PluginInstallTracker.Phase?) -> PluginInstallDisplay {
+        switch phase {
+        case .downloading(let fraction):
+            return PluginInstallDisplay(message: downloadingMessage(pluginName), fraction: fraction, canCancel: true)
+        case .installing, .completed:
+            return PluginInstallDisplay(
+                message: String(format: String(localized: "Installing the %@ plugin…"), pluginName),
+                fraction: nil,
+                canCancel: false
+            )
+        case .failed, .none:
+            return PluginInstallDisplay(message: downloadingMessage(pluginName), fraction: nil, canCancel: true)
+        }
     }
 
-    private static func confirmAndRun(
-        pluginName: String,
-        title: String,
-        message: String,
-        window: NSWindow?,
-        install: @escaping Install
-    ) async -> Bool {
-        guard await confirm(title: title, message: message, window: window) else { return false }
-        return await run(pluginName: pluginName, window: window, install)
+    private static func downloadingMessage(_ pluginName: String) -> String {
+        String(format: String(localized: "Downloading the %@ plugin…"), pluginName)
     }
 }
 
 // An install shown inside the caller's own sheet, with the panel presenter's tracker entry, cancel and errors.
 @MainActor
 internal final class PluginInstallRun: ObservableObject {
-    @Published internal private(set) var display: PluginInstallProgressPresenter.Display
+    @Published internal private(set) var display: PluginInstallDisplay
     @Published internal private(set) var didCancel = false
     internal let pluginName: String
     private let tracker: PluginInstallTracker

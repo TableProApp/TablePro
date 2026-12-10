@@ -408,10 +408,7 @@ internal final class TabRouter {
             return
         }
 
-        guard await PluginInstallPrompt.ensureInstalled(for: type, opening: url) else {
-            throw TabRouterError.userCancelled
-        }
-
+        // A driver this Mac lacks is asked for in the window's pane, as on every other connect.
         guard FileManager.default.fileExists(atPath: filePath) else {
             throw TabRouterError.fileNoLongerExists(url)
         }

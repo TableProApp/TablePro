@@ -11,31 +11,25 @@ enum EntraSignInService {
         return entraError.needsSignIn
     }
 
-    // Microsoft's verification URL is bare and expects the code typed in, so the code goes on the pasteboard too.
+    // The code shows in a sheet until the sign-in finishes; Cancel there ends the wait.
+    @MainActor
     static func signIn(fields: [String: String], window: NSWindow?) async throws {
-        try await EntraCredentialResolver.shared.signIn(
-            fields: fields,
-            presentCode: { url, userCode in
-                Task { @MainActor in
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(userCode, forType: .string)
-                    WebPageOpener.open(url, scope: .https)
-                    AlertHelper.showInfoSheet(
-                        title: String(localized: "Finish Signing In"),
-                        message: String(
-                            format: String(
-                                localized: """
-                                Enter the code %@ in the browser to finish signing in to \
-                                Microsoft Entra ID. The code is on your clipboard.
-                                """
-                            ),
-                            userCode
-                        ),
-                        window: window
-                    )
+        let presenter = EntraDeviceCodePresenter()
+        defer { presenter.close() }
+        let work = Task { @MainActor in
+            try await EntraCredentialResolver.shared.signIn(
+                fields: fields,
+                presentCode: { url, userCode in
+                    Task { @MainActor in presenter.show(url: url, code: userCode, parent: window) }
                 }
-            }
-        )
+            )
+        }
+        presenter.onCancel = { work.cancel() }
+        try await withTaskCancellationHandler {
+            try await work.value
+        } onCancel: {
+            work.cancel()
+        }
     }
 
     static func signOut(fields: [String: String]) async {
