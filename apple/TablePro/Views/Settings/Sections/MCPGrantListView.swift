@@ -7,51 +7,61 @@ struct MCPGrantListView: View {
     let approval: MCPConnectionApproval
 
     @State private var isConfirmingForgetAll = false
+    @State private var selection: MCPConnectionGrant.ID?
 
     var body: some View {
-        Form {
+        SettingsListPage(identifier: SettingsPage.mcpApprovals.pageIdentifier) {
             if approval != .oncePerConnection {
-                Section {
-                    SettingsHelpRow(String(
-                        format: String(localized: "Approval is set to “%@”, so these approvals are not used now. They apply again if you choose Ask Once for Each Connection."),
-                        approval.displayName
-                    ))
+                NoticeLabel(String(
+                    format: String(localized: "Approval is set to “%@”, so these approvals are not used now. They apply again if you choose Ask Once for Each Connection."),
+                    approval.displayName
+                ), severity: .info)
+            }
+        } content: {
+            List(selection: $selection) {
+                ForEach(model.grants) { grant in
+                    row(grant)
+                        .tag(grant.id)
                 }
             }
-
-            Section {
-                if model.grants.isEmpty {
-                    if model.hasLoadedGrants {
-                        Text("No approved connections. A connection a client may reach without asking again appears here.")
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    ForEach(model.grants) { grant in
-                        row(grant)
-                    }
-                }
-            } footer: {
+            .onDeleteCommand {
+                guard let grant = model.grants.first(where: { $0.id == selection }) else { return }
+                forget(grant)
+            }
+        } emptyState: {
+            if model.grants.isEmpty, model.hasLoadedGrants {
+                UnavailableStateView(
+                    String(localized: "No Approved Connections"),
+                    systemImage: "checkmark.shield",
+                    description: Text(String(localized: "A connection a client may reach without asking again shows here."))
+                )
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("mcp-grants-empty")
+            }
+        } bar: {
+            SettingsListBar {
+                EmptyView()
+            } trailing: {
                 if !model.grants.isEmpty {
-                    SettingsSectionActions {
-                        Button(String(localized: "Forget All…"), role: .destructive) {
-                            isConfirmingForgetAll = true
-                        }
-                        .accessibilityIdentifier("mcp-grants-forget-all")
+                    Button(String(localized: "Forget All…")) {
+                        isConfirmingForgetAll = true
                     }
+                    .accessibilityIdentifier("mcp-grants-forget-all")
                 }
             }
         }
-        .formStyle(.grouped)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(SettingsPage.mcpApprovals.pageIdentifier)
-        .alert(String(localized: "Forget All Approvals?"), isPresented: $isConfirmingForgetAll) {
-            Button(String(localized: "Forget All"), role: .destructive) {
-                Task { await model.forgetEveryGrant() }
-            }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: {
-            Text("Clients ask again the next time they reach a connection.")
-        }
+        .messageAlert(Binding(
+            get: {
+                guard isConfirmingForgetAll else { return nil }
+                return .command(
+                    String(localized: "Forget All Approvals?"),
+                    message: String(localized: "Clients ask again the next time they reach a connection."),
+                    verb: String(localized: "Forget All"),
+                    id: "mcp-grants-forget-all"
+                ) { Task { await model.forgetEveryGrant() } }
+            },
+            set: { if $0 == nil { isConfirmingForgetAll = false } }
+        ))
     }
 
     private func row(_ grant: MCPConnectionGrant) -> some View {

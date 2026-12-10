@@ -32,7 +32,8 @@ internal struct QueryLinkApprovalView: View {
             lead: String(
                 format: String(localized: "A link wants to open this query on “%@”. It opens in the editor and does not run."),
                 connectionName
-            )
+            ),
+            fillsHeight: false
         ) {
             SQLStatementPreview(prepared: prepared, databaseType: databaseType)
                 .statementPreviewHeight(for: statements, width: Self.width - 2 * SQLReviewSheet.contentPadding)

@@ -212,14 +212,14 @@ internal final class ResetKeysModel: ObservableObject {
     }
 
     func cancel(_ reset: PendingResetInfo) async {
-        await perform(.cancelling, failureTitle: String(localized: "Couldn't Cancel the Reset")) { [service] in
+        await perform(.cancelling, failureTitle: String(localized: "Couldn't Stop the Reset")) { [service] in
             try await service.cancelReset(reset: reset.reset, recoveryKey: nil)
         }
     }
 
     @discardableResult
     func cancel(_ reset: PendingResetInfo, recoveryKey: String) async -> Bool {
-        await perform(.cancelling, failureTitle: String(localized: "Couldn't Cancel the Reset")) { [service] in
+        await perform(.cancelling, failureTitle: String(localized: "Couldn't Stop the Reset")) { [service] in
             try await service.cancelReset(reset: reset.reset, recoveryKey: recoveryKey)
         }
     }

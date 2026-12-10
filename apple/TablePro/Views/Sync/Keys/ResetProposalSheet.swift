@@ -51,7 +51,7 @@ internal struct ResetProposalSheet: View {
             footer
                 .padding(16)
         }
-        .frame(width: 520)
+        .fittedSheet(minWidth: 460, idealWidth: 520)
         .interactiveDismissDisabled(proposal.phase == .preparing || proposal.phase == .submitting)
         .task { await proposal.readTeams() }
         .onDisappear {
@@ -110,14 +110,14 @@ private struct ResetExplainStep: View {
             switch kind {
             case .keepScopeKeys:
                 Text("Reset Your Keys")
-                    .font(.headline)
+                    .font(.title2.bold())
                 paragraph(String(localized: "Use this when you lost your recovery key and this Mac still has your keys. You get a new recovery key now."))
                 paragraph(String(localized: "The reset waits 7 days. Any of your devices, or your old recovery key if you find it, can cancel it in that time."))
                 paragraph(String(localized: "Then your other devices sign out and join again from this Mac. Your passwords and query history stay."))
                 paragraph(String(localized: "Teammates see that your keys changed. An owner or admin of each team confirms you again before you get its passwords."))
             case .startEmpty:
                 Text("Reset Your Keys and Start Empty")
-                    .font(.headline)
+                    .font(.title2.bold())
                 NoticeLabel(String(localized: "Use this only when you have no other device and no recovery key."))
                 paragraph(String(localized: "You confirm it's you with your passkey first. Then you get a new recovery key."))
                 paragraph(String(localized: "The reset waits 7 days. Your other devices, or your recovery key if you find it, can cancel it in that time."))
@@ -145,7 +145,7 @@ private struct ResetRecoveryKeyStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Your New Recovery Key")
-                .font(.headline)
+                .font(.title2.bold())
             Text("Write it down or save it in your password manager. TablePro shows it only this once, and without it a lost device means another reset.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -160,7 +160,7 @@ private struct ResetTypeBackStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Check Your Recovery Key")
-                .font(.headline)
+                .font(.title2.bold())
             Text("Type two of its groups from what you saved, so you know the copy is right.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -209,7 +209,7 @@ private struct ResetProposedStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Reset Asked For")
-                .font(.headline)
+                .font(.title2.bold())
             if let proposed {
                 Text(String(
                     format: String(localized: """

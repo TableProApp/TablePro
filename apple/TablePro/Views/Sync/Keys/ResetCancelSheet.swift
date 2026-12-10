@@ -16,10 +16,12 @@ internal struct ResetCancelSheet: View {
     @State private var recoveryKey = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        AccountKeysSheetLayout(
+            title: String(localized: "Stop the Reset with Your Recovery Key"),
+            message: nil,
+            identifier: "reset-cancel-sheet"
+        ) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Cancel the Reset with Your Recovery Key")
-                    .font(.headline)
                 Text("Type your recovery key. Hyphens and spaces don't matter.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -28,25 +30,18 @@ internal struct ResetCancelSheet: View {
                     .autocorrectionDisabled()
                     .disabled(model.work != nil)
             }
-            .padding(20)
-
-            Divider()
-
-            DialogFooter {
-                Button(String(localized: "Close"), role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button(String(localized: "Cancel Reset")) {
-                    Task {
-                        let key = recoveryKey
-                        recoveryKey = ""
-                        if await model.cancel(reset, recoveryKey: key) { dismiss() }
-                    }
+        } actions: {
+            Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
+                .keyboardShortcut(.cancelAction)
+            Button(String(localized: "Stop Reset")) {
+                Task {
+                    let key = recoveryKey
+                    recoveryKey = ""
+                    if await model.cancel(reset, recoveryKey: key) { dismiss() }
                 }
-                .keyboardShortcut(.defaultAction)
-                .disabled(recoveryKey.trimmingCharacters(in: .whitespaces).isEmpty || model.work != nil)
             }
-            .padding(16)
+            .keyboardShortcut(.defaultAction)
+            .disabled(recoveryKey.trimmingCharacters(in: .whitespaces).isEmpty || model.work != nil)
         }
-        .frame(width: 460)
     }
 }

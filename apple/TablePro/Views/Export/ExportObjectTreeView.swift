@@ -369,8 +369,7 @@ internal final class ExportObjectTreeCoordinator: NSObject, NSOutlineViewDataSou
             return AnyView(
                 ExportTreeContainerRow(
                     title: databases.first(where: { $0.id == databaseID })?.title ?? "",
-                    iconName: "cylinder",
-                    iconColor: .blue,
+                    iconName: ObjectKind.database.symbolName,
                     state: containerState(for: node),
                     toggle: { [weak self] in self?.toggleContainer(node) }
                 )
@@ -381,7 +380,6 @@ internal final class ExportObjectTreeCoordinator: NSObject, NSOutlineViewDataSou
                 ExportTreeContainerRow(
                     title: ExportObjectKindLabel.title(for: objectKind),
                     iconName: ExportObjectKindLabel.systemImage(for: objectKind),
-                    iconColor: ExportObjectKindPresentation.iconColor(for: objectKind),
                     state: containerState(for: node),
                     toggle: { [weak self] in self?.toggleContainer(node) }
                 )

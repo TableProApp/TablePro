@@ -16,6 +16,7 @@ internal struct WelcomeNotice: Equatable {
         case approvals
         case whatsNew
         case damagedStore
+        case teamLibraryPublish
     }
 
     internal let kind: Kind
@@ -53,6 +54,7 @@ internal struct WelcomeNoticeArea: View {
     @ObservedObject private var approvals = SyncApprovalsModel.shared
     @ObservedObject private var conflicts = TeamLibrary.shared.conflicts
     @ObservedObject private var damagedStores = DamagedStoreNotice.shared
+    @ObservedObject private var teamLibraryPublish = TeamLibraryPublishNotice.shared
     let resolveConflicts: @MainActor @Sendable () -> Void
 
     // Captured once: the same appearance that reads the stored value overwrites it.
@@ -79,7 +81,15 @@ internal struct WelcomeNoticeArea: View {
     }
 
     private var current: WelcomeNotice? {
-        WelcomeNotices.first(of: [damagedStore, license, sync, syncKeys, conflictsNotice, approvalsNotice, whatsNew])
+        WelcomeNotices.first(of: [
+            damagedStore, license, sync, syncKeys, conflictsNotice, approvalsNotice, teamLibraryPublishNotice, whatsNew,
+        ])
+    }
+
+    private var teamLibraryPublishNotice: WelcomeNotice? {
+        teamLibraryPublish.message.map {
+            WelcomeNotice(kind: .teamLibraryPublish, severity: .info, message: $0.title, detail: $0.text)
+        }
     }
 
     private var damagedStore: WelcomeNotice? {
@@ -93,6 +103,8 @@ internal struct WelcomeNoticeArea: View {
         switch notice.kind {
         case .whatsNew:
             return { showsWhatsNew = false }
+        case .teamLibraryPublish:
+            return { teamLibraryPublish.message = nil }
         case .damagedStore:
             guard let entry = damagedStores.entries.first else { return nil }
             return { damagedStores.dismiss(entry) }
@@ -183,6 +195,8 @@ internal struct WelcomeNoticeArea: View {
             return [PaneAction(String(localized: "Show in Finder"), identifier: "welcome-notice-damaged-store") {
                 damagedStores.showInFinder(entry)
             }]
+        case .teamLibraryPublish:
+            return []
         }
     }
 

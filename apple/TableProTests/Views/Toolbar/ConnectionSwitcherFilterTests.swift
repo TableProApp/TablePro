@@ -431,7 +431,7 @@ struct ConnectionSwitcherSectionsTests {
             isFiltering: false
         )
 
-        #expect(titles(sections).last == "ONE / TWO / THREE / FOUR / FIVE")
+        #expect(titles(sections).last == "One / Two / Three / Four / Five")
     }
 
     /// A search is a lookup rather than a browse: one match in each of eight groups would otherwise

@@ -35,18 +35,13 @@ final class DataFileWindowController: NSWindowController, NSWindowDelegate, NSTo
     private let windowBackdrop: ThemeWindowBackdrop
 
     init(document: DataFileDocument) {
-        let window = ContentWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1_100, height: 680),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
+        let window = SecondaryWindowShell.makeWindow(
+            identifier: WindowIdentifier.dataFile,
+            size: NSSize(width: 1_100, height: 680),
+            minSize: NSSize(width: 560, height: 360)
         )
-        window.minSize = NSSize(width: 560, height: 360)
         window.tabbingIdentifier = Self.tabbingIdentifier
-        window.titleVisibility = .visible
-        window.isReleasedWhenClosed = false
         window.isRestorable = false
-        window.identifier = NSUserInterfaceItemIdentifier(WindowIdentifier.dataFile)
 
         splitController = DataFileSplitViewController(document: document)
         dataFileDocument = document
@@ -74,7 +69,6 @@ final class DataFileWindowController: NSWindowController, NSWindowDelegate, NSTo
         toolbar.allowsUserCustomization = false
         toolbar.autosavesConfiguration = false
         window.toolbar = toolbar
-        window.toolbarStyle = .unified
 
         document.controller.$filterState
             .map(\.quickSearchText)

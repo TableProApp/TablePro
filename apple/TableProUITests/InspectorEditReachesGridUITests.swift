@@ -28,16 +28,19 @@ final class InspectorEditReachesGridUITests: UITestCase {
             (jsonField.value as? String)?.contains("\"seats\"") == true,
             "The JSON editor must hold row 1's payload"
         )
+        // The field holds JSON that does not parse rather than staging it (#4960), so the edit is a number, which
+        // parses after every keystroke.
         jsonField.click()
-        app.typeText("ZZTOP")
+        app.typeKey("a", modifierFlags: .command)
+        app.typeText("7531")
 
         // The grid holding the text means the edit made the round trip through the store that used to undo it.
         XCTAssertTrue(
-            waitForPredicate(timeout: 30) { grid.value(row: 1, column: 3)?.contains("ZZTOP") == true },
+            waitForPredicate(timeout: 30) { grid.value(row: 1, column: 3)?.contains("7531") == true },
             "Text typed in the JSON field must reach the grid cell"
         )
         XCTAssertTrue(
-            (jsonField.value as? String)?.contains("ZZTOP") == true,
+            (jsonField.value as? String)?.contains("7531") == true,
             "The JSON field must keep what was typed, it holds '\(jsonField.value as? String ?? "nil")'"
         )
     }

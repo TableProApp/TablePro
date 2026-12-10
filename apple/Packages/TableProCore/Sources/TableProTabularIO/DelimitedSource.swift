@@ -42,6 +42,22 @@ public struct DelimitedSource: TabularSource {
         index.range(ofRow: row)
     }
 
+    // The rows `raggedRowCount` counts: a field count other than the first row's.
+    public func raggedRows(in rows: Range<Int>) -> [Int] {
+        let reader = DelimitedFieldReader(dialect: dialect)
+        let reference = fieldCountOfFirstRow
+        var ragged: [Int] = []
+        bytes.withUnsafeBytes { raw in
+            guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return }
+            var scratch: [UInt8] = []
+            for row in rows.clamped(to: 0..<rowCount)
+                where reader.fieldCount(in: base, range: index.range(ofRow: row), scratch: &scratch) != reference {
+                ragged.append(row)
+            }
+        }
+        return ragged
+    }
+
     public func withDialect(_ newDialect: DelimitedDialect) -> DelimitedSource {
         DelimitedSource(
             bytes: bytes,

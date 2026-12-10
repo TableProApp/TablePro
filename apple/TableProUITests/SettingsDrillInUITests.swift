@@ -29,7 +29,7 @@ final class SettingsDrillInUITests: UITestCase {
         Drill("connections", "Connections", page: "ssh-profiles", title: "SSH Profiles", leaf: .hittable("add-ssh-profile")),
         Drill("connections", "Connections", page: "linked-folders", title: "Linked Folders", leaf: .hittable("linked-folders-add-button")),
         // A new sandbox trusts no link, so Forget All has nothing to forget.
-        Drill("connections", "Connections", page: "trusted-links", title: "Trusted Links", leaf: .disabled("trusted-links-forget-all-button")),
+        Drill("connections", "Connections", page: "trusted-links", title: "Trusted Links", leaf: .present("trusted-links-empty")),
         Drill("data", "Data", page: "filters", title: "Filters"),
         Drill("data", "Data", page: "query-history", title: "Query History"),
         Drill("data", "Data", page: "data-rewind", title: "Data Rewind"),

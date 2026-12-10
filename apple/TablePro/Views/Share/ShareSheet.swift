@@ -18,35 +18,24 @@ internal struct ShareSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Text(model.isResult ? String(localized: "Share Result") : String(localized: "Share Query"))
-                .font(.headline)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 14)
-                .accessibilityAddTraits(.isHeader)
-
-            Divider()
-
+        DialogScaffold(model.isResult ? String(localized: "Share Result") : String(localized: "Share Query")) {
             content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            Divider()
-
-            DialogFooter {
-                // A longer translation of the usage line stacks the link under it rather than cutting the line short.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { footerUsage; plansLink }
-                    VStack(alignment: .leading, spacing: 2) { footerUsage; plansLink }
-                }
-                .font(.callout)
-            } actions: {
-                actions
+        } auxiliary: {
+            // A longer translation of the usage line stacks the link under it rather than cutting the line short.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { footerUsage; plansLink }
+                VStack(alignment: .leading, spacing: 2) { footerUsage; plansLink }
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
+            .font(.callout)
+        } actions: {
+            actions
         }
-        .frame(width: 560, height: model.isResult ? 640 : 480)
+        .fittedSheet(
+            minWidth: 520,
+            idealWidth: 560,
+            minHeight: model.isResult ? 560 : 360,
+            idealHeight: model.isResult ? 640 : 440
+        )
         .interactiveDismissDisabled(model.isCreating)
         // Done and Close carry Return, so Esc closes these two through the window.
         .onExitCommand {
@@ -57,23 +46,18 @@ internal struct ShareSheet: View {
         }
         .task { await model.load() }
         .onDisappear { model.close() }
-        .alert(
-            revokeTitle,
-            isPresented: Binding(get: { linkToRevoke != nil }, set: { if !$0 { linkToRevoke = nil } }),
-            presenting: linkToRevoke
-        ) { link in
-            Button(String(localized: "Revoke"), role: .destructive) {
-                Task { await model.revoke(link) }
-            }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { _ in
-            Text("Anyone with the link can no longer open it. This can't be undone.")
-        }
-    }
-
-    private var revokeTitle: String {
-        let title = linkToRevoke.map(LiveLinkRow.displayTitle) ?? ""
-        return String(format: String(localized: "Revoke “%@”?"), title)
+        .messageAlert(Binding(
+            get: {
+                guard let link = linkToRevoke else { return nil }
+                return .command(
+                    String(format: String(localized: "Revoke “%@”?"), LiveLinkRow.displayTitle(link)),
+                    message: String(localized: "Anyone with the link can no longer open it. This can't be undone."),
+                    verb: String(localized: "Revoke"),
+                    id: "share-revoke-\(link.id)"
+                ) { Task { await model.revoke(link) } }
+            },
+            set: { if $0 == nil { linkToRevoke = nil } }
+        ))
     }
 
     // MARK: - Content
@@ -82,10 +66,11 @@ internal struct ShareSheet: View {
     private var content: some View {
         switch model.phase {
         case .signedOut:
-            message(
-                String(localized: "Sign in to your TablePro account to share links."),
+            StatePane(.unavailable(PaneState.Unavailable(
+                title: String(localized: "Sign In to Share"),
+                message: String(localized: "Links are made with your TablePro account."),
                 systemImage: "person.crop.circle"
-            )
+            )))
         case .loading:
             ProgressView()
                 .controlSize(.small)
@@ -435,12 +420,15 @@ internal struct ShareSheet: View {
             cancelButton
             Button(String(localized: "Sign In…")) { model.signIn() }
                 .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
+                .accessibilityIdentifier("share-sheet-sign-in")
         case .emailUnverified:
             cancelButton
             Button(String(localized: "Open Account")) {
                 openURL(AccountServices.shared.portal.accountURL)
             }
             .keyboardShortcut(.defaultAction)
+            .primaryActionStyle()
         case .form:
             if model.isCreating {
                 ProgressView()
@@ -454,14 +442,17 @@ internal struct ShareSheet: View {
                 Task { await model.create() }
             }
             .keyboardShortcut(.defaultAction)
+            .primaryActionStyle()
             .disabled(!model.canCreate)
             .accessibilityIdentifier("share-sheet-create")
         case .created:
             Button(String(localized: "Done")) { dismiss() }
                 .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
         case .sharingDisabled:
             Button(String(localized: "Close")) { dismiss() }
                 .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
         case .loading, .loadFailed, .atCap:
             cancelButton
         }
@@ -470,6 +461,7 @@ internal struct ShareSheet: View {
     private var cancelButton: some View {
         Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
             .keyboardShortcut(.cancelAction)
+            .secondaryActionStyle()
     }
 }
 

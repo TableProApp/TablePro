@@ -73,6 +73,11 @@ public enum TabularColumnSplit {
         return result
     }
 
+    // An empty side adds no separator, so a missing middle name never leaves "Ada  Lovelace".
+    public static func mergedText(_ first: String, _ second: String, separator: String) -> String {
+        first.isEmpty || second.isEmpty ? first + second : first + separator + second
+    }
+
     public static func merge(
         _ left: TabularColumnID,
         with right: TabularColumnID,
@@ -88,8 +93,7 @@ public enum TabularColumnSplit {
             table.scan(columns: [left, right], keys: keys[chunk]) { key, cells in
                 let first = cells.string(at: 0)
                 let second = cells.string(at: 1)
-                let merged = first.isEmpty || second.isEmpty ? first + second : first + separator + second
-                entries.append((key, merged))
+                entries.append((key, mergedText(first, second, separator: separator)))
                 processed += 1
                 if processed == TabularScanEngine.cancellationStride {
                     counter.add(processed)

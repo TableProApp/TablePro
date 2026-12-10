@@ -223,7 +223,7 @@ impl Connection for HanaConnection {
         })
     }
 
-    // The bridge hands over a read whole, so it is held and then sent.
+    // The helper returns a page whole, so the read is held and then sent.
     async fn stream_bound(
         &self,
         statement: &Statement,
@@ -236,11 +236,11 @@ impl Connection for HanaConnection {
                 "HANA generated parameters are not implemented".to_owned(),
             ));
         }
-        let read = self
+        let result = self
             .execute(statement.sql(), limit.get(), &options)
             .await?
             .into_query_result();
-        send_query_result(read, sink).await
+        send_query_result(result, sink).await
     }
 
     async fn count_rows(&self, statement: &Statement, options: CallOptions) -> Result<u64, DriverError> {

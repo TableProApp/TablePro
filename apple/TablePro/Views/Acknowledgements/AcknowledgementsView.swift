@@ -3,29 +3,52 @@
 //  TablePro
 //
 
+import Combine
 import SwiftUI
+
+// The window's search, which the detail's toolbar field writes and the sidebar's list reads.
+@MainActor
+final class AcknowledgementsSearch: ObservableObject {
+    @Published var text = ""
+
+    static func matches(_ component: ThirdPartyComponent, query: String) -> Bool {
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return true }
+        return component.name.localizedStandardContains(trimmed) || component.spdx.localizedStandardContains(trimmed)
+    }
+}
 
 struct AcknowledgementsSidebar: View {
     let inventory: ThirdPartyLicenseInventory?
     @ObservedObject var selection: SidebarSelection<ThirdPartyComponent.ID>
+    @ObservedObject var search: AcknowledgementsSearch
 
     var body: some View {
         if let inventory {
+            let attributed = inventory.attributed.filter { AcknowledgementsSearch.matches($0, query: search.text) }
+            let unresolved = inventory.unresolved.filter { AcknowledgementsSearch.matches($0, query: search.text) }
             List(selection: $selection.value) {
-                Section(String(localized: "Open Source Libraries")) {
-                    ForEach(inventory.attributed) { component in
-                        row(for: component)
+                if !attributed.isEmpty {
+                    Section(String(localized: "Open Source Libraries")) {
+                        ForEach(attributed) { component in
+                            row(for: component)
+                        }
                     }
                 }
-                if !inventory.unresolved.isEmpty {
+                if !unresolved.isEmpty {
                     Section(String(localized: "License Not Yet Confirmed")) {
-                        ForEach(inventory.unresolved) { component in
+                        ForEach(unresolved) { component in
                             row(for: component)
                         }
                     }
                 }
             }
             .listStyle(.sidebar)
+            .overlay {
+                if attributed.isEmpty, unresolved.isEmpty {
+                    UnavailableStateView.search(text: search.text)
+                }
+            }
         } else {
             UnavailableStateView(
                 String(localized: "No License Information"),
@@ -35,12 +58,15 @@ struct AcknowledgementsSidebar: View {
         }
     }
 
+    // The license under the name; the version reads in the detail, where a vendored commit is not the first thing seen.
     private func row(for component: ThirdPartyComponent) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(component.name)
-            Text(component.isUnverified ? component.version : "\(component.version), \(component.spdx)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if !component.isUnverified {
+                Text(component.spdx)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
         }
         .tag(component.id)
     }
@@ -49,17 +75,21 @@ struct AcknowledgementsSidebar: View {
 struct AcknowledgementsDetail: View {
     let inventory: ThirdPartyLicenseInventory?
     @ObservedObject var selection: SidebarSelection<ThirdPartyComponent.ID>
+    @ObservedObject var search: AcknowledgementsSearch
 
     var body: some View {
-        if let inventory, let component = selectedComponent(in: inventory) {
-            ComponentLicenseDetail(component: component, text: inventory.licenseText(for: component))
-        } else {
-            UnavailableStateView(
-                String(localized: "Select a Library"),
-                systemImage: "sidebar.left",
-                description: Text(String(localized: "TablePro includes these open source libraries. Pick one to read its license."))
-            )
+        Group {
+            if let inventory, let component = selectedComponent(in: inventory) {
+                ComponentLicenseDetail(component: component, text: inventory.licenseText(for: component))
+            } else {
+                UnavailableStateView(
+                    String(localized: "Select a Library"),
+                    systemImage: "sidebar.left",
+                    description: Text(String(localized: "TablePro includes these open source libraries. Pick one to read its license."))
+                )
+            }
         }
+        .searchable(text: $search.text, placement: .toolbar, prompt: Text(String(localized: "Search Libraries")))
     }
 
     private func selectedComponent(in inventory: ThirdPartyLicenseInventory) -> ThirdPartyComponent? {
@@ -85,12 +115,6 @@ private struct ComponentLicenseDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 header
-                if let notes = component.notes, !notes.isEmpty {
-                    Text(notes)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 if !component.copyrights.isEmpty {
                     copyrightBlock
                 }
@@ -107,7 +131,9 @@ private struct ComponentLicenseDetail: View {
             Text(component.name)
                 .font(.title2.weight(.semibold))
             HStack(spacing: 8) {
-                Text(component.version)
+                if let version = AcknowledgementsText.displayVersion(component.version) {
+                    Text(version)
+                }
                 if !component.isUnverified {
                     Text(component.spdx)
                 }
@@ -137,7 +163,7 @@ private struct ComponentLicenseDetail: View {
         VStack(alignment: .leading, spacing: 3) {
             ForEach(component.copyrights, id: \.self) { line in
                 Text(line)
-                    .font(.callout.monospaced())
+                    .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -146,8 +172,8 @@ private struct ComponentLicenseDetail: View {
     @ViewBuilder
     private var licenseBlock: some View {
         if let text {
-            Text(text)
-                .font(.caption.monospaced())
+            Text(AcknowledgementsText.reflowed(text))
+                .font(.body)
                 .fixedSize(horizontal: false, vertical: true)
         } else if component.isUnverified {
             Text(unverifiedExplanation)
@@ -159,5 +185,41 @@ private struct ComponentLicenseDetail: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
+    }
+}
+
+// License files wrap at a fixed column. Joined back into paragraphs they wrap at the window's width; a blank line and a
+// list item ("-", "*", "1.", "(a)") keep their break, so lists and sections stay as written.
+enum AcknowledgementsText {
+    static func reflowed(_ text: String) -> String {
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n", options: .literal).components(separatedBy: "\n")
+        var paragraphs: [String] = []
+        var current = ""
+        for raw in lines {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty {
+                if !current.isEmpty { paragraphs.append(current) }
+                current = ""
+            } else if current.isEmpty {
+                current = line
+            } else {
+                current += (startsListItem(line) ? "\n" : " ") + line
+            }
+        }
+        if !current.isEmpty { paragraphs.append(current) }
+        return paragraphs.joined(separator: "\n\n")
+    }
+
+    // A release number reads as one token; a vendored copy's provenance note ("vendored at 1fa4d3c3f, …") is for the
+    // inventory file, not for people reading the license.
+    static func displayVersion(_ version: String) -> String? {
+        let trimmed = version.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, trimmed.rangeOfCharacter(from: .whitespaces) == nil else { return nil }
+        return trimmed
+    }
+
+    static func startsListItem(_ line: String) -> Bool {
+        if let first = line.first, "-*•".contains(first) { return true }
+        return line.range(of: #"^\(?[0-9a-z]{1,3}[.)]\s"#, options: .regularExpression) != nil
     }
 }

@@ -31,11 +31,6 @@ internal struct ThemeEditorView: View {
             .formStyle(.grouped)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("theme-editor-slots")
-
-            if !model.isReadOnly {
-                Divider()
-                footer
-            }
         }
         .onChange(of: focusedField) { field in
             if field != .name { model.commitName() }
@@ -126,17 +121,6 @@ internal struct ThemeEditorView: View {
         NoticeLabel(message, severity: .error)
             .font(.callout)
             .accessibilityIdentifier(identifier)
-    }
-
-    private var footer: some View {
-        HStack {
-            Button(String(localized: "Revert Changes")) { model.revert() }
-                .disabled(!model.isEditable || !model.hasChangesSinceOpening)
-                .accessibilityIdentifier("theme-editor-revert")
-            Spacer()
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
     }
 
     private var appearanceBinding: Binding<ThemeAppearance> {

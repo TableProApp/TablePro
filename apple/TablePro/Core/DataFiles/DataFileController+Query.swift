@@ -116,9 +116,10 @@ extension DataFileController {
         let revision = nextQueryRevision()
         let predicate = currentPredicate()
         let sortKeys = currentSortKeys()
+        let shownKeys = shownRowKeys
         gridModel.clearSelection()
         pageOffset = 0
-        guard !predicate.isTrivial || !sortKeys.isEmpty else {
+        guard !predicate.isTrivial || !sortKeys.isEmpty || shownKeys != nil else {
             setQueryTask(nil)
             setQueryRunning(false)
             setDisplayKeys(nil)
@@ -139,6 +140,9 @@ extension DataFileController {
                     reporter(fraction * (1 - sortShare))
                 }
                 var keys = rows.map { table.key(atRow: $0) }
+                if let shownKeys {
+                    keys = keys.filter { shownKeys.contains($0) }
+                }
                 if !sortKeys.isEmpty {
                     keys = try await TabularSorter.sortedKeys(keys, in: table, by: sortKeys) { fraction in
                         reporter(1 - sortShare + fraction * sortShare)

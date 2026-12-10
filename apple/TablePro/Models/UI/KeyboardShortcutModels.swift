@@ -229,6 +229,21 @@ struct ShortcutSection: Identifiable, Equatable {
     var id: ShortcutCategory { category }
 }
 
+// Which shortcuts the Keyboard pane lists: every one, or only those changed from their default.
+enum ShortcutListScope: String, CaseIterable, Identifiable {
+    case all
+    case customized
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: String(localized: "All")
+        case .customized: String(localized: "Customized")
+        }
+    }
+}
+
 extension ShortcutAction {
     private static let modifierGlyphs: Set<Character> = ["⌃", "⌥", "⇧", "⌘"]
 
@@ -236,11 +251,13 @@ extension ShortcutAction {
     static func settingsSections(
         matching query: String,
         in settings: KeyboardSettings,
-        enabledModules: Set<AppModule>
+        enabledModules: Set<AppModule>,
+        scope: ShortcutListScope = .all
     ) -> [ShortcutSection] {
         let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
         return ShortcutCategory.allCases.compactMap { category in
             let actions = settingsRows(in: category, enabledModules: enabledModules)
+                .filter { scope == .all || settings.isCustomized($0) }
                 .filter { $0.matches(terms, in: settings) }
             return actions.isEmpty ? nil : ShortcutSection(category: category, actions: actions)
         }

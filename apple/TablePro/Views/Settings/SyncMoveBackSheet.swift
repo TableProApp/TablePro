@@ -24,33 +24,24 @@ struct SyncMoveBackSheet: View {
     private static let logger = Logger(subsystem: "com.TablePro", category: "SyncMoveBackSheet")
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        AccountKeysSheetLayout(
+            title: String(localized: "Move Back to iCloud"),
+            message: nil,
+            identifier: "settings-sync-move-back-sheet"
+        ) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Move Back to iCloud")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-
                 content
             }
-            .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-
-            Divider()
-
-            DialogFooter {
-                Button(String(localized: "Cancel"), role: .cancel) {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-                .disabled(step == .moving)
-
-                primaryButton
+        } actions: {
+            Button(String(localized: "Cancel"), role: .cancel) {
+                dismiss()
             }
-            .padding()
+            .keyboardShortcut(.cancelAction)
+            .disabled(step == .moving)
+
+            primaryButton
         }
-        .frame(width: 480)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("settings-sync-move-back-sheet")
         .task {
             await loadPlan()
         }

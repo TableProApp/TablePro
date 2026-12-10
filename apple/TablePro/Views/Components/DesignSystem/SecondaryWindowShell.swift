@@ -23,6 +23,18 @@ internal enum SecondaryWindowShell {
         toolbar: SecondaryWindowToolbar?,
         contentView: NSView
     ) -> ContentWindow {
+        let window = makeWindow(identifier: identifier, size: size, minSize: minSize)
+        window.title = title
+        window.subtitle = subtitle ?? ""
+        if let toolbar {
+            window.toolbar = toolbar.toolbar
+        }
+        window.contentView = contentView
+        return window
+    }
+
+    // The bare shell for a window that sets its own content: a split view controller, a document's window controller.
+    static func makeWindow(identifier: String, size: NSSize, minSize: NSSize) -> ContentWindow {
         let window = ContentWindow(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: styleMask,
@@ -31,17 +43,20 @@ internal enum SecondaryWindowShell {
         )
         window.identifier = NSUserInterfaceItemIdentifier(identifier)
         window.keepsKeyViewLoopCurrent()
-        window.title = title
-        window.subtitle = subtitle ?? ""
         window.isReleasedWhenClosed = false
         window.minSize = minSize
         window.collectionBehavior = [.fullScreenPrimary]
         window.toolbarStyle = .unified
-        if let toolbar {
-            window.toolbar = toolbar.toolbar
-        }
-        window.contentView = contentView
         return window
+    }
+
+    // A toolbar the content fills through SwiftUI's toolbar bridging; without one the window keeps a titlebar band.
+    static func bridgedToolbar(identifier: String) -> NSToolbar {
+        let toolbar = NSToolbar(identifier: NSToolbar.Identifier(identifier))
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        toolbar.autosavesConfiguration = false
+        return toolbar
     }
 
     // The editor takes the keys as the window opens, so typing edits the value without a click first.
@@ -76,7 +91,7 @@ internal enum SecondaryWindowShell {
 // The toolbar a secondary window shows. Items are system toolbar items: a mode switcher is an `NSToolbarItemGroup` that
 // selects one, a command a bordered toolbar button with its symbol and label.
 @MainActor
-internal final class SecondaryWindowToolbar: NSObject, NSToolbarDelegate {
+internal final class SecondaryWindowToolbar: NSObject, NSToolbarDelegate, NSToolbarItemValidation {
     enum Item {
         case modes(identifier: String, label: String, titles: [String], selection: CurrentValueSubject<Int, Never>)
         case button(identifier: String, label: String, symbol: String, perform: @MainActor () -> Void)
@@ -88,6 +103,8 @@ internal final class SecondaryWindowToolbar: NSObject, NSToolbarDelegate {
     private var groups: [String: NSToolbarItemGroup] = [:]
     private var subscriptions: [AnyCancellable] = []
     private var actions: [String: @MainActor () -> Void] = [:]
+    // Asked by toolbar validation for each command; nil leaves every command enabled.
+    var isCommandEnabled: (@MainActor (String) -> Bool)?
 
     init(identifier: String, items: [Item]) {
         self.items = items
@@ -166,5 +183,9 @@ internal final class SecondaryWindowToolbar: NSObject, NSToolbarDelegate {
 
     @objc private func buttonPressed(_ sender: NSToolbarItem) {
         actions[sender.itemIdentifier.rawValue]?()
+    }
+
+    func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
+        isCommandEnabled?(item.itemIdentifier.rawValue) ?? true
     }
 }

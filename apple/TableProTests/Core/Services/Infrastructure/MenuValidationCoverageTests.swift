@@ -21,6 +21,7 @@ private let liveValidatedSelectors: Set<Selector> = [
     #selector(MainSplitViewController.toggleInspector(_:)),
     #selector(MainSplitViewController.toggleAssistant(_:)),
     #selector(MainSplitViewController.setResultView(_:)),
+    #selector(MainSplitViewController.setChangesLayout(_:)),
     #selector(MainSplitViewController.setSafeModeLevel(_:)),
     #selector(MainSplitViewController.requestDisconnect),
     #selector(MainSplitViewController.retryConnection),

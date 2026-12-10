@@ -26,36 +26,31 @@ internal struct TeamKeyChangeSheet: View {
     @State private var change: Load = .loading
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        AccountKeysSheetLayout(
+            title: String(format: String(localized: "%@'s Keys Changed"), member.displayName),
+            message: nil,
+            identifier: "team-key-change-sheet"
+        ) {
             VStack(alignment: .leading, spacing: 14) {
-                Text(String(format: String(localized: "%@'s Keys Changed"), member.displayName))
-                    .font(.headline)
                 content
             }
-            .padding(20)
-
-            Divider()
-
-            DialogFooter {
-                if case .loaded(let info) = change {
-                    Button(String(localized: "Accept Without Comparing")) { accept(info, compared: false) }
-                        .disabled(model.work != nil)
-                }
-            } actions: {
-                if case .loaded(let info) = change {
-                    Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
-                        .keyboardShortcut(for: Self.wordsMatchKeys.cancel)
-                    Button(String(localized: "Words Match")) { accept(info, compared: true) }
-                        .keyboardShortcut(for: Self.wordsMatchKeys.primary)
-                        .disabled(model.work != nil)
-                } else {
-                    Button(String(localized: "Close")) { dismiss() }
-                        .keyboardShortcut(.defaultAction)
-                }
+        } auxiliary: {
+            if case .loaded(let info) = change {
+                Button(String(localized: "Accept Without Comparing")) { accept(info, compared: false) }
+                    .disabled(model.work != nil)
             }
-            .padding(16)
+        } actions: {
+            if case .loaded(let info) = change {
+                Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
+                    .keyboardShortcut(for: Self.wordsMatchKeys.cancel)
+                Button(String(localized: "Words Match")) { accept(info, compared: true) }
+                    .keyboardShortcut(for: Self.wordsMatchKeys.primary)
+                    .disabled(model.work != nil)
+            } else {
+                Button(String(localized: "Close")) { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
         }
-        .frame(width: 500)
         .task { await load() }
     }
 

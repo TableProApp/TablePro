@@ -47,6 +47,14 @@ internal struct QueriesNavigatorView: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            TeamLibraryPublishNoticeBar()
+            queriesContent
+        }
+    }
+
+    @ViewBuilder
+    private var queriesContent: some View {
         Group {
             let items = viewModel.filteredNodes(searchText: searchText)
             switch FavoritesEmptyState.resolve(FavoritesEmptyState.Input(
