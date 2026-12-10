@@ -12,7 +12,7 @@ enum ConnectionSignInPrompt {
         fields: [String: String],
         window: NSWindow?
     ) async -> Bool {
-        let confirmed = await AlertHelper.confirmCritical(
+        let confirmed = await AlertHelper.confirm(
             title: provider.title,
             message: provider.message(fields),
             confirmButton: String(localized: "Sign In"),
@@ -24,9 +24,9 @@ enum ConnectionSignInPrompt {
             try await provider.signIn(error, fields, window)
             return true
         } catch {
-            AlertHelper.showErrorSheet(
+            AlertHelper.showError(
+                error,
                 title: provider.failureTitle,
-                message: error.localizedDescription,
                 window: window
             )
             return false

@@ -29,8 +29,8 @@ struct CoordinatorRowImportTests {
         )
         coordinator.importFormatLookup = lookup
         let recorder = ErrorRecorder()
-        coordinator.presentError = { title, message, _ in
-            recorder.presented.append((title, message))
+        coordinator.presentError = { presentation, _ in
+            recorder.presented.append((presentation.title, presentation.message))
         }
         return (coordinator, recorder)
     }

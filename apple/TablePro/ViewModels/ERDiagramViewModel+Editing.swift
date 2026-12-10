@@ -533,9 +533,9 @@ extension ERDiagramViewModel {
             do {
                 try await body(edits)
             } catch {
-                AlertHelper.showErrorSheet(
-                    title: String(localized: "Could Not Stage the Change"),
-                    message: error.localizedDescription,
+                AlertHelper.showError(
+                    error,
+                    title: String(localized: "Couldn't Stage the Change"),
                     window: self?.coordinator?.contentWindow
                 )
             }

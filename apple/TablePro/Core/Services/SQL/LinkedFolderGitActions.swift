@@ -7,6 +7,7 @@ import AppKit
 import Combine
 import Foundation
 import os
+import TableProUIModels
 
 internal enum LinkedFolderGitOperation: Equatable, Sendable {
     case commit
@@ -200,14 +201,10 @@ internal final class LinkedFolderGitActions: ObservableObject {
     }
 
     private static func present(_ failure: LinkedFolderGitError, title: String) {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = title
-        alert.informativeText = failure.errorDescription ?? ""
-        if let output = failure.output {
-            alert.accessoryView = AlertHelper.scrollingTextAccessory(output)
-        }
-        alert.addButton(withTitle: String(localized: "OK"))
-        AlertHelper.present(alert, in: nil)
+        AlertHelper.showError(ErrorPresentation(
+            title: title,
+            message: failure.errorDescription ?? "",
+            details: failure.output
+        ))
     }
 }

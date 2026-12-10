@@ -97,8 +97,8 @@ internal enum TransactionEndingFlow {
     }
 
     internal static func showCommitFailure(_ message: String, window: NSWindow?) {
-        AlertHelper.showErrorSheet(
-            title: String(localized: "Could Not Commit the Transaction"),
+        AlertHelper.showError(
+            title: String(localized: "Couldn't Commit the Transaction"),
             message: message,
             window: AlertHelper.resolveWindow(window).map(AlertOperationConfirming.frontmostSheet(of:))
         )

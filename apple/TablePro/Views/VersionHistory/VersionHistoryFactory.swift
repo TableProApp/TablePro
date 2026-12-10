@@ -30,8 +30,8 @@ internal enum VersionHistoryFactory {
                 LinkedFolderGitStatusStore.shared.scheduleRefresh(after: .zero)
             }
             viewModel.confirmReplacingUncommittedChanges = {
-                await AlertHelper.confirmDestructive(
-                    title: String(format: String(localized: "Restore this version of \"%@\"?"), url.lastPathComponent),
+                await AlertHelper.confirm(
+                    title: String(format: String(localized: "Restore This Version of “%@”?"), url.lastPathComponent),
                     message: String(localized: "The file has uncommitted changes. Restoring this version replaces them, and you can't undo this action."),
                     confirmButton: String(localized: "Restore")
                 )
@@ -47,7 +47,7 @@ internal enum VersionHistoryFactory {
             )
         }
         viewModel.reportRestoreFailure = { message in
-            AlertHelper.showErrorSheet(
+            AlertHelper.showError(
                 title: String(localized: "Couldn't Restore Version"),
                 message: message,
                 window: nil

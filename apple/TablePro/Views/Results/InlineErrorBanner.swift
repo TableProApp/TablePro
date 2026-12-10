@@ -3,68 +3,45 @@
 //  TablePro
 //
 
-import AppKit
 import SwiftUI
 
+// A failure over content that stays on screen: the error notice with the failure's own words, kept selectable.
 struct InlineErrorBanner: View {
     let message: String
-    var onFixWithAI: (() -> Void)?
+    var title = String(localized: "Couldn't Run the Statement")
+    var onFixWithAI: (@MainActor () -> Void)?
+    var onShowDetails: (@MainActor () -> Void)?
     var onDismiss: (() -> Void)?
-    // A sheet footer shows it without the pane bar material.
-    var onBar = true
-
-    private let maxMessageHeight: CGFloat = 96
-    private let minMessageHeight: CGFloat = 16
-    @State private var messageHeight: CGFloat = 0
-    @State private var shownHeight: CGFloat = 0
-
-    private var messageFits: Bool { messageHeight <= shownHeight + 0.5 }
 
     var body: some View {
-        PaneNoticeBar(
+        NoticeBar(
             severity: .error,
-            alignment: .top,
-            onBar: onBar,
-            dismissLabel: String(localized: "Dismiss error"),
+            message: title,
+            detail: RevealedText(message).plainText,
+            actions: actions,
+            detailLineLimit: 3,
+            detailIdentifier: "query-error-message",
             onDismiss: onDismiss
-        ) {
-            ScrollView(.vertical) {
-                RevealedTextView(message)
-                    .font(.callout)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("query-error-message")
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        proxy.size.height
-                    } action: { height in
-                        messageHeight = height
-                    }
-            }
-            // Gives way down to one line in a short pane, so the bars above and below it stay inside the pane.
-            .frame(
-                minHeight: min(messageHeight, minMessageHeight),
-                maxHeight: min(messageHeight, maxMessageHeight)
-            )
-            .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.size.height
-            } action: { height in
-                shownHeight = height
-            }
-            .scrollDisabled(messageFits)
-            .scrollBounceBasedOnSize()
-        } actions: {
-            if let onFixWithAI {
-                Button(String(localized: "Fix with AI"), action: onFixWithAI)
-            }
-            PaneNoticeCopyButton(text: message, label: String(localized: "Copy error message"))
+        )
+    }
+
+    private var actions: [PaneAction] {
+        var actions: [PaneAction] = []
+        if let onFixWithAI {
+            actions.append(PaneAction(String(localized: "Fix with AI"), identifier: "query-error-fix-with-ai", perform: onFixWithAI))
         }
+        if let onShowDetails {
+            actions.append(PaneAction(String(localized: "Show Details"), identifier: "query-error-show-details", perform: onShowDetails))
+        } else {
+            actions.append(NoticeCopyAction.make(String(localized: "Copy"), text: message, identifier: "query-error-copy"))
+        }
+        return actions
     }
 }
 
 #Preview {
     VStack(spacing: 0) {
         InlineErrorBanner(message: "near \"Album\": syntax error", onDismiss: {})
-        Divider()
         InlineErrorBanner(
             message: String(
                 repeating: "ERROR 1064 (42000): You have an error in your SQL syntax near this token. ",

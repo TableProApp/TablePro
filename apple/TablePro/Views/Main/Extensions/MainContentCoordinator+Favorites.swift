@@ -8,6 +8,7 @@ import Combine
 import Foundation
 import os
 import TableProUtilities
+import TableProUIModels
 
 private let favoritesLogger = Logger(subsystem: "com.TablePro", category: "Favorites")
 
@@ -98,11 +99,12 @@ extension MainContentCoordinator {
                 error=\(error.publicLogShape, privacy: .public)
                 """
             )
-            presentError(
-                String(localized: "Couldn't Move File to Trash"),
-                error.localizedDescription,
-                contentWindow
-            )
+            if let presentation = ErrorPresentationMapper.presentation(
+                for: error,
+                title: String(localized: "Couldn't Move the File to the Trash")
+            ) {
+                presentError(presentation, contentWindow)
+            }
             return false
         }
     }

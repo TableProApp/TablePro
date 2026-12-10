@@ -67,10 +67,10 @@ extension MainContentCoordinator {
                     stagedObjectsLogger.error("Staged change failed: \(error.publicLogShape, privacy: .public)")
                 }
                 if let message = failure.message {
-                    AlertHelper.showErrorSheet(
+                    AlertHelper.showError(
                         title: operation.isDrop
-                            ? String(localized: "Drop Failed")
-                            : String(localized: "Comment Not Saved"),
+                            ? String(localized: "Couldn't Drop")
+                            : String(localized: "Couldn't Save the Comment"),
                         message: String(format: String(localized: "%1$@: %2$@"), operation.summary, message),
                         window: contentWindow
                     )

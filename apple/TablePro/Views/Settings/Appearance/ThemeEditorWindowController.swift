@@ -133,12 +133,11 @@ internal final class ThemeEditorWindows: ThemeEditorPresenting {
     // The save failed, so leaving loses the edits: a loss the person did not choose, which no button takes Return for,
     // and Cancel takes Escape, never Return (HIG Alerts).
     internal static func discardAlert(name: String, reason: String, discardTitle: String) -> NSAlert {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = String(format: String(localized: "Couldn't Save “%@”"), name)
-        alert.informativeText = reason
-        AlertHelper.addConfirmAndCancel(to: alert, confirmButton: discardTitle, cancelButton: String(localized: "Cancel"))
-        return alert
+        AlertHelper.makeAlert(AlertContent(
+            title: String(format: String(localized: "Couldn't Save “%@”"), name),
+            message: reason,
+            kind: .loss(discardTitle)
+        ))
     }
 }
 

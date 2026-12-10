@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import TableProFFI
 import TableProHTTP
+import TableProUIModels
 
 struct LicenseNoticeActionButton: View {
     let action: LicenseNoticeAction
@@ -94,11 +95,10 @@ internal enum AccountSignInRenewal {
             return true
         } catch {
             guard let message = failure(error) else { return false }
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = String(localized: "Couldn't sign in")
-            alert.informativeText = message
-            AlertHelper.present(alert, in: NSApp.keyWindow) { _ in }
+            AlertHelper.showError(
+                ErrorPresentation(title: String(localized: "Couldn't Sign In"), message: message),
+                window: NSApp.keyWindow
+            )
             return false
         }
     }
@@ -227,19 +227,10 @@ internal enum LicenseGateAlert {
     // A notice with no way out, such as a feature a company's license leaves out, still says why: the Account pane
     // never explains it, so opening it instead left the person with no reason.
     static func makeAlert(for notice: LicenseNotice) -> NSAlert {
-        let alert = NSAlert()
-        alert.alertStyle = .informational
-        alert.messageText = notice.title
-        alert.informativeText = notice.message
         let actions = Self.actions(for: notice)
-        guard !actions.isEmpty else {
-            alert.addButton(withTitle: String(localized: "OK"))
-            return alert
-        }
-        for action in actions {
-            alert.addButton(withTitle: action.title)
-        }
-        AlertHelper.addCancelButton(to: alert, title: String(localized: "Cancel"))
-        return alert
+        let kind: AlertKind = actions.isEmpty
+            ? .acknowledge
+            : .choice(actions.enumerated().map { index, action in AlertChoice(action.title, isDefault: index == 0) })
+        return AlertHelper.makeAlert(AlertContent(title: notice.title, message: notice.message, kind: kind, style: .informational))
     }
 }

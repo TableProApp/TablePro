@@ -532,13 +532,14 @@ extension MainContentCoordinator {
             /// A user who dismissed the password prompt already knows why nothing happened, and
             /// telling them their own decision failed is noise, not news.
             guard !DatabaseCancellationDiagnosis.isCancellation(error) else { return false }
-            AlertHelper.showErrorSheet(
+            AlertHelper.showError(
+                error,
                 title: String(
-                    format: String(localized: "%@ Switch Failed"),
+                    format: String(localized: "Couldn't Switch %@"),
                     PluginManager.shared.containerEntityName(for: connection.type)
                 ),
-                message: error.localizedDescription,
-                window: contentWindow
+                window: contentWindow,
+                connection: connection
             )
             return false
         }
@@ -624,7 +625,7 @@ extension MainContentCoordinator {
             navigationLogger.warning(
                 "switchSchema(to: \(schema, privacy: .private(mask: .hash))) ignored: \(self.connection.type.rawValue, privacy: .public) does not support schema switching"
             )
-            AlertHelper.showErrorSheet(
+            AlertHelper.showError(
                 title: String(localized: "Schema Switching Not Supported"),
                 message: String(
                     format: String(localized: "%@ does not support switching schemas in TablePro."),
@@ -658,10 +659,11 @@ extension MainContentCoordinator {
             toolbarState.currentSchema = previousSchema
 
             navigationLogger.error("Failed to switch schema: \(error.publicLogShape, privacy: .public)")
-            AlertHelper.showErrorSheet(
-                title: String(format: String(localized: "%@ Switch Failed"), schemaEntityName),
-                message: error.localizedDescription,
-                window: contentWindow
+            AlertHelper.showError(
+                error,
+                title: String(format: String(localized: "Couldn't Switch %@"), schemaEntityName),
+                window: contentWindow,
+                connection: connection
             )
         }
     }

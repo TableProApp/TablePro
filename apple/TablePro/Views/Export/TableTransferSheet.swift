@@ -442,7 +442,7 @@ struct TableTransferSheet: View {
     // so. Every other confirmation a transfer needs is the execution gate's, from Safe Mode.
     @MainActor
     private func confirmDeletingExistingRows(destination: DatabaseConnection) async -> Bool {
-        await AlertHelper.confirmCritical(
+        await AlertHelper.confirm(
             title: transferTitle(destination: destination),
             message: String(localized: "Every row in each destination table is deleted first. This cannot be undone."),
             confirmButton: String(localized: "Copy"),

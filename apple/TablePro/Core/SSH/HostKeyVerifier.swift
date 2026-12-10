@@ -83,6 +83,52 @@ internal enum HostKeyVerifier {
         }
     }
 
+    static func hostDisplay(hostname: String, port: Int) -> String {
+        port == 22 ? hostname : "\(hostname):\(port)"
+    }
+
+    // An approval: Return connects to nothing, Escape cancels, and the fingerprint is shown whole and selectable.
+    @MainActor
+    static func unknownHostAlert(hostname: String, port: Int, fingerprint: String, keyType: String) -> NSAlert {
+        let alert = AlertHelper.makeAlert(AlertContent(
+            title: String(
+                format: String(localized: "Do you want to connect to “%@”?"),
+                hostDisplay(hostname: hostname, port: port)
+            ),
+            message: String(localized: "TablePro can’t verify this server’s identity. Connect only if you expected a new server."),
+            kind: .approval(allow: String(localized: "Connect"), decline: String(localized: "Cancel"))
+        ))
+        alert.accessoryView = AlertHelper.revealedTextAccessory(
+            String(format: String(localized: "%1$@ key fingerprint:\n%2$@"), keyType, fingerprint),
+            for: alert,
+            visibleLines: 3
+        )
+        return alert
+    }
+
+    // A changed key can mean interception, the "unexpected loss" NSAlert keeps the caution badge for; connecting is a
+    // loss the person did not choose, so it is red and takes no key.
+    @MainActor
+    static func changedKeyAlert(hostname: String, port: Int, expected: String, actual: String) -> NSAlert {
+        let alert = AlertHelper.makeAlert(AlertContent(
+            title: String(
+                format: String(localized: "The Identity of “%@” Has Changed"),
+                hostDisplay(hostname: hostname, port: port)
+            ),
+            message: String(
+                localized: "Someone may be intercepting the connection, or the server was set up again. Connect only if you know its key changed."
+            ),
+            kind: .approval(allow: String(localized: "Connect Anyway"), decline: String(localized: "Cancel"), allowIsDestructive: true),
+            style: .critical
+        ))
+        alert.accessoryView = AlertHelper.revealedTextAccessory(
+            String(format: String(localized: "Saved fingerprint:\n%1$@\n\nCurrent fingerprint:\n%2$@"), expected, actual),
+            for: alert,
+            visibleLines: 5
+        )
+        return alert
+    }
+
     @MainActor
     private static func promptUnknownHost(
         hostname: String,
@@ -92,39 +138,9 @@ internal enum HostKeyVerifier {
         attempt: SSHConnectionAttempt?,
         timeoutEndpoint: ConnectionTimeoutEndpoint
     ) async throws -> Bool {
-        let hostDisplay = "[\(hostname)]:\(port)"
-        let title = String(localized: "Unknown SSH Host")
-        let message = String(
-            format: String(localized: """
-                The authenticity of host '%@' can't be established.
-
-                %@ key fingerprint is:
-                %@
-
-                Are you sure you want to continue connecting?
-                """),
-            hostDisplay,
-            keyType,
-            fingerprint
-        )
-
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.alertStyle = .warning
-        AlertHelper.addConfirmAndCancel(
-            to: alert,
-            confirmButton: String(localized: "Trust"),
-            cancelButton: String(localized: "Cancel")
-        )
-
+        let alert = unknownHostAlert(hostname: hostname, port: port, fingerprint: fingerprint, keyType: keyType)
         if let window = AlertHelper.resolveWindow(nil) {
-            return try await runSheet(
-                alert,
-                on: window,
-                attempt: attempt,
-                timeoutEndpoint: timeoutEndpoint
-            )
+            return try await runSheet(alert, on: window, attempt: attempt, timeoutEndpoint: timeoutEndpoint)
         }
         return try runModal(alert, attempt: attempt, timeoutEndpoint: timeoutEndpoint)
     }
@@ -138,39 +154,9 @@ internal enum HostKeyVerifier {
         attempt: SSHConnectionAttempt?,
         timeoutEndpoint: ConnectionTimeoutEndpoint
     ) async throws -> Bool {
-        let hostDisplay = "[\(hostname)]:\(port)"
-        let title = String(localized: "SSH Host Key Changed")
-        let message = String(
-            format: String(localized: """
-                WARNING: The host key for '%@' has changed!
-
-                This could mean someone is doing something malicious, or the server was reinstalled.
-
-                Previous fingerprint: %@
-                Current fingerprint: %@
-                """),
-            hostDisplay,
-            expected,
-            actual
-        )
-
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.alertStyle = .critical
-        AlertHelper.addConfirmAndCancel(
-            to: alert,
-            confirmButton: String(localized: "Connect Anyway"),
-            cancelButton: String(localized: "Disconnect")
-        )
-
+        let alert = changedKeyAlert(hostname: hostname, port: port, expected: expected, actual: actual)
         if let window = AlertHelper.resolveWindow(nil) {
-            return try await runSheet(
-                alert,
-                on: window,
-                attempt: attempt,
-                timeoutEndpoint: timeoutEndpoint
-            )
+            return try await runSheet(alert, on: window, attempt: attempt, timeoutEndpoint: timeoutEndpoint)
         }
         return try runModal(alert, attempt: attempt, timeoutEndpoint: timeoutEndpoint)
     }

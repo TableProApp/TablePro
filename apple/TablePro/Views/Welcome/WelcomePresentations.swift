@@ -26,7 +26,7 @@ internal struct WelcomePresentations: ViewModifier {
             }
             .modifier(WelcomeLibraryAlerts(vm: vm))
             .alert(
-                String(localized: "Connection Failed"),
+                String(localized: "Couldn't Connect"),
                 isPresented: $vm.showConnectionError
             ) {
                 if let recovery = vm.connectionErrorRecovery {

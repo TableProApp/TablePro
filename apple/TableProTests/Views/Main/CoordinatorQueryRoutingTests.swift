@@ -211,7 +211,7 @@ struct CoordinatorQueryRoutingTests {
         coordinator.openTabInNewWindow = { opened = $0 }
         coordinator.connectionExists = { _ in false }
         var reportedErrors = 0
-        coordinator.presentError = { _, _, _ in reportedErrors += 1 }
+        coordinator.presentError = { _, _ in reportedErrors += 1 }
 
         coordinator.openQuery(
             "SELECT * FROM Genre",

@@ -37,9 +37,9 @@ internal enum ConnectionFileLockAction {
             outcome = try await driver.releaseIdleResource()
         } catch {
             logger.error("Releasing the file lock for \(connectionName, privacy: .private) failed: \(error.publicLogShape, privacy: .public)")
-            AlertHelper.showErrorSheet(
-                title: String(localized: "Could not release the file"),
-                message: error.localizedDescription,
+            AlertHelper.showError(
+                error,
+                title: String(localized: "Couldn't Release the File"),
                 window: presentingWindow
             )
             return
@@ -52,8 +52,8 @@ internal enum ConnectionFileLockAction {
         /// connection. Naming the file to someone who released a connection reads as a different
         /// failure than the one they hit.
         guard !outcome.didRelease, let reason = outcome.reason else { return }
-        AlertHelper.showErrorSheet(
-            title: String(format: String(localized: "“%@” is still in use"), connectionName),
+        AlertHelper.showError(
+            title: String(format: String(localized: "“%@” Is Still in Use"), connectionName),
             message: reason,
             window: presentingWindow
         )

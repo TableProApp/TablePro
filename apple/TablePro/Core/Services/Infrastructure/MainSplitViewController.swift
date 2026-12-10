@@ -90,7 +90,7 @@ internal final class MainSplitViewController: NSSplitViewController {
     private var activityPresenceCancellable: AnyCancellable?
 
     var confirmDeleteConversation: @MainActor (String, NSWindow?) async -> Bool = { title, window in
-        await AlertHelper.confirmDestructive(
+        await AlertHelper.confirm(
             title: title.isEmpty
                 ? String(localized: "Delete This Conversation?")
                 : String(format: String(localized: "Delete “%@”?"), title),
@@ -101,9 +101,9 @@ internal final class MainSplitViewController: NSSplitViewController {
     }
 
     var confirmClearConversations: @MainActor (NSWindow?) async -> Bool = { window in
-        await AlertHelper.confirmDestructive(
+        await AlertHelper.confirm(
             title: String(localized: "Clear All Conversations?"),
-            message: String(localized: "This will permanently delete all conversation history."),
+            message: String(localized: "Every conversation is deleted from this Mac."),
             confirmButton: String(localized: "Clear"),
             window: window
         )
@@ -114,6 +114,7 @@ internal final class MainSplitViewController: NSSplitViewController {
 
     // One bar per window, at the top of the content column, showing the selected connection's strip.
     let tabBar = EditorTabBarController()
+    let connectionNotices = ConnectionNoticesController()
     internal private(set) var tabBarHost: SplitItemTopBar!
 
     // Shows the bar over a single tab while it is renamed or another window's tab is dragged over this one.
@@ -273,7 +274,14 @@ internal final class MainSplitViewController: NSSplitViewController {
 
         detailPaneHost = WorkspacePaneHost()
         detailPaneHost.installBackdrop(DetailColumnBackdrop.makeView())
-        tabBarHost = SplitItemTopBar(content: detailPaneHost, bar: tabBar, backdrop: Self.stackedTabBarBackdrop) {
+        connectionNotices.onCancelRecovery = { [weak self] in self?.cancelRecovery(for: $0) }
+        connectionNotices.onVisibilityChange = { [weak self] in self?.tabBarHost?.setLowerBarHidden(!$0) }
+        tabBarHost = SplitItemTopBar(
+            content: detailPaneHost,
+            bar: tabBar,
+            lowerBar: connectionNotices,
+            backdrop: Self.stackedTabBarBackdrop
+        ) {
             NSSplitViewItem(viewController: $0)
         }
         tabBarHost.setHidden(true, animated: false)
@@ -808,15 +816,8 @@ internal final class MainSplitViewController: NSSplitViewController {
                   let session = workspace.session,
                   let trailingPaneState = workspace.trailingPaneState,
                   let sessionState = workspace.sessionState {
-            // One stack whether or not the loop redials, so the content keeps its identity as the bar comes and goes.
+            // The reconnect notice sits in the column's top accessory, so the content keeps its identity as it comes and goes.
             VStack(spacing: 0) {
-                if let recovery = session.recovery {
-                    ConnectionRecoveryBar(
-                        content: ConnectionRecoveryBarContent(connectionName: session.connection.name, progress: recovery)
-                    ) { [weak self] in
-                        self?.cancelRecovery(for: connectionId)
-                    }
-                }
                 MainContentView(
                     connection: session.connection,
                     payload: workspace.payload,

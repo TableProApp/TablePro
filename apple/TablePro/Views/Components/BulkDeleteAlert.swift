@@ -8,20 +8,16 @@ internal enum BulkDeleteAlert {
         case showRows(BulkDeleteConfirmation.Line)
     }
 
-    private static let accessoryWidth: CGFloat = 320
     // Clear of the 1000-based codes NSAlert gives its own buttons.
     private static let showRowsCodeBase = 5_000
 
     static func present(_ confirmation: BulkDeleteConfirmation, window: NSWindow?) async -> Choice {
-        let alert = NSAlert()
-        alert.messageText = confirmation.title
-        alert.informativeText = confirmation.message
-        alert.alertStyle = .warning
-        AlertHelper.addConfirmAndCancel(
-            to: alert,
-            confirmButton: confirmation.confirmButtonTitle,
-            cancelButton: String(localized: "Cancel")
-        )
+        // A delete the person chose keeps Return (HIG Alerts, the Empty Trash rule).
+        let alert = AlertHelper.makeAlert(AlertContent(
+            title: confirmation.title,
+            message: confirmation.message,
+            kind: .command(confirmation.confirmButtonTitle)
+        ))
 
         let lines = confirmation.visibleLines
         let handler = ShowRowsHandler(alert: alert, codeBase: showRowsCodeBase)
@@ -29,9 +25,9 @@ internal enum BulkDeleteAlert {
             alert.accessoryView = accessoryView(
                 lines: lines,
                 hiddenLineCount: confirmation.hiddenLineCount,
-                handler: handler
+                handler: handler,
+                width: AlertHelper.accessoryWidth(for: alert)
             )
-            alert.layout()
         }
 
         let response = await AlertHelper.response(to: alert, in: window)
@@ -46,13 +42,14 @@ internal enum BulkDeleteAlert {
     private static func accessoryView(
         lines: [BulkDeleteConfirmation.Line],
         hiddenLineCount: Int,
-        handler: ShowRowsHandler
+        handler: ShowRowsHandler,
+        width: CGFloat
     ) -> NSView {
         var rows: [NSView] = lines.enumerated().map { index, line in
-            row(for: line, tag: index, handler: handler)
+            row(for: line, tag: index, handler: handler, width: width)
         }
         if hiddenLineCount > 0 {
-            rows.append(label(String(format: String(localized: "And %lld more"), hiddenLineCount)))
+            rows.append(label(String(format: String(localized: "And %lld more"), hiddenLineCount), width: width))
         }
 
         let stack = NSStackView(views: rows)
@@ -61,15 +58,15 @@ internal enum BulkDeleteAlert {
         stack.spacing = 6
         stack.translatesAutoresizingMaskIntoConstraints = false
         for row in rows {
-            row.widthAnchor.constraint(equalToConstant: accessoryWidth).isActive = true
+            row.widthAnchor.constraint(equalToConstant: width).isActive = true
         }
         stack.layoutSubtreeIfNeeded()
         stack.frame = NSRect(origin: .zero, size: stack.fittingSize)
         return stack
     }
 
-    private static func row(for line: BulkDeleteConfirmation.Line, tag: Int, handler: ShowRowsHandler) -> NSView {
-        let text = label(line.text)
+    private static func row(for line: BulkDeleteConfirmation.Line, tag: Int, handler: ShowRowsHandler, width: CGFloat) -> NSView {
+        let text = label(line.text, width: width)
         guard line.filterCondition != nil else { return text }
 
         let button = NSButton(title: String(localized: "Show"), target: handler, action: #selector(ShowRowsHandler.showRows(_:)))
@@ -80,7 +77,7 @@ internal enum BulkDeleteAlert {
         button.setAccessibilityLabel(String(format: String(localized: "Show rows in %@"), line.table))
         button.setContentHuggingPriority(.required, for: .horizontal)
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
-        text.preferredMaxLayoutWidth = accessoryWidth - button.fittingSize.width - 8
+        text.preferredMaxLayoutWidth = width - button.fittingSize.width - 8
 
         let row = NSStackView(views: [text, button])
         row.orientation = .horizontal
@@ -89,10 +86,10 @@ internal enum BulkDeleteAlert {
         return row
     }
 
-    private static func label(_ string: String) -> NSTextField {
+    private static func label(_ string: String, width: CGFloat) -> NSTextField {
         let label = NSTextField(wrappingLabelWithString: string)
         label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        label.preferredMaxLayoutWidth = accessoryWidth
+        label.preferredMaxLayoutWidth = width
         label.setContentHuggingPriority(.defaultLow, for: .horizontal)
         return label
     }

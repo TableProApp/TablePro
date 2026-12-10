@@ -12,11 +12,11 @@ extension DatabaseManager {
     // On its own connection a schema change queues behind the open transaction's locks, and Stop cannot reach it.
     static let confirmSchemaChangeBesideHold: SchemaChangeHoldConfirmation = {
         await AlertHelper.confirm(
-            title: String(localized: "A Transaction Is Open"),
+            title: String(localized: "Apply This Change While a Transaction Is Open?"),
             message: String(
-                localized: "This change runs on its own connection and can wait until you commit or roll back the open transaction."
+                localized: "It runs on its own connection, so it can wait until you commit or roll back the open transaction."
             ),
-            confirmButton: String(localized: "Continue")
+            confirmButton: String(localized: "Apply")
         )
     }
 

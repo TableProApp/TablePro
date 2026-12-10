@@ -158,12 +158,12 @@ extension MainContentCoordinator {
             unloadedValuesLog.error("Loading values failed: \(error.publicLogShape, privacy: .public)")
             guard let presentation = ErrorPresentationMapper.presentation(
                 for: error,
-                title: String(localized: "Could Not Load Value")
+                title: String(localized: "Couldn't Load the Value")
             ) else { return false }
             if let reportFailure {
                 reportFailure(presentation)
             } else {
-                AlertHelper.showErrorSheet(presentation, window: contentWindow) { [connection] action in
+                AlertHelper.showError(presentation, window: contentWindow) { [connection] action in
                     RecoveryActionPerformer.perform(action, connection: connection)
                 }
             }

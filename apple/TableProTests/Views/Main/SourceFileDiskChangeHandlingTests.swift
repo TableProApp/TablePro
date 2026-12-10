@@ -365,7 +365,7 @@ struct SourceFileDiskChangeHandlingTests {
         let harness = makeHarness()
         defer { harness.coordinator.teardown() }
         var reportedTitles: [String] = []
-        harness.coordinator.presentError = { title, _, _ in reportedTitles.append(title) }
+        harness.coordinator.presentError = { presentation, _ in reportedTitles.append(presentation.title) }
 
         let folder = try makeFolder()
         let url = folder.appendingPathComponent("report.sql")

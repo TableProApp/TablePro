@@ -32,15 +32,16 @@ internal enum ProtobufSchemaFilePanel {
     private static func chooseMessage(in schema: ProtobufSchema, window: NSWindow) async -> String? {
         let names = schema.messageNames
         guard names.count > 1 else { return names.first }
-        let alert = NSAlert()
-        alert.messageText = String(localized: "Which message are the values?")
-        alert.informativeText = String(localized: "The file defines more than one message. Choose the one this column holds.")
-        let popUp = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 320, height: 26), pullsDown: false)
+        let alert = AlertHelper.makeAlert(AlertContent(
+            title: String(localized: "Which Message Are the Values?"),
+            message: String(localized: "The file defines more than one message. Choose the one this column holds."),
+            kind: .command(String(localized: "Choose"))
+        ))
+        let popUp = NSPopUpButton(frame: .zero, pullsDown: false)
         popUp.addItems(withTitles: names)
         if let first = schema.rootMessages.first { popUp.selectItem(withTitle: first) }
+        popUp.frame = NSRect(x: 0, y: 0, width: AlertHelper.accessoryWidth(for: alert), height: popUp.fittingSize.height)
         alert.accessoryView = popUp
-        alert.addButton(withTitle: String(localized: "Choose"))
-        alert.addButton(withTitle: String(localized: "Cancel"))
         let response = await alert.beginSheetModal(for: window)
         return response == .alertFirstButtonReturn ? popUp.titleOfSelectedItem : nil
     }

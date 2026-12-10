@@ -48,11 +48,10 @@ extension MainContentCommandActions {
 
     // Discards nothing once another tab is in front: the grid work it would clear is that tab's.
     private func discardDataWorkAfterConfirming(onTab tabId: UUID) async {
-        let confirmed = await AlertHelper.confirmDestructive(
+        let confirmed = await AlertHelper.confirmLoss(
             title: String(localized: "Discard Changes?"),
             message: String(localized: "The changes you have not saved will be lost."),
             confirmButton: String(localized: "Discard Changes"),
-            cancelButton: String(localized: "Cancel"),
             window: closeAnchorWindow
         )
         guard confirmed, coordinator?.tabManager.selectedTab?.id == tabId else { return }

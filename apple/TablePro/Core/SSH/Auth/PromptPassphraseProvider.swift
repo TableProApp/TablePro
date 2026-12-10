@@ -2,10 +2,6 @@
 //  PromptPassphraseProvider.swift
 //  TablePro
 //
-//  Prompts the user for an SSH key passphrase via a modal NSAlert dialog.
-//  Optionally offers to save the passphrase to the macOS Keychain,
-//  matching the native ssh-add --apple-use-keychain behavior.
-//
 
 import AppKit
 import Foundation
@@ -15,94 +11,83 @@ internal struct PassphrasePromptResult: Sendable {
     let saveToKeychain: Bool
 }
 
+// Remember in Keychain starts on, matching `ssh-add --apple-use-keychain`.
 internal final class PromptPassphraseProvider: @unchecked Sendable {
     private let keyPath: String
     private let attempt: SSHConnectionAttempt?
     private let timeoutEndpoint: ConnectionTimeoutEndpoint?
+    private let present: @MainActor @Sendable (SecretPromptRequest, @escaping @MainActor (SecretPromptAlert) -> Void) async -> SecretPromptAnswer?
 
     init(
         keyPath: String,
         attempt: SSHConnectionAttempt? = nil,
-        timeoutEndpoint: ConnectionTimeoutEndpoint? = nil
+        timeoutEndpoint: ConnectionTimeoutEndpoint? = nil,
+        present: @escaping @MainActor @Sendable (SecretPromptRequest, @escaping @MainActor (SecretPromptAlert) -> Void) async -> SecretPromptAnswer?
+            = PromptPassphraseProvider.askOnConnectionWindow
     ) {
         self.keyPath = keyPath
         self.attempt = attempt
         self.timeoutEndpoint = timeoutEndpoint
+        self.present = present
     }
 
+    var request: SecretPromptRequest {
+        SecretPromptRequest(
+            title: String(
+                format: String(localized: "Enter the Passphrase for “%@”"),
+                (keyPath as NSString).lastPathComponent
+            ),
+            message: String(localized: "This SSH key is locked with a passphrase."),
+            fields: [SecretPromptField(caption: nil, placeholder: String(localized: "Passphrase"), isSecure: true)],
+            rememberTitle: String(localized: "Remember in Keychain"),
+            remembersByDefault: true
+        )
+    }
+
+    // Called on the SSH worker; never hops to the main thread synchronously.
     func providePassphrase() throws -> PassphrasePromptResult? {
-        if Thread.isMainThread {
-            return try showAlert()
-        }
-        return try DispatchQueue.main.sync { try showAlert() }
-    }
-
-    private func showAlert() throws -> PassphrasePromptResult? {
-        let alert = NSAlert()
-        alert.messageText = String(localized: "SSH Key Passphrase Required")
-        let keyName = (keyPath as NSString).lastPathComponent
-        alert.informativeText = String(
-            format: String(localized: "Enter the passphrase for SSH key \"%@\":"),
-            keyName
-        )
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: String(localized: "Connect"))
-        alert.addButton(withTitle: String(localized: "Cancel"))
-
-        let width: CGFloat = 260
-        let fieldHeight: CGFloat = 22
-        let checkboxHeight: CGFloat = 18
-        let spacing: CGFloat = 8
-        let totalHeight = fieldHeight + spacing + checkboxHeight
-
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: width, height: totalHeight))
-
-        let textField = NSSecureTextField(frame: NSRect(
-            x: 0, y: checkboxHeight + spacing,
-            width: width, height: fieldHeight
-        ))
-        textField.placeholderString = String(localized: "Passphrase")
-        container.addSubview(textField)
-
-        let checkbox = NSButton(
-            checkboxWithTitle: String(localized: "Save passphrase in Keychain"),
-            target: nil,
-            action: nil
-        )
-        checkbox.frame = NSRect(x: 0, y: 0, width: width, height: checkboxHeight)
-        checkbox.state = .on
-        container.addSubview(checkbox)
-
-        alert.accessoryView = container
-        alert.window.initialFirstResponder = textField
-
-        let promptId: UUID?
-        if let timeoutEndpoint {
-            promptId = try attempt?.registerPrompt(for: timeoutEndpoint) {
-                if NSApp.modalWindow === alert.window {
-                    NSApp.abortModal()
+        let request = request
+        let present = present
+        let attempt = attempt
+        let timeoutEndpoint = timeoutEndpoint
+        let registration = PromptRegistration()
+        // No worker to wait on: a caller already on the main thread gets the app-modal form.
+        let answer = Thread.isMainThread
+            ? MainActor.assumeIsolated { SecretPromptAlert(request).askModally() }
+            : MainActorQuestion.ask {
+                await present(request) { prompt in
+                    guard let timeoutEndpoint, let attempt else { return }
+                    registration.id = try? attempt.registerPrompt(for: timeoutEndpoint) { prompt.withdraw() }
                 }
-                alert.window.orderOut(nil)
             }
-        } else {
-            promptId = nil
+        if let id = registration.id {
+            attempt?.unregisterPrompt(id)
         }
-        defer {
-            if let promptId {
-                attempt?.unregisterPrompt(promptId)
-            }
-        }
-
-        let response = alert.runModal()
         if let timeoutEndpoint {
             try attempt?.check(for: timeoutEndpoint)
         }
-        guard response == .alertFirstButtonReturn,
-              !textField.stringValue.isEmpty else { return nil }
+        guard let answer, let passphrase = answer.values.first, !passphrase.isEmpty else { return nil }
+        return PassphrasePromptResult(passphrase: passphrase, saveToKeychain: answer.remember)
+    }
 
-        return PassphrasePromptResult(
-            passphrase: textField.stringValue,
-            saveToKeychain: checkbox.state == .on
-        )
+    @MainActor
+    static func askOnConnectionWindow(
+        _ request: SecretPromptRequest,
+        onShow: @escaping @MainActor (SecretPromptAlert) -> Void
+    ) async -> SecretPromptAnswer? {
+        let prompt = SecretPromptAlert(request)
+        onShow(prompt)
+        return await prompt.ask(in: nil)
+    }
+}
+
+// The id of a prompt registered for the connect timeout, set on the main actor and read on the worker after it.
+internal final class PromptRegistration: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storedId: UUID?
+
+    var id: UUID? {
+        get { lock.withLock { storedId } }
+        set { lock.withLock { storedId = newValue } }
     }
 }

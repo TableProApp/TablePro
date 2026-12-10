@@ -100,7 +100,7 @@ struct PrivilegeChecklistView: View {
             )
         } else if let error = viewModel.grantsError {
             StatePane(.failed(PaneState.Failure(
-                title: String(localized: "Unable to Load Privileges"),
+                title: String(localized: "Couldn't Load Privileges"),
                 message: error,
                 primary: PaneAction(String(localized: "Retry")) { Task { await reloadGrants() } }
             )))

@@ -15,7 +15,8 @@ internal enum QuitApproval {
     internal static func approve(
         registry: RunningWorkRegistry = .shared,
         relaunchApproved: Bool = AppRelauncher.shared.hasApprovedRunningWork,
-        approveEditors: @MainActor () async -> Bool = { await ConnectionEditorSheetController.prepareToTerminate() }
+        approveEditors: @MainActor () async -> Bool = { await ConnectionEditorSheetController.prepareToTerminate() },
+        reviewUnsaved: @MainActor () async -> Bool = { await QuitApproval.reviewUnsavedWindows() }
     ) async -> QuitPlan? {
         // The connection editors first: their Cancel keeps the app open before anything else is asked or stopped.
         guard await approveEditors() else { return nil }
@@ -25,7 +26,55 @@ internal enum QuitApproval {
         }
         // The theme editor can still cancel, so it asks before anything else.
         guard ThemeEditorWindows.shared.prepareToTerminate() else { return nil }
+        // Edits are saved or dropped first, as a document-based app reviews them; the work and transactions follow.
+        guard await reviewUnsaved() else { return nil }
         return approvesStoppingWork(registry: registry, action: .quit)
+    }
+
+    internal struct UnsavedWindow {
+        let actions: MainContentCommandActions
+        let window: NSWindow
+    }
+
+    internal static func windowsWithUnsavedWork() -> [UnsavedWindow] {
+        NSApp.orderedWindows.compactMap { window in
+            guard let host = window.contentViewController as? MainSplitViewController,
+                  let actions = host.closeQuestionActions,
+                  actions.hasUnsavedWorkInWindow
+            else { return nil }
+            return UnsavedWindow(actions: actions, window: window)
+        }
+    }
+
+    // One window asks its own Save, Don't Save, Cancel; two or more get AppKit's Review Changes. False is Cancel.
+    internal static func reviewUnsavedWindows(
+        _ windows: [UnsavedWindow] = QuitApproval.windowsWithUnsavedWork(),
+        askReview: @MainActor (Int, NSWindow?) async -> WindowCloseReview.Answer = WindowCloseReview.askBeforeQuitting(windowCount:anchor:)
+    ) async -> Bool {
+        EditorEventRouter.shared.flushAllPendingText()
+        guard !windows.isEmpty else { return true }
+        // A quit can come from outside the app, and a background process has no Dock icon to reach the alert by.
+        AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
+        guard windows.count > 1 else {
+            return await review(windows[0])
+        }
+        switch await askReview(windows.count, windows.first?.window) {
+        case .cancel:
+            return false
+        case .discard:
+            windows.forEach { $0.actions.discardWorkAndCloseWindow() }
+            return true
+        case .review:
+            for entry in windows where entry.window.isVisible || entry.window.isMiniaturized {
+                guard await review(entry) else { return false }
+            }
+            return true
+        }
+    }
+
+    private static func review(_ entry: UnsavedWindow) async -> Bool {
+        entry.window.makeKeyAndOrderFront(nil)
+        return await entry.actions.closeWindowAwaiting(asBatchSurvivor: false) == .closed
     }
 
     // Running work, then the open transactions, then unsaved tabs when no alert named them. Nil when any answer was Cancel.
@@ -153,17 +202,13 @@ internal enum QuitApproval {
         // A quit can come from outside the app, and a background process has no Dock icon to reach the alert by.
         AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
         let relaunches = action == .relaunch
-        let alert = NSAlert()
-        alert.messageText = String(localized: "You have unsaved changes")
-        alert.informativeText = relaunches
-            ? String(localized: "Some tabs have unsaved edits. Relaunching will discard these changes.")
-            : String(localized: "Some tabs have unsaved edits. Quitting will discard these changes.")
-        alert.alertStyle = .warning
-        AlertHelper.addCancelButton(to: alert, title: String(localized: "Cancel"))
-        let confirm = alert.addButton(
-            withTitle: relaunches ? String(localized: "Relaunch Anyway") : String(localized: "Quit Anyway")
-        )
-        confirm.hasDestructiveAction = true
-        return alert.runModal() == .alertSecondButtonReturn
+        let alert = AlertHelper.makeAlert(AlertContent(
+            title: relaunches
+                ? String(localized: "Relaunch Without Saving Your Changes?")
+                : String(localized: "Quit Without Saving Your Changes?"),
+            message: String(localized: "Your changes will be lost if you don't save them."),
+            kind: .loss(relaunches ? String(localized: "Relaunch Anyway") : String(localized: "Quit Anyway"))
+        ))
+        return alert.runModal() == .alertFirstButtonReturn
     }
 }

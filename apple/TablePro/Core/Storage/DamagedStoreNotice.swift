@@ -1,47 +1,52 @@
 import AppKit
+import Combine
 
-enum DamagedStoreNotice {
-    static func queryHistorySetAside(_ setAside: SetAsideDamagedStore) {
-        let message = String(
-            format: String(
-                localized: """
-                    TablePro could not read its query history, so it moved the file aside as “%@” and started a new one. \
-                    The copy stays until you delete it or clear all of your history.
-                    """
-            ),
+// A store the app could not read was set aside and replaced. Nothing is left to decide, so it is a notice on Welcome,
+// never an alert at launch (HIG Alerts: "Avoid showing an alert when your app starts").
+@MainActor
+final class DamagedStoreNotice: ObservableObject {
+    static let shared = DamagedStoreNotice()
+
+    struct Entry: Equatable {
+        let title: String
+        let detail: String
+        let setAsideURL: URL
+    }
+
+    @Published private(set) var entries: [Entry] = []
+
+    nonisolated static func queryHistorySetAside(_ setAside: SetAsideDamagedStore) {
+        let detail = String(
+            format: String(localized: "A new history was started. The old file was kept as “%@”."),
             setAside.setAsideURL.lastPathComponent
         )
+        let url = setAside.setAsideURL
         Task { @MainActor in
-            present(title: String(localized: "Query History Was Damaged"), message: message, setAside: setAside)
+            shared.add(Entry(title: String(localized: "Query History Couldn't Be Read"), detail: detail, setAsideURL: url))
         }
     }
 
-    static func savedQueriesSetAside(_ setAside: SetAsideDamagedStore) {
-        let message = String(
-            format: String(
-                localized: """
-                    TablePro could not read its saved queries, so it moved the file aside as “%@” and started an empty one. \
-                    Nothing in that file was deleted.
-                    """
-            ),
+    nonisolated static func savedQueriesSetAside(_ setAside: SetAsideDamagedStore) {
+        let detail = String(
+            format: String(localized: "An empty list was started. Nothing was deleted: the old file was kept as “%@”."),
             setAside.setAsideURL.lastPathComponent
         )
+        let url = setAside.setAsideURL
         Task { @MainActor in
-            present(title: String(localized: "Saved Queries Were Damaged"), message: message, setAside: setAside)
+            shared.add(Entry(title: String(localized: "Saved Queries Couldn't Be Read"), detail: detail, setAsideURL: url))
         }
     }
 
-    @MainActor
-    private static func present(title: String, message: String, setAside: SetAsideDamagedStore) {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: String(localized: "OK"))
-        alert.addButton(withTitle: String(localized: "Show in Finder"))
-        AlertHelper.present(alert, in: nil) { response in
-            guard response == .alertSecondButtonReturn else { return }
-            NSWorkspace.shared.activateFileViewerSelecting([setAside.setAsideURL])
-        }
+    func add(_ entry: Entry) {
+        guard !entries.contains(entry) else { return }
+        entries.append(entry)
+    }
+
+    func dismiss(_ entry: Entry) {
+        entries.removeAll { $0 == entry }
+    }
+
+    func showInFinder(_ entry: Entry) {
+        NSWorkspace.shared.activateFileViewerSelecting([entry.setAsideURL])
     }
 }

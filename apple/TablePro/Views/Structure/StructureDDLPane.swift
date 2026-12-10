@@ -104,9 +104,9 @@ struct StructureDDLPane: View {
                 try ddl.write(to: url, atomically: true, encoding: .utf8)
             } catch {
                 Self.logger.error("Failed to export: \(error.publicLogShape, privacy: .public)")
-                AlertHelper.showErrorSheet(
-                    title: String(localized: "Could not export the schema"),
-                    message: error.localizedDescription,
+                AlertHelper.showError(
+                    error,
+                    title: String(localized: "Couldn't Export the Schema"),
                     window: window
                 )
             }

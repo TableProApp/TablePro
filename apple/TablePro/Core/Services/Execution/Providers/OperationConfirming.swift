@@ -125,18 +125,15 @@ internal enum OperationConfirmationPrompt {
     // A rename has no statement to show (two engines rename without SQL), so it stays an alert.
     @MainActor
     internal static func makeAlert(for request: OperationConfirmationRequest) -> NSAlert {
-        let alert = NSAlert()
-        alert.messageText = request.operationDescription
-        alert.informativeText = [subtitle(of: request), destructiveWarning(of: request)]
-            .compactMap { $0 }
-            .joined(separator: "\n\n")
-        alert.alertStyle = request.isDestructive ? .critical : .warning
-        AlertHelper.addConfirmAndCancel(
-            to: alert,
-            confirmButton: confirmTitle,
-            cancelButton: String(localized: "Cancel")
-        )
-        return alert
+        // A check by eye before a statement runs: nothing takes Return, and a destructive one is red.
+        AlertHelper.makeAlert(AlertContent(
+            title: request.operationDescription,
+            message: [subtitle(of: request), destructiveWarning(of: request)]
+                .compactMap { $0 }
+                .joined(separator: "\n\n"),
+            kind: .approval(allow: confirmTitle, decline: String(localized: "Cancel"), allowIsDestructive: request.isDestructive),
+            style: request.isDestructive ? .critical : .warning
+        ))
     }
 
     private static func clientName(for caller: OperationCaller) -> String? {

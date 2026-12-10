@@ -50,7 +50,7 @@ struct SourceFileEncodingSaveTests {
             return nil
         }
         let reported = ReportedErrors()
-        coordinator.presentError = { title, message, _ in reported.entries.append((title, message)) }
+        coordinator.presentError = { presentation, _ in reported.entries.append((presentation.title, presentation.message)) }
         return Harness(coordinator: coordinator, actions: actions, reported: reported)
     }
 

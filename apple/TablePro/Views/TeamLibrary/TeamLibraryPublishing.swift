@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import TableProUIModels
 
 internal enum TeamLibraryPublishOutcome: Equatable {
     case declined
@@ -104,7 +105,7 @@ internal enum TeamLibraryPublishing {
     @MainActor
     static func present(_ message: Message, in window: NSWindow? = nil) async {
         let alert = message.isError
-            ? AlertHelper.errorAlert(title: message.title, message: message.text)
+            ? ErrorAlert(ErrorPresentation(title: message.title, message: message.text)).alert
             : AlertHelper.infoAlert(title: message.title, message: message.text)
         _ = await AlertHelper.response(to: alert, in: window)
     }

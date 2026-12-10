@@ -12,15 +12,14 @@ internal struct ConnectionWarningBanner: View {
     let onDismiss: () -> Void
 
     var body: some View {
-        PaneNoticeBar(severity: .warning, onDismiss: onDismiss) {
-            PaneNoticeText(
-                title: String(localized: "Connected with a warning"),
-                detail: message,
-                detailLineLimit: 3
-            )
-        } actions: {
-            PaneNoticeCopyButton(text: message, label: String(localized: "Copy Warning"))
-        }
+        NoticeBar(
+            severity: .warning,
+            message: String(localized: "Connected with a Warning"),
+            detail: message,
+            actions: [NoticeCopyAction.make(String(localized: "Copy Warning"), text: message)],
+            detailLineLimit: 3,
+            onDismiss: onDismiss
+        )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("connection-warning-banner")
     }
@@ -32,7 +31,6 @@ internal struct ConnectionWarningBanner: View {
             message: "ORA-28002: the password will expire within 7 days",
             onDismiss: {}
         )
-        Divider()
         Spacer()
     }
     .frame(width: 640, height: 200)

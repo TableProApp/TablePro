@@ -44,7 +44,7 @@ struct BackupTransferResultTests {
         let result = verdict(.restore, .failure(message: "pg_restore: error", targetMayBeModified: true))
         #expect(result.outcome == .failed)
         #expect(result.returnsToForm)
-        #expect(result.title == String(localized: "Restore Failed"))
+        #expect(result.title == String(localized: "Couldn't Restore"))
         #expect(result.details?.copied == "pg_restore: error")
         #expect(result.message.contains(String(localized: "partial state")))
     }

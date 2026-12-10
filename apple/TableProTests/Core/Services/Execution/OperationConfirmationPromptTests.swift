@@ -134,7 +134,8 @@ struct OperationConfirmationPromptTests {
     func statementlessAlertKeyBindings() {
         let alert = OperationConfirmationPrompt.makeAlert(for: makeRequest(sql: nil))
         #expect(alert.buttons.count == 2)
-        #expect(alert.buttons[0].hasDestructiveAction)
+        #expect(alert.buttons[0].hasDestructiveAction == false)
+        #expect(OperationConfirmationPrompt.makeAlert(for: makeRequest(sql: nil, isDestructive: true)).buttons[0].hasDestructiveAction)
         #expect(alert.buttons[0].keyEquivalent != Self.returnKey)
         #expect(alert.buttons[1].keyEquivalent == Self.escape)
         #expect(alert.buttons.filter { $0.keyEquivalent == Self.returnKey }.isEmpty)

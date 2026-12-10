@@ -191,6 +191,10 @@ internal final class SettingsSplitViewController: NSSplitViewController, Setting
             Self.logger.notice("Settings error not shown, the window is closed: \(title, privacy: .public)")
             return
         }
-        AlertHelper.showErrorSheet(title: title, message: message, window: window)
+        AlertHelper.showError(
+            title: title,
+            message: message,
+            window: window
+        )
     }
 }

@@ -131,8 +131,8 @@ extension MainContentCoordinator {
             },
             reportFailure: { [weak self] target, error in
                 guard !(error is CancellationError) else { return }
-                AlertHelper.showErrorSheet(
-                    title: String(format: String(localized: "Can't Debug %@"), target.name),
+                AlertHelper.showError(
+                    title: String(format: String(localized: "Couldn't Debug “%@”"), target.name),
                     message: RoutineDebugController.message(for: error),
                     window: self?.contentWindow
                 )
@@ -152,8 +152,8 @@ extension MainContentCoordinator {
         // Read again: the connection may have reconnected, or the module gone off, while the sheet was up.
         guard let debugger = routineDebugger else { return }
         guard RoutineDebugSessions.shared.admits(connectionId, generation: generation) else {
-            AlertHelper.showErrorSheet(
-                title: String(format: String(localized: "Can't Debug %@"), plan.target.name),
+            AlertHelper.showError(
+                title: String(format: String(localized: "Couldn't Debug “%@”"), plan.target.name),
                 message: RoutineDebugError.connectionChanged.localizedDescription,
                 window: contentWindow
             )

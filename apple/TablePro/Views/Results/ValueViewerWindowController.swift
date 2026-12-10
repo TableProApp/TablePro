@@ -197,15 +197,11 @@ final class ValueEditWindowDelegate: NSObject, NSWindowDelegate, NSMenuItemValid
     }
 
     private func confirmClosingWithoutTheEdit(_ window: NSWindow) {
-        let alert = NSAlert()
-        alert.messageText = String(localized: "Close Without Keeping the Edit?")
-        alert.informativeText = String(localized: "The row is no longer on the page, so the edit has nowhere to go. Copy Value puts the text on the clipboard.")
-        alert.alertStyle = .warning
-        AlertHelper.addConfirmAndCancel(
-            to: alert,
-            confirmButton: String(localized: "Close"),
-            cancelButton: String(localized: "Cancel")
-        )
+        let alert = AlertHelper.makeAlert(AlertContent(
+            title: String(localized: "Close Without Keeping the Edit?"),
+            message: String(localized: "The row is no longer on the page, so the edit has nowhere to go. Copy Value puts the text on the clipboard."),
+            kind: .loss(String(localized: "Close"))
+        ))
         alert.beginSheetModal(for: window) { [weak window] response in
             guard response == .alertFirstButtonReturn else { return }
             window?.close()

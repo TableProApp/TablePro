@@ -97,11 +97,10 @@ internal extension StructureEditingSession {
     }
 
     func confirmDiscard(message: String) async -> Bool {
-        await AlertHelper.confirmDestructive(
+        await AlertHelper.confirmLoss(
             title: String(localized: "Discard Changes?"),
             message: message,
             confirmButton: String(localized: "Discard Changes"),
-            cancelButton: String(localized: "Cancel"),
             window: coordinator?.contentWindow
         )
     }
@@ -116,7 +115,7 @@ internal extension StructureEditingSession {
             return
         }
         guard changeManager.canCommit else {
-            AlertHelper.showErrorSheet(
+            AlertHelper.showError(
                 title: String(localized: "Some Changes Are Incomplete"),
                 message: changeManager.validationSummary,
                 window: coordinator.contentWindow

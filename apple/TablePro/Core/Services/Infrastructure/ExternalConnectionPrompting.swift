@@ -30,15 +30,16 @@ internal struct ExternalConnectionAlertPrompt: ExternalConnectionPrompting {
         offerAlwaysAllow: Bool
     ) async -> ExternalConnectionDecision {
         let alert = Self.makeAlert(for: connection, filter: filter, offerAlwaysAllow: offerAlwaysAllow)
-        let response = await present(alert)
-        switch response {
-        case .alertFirstButtonReturn:
-            return .connect
-        case .alertThirdButtonReturn where offerAlwaysAllow:
-            return .alwaysAllow
-        default:
-            return .cancel
-        }
+        let response = await AlertHelper.response(to: alert, in: NSApp.keyWindow)
+        return Self.decision(for: AlertHelper.result(of: alert, kind: Self.kind, response: response))
+    }
+
+    // An approval: Connect never takes Return, Escape cancels, and "always" is NSAlert's own suppression checkbox.
+    static let kind = AlertKind.approval(allow: String(localized: "Connect"), decline: String(localized: "Cancel"))
+
+    static func decision(for result: AlertResult) -> ExternalConnectionDecision {
+        guard result.answer == 0 else { return .cancel }
+        return result.suppressed ? .alwaysAllow : .connect
     }
 
     internal static func makeAlert(
@@ -46,48 +47,24 @@ internal struct ExternalConnectionAlertPrompt: ExternalConnectionPrompting {
         filter: ConnectionURLFilter? = nil,
         offerAlwaysAllow: Bool
     ) -> NSAlert {
-        let alert = NSAlert()
-        alert.messageText = String(localized: "Open External Database Connection?")
-        let details = details(for: connection).joined(separator: "\n")
+        let server = connection.localSocketFile ?? connection.serverEndpoint.host
+        let alert = AlertHelper.makeAlert(AlertContent(
+            title: String(
+                format: String(localized: "Connect to “%@” from a Link?"),
+                LoadableExtensionPrompt.singleLine(server)
+            ),
+            message: filter == nil
+                ? String(format: String(localized: "Another app opened a link to a %@ database. Connect only if you trust where it came from."), connection.type.rawValue)
+                : String(format: String(localized: "Another app opened a link to a %@ database and a filter on one of its tables. Connect only if you trust where it came from."), connection.type.rawValue),
+            kind: kind,
+            suppression: offerAlwaysAllow ? String(localized: "Always allow links to this server") : nil
+        ))
+        // The link's sender wrote every line here, so it is shown whole, scrolled and with invisible characters marked.
+        var text = details(for: connection).joined(separator: "\n")
         if let filter {
-            alert.informativeText = String(
-                format: String(localized: """
-                    An external link wants to connect to a %@ database and filter a table:
-
-                    %@
-
-                    Connect only if you trust the source of this link and the filter below.
-                    """),
-                connection.type.rawValue,
-                details
-            )
-            /// `informativeText` neither scrolls nor reveals invisible characters. An overlay scroller
-            /// stays hidden until scrolled, so line breaks could push SQL out of the box unnoticed.
-            let box = AlertHelper.scrollingTextAccessory(RevealedText(filter.displayText).plainText)
-            box.scrollerStyle = .legacy
-            box.autohidesScrollers = true
-            alert.accessoryView = box
-        } else {
-            alert.informativeText = String(
-                format: String(localized: """
-                    An external link wants to connect to a %@ database:
-
-                    %@
-
-                    Connect only if you trust the source of this link.
-                    """),
-                connection.type.rawValue,
-                details
-            )
+            text += "\n\n" + String(localized: "Filter:") + "\n" + filter.displayText
         }
-        alert.alertStyle = .warning
-        /// Connecting is the risky half of this decision, so it gives up Return. Escape stays on
-        /// Cancel, which is the only binding that dismisses the alert from the keyboard.
-        alert.addButton(withTitle: String(localized: "Connect")).keyEquivalent = ""
-        AlertHelper.addCancelButton(to: alert, title: String(localized: "Cancel"))
-        if offerAlwaysAllow {
-            alert.addButton(withTitle: String(localized: "Always Allow"))
-        }
+        alert.accessoryView = AlertHelper.revealedTextAccessory(text, for: alert)
         return alert
     }
 
@@ -150,17 +127,6 @@ internal struct ExternalConnectionAlertPrompt: ExternalConnectionPrompting {
                 target = proxy.instanceConnectionName
             }
             return String(format: String(localized: "%1$@: %2$@"), kind.displayName, target)
-        }
-    }
-
-    private func present(_ alert: NSAlert) async -> NSApplication.ModalResponse {
-        guard let window = AlertHelper.resolveWindow(NSApp.keyWindow) else {
-            return alert.runModal()
-        }
-        return await withCheckedContinuation { continuation in
-            alert.beginSheetModal(for: window) { response in
-                continuation.resume(returning: response)
-            }
         }
     }
 }

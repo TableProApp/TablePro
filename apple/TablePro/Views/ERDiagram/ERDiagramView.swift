@@ -83,11 +83,10 @@ struct ERDiagramView: View {
     private func confirmDiscard() {
         let viewModel = viewModel
         Task { @MainActor in
-            let confirmed = await AlertHelper.confirmDestructive(
+            let confirmed = await AlertHelper.confirmLoss(
                 title: String(localized: "Discard Changes?"),
                 message: String(localized: "The schema changes staged in this diagram will be lost."),
                 confirmButton: String(localized: "Discard"),
-                cancelButton: String(localized: "Cancel"),
                 window: viewModel.coordinator?.contentWindow
             )
             if confirmed {

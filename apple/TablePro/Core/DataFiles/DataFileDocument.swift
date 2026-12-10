@@ -181,16 +181,11 @@ final class DataFileDocument: NSDocument {
 
     // Reload drops edits the person did not choose to drop, so it is destructive and takes no Return (HIG Alerts).
     static func externalChangeAlert() -> NSAlert {
-        let alert = NSAlert()
-        alert.messageText = String(localized: "File modified externally")
-        alert.informativeText = String(localized: "Another app changed this file. Discard your unsaved changes and reload?")
-        alert.alertStyle = .warning
-        AlertHelper.addConfirmAndCancel(
-            to: alert,
-            confirmButton: String(localized: "Reload"),
-            cancelButton: String(localized: "Keep Changes")
-        )
-        return alert
+        AlertHelper.makeAlert(AlertContent(
+            title: String(localized: "File modified externally"),
+            message: String(localized: "Another app changed this file. Discard your unsaved changes and reload?"),
+            kind: .loss(String(localized: "Reload"), keep: String(localized: "Keep Changes"))
+        ))
     }
 
     private func promptExternalChangeReload(url: URL) {

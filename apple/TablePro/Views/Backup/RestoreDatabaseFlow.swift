@@ -237,7 +237,7 @@ struct RestoreDatabaseFlow: View {
                 message: NativeDumpError.unsupportedDatabase.localizedDescription, targetMayBeModified: false)
             return
         }
-        guard await AlertHelper.confirmDestructive(
+        guard await AlertHelper.confirm(
             title: String(
                 format: String(localized: "Restore into \u{201C}%@\u{201D}?"), database),
             message: message,

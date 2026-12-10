@@ -52,7 +52,7 @@ struct PrincipalListPane: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let error = viewModel.loadError {
             StatePane(.failed(PaneState.Failure(
-                title: String(localized: "Unable to Load Users and Roles"),
+                title: String(localized: "Couldn't Load Users and Roles"),
                 message: error,
                 primary: PaneAction(String(localized: "Retry")) { Task { await viewModel.load(forceReload: true) } }
             )))

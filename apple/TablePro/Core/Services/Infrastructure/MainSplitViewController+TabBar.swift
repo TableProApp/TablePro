@@ -42,10 +42,20 @@ internal extension MainSplitViewController {
     }
 
     func applyTabStripVisibility(animated: Bool = true) {
+        syncConnectionNotices()
         let shows = showsEditorTabStrip
         guard shows == tabBarHost.isHidden else { return }
         if !shows { tabBar.endEditing() }
         tabBarHost.setHidden(!shows, animated: animated && view.window?.isVisible == true && !reducesMotion())
+    }
+
+    // The notices follow the connection on screen, and only while its content shows.
+    func syncConnectionNotices() {
+        let shown = currentPane == .content ? workspaces.selected?.connectionId : nil
+        if connectionNotices.target.connectionId != shown {
+            connectionNotices.target.connectionId = shown
+        }
+        connectionNotices.refreshVisibility()
     }
 
     func holdTabBar(_ hold: EditorTabBarHold, animated: Bool = true) {

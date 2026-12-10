@@ -30,6 +30,15 @@ enum QueryResultContent: Equatable {
     case serverOutput(PluginServerOutput)
     // The mode draws the loaded buffer, and the buffer is empty.
     case unavailable(mode: ResultsViewMode)
+    // A failure with nothing loaded: the pane is the failed state, not a notice over an empty grid.
+    case failed(message: String)
+}
+
+extension QueryResultContent {
+    var isFailure: Bool {
+        guard case .failed = self else { return false }
+        return true
+    }
 }
 
 // Where the result sets are chosen: the bar's pull-down for one, a tab row above the result for more.
@@ -83,7 +92,7 @@ struct QueryResultPresentation: Equatable {
         resultSetChooser = Self.resolveResultSetChooser(inputs)
         showsFilterChrome = Self.resolvesFilterChrome(inputs)
         showsStatusBar = true
-        showsErrorBanner = Self.resolvedError(inputs) != nil
+        showsErrorBanner = Self.resolvedError(inputs) != nil && !content.isFailure
     }
 
     // Same order as `QueryTab.shownError`: the tab's message is the newer failure.
@@ -153,7 +162,8 @@ struct QueryResultPresentation: Equatable {
         }
 
         guard inputs.loadedColumnCount == 0 else { return resolveEmptyRows(inputs) }
-        guard resolvedError(inputs) == nil else { return nil }
+        // Rows still on screen keep the grid with the error as a notice over it.
+        if let error = resolvedError(inputs) { return .failed(message: error) }
         // A failed table load leaves no result set and dismissing its banner clears the error, so this is an unloaded table.
         guard inputs.resultSetCount > 0 else { return inputs.tabType == .table ? nil : .idle }
 

@@ -211,14 +211,13 @@ struct StoragePartsView: View {
     private func dropSelectedPartition() {
         guard let part = selectedPart() else { return }
         Task { @MainActor in
-            let confirmed = await AlertHelper.confirmDestructive(
+            let confirmed = await AlertHelper.confirm(
                 title: String(localized: "Drop Partition?"),
                 message: String(
-                    format: String(localized: "This will permanently delete all data in partition '%@'."),
+                    format: String(localized: "Every row in the partition “%@” is deleted."),
                     part.partition
                 ),
-                confirmButton: String(localized: "Drop"),
-                cancelButton: String(localized: "Cancel")
+                confirmButton: String(localized: "Drop")
             )
             guard confirmed else { return }
 
@@ -240,14 +239,13 @@ struct StoragePartsView: View {
     private func detachSelectedPartition() {
         guard let part = selectedPart() else { return }
         Task { @MainActor in
-            let confirmed = await AlertHelper.confirmDestructive(
+            let confirmed = await AlertHelper.confirm(
                 title: String(localized: "Detach Partition?"),
                 message: String(
-                    format: String(localized: "This will detach partition '%@'. Data will be preserved but inaccessible until re-attached."),
+                    format: String(localized: "The partition “%@” keeps its rows, but they can’t be read until it is attached again."),
                     part.partition
                 ),
-                confirmButton: String(localized: "Detach"),
-                cancelButton: String(localized: "Cancel")
+                confirmButton: String(localized: "Detach")
             )
             guard confirmed else { return }
 

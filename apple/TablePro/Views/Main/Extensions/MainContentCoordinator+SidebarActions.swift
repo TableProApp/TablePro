@@ -483,8 +483,8 @@ extension MainContentCoordinator {
             )
             guard case .authorized = decision else {
                 if let reason = decision.deniedReason {
-                    await AlertHelper.showErrorSheet(
-                        title: String(format: String(localized: "%@ failed"), operation.name),
+                    await AlertHelper.showError(
+                        title: String(format: String(localized: "Couldn't Run %@"), operation.name),
                         message: reason,
                         window: self.contentWindow
                     )
@@ -512,9 +512,9 @@ extension MainContentCoordinator {
                     AccessibilityAnnouncement.post(title)
                 }
             } catch {
-                await AlertHelper.showErrorSheet(
-                    title: String(format: String(localized: "%@ failed"), operation.name),
-                    message: error.localizedDescription,
+                await AlertHelper.showError(
+                    error,
+                    title: String(format: String(localized: "Couldn't Run %@"), operation.name),
                     window: self.contentWindow
                 )
             }

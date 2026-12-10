@@ -33,7 +33,7 @@ struct ObjectSourceView: View {
             DDLTextView(ddl: source, fontSize: $fontSize, databaseType: databaseType)
         }
         .alert(
-            String(localized: "Export Failed"),
+            String(localized: "Couldn't Export the Source"),
             isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })
         ) {
             Button("OK", role: .cancel) { exportError = nil }

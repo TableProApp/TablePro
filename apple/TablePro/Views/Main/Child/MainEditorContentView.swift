@@ -438,14 +438,29 @@ struct MainEditorContentView: View {
         }
     }
 
+    // One notice per cause: while the connection redials, the failure the outage caused is the recovery notice's.
+    private func shownExecutionError(of tab: QueryTab) -> String? {
+        guard let message = tab.execution.errorMessage else { return nil }
+        let recovering = DatabaseManager.shared.session(for: connection.id)?.recovery != nil
+        if recovering, tab.execution.lostConnectionError == message { return nil }
+        return message
+    }
+
+    // Fix with AI is for the statement's own text, and only with somewhere to send it.
+    private func offersFixWithAI(_ failure: QueryFailure, in tab: QueryTab) -> Bool {
+        let availability = coordinator.aiQueryActionAvailability(for: tab)
+        return failure.isStatementError && availability.isVisible && availability.isEnabled
+    }
+
     @ViewBuilder
     private func executionErrorBanner(tab: QueryTab) -> some View {
         if let error = tab.shownError {
+            let failure = QueryFailure(message: error.message)
             InlineErrorBanner(
-                message: error.message,
-                onFixWithAI: coordinator.aiQueryActionAvailability(for: tab).isVisible
-                    ? { fixWithAI(error, inTab: tab) }
-                    : nil,
+                message: failure.primary,
+                title: failure.title,
+                onFixWithAI: offersFixWithAI(failure, in: tab) ? { fixWithAI(error, inTab: tab) } : nil,
+                onShowDetails: { showFailureDetails(failure) },
                 onDismiss: error.isDismissible
                     ? {
                         tabManager.mutate(tabId: tab.id) {
@@ -455,8 +470,33 @@ struct MainEditorContentView: View {
                     }
                     : nil
             )
-            Divider()
         }
+    }
+
+    // With nothing loaded the failure is the pane: its kind as the title, the server's first line, and its fixes.
+    private func failedResultPane(_ message: String, tab: QueryTab) -> some View {
+        let failure = QueryFailure(message: message)
+        let fix = tab.latestError.flatMap { error in
+            offersFixWithAI(failure, in: tab)
+                ? PaneAction(String(localized: "Fix with AI"), systemImage: "sparkles", identifier: "query-error-fix-with-ai") {
+                    fixWithAI(error, inTab: tab)
+                }
+                : nil
+        }
+        return StatePane(.failed(PaneState.Failure(
+            title: failure.title,
+            message: failure.primary,
+            systemImage: failure.symbolName,
+            primary: fix,
+            secondary: [PaneAction(String(localized: "Show Details"), identifier: "query-error-show-details") {
+                showFailureDetails(failure)
+            }],
+            messageIdentifier: "query-error-message"
+        )))
+    }
+
+    private func showFailureDetails(_ failure: QueryFailure) {
+        AlertHelper.showError(failure.presentation, window: coordinator.contentWindow, revealsDetails: failure.details != nil)
     }
 
     @ViewBuilder
@@ -477,7 +517,6 @@ struct MainEditorContentView: View {
                 tabManager.mutate(tabId: tabId) { $0.execution.readOnlyRefusal = nil }
             }
         )
-        Divider()
     }
 
     // Read at click time: typing does not rebuild this view, so the captured tab's text can be stale.
@@ -569,7 +608,6 @@ struct MainEditorContentView: View {
                     onReload: { coordinator.reloadOutdatedPage(tabId: tab.id) },
                     onDismiss: { coordinator.dismissOutdatedPageNotice(tabId: tab.id) }
                 )
-                Divider()
             }
 
             if presentation.showsFilterChrome {
@@ -711,6 +749,8 @@ struct MainEditorContentView: View {
             ServerOutputView(output: output)
         case let .unavailable(mode):
             unavailableModeView(mode)
+        case let .failed(message):
+            failedResultPane(message, tab: tab)
         }
     }
 
@@ -752,7 +792,7 @@ struct MainEditorContentView: View {
         inputs.activeResultErrorMessage = activeResultSet?.errorMessage
         inputs.loadedColumnCount = rows.columns.count
         inputs.loadedRowCount = rows.rows.count
-        inputs.executionErrorMessage = tab.execution.errorMessage
+        inputs.executionErrorMessage = shownExecutionError(of: tab)
         inputs.executionRowsAffected = tab.execution.rowsAffected
         inputs.executionTime = tab.execution.executionTime
         inputs.executionStatusMessage = tab.execution.statusMessage
@@ -1103,7 +1143,6 @@ extension MainEditorContentView {
                     onReload: { coordinator.reloadOutdatedPage(tabId: tab.id) },
                     onDismiss: { coordinator.dismissOutdatedPageNotice(tabId: tab.id) }
                 )
-                Divider()
             })
         }
 

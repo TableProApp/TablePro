@@ -54,7 +54,7 @@ extension MainContentCoordinator {
     func applyUserTypeChanges(tabId: UUID) async -> StructureSaveOutcome {
         guard let model = userTypeEditors[tabId] else { return .nothingToApply }
         guard !safeModeLevel.blocksAllWrites else {
-            AlertHelper.showErrorSheet(
+            AlertHelper.showError(
                 title: String(localized: "Safe Mode Is Read-Only"),
                 message: String(
                     localized: "Cannot save schema changes: TablePro's Safe Mode is set to read-only for this connection."
@@ -155,10 +155,11 @@ extension MainContentCoordinator {
                 return
             } catch {
                 Self.userTypeLogger.error("Rename Type failed: \(error.publicLogShape, privacy: .public)")
-                AlertHelper.showErrorSheet(
+                AlertHelper.showError(
+                    error,
                     title: String(localized: "Couldn't Rename Type"),
-                    message: error.localizedDescription,
-                    window: contentWindow
+                    window: contentWindow,
+                    connection: connection
                 )
                 return
             }

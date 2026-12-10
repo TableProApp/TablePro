@@ -27,7 +27,7 @@ internal struct GenerateRowsSheet: View {
         .interactiveDismissDisabled(session.phase == .running)
         .task { await session.loadIfNeeded() }
         .alert(
-            String(localized: "Could Not Write the Statements"),
+            String(localized: "Couldn't Write the Statements"),
             isPresented: Binding(get: { scriptError != nil }, set: { if !$0 { scriptError = nil } })
         ) {
             Button(String(localized: "OK"), role: .cancel) {}
