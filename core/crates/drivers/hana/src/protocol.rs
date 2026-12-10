@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::time::Duration;
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 const PROTOCOL_VERSION: u64 = 2;
 const MAX_REPLY_BODY_LENGTH: u32 = i32::MAX as u32;
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -199,7 +201,11 @@ impl HanaClient {
 
     pub async fn close(&mut self) {
         let _ = self.input.shutdown().await;
-        let _ = self.child.wait().await;
+        // The helper exits on stdin EOF, but never block the connection
+        // mutex on a wedged child: kill it if the wait runs long.
+        if tokio::time::timeout(CLOSE_TIMEOUT, self.child.wait()).await.is_err() {
+            let _ = self.child.start_kill();
+        }
     }
 
     async fn operation<T: for<'de> Deserialize<'de>>(
