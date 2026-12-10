@@ -76,7 +76,13 @@ internal final class SourceFileDiskChangeMonitor {
               tab.content.sourceFileURL == probe.url,
               tab.content.savedFileStamp == probe.recordedStamp else { return }
         var settled = tab.content
-        FileTabBaseline.settle(FileTabBaseline.diskChange(in: settled, current: stamp), in: &settled)
+        let detected = FileTabBaseline.diskChange(in: settled, current: stamp)
+        // With no edits to lose, the file's new text simply shows, as a document app reverts a clean document.
+        if case .modified = detected, !tab.content.isFileDirty, let loaded = FileTextLoader.load(probe.url) {
+            tabManager.mutate(tabId: probe.tabId) { FileTabBaseline.adopt(loaded, into: &$0.content) }
+            return
+        }
+        FileTabBaseline.settle(detected, in: &settled)
         guard settled.diskChange != tab.content.diskChange
             || settled.dismissedDiskChange != tab.content.dismissedDiskChange else { return }
         tabManager.mutate(tabId: probe.tabId) { mutable in

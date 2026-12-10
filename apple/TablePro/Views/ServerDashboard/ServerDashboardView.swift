@@ -55,8 +55,8 @@ struct ServerDashboardView: View {
 
 // Both are commands the person chose on a session they picked, so the verb keeps Return (HIG Alerts, the Empty Trash
 // rule) and Cancel stays the button that cancels.
-extension ServerDashboardView {
-    fileprivate static func terminateRequest(_ session: DashboardSession, viewModel: ServerDashboardViewModel) -> MessageAlertRequest {
+fileprivate extension ServerDashboardView {
+    static func terminateRequest(_ session: DashboardSession, viewModel: ServerDashboardViewModel) -> MessageAlertRequest {
         MessageAlertRequest.command(
             String(localized: "Terminate the Session?"),
             message: ServerDashboardViewModel.killConfirmationMessage(for: session),
@@ -67,7 +67,7 @@ extension ServerDashboardView {
         }
     }
 
-    fileprivate static func stopQueryRequest(_ session: DashboardSession, viewModel: ServerDashboardViewModel) -> MessageAlertRequest {
+    static func stopQueryRequest(_ session: DashboardSession, viewModel: ServerDashboardViewModel) -> MessageAlertRequest {
         MessageAlertRequest.command(
             String(localized: "Stop the Query?"),
             message: ServerDashboardViewModel.cancelConfirmationMessage(for: session),

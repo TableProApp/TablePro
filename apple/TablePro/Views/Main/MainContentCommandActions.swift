@@ -10,8 +10,8 @@ import os
 import SwiftUI
 import TableProPluginKit
 import TableProSQLGrammar
-import TableProUtilities
 import TableProUIModels
+import TableProUtilities
 
 // Menu and toolbar commands call methods directly; NotificationCenter stays only for multi-listener broadcasts.
 @MainActor

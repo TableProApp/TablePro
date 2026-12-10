@@ -7,8 +7,8 @@ import AppKit
 import Combine
 import Foundation
 import os
-import TableProUtilities
 import TableProUIModels
+import TableProUtilities
 
 private let favoritesLogger = Logger(subsystem: "com.TablePro", category: "Favorites")
 

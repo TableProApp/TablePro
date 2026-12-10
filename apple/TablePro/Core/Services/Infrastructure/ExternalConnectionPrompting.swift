@@ -53,9 +53,14 @@ internal struct ExternalConnectionAlertPrompt: ExternalConnectionPrompting {
                 format: String(localized: "Connect to “%@” from a Link?"),
                 LoadableExtensionPrompt.singleLine(server)
             ),
-            message: filter == nil
-                ? String(format: String(localized: "Another app opened a link to a %@ database. Connect only if you trust where it came from."), connection.type.rawValue)
-                : String(format: String(localized: "Another app opened a link to a %@ database and a filter on one of its tables. Connect only if you trust where it came from."), connection.type.rawValue),
+            message: String(
+                format: filter == nil
+                    ? String(localized: "Another app opened a link to a %@ database. Connect only if you trust where it came from.")
+                    : String(
+                        localized: "Another app opened a link to a %@ database and a filter on one of its tables. Connect only if you trust where it came from."
+                    ),
+                connection.type.rawValue
+            ),
             kind: kind,
             suppression: offerAlwaysAllow ? String(localized: "Always allow links to this server") : nil
         ))

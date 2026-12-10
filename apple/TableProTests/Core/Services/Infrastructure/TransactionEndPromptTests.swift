@@ -93,11 +93,12 @@ struct TransactionEndPromptTests {
         #expect(prompt.message == "Changes you don’t commit are rolled back.")
     }
 
-    @Test("Disconnect keeps the unsaved-changes line, since Commit then disconnect still loses them")
-    func disconnectKeepsUnsavedLine() throws {
+    // Changed on purpose (D-21 extended to Disconnect): the edits were answered by the Save question asked first.
+    @Test("Disconnect asks Save first, so it carries no unsaved line")
+    func disconnectCarriesNoUnsavedLine() throws {
         let prompt = try #require(Self.make(.disconnect(name: "Prod"), names: ["app"], holds: [Self.hold()], hasUnsavedWork: true))
 
-        #expect(prompt.message.hasSuffix("Unsaved changes will be lost."))
+        #expect(!prompt.message.contains("Unsaved"))
     }
 
     @Test("A close asked about unsaved work on its own Save alert, so it carries no unsaved line")
@@ -117,7 +118,7 @@ struct TransactionEndPromptTests {
         let disconnect = try #require(Self.make(
             .disconnect(name: "Prod"), names: ["app"], holds: [Self.hold()], savedUnderManualCommit: true
         ))
-        #expect(!disconnect.message.contains("Manual Commit"))
+        #expect(disconnect.message.contains("Manual Commit"))
     }
 
     @Test("Quit names each connection and keeps the unsaved-tabs line")

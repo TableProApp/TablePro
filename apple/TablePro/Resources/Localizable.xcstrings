@@ -1186,6 +1186,7 @@
 
     },
     "“%@” is still in use" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -1194,6 +1195,9 @@
           }
         }
       }
+    },
+    "“%@” Is Still in Use" : {
+
     },
     "“%@” is used more than once." : {
 
@@ -1758,6 +1762,9 @@
           }
         }
       }
+    },
+    "“%1$@” is a %2$@ database." : {
+
     },
     "“%1$@” is encoded as %2$@, which can't represent some of the text in its tab. The file was not changed. Use Save As to save the text as UTF-8." : {
       "localizations" : {
@@ -2752,6 +2759,7 @@
 
     },
     "%@ (entry point %@)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -6602,6 +6610,7 @@
       }
     },
     "%@ Switch Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -8236,6 +8245,9 @@
         }
       }
     },
+    "%1$@ (entry point %2$@)" : {
+
+    },
     "%1$@ (ORA-%2$ld)." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -9235,6 +9247,9 @@
       }
     },
     "%1$@ keeps %2$@ decimal places." : {
+
+    },
+    "%1$@ key fingerprint:\n%2$@" : {
 
     },
     "%1$@ maps no field to a column of %2$@." : {
@@ -12789,6 +12804,7 @@
 
     },
     "%d saved queries will be permanently deleted." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -20723,6 +20739,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "A large page can take a lot of memory." : {
+
+    },
     "A larger binary value stays on the server until you open, copy or export it. Applies to tables with a primary key." : {
 
     },
@@ -20926,6 +20945,9 @@
           }
         }
       }
+    },
+    "A new history was started. The old file was kept as “%@”." : {
+
     },
     "A new key needs a name." : {
       "extractionState" : "manual",
@@ -24057,6 +24079,7 @@
       }
     },
     "Action Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -30227,6 +30250,9 @@
         }
       }
     },
+    "Allow “%1$@” to Access “%2$@”?" : {
+
+    },
     "Allow %@ on “%@”?" : {
       "localizations" : {
         "en" : {
@@ -30371,6 +30397,9 @@
           }
         }
       }
+    },
+    "Allow an MCP Client to Access “%@”?" : {
+
     },
     "Allow apps to list connections hidden from AI" : {
       "localizations" : {
@@ -30760,7 +30789,11 @@
         }
       }
     },
+    "Allowing is remembered for this client until you revoke it in Settings." : {
+
+    },
     "Allowing is remembered for this client until you revoke it." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -31543,6 +31576,9 @@
         }
       }
     },
+    "Always allow links to this server" : {
+
+    },
     "Always Allow on an assistant tool card adds the tool here. Forget makes its next call ask again." : {
 
     },
@@ -31867,6 +31903,9 @@
     "An earlier change from this Mac just reached the server, so nothing new started. Check your keys, then try again if you still need to." : {
 
     },
+    "An empty list was started. Nothing was deleted: the old file was kept as “%@”." : {
+
+    },
     "An empty value, or one with spaces at either end, can't be matched exactly." : {
       "localizations" : {
         "fr" : {
@@ -32022,7 +32061,11 @@
         }
       }
     },
+    "An extension runs inside TablePro with full access to your Mac. Load it only if you trust the file." : {
+
+    },
     "An extension runs inside TablePro with full access to your Mac. Load them only if you trust these files." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -32803,6 +32846,12 @@
           }
         }
       }
+    },
+    "Another app opened a link to a %@ database and a filter on one of its tables. Connect only if you trust where it came from." : {
+
+    },
+    "Another app opened a link to a %@ database. Connect only if you trust where it came from." : {
+
     },
     "Another change to how this Mac syncs is still running." : {
 
@@ -33813,6 +33862,7 @@
       }
     },
     "API Token Required" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -35053,6 +35103,9 @@
         }
       }
     },
+    "Apply This Change While a Transaction Is Open?" : {
+
+    },
     "Apply this rule" : {
       "localizations" : {
         "fr" : {
@@ -35991,6 +36044,9 @@
         }
       }
     },
+    "Are you sure you want to delete \"%@\"?" : {
+      "extractionState" : "stale"
+    },
     "Are you sure you want to delete “%@”?" : {
       "localizations" : {
         "fr" : {
@@ -36030,6 +36086,9 @@
           }
         }
       }
+    },
+    "Are you sure you want to delete \"%@\"? Saved queries linked to this connection will also be deleted." : {
+      "extractionState" : "stale"
     },
     "Are you sure you want to delete “%@”? Saved queries linked to this connection will also be deleted." : {
       "localizations" : {
@@ -38654,8 +38713,8 @@
     "Authentication Database" : {
 
     },
-    "Authentication failed for user '%1$@' against database '%2$@'. Check the username, password, and Auth Database in the connection settings." : {
-      "extractionState" : "stale",
+    "Authentication failed for user “%1$@” against database “%2$@”. Check the username, password, and Auth Database in the connection settings." : {
+      "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
@@ -40282,6 +40341,7 @@
       }
     },
     "AWS SSO Sign-In Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -40962,6 +41022,7 @@
     },
     "Backup Dump Failed" : {
       "comment" : "A title for a backup result sheet when the backup failed.",
+      "extractionState" : "stale",
       "isCommentAutoGenerated" : true,
       "localizations" : {
         "fr" : {
@@ -41055,6 +41116,7 @@
       }
     },
     "Backup Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -44254,6 +44316,7 @@
       }
     },
     "Can't Publish to Team Library" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -47228,6 +47291,7 @@
 
     },
     "Change this in Settings > AI." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -55477,6 +55541,9 @@
     "Close while work is still running?" : {
 
     },
+    "Close While Work Is Still Running?" : {
+
+    },
     "Close Window" : {
       "localizations" : {
         "fr" : {
@@ -58178,6 +58245,7 @@
 
     },
     "Column Reorder Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -59214,6 +59282,7 @@
       }
     },
     "Comment Not Saved" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -61698,6 +61767,9 @@
         }
       }
     },
+    "Connect to “%@” from a Link?" : {
+
+    },
     "Connect to a Database" : {
       "localizations" : {
         "fr" : {
@@ -62100,6 +62172,9 @@
 
     },
     "Connected with a warning" : {
+
+    },
+    "Connected with a Warning" : {
 
     },
     "Connected with a warning. %@" : {
@@ -62735,6 +62810,7 @@
 
     },
     "Connection Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -63017,6 +63093,9 @@
           }
         }
       }
+    },
+    "Connection Lost" : {
+
     },
     "Connection Mode" : {
       "extractionState" : "manual",
@@ -63525,6 +63604,7 @@
       }
     },
     "Connection Test Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -64498,6 +64578,9 @@
       }
     },
     "Constraint Name" : {
+
+    },
+    "Constraint Violated" : {
 
     },
     "Constraints" : {
@@ -66176,6 +66259,7 @@
       }
     },
     "Copy error message" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -68083,6 +68167,7 @@
       }
     },
     "Could Not Check This License" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -68123,9 +68208,10 @@
       }
     },
     "Could Not Commit the Transaction" : {
-
+      "extractionState" : "stale"
     },
     "Could Not Compare" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -68511,9 +68597,10 @@
       }
     },
     "Could Not End the Transaction" : {
-
+      "extractionState" : "stale"
     },
     "Could not export activity log" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -68555,6 +68642,7 @@
     },
     "Could not export the diagram" : {
       "comment" : "Title of an error sheet that appears when the user tries to export the ER diagram but the image could not be created.",
+      "extractionState" : "stale",
       "isCommentAutoGenerated" : true,
       "localizations" : {
         "fr" : {
@@ -68597,6 +68685,7 @@
     },
     "Could not export the schema" : {
       "comment" : "Title of an alert that appears when an error occurs while exporting the schema.",
+      "extractionState" : "stale",
       "isCommentAutoGenerated" : true,
       "localizations" : {
         "fr" : {
@@ -69047,7 +69136,7 @@
       }
     },
     "Could Not Load Value" : {
-
+      "extractionState" : "stale"
     },
     "Could not load your devices." : {
       "localizations" : {
@@ -69173,6 +69262,7 @@
       }
     },
     "Could Not Open File" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -69213,6 +69303,7 @@
       }
     },
     "Could Not Open Query" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -69253,6 +69344,7 @@
       }
     },
     "Could Not Open Sample" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -69293,6 +69385,7 @@
       }
     },
     "Could Not Open Table" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -69373,6 +69466,7 @@
       }
     },
     "Could Not Prepare the Restore" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -69628,7 +69722,7 @@
       }
     },
     "Could Not Read Table Health" : {
-
+      "extractionState" : "stale"
     },
     "Could not read the AppRole secret ID file: %@" : {
 
@@ -69815,9 +69909,10 @@
 
     },
     "Could Not Refresh the Diagram" : {
-
+      "extractionState" : "stale"
     },
     "Could not release the file" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -69909,6 +70004,7 @@
       }
     },
     "Could Not Render This Image" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -69919,6 +70015,7 @@
       }
     },
     "Could Not Reset Sample" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -69981,6 +70078,7 @@
       }
     },
     "Could Not Save Filters" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -70021,7 +70119,7 @@
       }
     },
     "Could Not Save Presets" : {
-
+      "extractionState" : "stale"
     },
     "Could not save the connection. Check disk space and permissions, then try again." : {
       "localizations" : {
@@ -70064,7 +70162,7 @@
       }
     },
     "Could Not Save the Fix Script" : {
-
+      "extractionState" : "stale"
     },
     "Could not save the password to the Keychain. Nothing was changed." : {
       "localizations" : {
@@ -70143,7 +70241,7 @@
 
     },
     "Could Not Stage the Change" : {
-
+      "extractionState" : "stale"
     },
     "Could not start a new TablePro instance. Quit and reopen manually." : {
       "localizations" : {
@@ -70346,7 +70444,7 @@
       }
     },
     "Could Not Write the Statements" : {
-
+      "extractionState" : "stale"
     },
     "Could not write this text as %@." : {
       "extractionState" : "manual",
@@ -70433,7 +70531,13 @@
     "Couldn't Accept %@'s New Keys" : {
 
     },
+    "Couldn't Apply Changes" : {
+
+    },
     "Couldn't Ask for the Reset Again" : {
+
+    },
+    "Couldn't Back Up" : {
 
     },
     "Couldn't Cancel the Reset" : {
@@ -70544,12 +70648,24 @@
         }
       }
     },
+    "Couldn't Commit the Transaction" : {
+
+    },
+    "Couldn't Compare" : {
+
+    },
+    "Couldn't Complete the Action" : {
+
+    },
     "Couldn't Confirm %@" : {
 
     },
     "Couldn't connect" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Couldn't Connect" : {
+
     },
     "Couldn't Copy DDL" : {
       "localizations" : {
@@ -70562,6 +70678,9 @@
       }
     },
     "Couldn't Create Team Keys" : {
+
+    },
+    "Couldn't Create the Table" : {
 
     },
     "Couldn't Create the Token" : {
@@ -70604,6 +70723,9 @@
         }
       }
     },
+    "Couldn't Debug “%@”" : {
+
+    },
     "Couldn't Delete Profile" : {
       "localizations" : {
         "fr" : {
@@ -70644,6 +70766,9 @@
         }
       }
     },
+    "Couldn't Delete the Connection" : {
+
+    },
     "Couldn't Detach Partition" : {
 
     },
@@ -70663,10 +70788,14 @@
     "Couldn't download cloud-sql-proxy. The server answered with HTTP status %lld." : {
 
     },
+    "Couldn't Drop" : {
+
+    },
     "Couldn't Drop Partition" : {
 
     },
     "Couldn't Duplicate Connection" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -70746,6 +70875,9 @@
         }
       }
     },
+    "Couldn't Duplicate the Connection" : {
+
+    },
     "Couldn't Duplicate the Theme" : {
       "localizations" : {
         "fr" : {
@@ -70786,6 +70918,12 @@
         }
       }
     },
+    "Couldn't End the Transaction" : {
+
+    },
+    "Couldn't Export Connections" : {
+
+    },
     "Couldn't Export Formatter Rules" : {
       "localizations" : {
         "fr" : {
@@ -70825,6 +70963,21 @@
           }
         }
       }
+    },
+    "Couldn't Export Messages" : {
+
+    },
+    "Couldn't Export the Activity Log" : {
+
+    },
+    "Couldn't Export the Diagram" : {
+
+    },
+    "Couldn't Export the Schema" : {
+
+    },
+    "Couldn't Export the Source" : {
+
     },
     "Couldn't Export the Theme" : {
       "localizations" : {
@@ -70870,6 +71023,9 @@
 
     },
     "Couldn't Format Query" : {
+
+    },
+    "Couldn't Import" : {
 
     },
     "Couldn't Import “%@”" : {
@@ -70955,6 +71111,9 @@
     "Couldn't install" : {
 
     },
+    "Couldn't Install the Plugin" : {
+
+    },
     "Couldn't Load" : {
       "localizations" : {
         "fr" : {
@@ -71034,6 +71193,9 @@
           }
         }
       }
+    },
+    "Couldn't Load Privileges" : {
+
     },
     "Couldn't Load Table Info" : {
       "localizations" : {
@@ -71201,13 +71363,20 @@
     "Couldn't load the restart." : {
 
     },
+    "Couldn't Load the Value" : {
+
+    },
     "Couldn't load their words." : {
+
+    },
+    "Couldn't Load Users and Roles" : {
 
     },
     "Couldn't load your words." : {
 
     },
     "Couldn't Move File to Trash" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -71367,10 +71536,38 @@
         }
       }
     },
+    "Couldn't Open the File" : {
+
+    },
+    "Couldn't Open the Link" : {
+
+    },
+    "Couldn't Open the Query" : {
+
+    },
+    "Couldn't Open the Sample" : {
+
+    },
+    "Couldn't Open the Shared Link" : {
+
+    },
+    "Couldn't Open the Table" : {
+
+    },
     "Couldn't Optimize Table" : {
 
     },
+    "Couldn't Pair" : {
+
+    },
+    "Couldn't Prepare the Restore" : {
+
+    },
+    "Couldn't Preview the SQL" : {
+
+    },
     "Couldn't publish to the team catalog" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -71409,6 +71606,9 @@
           }
         }
       }
+    },
+    "Couldn't Publish to the Team Catalog" : {
+
     },
     "Couldn't publish to the team library" : {
       "localizations" : {
@@ -71449,6 +71649,9 @@
           }
         }
       }
+    },
+    "Couldn't Publish to the Team Library" : {
+
     },
     "Couldn't Pull “%@”" : {
 
@@ -71857,6 +72060,9 @@
         }
       }
     },
+    "Couldn't Refresh the Diagram" : {
+
+    },
     "Couldn't refresh the team library" : {
 
     },
@@ -71900,7 +72106,13 @@
         }
       }
     },
+    "Couldn't Release the File" : {
+
+    },
     "Couldn't remove" : {
+
+    },
+    "Couldn't Rename" : {
 
     },
     "Couldn't Rename the Theme" : {
@@ -71946,6 +72158,18 @@
     "Couldn't Rename Type" : {
 
     },
+    "Couldn't Reorder Columns" : {
+
+    },
+    "Couldn't Reset the Sample" : {
+
+    },
+    "Couldn't Restore" : {
+
+    },
+    "Couldn't Restore the Version" : {
+
+    },
     "Couldn't Restore Version" : {
       "localizations" : {
         "fr" : {
@@ -71957,6 +72181,12 @@
       }
     },
     "Couldn't Rotate the Team Key" : {
+
+    },
+    "Couldn't Run %@" : {
+
+    },
+    "Couldn't Run the Statement" : {
 
     },
     "Couldn't Save “%@”" : {
@@ -71998,6 +72228,12 @@
           }
         }
       }
+    },
+    "Couldn't Save Changes" : {
+
+    },
+    "Couldn't Save Every Change" : {
+
     },
     "Couldn't Save File" : {
       "localizations" : {
@@ -72079,6 +72315,9 @@
         }
       }
     },
+    "Couldn't Save Filters" : {
+
+    },
     "Couldn't Save the Command" : {
       "localizations" : {
         "fr" : {
@@ -72118,6 +72357,12 @@
           }
         }
       }
+    },
+    "Couldn't Save the Comment" : {
+
+    },
+    "Couldn't Save the Connection" : {
+
     },
     "Couldn't Save the Deletion" : {
       "localizations" : {
@@ -72159,6 +72404,9 @@
         }
       }
     },
+    "Couldn't Save the Fix Script" : {
+
+    },
     "Couldn't Save the Revocation" : {
       "localizations" : {
         "fr" : {
@@ -72199,7 +72447,28 @@
         }
       }
     },
+    "Couldn't Show This Image" : {
+
+    },
     "Couldn't sign in" : {
+
+    },
+    "Couldn't Sign In" : {
+
+    },
+    "Couldn't Sign In to AWS SSO" : {
+
+    },
+    "Couldn't Sign In to Microsoft Entra ID" : {
+
+    },
+    "Couldn't Sign In to Vault" : {
+
+    },
+    "Couldn't Sign In with Google" : {
+
+    },
+    "Couldn't Stage the Change" : {
 
     },
     "Couldn't start" : {
@@ -72243,6 +72512,12 @@
       }
     },
     "Couldn't Start the Team Key Over" : {
+
+    },
+    "Couldn't Switch" : {
+
+    },
+    "Couldn't Switch %@" : {
 
     },
     "Couldn't Uninstall" : {
@@ -72289,6 +72564,9 @@
 
     },
     "Couldn't Use the New Team Key" : {
+
+    },
+    "Couldn't Write the Statements" : {
 
     },
     "Count" : {
@@ -73401,6 +73679,7 @@
       }
     },
     "Create Table Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -80741,6 +81020,9 @@
         }
       }
     },
+    "Delete %lld Saved Queries?" : {
+
+    },
     "Delete All Rows" : {
       "localizations" : {
         "fr" : {
@@ -80821,7 +81103,11 @@
         }
       }
     },
+    "Delete All Rows from “%@”?" : {
+
+    },
     "Delete all rows from %d tables?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -80860,6 +81146,9 @@
           }
         }
       }
+    },
+    "Delete All Rows from %lld Tables?" : {
+
     },
     "delete all rows of %@" : {
       "localizations" : {
@@ -81261,7 +81550,7 @@
       }
     },
     "Delete Failed" : {
-
+      "extractionState" : "stale"
     },
     "Delete Favorite?" : {
       "localizations" : {
@@ -81344,6 +81633,7 @@
       }
     },
     "Delete Folder?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -81957,6 +82247,7 @@
       }
     },
     "Delete Saved Query?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -82185,6 +82476,9 @@
           }
         }
       }
+    },
+    "Delete the Folder “%@”?" : {
+
     },
     "Delete the tag “%@”?" : {
 
@@ -84606,6 +84900,9 @@
         }
       }
     },
+    "Discard Changes to “%@”?" : {
+
+    },
     "Discard Changes?" : {
       "localizations" : {
         "fr" : {
@@ -84862,6 +85159,9 @@
     "Disconnect while work is still running?" : {
 
     },
+    "Disconnect While Work Is Still Running?" : {
+
+    },
     "disconnected" : {
       "localizations" : {
         "fr" : {
@@ -85089,6 +85389,7 @@
       }
     },
     "Dismiss error" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -85624,6 +85925,9 @@
     "Do you want to commit the open transactions before relaunching?" : {
 
     },
+    "Do you want to connect to “%@”?" : {
+
+    },
     "Do you want to save changes?" : {
       "localizations" : {
         "fr" : {
@@ -85663,6 +85967,9 @@
           }
         }
       }
+    },
+    "Do you want to save the changes before disconnecting from “%@”?" : {
+
     },
     "Do you want to save the changes to “%@”?" : {
 
@@ -85967,6 +86274,9 @@
           }
         }
       }
+    },
+    "Don’t Allow" : {
+
     },
     "Don't Apply" : {
 
@@ -87216,6 +87526,7 @@
       }
     },
     "Drop %d tables" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -87254,6 +87565,9 @@
           }
         }
       }
+    },
+    "Drop %lld Tables?" : {
+
     },
     "Drop %lld Users and Roles?" : {
       "localizations" : {
@@ -87515,6 +87829,7 @@
       }
     },
     "Drop Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -88012,6 +88327,12 @@
           }
         }
       }
+    },
+    "Drop the Table “%@”?" : {
+
+    },
+    "Drop the Type “%@”?" : {
+
     },
     "DROP TOPIC needs a topic name." : {
       "extractionState" : "manual",
@@ -93522,6 +93843,9 @@
     "Enter the address of your organization's TablePro server. Your administrator has it." : {
 
     },
+    "Enter the API Token for “%@”" : {
+
+    },
     "Enter the client ID and secret." : {
 
     },
@@ -93723,6 +94047,9 @@
         }
       }
     },
+    "Enter the Passphrase for “%@”" : {
+
+    },
     "Enter the passphrase for SSH key \"%@\":" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -93803,6 +94130,12 @@
           }
         }
       }
+    },
+    "Enter the Password for “%@”" : {
+
+    },
+    "Enter the Password for This Shared Link" : {
+
     },
     "Enter the proxy host." : {
 
@@ -94514,6 +94847,7 @@
       }
     },
     "Error Applying Changes" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -95525,6 +95859,9 @@
         }
       }
     },
+    "Every conversation is deleted from this Mac." : {
+
+    },
     "Every custom shortcut goes back to its default." : {
 
     },
@@ -95814,6 +96151,9 @@
           }
         }
       }
+    },
+    "Every row in the partition “%@” is deleted." : {
+
     },
     "Every row must be an array with one value per column." : {
       "localizations" : {
@@ -99308,6 +99648,7 @@
       }
     },
     "Export Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -102496,6 +102837,7 @@
       }
     },
     "Failed to Save Changes" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -104114,6 +104456,9 @@
         }
       }
     },
+    "Fill the Column “%@”" : {
+
+    },
     "Filled from the URL: %@." : {
 
     },
@@ -105229,6 +105574,9 @@
           }
         }
       }
+    },
+    "Filter:" : {
+
     },
     "Filter…" : {
       "localizations" : {
@@ -110901,6 +111249,7 @@
       }
     },
     "Google Sign-In Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -116432,7 +116781,7 @@
       }
     },
     "Import Failed" : {
-
+      "extractionState" : "stale"
     },
     "Import failed at line %lld: %@" : {
       "extractionState" : "stale",
@@ -123424,6 +123773,9 @@
     "It now has your keys." : {
 
     },
+    "It runs on its own connection, so it can wait until you commit or roll back the open transaction." : {
+
+    },
     "It stays on this Mac and never syncs, because it can name a command to run." : {
 
     },
@@ -125232,6 +125584,7 @@
       }
     },
     "Keep Running" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -132812,6 +133165,9 @@
         }
       }
     },
+    "Load All %@ Rows on One Page?" : {
+
+    },
     "Load binary values up to" : {
 
     },
@@ -132824,6 +133180,9 @@
           }
         }
       }
+    },
+    "Load Extensions for “%@”?" : {
+
     },
     "Load in Editor" : {
       "localizations" : {
@@ -138419,6 +138778,7 @@
       }
     },
     "MCP Access Request" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -139899,6 +140259,7 @@
       }
     },
     "Microsoft Entra ID Sign-In Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -141486,6 +141847,7 @@
       }
     },
     "Move File to Trash?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -157025,6 +157387,9 @@
     "Notes on the whole report, such as when the usage counters started" : {
 
     },
+    "Nothing changes in the database until you save." : {
+
+    },
     "Nothing for Now" : {
 
     },
@@ -162181,6 +162546,7 @@
 
     },
     "Open External Database Connection?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -166796,6 +167162,7 @@
       }
     },
     "Pairing Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -168240,6 +168607,7 @@
       }
     },
     "Password Required" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -169544,6 +169912,9 @@
           }
         }
       }
+    },
+    "Permission Denied" : {
+
     },
     "Permission denied: %@." : {
       "extractionState" : "manual",
@@ -170977,6 +171348,7 @@
       }
     },
     "Plugin Installation Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -171398,6 +171770,7 @@
       }
     },
     "Plugin Update Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -177857,6 +178230,9 @@
         }
       }
     },
+    "Query History Couldn't Be Read" : {
+
+    },
     "Query history for %@" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -179223,6 +179599,9 @@
     "Quit while work is still running?" : {
 
     },
+    "Quit While Work Is Still Running?" : {
+
+    },
     "Quit with an Open Transaction?" : {
 
     },
@@ -179265,6 +179644,9 @@
           }
         }
       }
+    },
+    "Quit Without Saving Your Changes?" : {
+
     },
     "Quitting stops the run against %@. Statements that already ran stay applied." : {
       "localizations" : {
@@ -183872,6 +184254,7 @@
 
     },
     "Relaunch Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -184009,7 +184392,13 @@
     "Relaunch while work is still running?" : {
 
     },
+    "Relaunch While Work Is Still Running?" : {
+
+    },
     "Relaunch with an Open Transaction?" : {
+
+    },
+    "Relaunch Without Saving Your Changes?" : {
 
     },
     "Release" : {
@@ -184416,6 +184805,9 @@
         }
       }
     },
+    "Reload to show its current columns." : {
+
+    },
     "Reload with new properties?" : {
       "localizations" : {
         "fr" : {
@@ -184459,6 +184851,9 @@
     "Relocatable" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Remember in Keychain" : {
+
     },
     "Remote (Quack, experimental)" : {
       "extractionState" : "manual",
@@ -184724,6 +185119,9 @@
       }
     },
     "Remove “%@”" : {
+
+    },
+    "Remove “%@” from the Sidebar?" : {
 
     },
     "Remove “%@”?" : {
@@ -185157,6 +185555,7 @@
       }
     },
     "Remove Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -185875,6 +186274,7 @@
       }
     },
     "Remove Linked Folder?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -186882,6 +187282,7 @@
       }
     },
     "Rename Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -190049,6 +190450,7 @@
     },
     "Restore Dump Failed" : {
       "comment" : "A title for a backup result sheet that indicates a failed restore.",
+      "extractionState" : "stale",
       "isCommentAutoGenerated" : true,
       "localizations" : {
         "fr" : {
@@ -190132,6 +190534,7 @@
       }
     },
     "Restore Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -190572,6 +190975,9 @@
           }
         }
       }
+    },
+    "Restore This Version of “%@”?" : {
+
     },
     "Restore without applying" : {
       "localizations" : {
@@ -195603,6 +196009,9 @@
     "Run a saved query on the Server Dashboard" : {
 
     },
+    "Run a Script Before Connecting to “%@”?" : {
+
+    },
     "Run a SQL statement on a saved connection and pass the result to the next action." : {
 
     },
@@ -197781,6 +198190,7 @@
       }
     },
     "Same options will be applied to all selected tables." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -198163,6 +198573,9 @@
           }
         }
       }
+    },
+    "Save a copy to keep your edits." : {
+
     },
     "Save a query from the editor to reuse it." : {
       "localizations" : {
@@ -198587,6 +199000,7 @@
       }
     },
     "Save Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -198881,6 +199295,7 @@
       }
     },
     "Save Incomplete" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -198934,6 +199349,7 @@
       }
     },
     "Save passphrase in Keychain" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -199661,6 +200077,9 @@
         }
       }
     },
+    "Saved fingerprint:\n%1$@\n\nCurrent fingerprint:\n%2$@" : {
+
+    },
     "Saved in Keychain" : {
       "localizations" : {
         "fr" : {
@@ -199892,6 +200311,9 @@
 
     },
     "Saved queries can't be read right now, so they are not imported." : {
+
+    },
+    "Saved Queries Couldn't Be Read" : {
 
     },
     "Saved queries import for every connection, in a folder named “%@”." : {
@@ -209173,6 +209595,7 @@
       }
     },
     "Show All Rows" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -215034,6 +215457,9 @@
         }
       }
     },
+    "Signing in as “%1$@” on “%2$@”." : {
+
+    },
     "Signing in by email? Type the 6-digit code from the email in the sign-in sheet. The link in the email opens your browser instead." : {
 
     },
@@ -216918,6 +217344,9 @@
 
     },
     "Someone in %@ deleted this item after you changed it. Keep Mine puts it back with your changes, and Keep Theirs leaves it deleted." : {
+
+    },
+    "Someone may be intercepting the connection, or the server was set up again. Connect only if you know its key changed." : {
 
     },
     "Someone who is not on this team started the team key over. Don't accept it unless an owner tells you why." : {
@@ -219163,6 +219592,7 @@
       }
     },
     "SSH Host Key Changed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -219246,6 +219676,7 @@
 
     },
     "SSH Key Passphrase Required" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -223071,6 +223502,9 @@
         }
       }
     },
+    "Stop the Query?" : {
+
+    },
     "Stop the running query" : {
       "localizations" : {
         "fr" : {
@@ -225129,6 +225563,7 @@
       }
     },
     "Switch Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -226497,6 +226932,9 @@
     "Syntax Comment" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Syntax Error" : {
+
     },
     "Syntax Function" : {
       "extractionState" : "manual",
@@ -228870,6 +229308,9 @@
     "TablePro can't turn text into a %2$@ value for %1$@." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "TablePro can’t verify this server’s identity. Connect only if you expected a new server." : {
+
     },
     "TablePro cannot rebuild the definition of %@ from what the server reported." : {
       "extractionState" : "manual",
@@ -233136,6 +233577,9 @@
     "Terminate session %1$@ (user %2$@)? Any running queries will be aborted." : {
 
     },
+    "Terminate the Session?" : {
+
+    },
     "Tertiary Text" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -234297,6 +234741,7 @@
       }
     },
     "That password is not correct." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -234335,6 +234780,9 @@
           }
         }
       }
+    },
+    "That password isn’t correct. Try again." : {
+
     },
     "That project no longer exists." : {
 
@@ -235068,6 +235516,9 @@
         }
       }
     },
+    "The API token wasn’t accepted. Try again." : {
+
+    },
     "The app stays free, all of it, at work too. If TablePro is part of your work, please buy a license. It is a request, not a condition, and it pays for the next release." : {
       "localizations" : {
         "fr" : {
@@ -235173,6 +235624,9 @@
           }
         }
       }
+    },
+    "The Assistant Couldn’t Answer" : {
+
     },
     "The Assistant pauses at the limit so you can continue. A higher limit uses more tokens per reply." : {
       "localizations" : {
@@ -238731,6 +239185,9 @@
     "The driver wrote an UPDATE with no WHERE clause, which would change every row." : {
 
     },
+    "The drop fails while a column or other object still uses it." : {
+
+    },
     "The drop happens when you save changes." : {
       "localizations" : {
         "fr" : {
@@ -239478,6 +239935,9 @@
         }
       }
     },
+    "The files on disk stay where they are." : {
+
+    },
     "The filter field is not in the toolbar." : {
       "localizations" : {
         "fr" : {
@@ -239853,6 +240313,9 @@
       "generatesSymbol" : false
     },
     "The icon and color mark this connection in the connection list and its window." : {
+
+    },
+    "The Identity of “%@” Has Changed" : {
 
     },
     "The identity of column %@ is not a whole-number seed and increment: %@" : {
@@ -242211,6 +242674,9 @@
         }
       }
     },
+    "The partition “%@” keeps its rows, but they can’t be read until it is attached again." : {
+
+    },
     "the partition leader is not available" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -242310,6 +242776,9 @@
           }
         }
       }
+    },
+    "The password wasn’t accepted. Try again." : {
+
     },
     "The passwords do not match." : {
       "localizations" : {
@@ -242992,6 +243461,9 @@
 
     },
     "The provider reported an error." : {
+
+    },
+    "The queries in it move up one level." : {
 
     },
     "The query contains a NUL character (U+0000) and was not run. Remove it and try again." : {
@@ -243975,6 +244447,9 @@
           }
         }
       }
+    },
+    "The same options apply to every selected table." : {
+
     },
     "The same seed and settings give the same rows." : {
 
@@ -246722,6 +247197,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "The Structure of “%@” Changed" : {
+
+    },
     "The structure of \"%@\" changed. Reload to show its current columns." : {
       "extractionState" : "stale"
     },
@@ -249032,6 +249510,9 @@
         }
       }
     },
+    "These %lld SQLite extensions weren’t added on this Mac." : {
+
+    },
     "These changes alter %@, the account this connection uses." : {
       "localizations" : {
         "fr" : {
@@ -249697,6 +250178,9 @@
     "This call matches more than one overload of %@, so Oracle can't run it (PLS-00307)." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "This can’t be undone." : {
+
     },
     "This cannot be undone. The drop fails while a column or other object still uses it." : {
 
@@ -253779,6 +254263,7 @@
       }
     },
     "This link is password protected." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -256157,6 +256642,12 @@
     "This SQL is a preview. TablePro never runs it; review it in the editor and run it yourself." : {
 
     },
+    "This SQLite extension wasn’t added on this Mac." : {
+
+    },
+    "This SSH key is locked with a passphrase." : {
+
+    },
     "This statement changed %1$d rows where at most %2$d was expected." : {
       "localizations" : {
         "fr" : {
@@ -256869,6 +257360,7 @@
       }
     },
     "This will load all %@ rows on a single page. Large result sets use significant memory. Continue?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -256956,6 +257448,7 @@
       }
     },
     "This will permanently delete all conversation history." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -261375,6 +261868,7 @@
       }
     },
     "Trust" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -262683,6 +263177,7 @@
       }
     },
     "Unable to Load Privileges" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -262723,6 +263218,7 @@
       }
     },
     "Unable to Load Users and Roles" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -263528,6 +264024,7 @@
       }
     },
     "Uninstall Failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -264328,6 +264825,7 @@
       }
     },
     "Unknown SSH Host" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -264366,6 +264864,9 @@
           }
         }
       }
+    },
+    "Unknown Table or Column" : {
+
     },
     "unknown topic id" : {
       "extractionState" : "manual",
@@ -264789,6 +265290,7 @@
       }
     },
     "Unsaved changes will be lost." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -270350,7 +270852,7 @@
 
     },
     "Vault Sign-In Failed" : {
-
+      "extractionState" : "stale"
     },
     "Vault sign-in finished. Test the connection again." : {
 
@@ -274621,6 +275123,9 @@
     "Which message are the values?" : {
 
     },
+    "Which Message Are the Values?" : {
+
+    },
     "Whitespace in text" : {
       "localizations" : {
         "fr" : {
@@ -274700,6 +275205,9 @@
           }
         }
       }
+    },
+    "Whoever shared it set a password." : {
+
     },
     "Whole database" : {
       "localizations" : {
@@ -275558,6 +276066,9 @@
 
     },
     "Without a place to keep keys, TablePro Sync carries only team records without their secrets here." : {
+
+    },
+    "Without Cascade, the drop fails while a column, function or other type still uses it." : {
 
     },
     "Word %1$lld, %2$@" : {
@@ -276847,6 +277358,7 @@
       }
     },
     "You have unsaved changes" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -277505,6 +278017,9 @@
       }
     },
     "Your Devices" : {
+
+    },
+    "Your edits are kept until you reload." : {
 
     },
     "Your edits aren't in the database until you click Save." : {

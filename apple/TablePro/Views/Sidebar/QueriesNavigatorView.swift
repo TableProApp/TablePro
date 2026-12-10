@@ -435,8 +435,8 @@ internal struct QueriesNavigatorView: View {
 }
 
 // Each is a command the person chose from a menu, so the verb keeps Return (HIG Alerts, the Empty Trash rule).
-extension QueriesNavigatorView {
-    fileprivate func deleteFolderRequest(_ folder: SQLFavoriteFolder) -> MessageAlertRequest {
+fileprivate extension QueriesNavigatorView {
+    func deleteFolderRequest(_ folder: SQLFavoriteFolder) -> MessageAlertRequest {
         .command(
             String(format: String(localized: "Delete the Folder “%@”?"), folder.name),
             message: String(localized: "The queries in it move up one level."),
@@ -447,7 +447,7 @@ extension QueriesNavigatorView {
         }
     }
 
-    fileprivate func removeLinkedFolderRequest(_ folder: LinkedSQLFolder) -> MessageAlertRequest {
+    func removeLinkedFolderRequest(_ folder: LinkedSQLFolder) -> MessageAlertRequest {
         .command(
             String(format: String(localized: "Remove “%@” from the Sidebar?"), folder.name),
             message: String(localized: "The files on disk stay where they are."),
@@ -458,7 +458,7 @@ extension QueriesNavigatorView {
         }
     }
 
-    fileprivate func trashLinkedFileRequest(_ file: LinkedSQLFavorite) -> MessageAlertRequest {
+    func trashLinkedFileRequest(_ file: LinkedSQLFavorite) -> MessageAlertRequest {
         .command(
             String(format: String(localized: "Move “%@” to the Trash?"), file.name),
             message: String(localized: "You can put it back from the Trash."),
@@ -471,7 +471,7 @@ extension QueriesNavigatorView {
         }
     }
 
-    fileprivate var deleteSavedQueriesRequest: MessageAlertRequest {
+    var deleteSavedQueriesRequest: MessageAlertRequest {
         let favorites = viewModel.favoritesToDelete
         let title = favorites.count == 1
             ? String(format: String(localized: "Delete “%@”?"), favorites.first?.name ?? "")

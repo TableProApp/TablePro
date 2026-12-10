@@ -459,7 +459,7 @@ struct MainEditorContentView: View {
             InlineErrorBanner(
                 message: failure.primary,
                 title: failure.title,
-                onFixWithAI: offersFixWithAI(failure, in: tab) ? { fixWithAI(error, inTab: tab) } : nil,
+                onFixWithAI: offersFixWithAI(failure, in: tab) ? { @MainActor in fixWithAI(error, inTab: tab) } : nil,
                 onShowDetails: { showFailureDetails(failure) },
                 onDismiss: error.isDismissible
                     ? {

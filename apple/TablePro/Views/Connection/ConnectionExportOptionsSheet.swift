@@ -5,8 +5,8 @@
 
 import SwiftUI
 import TableProImport
-import UniformTypeIdentifiers
 import TableProUIModels
+import UniformTypeIdentifiers
 
 struct ConnectionExportOptionsSheet: View {
     @ObservedObject private var featureAccess = FeatureAccess.shared

@@ -108,6 +108,24 @@ struct SourceFileDiskChangeHandlingTests {
         #expect(tab(id, in: harness.coordinator)?.content.diskChange == .missing)
     }
 
+    // Changed on purpose (NA-46): a tab with nothing to lose takes the file's new text without asking.
+    @Test("A clean tab whose file changed on disk reloads it with no notice")
+    func cleanTabReloadsSilently() async throws {
+        let harness = makeHarness()
+        defer { harness.coordinator.teardown() }
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("report.sql")
+        let id = try openFileTab(at: url, editedTo: "SELECT 1", in: harness.coordinator)
+
+        try overwriteInPlace(url, with: "SELECT 22")
+        await refreshDiskChanges(of: harness.coordinator)
+
+        #expect(tab(id, in: harness.coordinator)?.content.diskChange == nil)
+        #expect(tab(id, in: harness.coordinator)?.content.query == "SELECT 22")
+        #expect(tab(id, in: harness.coordinator)?.content.isFileDirty == false)
+    }
+
     @Test("A changed-on-disk notice becomes the missing notice when the file is then deleted")
     func refreshTurnsAModifiedNoticeIntoMissing() async throws {
         let harness = makeHarness()
@@ -115,7 +133,7 @@ struct SourceFileDiskChangeHandlingTests {
         let folder = try makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("report.sql")
-        let id = try openFileTab(at: url, editedTo: "SELECT 1", in: harness.coordinator)
+        let id = try openFileTab(at: url, editedTo: "SELECT 9", in: harness.coordinator)
 
         try overwriteInPlace(url, with: "SELECT 22")
         await refreshDiskChanges(of: harness.coordinator)
@@ -170,7 +188,7 @@ struct SourceFileDiskChangeHandlingTests {
         let folder = try makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("report.sql")
-        let id = try openFileTab(at: url, editedTo: "SELECT 1", in: harness.coordinator)
+        let id = try openFileTab(at: url, editedTo: "SELECT 9", in: harness.coordinator)
 
         try overwriteInPlace(url, with: "SELECT 22")
         await refreshDiskChanges(of: harness.coordinator)

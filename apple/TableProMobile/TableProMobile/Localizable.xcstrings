@@ -5033,7 +5033,7 @@
         }
       }
     },
-    "Authentication failed for user '%1$@' against database '%2$@'. Check the username, password, and Auth Database in the connection settings." : {
+    "Authentication failed for user “%1$@” against database “%2$@”. Check the username, password, and Auth Database in the connection settings." : {
 
     },
     "Authentication failed. Check your API token and Account ID." : {
