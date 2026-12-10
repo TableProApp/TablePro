@@ -416,7 +416,7 @@ struct ToolbarActivityTests {
         view.apply(Self.resolve(connection: .connecting), force: true)
         let dialing = Self.drawn(in: stack)
         #expect(dialing.contains { $0 is NSProgressIndicator })
-        #expect(dialing.compactMap { $0 as? NSTextField }.first?.stringValue == String(localized: "Connecting"))
+        #expect(Self.words(dialing).first == String(localized: "Connecting"))
     }
 
     // A spinner beside "Connected" reads as a dial, and a run that resized the area made a scope blink as it ended.
@@ -445,7 +445,7 @@ struct ToolbarActivityTests {
         let redialing = Self.drawn(in: slowStack)
         #expect(redialing.filter { $0 is NSProgressIndicator }.count == 1)
         #expect(
-            redialing.compactMap { $0 as? NSTextField }.map(\.stringValue)
+            Self.words(redialing)
                 == [ConnectionStatusPresentation(.reconnecting(attempt: 1, of: 10)).label],
             "a dial names itself while a run's spinner still dwells"
         )
