@@ -55,7 +55,12 @@ final class ResultStatusBarUITests: UITestCase {
         XCTAssertTrue(popover.waitToExist(timeout: 10), "Clicking the summary must open its detail")
         let average = popover.staticTexts.matching(NSPredicate(format: "label == %@ OR value == %@", "Average", "Average"))
         XCTAssertTrue(average.firstMatch.waitToExist(timeout: 5), "The detail must list the average")
-        XCTAssertTrue(popover.buttons["Copy Average"].firstMatch.exists, "Every figure in the detail must be copyable")
+        average.firstMatch.rightClick()
+        XCTAssertTrue(
+            contextMenuItem("Copy Average", in: app).waitToExist(timeout: 5),
+            "Every figure in the detail must be copyable"
+        )
+        app.typeKey(.escape, modifierFlags: [])
     }
 
     private func millisecondsCell(row: Int, in grid: XCUIElement, of window: XCUIElement) -> XCUICoordinate {

@@ -6,8 +6,8 @@ use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan};
 use tablepro_core::sql_syntax::{SqlGrammar, StatementAccess, statement_access};
 use tablepro_core::{
     CallOptions, DriverError, EditorSession, EditorSessionId, EditorSessionState, EditorSessionStatus, LossPhase,
-    ReadOnlyRefusal, ResultEvent, ResultSink, RunEnd, RunOptions, RunSummary, SinkFlow, TransactionState, Truncation,
-    UserSql,
+    ReadOnlyRefusal, ResultEvent, ResultSink, RunEnd, RunOptions, RunSummary, TransactionState, UserSql,
+    send_query_result,
 };
 use tokio::sync::Mutex;
 
@@ -72,29 +72,8 @@ impl EditorSession for HanaEditorSession {
                 .await;
             let end = match result {
                 Ok(envelope) if envelope.has_result_set => {
-                    let truncated = envelope.is_truncated;
-                    let query = envelope.into_query_result();
-                    let retained = query.rows.len() as u64;
-                    if sink
-                        .accept(ResultEvent::ResultSetStarted {
-                            columns: query.columns.clone(),
-                        })
-                        .await
-                        == SinkFlow::Continue
-                    {
-                        let _ = sink.accept(ResultEvent::Rows(query.rows)).await;
-                        let _ = sink
-                            .accept(ResultEvent::ResultSetFinished {
-                                retained,
-                                total_rows: (!truncated).then_some(retained),
-                                truncation: if truncated {
-                                    Truncation::ReadPastLimit
-                                } else {
-                                    Truncation::Complete
-                                },
-                            })
-                            .await;
-                    }
+                    // A sink that is gone stops the sending; the statement itself already ran.
+                    let _ = send_query_result(envelope.into_query_result(), sink.as_mut()).await;
                     RunEnd::Completed
                 }
                 Ok(envelope) => {
