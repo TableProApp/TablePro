@@ -61,11 +61,13 @@ internal struct VersionHistoryTabView: View {
             ) {
                 VersionHistoryListPane(viewModel: viewModel)
             } secondary: {
+                // The split hosts each pane in a root of its own, which the environment does not reach.
                 VersionHistoryDetailPane(
                     viewModel: viewModel,
                     databaseType: databaseType,
                     exportFileName: exportFileName
                 )
+                .environment(\.shownCodeTabId, tabId)
             }
         }
     }

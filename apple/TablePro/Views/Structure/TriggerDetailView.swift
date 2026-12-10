@@ -139,6 +139,8 @@ struct TriggerDetailView: View {
     let canEdit: Bool
 
     @StateObject private var state = TriggerInspectorState()
+    // The split hosts each pane in a root of its own, which the environment does not reach.
+    @Environment(\.shownCodeTabId) private var shownCodeTabId
     @State private var editorSheet: TriggerEditorSheetItem?
     @State private var pendingDelete: TriggerInfo?
     @State private var actionError: String?
@@ -196,6 +198,7 @@ struct TriggerDetailView: View {
                 TriggerListPane(triggers: triggers, databaseType: connection.type, state: state)
             } secondary: {
                 TriggerDetailPane(triggers: triggers, state: state, databaseType: connection.type)
+                    .environment(\.shownCodeTabId, shownCodeTabId)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

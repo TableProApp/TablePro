@@ -74,7 +74,7 @@ extension MainContentCoordinator {
         if let objectRef = DatabaseObjectRef(relation: ref.table, database: target.scope.database, schema: target.schema) {
             showObjectSource(objectRef)
         } else {
-            openTableTab(
+            let disposition = openTableTab(
                 ref.table.name,
                 schema: ref.schema ?? ref.table.schema,
                 database: target.scope.database,
@@ -83,10 +83,20 @@ extension MainContentCoordinator {
                 objectType: ref.table.type,
                 forceNonPreview: true
             )
-            // An open Structure view shows a selected column's form; the table's own properties hold the comment.
-            if let tabId = tabManager.selectedTabId {
-                structureSessions[tabId]?.editor.clearSelection()
+            // The table can already be open in another window, which then comes forward and takes the request.
+            let shown = disposition == .focusedElsewhere
+                ? WindowManager.shared.coordinators(for: connectionId).first { $0 !== self && $0.isKeyWindow } ?? self
+                : self
+            if shown !== self {
+                shown.commentFocusRequest = commentFocusRequest
+                commentFocusRequest = nil
             }
+            // An open Structure view shows a selected column's form; the table's own properties hold the comment.
+            if let tabId = shown.tabManager.selectedTabId {
+                shown.structureSessions[tabId]?.editor.clearSelection()
+            }
+            shown.trailingPaneProxy?.showInspector()
+            return
         }
         trailingPaneProxy?.showInspector()
     }
