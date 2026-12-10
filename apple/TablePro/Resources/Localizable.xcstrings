@@ -22933,6 +22933,9 @@
         }
       }
     },
+    "A target cannot start with file://, fileb://, http:// or https://, which the AWS CLI reads as a file or URL" : {
+
+    },
     "A team" : {
 
     },
@@ -244291,6 +244294,9 @@
         }
       }
     },
+    "The secret ID %@ was not looked up: the AWS CLI would read it from a file or URL." : {
+
+    },
     "The secret manager did not return valid JSON." : {
       "localizations" : {
         "fr" : {
@@ -247894,6 +247900,9 @@
           }
         }
       }
+    },
+    "The tunnel was not started: the AWS CLI would read the SSM target %@ from a file or URL." : {
+
     },
     "The tunnel was not started: the AWS CLI would read the SSM target %@ from a file." : {
       "localizations" : {
