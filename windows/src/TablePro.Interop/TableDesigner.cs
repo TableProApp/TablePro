@@ -178,6 +178,9 @@ public abstract record SaveBlocker
 
     public sealed record InvalidType(string Column, SyntaxProblem Problem) : SaveBlocker;
 
+    // An expression key or the predicate of a new index the engine's parser does not read as one expression.
+    public sealed record InvalidIndexExpression(string Index, SyntaxProblem Problem) : SaveBlocker;
+
     // A default that has no SQL form in this engine.
     public sealed record UnwritableDefault(string Column) : SaveBlocker;
 
@@ -285,6 +288,13 @@ public sealed class TableDesigner : IDisposable
     {
         ArgumentNullException.ThrowIfNull(draft);
         return Designer.Abilities(CoreCall.Run(() => _designer.Abilities(Designer.Draft(draft))));
+    }
+
+    // Why the engine's parser does not read text typed as an index's expression key or predicate; null where it does.
+    public SyntaxProblem? ExpressionProblem(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return CoreCall.Run(() => _designer.ExpressionProblem(text)) is { } problem ? Designer.Problem(problem) : null;
     }
 
     // The server's character sets with their collations; an engine that keeps none throws, and the draft stays editable.
@@ -440,7 +450,7 @@ internal static class Designer
         _ => throw new InvalidOperationException("The core sent a refusal this build does not know."),
     };
 
-    private static SyntaxProblem Problem(Native.SyntaxProblemTag problem) => problem switch
+    public static SyntaxProblem Problem(Native.SyntaxProblemTag problem) => problem switch
     {
         Native.SyntaxProblemTag.Empty => new SyntaxProblem.Empty(),
         Native.SyntaxProblemTag.TooLong tooLong => new SyntaxProblem.TooLong(Mapping.Count(tooLong.Max)),
@@ -563,6 +573,8 @@ internal static class Designer
         Native.SaveBlockerTag.Refused refused =>
             new SaveBlocker.Refused(refused.Column, refused.Operation, Refusal(refused.Reason)!),
         Native.SaveBlockerTag.InvalidType type => new SaveBlocker.InvalidType(type.Column, Problem(type.Problem)),
+        Native.SaveBlockerTag.InvalidIndexExpression expression =>
+            new SaveBlocker.InvalidIndexExpression(expression.Index, Problem(expression.Problem)),
         Native.SaveBlockerTag.UnwritableDefault unwritable => new SaveBlocker.UnwritableDefault(unwritable.Column),
         Native.SaveBlockerTag.MissingCatalogDeclaration missing =>
             new SaveBlocker.MissingCatalogDeclaration(missing.Column),

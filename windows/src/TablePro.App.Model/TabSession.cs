@@ -307,6 +307,8 @@ internal sealed class CoreTableDesigner(TableDesigner designer) : ITableDesigner
     public Task<IReadOnlyList<CharacterSet>> CharacterSetsAsync(CancellationToken cancellationToken) =>
         designer.CharacterSetsAsync(cancellationToken);
 
+    public SyntaxProblem? ExpressionProblem(string text) => designer.ExpressionProblem(text);
+
     public void Dispose() => designer.Dispose();
 }
 

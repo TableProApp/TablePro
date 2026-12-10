@@ -2213,6 +2213,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -3225,6 +3227,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_tabledesigner_character_sets(ulong @ptr,RustBuffer @cancel
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_tabledesigner_expression_problem(ulong @ptr,RustBuffer @text,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -10275,6 +10288,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_tabledesigner_expression_problem(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_tabledesigner_plan(
     );
 
@@ -15275,6 +15299,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_tabledesigner_character_sets();
             if (checksum != 27993) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_tabledesigner_character_sets` checksum `27993`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_tabledesigner_expression_problem();
+            if (checksum != 28309) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_tabledesigner_expression_problem` checksum `28309`, library returned `{checksum}`");
             }
         }
         {
@@ -29021,6 +29051,8 @@ internal interface ITableDesigner {
     /// <exception cref="CoreException"></exception>
     Task<CharacterSetRecord[]> CharacterSets(CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
+    SyntaxProblemTag? ExpressionProblem(string @text);
+    /// <exception cref="CoreException"></exception>
     TableDesignerPlan Plan(TableDraftInput @draft);
     /// <exception cref="CoreException"></exception>
     Task<TableSaveOutcome> Run(ulong @planId, bool @confirmed, CancelToken? @cancel);
@@ -29147,6 +29179,15 @@ internal class TableDesigner : ITableDesigner, IDisposable {
         FfiConverterTypeCoreError.INSTANCE
     );
     }
+    
+    /// <exception cref="CoreException"></exception>
+    public SyntaxProblemTag? ExpressionProblem(string @text) {
+        return CallWithPointer(thisPtr => FfiConverterOptionalTypeSyntaxProblemTag.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_tabledesigner_expression_problem(thisPtr, FfiConverterString.INSTANCE.Lower(@text), ref _status)
+)));
+    }
+    
     
     /// <exception cref="CoreException"></exception>
     public TableDesignerPlan Plan(TableDraftInput @draft) {
@@ -50450,6 +50491,11 @@ internal record SaveBlockerTag {
         SyntaxProblemTag Problem
     ) : SaveBlockerTag {}
     
+    public record InvalidIndexExpression (
+        string Index,
+        SyntaxProblemTag Problem
+    ) : SaveBlockerTag {}
+    
     public record UnwritableDefault (
         string Column
     ) : SaveBlockerTag {}
@@ -50509,21 +50555,26 @@ class FfiConverterTypeSaveBlockerTag : FfiConverterRustBuffer<SaveBlockerTag>{
                     FfiConverterTypeSyntaxProblemTag.INSTANCE.Read(stream)
                 );
             case 7:
+                return new SaveBlockerTag.InvalidIndexExpression(
+                    FfiConverterString.INSTANCE.Read(stream),
+                    FfiConverterTypeSyntaxProblemTag.INSTANCE.Read(stream)
+                );
+            case 8:
                 return new SaveBlockerTag.UnwritableDefault(
                     FfiConverterString.INSTANCE.Read(stream)
                 );
-            case 8:
+            case 9:
                 return new SaveBlockerTag.MissingCatalogDeclaration(
                     FfiConverterString.INSTANCE.Read(stream)
                 );
-            case 9:
+            case 10:
                 return new SaveBlockerTag.UnsupportedReferentialAction(
                     FfiConverterTypeReferentialActionTag.INSTANCE.Read(stream)
                 );
-            case 10:
+            case 11:
                 return new SaveBlockerTag.NoTableSource(
                 );
-            case 11:
+            case 12:
                 return new SaveBlockerTag.UnreplayableDependent(
                     FfiConverterString.INSTANCE.Read(stream)
                 );
@@ -50556,6 +50607,10 @@ class FfiConverterTypeSaveBlockerTag : FfiConverterRustBuffer<SaveBlockerTag>{
             case SaveBlockerTag.InvalidType variant_value:
                 return 4
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Column)
+                    + FfiConverterTypeSyntaxProblemTag.INSTANCE.AllocationSize(variant_value.Problem);
+            case SaveBlockerTag.InvalidIndexExpression variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Index)
                     + FfiConverterTypeSyntaxProblemTag.INSTANCE.AllocationSize(variant_value.Problem);
             case SaveBlockerTag.UnwritableDefault variant_value:
                 return 4
@@ -50607,23 +50662,28 @@ class FfiConverterTypeSaveBlockerTag : FfiConverterRustBuffer<SaveBlockerTag>{
                 FfiConverterString.INSTANCE.Write(variant_value.Column, stream);
                 FfiConverterTypeSyntaxProblemTag.INSTANCE.Write(variant_value.Problem, stream);
                 break;
-            case SaveBlockerTag.UnwritableDefault variant_value:
+            case SaveBlockerTag.InvalidIndexExpression variant_value:
                 stream.WriteInt(7);
-                FfiConverterString.INSTANCE.Write(variant_value.Column, stream);
+                FfiConverterString.INSTANCE.Write(variant_value.Index, stream);
+                FfiConverterTypeSyntaxProblemTag.INSTANCE.Write(variant_value.Problem, stream);
                 break;
-            case SaveBlockerTag.MissingCatalogDeclaration variant_value:
+            case SaveBlockerTag.UnwritableDefault variant_value:
                 stream.WriteInt(8);
                 FfiConverterString.INSTANCE.Write(variant_value.Column, stream);
                 break;
-            case SaveBlockerTag.UnsupportedReferentialAction variant_value:
+            case SaveBlockerTag.MissingCatalogDeclaration variant_value:
                 stream.WriteInt(9);
+                FfiConverterString.INSTANCE.Write(variant_value.Column, stream);
+                break;
+            case SaveBlockerTag.UnsupportedReferentialAction variant_value:
+                stream.WriteInt(10);
                 FfiConverterTypeReferentialActionTag.INSTANCE.Write(variant_value.Action, stream);
                 break;
             case SaveBlockerTag.NoTableSource variant_value:
-                stream.WriteInt(10);
+                stream.WriteInt(11);
                 break;
             case SaveBlockerTag.UnreplayableDependent variant_value:
-                stream.WriteInt(11);
+                stream.WriteInt(12);
                 FfiConverterString.INSTANCE.Write(variant_value.Object, stream);
                 break;
             default:

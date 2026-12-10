@@ -378,6 +378,17 @@ public sealed class TableDesignTests
         Assert.Equal(0, designer.Runs);
     }
 
+    [Fact]
+    public async Task AnExpressionIsReadByTheCoreUntilTheDesignGoes()
+    {
+        var (design, _, _) = await OpenAsync();
+
+        Assert.IsType<SyntaxProblem.Invalid>(design.ExpressionProblem("1=1; DROP TABLE people"));
+        Assert.Null(design.ExpressionProblem("name IS NOT NULL"));
+        design.Dispose();
+        Assert.Null(design.ExpressionProblem("1=1; DROP TABLE people"));
+    }
+
     private static TableDraft People() => new(
         null,
         "people",
@@ -504,6 +515,9 @@ internal sealed class FakeTableDesigner(TableDraft start, bool newTable = false)
 
     public Task<IReadOnlyList<CharacterSet>> CharacterSetsAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<CharacterSet>>([]);
+
+    public SyntaxProblem? ExpressionProblem(string text) =>
+        text.Contains(';', StringComparison.Ordinal) ? new SyntaxProblem.Invalid() : null;
 
     public void Dispose()
     {

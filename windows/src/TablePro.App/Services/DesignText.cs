@@ -45,6 +45,15 @@ internal static class DesignText
         _ => Strings.Get("DesignDefaultInvalid"),
     };
 
+    public static string ExpressionProblem(SyntaxProblem problem) => problem switch
+    {
+        SyntaxProblem.Empty => Strings.Get("DesignExpressionEmpty"),
+        SyntaxProblem.TooLong tooLong => Strings.Format("DesignExpressionTooLong", tooLong.Max),
+        SyntaxProblem.Comment => Strings.Get("DesignExpressionComment"),
+        SyntaxProblem.SessionDependentBackslash => Strings.Get("DesignBackslash"),
+        _ => Strings.Get("DesignExpressionInvalid"),
+    };
+
     // Each draft problem by its code; a code this build has no words for falls back to a general sentence.
     public static string Blocker(SaveBlocker blocker) => blocker switch
     {
@@ -55,6 +64,8 @@ internal static class DesignText
         SaveBlocker.Refused refused => Strings.Format(
             "DesignBlockedRefused", refused.Column, Operation(refused.Operation), Refusal(refused.Reason)),
         SaveBlocker.InvalidType type => Strings.Format("DesignBlockedType", type.Column, TypeProblem(type.Problem)),
+        SaveBlocker.InvalidIndexExpression expression =>
+            Strings.Format("DesignBlockedIndexExpression", expression.Index, ExpressionProblem(expression.Problem)),
         SaveBlocker.UnwritableDefault unwritable => Strings.Format("DesignBlockedUnwritableDefault", unwritable.Column),
         SaveBlocker.MissingCatalogDeclaration missing => Strings.Format("DesignBlockedNoDeclaration", missing.Column),
         SaveBlocker.UnsupportedReferentialAction action =>

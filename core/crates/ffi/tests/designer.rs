@@ -10,9 +10,9 @@ use std::sync::Arc;
 use secrecy::SecretString;
 use tablepro_ffi::{
     Core, DatabaseSession, DestructiveChangeTag, DraftColumnInput, FileOpenRequest, HostConfig, HostSecretError,
-    HostSecrets, ObjectKindTag, ProfileKindTag, RefusalTag, ResultSet, RunListener, RunOutcome, RunSettings,
-    SafeModeTag, SaveBlockerTag, SaveGate, SecretDeletionTag, SecretItemTag, SecretKindTag, SyntaxProblemTag,
-    TableDraftInput, TableName, TableSaveOutcome,
+    HostSecrets, IndexInput, IndexKeyInput, ObjectKindTag, ProfileKindTag, RefusalTag, ResultSet, RunListener,
+    RunOutcome, RunSettings, SafeModeTag, SaveBlockerTag, SaveGate, SecretDeletionTag, SecretItemTag, SecretKindTag,
+    SyntaxProblemTag, TableDraftInput, TableName, TableSaveOutcome,
 };
 
 struct NoSecrets;
@@ -470,4 +470,68 @@ async fn an_index_kept_as_read_is_no_change_and_survives_an_unrelated_edit() {
         "{:?}",
         added.statements
     );
+}
+
+#[tokio::test]
+async fn an_index_expression_or_predicate_with_a_statement_after_it_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path()).await;
+    run(&session, "CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT)").await;
+    run(&session, "CREATE TABLE victim (id INTEGER PRIMARY KEY)").await;
+    let designer = session
+        .open_table_designer(Some(table("people")), None, None)
+        .await
+        .unwrap();
+    let indexed = |keys: Vec<IndexKeyInput>, predicate: Option<&str>| {
+        let mut draft = designer.starting_draft().unwrap();
+        draft.indexes.push(IndexInput {
+            name: "by_name".to_owned(),
+            keys,
+            unique: false,
+            primary: false,
+            predicate: predicate.map(str::to_owned),
+        });
+        draft
+    };
+    let by_id = || {
+        vec![IndexKeyInput::Column {
+            name: "id".to_owned(),
+            descending: false,
+        }]
+    };
+
+    let predicate = designer
+        .plan(indexed(by_id(), Some("1=1; DROP TABLE victim; --")))
+        .unwrap();
+    let refused = designer.run(predicate.plan_id, true, None).await.unwrap_err();
+    let key = designer
+        .plan(indexed(
+            vec![IndexKeyInput::Expression {
+                sql: "id)); DROP TABLE victim; --".to_owned(),
+                descending: false,
+            }],
+            None,
+        ))
+        .unwrap();
+
+    for plan in [&predicate, &key] {
+        assert!(
+            matches!(&plan.blocked, Some(SaveBlockerTag::InvalidIndexExpression { index, .. }) if index == "by_name"),
+            "{:?}",
+            plan.blocked
+        );
+        assert!(plan.statements.is_empty(), "{:?}", plan.statements);
+    }
+    assert_eq!(refused.code(), "designer.blocked");
+    assert_eq!(
+        designer
+            .expression_problem("1=1; DROP TABLE victim".to_owned())
+            .unwrap(),
+        Some(SyntaxProblemTag::Invalid)
+    );
+    assert_eq!(
+        designer.expression_problem("name IS NOT NULL".to_owned()).unwrap(),
+        None
+    );
+    assert_eq!(column_names(&session, "victim").await, ["id"]);
 }

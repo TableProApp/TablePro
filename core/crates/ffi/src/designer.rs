@@ -196,6 +196,11 @@ pub enum SaveBlockerTag {
         column: String,
         problem: SyntaxProblemTag,
     },
+    // An expression key or the predicate of a new index the engine's parser does not read as one expression.
+    InvalidIndexExpression {
+        index: String,
+        problem: SyntaxProblemTag,
+    },
     // A default that has no SQL form in this engine.
     UnwritableDefault {
         column: String,
@@ -488,6 +493,17 @@ impl TableDesigner {
                 .then(|| abilities.numbered_column_maximum(&read.draft))
                 .flatten(),
         })
+    }
+
+    // Why the engine's parser does not read `text` as one expression, for an index's expression key or predicate as it is
+    // typed; None where it does. The plan refuses the same text.
+    pub fn expression_problem(&self, text: String) -> Result<Option<SyntaxProblemTag>, CoreError> {
+        let dialect = self.session.current_dialect().ok_or_else(not_connected)?;
+        Ok(dialect
+            .parse_expression(&text)
+            .err()
+            .as_ref()
+            .map(expression_problem_tag))
     }
 
     // The server's character sets with their collations, a read of its own: a table whose list cannot be read is
@@ -1095,6 +1111,10 @@ fn build_blocker_tag(error: BuildDdlError, pending: &PendingStructure) -> SaveBl
         BuildDdlError::InvalidType { column, error } => SaveBlockerTag::InvalidType {
             column,
             problem: type_problem_tag(error),
+        },
+        BuildDdlError::InvalidIndexExpression { index, error } => SaveBlockerTag::InvalidIndexExpression {
+            index,
+            problem: expression_problem_tag(&error),
         },
         BuildDdlError::Literal { column, .. } => SaveBlockerTag::UnwritableDefault { column },
         BuildDdlError::MissingCatalogDeclaration(column) => SaveBlockerTag::MissingCatalogDeclaration { column },

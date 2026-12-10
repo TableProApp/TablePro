@@ -3,7 +3,7 @@
 
 use tablepro_core::ddl::{BuildDdlError, CatalogOption, DdlOperation, DraftProblem, RefusalReason};
 
-use super::syntax::{literal_message, type_syntax_message};
+use super::syntax::{expression_syntax_message, literal_message, type_syntax_message};
 use tablepro_core::ddl::SaveBlocker;
 
 /// Why a control is off, for its tooltip.
@@ -122,6 +122,10 @@ pub fn build_error_text(error: &BuildDdlError) -> String {
         BuildDdlError::InvalidType { column, error } => crate::i18n::gettext_f(
             "The type of column {column} can't be used. {reason}",
             &[("column", column), ("reason", &type_syntax_message(error))],
+        ),
+        BuildDdlError::InvalidIndexExpression { index, error } => crate::i18n::gettext_f(
+            "An expression of index {index} can't be used. {reason}",
+            &[("index", index), ("reason", &expression_syntax_message(error))],
         ),
         BuildDdlError::Literal { column, error } => crate::i18n::gettext_f(
             "The default of column {column} can't be written as SQL. {reason}",

@@ -14,6 +14,8 @@ public interface ITableDesigner : IDisposable
     Task<TableSaveOutcome> RunAsync(DesignerPlan plan, bool confirmed, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<CharacterSet>> CharacterSetsAsync(CancellationToken cancellationToken);
+
+    SyntaxProblem? ExpressionProblem(string text);
 }
 
 // What the designer shows and asks.
@@ -641,6 +643,26 @@ public sealed class TableDesign : IDisposable
 
         NextAutoIncrementText = text;
         Refresh();
+    }
+
+    // Why text typed as an index's expression key or predicate is not one expression the engine reads; null where it is.
+    // A designer the connection let go of says nothing, and the plan still refuses it.
+    public SyntaxProblem? ExpressionProblem(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (_disposed)
+        {
+            return null;
+        }
+
+        try
+        {
+            return _designer.ExpressionProblem(text);
+        }
+        catch (TableProException)
+        {
+            return null;
+        }
     }
 
     public string? DefaultCollation(string characterSet) =>

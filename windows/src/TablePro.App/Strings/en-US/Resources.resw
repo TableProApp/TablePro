@@ -9451,6 +9451,12 @@ New fingerprint: {2}</value>
   <data name="DesignIndexNoKeys" xml:space="preserve">
     <value>Add at least one key.</value>
   </data>
+  <data name="DesignIndexKeyInvalid" xml:space="preserve">
+    <value>Key {0:N0} isn't valid. {1}</value>
+  </data>
+  <data name="DesignIndexConditionInvalid" xml:space="preserve">
+    <value>The condition for rows isn't valid. {0}</value>
+  </data>
   <data name="DesignIndexEmptyExpression" xml:space="preserve">
     <value>Enter the expression for each expression key.</value>
   </data>
@@ -9582,6 +9588,21 @@ New fingerprint: {2}</value>
   </data>
   <data name="DesignBlockedRefused" xml:space="preserve">
     <value>Column {0}: {1} is refused. {2}</value>
+  </data>
+  <data name="DesignBlockedIndexExpression" xml:space="preserve">
+    <value>An expression of index {0} isn't valid. {1}</value>
+  </data>
+  <data name="DesignExpressionEmpty" xml:space="preserve">
+    <value>Enter an expression.</value>
+  </data>
+  <data name="DesignExpressionTooLong" xml:space="preserve">
+    <value>The expression is longer than {0:N0} characters.</value>
+  </data>
+  <data name="DesignExpressionComment" xml:space="preserve">
+    <value>An expression can't contain a comment.</value>
+  </data>
+  <data name="DesignExpressionInvalid" xml:space="preserve">
+    <value>This database doesn't read this as one expression.</value>
   </data>
   <data name="DesignBlockedType" xml:space="preserve">
     <value>The type of {0} isn't valid. {1}</value>

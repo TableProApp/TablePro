@@ -15,6 +15,8 @@ The FFI's `TableDesigner` (0013, Through the FFI) plans and runs a draft, but wh
 - **The plan's gate asks where the review must**: Safe Mode's answer, or Confirm where something is lost or a statement-by-statement engine runs several statements (`ChangeReview::requires_confirmation`). `has_changes` and `statement_by_statement` come with it, and `run` refuses a plan that changes nothing.
 - **`TableOptionsInput.next_auto_increment_text`** takes the field as typed; the core reads it against the draft's numbered column and holds the save with the maximum when it is out of range.
 - **`CatalogAbilities.create_table`** says whether New Table is offered.
+- **A new index's expression keys and predicate are read by the engine's expression parser** before any statement is written, since they go into it as typed: one that is not a single expression, holds a comment or has anything after it is `BuildDdlError::InvalidIndexExpression`. `TableDesigner::expression_problem` gives a form the same check as the user types.
+- **An index the draft keeps as read takes the catalogue's own back**, statement included, so a draft read back unchanged plans nothing and a rebuild keeps what the record does not carry.
 
 ## Consequences
 

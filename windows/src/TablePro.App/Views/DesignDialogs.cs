@@ -111,6 +111,10 @@ internal static class DesignDialogs
             {
                 why = Strings.Get("DesignIndexEmptyExpression");
             }
+            else
+            {
+                why = ExpressionProblems(design, keys, abilities.PartialIndexes ? predicate.Text.Trim() : string.Empty);
+            }
 
             problem.Message = why ?? string.Empty;
             problem.IsOpen = why is not null;
@@ -226,6 +230,7 @@ internal static class DesignDialogs
             ShowKeys();
         };
         name.TextChanged += (_, _) => Check();
+        predicate.TextChanged += (_, _) => Check();
         ShowKeys();
         if (await RowEditDialogs.ShowAsync(owner, dialog).ConfigureAwait(true) != ContentDialogResult.Primary)
         {
@@ -488,6 +493,22 @@ internal static class DesignDialogs
             [.. ordered.Select(column => chosen[column] ?? string.Empty)],
             Picked(onDelete),
             Picked(onUpdate));
+    }
+
+    // An expression key and the condition go into the statement as typed, so each is checked as the engine's parser reads it.
+    private static string? ExpressionProblems(TableDesign design, List<DraftIndexKey> keys, string condition)
+    {
+        for (var at = 0; at < keys.Count; at++)
+        {
+            if (keys[at] is DraftIndexKey.Expression expression && design.ExpressionProblem(expression.Sql) is { } problem)
+            {
+                return Strings.Format("DesignIndexKeyInvalid", at + 1, DesignText.ExpressionProblem(problem));
+            }
+        }
+
+        return condition.Length > 0 && design.ExpressionProblem(condition) is { } invalid
+            ? Strings.Format("DesignIndexConditionInvalid", DesignText.ExpressionProblem(invalid))
+            : null;
     }
 
     // Engines differ on whether names fold case, so two that differ only in case are taken as the same.

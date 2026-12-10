@@ -160,6 +160,24 @@ public sealed class TableDesignerTests
     }
 
     [Fact]
+    public async Task AnIndexConditionWithAStatementAfterItIsABlockedPreview()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await SqliteDatabase.CreateAsync();
+        using var designer = await database.Session.OpenTableDesignerAsync(People, cancellationToken: cancellationToken);
+        var draft = designer.StartingDraft();
+        var index = new DraftIndex("by_name", [new DraftIndexKey.Column("name", false)], false, false, "1=1; DROP TABLE people; --");
+
+        var plan = designer.Plan(draft with { Indexes = [.. draft.Indexes, index] });
+
+        var blocked = Assert.IsType<SaveBlocker.InvalidIndexExpression>(plan.Blocked);
+        Assert.Equal("by_name", blocked.Index);
+        Assert.Empty(plan.Statements);
+        Assert.IsType<SyntaxProblem.Invalid>(designer.ExpressionProblem("1=1; DROP TABLE people"));
+        Assert.Null(designer.ExpressionProblem("name IS NOT NULL"));
+    }
+
+    [Fact]
     public async Task TheCatalogOffersANewTableWhereTheEngineCreatesOne()
     {
         await using var database = await SqliteDatabase.CreateAsync();

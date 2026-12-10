@@ -259,6 +259,9 @@ fn permit(permission: Permission, column: &str, operation: DdlOperation) -> Resu
     }
 }
 
+/// An expression key and a predicate are spliced into the statement as
+/// typed, so each must be one expression the engine's parser reads, with
+/// no comment and nothing after it.
 pub(super) fn check_new_indexes(ddl: &dyn DdlDialect, indexes: &[IndexInfo]) -> Result<(), BuildDdlError> {
     let capabilities = ddl.capabilities();
     for index in indexes.iter().filter(|index| !index.primary) {
@@ -271,6 +274,22 @@ pub(super) fn check_new_indexes(ddl: &dyn DdlDialect, indexes: &[IndexInfo]) -> 
         }
         if index.predicate.is_some() {
             require(capabilities.partial_indexes, DdlOperation::PartialIndex)?;
+        }
+        let expressions = index
+            .keys
+            .iter()
+            .filter_map(|key| match key {
+                IndexKey::Expression { sql, .. } => Some(sql.as_str()),
+                IndexKey::Column { .. } => None,
+            })
+            .chain(index.predicate.as_deref());
+        for expression in expressions {
+            ddl.sql_dialect()
+                .parse_expression(expression)
+                .map_err(|error| BuildDdlError::InvalidIndexExpression {
+                    index: index.name.clone(),
+                    error,
+                })?;
         }
     }
     Ok(())
