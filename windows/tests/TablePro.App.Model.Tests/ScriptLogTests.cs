@@ -141,6 +141,22 @@ public sealed class ScriptLogTests
     }
 
     [Fact]
+    public void TheFirstHeldResultIsFoundAmongTheNewLines()
+    {
+        var log = new ScriptLog(Text, Batches, [], kept: 1);
+
+        var commands = log.Apply(FakeScriptRun.Batch(0, BatchVerdict.Completed, new ScriptEntry.Command(1)), out _);
+        var noneYet = log.FirstHeldFrom(commands);
+        var rows = log.Apply(
+            FakeScriptRun.Batch(1, BatchVerdict.Completed, FakeScriptRun.Rows(0, 1), FakeScriptRun.Rows(1, 1)),
+            out _);
+
+        Assert.Null(noneYet);
+        Assert.Equal(2, log.FirstHeldFrom(rows));
+        Assert.Equal(1, log.LineOf(0));
+    }
+
+    [Fact]
     public void NothingIsHeldBeforeAnyRowsCome()
     {
         var log = new ScriptLog(Text, Batches, [], kept: 1);

@@ -586,9 +586,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
                 }
             }
 
-            if (ScriptList.SelectedIndex < 0
-                && log.FirstToShow is { } shown
-                && log.Lines[shown].Kind == ScriptLineKind.Rows)
+            if (ScriptList.SelectedIndex < 0 && log.FirstHeldFrom(first) is { } shown)
             {
                 PickLine(shown);
             }

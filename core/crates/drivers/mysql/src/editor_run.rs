@@ -180,8 +180,8 @@ pub(crate) async fn run_script(
         Ok(())
     }
     .await;
-    // A failed statement ends a script's read-only transaction too, as it ends a run.
-    let ended = match (in_read_only, options.script_part.continues() && ran.is_ok()) {
+    // Kept open past a failed statement too, for a SHOW ERRORS after it; the script ends it when it stops there.
+    let ended = match (in_read_only, options.script_part.continues()) {
         (true, true) => {
             link.read_only_open = true;
             Ok(())

@@ -62,6 +62,7 @@ public sealed class ScriptLog
     private const int PreviewLength = 60;
 
     private readonly List<ScriptLine> _lines = [];
+    private readonly Dictionary<int, int> _lineOfSet = [];
 
     // The rows lines whose sets the run still holds, oldest first, for the kept limit.
     private readonly Queue<ScriptLine> _held = [];
@@ -141,10 +142,20 @@ public sealed class ScriptLog
     }
 
     // The line a set's rows came on; null for a set the log does not list.
-    public int? LineOf(int setIndex)
+    public int? LineOf(int setIndex) => _lineOfSet.TryGetValue(setIndex, out var index) ? index : null;
+
+    // Read as the lines come, so a long script costs the new lines only: the first result held from first on.
+    public int? FirstHeldFrom(int first)
     {
-        var index = _lines.FindIndex(line => line.SetIndex == setIndex);
-        return index >= 0 ? index : null;
+        for (var index = Math.Max(first, 0); index < _lines.Count; index++)
+        {
+            if (_lines[index] is { Kind: ScriptLineKind.Rows, Released: false })
+            {
+                return index;
+            }
+        }
+
+        return null;
     }
 
     // The first failure, else the first result whose rows the run still holds, else the first line; null for an empty
@@ -224,6 +235,11 @@ public sealed class ScriptLog
                 foreach (var entry in batch.Entries)
                 {
                     var line = new ScriptLine(KindOf(entry), batch.BatchIndex, preview, entry, batch.Elapsed);
+                    if (line.SetIndex is { } set)
+                    {
+                        _lineOfSet[set] = _lines.Count;
+                    }
+
                     _lines.Add(line);
                     if (line.Kind == ScriptLineKind.Rows)
                     {

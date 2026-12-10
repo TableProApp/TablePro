@@ -191,6 +191,36 @@ impl Shared {
         })
     }
 
+    /// End what a script that stopped before its last statement set up,
+    /// each step within the cancel grace and never dropped halfway, since
+    /// a question left on the wire leaves the session in a state nothing
+    /// knows: it ends instead.
+    async fn finish_script(&self) -> Result<(), DriverError> {
+        // A run on the session now finishes what was left itself.
+        let Ok(mut guard) = self.held.try_lock() else {
+            return Ok(());
+        };
+        let Some(held) = guard.as_mut() else {
+            return Err(DriverError::ConnectionLost {
+                during: LossPhase::Idle,
+            });
+        };
+        let ended = matches!(
+            tokio::time::timeout(self.liveness.cancel_grace, held.end_read_only(self.flavour)).await,
+            Ok(Ok(()))
+        );
+        let followed =
+            ended && (!std::mem::take(&mut held.follow_pending) || self.follow_database(&mut held.connection).await);
+        if followed {
+            return Ok(());
+        }
+        self.lost.store(true, Ordering::SeqCst);
+        *guard = None;
+        Err(DriverError::ConnectionLost {
+            during: LossPhase::Idle,
+        })
+    }
+
     /// Ask where a `USE` left the session. False when the answer did not
     /// come.
     async fn follow_database(&self, connection: &mut MySqlConnection) -> bool {
@@ -435,20 +465,11 @@ impl EditorSession for MysqlEditorSession {
 
     async fn transaction_state(&self, options: CallOptions) -> Result<TransactionState, DriverError> {
         let shared = &self.shared;
+        shared.finish_script().await?;
         let asking = async {
             let mut guard = shared.held.lock().await;
             match guard.as_mut() {
-                Some(held) => {
-                    held.end_read_only(shared.flavour).await?;
-                    if std::mem::take(&mut held.follow_pending) && !shared.follow_database(&mut held.connection).await {
-                        shared.lost.store(true, Ordering::SeqCst);
-                        *guard = None;
-                        return Err(DriverError::ConnectionLost {
-                            during: LossPhase::Idle,
-                        });
-                    }
-                    Ok(shared.probe.state(&mut held.connection).await)
-                }
+                Some(held) => Ok(shared.probe.state(&mut held.connection).await),
                 None => Err(DriverError::ConnectionLost {
                     during: LossPhase::Idle,
                 }),
