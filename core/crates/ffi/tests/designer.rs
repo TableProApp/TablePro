@@ -438,3 +438,36 @@ async fn an_engine_without_character_sets_refuses_the_read() {
 
     assert_ne!(refused.code(), "cancelled");
 }
+
+#[tokio::test]
+async fn an_index_kept_as_read_is_no_change_and_survives_an_unrelated_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path()).await;
+    run(
+        &session,
+        "CREATE TABLE shelves (id INTEGER PRIMARY KEY, label TEXT, width INTEGER)",
+    )
+    .await;
+    run(
+        &session,
+        "CREATE INDEX by_label ON shelves (label DESC) WHERE width > 0",
+    )
+    .await;
+    let designer = session
+        .open_table_designer(Some(table("shelves")), None, None)
+        .await
+        .unwrap();
+
+    let untouched = designer.plan(designer.starting_draft().unwrap()).unwrap();
+    let mut draft = designer.starting_draft().unwrap();
+    draft.columns.push(column("depth", "INTEGER", false, true));
+    let added = designer.plan(draft).unwrap();
+
+    assert!(!untouched.has_changes, "{:?}", untouched.statements);
+    assert_eq!(added.operations, 1, "{:?}", added.statements);
+    assert!(
+        added.statements.iter().all(|sql| !sql.contains("by_label")),
+        "{:?}",
+        added.statements
+    );
+}

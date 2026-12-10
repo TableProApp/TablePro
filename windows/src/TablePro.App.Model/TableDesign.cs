@@ -213,6 +213,9 @@ public sealed class TableDesign : IDisposable
 
     public bool IsSaving { get; private set; }
 
+    // The table is being read again, which drops the draft, so nothing is edited or saved meanwhile.
+    public bool IsReading { get; private set; }
+
     // The last save may have landed, so a plan against the old definition waits for Discard to read it again.
     public bool SaveWaits { get; private set; }
 
@@ -230,7 +233,7 @@ public sealed class TableDesign : IDisposable
     public bool CanPreview => Plan.HasChanges && CanEdit;
 
     // A created table's tab takes this one's place, so its draft takes no more edits.
-    public bool CanEdit => !IsSaving && CreatedTable is null && !_disposed;
+    public bool CanEdit => !IsSaving && !IsReading && CreatedTable is null && !_disposed;
 
     // The table a new draft created, once its save landed; the workspace opens it in its place.
     public string? CreatedTable { get; private set; }
@@ -687,8 +690,28 @@ public sealed class TableDesign : IDisposable
     }
 
     // Reads the table as the server defines it now, dropping the draft. False when it could not be read.
-    public Task<bool> ReloadAsync() =>
-        IsSaving || IsNewTable || _disposed ? Task.FromResult(false) : ReadAgainAsync();
+    public async Task<bool> ReloadAsync()
+    {
+        if (IsSaving || IsReading || IsNewTable || _disposed)
+        {
+            return false;
+        }
+
+        IsReading = true;
+        _view.ShowDesign();
+        try
+        {
+            return await ReadAgainAsync().ConfigureAwait(true);
+        }
+        finally
+        {
+            IsReading = false;
+            if (!_disposed)
+            {
+                _view.ShowDesign();
+            }
+        }
+    }
 
     private async Task<bool> ReadAgainAsync()
     {
@@ -763,7 +786,7 @@ public sealed class TableDesign : IDisposable
 
     private async Task<bool> SaveOnceAsync(CancellationToken cancellationToken)
     {
-        if (IsSaving || _disposed)
+        if (IsSaving || IsReading || _disposed)
         {
             return false;
         }

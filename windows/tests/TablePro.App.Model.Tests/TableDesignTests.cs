@@ -356,6 +356,28 @@ public sealed class TableDesignTests
         Assert.Equal(1, designer.Opens);
     }
 
+    [Fact]
+    public async Task NothingIsEditedOrSavedWhileTheTableIsReadAgain()
+    {
+        var designer = new FakeTableDesigner(People());
+        var (design, _, _) = await OpenAsync(designer);
+        var read = new TaskCompletionSource();
+        designer.OpenGate = read.Task;
+
+        var reloading = design.ReloadAsync();
+        design.SetColumnName(design.Columns[1], "title");
+        var saved = await design.SaveAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(design.IsReading);
+        Assert.False(design.CanEdit);
+        Assert.False(saved);
+        Assert.Equal("name", design.Columns[1].Current.Name);
+        read.SetResult();
+        Assert.True(await reloading);
+        Assert.True(design.CanEdit);
+        Assert.Equal(0, designer.Runs);
+    }
+
     private static TableDraft People() => new(
         null,
         "people",
@@ -375,9 +397,17 @@ public sealed class TableDesignTests
         designer ??= new FakeTableDesigner(People());
         var view = new FakeDesignView();
         var design = await TableDesign.OpenAsync(
-            _ => designer.OpenFailure is { } failure
-                ? Task.FromException<ITableDesigner>(new TableProException(failure))
-                : Task.FromResult<ITableDesigner>(designer.Open()),
+            async _ =>
+            {
+                if (designer.OpenGate is { } gate)
+                {
+                    await gate.ConfigureAwait(true);
+                }
+
+                return designer.OpenFailure is { } failure
+                    ? throw new TableProException(failure)
+                    : (ITableDesigner)designer.Open();
+            },
             view,
             TestContext.Current.CancellationToken);
         return (design, designer, view);
@@ -404,6 +434,9 @@ internal sealed class FakeTableDesigner(TableDraft start, bool newTable = false)
 
     // Set, every later open of the table fails with it.
     public CoreError? OpenFailure { get; set; }
+
+    // Set, every later open of the table waits for it.
+    public Task? OpenGate { get; set; }
 
     public TableDraft Planned { get; private set; } = start;
 

@@ -719,7 +719,11 @@ impl TableDesigner {
         let mut draft = TableDraft {
             table: TableRef::new(input.schema, input.name),
             columns,
-            indexes: input.indexes.into_iter().map(index_info).collect(),
+            indexes: input
+                .indexes
+                .into_iter()
+                .map(|index| restored_index(index_info(index), original))
+                .collect(),
             foreign_keys: input.foreign_keys.into_iter().map(foreign_key_info).collect(),
             options: input.options.map(|options| DraftTableOptions {
                 character_set: options.character_set,
@@ -837,6 +841,23 @@ fn index_info(input: IndexInput) -> IndexInfo {
         predicate: input.predicate,
         definition: None,
     }
+}
+
+// The record carries no catalogue statement, so an index the draft kept as read takes the table's own back: the diff
+// then sees no change, and a rebuild keeps its method, operator classes and storage.
+fn restored_index(index: IndexInfo, original: Option<&TableDefinition>) -> IndexInfo {
+    original
+        .and_then(|definition| {
+            definition.indexes.iter().find(|known| {
+                known.name == index.name
+                    && known.keys == index.keys
+                    && known.unique == index.unique
+                    && known.primary == index.primary
+                    && known.predicate == index.predicate
+            })
+        })
+        .cloned()
+        .unwrap_or(index)
 }
 
 fn foreign_key_info(input: ForeignKeyInput) -> ForeignKeyInfo {
