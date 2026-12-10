@@ -27,6 +27,8 @@ struct HighlightedSQLTextView: NSViewRepresentable {
     var accessibilityIdentifier: String?
     var accessibilityLabel = String(localized: "Query preview")
     var lineLayout: LineLayout = .unwrapped
+    // AppKit's find bar over the code, the same bar the editor and the grid show.
+    var usesFindBar = false
 
     @ObservedObject private var themeEngine = ThemeEngine.shared
 
@@ -45,6 +47,8 @@ struct HighlightedSQLTextView: NSViewRepresentable {
         textView.textContainerInset = NSSize(width: 12, height: 12)
         textView.backgroundColor = .textBackgroundColor
         textView.textColor = .textColor
+        textView.usesFindBar = usesFindBar
+        textView.isIncrementalSearchingEnabled = usesFindBar
         applyLineLayout(to: scrollView, textView: textView)
 
         context.coordinator.attach(to: scrollView, textView: textView)

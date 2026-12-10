@@ -115,9 +115,9 @@ enum SidebarObjectKind: Sendable, Hashable {
         }
     }
 
-    /// A plugin names its own table equivalent, so a Mongo tree says Collections where a Postgres
-    /// one says Tables. Every other kind keeps the app's name. The row, its menu and type-select all
-    /// have to agree, which is why they ask here instead of each spelling the rule out.
+    // A plugin names its own table equivalent, so a Mongo tree says Collections where a Postgres
+    // one says Tables. Every other kind keeps the app's name. The row, its menu and type-select all
+    // have to agree, which is why they ask here instead of each spelling the rule out.
     func title(tableEntityName: String?) -> String {
         guard self == .table, let tableEntityName else { return pluralDisplayName }
         return tableEntityName
@@ -125,15 +125,15 @@ enum SidebarObjectKind: Sendable, Hashable {
 
     var iconName: String {
         switch self {
-        case .table:            return "tablecells"
-        case .view:             return "eye"
-        case .materializedView: return "square.stack.3d.up"
-        case .foreignTable:     return "link"
-        case .procedure:        return "curlybraces.square"
-        case .function:         return "function"
-        case .trigger:          return "bolt"
-        case .type:             return "cube"
-        case .sequence:         return "number"
+        case .table:            return ObjectKind.table.symbolName
+        case .view:             return ObjectKind.view.symbolName
+        case .materializedView: return ObjectKind.materializedView.symbolName
+        case .foreignTable:     return ObjectKind.foreignTable.symbolName
+        case .procedure:        return ObjectKind.procedure.symbolName
+        case .function:         return ObjectKind.function.symbolName
+        case .trigger:          return ObjectKind.trigger.symbolName
+        case .type:             return ObjectKind.type.symbolName
+        case .sequence:         return ObjectKind.sequence.symbolName
         case .server(let kind): return kind.iconName
         }
     }

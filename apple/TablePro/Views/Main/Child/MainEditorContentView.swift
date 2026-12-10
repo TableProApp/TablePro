@@ -1042,6 +1042,7 @@ extension MainEditorContentView {
                 Divider()
                 QueryParameterPanelView(
                     parameters: parameters,
+                    onRun: { coordinator.commandActions?.runQuery() },
                     onDismiss: { isParameterPanelVisible.wrappedValue = false }
                 )
             })

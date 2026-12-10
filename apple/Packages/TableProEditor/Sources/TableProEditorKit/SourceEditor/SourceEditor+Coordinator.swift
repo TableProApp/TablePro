@@ -20,19 +20,19 @@ public extension SourceEditor {
 
         private(set) var highlightProviders: [any HighlightProviding]
 
-        /// Held strongly, unlike ``TextViewController/textCoordinators``, which holds them weakly.
-        /// SwiftUI keeps this coordinator alive for as long as the editor exists, so the teardown in
-        /// ``SourceEditor/dismantleNSViewController(_:coordinator:)`` always has something to
-        /// destroy. Going through the weak list instead would make teardown depend on SwiftUI
-        /// releasing the view's `@State` after the dismantle rather than before it, which nothing
-        /// guarantees.
+        // Held strongly, unlike ``TextViewController/textCoordinators``, which holds them weakly.
+        // SwiftUI keeps this coordinator alive for as long as the editor exists, so the teardown in
+        // ``SourceEditor/dismantleNSViewController(_:coordinator:)`` always has something to
+        // destroy. Going through the weak list instead would make teardown depend on SwiftUI
+        // releasing the view's `@State` after the dismantle rather than before it, which nothing
+        // guarantees.
         let textCoordinators: [any TextViewCoordinator]
 
         private var cancellables: Set<AnyCancellable> = []
 
-        /// The binding's value as of the last update pass, plus every change the editor has written since. The editor
-        /// writes scroll and find state back a run-loop turn late, so an update pass in between still reads the old
-        /// value, and only a difference from this means the binding's owner asked for something.
+        // The binding's value as of the last update pass, plus every change the editor has written since. The editor
+        // writes scroll and find state back a run-loop turn late, so an update pass in between still reads the old
+        // value, and only a difference from this means the binding's owner asked for something.
         var lastSyncedState = SourceEditorState()
 
         init(
@@ -59,7 +59,7 @@ public extension SourceEditor {
             listenToFoldNotifications(controller: controller)
         }
 
-        /// Listen to fold collapse and expand events on the text view controller.
+        // Listen to fold collapse and expand events on the text view controller.
         func listenToFoldNotifications(controller: TextViewController) {
             NotificationCenter.default.addObserver(
                 self,
@@ -71,7 +71,7 @@ public extension SourceEditor {
 
         // MARK: - Listeners
 
-        /// Listen to anything related to the text view.
+        // Listen to anything related to the text view.
         func listenToTextViewNotifications(controller: TextViewController) {
             NotificationCenter.default.addObserver(
                 self,
@@ -99,7 +99,7 @@ public extension SourceEditor {
                 .store(in: &cancellables)
         }
 
-        /// Listen to the cursor publisher on the text view controller.
+        // Listen to the cursor publisher on the text view controller.
         func listenToCursorNotifications(controller: TextViewController) {
             NotificationCenter.default.addObserver(
                 self,
@@ -109,35 +109,10 @@ public extension SourceEditor {
             )
         }
 
-        /// Listen to all find panel notifications.
+        // The bar's search text is the system's shared find string, so only its visibility is the editor's state.
         func listenToFindNotifications(controller: TextViewController) {
             NotificationCenter.default
-                .publisher(
-                    for: FindPanelViewModel.Notifications.textDidChange,
-                    object: controller
-                )
-                .receive(on: RunLoop.main)
-                .sink { [weak self] notification in
-                    self?.textControllerFindTextDidChange(notification)
-                }
-                .store(in: &cancellables)
-
-            NotificationCenter.default
-                .publisher(
-                    for: FindPanelViewModel.Notifications.replaceTextDidChange,
-                    object: controller
-                )
-                .receive(on: RunLoop.main)
-                .sink { [weak self] notification in
-                    self?.textControllerReplaceTextDidChange(notification)
-                }
-                .store(in: &cancellables)
-
-            NotificationCenter.default
-                .publisher(
-                    for: FindPanelViewModel.Notifications.didToggle,
-                    object: controller
-                )
+                .publisher(for: TextViewController.findBarDidToggleNotification, object: controller)
                 .receive(on: RunLoop.main)
                 .sink { [weak self] notification in
                     self?.textControllerFindDidToggle(notification)
@@ -193,33 +168,14 @@ public extension SourceEditor {
             }
         }
 
-        func textControllerFindTextDidChange(_ notification: Notification) {
-            guard let controller = notification.object as? TextViewController,
-                  let findModel = controller.findViewController?.viewModel else {
-                return
-            }
-            updateState { $0.findText = findModel.findText }
-        }
-
-        func textControllerReplaceTextDidChange(_ notification: Notification) {
-            guard let controller = notification.object as? TextViewController,
-                  let findModel = controller.findViewController?.viewModel else {
-                return
-            }
-            updateState { $0.replaceText = findModel.replaceText }
-        }
-
         func textControllerFindDidToggle(_ notification: Notification) {
-            guard let controller = notification.object as? TextViewController,
-                  let findModel = controller.findViewController?.viewModel else {
-                return
-            }
-            updateState { $0.findPanelVisible = findModel.isShowingFindPanel }
+            guard let controller = notification.object as? TextViewController else { return }
+            updateState { $0.findPanelVisible = controller.isShowingFindBar }
         }
 
-        /// An unchanged value is not written and does not set the latch. The cursor notification fires on keys that move
-        /// nothing, an unchanged write runs no update pass to clear the latch, and the host's next text change would
-        /// then be skipped.
+        // An unchanged value is not written and does not set the latch. The cursor notification fires on keys that move
+        // nothing, an unchanged write runs no update pass to clear the latch, and the host's next text change would
+        // then be skipped.
         private func updateState(_ modifyCallback: (inout SourceEditorState) -> Void) {
             guard !phase.isApplyingRepresentableValue else { return }
             var updated = editorState

@@ -37,10 +37,10 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         let entries: [Entry]
     }
 
-    /// Deliberately not keyed on `connectionStatusVersion`: that counter bumps on every write to
-    /// `activeSessions`, including activity timestamps, so keying on it re-read every favorite and
-    /// history row while the panel sat open. The connected set and the content revision are what
-    /// this list actually depends on.
+    // Deliberately not keyed on `connectionStatusVersion`: that counter bumps on every write to
+    // `activeSessions`, including activity timestamps, so keying on it re-read every favorite and
+    // history row while the panel sat open. The connected set and the content revision are what
+    // this list actually depends on.
     struct CrossConnectionQueryVersion: Hashable {
         let connectedConnectionIds: [UUID]
         let contentRevision: Int
@@ -52,8 +52,8 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         let items: [QuickSwitcherItem]
     }
 
-    /// One list row per item. A group's header is drawn with its first item, so revealing that
-    /// item also reveals the header.
+    // One list row per item. A group's header is drawn with its first item, so revealing that
+    // item also reveals the header.
     struct Row: Identifiable {
         let item: QuickSwitcherItem
         let sectionTitle: String?
@@ -61,7 +61,7 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         var id: String { item.id }
     }
 
-    /// What the panel's own connection is browsing, which is what its table rows are built for.
+    // What the panel's own connection is browsing, which is what its table rows are built for.
     struct TableSource {
         let database: String?
         let connectionSwitchesDatabases: Bool
@@ -86,9 +86,9 @@ internal final class QuickSwitcherViewModel: ObservableObject {
     private let projectConnectionIds: @MainActor () -> Set<UUID>?
     private var scopeSubscription: AnyCancellable?
 
-    /// The catalog arriving is what ends the load, so this owns `isLoading` rather than the one
-    /// call site that happened to fetch it. A load that is superseded or cancelled after it has
-    /// already delivered its items cannot then strand the panel on a spinner.
+    // The catalog arriving is what ends the load, so this owns `isLoading` rather than the one
+    // call site that happened to fetch it. A load that is superseded or cancelled after it has
+    // already delivered its items cannot then strand the panel on a spinner.
     internal var allItems: [QuickSwitcherItem] = [] {
         didSet {
             isLoading = false
@@ -128,12 +128,12 @@ internal final class QuickSwitcherViewModel: ObservableObject {
 
     @Published private(set) var groups: [Group] = []
     @Published private(set) var isLoading = true
-    /// Ranking the scoped catalog runs off the main actor behind a debounce, so `groups` is empty
-    /// for a beat after the catalog arrives. Without this the panel calls that emptiness "no
-    /// results" and says so, for the whole first sort.
+    // Ranking the scoped catalog runs off the main actor behind a debounce, so `groups` is empty
+    // for a beat after the catalog arrives. Without this the panel calls that emptiness "no
+    // results" and says so, for the whole first sort.
     @Published private(set) var isFiltering = false
-    /// The tables of schemas other than the browsed one arrive after the rest of the catalog, so a
-    /// search that finds nothing yet is still loading rather than a miss.
+    // The tables of schemas other than the browsed one arrive after the rest of the catalog, so a
+    // search that finds nothing yet is still loading rather than a miss.
     var isLoadingTables: Bool {
         isLoadingBrowseCatalog || isListingInFlight || isSharedListingLoading
     }
@@ -146,8 +146,8 @@ internal final class QuickSwitcherViewModel: ObservableObject {
     @Published private(set) var isLoadingCrossConnectionQueries = false
     @Published private(set) var crossConnectionQueryContentRevision = 0
     @Published var selectedItemId: String?
-    /// Bumped when a refilter answers a new query or scope, so the list scrolls to the selection
-    /// even when the new search kept the same row selected.
+    // Bumped when a refilter answers a new query or scope, so the list scrolls to the selection
+    // even when the new search kept the same row selected.
     @Published private(set) var searchGeneration = 0
     private var pendingSelectionMoves: [Int] = []
 
@@ -184,18 +184,18 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         }
     }
 
-    /// Whether the panel is still fetching the results it is being asked to show.
-    ///
-    /// The All scope with an empty search lists nothing but Recent, and the user has not asked for
-    /// anything yet, so a spinner there would fire on every presentation for a list nobody is
-    /// waiting on. Every other combination is showing, or about to show, something the catalog has
-    /// to arrive for, and reporting it is what keeps a search that is about to succeed from
-    /// rendering as "No results".
-    ///
-    /// `isFiltering` is the half that cannot be replaced by testing `allItems`: that property is
-    /// ``, so nothing re-renders when it changes, and its `didSet` only
-    /// schedules the filter. `groups` is committed an await later, so between the catalog landing
-    /// and the filter committing there is a frame with nothing to show and no load in flight.
+    // Whether the panel is still fetching the results it is being asked to show.
+    //
+    // The All scope with an empty search lists nothing but Recent, and the user has not asked for
+    // anything yet, so a spinner there would fire on every presentation for a list nobody is
+    // waiting on. Every other combination is showing, or about to show, something the catalog has
+    // to arrive for, and reporting it is what keeps a search that is about to succeed from
+    // rendering as "No results".
+    //
+    // `isFiltering` is the half that cannot be replaced by testing `allItems`: that property is
+    // ``, so nothing re-renders when it changes, and its `didSet` only
+    // schedules the filter. `groups` is committed an await later, so between the catalog landing
+    // and the filter committing there is a frame with nothing to show and no load in flight.
     var isLoadingResults: Bool {
         if scope.usesCrossConnectionCatalog {
             return isLoadingCrossConnections
@@ -212,8 +212,8 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         searchText.trimmingCharacters(in: .whitespaces)
     }
 
-    /// Nil outside the cross-connection scope, so a panel showing one connection's objects
-    /// never observes every session's schema state and never reloads on their activity.
+    // Nil outside the cross-connection scope, so a panel showing one connection's objects
+    // never observes every session's schema state and never reloads on their activity.
     var crossConnectionLoadVersion: CrossConnectionCatalogVersion? {
         guard scope.usesCrossConnectionCatalog else { return nil }
         return crossConnectionCatalogVersion
@@ -222,13 +222,6 @@ internal final class QuickSwitcherViewModel: ObservableObject {
     var crossConnectionQueryLoadVersion: CrossConnectionQueryVersion? {
         guard scope.usesCrossConnectionQueries else { return nil }
         return crossConnectionQueryVersion
-    }
-
-    func listHeight(rowHeight: CGFloat, headerHeight: CGFloat, maxVisibleRows: Int) -> CGFloat {
-        let headerCount = groups.filter { $0.header != nil }.count
-        let naturalHeight = CGFloat(flatItems.count) * rowHeight + CGFloat(headerCount) * headerHeight
-        let maxHeight = CGFloat(maxVisibleRows) * rowHeight
-        return min(naturalHeight, maxHeight)
     }
 
     init(
@@ -257,9 +250,9 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         self.init(connectionId: connectionId, services: .live)
     }
 
-    /// Tables are not part of the cached catalog. They are merged in from the services that own
-    /// them, every time either one changes while the panel is open, so a list the sidebar loads or
-    /// the all-schema listing arriving after the panel opened still reaches it.
+    // Tables are not part of the cached catalog. They are merged in from the services that own
+    // them, every time either one changes while the panel is open, so a list the sidebar loads or
+    // the all-schema listing arriving after the panel opened still reaches it.
     func loadItems(
         databaseType: DatabaseType,
         openTables: Set<QuickSwitcherOpenTable> = [],
@@ -285,9 +278,9 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         observeTableSources()
         async let tablesLoaded: Void = loadTables(from: tableSource, loadId: loadId)
 
-        /// Read once and used both to key the catalog and to build it. Reading it again after the
-        /// awaits below let the two disagree: the items were filtered by whatever the sidebar held
-        /// when the fetches finished, and stored under whatever it held when they started.
+        // Read once and used both to key the catalog and to build it. Reading it again after the
+        // awaits below let the two disagree: the items were filtered by whatever the sidebar held
+        // when the fetches finished, and stored under whatever it held when they started.
         let sidebarState = SharedSidebarState.forConnection(connectionId)
         let databaseFilter = sidebarState.databaseFilterSelected
         let schemaFilter = sidebarState.schemaFilter(for: tableSource.database)
@@ -322,9 +315,9 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         await tablesLoaded
     }
 
-    /// The server's part of the catalog store: containers, routines, triggers and types. Incomplete
-    /// when a fetch failed, and then it is not stored: a cached part is served without fetching
-    /// anything, so a schema list that timed out once would have stayed missing on every reopen.
+    // The server's part of the catalog store: containers, routines, triggers and types. Incomplete
+    // when a fetch failed, and then it is not stored: a cached part is served without fetching
+    // anything, so a schema list that timed out once would have stayed missing on every reopen.
     private func loadContainerCatalog(
         databaseType: DatabaseType,
         databaseFilter: Set<String>,
@@ -340,9 +333,9 @@ internal final class QuickSwitcherViewModel: ObservableObject {
             database: activeDatabase,
             connectionSwitchesDatabases: services.pluginManager.supportsDatabaseSwitching(for: databaseType)
         )
-        /// A schema-only engine has no database to switch to, and its driver answers
-        /// `fetchDatabases()` with its schema list, so listing them here showed every schema
-        /// twice and the copy labelled "Database" failed with the driver's own error (#2262).
+        // A schema-only engine has no database to switch to, and its driver answers
+        // `fetchDatabases()` with its schema list, so listing them here showed every schema
+        // twice and the copy labelled "Database" failed with the driver's own error (#2262).
         if switchTarget != .schema {
             do {
                 // The tree's list, which the sidebar read on connect: the switcher reads it only when nothing has.
@@ -408,7 +401,7 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         return (items, isComplete)
     }
 
-    /// The local part of the catalog store: saved queries and history.
+    // The local part of the catalog store: saved queries and history.
     private func loadContentCatalog() async -> [QuickSwitcherItem] {
         var items: [QuickSwitcherItem] = []
         let favorites = await services.sqlFavoriteManager.fetchFavorites(connectionId: connectionId)
@@ -431,9 +424,9 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         return items
     }
 
-    /// The catalog is a function of these, so a presentation that finds them unchanged can serve
-    /// the previous one instead of re-running its fetches. Favorites and query history move without
-    /// any of the rest moving, which is what `contentRevision` covers; it keys their part alone.
+    // The catalog is a function of these, so a presentation that finds them unchanged can serve
+    // the previous one instead of re-running its fetches. Favorites and query history move without
+    // any of the rest moving, which is what `contentRevision` covers; it keys their part alone.
     private func catalogVersion(
         databaseFilter: Set<String>,
         schemaFilter: Set<String>
@@ -450,8 +443,8 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         )
     }
 
-    /// Every database the connection knows about, and the schemas of the one being browsed. Dropping
-    /// or creating either refreshes `DatabaseTreeMetadataService`, which is what makes this move.
+    // Every database the connection knows about, and the schemas of the one being browsed. Dropping
+    // or creating either refreshes `DatabaseTreeMetadataService`, which is what makes this move.
     private func knownContainerNames() -> [String] {
         let metadata = DatabaseTreeMetadataService.shared
         var names = metadata.databases(for: connectionId).map { "database:\($0.name)" }.sorted()
@@ -463,8 +456,8 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         return names
     }
 
-    /// The browse schema's tables come from the schema service, which the sidebar loaded on
-    /// connect; every other schema's come from the all-schema listing, once the rows need it.
+    // The browse schema's tables come from the schema service, which the sidebar loaded on
+    // connect; every other schema's come from the all-schema listing, once the rows need it.
     private func loadTables(from source: TableSource, loadId: UUID) async {
         isLoadingBrowseCatalog = true
         defer {
@@ -477,9 +470,9 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         refreshListingDemand()
     }
 
-    /// A change to either source while the panel is open reaches it. A change that leaves the
-    /// tables as they were costs a comparison and no refilter. A catalog change or a reconnect
-    /// while it is open asks for the listing again.
+    // A change to either source while the panel is open reaches it. A change that leaves the
+    // tables as they were costs a comparison and no refilter. A catalog change or a reconnect
+    // while it is open asks for the listing again.
     private func observeTableSources() {
         tableSourceObservations = [
             services.schemaService.onMainActorChange { [weak self] in
@@ -537,18 +530,18 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         )
     }
 
-    /// Nothing is shown before the rest of the catalog has arrived, as before tables were merged
-    /// separately: assigning `allItems` is what ends the load.
+    // Nothing is shown before the rest of the catalog has arrived, as before tables were merged
+    // separately: assigning `allItems` is what ends the load.
     private func publishItems() {
         guard let baseItems else { return }
         allItems = tableItems + baseItems
         refreshListingDemand()
     }
 
-    /// Loading is keyed on a version of the world, so it must always record the version it
-    /// settled on. Leaving the version unrecorded because one connection failed re-arms the
-    /// task that drives this, and the refresh it just ran has already moved the version, so
-    /// the panel refreshes that connection forever.
+    // Loading is keyed on a version of the world, so it must always record the version it
+    // settled on. Leaving the version unrecorded because one connection failed re-arms the
+    // task that drives this, and the refresh it just ran has already moved the version, so
+    // the panel refreshes that connection forever.
     func loadCrossConnectionItems() async {
         guard !isReleased, scope.usesCrossConnectionCatalog else { return }
         guard loadedCrossConnectionVersion != crossConnectionCatalogVersion else { return }
@@ -619,9 +612,9 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         )
     }
 
-    /// The panel's own connection stays listed while its session is reconnecting. Saved queries and
-    /// history are stored locally, so a session that dropped is no reason to hide the queries the
-    /// panel was opened next to, and the All scope keeps showing them either way.
+    // The panel's own connection stays listed while its session is reconnecting. Saved queries and
+    // history are stored locally, so a session that dropped is no reason to hide the queries the
+    // panel was opened next to, and the All scope keeps showing them either way.
     private func queryTargets(projectConnectionIds: Set<UUID>?) -> [UUID: QuickSwitcherTarget] {
         var targets = Dictionary(
             connectedSessions().map { ($0.id, queryTarget(for: $0)) },
@@ -644,9 +637,9 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         return targets.filter { $0.key == connectionId || projectConnectionIds.contains($0.key) }
     }
 
-    /// One busy connection must not crowd every other one out of the list. A single query capped at
-    /// `maxResults` and ordered by recency returns nothing but the connection that ran the most
-    /// statements today, so each connection is read separately and the union is interleaved.
+    // One busy connection must not crowd every other one out of the list. A single query capped at
+    // `maxResults` and ordered by recency returns nothing but the connection that ran the most
+    // statements today, so each connection is read separately and the union is interleaved.
     private func recentHistory(forConnections connectionIds: [UUID]) async -> [QueryHistoryEntry] {
         let manager = services.queryHistoryManager
         let limit = QuickSwitcherRanking.maxResults
@@ -744,9 +737,9 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         )
     }
 
-    /// The schemas the schema service holds an answer for. On a schema-grouped engine its flat list
-    /// is the browsed schema's; on a hierarchical one each schema keeps a list of its own, and the
-    /// flat list is empty whatever the browsed schema holds.
+    // The schemas the schema service holds an answer for. On a schema-grouped engine its flat list
+    // is the browsed schema's; on a hierarchical one each schema keeps a list of its own, and the
+    // flat list is empty whatever the browsed schema holds.
     private func coveredSchemas(loadedScope: DatabaseScope?, grouping: GroupingStrategy) -> Set<String> {
         var covered = services.schemaService.schemasWithLoadedTables(for: connectionId)
         if grouping != .hierarchicalSchema,
@@ -757,7 +750,7 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         return covered
     }
 
-    /// Run when the panel closes. Loads still in flight see the bumped ids and drop what they bring.
+    // Run when the panel closes. Loads still in flight see the bumped ids and drop what they bring.
     func releaseResults() {
         isReleased = true
         activeLoadId = UUID()
@@ -820,17 +813,17 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         frecencyStore(for: item).recordAccess(itemId: item.frecencyKey, at: date)
     }
 
-    /// A result from another connection is recorded against that connection. The store is keyed per
-    /// connection and the Recent section resolves its ids against the scope on screen, so recording
-    /// a foreign id here holds one of ten slots with something this connection can never show.
+    // A result from another connection is recorded against that connection. The store is keyed per
+    // connection and the Recent section resolves its ids against the scope on screen, so recording
+    // a foreign id here holds one of ten slots with something this connection can never show.
     private func frecencyStore(for item: QuickSwitcherItem) -> QuickSwitcherFrecencyStore {
         guard let target = item.target, target.connectionId != connectionId else { return frecencyStore }
         return QuickSwitcherFrecencyStore(connectionId: target.connectionId, defaults: defaults)
     }
 
-    /// Grouping sorts the whole scoped catalog, which across every open connection runs to
-    /// tens of thousands of localized comparisons. Both the empty-query and the query path
-    /// build off the main actor so neither can stall the panel while it is being typed into.
+    // Grouping sorts the whole scoped catalog, which across every open connection runs to
+    // tens of thousands of localized comparisons. Both the empty-query and the query path
+    // build off the main actor so neither can stall the panel while it is being typed into.
     private func scheduleFilter(debounced: Bool) {
         filterTask?.cancel()
         guard !isReleased else { return }
@@ -883,21 +876,21 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         )
     }
 
-    /// Commits the pending refilter now instead of waiting out its debounce, so a Return typed
-    /// straight after the last keystroke commits the result for what was typed rather than
-    /// finding no selection and doing nothing.
+    // Commits the pending refilter now instead of waiting out its debounce, so a Return typed
+    // straight after the last keystroke commits the result for what was typed rather than
+    // finding no selection and doing nothing.
     func flushPendingFilter() async {
         guard filterTask != nil else { return }
         scheduleFilter(debounced: false)
         await filterTask?.value
     }
 
-    /// A refilter the user did not ask for keeps their selection; a new query moves it to the best
-    /// match. Surviving the refilter is not evidence that the old row is still what the user wants:
-    /// `bestMatch` falls back to the subtitle, and every Connections-scope subtitle carries the
-    /// connection path, so a query matches most of the catalog through that path alone. The old row
-    /// therefore almost always survived, the highlight stayed on it while the ranked list moved
-    /// underneath, and Return opened something the user had stopped searching for.
+    // A refilter the user did not ask for keeps their selection; a new query moves it to the best
+    // match. Surviving the refilter is not evidence that the old row is still what the user wants:
+    // `bestMatch` falls back to the subtitle, and every Connections-scope subtitle carries the
+    // connection path, so a query matches most of the catalog through that path alone. The old row
+    // therefore almost always survived, the highlight stayed on it while the ranked list moved
+    // underneath, and Return opened something the user had stopped searching for.
     private func reconcileSelection(query: String, scope: QuickSwitcherScope) {
         let items = flatItems
         let isSameSearch = query == selectionQuery && scope == selectionScope
@@ -944,9 +937,9 @@ internal final class QuickSwitcherViewModel: ObservableObject {
         )
     }
 
-    /// Reads the sidebar's own cache rather than querying. The switcher opens over a connection
-    /// whose objects the tree has already loaded, and a fresh catalog read per keystroke session
-    /// would make opening the panel wait on the server.
+    // Reads the sidebar's own cache rather than querying. The switcher opens over a connection
+    // whose objects the tree has already loaded, and a fresh catalog read per keystroke session
+    // would make opening the panel wait on the server.
     private func routineItems(
         connectionId: UUID,
         database: String?,

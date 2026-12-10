@@ -6,9 +6,8 @@
 import SwiftUI
 import TableProPluginKit
 
-/// Searchable list of every nested path the driver sampled, grouped by top-level field.
-/// The column menu carries only the shallow paths, so this is the route to a deeper one, and
-/// the search field doubles as free-text entry for a field the sample never saw.
+// Every nested path the driver sampled, grouped by top-level field. The column menu carries only the shallow
+// paths, so this is the route to a deeper one, and the search field doubles as entry for a path the sample missed.
 struct NestedFieldPathPicker: View {
     let fieldPaths: [PluginFieldPath]
     let order: FilterColumnOrder
@@ -17,11 +16,6 @@ struct NestedFieldPathPicker: View {
     let onDismiss: () -> Void
 
     @State private var searchText = ""
-
-    private static let rowHeight: CGFloat = 22
-    private static let sectionHeaderHeight: CGFloat = 28
-    private static let searchAreaHeight: CGFloat = 44
-    private static let maxTotalHeight: CGFloat = 360
 
     private var visibleGroups: [FilterColumnMenu.Group] {
         FilterColumnMenu.grouped(fieldPaths.filter { $0.depth > 1 && matches($0.path) }, order: order)
@@ -37,14 +31,11 @@ struct NestedFieldPathPicker: View {
     }
 
     private var listHeight: CGFloat {
-        let contentHeight = CGFloat(totalFilteredCount) * Self.rowHeight
-            + CGFloat(visibleGroups.count) * Self.sectionHeaderHeight
-            + 8
-        return max(Self.rowHeight, min(contentHeight, Self.maxTotalHeight - Self.searchAreaHeight))
+        ChooserMetrics.height(rows: totalFilteredCount, headers: visibleGroups.count, visibleRows: 12)
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 8) {
             NativeSearchField(
                 text: $searchText,
                 placeholder: String(localized: "Search or type a field path…"),
@@ -52,60 +43,63 @@ struct NestedFieldPathPicker: View {
                 focusOnAppear: true,
                 accessibilityIdentifier: "nested-field-path-search"
             )
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
-
-            Divider()
+            .padding([.horizontal, .top])
 
             if totalFilteredCount == 0 {
                 emptyState
+                    .frame(height: 200)
             } else {
                 pathList
             }
         }
-        .frame(width: 300)
+        .frame(width: 320)
         .accessibilityLabel(String(localized: "Nested field path"))
     }
 
     private var pathList: some View {
         List {
             ForEach(visibleGroups, id: \.parent) { group in
-                Section(header: Text(group.parent)) {
+                Section(group.parent) {
                     ForEach(group.paths, id: \.path) { path in
                         Button { onCommit(path.path); onDismiss() } label: {
                             pathRow(path)
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .listRowInsets(EdgeInsets(top: 2, leading: 6, bottom: 2, trailing: 6))
                     }
                 }
             }
         }
-        .listStyle(.plain)
-        .environment(\.defaultMinListRowHeight, Self.rowHeight)
+        .listStyle(.inset)
         .frame(height: listHeight)
     }
 
     private var emptyState: some View {
-        VStack(spacing: 4) {
-            Text("No matching field path")
-                .foregroundStyle(.secondary)
-            if !searchText.isEmpty {
-                Button(String(format: String(localized: "Use “%@” anyway"), searchText), action: commitFreeform)
-                    .buttonStyle(.link)
-            }
-        }
-        .font(.callout)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity)
+        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return StatePane(.empty(PaneState.Empty(
+            title: String(localized: "No Matching Field Path"),
+            message: trimmed.isEmpty
+                ? String(localized: "The sampled documents hold no nested fields.")
+                : String(localized: "Use the path as typed to filter a field the sample did not see."),
+            systemImage: "magnifyingglass",
+            primary: trimmed.isEmpty ? nil : PaneAction(
+                String(format: String(localized: "Use “%@”"), trimmed),
+                identifier: "nested-field-path-use-typed",
+                perform: commitFreeform
+            )
+        )))
     }
 
     @ViewBuilder
     private func pathRow(_ path: PluginFieldPath) -> some View {
         HStack(spacing: 6) {
             Text(path.path)
-                .foregroundStyle(path.path == currentValue ? Color.accentColor : .primary)
+            if path.path == currentValue {
+                Image(systemName: "checkmark")
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(String(localized: "Current"))
+            }
             Spacer(minLength: 8)
             if !path.arrayPrefixes.isEmpty {
                 Image(systemName: "list.bullet.indent")
@@ -115,7 +109,6 @@ struct NestedFieldPathPicker: View {
                     .accessibilityLabel(String(localized: "Inside an array"))
             }
             Text(path.typeName)
-                .font(.caption)
                 .foregroundStyle(.secondary)
         }
     }

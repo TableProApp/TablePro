@@ -63,11 +63,20 @@ struct QuickSwitcherCrossSchemaTests {
         #expect(rows.map(\.isOutsideBrowsedSchema) == [false, true])
     }
 
-    @Test("A view in another schema names both its schema and its kind")
-    func viewNamesSchemaAndKind() {
+    @Test("A view names only its schema; its symbol names the kind")
+    func viewNamesOnlyItsSchema() {
         let rows = items([table("active", "attendance", type: .view), table("summary", "public", type: .materializedView)])
 
-        #expect(rows.map(\.subtitle) == ["attendance, View", "Materialized View"])
+        #expect(rows.map(\.subtitle) == ["attendance", ""])
+        #expect(rows.map(\.objectKind) == [.view, .materializedView])
+    }
+
+    @Test("A sequence draws the sequence symbol, not the table one")
+    func sequenceHasItsOwnSymbol() {
+        let rows = items([table("orders_id_seq", "public", type: .sequence)])
+
+        #expect(rows.first?.iconName == ObjectKind.sequence.symbolName)
+        #expect(rows.first?.iconName != ObjectKind.table.symbolName)
     }
 
     @Test("A table on an engine without schemas names nothing")
@@ -101,7 +110,7 @@ struct QuickSwitcherCrossSchemaTests {
         #expect(rows.first { $0.name == "orders" }?.isOpenInTab == false)
     }
 
-    /// The defect #2191 fixed: a tab on `public.users` badged `analytics.users` as open.
+    // The defect #2191 fixed: a tab on `public.users` badged `analytics.users` as open.
     @Test("A table of the same name in another schema is not badged")
     func openStateRespectsSchema() {
         let open: Set<QuickSwitcherOpenTable> = [openTable("shop", "public", "users", browsing: "analytics")]
@@ -133,8 +142,8 @@ struct QuickSwitcherCrossSchemaTests {
         #expect(merged.map(\.name) == ["users", "timesheet"])
     }
 
-    /// The last table of `public` was dropped: the schema service reloaded `public` as empty, and
-    /// the all-schema listing still holds the table until it is next asked.
+    // The last table of `public` was dropped: the schema service reloaded `public` as empty, and
+    // the all-schema listing still holds the table until it is next asked.
     @Test("A schema the schema service found empty keeps the listing's stale rows out")
     func emptyCoveredSchemaKeepsStaleRowsOut() {
         let allSchemas = [table("users", "public"), table("timesheet", "attendance")]
@@ -169,8 +178,8 @@ struct QuickSwitcherCrossSchemaTests {
         #expect(QuickSwitcherViewModel.tables(merged, keeping: nil).count == 3)
     }
 
-    /// While a database switch settles, the schema service still holds the old database's tables,
-    /// and each would open against the new database.
+    // While a database switch settles, the schema service still holds the old database's tables,
+    // and each would open against the new database.
     @Test("Tables loaded from the database the connection left are not offered")
     func tablesFromThePreviousDatabaseAreWithheld() {
         let merged = QuickSwitcherViewModel.mergedTables(
@@ -185,8 +194,8 @@ struct QuickSwitcherCrossSchemaTests {
         #expect(merged.map(\.name) == ["orders", "timesheet"])
     }
 
-    /// Snowflake's `PUBLIC` lost its last table: the schema service reloaded it as empty, and the
-    /// listing still holds the table until it is next asked.
+    // Snowflake's `PUBLIC` lost its last table: the schema service reloaded it as empty, and the
+    // listing still holds the table until it is next asked.
     @Test("A schema a hierarchical engine loaded keeps the listing's stale rows out")
     func hierarchicalCoveredSchemaKeepsStaleRowsOut() {
         let merged = QuickSwitcherViewModel.mergedTables(
@@ -215,7 +224,7 @@ struct QuickSwitcherCrossSchemaTests {
         #expect(merged.map(\.name) == ["ORDERS"])
     }
 
-    /// `REFUNDS` was created after the last read of `PUBLIC`, which nobody has expanded since.
+    // `REFUNDS` was created after the last read of `PUBLIC`, which nobody has expanded since.
     @Test("A schema a catalog change overtook yields to the listing once it arrives")
     func staleSchemaYieldsToTheListing() {
         let merged = QuickSwitcherViewModel.mergedTables(
@@ -265,8 +274,8 @@ struct QuickSwitcherCrossSchemaTests {
         #expect(Set(results.map(\.name)) == ["timesheet", "shift"])
     }
 
-    /// A shorter name is a tighter match only when there is a name to match. `attendance.` names
-    /// none, so the schema's tables come back the way a list does.
+    // A shorter name is a tighter match only when there is a name to match. `attendance.` names
+    // none, so the schema's tables come back the way a list does.
     @Test("A trailing dot lists the schema alphabetically")
     func trailingDotIsAlphabetical() async {
         let catalog = items([

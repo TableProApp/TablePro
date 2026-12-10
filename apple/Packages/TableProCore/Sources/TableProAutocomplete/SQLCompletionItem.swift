@@ -12,22 +12,7 @@ public enum SQLCompletionKind: String, CaseIterable, Sendable {
     case favorite   // Saved SQL favorite (keyword expansion)
     case joinCondition
 
-    public var iconName: String {
-        switch self {
-        case .keyword: return "k.circle.fill"
-        case .table: return "t.circle.fill"
-        case .view: return "v.circle.fill"
-        case .column: return "c.circle.fill"
-        case .function: return "f.circle.fill"
-        case .schema: return "s.circle.fill"
-        case .alias: return "a.circle.fill"
-        case .operator: return "equal.circle.fill"
-        case .favorite: return "star.circle.fill"
-        case .joinCondition: return "link.circle.fill"
-        }
-    }
-
-    /// Lower sorts first within the same context.
+    // Lower sorts first within the same context.
     public var basePriority: Int {
         switch self {
         case .joinCondition: return 0
@@ -44,6 +29,35 @@ public enum SQLCompletionKind: String, CaseIterable, Sendable {
     }
 }
 
+// What a name in the table list is, so a sequence or a materialized view is not offered as a table.
+public enum SQLCompletionRelation: String, CaseIterable, Sendable {
+    case table
+    case view
+    case materializedView
+    case foreignTable
+    case systemTable
+    case sequence
+
+    // Ranks with views or with tables; only what it is called and drawn as differs.
+    public var kind: SQLCompletionKind {
+        switch self {
+        case .view, .materializedView: return .view
+        case .table, .foreignTable, .systemTable, .sequence: return .table
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .table: return String(localized: "Table")
+        case .view: return String(localized: "View")
+        case .materializedView: return String(localized: "Materialized View")
+        case .foreignTable: return String(localized: "Foreign Table")
+        case .systemTable: return String(localized: "System Table")
+        case .sequence: return String(localized: "Sequence")
+        }
+    }
+}
+
 public struct SQLCompletionItem: Identifiable, Hashable, Sendable {
     public let id: UUID
     public let label: String
@@ -53,15 +67,17 @@ public struct SQLCompletionItem: Identifiable, Hashable, Sendable {
     public let documentation: String?
     public var sortPriority: Int       // Lower ranks first
     public let filterText: String
-    /// Whether `label` and `insertText` may follow the typed prefix. Defaults to `.fixed`, so a
-    /// vocabulary opts in rather than having to remember to opt out: the kinds carry more than
-    /// language keywords, including value literals and `table.*`, and re-casing those is a
-    /// correctness bug rather than a style choice.
+    // Whether `label` and `insertText` may follow the typed prefix. Defaults to `.fixed`, so a
+    // vocabulary opts in rather than having to remember to opt out: the kinds carry more than
+    // language keywords, including value literals and `table.*`, and re-casing those is a
+    // correctness bug rather than a style choice.
     public let caseFolding: SQLCompletionCaseFolding
     // Set on a name the catalog stores, so the connection's identifier rules can spell it.
     public let identifier: SQLCompletionIdentifier?
     // The `a.x = b.y` pairs of a join condition, so each name is spelled like any other.
     public let columnPairs: [SQLCompletionColumnPair]
+    // Set on a name from the table list.
+    public let relation: SQLCompletionRelation?
     public var matchedRanges: [Range<Int>] = []
     public var fuzzyPenalty: Int = 0
     // `o.total` names a table and a column; a column literally named `order.total` is one name.
@@ -77,7 +93,8 @@ public struct SQLCompletionItem: Identifiable, Hashable, Sendable {
         filterText: String? = nil,
         caseFolding: SQLCompletionCaseFolding = .fixed,
         identifier: SQLCompletionIdentifier? = nil,
-        columnPairs: [SQLCompletionColumnPair] = []
+        columnPairs: [SQLCompletionColumnPair] = [],
+        relation: SQLCompletionRelation? = nil
     ) {
         self.id = UUID()
         self.label = label
@@ -90,6 +107,7 @@ public struct SQLCompletionItem: Identifiable, Hashable, Sendable {
         self.caseFolding = caseFolding
         self.identifier = identifier
         self.columnPairs = columnPairs
+        self.relation = relation
     }
 
     private init(recasing item: SQLCompletionItem, label: String, insertText: String) {
@@ -104,13 +122,14 @@ public struct SQLCompletionItem: Identifiable, Hashable, Sendable {
         self.caseFolding = item.caseFolding
         self.identifier = item.identifier
         self.columnPairs = item.columnPairs
+        self.relation = item.relation
         self.matchedRanges = item.matchedRanges
         self.fuzzyPenalty = item.fuzzyPenalty
         self.isQualifiedReference = item.isQualifiedReference
     }
 
-    /// The same suggestion, spelled differently. `filterText` and `matchedRanges` are carried over
-    /// untouched because they describe the canonical lowercase form the matcher works in.
+    // The same suggestion, spelled differently. `filterText` and `matchedRanges` are carried over
+    // untouched because they describe the canonical lowercase form the matcher works in.
     func recased(label: String, insertText: String) -> SQLCompletionItem {
         SQLCompletionItem(recasing: self, label: label, insertText: insertText)
     }
@@ -206,10 +225,10 @@ public extension SQLCompletionItem {
         "ON DUPLICATE KEY UPDATE": "Handle duplicate key on insert (MySQL)",
     ]
 
-    /// The canonical spelling is whatever the caller passes, which every SQL caller writes in
-    /// uppercase. It is no longer uppercased here, because the case a keyword is presented and
-    /// inserted in belongs to `SQLCompletionCasing` and the typed prefix, neither of which exists
-    /// at construction.
+    // The canonical spelling is whatever the caller passes, which every SQL caller writes in
+    // uppercase. It is no longer uppercased here, because the case a keyword is presented and
+    // inserted in belongs to `SQLCompletionCasing` and the typed prefix, neither of which exists
+    // at construction.
     static func keyword(
         _ keyword: String,
         documentation: String? = nil,
@@ -226,12 +245,17 @@ public extension SQLCompletionItem {
     }
 
     static func table(_ name: String, isView: Bool = false) -> SQLCompletionItem {
+        table(name, relation: isView ? .view : .table)
+    }
+
+    static func table(_ name: String, relation: SQLCompletionRelation) -> SQLCompletionItem {
         SQLCompletionItem(
             label: name,
-            kind: isView ? .view : .table,
+            kind: relation.kind,
             insertText: name,
-            detail: isView ? "View" : "Table",
-            identifier: .catalog(name)
+            detail: relation.displayName,
+            identifier: .catalog(name),
+            relation: relation
         )
     }
 

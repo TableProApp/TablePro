@@ -331,7 +331,7 @@ struct CompareRowGridModelTests {
         let rowMenu = controller.rowMenu(forRow: 0, displayColumn: 4, in: .main)
         let headerMenu = controller.headerMenu(for: email)
 
-        #expect(rowMenu?.items.contains { $0.title == String(localized: "Copy as") } == true)
+        #expect(rowMenu?.items.contains { $0.title == String(localized: "Copy Special") } == true)
         #expect(headerMenu?.items.contains { $0.title == String(localized: "Display As") } == true)
     }
 

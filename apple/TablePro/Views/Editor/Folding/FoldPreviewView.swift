@@ -8,16 +8,9 @@ import SwiftUI
 import TableProEditorKit
 import TableProGrammars
 
-/// The block behind a collapsed fold, shown while the pointer rests on its placeholder.
-///
-/// The block is rendered by a read-only editor rather than a label. The text storage only carries highlighting for
-/// ranges the highlighter has laid out, and a collapsed fold is by definition not laid out, so reading its attributes
-/// back yields plain text. An editor runs the same tree-sitter grammar and the same theme over the block, so the peek
-/// matches the code it stands for. It is neither editable nor selectable, so peeking never moves the caret.
-///
-/// A popover over a light editor renders pure white with no border and no shadow, so content that simply fills it
-/// reads as stray text drawn over the code rather than as a panel floating above it. The editor draws the theme's
-/// background behind the code so its colours stay legible, and a hairline marks where the panel ends.
+// The block behind a collapsed fold, shown while the pointer rests on its placeholder. A read-only editor draws it,
+// since a collapsed fold is never laid out and so carries no highlighting to read back. The system popover draws the
+// edge and the shadow; the editor's theme background keeps the code legible inside it.
 struct FoldPreviewView: View {
     let layout: FoldPreviewMetrics.Layout
     let language: CodeLanguage
@@ -55,19 +48,7 @@ struct FoldPreviewView: View {
                     .padding(.vertical, 5)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
-        )
-        .padding(Self.surfaceInset)
     }
-
-    /// Matches the radius AppKit gives a popover, so the peek reads as the panel rather than as something inside it.
-    private static let cornerRadius: CGFloat = 6
-
-    /// Room for the panel's own edge inside the popover's content area.
-    static let surfaceInset: CGFloat = 1
 
     private static func makeConfiguration() -> SourceEditorConfiguration {
         SourceEditorConfiguration(

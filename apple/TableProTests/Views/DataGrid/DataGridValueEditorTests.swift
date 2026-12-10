@@ -247,10 +247,10 @@ struct DataGridValueEditorMenuTests {
         columnTypes: [.integer(rawType: "INT"), .json(rawType: "JSON"), .text(rawType: "TEXT")]
     )
 
-    private let open = String(localized: "Open Value Editor")
+    private let open = String(localized: "Edit Value")
     private let view = String(localized: "View Value")
 
-    @Test("A writable cell with an editor offers Open Value Editor; one that only edits inline offers nothing")
+    @Test("A writable cell with an editor offers Edit Value; one that only edits inline offers nothing")
     func writableGridOffersTheEditor() {
         let grid = CommandGrid(Self.documents)
 

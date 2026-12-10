@@ -53,7 +53,7 @@ struct SelectionSummaryFigures: Equatable {
         average = numberRows.first { $0.figure == .average }?.value
     }
 
-    /// POSIX text with no grouping, so the copy pastes into SQL or a spreadsheet in any locale.
+    // POSIX text with no grouping, so the copy pastes into SQL or a spreadsheet in any locale.
     static func copyText(_ figure: Figure, of numbers: ExactNumericSummary) -> String? {
         guard let value = figure.value(in: numbers) else { return nil }
         return ExactNumberFormat.plainText(value, fractionDigits: figure.fractionDigits(scale: numbers.scale))
@@ -101,7 +101,7 @@ internal extension SelectionSummaryFigures.Figure {
         }
     }
 
-    /// Cents stay cents. The average gets four more digits, and the formatter trims trailing zeros.
+    // Cents stay cents. The average gets four more digits, and the formatter trims trailing zeros.
     func fractionDigits(scale: Int) -> ClosedRange<Int> {
         let scale = max(0, scale)
         return self == .average ? 0...(scale + 4) : scale...scale
@@ -118,8 +118,8 @@ internal extension SelectionSummaryFigures.Figure {
     }
 }
 
-/// The only view that observes the summary, so a recompute re-renders it and not the bar. The host
-/// owns the popover flag: the bar mounts one readout per tier and closes popovers on a tab switch.
+// The only view that observes the summary, so a recompute re-renders it and not the bar. The host
+// owns the popover flag: the bar mounts one readout per tier and closes popovers on a tab switch.
 struct SelectionSummaryReadout: View {
     @ObservedObject var state: SelectionSummaryState
     let scopeNote: String?
@@ -135,7 +135,7 @@ struct SelectionSummaryReadout: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(sentence(figures))
-            .accessibilityHint(String(localized: "Shows every figure with a Copy button"))
+            .accessibilityHint(String(localized: "Shows every figure"))
             .accessibilityAddTraits(.updatesFrequently)
             .accessibilityIdentifier("result-status-selection-summary")
             .help(sentence(figures))
@@ -147,8 +147,8 @@ struct SelectionSummaryReadout: View {
         }
     }
 
-    /// Digits are never truncated: the ladder drops figures instead, down to a glyph that keeps the
-    /// popover's anchor on the bar at every width.
+    // Digits are never truncated: the ladder drops figures instead, down to a glyph that keeps the
+    // popover's anchor on the bar at every width.
     private func label(_ figures: SelectionSummaryFigures) -> some View {
         ViewThatFits(in: .horizontal) {
             if let sum = figures.sum, let average = figures.average {
@@ -180,30 +180,34 @@ struct SelectionSummaryPopover: View {
     let scopeNote: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             if let summary = state.summary {
                 let figures = SelectionSummaryFigures(summary)
-                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
-                    ForEach(figures.countRows) { row in
-                        figureRow(row)
-                    }
-                    if !figures.numberRows.isEmpty {
-                        Divider()
-                        ForEach(figures.numberRows) { row in
+                Form {
+                    Section {
+                        ForEach(figures.countRows) { row in
                             figureRow(row)
                         }
                     }
+                    if !figures.numberRows.isEmpty {
+                        Section {
+                            ForEach(figures.numberRows) { row in
+                                figureRow(row)
+                            }
+                        }
+                    }
                 }
+                .formStyle(.columns)
                 if summary.coversWholeColumn, let scopeNote {
                     Text(scopeNote)
-                        .font(.caption)
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: 240, alignment: .leading)
+                        .frame(maxWidth: 260, alignment: .leading)
                 }
             }
         }
-        .padding(14)
+        .padding()
         // A popover inherits its presenter's environment, and both bars set caption, secondary,
         // one-line text for their own row.
         .font(.body)
@@ -214,23 +218,18 @@ struct SelectionSummaryPopover: View {
         .accessibilityIdentifier("selection-summary-popover")
     }
 
+    // Each figure selects as text and copies from its menu, as a value in an inspector does.
     private func figureRow(_ row: SelectionSummaryFigures.Row) -> some View {
-        GridRow {
-            Text(row.figure.title)
-                .foregroundStyle(.secondary)
+        LabeledContent(row.figure.title) {
             Text(row.value)
                 .monospacedDigit()
                 .textSelection(.enabled)
-                .gridColumnAlignment(.trailing)
-            Button {
+        }
+        .contextMenu {
+            Button(row.figure.copyTitle) {
                 ClipboardService.shared.writeText(row.copyText)
-            } label: {
-                Image(systemName: "doc.on.doc")
             }
-            .buttonStyle(.borderless)
             .disabled(!state.isCurrent)
-            .help(row.figure.copyTitle)
-            .accessibilityLabel(row.figure.copyTitle)
         }
     }
 }

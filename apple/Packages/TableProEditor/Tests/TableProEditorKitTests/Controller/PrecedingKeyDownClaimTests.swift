@@ -34,25 +34,19 @@ internal struct PrecedingKeyDownClaimTests {
         editor.textCoordinators = [WeakCoordinator(coordinator)]
         let tab = try #require(Mock.keyDown(keyCode: kVK_Tab, characters: "\t", in: window))
 
-        #expect(editor.claimKeyDown(tab, textViewHasFocus: true, findPanelHasFocus: false) == nil)
+        #expect(editor.claimKeyDown(tab, textViewHasFocus: true) == nil)
         #expect(coordinator.seenKeyCodes.isEmpty)
         #expect(editor.textView.string == "SELECT 1\nFROM t")
     }
 
-    /// The find field holds focus instead of the text view, and its own Escape closes the panel. A
-    /// Control-Tab held open must still get that Escape first.
-    @Test("A claimed Escape does not close a focused find panel")
-    func claimedEscapeBeatsTheFindPanel() throws {
+    @Test("A claimed Escape is taken even while the text view does not hold focus")
+    func claimedEscapeWithoutFocus() throws {
         TextViewController.precedingKeyDownClaim = { $0.keyCode == UInt16(kVK_Escape) }
         defer { TextViewController.precedingKeyDownClaim = nil }
         let (window, editor) = Mock.focusedTextViewController(string: "SELECT ")
-        let finder = try #require(editor.findViewController)
-        finder.showFindPanel(animated: false)
-        defer { finder.hideFindPanel(animated: false) }
         let escape = try #require(Mock.keyDown(keyCode: kVK_Escape, characters: "\u{1b}", in: window))
 
-        #expect(editor.claimKeyDown(escape, textViewHasFocus: false, findPanelHasFocus: true) == nil)
-        #expect(finder.viewModel.isShowingFindPanel)
+        #expect(editor.claimKeyDown(escape, textViewHasFocus: false) == nil)
     }
 
     @Test("An unclaimed key goes down the chain as before")
@@ -64,7 +58,7 @@ internal struct PrecedingKeyDownClaimTests {
         editor.textCoordinators = [WeakCoordinator(coordinator)]
         let escape = try #require(Mock.keyDown(keyCode: kVK_Escape, characters: "\u{1b}", in: window))
 
-        _ = editor.claimKeyDown(escape, textViewHasFocus: true, findPanelHasFocus: false)
+        _ = editor.claimKeyDown(escape, textViewHasFocus: true)
 
         #expect(coordinator.seenKeyCodes == [kVK_Escape])
     }

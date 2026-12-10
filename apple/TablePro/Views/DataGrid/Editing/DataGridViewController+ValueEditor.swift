@@ -33,8 +33,9 @@ extension DataGridViewController {
         return editCell(at: coord).flatMap(valueEditor(for:))
     }
 
+    // Named as Data > Edit Value, the main menu item for the same command.
     static func valueEditorTitle(_ editor: DataGridValueEditor) -> String {
-        editor.edits ? String(localized: "Open Value Editor") : String(localized: "View Value")
+        editor.edits ? String(localized: "Edit Value") : String(localized: "View Value")
     }
 
     // A value that loads into something with no viewer of its own opens the way Return opens it.

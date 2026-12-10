@@ -138,16 +138,27 @@ final class TextViewControllerTests: XCTestCase {
         controller.configuration.layout.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
         controller.configuration.layout.additionalTextInsets = NSEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
 
-        controller.findViewController?.showFindPanel(animated: false)
+        controller.showFindPanel()
+        defer { controller.hideFindPanel() }
+        let shown = expectation(description: "the find bar shows")
+        let deadline = Date().addingTimeInterval(3)
+        func poll() {
+            if controller.isShowingFindBar || Date() > deadline {
+                shown.fulfill()
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll)
+            }
+        }
+        poll()
+        wait(for: [shown], timeout: 4)
 
-        // Extra insets do not effect find panel's insets
-        let findModel = try XCTUnwrap(controller.findViewController)
-        try assertInsetsEqual(
-            scrollView.contentInsets,
-            NSEdgeInsets(top: 10 + findModel.viewModel.panelHeight, left: 0, bottom: 10, right: 0)
-        )
-        XCTAssertEqual(controller.findViewController?.findPanelVerticalConstraint?.constant, 0)
-        XCTAssertEqual(controller.gutterView.frame.origin.y, -10 - findModel.viewModel.panelHeight)
+        // The scroll view holds the bar above its content, so the text's own insets stay as they were.
+        let barHeight = try XCTUnwrap(scrollView.findBarView?.frame.height)
+        XCTAssertGreaterThan(barHeight, 0)
+        try assertInsetsEqual(scrollView.contentInsets, NSEdgeInsets(top: 10, left: 0, bottom: 10, right: 0))
+        XCTAssertEqual(scrollView.contentView.contentInsets.top, 10 + barHeight)
+        // AppKit moves the floating gutter down by the bar's height as well as the text.
+        XCTAssertEqual(controller.gutterView.frame.origin.y, -10 - barHeight)
     }
 
     func test_editorOverScroll_ZeroCondition() throws {
@@ -501,9 +512,9 @@ final class TextViewControllerTests: XCTestCase {
         )
     }
 
-    /// The reservation above follows ``LineFoldRibbonView/width`` wherever it goes, so it no longer notices the
-    /// control being shrunk. This is what that constant is for: a fold is a disclosure chevron, and a column
-    /// narrower than the chevron clips it.
+    // The reservation above follows ``LineFoldRibbonView/width`` wherever it goes, so it no longer notices the
+    // control being shrunk. This is what that constant is for: a fold is a disclosure chevron, and a column
+    // narrower than the chevron clips it.
     func test_foldingRibbonFitsItsChevron() throws {
         let configuration = NSImage.SymbolConfiguration(
             pointSize: LineFoldRibbonView.chevronPointSize,

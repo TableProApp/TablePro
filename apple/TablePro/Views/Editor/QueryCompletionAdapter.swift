@@ -323,10 +323,6 @@ final class SQLSuggestionEntry: CodeSuggestionEntry {
     var matchedRanges: [Range<Int>] { item.matchedRanges }
 
     var image: Image {
-        Image(systemName: item.kind.iconName)
-    }
-
-    var imageColor: Color {
-        Color(nsColor: item.kind.iconColor)
+        Image(systemName: item.symbolName)
     }
 }

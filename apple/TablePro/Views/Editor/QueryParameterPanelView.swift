@@ -8,68 +8,63 @@ import SwiftUI
 extension QueryParameterType {
     var displayName: String {
         switch self {
-        case .string: return "String"
-        case .integer: return "Integer"
-        case .decimal: return "Decimal"
-        case .date: return "Date"
-        case .boolean: return "Boolean"
+        case .string: return String(localized: "String")
+        case .integer: return String(localized: "Integer")
+        case .decimal: return String(localized: "Decimal")
+        case .date: return String(localized: "Date")
+        case .boolean: return String(localized: "Boolean")
         }
     }
 }
 
 struct QueryParameterPanelView: View {
     @Binding var parameters: [QueryParameter]
+    var onRun: (() -> Void)?
     var onDismiss: () -> Void
 
-    private let maxParameterListHeight: CGFloat = 200
+    // Past this many rows the form scrolls, so the editor above keeps its room.
+    private static let visibleRowLimit = 5
 
     var body: some View {
-        VStack(spacing: 0) {
-            panelHeader
-
-            Divider()
-                .foregroundStyle(Color(nsColor: .separatorColor))
-
-            if !parameters.isEmpty {
-                parameterList
+        VStack(alignment: .leading, spacing: 8) {
+            header
+            if parameters.count > Self.visibleRowLimit {
+                ScrollView { form }
+                    .frame(maxHeight: 220)
+            } else {
+                form
             }
         }
+        .padding(.horizontal)
+        .padding(.vertical, 10)
         .paneBarBackground(Color(nsColor: .windowBackgroundColor))
     }
 
-    private var panelHeader: some View {
-        HStack(spacing: 8) {
+    private var header: some View {
+        HStack {
             Text("Parameters")
-                .font(.callout.weight(.medium))
+                .font(.headline)
 
             Spacer()
 
-            Button("Clear All", action: clearAllValues)
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+            Button(String(localized: "Clear All"), action: clearAllValues)
+                .secondaryActionStyle()
+
+            if let onRun {
+                Button(String(localized: "Run"), action: onRun)
+                    .primaryActionStyle()
+                    .accessibilityIdentifier("query-parameter-run")
+            }
 
             Button(String(localized: "Close parameter panel"), systemImage: "xmark", action: onDismiss)
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
-                .controlSize(.small)
                 .help(String(localized: "Close parameter panel"))
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .paneBarBackground(Color(nsColor: .controlBackgroundColor))
     }
 
-    // One write: the binding reads the tab as it was at render, so a write per row starts each from the old values.
-    func clearAllValues() {
-        parameters = parameters.map { parameter in
-            var cleared = parameter
-            cleared.value = ""
-            return cleared
-        }
-    }
-
-    private var parameterRows: some View {
-        VStack(spacing: 0) {
+    private var form: some View {
+        Form {
             ForEach(parameters) { parameter in
                 QueryParameterRowView(
                     parameter: Binding(
@@ -81,63 +76,55 @@ struct QueryParameterPanelView: View {
                                 parameters[idx] = newValue
                             }
                         }
-                    )
+                    ),
+                    onSubmit: onRun
                 )
             }
         }
-        .padding(.vertical, 4)
+        .formStyle(.columns)
     }
 
-    @ViewBuilder
-    private var parameterList: some View {
-        let estimatedHeight = CGFloat(parameters.count) * 32 + 8
-        if estimatedHeight > maxParameterListHeight {
-            ScrollView {
-                parameterRows
-            }
-            .frame(maxHeight: maxParameterListHeight)
-        } else {
-            parameterRows
+    // One write: the binding reads the tab as it was at render, so a write per row starts each from the old values.
+    func clearAllValues() {
+        parameters = parameters.map { parameter in
+            var cleared = parameter
+            cleared.value = ""
+            return cleared
         }
     }
 }
 
 struct QueryParameterRowView: View {
     @Binding var parameter: QueryParameter
+    var onSubmit: (() -> Void)?
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(":\(parameter.name)")
-                .font(.system(.callout, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .frame(width: 120, alignment: .leading)
-                .lineLimit(1)
+        LabeledContent {
+            HStack {
+                TextField(String(localized: "Value"), text: $parameter.value, prompt: Text(parameter.type.displayName))
+                    .labelsHidden()
+                    .disabled(parameter.isNull)
+                    .onSubmit { onSubmit?() }
+                    .accessibilityLabel(Text(verbatim: ":\(parameter.name)"))
+                    .accessibilityIdentifier("query-parameter-value-\(parameter.name)")
 
-            TextField(parameter.type.displayName, text: $parameter.value)
-                .textFieldStyle(.roundedBorder)
-                .controlSize(.small)
-                .disabled(parameter.isNull)
-                .accessibilityLabel(Text(verbatim: ":\(parameter.name)"))
-                .accessibilityIdentifier("query-parameter-value-\(parameter.name)")
-
-            Picker(String(localized: "Type"), selection: $parameter.type) {
-                ForEach(QueryParameterType.allCases, id: \.self) { paramType in
-                    Text(paramType.displayName).tag(paramType)
+                Picker(String(localized: "Type"), selection: $parameter.type) {
+                    ForEach(QueryParameterType.allCases, id: \.self) { paramType in
+                        Text(paramType.displayName).tag(paramType)
+                    }
                 }
-            }
-            .pickerStyle(.menu)
-            .controlSize(.small)
-            .fixedSize()
-            .labelsHidden()
-            .frame(width: 90)
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .fixedSize()
 
-            Toggle("NULL", isOn: $parameter.isNull)
-                .controlSize(.small)
-                .toggleStyle(.checkbox)
-                .frame(width: 60)
+                Toggle("NULL", isOn: $parameter.isNull)
+                    .toggleStyle(.checkbox)
+            }
+        } label: {
+            Text(verbatim: ":\(parameter.name)")
+                .monospaced()
+                .lineLimit(1)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
     }
 }
 

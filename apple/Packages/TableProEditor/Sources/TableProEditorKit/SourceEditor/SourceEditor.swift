@@ -10,26 +10,26 @@ import SwiftUI
 import TableProGrammars
 import TableProTextEngine
 
-/// A SwiftUI View that provides source editing functionality.
+// A SwiftUI View that provides source editing functionality.
 public struct SourceEditor: NSViewControllerRepresentable {
     enum TextAPI {
         case binding(Binding<String>)
         case storage(NSTextStorage)
     }
 
-    /// Initializes a new source editor
-    /// - Parameters:
-    ///   - text: The text content
-    ///   - language: The language for syntax highlighting
-    ///   - configuration: A configuration object, determining appearance, layout, behaviors  and more.
-    ///                    See ``SourceEditorConfiguration``.
-    ///   - cursorPositions: The cursor's position in the editor, measured in `(lineNum, columnNum)`
-    ///   - highlightProviders: A set of classes you provide to perform syntax highlighting. Leave this as `nil` to use
-    ///                         the default `TreeSitterClient` highlighter.
-    ///   - foldProvider: A class you provide to find fold regions in the document. Leave this as `nil` to use the
-    ///                    default indentation-based provider.
-    ///   - undoManager: The undo manager for the text view. Defaults to `nil`, which will create a new CEUndoManager
-    ///   - coordinators: Any text coordinators for the view to use. See ``TextViewCoordinator`` for more information.
+    // Initializes a new source editor
+    // - Parameters:
+    //   - text: The text content
+    //   - language: The language for syntax highlighting
+    //   - configuration: A configuration object, determining appearance, layout, behaviors  and more.
+    //                    See ``SourceEditorConfiguration``.
+    //   - cursorPositions: The cursor's position in the editor, measured in `(lineNum, columnNum)`
+    //   - highlightProviders: A set of classes you provide to perform syntax highlighting. Leave this as `nil` to use
+    //                         the default `TreeSitterClient` highlighter.
+    //   - foldProvider: A class you provide to find fold regions in the document. Leave this as `nil` to use the
+    //                    default indentation-based provider.
+    //   - undoManager: The undo manager for the text view. Defaults to `nil`, which will create a new CEUndoManager
+    //   - coordinators: Any text coordinators for the view to use. See ``TextViewCoordinator`` for more information.
     public init(
         _ text: Binding<String>,
         language: CodeLanguage,
@@ -54,19 +54,19 @@ public struct SourceEditor: NSViewControllerRepresentable {
         self.documentID = documentID
     }
 
-    /// Initializes a new source editor
-    /// - Parameters:
-    ///   - text: The text content
-    ///   - language: The language for syntax highlighting
-    ///   - configuration: A configuration object, determining appearance, layout, behaviors  and more.
-    ///                    See ``SourceEditorConfiguration``.
-    ///   - cursorPositions: The cursor's position in the editor, measured in `(lineNum, columnNum)`
-    ///   - highlightProviders: A set of classes you provide to perform syntax highlighting. Leave this as `nil` to use
-    ///                         the default `TreeSitterClient` highlighter.
-    ///   - foldProvider: A class you provide to find fold regions in the document. Leave this as `nil` to use the
-    ///                    default indentation-based provider.
-    ///   - undoManager: The undo manager for the text view. Defaults to `nil`, which will create a new CEUndoManager
-    ///   - coordinators: Any text coordinators for the view to use. See ``TextViewCoordinator`` for more information.
+    // Initializes a new source editor
+    // - Parameters:
+    //   - text: The text content
+    //   - language: The language for syntax highlighting
+    //   - configuration: A configuration object, determining appearance, layout, behaviors  and more.
+    //                    See ``SourceEditorConfiguration``.
+    //   - cursorPositions: The cursor's position in the editor, measured in `(lineNum, columnNum)`
+    //   - highlightProviders: A set of classes you provide to perform syntax highlighting. Leave this as `nil` to use
+    //                         the default `TreeSitterClient` highlighter.
+    //   - foldProvider: A class you provide to find fold regions in the document. Leave this as `nil` to use the
+    //                    default indentation-based provider.
+    //   - undoManager: The undo manager for the text view. Defaults to `nil`, which will create a new CEUndoManager
+    //   - coordinators: Any text coordinators for the view to use. See ``TextViewCoordinator`` for more information.
     public init(
         _ text: NSTextStorage,
         language: CodeLanguage,
@@ -154,15 +154,15 @@ public struct SourceEditor: NSViewControllerRepresentable {
         )
     }
 
-    /// The editor's terminal signal: SwiftUI calls this only when the representable is removed for
-    /// good, never when its host view merely leaves the window.
-    ///
-    /// Appearance is not lifetime. A host that keeps a controller alive while unparenting its view
-    /// fires `onDisappear` and then `onAppear` again on the same identity, so a teardown driven from
-    /// `onDisappear` runs on a live editor and cannot be undone. `TextViewController.deinit` is not
-    /// a usable substitute either, because it is not guaranteed to run promptly. The destroy goes
-    /// through ``Coordinator/textCoordinators``, and `releaseHeavyState` then empties the
-    /// controller's weak list so `deinit` cannot destroy the same coordinators twice.
+    // The editor's terminal signal: SwiftUI calls this only when the representable is removed for
+    // good, never when its host view merely leaves the window.
+    //
+    // Appearance is not lifetime. A host that keeps a controller alive while unparenting its view
+    // fires `onDisappear` and then `onAppear` again on the same identity, so a teardown driven from
+    // `onDisappear` runs on a live editor and cannot be undone. `TextViewController.deinit` is not
+    // a usable substitute either, because it is not guaranteed to run promptly. The destroy goes
+    // through ``Coordinator/textCoordinators``, and `releaseHeavyState` then empties the
+    // controller's weak list so `deinit` cannot destroy the same coordinators twice.
     public static func dismantleNSViewController(_ controller: TextViewController, coordinator: Coordinator) {
         coordinator.textCoordinators.forEach { $0.destroy() }
         controller.releaseHeavyState()
@@ -207,8 +207,8 @@ public struct SourceEditor: NSViewControllerRepresentable {
         controller.reloadUI()
     }
 
-    /// Compares against ``Coordinator/lastSyncedState``, never the editor's live state, which runs ahead of the binding
-    /// until the editor's own write-back lands.
+    // Compares against ``Coordinator/lastSyncedState``, never the editor's live state, which runs ahead of the binding
+    // until the editor's own write-back lands.
     private func updateControllerWithState(
         _ state: SourceEditorState,
         controller: TextViewController,
@@ -229,25 +229,14 @@ public struct SourceEditor: NSViewControllerRepresentable {
             NotificationCenter.default.post(name: NSView.frameDidChangeNotification, object: controller.textView)
         }
 
-        if let findText = state.findText, findText != synced.findText,
-           findText != controller.findViewController?.viewModel.findText {
-            controller.findViewController?.viewModel.findText = findText
-        }
-
-        if let replaceText = state.replaceText, replaceText != synced.replaceText,
-           replaceText != controller.findViewController?.viewModel.replaceText {
-            controller.findViewController?.viewModel.replaceText = replaceText
-        }
-
         if let findPanelVisible = state.findPanelVisible, findPanelVisible != synced.findPanelVisible,
-           let findController = controller.findViewController,
-           findController.viewModel.isShowingFindPanel != findPanelVisible {
+           controller.isShowingFindBar != findPanelVisible {
             // Needs to be on the next runloop, not many great ways to do this besides a dispatch...
             DispatchQueue.main.async {
                 if findPanelVisible {
-                    findController.showFindPanel()
+                    controller.showFindPanel()
                 } else {
-                    findController.hideFindPanel()
+                    controller.hideFindPanel()
                 }
             }
         }
@@ -259,9 +248,9 @@ public struct SourceEditor: NSViewControllerRepresentable {
         }
     }
 
-    /// Checks if the controller needs updating.
-    /// - Parameter controller: The controller to check.
-    /// - Returns: True, if the controller's parameters should be updated.
+    // Checks if the controller needs updating.
+    // - Parameter controller: The controller to check.
+    // - Returns: True, if the controller's parameters should be updated.
     func paramsAreEqual(controller: NSViewControllerType, coordinator: Coordinator) -> Bool {
         controller.language.id == language.id &&
         controller.configuration == configuration &&

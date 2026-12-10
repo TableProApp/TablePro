@@ -412,7 +412,7 @@ struct DataGridRowMenuTests {
         let titles = CommandRows.titles(grid.rowMenu(row: 0, displayColumn: nil))
 
         #expect(titles.contains(String(localized: "Copy")))
-        #expect(titles.contains(String(localized: "Copy as")))
+        #expect(titles.contains(String(localized: "Copy Special")))
         #expect(titles.contains(String(localized: "Show Row as JSON")))
         #expect(titles.contains(String(localized: "Delete")))
         #expect(!titles.contains(String(localized: "Copy Cell Value")))
@@ -1001,22 +1001,22 @@ extension GlobalStateSuites {
             return grid
         }
 
-        @Test("The cell menu offers Copy Sum and Copy Average right after Copy as, as plain text")
+        @Test("The cell menu offers Copy Sum and Copy Average right after Copy Special, as plain text")
         func cellMenuCopiesTheSummary() async throws {
             let grid = try await summarized(column: 0)
             defer { grid.close() }
             let menu = grid.rowMenu(row: 0, displayColumn: 0)
             let titles = CommandRows.titles(menu)
-            let copyAs = try #require(titles.firstIndex(of: String(localized: "Copy as")))
-            #expect(Array(titles.dropFirst(copyAs + 1).prefix(2)) == [
+            let copySpecial = try #require(titles.firstIndex(of: String(localized: "Copy Special")))
+            #expect(Array(titles.dropFirst(copySpecial + 1).prefix(2)) == [
                 String(localized: "Copy Sum"),
                 String(localized: "Copy Average"),
             ])
 
             let clipboard = try #require(RecordingClipboard.current)
-            grid.perform(try #require(menu?.items[copyAs + 1]))
+            grid.perform(try #require(menu?.items[copySpecial + 1]))
             #expect(clipboard.text == "6")
-            grid.perform(try #require(menu?.items[copyAs + 2]))
+            grid.perform(try #require(menu?.items[copySpecial + 2]))
             #expect(clipboard.text == "2")
         }
 

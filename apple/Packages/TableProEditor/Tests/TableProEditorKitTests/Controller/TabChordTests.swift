@@ -25,13 +25,13 @@ internal struct TabChordTests {
         let event = try #require(
             Mock.keyDown(keyCode: kVK_Tab, characters: characters, modifiers: modifiers, in: window)
         )
-        let result = editor.claimKeyDown(event, textViewHasFocus: true, findPanelHasFocus: false)
+        let result = editor.claimKeyDown(event, textViewHasFocus: true)
         return (result == nil, editor.textView.string)
     }
 
-    /// The editor took every Tab chord but plain Shift-Tab as an indent while two lines were
-    /// selected, so a menu command bound to Control-Tab never fired there and Control-Shift-Tab
-    /// indented rather than outdented.
+    // The editor took every Tab chord but plain Shift-Tab as an indent while two lines were
+    // selected, so a menu command bound to Control-Tab never fired there and Control-Shift-Tab
+    // indented rather than outdented.
     @Test("Control-Tab, Control-Shift-Tab and Command-Tab pass on over a multi-line selection")
     func chordsPassOn() throws {
         let chords: [(name: String, modifiers: NSEvent.ModifierFlags, characters: String)] = [
@@ -64,7 +64,7 @@ internal struct TabChordTests {
             Mock.keyDown(keyCode: kVK_Tab, characters: "\u{19}", modifiers: .shift, in: window)
         )
 
-        #expect(editor.claimKeyDown(event, textViewHasFocus: true, findPanelHasFocus: false) == nil)
+        #expect(editor.claimKeyDown(event, textViewHasFocus: true) == nil)
         #expect(editor.textView.string == "SELECT 1\nFROM t")
     }
 }

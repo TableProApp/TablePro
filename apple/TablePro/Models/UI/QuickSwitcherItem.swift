@@ -9,7 +9,7 @@ import Foundation
 import TableProPluginKit
 import TableProUtilities
 
-/// The type of database object represented by a quick switcher item
+// The type of database object represented by a quick switcher item
 internal enum QuickSwitcherItemKind: String, Hashable, Sendable {
     case table
     case view
@@ -24,7 +24,7 @@ internal enum QuickSwitcherItemKind: String, Hashable, Sendable {
     case queryHistory
 }
 
-/// How a quick switcher selection should be opened
+// How a quick switcher selection should be opened
 internal enum QuickSwitcherCommitIntent: Equatable, Sendable {
     case open
     case openInNewWindowTab
@@ -56,7 +56,7 @@ internal struct QuickSwitcherTarget: Hashable, Sendable {
     }
 }
 
-/// A search scope limiting which kinds of objects the quick switcher shows
+// A search scope limiting which kinds of objects the quick switcher shows
 internal enum QuickSwitcherScope: String, CaseIterable, Identifiable, Sendable {
     case all
     case tables
@@ -66,8 +66,8 @@ internal enum QuickSwitcherScope: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
-    /// Whether the scope draws from the catalog of every connected window rather than
-    /// from the objects of the connection that opened the panel.
+    // Whether the scope draws from the catalog of every connected window rather than
+    // from the objects of the connection that opened the panel.
     var usesCrossConnectionCatalog: Bool { self == .connections }
 
     var usesCrossConnectionQueries: Bool { self == .queries }
@@ -93,39 +93,39 @@ internal enum QuickSwitcherScope: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// A single item in the quick switcher results list
+// A single item in the quick switcher results list
 internal struct QuickSwitcherItem: Identifiable, Hashable, Sendable {
     let frecencyKey: String
     let name: String
     let kind: QuickSwitcherItemKind
     let subtitle: String
-    /// Ranked at full weight, unlike the subtitle that carries it for display. A saved query's
-    /// subtitle also names its connection and database, and those must not score as strongly as
-    /// the keyword the author assigned.
+    // Ranked at full weight, unlike the subtitle that carries it for display. A saved query's
+    // subtitle also names its connection and database, and those must not score as strongly as
+    // the keyword the author assigned.
     var keyword: String?
     var matchedIndices: [Int] = []
     var payload: String?
     var isOpenInTab: Bool = false
     var isReadOnly: Bool = false
-    /// The schema of an object in the connection that opened the panel. `target` carries the schema
-    /// for a result in another connection and is nil here, so without this a local result committed
-    /// with no schema at all: the tab-reuse check compares schemas, so "Switch to Tab" opened a
-    /// duplicate of a table that was already open under an explicit schema.
+    // The schema of an object in the connection that opened the panel. `target` carries the schema
+    // for a result in another connection and is nil here, so without this a local result committed
+    // with no schema at all: the tab-reuse check compares schemas, so "Switch to Tab" opened a
+    // duplicate of a table that was already open under an explicit schema.
     var schemaName: String?
-    /// Set on a routine or trigger row, which opens its source rather than a table tab.
+    // Set on a routine or trigger row, which opens its source rather than a table tab.
     var objectRef: DatabaseObjectRef?
     var target: QuickSwitcherTarget?
-    /// The database of an object in the connection that opened the panel, which a query like
-    /// `shop.public.orders` names. `target` carries it for a result in another connection.
+    // The database of an object in the connection that opened the panel, which a query like
+    // `shop.public.orders` names. `target` carries it for a result in another connection.
     var databaseName: String?
-    /// Carried to the tab so Recent remembers what the object is. A sequence opened as a plain
-    /// view came back from Recent offering Drop View.
+    // Carried to the tab so Recent remembers what the object is. A sequence opened as a plain
+    // view came back from Recent offering Drop View.
     var tableType: TableInfo.TableType?
-    /// A table in a schema other than the one being browsed, whose row names that schema even
-    /// while selected, because two such rows can differ in nothing else.
+    // A table in a schema other than the one being browsed, whose row names that schema even
+    // while selected, because two such rows can differ in nothing else.
     var isOutsideBrowsedSchema: Bool = false
 
-    /// Where the object lives, outermost first, for a qualified query to match.
+    // Where the object lives, outermost first, for a qualified query to match.
     var searchLocation: [String] {
         guard let target else {
             return QualifiedSearchQuery.location(database: databaseName, schema: schemaName)
@@ -142,37 +142,23 @@ internal struct QuickSwitcherItem: Identifiable, Hashable, Sendable {
         target.map { $0.connectionId == connectionId } ?? true
     }
 
-    /// SF Symbol name for this item's icon
-    var iconName: String {
+    var objectKind: ObjectKind {
         switch kind {
-        case .table: return "tablecells"
-        case .view: return "eye"
-        case .systemTable: return "gearshape"
-        case .database: return "cylinder"
-        case .schema: return "folder"
-        case .procedure: return "curlybraces.square"
-        case .function: return "function"
-        case .trigger: return "bolt"
-        case .userType: return SidebarObjectKind.type.iconName
-        case .savedQuery: return "star"
-        case .queryHistory: return "clock.arrow.circlepath"
+        case .table: return tableType.map(ObjectKind.init) ?? .table
+        case .view: return tableType.map(ObjectKind.init) ?? .view
+        case .systemTable: return .systemTable
+        case .database: return .database
+        case .schema: return .schema
+        case .procedure: return .procedure
+        case .function: return .function
+        case .trigger: return .trigger
+        case .userType: return .type
+        case .savedQuery: return .savedQuery
+        case .queryHistory: return .queryHistory
         }
     }
 
-    /// Localized display label for the item kind
-    var kindLabel: String {
-        switch kind {
-        case .table: return String(localized: "Table")
-        case .view: return String(localized: "View")
-        case .systemTable: return String(localized: "System Table")
-        case .database: return String(localized: "Database")
-        case .schema: return String(localized: "Schema")
-        case .procedure: return String(localized: "Procedure")
-        case .function: return String(localized: "Function")
-        case .trigger: return String(localized: "Trigger")
-        case .userType: return String(localized: "Type")
-        case .savedQuery: return String(localized: "Saved Query")
-        case .queryHistory: return String(localized: "History")
-        }
+    var iconName: String {
+        objectKind.symbolName
     }
 }

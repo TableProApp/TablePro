@@ -745,7 +745,7 @@ actor SQLSchemaProvider {
     func tableCompletionItems() async -> [SQLCompletionItem] {
         let defaultSchema = getDefaultSchema()
         if let cached = unqualifiedTableItems, cached.defaultSchema == defaultSchema { return cached.items }
-        let items = tablesResolvableUnqualified.map { SQLCompletionItem.table($0.name, isView: $0.type == .view) }
+        let items = tablesResolvableUnqualified.map { SQLCompletionItem.table($0.name, relation: SQLCompletionRelation($0.type)) }
         unqualifiedTableItems = (defaultSchema, items)
         return items
     }
@@ -753,7 +753,7 @@ actor SQLSchemaProvider {
     func tableNameIndex() async -> SQLCompletionNameIndex? {
         let defaultSchema = getDefaultSchema()
         if let cached = unqualifiedTableIndex, cached.defaultSchema == defaultSchema { return cached.index }
-        let index = SQLCompletionNameIndex(tables: tablesResolvableUnqualified.map { ($0.name, $0.type == .view) })
+        let index = SQLCompletionNameIndex(relations: tablesResolvableUnqualified.map { ($0.name, SQLCompletionRelation($0.type)) })
         unqualifiedTableIndex = (defaultSchema, index)
         return index
     }
@@ -799,7 +799,7 @@ actor SQLSchemaProvider {
 
     func tableCompletionItems(inSchema schema: String, isQuoted: Bool) async -> [SQLCompletionItem] {
         await knownTables(inSchema: schema, isQuoted: isQuoted).map {
-            SQLCompletionItem.table($0.name, isView: $0.type == .view)
+            SQLCompletionItem.table($0.name, relation: SQLCompletionRelation($0.type))
         }
     }
 
