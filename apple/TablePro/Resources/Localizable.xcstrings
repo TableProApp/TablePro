@@ -20541,7 +20541,44 @@
       }
     },
     "A target cannot start with file://, fileb://, http:// or https://, which the AWS CLI reads as a file or URL" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une cible ne peut pas commencer par file://, fileb://, http:// ou https://, que l’AWS CLI lit comme un fichier ou une URL"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대상은 file://, fileb://, http:// 또는 https://로 시작할 수 없습니다. AWS CLI가 이를 파일이나 URL로 읽습니다"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hedef file://, fileb://, http:// veya https:// ile başlayamaz, AWS CLI bunları dosya veya URL olarak okur"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đích không được bắt đầu bằng file://, fileb://, http:// hoặc https://, vì AWS CLI đọc chúng như một tệp hoặc URL"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标不能以 file://、fileb://、http:// 或 https:// 开头，AWS CLI 会将其作为文件或 URL 读取"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目標不能以 file://、fileb://、http:// 或 https:// 開頭，AWS CLI 會將其當作檔案或 URL 讀取"
+          }
+        }
+      }
     },
     "A team" : {
 
@@ -221366,7 +221403,44 @@
       }
     },
     "The secret ID %@ was not looked up: the AWS CLI would read it from a file or URL." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’ID du secret %@ n’a pas été recherché : l’AWS CLI le lirait depuis un fichier ou une URL."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시크릿 ID %@을(를) 조회하지 않았습니다. AWS CLI가 이를 파일이나 URL에서 읽게 됩니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ secret ID'si aranmadı: AWS CLI bunu bir dosyadan veya URL'den okurdu."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Secret ID %@ chưa được tra cứu: AWS CLI sẽ đọc nó từ một tệp hoặc URL."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未查找 secret ID %@：AWS CLI 会从文件或 URL 读取它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未查詢 secret ID %@：AWS CLI 會從檔案或 URL 讀取它。"
+          }
+        }
+      }
     },
     "The secret manager did not return valid JSON." : {
       "localizations" : {
@@ -224613,7 +224687,44 @@
       }
     },
     "The tunnel was not started: the AWS CLI would read the SSM target %@ from a file or URL." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le tunnel n’a pas été démarré : l’AWS CLI lirait la cible SSM %@ depuis un fichier ou une URL."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터널을 시작하지 않았습니다. AWS CLI가 SSM 대상 %@을(를) 파일이나 URL에서 읽게 됩니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tünel başlatılmadı: AWS CLI, %@ SSM hedefini bir dosyadan veya URL'den okurdu."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đường hầm chưa được khởi động: AWS CLI sẽ đọc đích SSM %@ từ một tệp hoặc URL."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隧道未启动：AWS CLI 会从文件或 URL 读取 SSM 目标 %@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隧道未啟動：AWS CLI 會從檔案或 URL 讀取 SSM 目標 %@。"
+          }
+        }
+      }
     },
     "The tunnel was not started: the host %@ is not a DNS name or an IP address." : {
 
