@@ -103,8 +103,7 @@ private struct SymbolReplaceTransition: ViewModifier {
     }
 }
 
-// One of a few choices: a system toggle button that turns on only, as a radio group does, with the detail in the
-// label color so it stays legible on the selected fill.
+// The shared tile at the setup guide's hero size.
 internal struct SetupGuideChoiceTile: View {
     let symbol: String
     let title: String
@@ -113,28 +112,8 @@ internal struct SetupGuideChoiceTile: View {
     let select: () -> Void
 
     var body: some View {
-        Toggle(isOn: Binding(
-            get: { isSelected },
-            set: { isOn in
-                guard isOn else { return }
-                select()
-            }
-        )) {
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: title)
-                    Text(verbatim: detail)
-                        .font(.subheadline)
-                }
-            } icon: {
-                Image(systemName: symbol)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .toggleStyle(.button)
-        .buttonBorderShape(.roundedRectangle)
-        .flexibleButtonSizing()
-        .heroControlSize()
+        ChoiceTileButton(symbol: symbol, title: title, detail: detail, isSelected: isSelected, select: select)
+            .heroControlSize()
     }
 }
 

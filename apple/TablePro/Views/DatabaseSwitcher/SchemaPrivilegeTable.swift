@@ -6,19 +6,11 @@
 import SwiftUI
 import TableProPluginKit
 
-/// Who holds what on one schema: a row per role, a checkbox column per privilege.
-///
-/// The transpose of `PrivilegeChecklistView`, which asks the same question of one role across
-/// every object. Checkboxes rather than switches, which is what the HIG asks for a grid of
-/// independent on-off settings.
-///
-/// The privilege set is the engine's, so the columns are built from it rather than written out.
-/// `TableColumnForEach` is the native way to say that and it is macOS 14.4, so macOS 13 gets a
-/// `Grid` laid out to the same shape: same order, same cells, same accessibility, drawn rather
-/// than measured by AppKit. Both arms read `cell(_:row:)`, so a change to what a cell offers
-/// lands in both at once and only the surrounding metrics differ.
+// Who holds what on one schema: a row per role, a checkbox column per privilege, columns from the engine's set.
+// `TableColumnForEach` is macOS 14.4, so earlier systems get a `Grid` of the same cells, read through `cell(_:row:)`.
 struct SchemaPrivilegeTable: View {
     @ObservedObject var model: SchemaEditorViewModel
+    @Binding var selection: Set<String>
 
     var body: some View {
         content
@@ -34,11 +26,9 @@ struct SchemaPrivilegeTable: View {
         }
     }
 
-    /// A real `Table`, so the column headings, the row striping and the metrics are AppKit's
-    /// rather than hand-drawn.
     @available(macOS 14.4, *)
     private var nativeTable: some View {
-        Table(model.granteeRows) {
+        Table(model.granteeRows, selection: $selection) {
             TableColumn(String(localized: "Role")) { row in
                 roleLabel(row)
             }
@@ -54,8 +44,6 @@ struct SchemaPrivilegeTable: View {
         .tableStyle(.inset)
     }
 
-    /// The same grid without AppKit's table chrome: headings and striping are drawn here, and the
-    /// columns hold their width instead of being resizable.
     private var gridFallback: some View {
         ScrollView {
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 0) {
@@ -88,17 +76,16 @@ struct SchemaPrivilegeTable: View {
                     }
                     .padding(.vertical, 4)
                     .background(offset.isMultiple(of: 2) ? Color.clear : Color(nsColor: .alternatingContentBackgroundColors[1]))
+                    .contextMenu {
+                        Button(String(localized: "Remove Role")) { model.removeGrantee(row.grantee) }
+                            .disabled(!model.canRemoveGrantee(row.grantee))
+                    }
                 }
             }
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Color(nsColor: .textBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay {
-            RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(Color(nsColor: .separatorColor))
-        }
     }
 
     private func roleLabel(_ row: SchemaGranteeRow) -> some View {
@@ -108,9 +95,7 @@ struct SchemaPrivilegeTable: View {
             .help(row.locked.isEmpty ? "" : String(localized: "Granted by another role"))
     }
 
-    /// A cell another role granted is shown checked and dimmed. `REVOKE` removes only what the
-    /// executing role granted, so offering it would run a statement that succeeds, changes nothing,
-    /// and reports the access as gone while it is still there.
+    // A cell another role granted is checked and dimmed: REVOKE removes only what the connected role granted.
     private func cell(_ privilege: PluginPrivilegeDescriptor, row: SchemaGranteeRow) -> some View {
         Toggle(
             privilege.label,

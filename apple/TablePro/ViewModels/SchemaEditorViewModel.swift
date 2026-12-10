@@ -185,6 +185,18 @@ final class SchemaEditorViewModel: ObservableObject {
         granteeRows.sort { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
     }
 
+    // A role holding a privilege another role granted cannot be taken off: REVOKE removes only what the connected role
+    // granted, so its row would come back on the next read.
+    func canRemoveGrantee(_ grantee: PluginSchemaGrantee) -> Bool {
+        granteeRows.first { $0.grantee == grantee }?.locked.isEmpty == true
+    }
+
+    // Taking a role off revokes what it holds here, the same statements as unticking each box.
+    func removeGrantee(_ grantee: PluginSchemaGrantee) {
+        guard canRemoveGrantee(grantee) else { return }
+        granteeRows.removeAll { $0.grantee == grantee }
+    }
+
     /// Which cells differ from what the form loaded. Derived, so restoring a value stops counting
     /// as an edit.
     private var editedCells: Set<String> {

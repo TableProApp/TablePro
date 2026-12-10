@@ -84,8 +84,10 @@ struct DialogScaffold<Content: View, Auxiliary: View, Actions: View>: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            // A fitted sheet keeps the height it opened at when its content shrinks, so the content reads from the top.
             content
                 .padding(.vertical)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             DialogFooter {
                 auxiliary
             } actions: {

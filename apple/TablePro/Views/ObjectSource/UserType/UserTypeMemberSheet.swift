@@ -6,8 +6,8 @@
 import SwiftUI
 import TableProPluginKit
 
-/// Adds or edits one label, field or check. Nothing runs here: the button queues the change, and
-/// the problem the queue would report for it is shown before it is queued.
+// Adds or edits one label, field or check. Nothing runs here: the button queues the change, and the problem the
+// queue would report for it shows before it is queued. A few fields, so labels with colons in columns.
 struct UserTypeMemberSheet: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -28,36 +28,31 @@ struct UserTypeMemberSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title)
-                .font(.headline)
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
-                .padding(.bottom, 4)
+        DialogScaffold(
+            title,
+            primary: DialogAction(
+                confirmTitle,
+                isEnabled: !changes.isEmpty && problem == nil,
+                identifier: "user-type-member-confirm"
+            ) {
+                for change in changes { model.stage(change) }
+                dismiss()
+            },
+            cancel: DialogAction(String(localized: "Cancel")) { dismiss() }
+        ) {
             Form {
                 fields
                 if let problem {
-                    NoticeLabel(problem, severity: .error)
-                        .font(.callout)
+                    LabeledContent("") {
+                        NoticeLabel(problem, severity: .error)
+                            .font(.callout)
+                    }
                 }
             }
-            .formStyle(.grouped)
-            Divider()
-            DialogFooter {
-                Button(String(localized: "Cancel")) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button(confirmTitle) {
-                    for change in changes { model.stage(change) }
-                    dismiss()
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(changes.isEmpty || problem != nil)
-                .accessibilityIdentifier("user-type-member-confirm")
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            .formStyle(.columns)
+            .textFieldStyle(.roundedBorder)
         }
-        .frame(width: 440)
+        .fittedSheet(minWidth: 380, idealWidth: 440)
         .onAppear(perform: seed)
     }
 
@@ -73,9 +68,11 @@ struct UserTypeMemberSheet: View {
 
     private var confirmTitle: String {
         switch sheet {
-        case .renameLabel: String(localized: "Rename")
-        case .editField: String(localized: "Done")
-        case .addLabel, .addField, .addCheck: String(localized: "Add")
+        case .renameLabel: String(localized: "Rename Label")
+        case .editField: String(localized: "Change Field")
+        case .addLabel: String(localized: "Add Label")
+        case .addField: String(localized: "Add Field")
+        case .addCheck: String(localized: "Add Check")
         }
     }
 
@@ -83,29 +80,29 @@ struct UserTypeMemberSheet: View {
     private var fields: some View {
         switch sheet {
         case .addLabel:
-            TextField(String(localized: "Label"), text: $text)
+            TextField(String(localized: "Label:"), text: $text, prompt: Text(String(localized: "Required")))
                 .accessibilityIdentifier("user-type-label-name")
             if model.support.placeLabel, !labels.isEmpty {
-                Picker(String(localized: "Position"), selection: $placement) {
+                Picker(String(localized: "Position:"), selection: $placement) {
                     Text("At the End").tag(Placement.end)
                     Text("Before").tag(Placement.before)
                     Text("After").tag(Placement.after)
                 }
                 if placement != .end {
-                    Picker(String(localized: "Label"), selection: $anchor) {
+                    Picker(String(localized: "Next to:"), selection: $anchor) {
                         ForEach(labels, id: \.self) { Text($0).tag($0) }
                     }
                 }
             }
         case .renameLabel(let label):
-            LabeledContent(String(localized: "Label")) { Text(label) }
-            TextField(String(localized: "New Name"), text: $text)
+            LabeledContent(String(localized: "Label:")) { Text(label) }
+            TextField(String(localized: "New name:"), text: $text, prompt: Text(String(localized: "Required")))
                 .accessibilityIdentifier("user-type-label-new-name")
         case .addField, .editField:
-            TextField(String(localized: "Name"), text: $text)
+            TextField(String(localized: "Name:"), text: $text, prompt: Text(String(localized: "Required")))
                 .disabled(!canRenameField)
                 .accessibilityIdentifier("user-type-field-name")
-            LabeledContent(String(localized: "Type")) {
+            LabeledContent(String(localized: "Type:")) {
                 SuggestionComboBox(
                     suggestions: { typeSuggestions },
                     placeholder: "integer",
@@ -116,10 +113,10 @@ struct UserTypeMemberSheet: View {
                 .disabled(!canRetypeField)
             }
         case .addCheck:
-            TextField(String(localized: "Name"), text: $text, prompt: Text("Named by the server"))
+            TextField(String(localized: "Name:"), text: $text, prompt: Text("Named by the server"))
                 .accessibilityIdentifier("user-type-check-name")
-            TextField(String(localized: "Expression"), text: $secondText, prompt: Text(verbatim: "VALUE > 0"))
-                .font(.system(.body, design: .monospaced))
+            TextField(String(localized: "Expression:"), text: $secondText, prompt: Text(verbatim: "VALUE > 0"))
+                .font(.body.monospaced())
                 .accessibilityIdentifier("user-type-check-expression")
             Toggle(String(localized: "Check the values already stored"), isOn: $validatesStoredValues)
                 .disabled(!model.support.addUnvalidatedCheck)
@@ -159,8 +156,8 @@ struct UserTypeMemberSheet: View {
         }
     }
 
-    /// What the sheet queues: an edited field can be renamed and retyped at once, retyped under its
-    /// old name first so each statement names the field as it stands.
+    // An edited field can be renamed and retyped at once, retyped under its old name first so each statement names
+    // the field as it stands.
     private var changes: [PluginUserDefinedTypeChange] {
         let name = text.trimmingCharacters(in: .whitespaces)
         let other = secondText.trimmingCharacters(in: .whitespacesAndNewlines)

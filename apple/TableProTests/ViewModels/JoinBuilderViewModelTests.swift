@@ -18,6 +18,26 @@ struct JoinBuilderViewModelTests {
         return model
     }
 
+    @Test("A view in the table list says it is a view; a table the listing missed reads as a table")
+    func tablesCarryTheirKind() {
+        let connection = TestFixtures.makeConnection(database: "shop", type: .postgresql)
+        let model = JoinBuilderViewModel(
+            launch: JoinBuilderLaunchRequest(database: "shop", schema: nil, tables: []),
+            connection: connection
+        )
+        model.adopt(
+            JoinBuilderViewModel.Catalog(
+                graph: JoinGraphTests.graph(),
+                columnTypes: [:],
+                kinds: ["orders": .table, "order_totals": .view]
+            ),
+            scope: DatabaseScope(connectionId: connection.id, database: "shop", schema: nil)
+        )
+        #expect(model.kind(of: "order_totals") == .view)
+        #expect(model.kind(of: "orders") == .table)
+        #expect(model.kind(of: "customers") == .table)
+    }
+
     @Test("Every row of the table list is keyed by its table, so two tables' same-named columns stay two rows")
     func listRowsAreKeyedByTable() {
         let model = loadedModel(seeding: ["orders", "customers"])

@@ -104,13 +104,6 @@ extension MainContentCoordinator {
         }
     }
 
-    // MARK: - Edit Comment
-
-    func editComment(of ref: DatabaseTreeTableRef) {
-        guard !safeModeLevel.blocksAllWrites, let target = objectTarget(for: ref) else { return }
-        activeSheet = .editObjectComment(target)
-    }
-
     // MARK: - Sequences
 
     func setSequenceNextValue(of ref: DatabaseTreeTableRef) {

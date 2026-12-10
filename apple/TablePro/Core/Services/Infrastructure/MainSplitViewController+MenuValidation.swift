@@ -49,6 +49,8 @@ struct MenuValidationContext: Equatable {
     var hasVisibleColumns = false
     var canToggleWrapText = false
     var isQueryTab = false
+    // A tab showing read-only code (object source, DDL, a trigger, a type's definition) exports it with Save As.
+    var hasShownCode = false
     var hasResultRows = false
     // Export Results reaches a Table Health tab's findings, which no result set holds.
     var hasTableHealthFindings = false
@@ -186,6 +188,7 @@ extension MainSplitViewController: NSMenuItemValidation {
     }
 
     private static func ownEnablement(_ selector: Selector, context: MenuValidationContext) -> Bool? {
+        if let file = isFileCommandEnabled(selector, context: context) { return file }
         if let find = isFindCommandEnabled(selector, context: context) { return find }
         if let query = isQueryCommandEnabled(selector, context: context) { return query }
         if let chooser = isContainerCommandEnabled(selector, context: context) { return chooser }
@@ -222,8 +225,6 @@ extension MainSplitViewController: NSMenuItemValidation {
             return context.isConnected && !context.isReadOnly && (context.hasPendingChanges || context.hasOpenGridEdit)
         case #selector(discardChanges(_:)):
             return context.isConnected && context.canDiscardChanges
-        case #selector(saveDocumentAs(_:)):
-            return context.isConnected && context.isQueryTab
         case #selector(exportQueryResults(_:)):
             return context.isConnected && (context.hasResultRows || context.hasTableHealthFindings)
         // A share reads the loaded rows and the editor text, so neither waits on the connection.
@@ -598,6 +599,18 @@ extension MainSplitViewController: NSMenuItemValidation {
     }
 
     // Fallback only: a focused editor or grid claims and validates Find itself, so this decides the result grid's find bar.
+    // Read-only code a tab shows needs no connection: Save As writes the text and Open in New Query Tab copies it.
+    private static func isFileCommandEnabled(_ selector: Selector, context: MenuValidationContext) -> Bool? {
+        switch selector {
+        case #selector(saveDocumentAs(_:)):
+            return (context.isConnected && context.isQueryTab) || context.hasShownCode
+        case #selector(openShownCodeInNewQueryTab(_:)):
+            return context.hasShownCode
+        default:
+            return nil
+        }
+    }
+
     private static func isFindCommandEnabled(_ selector: Selector, context: MenuValidationContext) -> Bool? {
         switch selector {
         case #selector(performFind(_:)), #selector(performFindAndReplace(_:)):
@@ -728,6 +741,7 @@ extension MainSplitViewController: NSMenuItemValidation {
             canPresentHighlightRules: actions.canPresentHighlightRules,
             canToggleWrapText: actions.canToggleWrapText,
             isQueryTab: actions.isQueryTab,
+            hasShownCode: actions.hasShownCode,
             hasResultRows: actions.hasResultRows,
             hasTableHealthFindings: actions.hasTableHealthFindings,
             canExportDataDictionary: actions.canExportDataDictionary,

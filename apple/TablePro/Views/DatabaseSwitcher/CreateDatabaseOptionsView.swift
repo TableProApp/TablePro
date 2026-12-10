@@ -14,12 +14,14 @@ import SwiftUI
 internal struct CreateDatabaseOptionsView: View {
     internal let spec: CreateDatabaseFormSpec
     @Binding internal var values: [String: String]
+    // A short sheet labels its fields with colons in columns (design.md, Field style).
+    internal var colonLabels = false
 
     internal var body: some View {
         Group {
             ForEach(spec.textInputs) { input in
                 TextField(
-                    input.label,
+                    label(input.label),
                     text: textBinding(for: input),
                     prompt: input.placeholder.map { Text($0) }
                 )
@@ -34,6 +36,10 @@ internal struct CreateDatabaseOptionsView: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func label(_ text: String) -> String {
+        colonLabels ? String(format: String(localized: "%@:", comment: "A form label followed by its colon"), text) : text
     }
 
     private func textBinding(for input: CreateDatabaseFormSpec.TextInput) -> Binding<String> {
@@ -59,7 +65,7 @@ internal struct CreateDatabaseOptionsView: View {
                 )
             }
         )
-        return Picker(field.label, selection: binding) {
+        return Picker(label(field.label), selection: binding) {
             ForEach(CreateDatabaseFormRules.filteredOptions(for: field, values: values), id: \.value) { option in
                 Text(CreateDatabaseFormRules.displayLabel(for: option)).tag(option.value)
             }

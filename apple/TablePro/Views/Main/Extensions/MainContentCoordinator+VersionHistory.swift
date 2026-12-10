@@ -75,17 +75,6 @@ extension MainContentCoordinator {
         }
     }
 
-    func openVersionInEditor(_ content: String) {
-        let payload = EditorTabPayload(
-            connectionId: connectionId,
-            tabType: .query,
-            databaseName: browseDatabaseName,
-            initialQuery: content,
-            skipAutoExecute: true
-        )
-        WindowManager.shared.openTab(payload: payload)
-    }
-
     func discardChanges(to linked: LinkedSQLFavorite, confirm: () async -> Bool) async {
         do {
             let plan = try await LinkedFileVersionHistoryProvider(fileURL: linked.fileURL).prepareDiscard()

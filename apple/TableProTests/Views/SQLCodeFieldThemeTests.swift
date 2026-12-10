@@ -60,7 +60,7 @@ struct SQLCodeFieldThemeTests {
             databaseName: "app",
             databaseType: .postgresql,
             preview: { _ in statements },
-            onExecute: { _ in }
+            perform: { _ in .cancelled }
         )
     }
 
@@ -124,12 +124,29 @@ struct SQLCodeFieldThemeTests {
     // MARK: - Favorite query
 
     // A folder list is passed so the dialog never reads the favorites store.
+    // Edit Saved Query keeps the statement editable; Save Query from a tab shows it read-only.
     private func favoriteDialog() -> FavoriteEditDialog {
         FavoriteEditDialog(
             connectionId: UUID(),
-            initialQuery: "SELECT 'a'",
+            favorite: SQLFavorite(name: "Quotes", query: "SELECT 'a'"),
             folders: [SQLFavoriteFolder(name: "Reports")]
         )
+    }
+
+    @Test("Save Query from a tab shows the statement it saves, read-only")
+    func savedFromTabIsReadOnly() throws {
+        try ThemeTestFixture.adopting(.builtIn, appearance: .light) {
+            let dialog = FavoriteEditDialog(
+                connectionId: UUID(),
+                initialQuery: "SELECT 'a'",
+                folders: [SQLFavoriteFolder(name: "Reports")]
+            )
+            let window = ThemeTestFixture.host(dialog, size: NSSize(width: 560, height: 580))
+            let textView = try favoriteQueryView(in: window)
+            #expect(!textView.isEditable)
+            #expect(textView.isSelectable)
+            withExtendedLifetime(window) {}
+        }
     }
 
     private func favoriteQueryView(in window: NSWindow) throws -> NSTextView {

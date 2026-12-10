@@ -102,8 +102,7 @@ struct TableStructureView: View {
                 isLoading: !session.loadState.hasData(.triggers),
                 failure: session.loadState.failure(.triggers),
                 onRetry: { session.retry(.triggers) },
-                canEdit: session.editor.context.editGate.allowsTriggerEditing,
-                onOpenInEditor: openTriggerInEditor
+                canEdit: session.editor.context.editGate.allowsTriggerEditing
             )
         case .ddl:
             StructureDDLPane(
@@ -112,7 +111,6 @@ struct TableStructureView: View {
                 databaseType: session.connection.type,
                 failure: session.loadState.failure(.ddl),
                 isLoading: !session.loadState.hasData(.ddl),
-                coordinator: coordinator,
                 onRetry: { session.retry(.ddl) }
             )
         case .parts:
@@ -139,10 +137,5 @@ struct TableStructureView: View {
             ))
         }
         return notes
-    }
-
-    private func openTriggerInEditor(_ trigger: TriggerInfo) {
-        guard !trigger.statement.isEmpty else { return }
-        coordinator?.tabManager.addTab(initialQuery: trigger.statement, title: trigger.name)
     }
 }

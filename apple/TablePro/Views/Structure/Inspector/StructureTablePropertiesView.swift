@@ -3,6 +3,7 @@
 //  TablePro
 //
 
+import Combine
 import SwiftUI
 
 // What the inspector shows for a table with no definition selected: its comment, its default character set and
@@ -63,6 +64,7 @@ private struct StructureTableCommentSection: View {
     @ObservedObject var changeManager: StructureChangeManager
     let isReadOnly: Bool
 
+    @Environment(\.commandActions) private var commandActions
     @FocusState private var isFocused: Bool
 
     private var field: StructureTableCommentPolicy.Field? {
@@ -109,7 +111,26 @@ private struct StructureTableCommentSection: View {
                 changeManager.endTableCommentRun()
             }
             .onDisappear { changeManager.endTableCommentRun() }
+            .onAppear(perform: takeRequestedFocus)
+            .onChange(of: field.isEditable) { _ in takeRequestedFocus() }
+            .onReceive(focusRequests) { _ in takeRequestedFocus() }
         }
+    }
+
+    // Received after the request is stored: `@Published` sends before it sets.
+    private var focusRequests: AnyPublisher<CommentFocusRequest?, Never> {
+        guard let coordinator = commandActions?.coordinator else { return Empty().eraseToAnyPublisher() }
+        return coordinator.$commentFocusRequest.receive(on: RunLoop.main).eraseToAnyPublisher()
+    }
+
+    // Edit Comment… opened this table to this field.
+    private func takeRequestedFocus() {
+        guard field?.isEditable == true,
+              commandActions?.coordinator?.consumeCommentFocus(
+                  name: session.tableName, schema: session.scope.schema, database: session.scope.database
+              ) == true
+        else { return }
+        isFocused = true
     }
 }
 

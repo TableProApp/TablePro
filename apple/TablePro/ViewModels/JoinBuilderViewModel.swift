@@ -59,6 +59,8 @@ internal final class JoinBuilderViewModel: ObservableObject {
     internal struct Catalog {
         let graph: JoinGraph
         let columnTypes: [CatalogName: [String: ColumnType]]
+        // A view joins like a table but is not one, so its row says what it is.
+        var kinds: [CatalogName: ObjectKind] = [:]
     }
 
     internal let launch: JoinBuilderLaunchRequest
@@ -66,6 +68,7 @@ internal final class JoinBuilderViewModel: ObservableObject {
 
     @Published internal private(set) var loadState: LoadState = .loading
     @Published internal private(set) var graph: JoinGraph = .empty
+    @Published internal private(set) var tableKinds: [CatalogName: ObjectKind] = [:]
     @Published internal private(set) var draft = JoinQueryDraft()
     @Published internal var tableFilter = ""
 
@@ -158,8 +161,13 @@ internal final class JoinBuilderViewModel: ObservableObject {
         }
     }
 
+    internal func kind(of table: CatalogName) -> ObjectKind {
+        tableKinds[table] ?? .table
+    }
+
     internal func adopt(_ catalog: Catalog, scope: DatabaseScope) {
         graph = catalog.graph
+        tableKinds = catalog.kinds
         columnTypes = catalog.columnTypes
         // Picking a schema in the sidebar does not move SQL Server's name resolution, so qualify as browsing does.
         qualifyingSchema = SchemaQualifiedName.explicitSchema(scope.schema, databaseType: connection.type)
@@ -173,12 +181,13 @@ internal final class JoinBuilderViewModel: ObservableObject {
 
     private func fetchCatalog(scope: DatabaseScope) async throws -> Catalog {
         let schema = scope.schema
-        let (columns, foreignKeys) = try await services.databaseManager.withMetadataDriver(
+        let (columns, foreignKeys, tables) = try await services.databaseManager.withMetadataDriver(
             scope: scope, workload: .bulk
         ) { driver in
             let columns = try await driver.fetchAllColumns(schema: schema)
             let foreignKeys = try await driver.fetchAllForeignKeys(schema: schema)
-            return (columns, foreignKeys)
+            let tables = (try? await driver.fetchTables(schema: schema)) ?? []
+            return (columns, foreignKeys, tables)
         }
         let slot = EngineNamespaceSlot(databaseType: connection.type)
         let graph = JoinGraph(
@@ -197,7 +206,11 @@ internal final class JoinBuilderViewModel: ObservableObject {
                 uniquingKeysWith: { first, _ in first }
             )
         }
-        return Catalog(graph: graph, columnTypes: types)
+        let kinds = Dictionary(
+            tables.map { (CatalogName($0.name), ObjectKind($0.type)) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        return Catalog(graph: graph, columnTypes: types, kinds: kinds)
     }
 
     private func quoteIdentifier(dialect: SQLDialectDescriptor) -> (String) -> String {

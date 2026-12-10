@@ -36,6 +36,7 @@ final class UsersRolesViewModel: ObservableObject {
 
     enum ActiveSheet: Identifiable {
         case create
+        case createRole
         case changePassword(PluginPrincipalRef)
         case drop(PrincipalDropPrompt)
         case roleMembership(PluginPrincipalRef)
@@ -45,6 +46,7 @@ final class UsersRolesViewModel: ObservableObject {
         var id: String {
             switch self {
             case .create: "create"
+            case .createRole: "createRole"
             case let .changePassword(ref): "password:\(ref.displayName)"
             case let .drop(prompt): "drop:\(prompt.id)"
             case let .roleMembership(ref): "membership:\(ref.displayName)"

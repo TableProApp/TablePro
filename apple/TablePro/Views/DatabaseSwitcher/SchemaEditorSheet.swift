@@ -6,62 +6,46 @@
 import SwiftUI
 import TableProPluginKit
 
-/// Create Schema and Edit Schema, which are the same form with a different set of fields enabled.
-///
-/// One sheet rather than two, and a sheet rather than a popover, because the task is scoped, short
-/// and committal, which is what the HIG puts in a sheet. The generated statements sit inside it
-/// rather than behind a second sheet: only one sheet shows at a time, and a preview the user has
-/// to open another window to read is a preview nobody checks.
-///
-/// The content scrolls and the buttons do not. A fixed-height sheet with three stretching sections
-/// left the fields clustered at the top and two dead zones underneath, which is what this shape
-/// replaces: every section is as tall as its own content, the sheet asks for the height that adds
-/// up to, and only the scroll view gives way when that exceeds the cap.
+// New Schema and Edit Schema: one grouped form with the fields the mode allows, the grants as a table, and the
+// statements it will run once there are any. Only one sheet shows at a time, so the statements are here, not behind
+// a second sheet.
 struct SchemaEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @StateObject var model: SchemaEditorViewModel
     var onCompleted: ((String) -> Void)?
 
+    @State private var selectedGrantees: Set<String> = []
+
     private var entityName: String {
         PluginManager.shared.schemaEntityName(for: model.databaseType)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-
-            Divider()
-
+        DialogScaffold(title, lead: lead) {
             content
-
-            Divider()
-
-            footer
-        }
-        .frame(width: 540)
-        .frame(minHeight: 320, maxHeight: 680)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .onExitCommand {
-            if !model.isApplying { dismiss() }
-        }
-        .task { await model.load() }
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.headline)
-            if let subtitle {
-                Text(subtitle)
-                    .font(.subheadline)
+        } auxiliary: {
+            if model.isApplying {
+                StatusLine(String(localized: "Saving…"))
+            } else if let count = statementCount {
+                Text(count)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
             }
+        } actions: {
+            Button(String(localized: "Cancel")) { dismiss() }
+                .keyboardShortcut(.cancelAction)
+                .secondaryActionStyle()
+                .disabled(model.isApplying)
+            Button(primaryTitle) { submit() }
+                .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
+                .disabled(!model.canApply)
+                .accessibilityIdentifier("schema-editor-save")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 12)
+        .fittedSheet(minWidth: 520, idealWidth: 600, minHeight: 600, idealHeight: 640)
+        .interactiveDismissDisabled(model.isApplying)
+        .task { await model.load() }
     }
 
     private var title: String {
@@ -73,9 +57,8 @@ struct SchemaEditorSheet: View {
         }
     }
 
-    /// The database the change lands in, named before the user fills the form rather than after
-    /// they press the button.
-    private var subtitle: String? {
+    // The database the change lands in, named before the form is filled.
+    private var lead: String? {
         guard let database = model.database, !database.isEmpty else { return nil }
         return String(format: String(localized: "In database %@"), database)
     }
@@ -84,105 +67,64 @@ struct SchemaEditorSheet: View {
     private var content: some View {
         switch model.loadState {
         case .loading:
-            loadingState
+            StatePane(.loading(PaneState.Loading(title: String(localized: "Loading…"))))
         case .failed(let message):
-            failureState(message)
+            StatePane(.failed(PaneState.Failure(
+                title: String(format: String(localized: "Couldn't Load the %@"), entityName),
+                message: message,
+                primary: PaneAction(String(localized: "Try Again")) { Task { await model.load() } }
+            )))
         case .ready:
             form
         }
     }
 
-    private var loadingState: some View {
-        HStack(spacing: 8) {
-            ProgressView().controlSize(.small)
-            Text(String(localized: "Loading…"))
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func failureState(_ message: String) -> some View {
-        VStack(spacing: 8) {
-            Text(String(format: String(localized: "Could not load this %@"), entityName.lowercased()))
-                .font(.body.weight(.medium))
-            RevealedTextView(message)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Button(String(localized: "Retry")) {
-                Task { await model.load() }
-            }
-            .controlSize(.small)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, 20)
-    }
-
+    // The whole form, not just the buttons: `apply()` runs the plan built when the button was pressed, so a name typed
+    // while the statements ran would create one schema and report another.
     private var form: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                generalSection
-
-                if model.supportsPrivileges {
-                    privilegesSection
-                }
-
-                statementsSection
+        Form {
+            generalSection
+            if model.supportsPrivileges {
+                privilegesSection
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
+            if !model.plannedStatements.isEmpty {
+                Section(String(localized: "Statements")) {
+                    CodeViewer(
+                        model.plannedStatements.joined(separator: ";\n") + ";",
+                        databaseType: model.databaseType,
+                        layout: .preview(maxLines: 8),
+                        accessibilityIdentifier: "schema-editor-statements"
+                    )
+                }
+            }
+            if let failure = model.failure {
+                Section {
+                    NoticeLabel(failure, severity: .error)
+                        .textSelection(.enabled)
+                }
+            }
         }
-        /// The whole form, not just the buttons: `apply()` executes the plan it built when the
-        /// button was pressed, so a name typed while the statements were in flight would create one
-        /// schema and report another.
+        .formStyle(.grouped)
         .disabled(model.isApplying)
     }
 
-    // MARK: - General
-
     private var generalSection: some View {
-        SchemaEditorSection(title: String(localized: "General")) {
-            Form {
-                TextField(
-                    String(localized: "Name"),
-                    text: $model.name,
-                    prompt: Text(String(format: String(localized: "%@ name"), entityName.lowercased()))
-                )
+        Section {
+            TextField(String(localized: "Name"), text: $model.name, prompt: Text(String(localized: "Required")))
                 .disabled(!model.isNameEditable)
-
-                if model.supportsOwner {
-                    ownerField
-                }
-
-                TextField(
-                    String(localized: "Comment"),
-                    text: $model.comment,
-                    prompt: Text(String(localized: "Optional"))
-                )
-            }
-            .formStyle(.columns)
-
+                .accessibilityIdentifier("schema-editor-name")
             if let problem = model.nameProblem, !model.name.isEmpty {
-                Label {
-                    Text(problem.message)
-                        .foregroundStyle(.secondary)
-                } icon: {
-                    Image(systemName: "exclamationmark.circle")
-                        .foregroundStyle(NoticeSeverity.error.tint)
-                        .accessibilityHidden(true)
-                }
-                .font(.caption)
+                NoticeLabel(problem.message, severity: .error)
             }
+            if model.supportsOwner {
+                ownerField
+            }
+            TextField(String(localized: "Comment"), text: $model.comment, prompt: Text(String(localized: "Optional")))
         }
     }
 
-    /// A menu picker over the roles the server has, and a plain field when that list is not
-    /// available. Redshift and CockroachDB both change a schema's owner but expose no role list
-    /// here, and a read-only label would leave the capability advertised and unusable.
-    ///
-    /// **Database default** is a create-time choice only. On an existing schema there is no such
-    /// thing: clearing the field means "leave the owner alone", so offering it as a selection gave
-    /// the user a pick that silently did nothing.
+    // A menu over the server's roles, and a plain field where the engine changes an owner but lists no roles. The
+    // database default is a create-time choice only: on an existing schema an empty owner means leave it alone.
     @ViewBuilder
     private var ownerField: some View {
         if model.ownerCandidates.isEmpty {
@@ -208,34 +150,40 @@ struct SchemaEditorSheet: View {
         }
     }
 
-    // MARK: - Privileges
-
     private var privilegesSection: some View {
-        SchemaEditorSection(title: String(localized: "Privileges"), accessory: { addRoleMenu }) {
-            if model.granteeRows.isEmpty {
-                Text(emptyPrivilegesMessage)
-                    .font(.callout)
+        Section(String(localized: "Privileges")) {
+            if model.privileges.isEmpty {
+                Text(String(localized: "No privileges can be granted on a schema here."))
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                SchemaPrivilegeTable(model: model)
-                    .frame(height: tableHeight)
+                VStack(spacing: 0) {
+                    if model.granteeRows.isEmpty {
+                        Text(String(localized: "No roles have access yet. Add one with the + button."))
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, minHeight: 60)
+                    } else {
+                        SchemaPrivilegeTable(model: model, selection: $selectedGrantees)
+                            .frame(minHeight: 120, idealHeight: tableHeight)
+                    }
+                    ListBar {
+                        addRoleMenu
+                        ListBarSeparator()
+                        ListBarButton(
+                            label: String(localized: "Remove Role"),
+                            systemImage: "minus",
+                            help: removeHelp,
+                            identifier: "schema-editor-remove-role",
+                            action: removeSelected
+                        )
+                        .disabled(!canRemoveSelection)
+                    }
+                }
             }
         }
     }
 
-    /// A new schema has no grants, so the section carries the one control that does anything until
-    /// a role is added. Opening on an empty table was a box the user had to look past.
-    private var emptyPrivilegesMessage: String {
-        model.privileges.isEmpty
-            ? String(localized: "No privileges can be granted on a schema here.")
-            : String(localized: "No roles have access yet. Add one to grant it.")
-    }
-
-    /// Sized to the rows it has rather than to the space left over, capped so a server with many
-    /// roles scrolls inside the table instead of pushing the statements off the sheet.
     private var tableHeight: CGFloat {
-        let heading: CGFloat = 26
+        let heading: CGFloat = 28
         let row: CGFloat = 24
         return heading + min(CGFloat(model.granteeRows.count), 6) * row + 8
     }
@@ -247,85 +195,43 @@ struct SchemaEditorSheet: View {
             }
         } label: {
             Label(String(localized: "Add Role"), systemImage: "plus")
+                .labelStyle(.iconOnly)
         }
-        .menuStyle(.button)
-        .accessoryBarStyle()
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .frame(width: ListBarMetrics.buttonWidth, height: ListBarMetrics.contentHeight)
         .fixedSize()
+        .help(String(localized: "Add Role"))
         .disabled(availableGrantees.isEmpty)
+        .accessibilityIdentifier("schema-editor-add-role")
     }
 
-    /// The all-users group is offered alongside the real roles because a schema ACL can name it
-    /// and users reach for it constantly: it is how you open a schema to everyone. It is a
-    /// separate case rather than a role called PUBLIC, because a real role can be named that.
+    private var selectedRows: [SchemaGranteeRow] {
+        model.granteeRows.filter { selectedGrantees.contains($0.id) }
+    }
+
+    private var canRemoveSelection: Bool {
+        !selectedRows.isEmpty && selectedRows.allSatisfy { model.canRemoveGrantee($0.grantee) }
+    }
+
+    private var removeHelp: String? {
+        guard !selectedRows.isEmpty, !canRemoveSelection else { return nil }
+        return String(localized: "Another role granted some of this role's privileges, so they can't be revoked here.")
+    }
+
+    private func removeSelected() {
+        for row in selectedRows {
+            model.removeGrantee(row.grantee)
+        }
+        selectedGrantees = []
+    }
+
+    // The all-users group is offered with the real roles, since a schema ACL can name it; it is its own case
+    // because a real role can be called PUBLIC.
     private var availableGrantees: [PluginSchemaGrantee] {
         let present = Set(model.granteeRows.map(\.grantee))
         let candidates: [PluginSchemaGrantee] = [.publicGroup] + model.ownerCandidates.map { .role($0) }
         return candidates.filter { !present.contains($0) }
-    }
-
-    // MARK: - Statements
-
-    private var statementsSection: some View {
-        SchemaEditorSection(title: String(localized: "Statements")) {
-            if model.plannedStatements.isEmpty {
-                Text(emptyStatementsMessage)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                SQLStatementPreview(
-                    prepared: SQLReviewSheet.build(
-                        statements: model.plannedStatements,
-                        databaseType: model.databaseType
-                    ),
-                    databaseType: model.databaseType
-                )
-                .frame(height: 132)
-            }
-        }
-    }
-
-    /// "No changes to apply" is edit-mode language. A create with nothing typed has not failed to
-    /// change anything, it has not been told what to make yet.
-    private var emptyStatementsMessage: String {
-        switch model.mode {
-        case .create:
-            String(format: String(localized: "Name the %@ to see the statements."), entityName.lowercased())
-        case .edit:
-            String(localized: "No changes to apply.")
-        }
-    }
-
-    // MARK: - Footer
-
-    private var footer: some View {
-        VStack(spacing: 8) {
-            if let failure = model.failure {
-                InlineErrorBanner(message: failure)
-            }
-            HStack(spacing: 12) {
-                if let count = statementCount {
-                    Text(count)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                if model.isApplying {
-                    ProgressView().controlSize(.small)
-                }
-                Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                    .disabled(model.isApplying)
-                Button(primaryTitle) { submit() }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!model.canApply)
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
     }
 
     private var statementCount: String? {
@@ -338,7 +244,7 @@ struct SchemaEditorSheet: View {
 
     private var primaryTitle: String {
         switch model.mode {
-        case .create: String(localized: "Create")
+        case .create: String(format: String(localized: "Create %@"), entityName)
         case .edit: String(localized: "Save")
         }
     }
@@ -346,48 +252,13 @@ struct SchemaEditorSheet: View {
     private func submit() {
         Task {
             let outcome = await model.apply()
-            /// Reported on a partial failure too: on an engine with no transactional DDL the rename
-            /// can land while a later statement fails, and a tab left on the old name is pointing
-            /// at a schema the server no longer has.
+            // Reported on a partial failure too: on an engine with no transactional DDL the rename can land while a
+            // later statement fails, and a tab left on the old name points at a schema the server no longer has.
             if outcome.succeeded || outcome.renameCommitted {
                 onCompleted?(outcome.committedName)
             }
             guard outcome.succeeded else { return }
             dismiss()
         }
-    }
-}
-
-/// One titled group in the schema sheet.
-///
-/// A heading over its content rather than a `GroupBox`, because the sheet stacks three of these and
-/// nested boxes inside a sheet inside a window reads as three levels of chrome for one form.
-private struct SchemaEditorSection<Content: View, Accessory: View>: View {
-    let title: String
-    @ViewBuilder var accessory: () -> Accessory
-    @ViewBuilder var content: () -> Content
-
-    init(
-        title: String,
-        @ViewBuilder accessory: @escaping () -> Accessory = { EmptyView() },
-        @ViewBuilder content: @escaping () -> Content
-    ) {
-        self.title = title
-        self.accessory = accessory
-        self.content = content
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                accessory()
-            }
-            content()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

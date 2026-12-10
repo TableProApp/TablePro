@@ -11,7 +11,6 @@ internal struct VersionHistoryTabView: View {
     let tabId: UUID
     let databaseType: DatabaseType
     let exportFileName: String
-    let onOpenInEditor: (String) -> Void
 
     @StateObject private var viewModel: VersionHistoryViewModel
 
@@ -19,13 +18,11 @@ internal struct VersionHistoryTabView: View {
         tabId: UUID,
         subject: VersionHistorySubject,
         databaseType: DatabaseType,
-        exportFileName: String,
-        onOpenInEditor: @escaping (String) -> Void
+        exportFileName: String
     ) {
         self.tabId = tabId
         self.databaseType = databaseType
         self.exportFileName = exportFileName
-        self.onOpenInEditor = onOpenInEditor
         _viewModel = StateObject(wrappedValue: VersionHistoryFactory.makeViewModel(for: subject))
     }
 
@@ -67,8 +64,7 @@ internal struct VersionHistoryTabView: View {
                 VersionHistoryDetailPane(
                     viewModel: viewModel,
                     databaseType: databaseType,
-                    exportFileName: exportFileName,
-                    onOpenInEditor: onOpenInEditor
+                    exportFileName: exportFileName
                 )
             }
         }

@@ -14,6 +14,10 @@ extension MainSplitViewController {
         commandActions?.saveFileAs()
     }
 
+    @objc func openShownCodeInNewQueryTab(_ sender: Any?) {
+        commandActions?.openShownCodeInNewQueryTab()
+    }
+
     @objc func discardChanges(_ sender: Any?) {
         commandActions?.discardChanges()
     }

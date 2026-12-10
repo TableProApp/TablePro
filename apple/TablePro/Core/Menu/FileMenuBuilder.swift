@@ -23,6 +23,10 @@ enum FileMenuBuilder {
             ),
             MenuItemFactory.item(.newTab, action: #selector(MainSplitViewController.newEditorTab(_:)), keyboard: keyboard),
             MenuItemFactory.item(
+                String(localized: "Open in New Query Tab"),
+                action: #selector(MainSplitViewController.openShownCodeInNewQueryTab(_:))
+            ),
+            MenuItemFactory.item(
                 .manageConnections,
                 action: #selector(AppDelegate.manageConnections(_:)),
                 keyboard: keyboard

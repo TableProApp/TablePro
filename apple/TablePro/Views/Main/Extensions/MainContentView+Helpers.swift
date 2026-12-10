@@ -66,6 +66,8 @@ extension MainContentView {
     }
 
     func updateInspectorContext() {
+        let objectSource = currentTab.flatMap { coordinator.objectInspectorSource(for: $0) }
+        coordinator.routeCommentFocus(to: objectSource)
         trailingPaneState.inspector.context = RowInspectorContext(
             subject: inspectorSubject,
             hasRow: hasInspectableRow,
@@ -75,7 +77,8 @@ extension MainContentView {
             tableInfoFailure: tableInfoFailureForCurrentTab,
             jsonRow: jsonRowSnapshotForSidebar,
             structure: structureInspectorSource,
-            queryPlan: coordinator.activeQueryPlanSource
+            queryPlan: coordinator.activeQueryPlanSource,
+            object: objectSource
         )
         updateAssistantContext()
     }

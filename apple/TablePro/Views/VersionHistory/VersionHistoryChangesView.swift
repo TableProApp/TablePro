@@ -10,7 +10,6 @@ internal struct VersionHistoryChangesView: View {
     let layout: TextDiffLayout
     let databaseType: DatabaseType
     let exportFileName: String
-    let onOpenInEditor: (String) -> Void
 
     var body: some View {
         if let comparison = detail.comparison {
@@ -36,8 +35,7 @@ internal struct VersionHistoryChangesView: View {
                     VersionHistoryContentView(
                         content: detail.content,
                         databaseType: databaseType,
-                        exportFileName: exportFileName,
-                        onOpenInEditor: onOpenInEditor
+                        exportFileName: exportFileName
                     )
                 }
             case .differs(let pairs):

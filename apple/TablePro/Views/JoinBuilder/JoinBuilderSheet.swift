@@ -11,50 +11,39 @@ internal struct JoinBuilderSheet: View {
     internal let onOpen: (String) -> Void
 
     internal var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            Divider()
+        DialogScaffold(String(localized: "Build Join Query"), lead: model.scopeDescription) {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            footer
+        } auxiliary: {
+            statusText
+        } actions: {
+            Button(String(localized: "Cancel")) { dismiss() }
+                .keyboardShortcut(.cancelAction)
+                .secondaryActionStyle()
+            Button(String(localized: "Open in Query Tab")) {
+                guard let sql = model.sql else { return }
+                onOpen(sql)
+            }
+            .keyboardShortcut(.defaultAction)
+            .primaryActionStyle()
+            .disabled(model.sql == nil)
+            .accessibilityIdentifier("join-builder-open")
         }
         .fittedSheet(minWidth: 860, idealWidth: 860, minHeight: 460, idealHeight: 620)
         .task { await model.loadIfNeeded() }
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(String(localized: "Build Join Query"))
-                .font(.title3.weight(.semibold))
-            Text(model.scopeDescription)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
     }
 
     @ViewBuilder
     private var content: some View {
         switch model.loadState {
         case .loading:
-            VStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text(String(localized: "Reading the tables…"))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
+            StatePane(.loading(PaneState.Loading(title: String(localized: "Reading the tables…"))))
         case .failed(let message):
-            UnavailableStateView {
-                Label(String(localized: "Cannot Read the Tables"), systemImage: "exclamationmark.triangle")
-            } description: {
-                RevealedTextView(message)
-            } actions: {
-                Button(String(localized: "Try Again")) { Task { await model.load() } }
-            }
+            StatePane(.failed(PaneState.Failure(
+                title: String(localized: "Couldn't Read the Tables"),
+                message: message,
+                primary: PaneAction(String(localized: "Try Again")) { Task { await model.load() } }
+            )))
         case .loaded:
             if model.graph.columnsByTable.isEmpty {
                 UnavailableStateView {
@@ -72,23 +61,6 @@ internal struct JoinBuilderSheet: View {
                 }
             }
         }
-    }
-
-    private var footer: some View {
-        DialogFooter {
-            statusText
-        } actions: {
-            Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
-                .keyboardShortcut(.cancelAction)
-            Button(String(localized: "Open in Query Tab")) {
-                guard let sql = model.sql else { return }
-                onOpen(sql)
-            }
-            .keyboardShortcut(.defaultAction)
-            .disabled(model.sql == nil)
-            .accessibilityIdentifier("join-builder-open")
-        }
-        .padding(20)
     }
 
     @ViewBuilder
@@ -144,11 +116,12 @@ private struct JoinBuilderTableList: View {
             get: { model.isIncluded(table) },
             set: { model.setIncluded($0, table: table) }
         )) {
-            Label(table.text, systemImage: "tablecells")
+            Label(table.text, systemImage: model.kind(of: table).symbolName)
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
         .toggleStyle(.checkbox)
+        .accessibilityValue(model.kind(of: table).displayName)
         .accessibilityIdentifier("join-builder-table-\(table.text)")
     }
 
@@ -190,12 +163,18 @@ private struct JoinBuilderDetails: View {
                     .disabled(model.draft.isEmpty)
             }
             Section(String(localized: "SQL Preview")) {
-                HighlightedSQLTextView(
-                    sql: model.sql ?? "",
-                    databaseType: model.connection.type,
-                    accessibilityIdentifier: "join-builder-sql",
-                    lineLayout: .fitted(maxLines: 10)
-                )
+                if let sql = model.sql {
+                    CodeViewer(
+                        sql,
+                        databaseType: model.connection.type,
+                        layout: .preview(maxLines: 10),
+                        accessibilityIdentifier: "join-builder-sql"
+                    )
+                } else {
+                    Text(String(localized: "Pick a table to see the query."))
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("join-builder-sql-placeholder")
+                }
             }
         }
         .formStyle(.grouped)

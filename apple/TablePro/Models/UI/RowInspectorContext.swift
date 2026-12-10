@@ -32,6 +32,9 @@ internal struct RowInspectorContext: Equatable {
     // Set while a query plan is on screen; the inspector then shows its selected step.
     internal var queryPlan: QueryPlanInspectorSource?
 
+    // Set on an object, user type or ER tab, which has no rows: the inspector then shows the object's facts.
+    internal var object: ObjectInspectorSource?
+
     internal static let empty = RowInspectorContext(
         subject: .empty,
         hasRow: false,

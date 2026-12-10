@@ -146,7 +146,9 @@ extension MainContentView {
             gridDisplayRevision: coordinator.gridDisplayRevision,
             structureEditor: coordinator.activeStructureEditor.map { ObjectIdentifier($0) },
             queryPlanResultSetId: currentTab?.display.activeExplainResult?.id,
-            isSaving: coordinator.isSavingSelectedTab
+            isSaving: coordinator.isSavingSelectedTab,
+            objectInspector: currentTab.flatMap { coordinator.objectInspectorSource(for: $0) }?.identity,
+            commentFocusRequest: coordinator.commentFocusRequest?.id
         )
     }
 }
@@ -164,6 +166,10 @@ struct InspectorTrigger: Equatable {
     var queryPlanResultSetId: UUID?
     // The fields go read-only while a save of this tab runs, and back when it ends.
     var isSaving = false
+    // An ER tab's diagram model arrives after its view first mounts, which moves nothing else here.
+    var objectInspector: ObjectIdentifier?
+    // Edit Comment… on a view whose tab is already open moves nothing else here.
+    var commentFocusRequest: UUID?
 }
 
 enum InspectorValueDisplayFormatResolver {

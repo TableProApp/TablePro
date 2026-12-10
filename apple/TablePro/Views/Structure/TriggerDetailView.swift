@@ -137,7 +137,6 @@ struct TriggerDetailView: View {
     var failure: String?
     var onRetry: () -> Void = {}
     let canEdit: Bool
-    let onOpenInEditor: (TriggerInfo) -> Void
 
     @StateObject private var state = TriggerInspectorState()
     @State private var editorSheet: TriggerEditorSheetItem?
@@ -196,7 +195,7 @@ struct TriggerDetailView: View {
             ) {
                 TriggerListPane(triggers: triggers, databaseType: connection.type, state: state)
             } secondary: {
-                TriggerDetailPane(triggers: triggers, state: state, databaseType: connection.type, onOpenInEditor: onOpenInEditor)
+                TriggerDetailPane(triggers: triggers, state: state, databaseType: connection.type)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -372,17 +371,23 @@ private struct TriggerDetailPane: View {
     let triggers: [TriggerInfo]
     @ObservedObject var state: TriggerInspectorState
     let databaseType: DatabaseType
-    let onOpenInEditor: (TriggerInfo) -> Void
 
     var body: some View {
         if let trigger = state.selectedTrigger(triggers) {
-            ObjectSourceView(
-                source: trigger.definition ?? trigger.statement,
-                databaseType: databaseType,
-                exportFileName: exportFileName(for: trigger),
-                attributes: trigger.attributes,
-                onOpenInEditor: { onOpenInEditor(trigger) }
-            )
+            let source = trigger.definition ?? trigger.statement
+            VStack(spacing: 0) {
+                if !trigger.attributes.isEmpty {
+                    ObjectAttributeStrip(attributes: trigger.attributes)
+                    Divider()
+                }
+                CodeViewer(source, databaseType: databaseType, layout: .source, accessibilityIdentifier: "trigger-definition")
+            }
+            .showsCode(ShownCode(
+                text: source,
+                fileName: exportFileName(for: trigger),
+                queryTabTitle: trigger.name,
+                queryText: trigger.statement.isEmpty ? nil : trigger.statement
+            ))
         } else {
             UnavailableStateView.search(text: state.searchText)
         }
@@ -390,5 +395,31 @@ private struct TriggerDetailPane: View {
 
     private func exportFileName(for trigger: TriggerInfo) -> String {
         DatabaseObjectRef(trigger: trigger, database: "").suggestedFileName
+    }
+}
+
+// What the driver said about the trigger, in the order it said it, which the list's columns do not show.
+private struct ObjectAttributeStrip: View {
+    let attributes: [ObjectAttribute]
+
+    private let columns = [GridItem(.adaptive(minimum: 180, maximum: 320), alignment: .leading)]
+
+    var body: some View {
+        LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
+            ForEach(attributes) { attribute in
+                LabeledContent(attribute.label) {
+                    Text(attribute.value)
+                        .textSelection(.enabled)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(attribute.value)
+                }
+                .font(.caption)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .paneBarBackground()
     }
 }
