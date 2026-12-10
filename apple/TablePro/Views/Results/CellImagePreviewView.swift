@@ -156,7 +156,8 @@ private struct ZoomableImageView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSScrollView()
+        let scrollView = FittingScrollView()
+        scrollView.contentView = CenteringClipView()
         scrollView.allowsMagnification = true
         scrollView.minMagnification = 0.05
         scrollView.maxMagnification = 16
@@ -172,7 +173,8 @@ private struct ZoomableImageView: NSViewRepresentable {
         context.coordinator.subscription = commands.sink { [weak coordinator = context.coordinator] command in
             coordinator?.perform(command)
         }
-        DispatchQueue.main.async { [weak coordinator = context.coordinator] in
+        // Fitted once the view has a size: before its first layout the scroll view is zero by zero.
+        scrollView.onFirstLayout = { [weak coordinator = context.coordinator] in
             coordinator?.perform(.zoomToFit)
         }
         return scrollView
@@ -213,5 +215,31 @@ private struct ZoomableImageView: NSViewRepresentable {
             guard size.width > 0, size.height > 0 else { return 1 }
             return min(bounds.width / size.width, bounds.height / size.height)
         }
+    }
+}
+
+private final class FittingScrollView: NSScrollView {
+    var onFirstLayout: (() -> Void)?
+
+    override func layout() {
+        super.layout()
+        guard let onFirstLayout, contentSize.width > 0, contentSize.height > 0 else { return }
+        self.onFirstLayout = nil
+        onFirstLayout()
+    }
+}
+
+// A picture smaller than the window sits in its middle, as Preview shows it, rather than at the bottom-left corner.
+private final class CenteringClipView: NSClipView {
+    override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
+        var rect = super.constrainBoundsRect(proposedBounds)
+        guard let document = documentView else { return rect }
+        if rect.width > document.frame.width {
+            rect.origin.x = (document.frame.width - rect.width) / 2
+        }
+        if rect.height > document.frame.height {
+            rect.origin.y = (document.frame.height - rect.height) / 2
+        }
+        return rect
     }
 }
