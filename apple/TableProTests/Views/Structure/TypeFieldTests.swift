@@ -1,9 +1,11 @@
 // One type field and one type popover (SC-15): the database's own types first, the column's type found however the
 // catalog spells it, and free entry kept.
 
+import Foundation
 @testable import TablePro
 import Testing
 
+@MainActor
 struct TypeFieldTests {
     private let suggestions = TypeSuggestions(
         engine: ["Numeric": ["integer", "bigint"], "String": ["text", "varchar"]],

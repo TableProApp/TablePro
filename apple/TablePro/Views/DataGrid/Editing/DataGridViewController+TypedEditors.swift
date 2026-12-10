@@ -249,7 +249,8 @@ extension DataGridViewController {
         let databaseType = editingDatabaseType ?? .mysql
         let scope = userDefinedTypeScope
         let current = cell.value.asText ?? ""
-        let heading = editorHeading(for: cell)
+        // The cell's own column is Type, whose value type says nothing: the column's current type is the detail.
+        let heading = PopoverEditorHeading(column: cell.column.name, detail: current)
         presentTypedPopover(for: cell, edits: true) { dismiss in
             UserDefinedTypeAwarePicker(scope: scope) { userDefinedTypes in
                 TypePickerContentView(

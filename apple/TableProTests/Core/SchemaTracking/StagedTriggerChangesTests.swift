@@ -18,6 +18,10 @@ struct StagedTriggerChangesTests {
             """
         #expect(StagedTriggerChanges.name(in: function, databaseType: .postgresql) == "orders_audit")
         #expect(StagedTriggerChanges.name(in: "select 1", databaseType: .mysql) == String(localized: "New Trigger"))
+        #expect(StagedTriggerChanges.name(in: "CREATE DEFINER=`root`@`%` TRIGGER `trg` BEFORE INSERT ON t", databaseType: .mysql) == "trg")
+        #expect(StagedTriggerChanges.name(in: "-- CREATE TRIGGER nope\nCREATE TRIGGER [dbo].[real] ON t AFTER INSERT", databaseType: .mssql) == "real")
+        #expect(TriggerStatementShape.timing(in: function) == "AFTER")
+        #expect(TriggerStatementShape.events(in: "CREATE TRIGGER t BEFORE INSERT OR UPDATE ON x") == "INSERT, UPDATE")
     }
 
     @Test("Editing a staged create keeps it a create with the new text")

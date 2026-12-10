@@ -4,7 +4,6 @@
 //
 
 import AppKit
-import Combine
 import Foundation
 import SwiftUI
 import TableProPluginKit
@@ -39,9 +38,8 @@ extension MainContentCoordinator {
     }
 
     var activeLiveMessageSource: LiveMessageInspectorSource? {
-        guard let tab = tabManager.selectedTab, tab.tabType == .liveMessages,
-              let controller = LiveMessageSessions.shared.controller(forTab: tab.id) else { return nil }
-        return LiveMessageInspectorSource(controller: controller)
+        guard let tab = tabManager.selectedTab, tab.tabType == .liveMessages else { return nil }
+        return LiveMessageInspectorSource(tabId: tab.id)
     }
 
     // The same channels again in the same tab, after the subscription ended or the tab was restored without one.
@@ -50,11 +48,12 @@ extension MainContentCoordinator {
             openLiveMessages()
             return
         }
-        guard let controller = makeLiveMessageController(kind: ended.kind, request: ended.request) else { return }
+        guard let controller = makeLiveMessageController(
+            kind: ended.kind, request: ended.request, scope: ended.scope ?? browseScope
+        ) else { return }
         LiveMessageSessions.shared.end(tabId: tabId)
         LiveMessageSessions.shared.register(controller, tabId: tabId, connectionId: connectionId)
         controller.start()
-        objectWillChange.send()
     }
 
     // Not a user close: nothing goes to Reopen Closed Tab and the saved tab set is left alone.
@@ -66,7 +65,7 @@ extension MainContentCoordinator {
     }
 
     private func openLiveMessageTab(kind: PluginLiveMessageKind, request: PluginLiveSubscriptionRequest) {
-        guard let controller = makeLiveMessageController(kind: kind, request: request) else { return }
+        guard let controller = makeLiveMessageController(kind: kind, request: request, scope: browseScope) else { return }
         let tabId = UUID()
         LiveMessageSessions.shared.register(controller, tabId: tabId, connectionId: connectionId)
         tabManager.addLiveMessagesTab(id: tabId, title: LiveMessageController.title(for: request))
@@ -76,14 +75,17 @@ extension MainContentCoordinator {
     // Read again each time: the module may have gone off, or the connection dropped, while a sheet was up.
     private func makeLiveMessageController(
         kind: PluginLiveMessageKind,
-        request: PluginLiveSubscriptionRequest
+        request: PluginLiveSubscriptionRequest,
+        scope: DatabaseScope?
     ) -> LiveMessageController? {
-        guard let messaging = liveMessaging, let scope = browseScope else { return nil }
-        return LiveMessageController(
+        guard let messaging = liveMessaging, let scope else { return nil }
+        let controller = LiveMessageController(
             kind: kind,
             request: request,
             makeSource: { LiveMessageSessionSource.live(scope: scope) },
             subscribe: { source in try await messaging.subscribe(request, sessions: source) }
         )
+        controller.scope = scope
+        return controller
     }
 }

@@ -12,9 +12,10 @@ import UniformTypeIdentifiers
 internal struct LiveMessageTabContent: View {
     let tabId: UUID
     var onListenAgain: (@MainActor @Sendable () -> Void)?
+    @ObservedObject private var sessions = LiveMessageSessions.shared
 
     var body: some View {
-        if let controller = LiveMessageSessions.shared.controller(forTab: tabId) {
+        if let controller = sessions.controller(forTab: tabId) {
             LiveMessageTabView(controller: controller, onListenAgain: onListenAgain)
         } else {
             StatePane(.empty(PaneState.Empty(
@@ -67,7 +68,7 @@ internal struct LiveMessageTabView: View {
                     Divider()
                     NoticeBar(
                         severity: .error,
-                        message: String(format: String(localized: "Couldn\u{2019}t Send to \u{201C}%@\u{201D}"), publishChannel),
+                        message: String(format: String(localized: "Couldn't Send to \u{201C}%@\u{201D}"), publishChannel),
                         detail: publishError,
                         onDismiss: { self.publishError = nil }
                     )

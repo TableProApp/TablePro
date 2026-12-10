@@ -80,7 +80,9 @@ struct TypePickerContentView: View {
             }
         }
         .frame(width: 320)
-        .onAppear {
+        // The user-defined types arrive after the popover opens, so the current one is selected once it is listed.
+        .task(id: rows.count) {
+            guard selection == nil, searchText.isEmpty else { return }
             selection = rows.first { TypeSuggestions.isCurrent($0.type, current: currentValue) }?.id
         }
         .onChange(of: searchText) { _ in

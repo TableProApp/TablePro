@@ -50,6 +50,8 @@ final class ERDiagramSchemaEdits {
     private var appliedSubscriptions: [CatalogName: AnyCancellable] = [:]
     private var editSubscriptions: [CatalogName: AnyCancellable] = [:]
     private var changeSubscriptions: [CatalogName: AnyCancellable] = [:]
+    // Set while a command here stages, which records its own edit once the change has landed.
+    private var isStagingCommand = false
     private var isApplyingQueue = false
     private var generation = 0
 
@@ -220,7 +222,10 @@ final class ERDiagramSchemaEdits {
         // Every undo step, from the menu or typed in the inspector, puts its table in the save and undo order.
         editSubscriptions[table] = session.changeManager.$undoStepCount
             .dropFirst()
-            .sink { [weak self] _ in self?.recordEdit(on: table.text) }
+            .sink { [weak self] _ in
+                guard let self, !isStagingCommand else { return }
+                recordEdit(on: table.text)
+            }
         // A keystroke in the inspector changes the staged row the canvas draws, inside one undo step.
         changeSubscriptions[table] = session.changeManager.$pendingChanges
             .dropFirst()
@@ -257,6 +262,14 @@ final class ERDiagramSchemaEdits {
         }
     }
 
+    // A command's change, recorded after it landed so the bar and the canvas count it at once.
+    private func stage(on table: String, _ change: () throws -> Void) rethrows {
+        isStagingCommand = true
+        defer { isStagingCommand = false }
+        try change()
+        recordEdit(on: table)
+    }
+
     private func recordEdit(on tableName: String) {
         let table = CatalogName(tableName)
         if !tableOrder.contains(table) {
@@ -283,7 +296,7 @@ final class ERDiagramSchemaEdits {
 
     func addForeignKey(_ foreignKey: EditableForeignKeyDefinition, to table: String) async throws {
         guard let manager = try await stagingManager(for: table) else { return }
-        manager.addForeignKey(foreignKey)
+        stage(on: table) { manager.addForeignKey(foreignKey) }
     }
 
     // A key name is unique per table on every engine but DuckDB, which can give one name to keys into
@@ -322,7 +335,7 @@ final class ERDiagramSchemaEdits {
         }) else {
             throw ERDiagramEditError.foreignKeyNotFound(table: table, name: name)
         }
-        manager.deleteForeignKey(id: foreignKey.id)
+        stage(on: table) { manager.deleteForeignKey(id: foreignKey.id) }
     }
 
     private func isReferencedByStagedKey(table: String, column: String) -> Bool {
@@ -341,7 +354,7 @@ final class ERDiagramSchemaEdits {
 
     func addColumn(_ column: EditableColumnDefinition, to table: String) async throws {
         guard let manager = try await stagingManager(for: table) else { return }
-        manager.addColumn(column)
+        stage(on: table) { manager.addColumn(column) }
     }
 
     func renameColumn(_ name: String, to newName: String, on table: String) async throws {
@@ -355,7 +368,7 @@ final class ERDiagramSchemaEdits {
             throw ERDiagramEditError.columnNotFound(table: table, column: name)
         }
         column.name = newName
-        manager.updateColumn(id: column.id, with: column)
+        stage(on: table) { manager.updateColumn(id: column.id, with: column) }
     }
 
     func dropColumn(_ name: String, on table: String) async throws {
@@ -364,7 +377,18 @@ final class ERDiagramSchemaEdits {
             throw ERDiagramEditError.columnNotFound(table: table, column: name)
         }
         if case .deleteColumn = manager.pendingChanges[.column(column.id)] { return }
-        manager.deleteColumn(id: column.id)
+        stage(on: table) { manager.deleteColumn(id: column.id) }
+    }
+
+    private func renamedColumnUnderStagedKey() -> ERDiagramEditError? {
+        for (table, session) in sessions {
+            for case .modifyColumn(let old, let new) in session.changeManager.pendingChanges.values where old.name != new.name {
+                if isReferencedByStagedKey(table: table.text, column: old.name) {
+                    return .referencedByStagedKey(table: table.text, column: old.name)
+                }
+            }
+        }
+        return nil
     }
 
     // MARK: - Inspector
@@ -372,7 +396,7 @@ final class ERDiagramSchemaEdits {
     // SC-15: a new column is a staged row of its table's Structure editor, selected there so the inspector edits it.
     func stageNewColumn(in table: String) async throws -> StructureEditingSession? {
         guard let manager = try await stagingManager(for: table), let session = sessions[CatalogName(table)] else { return nil }
-        manager.addNewColumn()
+        stage(on: table) { manager.addNewColumn() }
         guard let id = manager.workingColumns.last?.id else { return session }
         session.editor.definitionsDidChange()
         session.editor.reveal(section: .columns, entity: id)
@@ -381,7 +405,7 @@ final class ERDiagramSchemaEdits {
 
     func stageNewForeignKey(_ foreignKey: EditableForeignKeyDefinition, in table: String) async throws -> StructureEditingSession? {
         guard let manager = try await stagingManager(for: table), let session = sessions[CatalogName(table)] else { return nil }
-        manager.addForeignKey(foreignKey)
+        stage(on: table) { manager.addForeignKey(foreignKey) }
         session.editor.definitionsDidChange()
         session.editor.reveal(section: .foreignKeys, entity: foreignKey.id)
         return session
@@ -454,6 +478,11 @@ final class ERDiagramSchemaEdits {
     // so what is still staged is exactly what did not reach the database.
     func apply(coordinator: MainContentCoordinator?) async -> SaveResult {
         guard !isApplyingQueue else { return SaveResult(outcome: .refused, appliedTables: []) }
+        // A rename made in the inspector reaches the manager directly, so the staged-key check runs here too.
+        if let conflict = renamedColumnUnderStagedKey() {
+            AlertHelper.showError(conflict, title: String(localized: "Couldn't Apply Changes"), window: coordinator?.contentWindow)
+            return SaveResult(outcome: .refused, appliedTables: [])
+        }
         isApplyingQueue = true
         defer {
             isApplyingQueue = false

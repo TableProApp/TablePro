@@ -89,7 +89,7 @@ struct ResultChartView: View {
         .task(id: projectionKey) {
             await rebuild(for: projectionKey)
         }
-        .task(id: OptionsKey(configuration: configuration, columns: columns)) {
+        .task(id: OptionsKey(tabId: tabId, configuration: configuration, columns: columns)) {
             options?.show(configuration: configuration, columns: columns, resolved: resolved)
         }
         .onChange(of: shownProjection?.loadedRowCount) { _ in options?.show(projection: shownProjection) }
@@ -97,6 +97,7 @@ struct ResultChartView: View {
     }
 
     private struct OptionsKey: Equatable {
+        let tabId: UUID
         let configuration: ResultChartConfiguration
         let columns: [ResultChartColumn]
     }

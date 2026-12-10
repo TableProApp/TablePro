@@ -26,6 +26,8 @@ internal final class LiveMessageController: ObservableObject {
 
     let kind: PluginLiveMessageKind
     let request: PluginLiveSubscriptionRequest
+    // Where it subscribed, so listening again stays there whatever the sidebar browses since.
+    var scope: DatabaseScope?
 
     @Published private(set) var phase: Phase = .connecting
     @Published private(set) var shown: [LiveMessageEntry] = []

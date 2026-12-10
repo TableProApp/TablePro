@@ -5,7 +5,6 @@
 
 import Foundation
 import TableProPluginKit
-import TableProSQLGrammar
 
 // A trigger created, edited or dropped on the Structure view, waiting for Save with the table's other changes.
 struct StagedTriggerChange: Equatable, Identifiable, Sendable {
@@ -96,21 +95,8 @@ enum StagedTriggerChanges {
         staged.first { $0.originalName == trigger }
     }
 
-    private static let headerReach = 8
-
     // The name after CREATE [OR REPLACE] [CONSTRAINT] TRIGGER [IF NOT EXISTS], without a schema or quotes.
     static func name(in sql: String, databaseType: DatabaseType) -> String {
-        let code = SQLCodeProjection.code(of: sql, grammar: databaseType.lexicalGrammar, revealingExecutableComments: true)
-        let tokens = code.split { $0.isWhitespace || $0 == "(" || $0 == ";" }.map(String.init)
-        let skipped: Set<String> = ["OR", "REPLACE", "ALTER", "CONSTRAINT", "TEMP", "TEMPORARY", "DEFINER", "IF", "NOT", "EXISTS"]
-        for (index, token) in tokens.enumerated() where token.uppercased() == "CREATE" {
-            let header = tokens[(index + 1)...].prefix(headerReach)
-            guard let triggerIndex = header.firstIndex(where: { $0.uppercased() == "TRIGGER" }) else { continue }
-            guard let raw = tokens[(triggerIndex + 1)...].first(where: { !skipped.contains($0.uppercased()) }) else { break }
-            let last = raw.split(separator: ".").last.map(String.init) ?? raw
-            let unquoted = last.trimmingCharacters(in: CharacterSet(charactersIn: "\"`[]"))
-            if !unquoted.isEmpty { return unquoted }
-        }
-        return String(localized: "New Trigger")
+        TriggerStatementShape.name(in: sql) ?? String(localized: "New Trigger")
     }
 }

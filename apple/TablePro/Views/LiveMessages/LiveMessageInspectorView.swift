@@ -5,12 +5,26 @@
 
 import SwiftUI
 
-// Compared by identity, as the other inspector sources are.
+// The tab, not its controller: Listen Again gives the tab a new one.
 struct LiveMessageInspectorSource: Equatable {
-    let controller: LiveMessageController
+    let tabId: UUID
+}
 
-    static func == (lhs: LiveMessageInspectorSource, rhs: LiveMessageInspectorSource) -> Bool {
-        lhs.controller === rhs.controller
+struct LiveMessageTabInspector: View {
+    let tabId: UUID
+    @ObservedObject private var sessions = LiveMessageSessions.shared
+
+    var body: some View {
+        if let controller = sessions.controller(forTab: tabId) {
+            LiveMessageInspectorView(controller: controller)
+        } else {
+            UnavailableStateView(
+                String(localized: "No Message Selected"),
+                systemImage: "dot.radiowaves.left.and.right",
+                description: Text(String(localized: "Select a message to read its payload."))
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }
 

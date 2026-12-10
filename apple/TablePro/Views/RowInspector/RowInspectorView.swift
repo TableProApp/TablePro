@@ -49,7 +49,7 @@ internal struct RowInspectorView: View {
             } else if let chart = context.chart {
                 ResultChartInspectorView(model: chart.model)
             } else if let liveMessage = context.liveMessage {
-                LiveMessageInspectorView(controller: liveMessage.controller)
+                LiveMessageTabInspector(tabId: liveMessage.tabId)
             } else {
                 InspectorSubjectView(subject: context.subject)
                 if offeredRendering != nil {

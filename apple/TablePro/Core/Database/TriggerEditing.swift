@@ -83,7 +83,7 @@ enum TriggerStatementShape {
 
     // The timing and events of a trigger text not yet on the server, for its row in the list.
     static func timing(in sql: String) -> String {
-        let words = upperWords(sql)
+        let words = headerWords(sql)
         if let index = words.firstIndex(of: "INSTEAD"), words.indices.contains(index + 1), words[index + 1] == "OF" {
             return "INSTEAD OF"
         }
@@ -93,22 +93,133 @@ enum TriggerStatementShape {
     static func events(in sql: String) -> String {
         let events: Set<String> = ["INSERT", "UPDATE", "DELETE", "TRUNCATE"]
         var seen: [String] = []
-        for word in upperWords(sql).prefix(40) where events.contains(word) && !seen.contains(word) {
+        for word in headerWords(sql) where events.contains(word) && !seen.contains(word) {
             seen.append(word)
         }
         return seen.joined(separator: ", ")
     }
 
-    // Up to the first ON, where the header ends and the body could repeat the same words.
-    private static func upperWords(_ sql: String) -> [String] {
-        let words = sql.split { !($0.isLetter || $0.isNumber || $0 == "_") }.map { $0.uppercased() }
-        // The CREATE ... TRIGGER header, not a function's RETURNS trigger before it.
-        guard let triggerIndex = words.indices.first(where: { index in
-            words[index] == "TRIGGER" && words[max(0, index - 4)..<index].contains("CREATE")
-        }) else { return [] }
-        let header = words[triggerIndex...]
-        let end = header.firstIndex(of: "ON") ?? header.endIndex
-        return Array(header[..<end])
+    // The name after CREATE [OR REPLACE] [CONSTRAINT] TRIGGER [IF NOT EXISTS], unquoted and without its schema.
+    static func name(in sql: String) -> String? {
+        guard let header = header(in: sql), let raw = header.first(where: { !nameModifiers.contains($0.uppercased()) })
+        else { return nil }
+        let last = qualifiedParts(raw).last ?? raw
+        let name = unquoted(last)
+        return name.isEmpty ? nil : name
+    }
+
+    private static let createModifiers: Set<String> = [
+        "OR", "REPLACE", "ALTER", "CONSTRAINT", "TEMP", "TEMPORARY", "DEFINER", "CURRENT_USER", "="
+    ]
+    private static let nameModifiers: Set<String> = ["IF", "NOT", "EXISTS"]
+
+    // The tokens after the CREATE ... TRIGGER keywords, up to ON, so a function's RETURNS trigger before it and a body
+    // after it never count.
+    private static func header(in sql: String) -> [String]? {
+        let tokens = tokenize(sql)
+        for (index, token) in tokens.enumerated() where token.uppercased() == "CREATE" {
+            var cursor = index + 1
+            while cursor < tokens.count, createModifiers.contains(tokens[cursor].uppercased())
+                || tokens[cursor].hasPrefix("`") || tokens[cursor].contains("@") {
+                cursor += 1
+            }
+            guard cursor < tokens.count, tokens[cursor].uppercased() == "TRIGGER" else { continue }
+            let rest = tokens[(cursor + 1)...]
+            let end = rest.firstIndex { $0.uppercased() == "ON" } ?? rest.endIndex
+            return Array(rest[..<end])
+        }
+        return nil
+    }
+
+    private static func headerWords(_ sql: String) -> [String] {
+        (header(in: sql) ?? []).map { $0.uppercased() }
+    }
+
+    // Words and quoted identifiers, with comments and string literals left out.
+    private static func tokenize(_ sql: String) -> [String] {
+        var tokens: [String] = []
+        var current = ""
+        let iterator = Array(sql)
+        var index = 0
+        func flush() {
+            if !current.isEmpty { tokens.append(current) }
+            current = ""
+        }
+        while index < iterator.count {
+            let char = iterator[index]
+            let next: Character? = index + 1 < iterator.count ? iterator[index + 1] : nil
+            if char == "-", next == "-" {
+                flush()
+                while index < iterator.count, iterator[index] != "\n" { index += 1 }
+                continue
+            }
+            if char == "/", next == "*" {
+                flush()
+                index += 2
+                while index + 1 < iterator.count, !(iterator[index] == "*" && iterator[index + 1] == "/") { index += 1 }
+                index += 2
+                continue
+            }
+            if char == "'" {
+                flush()
+                index += 1
+                while index < iterator.count, iterator[index] != "'" { index += 1 }
+                index += 1
+                continue
+            }
+            if char == "\"" || char == "`" || char == "[" {
+                let close: Character = char == "[" ? "]" : char
+                current.append(char)
+                index += 1
+                while index < iterator.count, iterator[index] != close {
+                    current.append(iterator[index])
+                    index += 1
+                }
+                if index < iterator.count { current.append(close) }
+                index += 1
+                continue
+            }
+            if char.isWhitespace || char == "(" || char == ")" || char == ";" || char == "," {
+                flush()
+                index += 1
+                continue
+            }
+            current.append(char)
+            index += 1
+        }
+        flush()
+        return tokens
+    }
+
+    // "public"."orders" is two parts; a dot inside quotes is part of the name.
+    private static func qualifiedParts(_ token: String) -> [String] {
+        var parts: [String] = []
+        var current = ""
+        var quote: Character?
+        for char in token {
+            if let open = quote {
+                current.append(char)
+                if char == (open == "[" ? "]" : open) { quote = nil }
+            } else if char == "\"" || char == "`" || char == "[" {
+                quote = char
+                current.append(char)
+            } else if char == "." {
+                parts.append(current)
+                current = ""
+            } else {
+                current.append(char)
+            }
+        }
+        parts.append(current)
+        return parts
+    }
+
+    private static func unquoted(_ part: String) -> String {
+        guard let first = part.first, let last = part.last, part.count >= 2 else { return part }
+        switch (first, last) {
+        case ("\"", "\""), ("`", "`"), ("[", "]"): return String(part.dropFirst().dropLast())
+        default: return part
+        }
     }
 }
 

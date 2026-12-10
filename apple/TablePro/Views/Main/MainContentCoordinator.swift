@@ -902,6 +902,10 @@ final class MainContentCoordinator: ObservableObject {
     // Never from `onDisappear`: a workspace switch unparents panes the connection comes back to. Releases synchronously, not via deinit.
     // `endsTabSession` is false when only the session went: the workspace stays and reconnects into the same tab set.
     func teardown(endsTabSession: Bool = true) {
+        // A sheet awaited from a task may never have been shown; its task is answered as Cancel.
+        if case .awaited(let sheet) = activeSheet {
+            sheet.dismissed()
+        }
         // Once: a window close tears the coordinator down and then its workspace, and the provider hold is refcounted.
         let alreadyTornDown = _didTeardown.withLock { done in
             defer { done = true }

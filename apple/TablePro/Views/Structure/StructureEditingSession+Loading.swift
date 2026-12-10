@@ -59,7 +59,7 @@ internal extension StructureEditingSession {
     // A partial read still shows what it got, read-only, so a failed section never hides the ones that loaded.
     func adoptIfCurrent() {
         guard definitionsAreCurrent else {
-            if !changeManager.hasChanges { loadDefinitionsIntoManager() }
+            if !changeManager.hasDefinitionChanges { loadDefinitionsIntoManager() }
             return
         }
         hasLoaded = true
@@ -208,7 +208,7 @@ internal extension StructureEditingSession {
     }
 
     func adoptFetchedBaseline() {
-        guard !changeManager.hasChanges else {
+        guard !changeManager.hasDefinitionChanges else {
             markStructureStale()
             return
         }

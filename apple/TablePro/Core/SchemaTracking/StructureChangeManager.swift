@@ -16,7 +16,9 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
     @Published private(set) var pendingChanges: [SchemaChangeIdentifier: SchemaChange] = [:]
     private var changeOrder: [SchemaChangeIdentifier] = []
     @Published private(set) var validationErrors: [SchemaChangeIdentifier: String] = [:]
-    var hasChanges: Bool { !pendingChanges.isEmpty || holdsInvalidAutoIncrementEntry || !stagedTriggers.isEmpty }
+    var hasChanges: Bool { hasDefinitionChanges || !stagedTriggers.isEmpty }
+    // The table's own definitions: a staged trigger never stops them being read again, since Save runs it on its own.
+    var hasDefinitionChanges: Bool { !pendingChanges.isEmpty || holdsInvalidAutoIncrementEntry }
     // Triggers staged on the Structure view; Save runs them after the table's own changes.
     @Published private(set) var stagedTriggers: [StagedTriggerChange] = []
     @Published var reloadVersion: Int = 0

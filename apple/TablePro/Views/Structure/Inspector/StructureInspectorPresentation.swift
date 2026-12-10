@@ -114,7 +114,7 @@ struct StructureInspectorChoices: Equatable {
             case .sectionHeader(let title):
                 groups.append(ItemGroup(id: index, header: title, items: []))
             case .value(let title, let sql):
-                let subtitle = title.caseInsensitiveCompare(sql) == .orderedSame || sql.isEmpty ? nil : sql
+                let subtitle = title == sql || sql.isEmpty ? nil : sql
                 groups[groups.count - 1].items.append(Item(id: index, title: title, value: sql, subtitle: subtitle))
             case .clear(let title):
                 groups[groups.count - 1].items.append(Item(id: index, title: title, value: ""))

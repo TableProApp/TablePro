@@ -112,7 +112,8 @@ internal extension StructureEditingSession {
             triggerFailure = result.failure
         }
         // Written means something reached the database, so the staged edits it wrote are cleared and the table read again.
-        let written = outcome == .applied && (!hold.changes.isEmpty || unappliedTriggers.count < hold.triggers.count)
+        let triggersWrote = unappliedTriggers.count < hold.triggers.count || triggerFailure?.droppedDefinition != nil
+        let written = outcome == .applied && (!hold.changes.isEmpty || triggersWrote)
         let cleared = changeManager.releaseHold(hold, written: written, keepingTriggers: unappliedTriggers)
         if let alterFailure {
             await settle(alterFailure, coordinator: coordinator)
@@ -405,12 +406,9 @@ internal extension StructureEditingSession {
             )
         )
 
-        let triggerResult = hold.triggers.isEmpty ? nil : await applyStagedTriggers(hold.triggers)
-        let cleared = changeManager.releaseHold(hold, written: true, keepingTriggers: triggerResult?.unapplied ?? [])
+        // The review showed the rebuild script alone, so staged triggers wait for the next Save, which shows them.
+        let cleared = changeManager.releaseHold(hold, written: true, keepingTriggers: hold.triggers)
         isApplying = false
-        if let failure = triggerResult?.failure {
-            present(failure, coordinator: coordinator)
-        }
         coordinator?.followColumnChanges(hold.changes, table: tableName, schema: schemaName, database: databaseName)
         if cleared {
             markEveryTabStale()

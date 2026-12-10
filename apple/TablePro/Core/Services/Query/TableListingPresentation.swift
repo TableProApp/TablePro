@@ -51,12 +51,14 @@ internal enum TableListingPresentation {
     private static var otherTitles: [String: (String, Format)] {
         [
             "data_size": (String(localized: "Data"), .bytes),
+            "schema": (String(localized: "Schema"), .text),
+            "schema_name": (String(localized: "Schema"), .text),
             "charset": (String(localized: "Character Set"), .text),
             "collation": (String(localized: "Collation"), .text)
         ]
     }
 
-    internal static func columns(for raw: [String]) -> [Column] {
+    internal static func columns(for raw: [String], keepsSchema: Bool = false) -> [Column] {
         let lowered = raw.map { $0.lowercased() }
         var used = Set<Int>()
         var result: [Column] = []
@@ -67,20 +69,24 @@ internal enum TableListingPresentation {
             used.insert(index)
             result.append(Column(title: entry.title, source: index, format: entry.format))
         }
-        for index in raw.indices where !used.contains(index) && !dropped.contains(lowered[index]) {
+        for index in raw.indices where !used.contains(index) && (keepsSchema || !dropped.contains(lowered[index])) {
             let other = otherTitles[lowered[index]]
             result.append(Column(title: other?.0 ?? raw[index], source: index, format: other?.1 ?? .text))
         }
         return result
     }
 
+    // A driver that lists every schema at once (SQL Server) keeps the column, or two orders tables read the same.
     internal static func present(_ raw: TableRows) -> Result {
-        let columns = columns(for: raw.columns)
+        let schemaIndex = raw.columns.firstIndex { dropped.contains($0.lowercased()) }
+        // Read through the rows' own reader: a fetched result keeps its values in the columnar store.
+        let schemas = Set(raw.rows.indices.compactMap { index in schemaIndex.map { raw.value(at: index, column: $0).asText ?? "" } })
+        let columns = columns(for: raw.columns, keepsSchema: schemas.count > 1)
         var rows = ContiguousArray<Row>()
         rows.reserveCapacity(raw.rows.count)
         var keys: [RowID: [Double?]] = [:]
-        for row in raw.rows {
-            let values = columns.map { row[$0.source] }
+        for (index, row) in raw.rows.enumerated() {
+            let values = columns.map { raw.value(at: index, column: $0.source) }
             rows.append(Row(id: row.id, values: ContiguousArray(zip(values, columns).map { format($0, as: $1.format) })))
             keys[row.id] = zip(values, columns).map { value, column in
                 column.format == .count || column.format == .bytes ? number(value) : nil

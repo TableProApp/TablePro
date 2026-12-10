@@ -179,7 +179,7 @@ internal final class StructureEditingSession: ObservableObject {
     internal private(set) var owesRefetch = false
 
     internal func markStructureStale() {
-        guard !changeManager.hasChanges else {
+        guard !changeManager.hasDefinitionChanges else {
             owesRefetch = true
             return
         }
@@ -189,7 +189,7 @@ internal final class StructureEditingSession: ObservableObject {
 
     @discardableResult
     internal func settleOwedRefetch() -> Bool {
-        guard owesRefetch, !changeManager.hasChanges else { return false }
+        guard owesRefetch, !changeManager.hasDefinitionChanges else { return false }
         markStructureStale()
         return true
     }

@@ -572,11 +572,8 @@ struct ERDiagramSchemaEditsTests {
         )
         viewModel.coordinator = coordinator
         coordinator.erDiagramModels[tab.id] = viewModel
-        var column = EditableColumnDefinition.placeholder()
-        column.name = "notes"
-        column.dataType = "text"
-
-        viewModel.stageColumn(column, in: "customers")
+        // Add Column stages its row once the table's baseline loads, and the inspector names it.
+        viewModel.addColumn(to: "customers")
 
         #expect(!viewModel.hasStagedEdits)
         #expect(coordinator.hasUnsavedWork(in: tab))

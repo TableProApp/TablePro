@@ -279,37 +279,45 @@ struct TriggerDetailView: View {
                     primaryMinimum: 120,
                     secondaryMinimum: 180
                 ) {
-                    TriggerListPane(
-                        triggers: list.triggers,
-                        databaseType: connection.type,
-                        state: state,
-                        changes: list.changes,
-                        onOpen: canEdit ? { _ in editSelected(list) } : nil
-                    )
+                    // Under the list it adds to and removes from, as Columns has its + and - under its grid.
+                    VStack(spacing: 0) {
+                        TriggerListPane(
+                            triggers: list.triggers,
+                            databaseType: connection.type,
+                            state: state,
+                            changes: list.changes,
+                            onOpen: canEdit ? { _ in editSelected() } : nil
+                        )
+                        if canEdit { listBar(list) }
+                    }
                 } secondary: {
                     TriggerDetailPane(triggers: list.triggers, state: state, databaseType: connection.type)
                         .environment(\.shownCodeTabId, shownCodeTabId)
                 }
             }
-            if canEdit {
-                ListBar {
-                    AddRemoveControlGroup(
-                        addLabel: String(localized: "New Trigger"),
-                        removeLabel: String(localized: "Drop Trigger"),
-                        canAdd: !changeManager.isHeldForSave,
-                        canRemove: canDrop(list),
-                        addIdentifier: "structure-triggers-add",
-                        removeIdentifier: "structure-triggers-remove",
-                        onAdd: newTrigger,
-                        onRemove: { dropSelected(list) }
-                    )
-                }
+            if canEdit, list.triggers.isEmpty {
+                listBar(list)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { state.ensureSelection(list.triggers) }
         .onChange(of: list.triggers) { newTriggers in state.ensureSelection(newTriggers) }
         .sheet(item: $editorSheet, content: makeEditorSheet(for:))
+    }
+
+    private func listBar(_ list: TriggerStagedList) -> some View {
+        ListBar {
+            AddRemoveControlGroup(
+                addLabel: String(localized: "New Trigger"),
+                removeLabel: String(localized: "Drop Trigger"),
+                canAdd: !changeManager.isHeldForSave,
+                canRemove: canDrop(list),
+                addIdentifier: "structure-triggers-add",
+                removeIdentifier: "structure-triggers-remove",
+                onAdd: newTrigger,
+                onRemove: dropSelected
+            )
+        }
     }
 
     private func canDrop(_ list: TriggerStagedList) -> Bool {
@@ -366,7 +374,9 @@ struct TriggerDetailView: View {
         }
     }
 
-    private func editSelected(_ list: TriggerStagedList) {
+    // Read when pressed, not captured: the grid keeps the closure it was loaded with while the staged text moves on.
+    private func editSelected() {
+        let list = staged
         guard let target = state.actionTarget(list.triggers), list.changes[target.id] != .removed else { return }
         if let entry = list.entries[target.id] {
             let mode: TriggerEditorView.Mode = entry.kind == .create && list.changes[target.id] == .added
@@ -398,7 +408,8 @@ struct TriggerDetailView: View {
         }
     }
 
-    private func dropSelected(_ list: TriggerStagedList) {
+    private func dropSelected() {
+        let list = staged
         guard canDrop(list), let target = state.actionTarget(list.triggers) else { return }
         let entry = list.entries[target.id]
         let current = changeManager.stagedTriggers
