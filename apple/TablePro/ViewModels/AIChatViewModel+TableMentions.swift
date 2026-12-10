@@ -29,23 +29,31 @@ struct TableMentionIndex: Sendable {
         TableMentionIndex(tables: tables)
     }
 
-    // The names are already sorted, so the first `limit` matches are the ones a full sort would keep.
+    // Prefix matches first, shortest first so "@ord" offers orders before order_items, then matches at a word start,
+    // then any substring, in name order: an alphabetical list put order_items and order_totals above orders.
     func names(matching query: String, limit: Int) -> [String] {
         guard limit > 0 else { return [] }
         guard !query.isEmpty else { return Array(names.prefix(limit)) }
         let needle = Self.asciiFolded(query)
-        var matches: [String] = []
+        var prefixed: [String] = []
+        var later: [[String]] = [[], []]
         for offset in names.indices {
-            let isMatch = if let needle, let haystack = foldedNames[offset] {
-                Self.contains(haystack, needle)
+            let rank = if let needle, let haystack = foldedNames[offset] {
+                Self.rank(haystack, needle)
             } else {
-                names[offset].localizedCaseInsensitiveContains(query)
+                MentionRank.rank(names[offset], query: query)
             }
-            guard isMatch else { continue }
-            matches.append(names[offset])
-            if matches.count == limit { break }
+            switch rank {
+            case 0?: prefixed.append(names[offset])
+            case let tier? where later[tier - 1].count < limit: later[tier - 1].append(names[offset])
+            default: continue
+            }
         }
-        return matches
+        // A stable sort keeps name order among names of one length.
+        let shortestFirst = prefixed.enumerated()
+            .sorted { ($0.element.count, $0.offset) < ($1.element.count, $1.offset) }
+            .map(\.element)
+        return Array((shortestFirst + later.joined()).prefix(limit))
     }
 
     // Only ASCII folds one character for one; `ß` folds to `ss` and a byte search would match `weis`.
@@ -55,17 +63,43 @@ struct TableMentionIndex: Sendable {
         return folded.allSatisfy { $0 < 0x80 } ? folded : nil
     }
 
-    private static func contains(_ haystack: [UInt8], _ needle: [UInt8]) -> Bool {
-        guard let first = needle.first else { return true }
-        guard needle.count <= haystack.count else { return false }
+    private static func rank(_ haystack: [UInt8], _ needle: [UInt8]) -> Int? {
+        guard let first = needle.first else { return 0 }
+        guard needle.count <= haystack.count else { return nil }
+        var best: Int?
         for start in 0...(haystack.count - needle.count) where haystack[start] == first {
             var matched = 1
             while matched < needle.count, haystack[start + matched] == needle[matched] {
                 matched += 1
             }
-            if matched == needle.count { return true }
+            guard matched == needle.count else { continue }
+            if start == 0 { return 0 }
+            if MentionRank.separators.contains(haystack[start - 1]) { return 1 }
+            best = 2
         }
-        return false
+        return best
+    }
+}
+
+// The tier a name falls in for a typed query: 0 prefix, 1 word start, 2 substring, nil no match.
+enum MentionRank {
+    static let separators: Set<UInt8> = Set("_ .-$".utf8)
+
+    static func rank(_ name: String, query: String) -> Int? {
+        guard !query.isEmpty else { return 0 }
+        let options: String.CompareOptions = [.caseInsensitive]
+        guard let first = name.range(of: query, options: options, locale: .current) else { return nil }
+        if first.lowerBound == name.startIndex { return 0 }
+        var searchStart = name.startIndex
+        while let match = name.range(of: query, options: options, range: searchStart..<name.endIndex, locale: .current) {
+            if match.lowerBound > name.startIndex,
+               let scalar = name[name.index(before: match.lowerBound)].asciiValue,
+               separators.contains(scalar) {
+                return 1
+            }
+            searchStart = name.index(after: match.lowerBound)
+        }
+        return 2
     }
 }
 

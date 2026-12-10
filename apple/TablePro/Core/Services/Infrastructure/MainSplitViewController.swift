@@ -855,7 +855,8 @@ internal final class MainSplitViewController: NSSplitViewController {
             TrailingPaneUnavailableView(
                 surface: .inspector,
                 reason: .forPane(workspace.resolvedPane),
-                paneState: workspace.trailingPaneState
+                paneState: workspace.trailingPaneState,
+                onConnect: connectAction(for: workspace)
             )
         }
     }
@@ -874,7 +875,8 @@ internal final class MainSplitViewController: NSSplitViewController {
             TrailingPaneUnavailableView(
                 surface: .assistant,
                 reason: .forPane(workspace.resolvedPane),
-                paneState: workspace.trailingPaneState
+                paneState: workspace.trailingPaneState,
+                onConnect: connectAction(for: workspace)
             )
         }
     }
@@ -883,6 +885,13 @@ internal final class MainSplitViewController: NSSplitViewController {
         guard let selected = workspaces.selected else { return }
         selected.panes.inspector.rootView = AnyView(buildInspectorView(for: selected).onSplitItem())
         selected.panes.assistant.rootView = AnyView(buildAssistantView(for: selected).onSplitItem())
+    }
+
+    // The window's own reconnect, offered only while the connection is down rather than dialing.
+    private func connectAction(for workspace: ConnectionWorkspace) -> (() -> Void)? {
+        guard workspace.resolvedPane != .connecting else { return nil }
+        let connectionId = workspace.connectionId
+        return { [weak self] in self?.reconnectWorkspace(connectionId) }
     }
 
     // MARK: - Session Bindings

@@ -19,15 +19,18 @@ internal struct TrailingPaneUnavailableView: View {
     private let surface: TrailingPaneSurface
     private let reason: Reason
     private let paneState: TrailingPaneState?
+    private let onConnect: (() -> Void)?
 
     internal init(
         surface: TrailingPaneSurface,
         reason: Reason,
-        paneState: TrailingPaneState?
+        paneState: TrailingPaneState?,
+        onConnect: (() -> Void)? = nil
     ) {
         self.surface = surface
         self.reason = reason
         self.paneState = paneState
+        self.onConnect = onConnect
     }
 
     internal var body: some View {
@@ -52,11 +55,17 @@ internal struct TrailingPaneUnavailableView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                UnavailableStateView(
-                    title,
-                    systemImage: systemImage,
-                    description: Text(description)
-                )
+                // The window's own reconnect, so the pane offers its next step (design.md: every unavailable state).
+                UnavailableStateView {
+                    Label(title, systemImage: systemImage)
+                } description: {
+                    Text(description)
+                } actions: {
+                    if let onConnect {
+                        Button(String(localized: "Connect"), action: onConnect)
+                            .secondaryActionStyle()
+                    }
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }

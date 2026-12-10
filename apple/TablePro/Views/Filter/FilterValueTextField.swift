@@ -881,7 +881,7 @@ struct FilterValueTextField: NSViewRepresentable {
 
     // The window retargets Edit > Undo to the browse history (MainSplitViewController.undo). This editor is
     // first responder while the field is edited, so its own undo:/redo: take ⌘Z and ⇧⌘Z first, scoped to
-    // the field; ChatComposerNSTextView does the same. The session manager is cleared on end-editing, as a
+    // the field; ChatComposerFieldEditor does the same. The session manager is cleared on end-editing, as a
     // typing action recorded against text AppKit empties would raise on undo (measured in ValueTextField).
     final class FilterFieldEditor: NSTextView {
         var autoPairsBrackets = false

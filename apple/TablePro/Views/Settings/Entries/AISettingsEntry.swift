@@ -35,9 +35,11 @@ internal struct AISettingsPageEntry: View {
         case .page(.mcpApprovals):
             MCPApprovalsPage(context: context, model: mcpModel)
         case .page(.mcpTokens):
-            MCPTokenListView(model: mcpModel) {
-                context.settings.mcpSlice.value.port
-            }
+            MCPTokenListView(
+                model: mcpModel,
+                configuredPort: { context.settings.mcpSlice.value.port },
+                turnOnServer: { context.settings.mcpSlice.value.enabled = true }
+            )
         case .page(.mcpOutsideServers):
             MCPOutsideServersPage()
         case .aiProvider(let id):

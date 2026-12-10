@@ -27,11 +27,15 @@ struct AIChatTranscriptView: View {
                     VStack(spacing: 0) {
                         LazyVStack(spacing: 0) {
                             ForEach(rows) { row in
-                                messageView(for: row.message)
+                                messageView(for: row)
                                     .padding(.top, row.followsReply ? 20 : 4)
                                     .padding(.bottom, 4)
                                     .id(row.message.id)
                             }
+                        }
+                        if let failure {
+                            AIChatFailureRow(failure: failure)
+                                .padding(.top, 4)
                         }
                         bottomEdge(scrollToBottom: { proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom) })
                     }
@@ -130,11 +134,17 @@ struct AIChatTranscriptView: View {
         isPinned = true
     }
 
-    private func messageView(for message: ChatTurn) -> some View {
+    // One failure, said once, where it happened: the bar over the composer said it a second time.
+    private var failure: AIChatFailure? {
+        AIChatFailure(viewModel: viewModel)
+    }
+
+    private func messageView(for row: ChatTranscriptRow) -> some View {
+        let message = row.message
         let isPausedHere = shouldShowContinue(for: message)
         return AIChatMessageView(
             message: message,
-            onRetry: shouldShowRetry(for: message) ? { viewModel.retry() } : nil,
+            endsReply: row.endsReply,
             onRegenerate: shouldShowRegenerate(for: message) ? { viewModel.regenerate() } : nil,
             onEdit: message.role == .user && !viewModel.isStreaming ? { viewModel.editMessage(message) } : nil,
             onContinue: isPausedHere ? { viewModel.continueToolLoop() } : nil,
@@ -142,13 +152,6 @@ struct AIChatTranscriptView: View {
             pausedToolCallCount: isPausedHere ? viewModel.toolLimitPauseCount : nil
         )
         .equatable()
-    }
-
-    private func shouldShowRetry(for message: ChatTurn) -> Bool {
-        message.role == .user
-            && message.id == viewModel.messages.last?.id
-            && viewModel.lastMessageFailed
-            && viewModel.canRetryLastFailure
     }
 
     private func shouldShowContinue(for message: ChatTurn) -> Bool {
@@ -168,6 +171,8 @@ struct AIChatTranscriptView: View {
 struct ChatTranscriptRow: Identifiable {
     let message: ChatTurn
     let followsReply: Bool
+    // A tool round trip splits one reply over several assistant turns; only the last carries the reply's actions.
+    var endsReply = true
 
     var id: UUID { message.id }
 
@@ -177,6 +182,9 @@ struct ChatTranscriptRow: Identifiable {
         rows.reserveCapacity(messages.count)
         for message in messages where isVisible(message) {
             let followsReply = message.role == .user && rows.last?.message.role == .assistant
+            if message.role == .assistant, let last = rows.indices.last, rows[last].message.role == .assistant {
+                rows[last].endsReply = false
+            }
             rows.append(ChatTranscriptRow(message: message, followsReply: followsReply))
         }
         return rows

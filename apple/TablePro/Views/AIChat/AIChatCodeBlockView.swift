@@ -3,44 +3,46 @@ import SwiftUI
 import TableProGrammars
 import TableProTheme
 
-/// A fenced code block in a chat reply: selectable text in the editor's font and colors, as tall as its code.
-///
-/// It holds no scroll view of its own. The HIG asks not to nest a scroll view inside another of the same
-/// orientation, and an inner one that cannot show all its code takes the transcript's scroll whenever the pointer
-/// crosses it.
+// No scroll view of its own: an inner one in the transcript's vertical scroll takes the scroll whenever the pointer
+// crosses it (HIG Scroll views).
 struct AIChatCodeBlockView: View, Equatable {
     @ObservedObject private var themeEngine = ThemeEngine.shared
     let code: String
     let language: String?
-    /// False while the block is the end of a reply still arriving. It shows plain editor text until then, so a
-    /// half-written block is not reparsed and recolored on every flush.
+    // Plain text while the reply is still arriving, so a half-written block is not recolored on every flush.
     var isSettled: Bool = true
+    // A statement an approval card shows runs from the card, so it offers no Insert.
+    var offersInsert = true
 
     static func == (lhs: AIChatCodeBlockView, rhs: AIChatCodeBlockView) -> Bool {
         lhs.code == rhs.code
             && lhs.language == rhs.language
             && lhs.isSettled == rhs.isSettled
+            && lhs.offersInsert == rhs.offersInsert
     }
 
     @State private var highlighted: (key: String, text: AttributedString)?
     @Environment(\.commandActions) private var actions
 
+    // Content, not a card: the code on the editor's color, its language and actions in a plain row above it.
     var body: some View {
         let resolvedLanguage = Self.resolvedLanguage(hint: language, code: code)
         let codeLanguage = Self.codeLanguage(for: resolvedLanguage)
-        GroupBox {
+        VStack(alignment: .leading, spacing: 2) {
+            header(
+                resolvedLanguage: resolvedLanguage,
+                isInsertable: offersInsert && codeLanguage.id != CodeLanguage.default.id
+            )
             codeText(language: codeLanguage)
-        } label: {
-            header(resolvedLanguage: resolvedLanguage, isInsertable: codeLanguage.id != CodeLanguage.default.id)
         }
-        .groupBoxStyle(CodeBlockGroupBoxStyle())
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func header(resolvedLanguage: String?, isInsertable: Bool) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             if let resolvedLanguage {
-                Text(resolvedLanguage.uppercased())
-                    .font(.caption2)
+                Text(Self.languageName(resolvedLanguage))
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -52,29 +54,32 @@ struct AIChatCodeBlockView: View, Equatable {
                 AccessibilityAnnouncement.post(String(localized: "Copied to clipboard"))
             } label: {
                 Label(String(localized: "Copy"), systemImage: "doc.on.doc")
-                .font(.caption2)
-                .lineLimit(1)
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .fixedSize()
+            .help(String(localized: "Copy"))
 
             if isInsertable {
                 Button {
                     actions?.insertQueryFromAI(code)
                 } label: {
                     Label(String(localized: "Insert"), systemImage: "square.and.pencil")
-                        .font(.caption2)
-                        .lineLimit(1)
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .fixedSize()
                 .disabled(actions == nil)
                 .help(actions == nil
                     ? String(localized: "Open a connection to insert")
                     : String(localized: "Insert into editor"))
             }
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+    }
+
+    private static func languageName(_ language: String) -> String {
+        switch language.lowercased() {
+        case "sql": "SQL"
+        case "javascript", "js": "JavaScript"
+        case "json": "JSON"
+        default: language
         }
     }
 
@@ -93,7 +98,7 @@ struct AIChatCodeBlockView: View, Equatable {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(8)
-            .themeBackground(.editorBackground, native: Color(nsColor: .textBackgroundColor))
+            .codeWellBackground()
             .task(id: key) {
                 guard let key, marked == nil else { return }
                 let text = await CodeBlockHighlighter.highlightedCode(
@@ -114,7 +119,7 @@ struct AIChatCodeBlockView: View, Equatable {
         return detectLanguage(from: code)
     }
 
-    /// Reads only up to the first line that is not blank or a comment, so a long block costs no more than a short one.
+    // Reads only up to the first statement line, so a long block costs no more than a short one.
     nonisolated static func detectLanguage(from code: String) -> String? {
         var firstStatement: String?
         code.enumerateLines { line, stop in
@@ -152,26 +157,5 @@ struct AIChatCodeBlockView: View, Equatable {
         default:
             return .default
         }
-    }
-}
-
-private struct CodeBlockGroupBoxStyle: GroupBoxStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            configuration.label
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-
-            Divider()
-
-            configuration.content
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
-        )
     }
 }

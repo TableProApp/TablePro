@@ -54,7 +54,8 @@ struct AIChatTranscriptFollowTests {
         }
         let scroll = try #require(found)
 
-        for line in 1...40 {
+        // At this width 40 of these lines measured 749 pt, under twice the pane.
+        for line in 1...60 {
             reply.appendText("\nLine \(line) of a reply that keeps streaming in.")
             window.layoutIfNeeded()
         }

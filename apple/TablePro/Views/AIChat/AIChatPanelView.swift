@@ -12,7 +12,6 @@ struct AIChatPanelView: View {
     @ObservedObject var viewModel: AIChatViewModel
     @ObservedObject private var aiSettings = AppSettingsManager.shared.aiSlice
     @ObservedObject private var copilotService = CopilotService.shared
-    @StateObject private var mentionState = MentionPopoverState()
 
     private var hasConfiguredProvider: Bool {
         aiSettings.value.hasActiveProvider
@@ -35,27 +34,27 @@ struct AIChatPanelView: View {
     var body: some View {
         VStack(spacing: 0) {
             if !hasConfiguredProvider && viewModel.messages.isEmpty {
-                noProviderState
+                setUpState
             } else if viewModel.messages.isEmpty {
-                emptyState
+                if let failure = AIChatFailure(viewModel: viewModel) {
+                    failedState(failure)
+                } else {
+                    emptyState
+                }
             } else {
                 AIChatTranscriptView(viewModel: viewModel)
-            }
-
-            if let error = viewModel.errorMessage {
-                Divider()
-                errorBanner(error)
             }
 
             if hasConfiguredProvider {
                 inputArea
             } else if !viewModel.messages.isEmpty {
-                noProviderFooter
+                setUpNotice
             }
         }
         .environment(\.chatPrimaryPendingToolUseId, primaryPendingToolUseId)
         .environment(\.chatApprovalConnectionName, connection.name)
         .environment(\.chatApprovalSessionId, viewModel.sessionId)
+        .environmentObject(viewModel)
         .onAppear {
             viewModel.connection = connection
             viewModel.trackTableMentions()
@@ -73,104 +72,141 @@ struct AIChatPanelView: View {
         .task(id: connection.id) {
             await viewModel.loadSavedQueries()
         }
-        .alert(
-            String(localized: "Allow AI Access"),
-            isPresented: $viewModel.showAIAccessConfirmation
-        ) {
-            Button(String(localized: "Allow")) {
-                viewModel.confirmAIAccess()
+        .messageAlert(aiAccessRequest)
+    }
+
+    // MARK: - Allow AI Access
+
+    private var aiAccessRequest: Binding<MessageAlertRequest?> {
+        Binding(
+            get: {
+                guard viewModel.showAIAccessConfirmation else { return nil }
+                let content = AIAccessPrompt.content(connectionName: connection.name, providerName: sendingProviderName)
+                return MessageAlertRequest(
+                    id: AIAccessPrompt.requestId,
+                    content: content,
+                    failure: nil,
+                    respond: { [viewModel] result in
+                        switch AIAccessPrompt.answer(to: result) {
+                        case .allow(let remember): viewModel.confirmAIAccess(remember: remember)
+                        case .deny(let remember): viewModel.denyAIAccess(remember: remember)
+                        }
+                    },
+                    perform: { _ in }
+                )
+            },
+            set: { request in
+                if request == nil { viewModel.showAIAccessConfirmation = false }
             }
-            Button(String(localized: "Don't Allow"), role: .cancel) {
-                viewModel.denyAIAccess()
+        )
+    }
+
+    private var sendingProviderName: String? {
+        let settings = aiSettings.value
+        let providerId = viewModel.selectedProviderId ?? settings.activeProviderID
+        return settings.providers.first { $0.id == providerId }?.displayName
+    }
+
+    // MARK: - States
+
+    // A new conversation offers prompts built from this connection's tables (HIG Generative AI, curated suggestions).
+    private var emptyState: some View {
+        UnavailableStateView {
+            Label(
+                String(format: String(localized: "Ask About “%@”"), connection.name),
+                systemImage: "sparkles"
+            )
+        } description: {
+            Text(String(localized: "Answers can be wrong. Check a query before you run it."))
+        } actions: {
+            VStack(spacing: 8) {
+                ForEach(AssistantSuggestions.prompts(tables: viewModel.tableMentions.names), id: \.self) { prompt in
+                    Button {
+                        viewModel.inputText = prompt
+                        viewModel.composerDraft.focusRequest &+= 1
+                    } label: {
+                        Text(prompt)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .secondaryActionStyle()
+                    .flexibleButtonSizing()
+                    .help(String(localized: "Put this question in the message field"))
+                }
             }
-        } message: {
-            Text(String(localized: "Your database schema and query data will be sent to the AI provider for analysis. Allow for this connection?"))
+            .frame(maxWidth: 320)
         }
     }
 
-    private var emptyState: some View {
-        StatePane(.empty(PaneState.Empty(
-            title: String(localized: "Ask AI about your database"),
-            message: String(localized: "AI responses may be inaccurate"),
-            systemImage: "sparkles"
-        )))
-    }
+    private static let setUpTitle = String(localized: "Set Up the Assistant")
+    private static let setUpDetail = String(localized: "Choose a provider in Settings to start.")
 
-    // The empty pane and the footer under a transcript say the same thing.
-    private static let noProviderTitle = String(localized: "No AI Provider")
-    private static let noProviderDetail = String(localized: "Choose an AI provider in Settings to chat.")
-
-    // A transcript outlives the provider that wrote it, so the pane keeps it read-only with a way back.
-    private var noProviderFooter: some View {
-        NoticeBar(
-            severity: .warning,
-            message: Self.noProviderTitle,
-            detail: Self.noProviderDetail,
-            actions: (viewModel.isStreaming
-                ? [PaneAction(String(localized: "Stop Generating")) { viewModel.cancelStream() }]
-                : []) + [PaneAction(String(localized: "Settings…")) { WindowOpener.shared.openSettings(tab: .ai) }]
-        )
-        .frame(maxWidth: .infinity)
-    }
-
-    private var noProviderState: some View {
+    private var setUpState: some View {
         StatePane(.unavailable(PaneState.Unavailable(
-            title: Self.noProviderTitle,
-            message: Self.noProviderDetail,
+            title: Self.setUpTitle,
+            message: Self.setUpDetail,
             systemImage: "sparkles",
-            action: PaneAction(String(localized: "Settings…")) {
+            action: PaneAction(String(localized: "Open Settings")) {
                 WindowOpener.shared.openSettings(tab: .ai)
             }
         )))
     }
 
-    private func errorBanner(_ message: String) -> some View {
-        var actions: [PaneAction] = []
-        if viewModel.onDeviceRefusal != nil, let provider = viewModel.fallbackProviderName {
-            actions.append(PaneAction(String(format: String(localized: "Send to %@"), provider)) {
-                viewModel.sendRefusedTurnToProvider()
-            })
-        }
-        return NoticeBar(
-            severity: .error,
-            message: String(localized: "The Assistant Couldn’t Answer"),
-            detail: message,
-            actions: actions,
-            detailLineLimit: 3,
-            onDismiss: { viewModel.clearError() }
+    // A transcript outlives the provider that wrote it, so the pane keeps it readable with a way back.
+    private var setUpNotice: some View {
+        NoticeBar(
+            severity: .warning,
+            message: Self.setUpTitle,
+            detail: Self.setUpDetail,
+            actions: (viewModel.isStreaming
+                ? [PaneAction(String(localized: "Stop Generating")) { viewModel.cancelStream() }]
+                : []) + [PaneAction(String(localized: "Open Settings")) { WindowOpener.shared.openSettings(tab: .ai) }]
         )
         .frame(maxWidth: .infinity)
     }
 
+    private func failedState(_ failure: AIChatFailure) -> some View {
+        AIChatFailureState(failure: failure)
+    }
+
+    // MARK: - Composer
+
     private var inputArea: some View {
-        VStack(spacing: 0) {
-            Divider()
-            VStack(alignment: .leading, spacing: 6) {
-                AIChatContextChipStrip(
-                    items: viewModel.attachedContext,
-                    onRemove: { viewModel.detach($0) }
-                )
-
-                if !viewModel.attachedImages.isEmpty {
-                    composerImageChipStrip
-                }
-
-                let acceptsImages = viewModel.activeProviderSupportsImages
-                ChatComposerDraftReader(draft: viewModel.composerDraft) { text in
-                    composer(text: text, acceptsImages: acceptsImages)
-                }
-
-                HStack(alignment: .center, spacing: 8) {
-                    mentionMenu
-                    slashCommandMenu
-                    permissionMenu
-                    modelPicker
-                    Spacer(minLength: 0)
-                    sendOrStopButton
-                }
+        VStack(alignment: .leading, spacing: 6) {
+            if !viewModel.attachedContext.isEmpty {
+                AIChatContextTokens(items: viewModel.attachedContext) { viewModel.detach($0) }
             }
-            .frame(maxWidth: .infinity)
-            .padding(8)
+
+            if !viewModel.attachedImages.isEmpty {
+                composerImageChipStrip
+            }
+
+            let acceptsImages = viewModel.activeProviderSupportsImages
+            ChatComposerDraftReader(draft: viewModel.composerDraft) { text in
+                composer(text: text, acceptsImages: acceptsImages)
+            }
+
+            // The narrow pane drops the menus' words before it drops a control; help and VoiceOver keep the names.
+            ViewThatFits(in: .horizontal) {
+                controlsRow(compact: false)
+                controlsRow(compact: true)
+            }
+            .controlSize(.small)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(8)
+    }
+
+    private func controlsRow(compact: Bool) -> some View {
+        HStack(alignment: .center, spacing: 4) {
+            mentionMenu
+            slashCommandMenu
+            permissionMenu(compact: compact)
+            modelPicker(compact: compact)
+            Spacer(minLength: 4)
+            sendOrStopButton
         }
     }
 
@@ -179,12 +215,9 @@ struct AIChatPanelView: View {
         ChatComposerView(
             text: text,
             placeholder: String(localized: "Ask about your database…"),
-            minLines: 1,
             maxLines: 5,
-            mentionState: mentionState,
-            onTextChange: { text, caret in
-                updateMentionState(text: text, caret: caret)
-            },
+            focusRequest: viewModel.composerDraft.focusRequest,
+            mentionCandidates: { mentionCandidates(forQuery: $0) },
             onSubmit: {
                 updateContext()
                 viewModel.sendMessage()
@@ -205,7 +238,7 @@ struct AIChatPanelView: View {
     }
 
     private var composerImageChipStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(Array(viewModel.attachedImages.enumerated()), id: \.offset) { index, image in
                     AIChatComposerImageChip(input: image) {
@@ -213,12 +246,12 @@ struct AIChatPanelView: View {
                     }
                 }
             }
-            .padding(.horizontal, 2)
+            .padding(.vertical, 2)
         }
     }
 
     // This conversation's level. The footnotes say what it allows and whether Safe Mode holds it back here.
-    private var permissionMenu: some View {
+    private func permissionMenu(compact: Bool) -> some View {
         let level = viewModel.permission
         let cap = level.safeModeCap(liveSafeModeLevel)
         return Menu {
@@ -236,13 +269,9 @@ struct AIChatPanelView: View {
                 Text(cap)
             }
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: level.symbolName)
-                Text(level.displayName)
-                    .lineLimit(1)
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            Label(level.displayName, systemImage: level.symbolName)
+                .labelStyle(.adaptive(iconOnly: compact))
+                .lineLimit(1)
         }
         .menuStyle(.button)
         .buttonStyle(.borderless)
@@ -263,18 +292,18 @@ struct AIChatPanelView: View {
         DatabaseManager.shared.activeSessions[connection.id]?.safeModeLevel ?? connection.safeModeLevel
     }
 
+    // System buttons through the action styles; Stop is not red, as Xcode's assistant names the pair Submit and Stop.
     @ViewBuilder
     private var sendOrStopButton: some View {
         if viewModel.isStreaming {
             Button {
                 viewModel.cancelStream()
             } label: {
-                Image(systemName: "stop.circle.fill")
-                    .foregroundStyle(.red)
+                Label(String(localized: "Stop Generating"), systemImage: "stop.fill")
+                    .labelStyle(.iconOnly)
             }
-            .buttonStyle(.plain)
+            .secondaryActionStyle()
             .help(String(localized: "Stop Generating"))
-            .accessibilityLabel(String(localized: "Stop Generating"))
         } else {
             ChatComposerDraftReader(draft: viewModel.composerDraft) { text in
                 let isEmpty = text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -282,20 +311,20 @@ struct AIChatPanelView: View {
                     updateContext()
                     viewModel.sendMessage()
                 } label: {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .foregroundStyle(isEmpty ? .secondary : Color.accentColor)
+                    Label(String(localized: "Send Message"), systemImage: "arrow.up")
+                        .labelStyle(.iconOnly)
                 }
-                .buttonStyle(.plain)
+                .primaryActionStyle()
                 .disabled(isEmpty)
                 .help(String(localized: "Send Message"))
-                .accessibilityLabel(String(localized: "Send Message"))
             }
         }
     }
 
-    // No frame and no .fixedSize(): a 44-character model name held a fixed-size button at 339 pt, 85 pt past a 240 pt pane (macOS 27).
+    // A 44-character model name made a 339 pt button, 85 pt past a 240 pt pane (macOS 27): the compact row shows the
+    // symbol alone, and ViewThatFits takes it whenever the name does not fit.
     @ViewBuilder
-    private var modelPicker: some View {
+    private func modelPicker(compact: Bool) -> some View {
         let providers = aiSettings.value.providers
         if providers.isEmpty {
             EmptyView()
@@ -312,7 +341,6 @@ struct AIChatPanelView: View {
                         in: viewModel.availableModels[provider.id] ?? []
                     )
             } ?? String(localized: "Select Model")
-            let icon = selectedProvider?.icon ?? BrandIcon(slug: nil, fallbackSystemImage: "cpu")
 
             Menu {
                 ForEach(providers) { provider in
@@ -323,19 +351,20 @@ struct AIChatPanelView: View {
                     )
                 }
             } label: {
-                HStack(spacing: 4) {
-                    icon.menuImage(pointSize: 12)
+                if compact {
+                    Label(label, systemImage: "cpu")
+                        .labelStyle(.iconOnly)
+                } else {
                     Text(label)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel(String(localized: "Choose AI provider and model"))
             }
             .menuStyle(.button)
             .buttonStyle(.borderless)
-            .help(String(localized: "Choose AI provider and model"))
+            .fixedSize()
+            .help(String(format: String(localized: "Model: %@"), label))
+            .menuAccessibilityLabel(String(localized: "Choose AI provider and model"))
         }
     }
 
@@ -383,10 +412,8 @@ struct AIChatPanelView: View {
                 }
                 .disabled((queryResults ?? "").isEmpty)
             } label: {
-                Image(systemName: "at")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel(String(localized: "Attach context"))
+                Label(String(localized: "Attach context"), systemImage: "at")
+                    .labelStyle(.iconOnly)
             }
             .menuStyle(.button)
             .buttonStyle(.borderless)
@@ -395,6 +422,7 @@ struct AIChatPanelView: View {
         }
     }
 
+    // Each command's description is the item's second line, which menus show from macOS 14.
     private var slashCommandMenu: some View {
         let customCommands = slashCommandStorage.commands.filter(\.isValid)
         return Menu {
@@ -403,7 +431,8 @@ struct AIChatPanelView: View {
                     updateContext()
                     viewModel.runSlashCommand(command)
                 } label: {
-                    Text("/\(command.name) (\(command.description))")
+                    Text(verbatim: "/\(command.name)")
+                    Text(command.description)
                 }
             }
             if !customCommands.isEmpty {
@@ -413,20 +442,17 @@ struct AIChatPanelView: View {
                         Button {
                             pick(command)
                         } label: {
-                            if command.description.isEmpty {
-                                Text("/\(command.name)")
-                            } else {
-                                Text("/\(command.name) (\(command.description))")
+                            Text(verbatim: "/\(command.name)")
+                            if !command.description.isEmpty {
+                                Text(command.description)
                             }
                         }
                     }
                 }
             }
         } label: {
-            Image(systemName: "command")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel(String(localized: "Slash commands"))
+            Label(String(localized: "Slash commands"), systemImage: "command")
+                .labelStyle(.iconOnly)
         }
         .menuStyle(.button)
         .buttonStyle(.borderless)
@@ -499,67 +525,33 @@ struct AIChatPanelView: View {
         }
     }
 
-    private func updateMentionState(text: String, caret: Int) {
-        guard let match = MentionDetector.detect(in: text, caret: caret) else {
-            mentionState.reset()
-            return
-        }
-        let candidates = mentionCandidates(forQuery: match.query)
-        guard !candidates.isEmpty else {
-            mentionState.reset()
-            return
-        }
-        let queryChanged = match.query != mentionState.query
-        mentionState.candidates = candidates
-        mentionState.query = match.query
-        mentionState.anchorRange = match.range
-        if queryChanged {
-            mentionState.selectedIndex = 0
-        } else {
-            mentionState.clampSelection()
-        }
-        mentionState.isVisible = true
-    }
+    // MARK: - Mentions
 
+    // What the @ list offers for a typed query: the context items, then tables, then saved queries, each ranked
+    // prefix first, then word start, then any match.
     private func mentionCandidates(forQuery query: String) -> [MentionCandidate] {
         let connectionId = connection.id
         var items: [MentionCandidate] = []
 
-        let schemaItem = ContextItem.schema(connectionId: connectionId)
-        if matchesQuery(schemaItem.displayLabel, query) {
-            items.append(MentionCandidate(item: schemaItem))
-        }
-
+        var contextItems: [ContextItem] = [.schema(connectionId: connectionId)]
         if let editorQuery = currentQuery, !editorQuery.isEmpty {
-            let item = ContextItem.currentQuery(text: editorQuery)
-            if matchesQuery(item.displayLabel, query) {
-                items.append(MentionCandidate(item: item))
-            }
+            contextItems.append(.currentQuery(text: editorQuery))
         }
-
         if let results = queryResults, !results.isEmpty {
-            let item = ContextItem.queryResult(summary: results)
-            if matchesQuery(item.displayLabel, query) {
-                items.append(MentionCandidate(item: item))
-            }
+            contextItems.append(.queryResult(summary: results))
+        }
+        for item in contextItems where MentionRank.rank(item.displayLabel, query: query) != nil {
+            items.append(MentionCandidate(item: item))
         }
 
         let tableBudget = max(0, (Self.maxMentionCandidates / 2) - items.count)
         for name in viewModel.tableMentions.names(matching: query, limit: tableBudget) {
-            items.append(MentionCandidate(
-                item: .table(connectionId: connectionId, name: name)
-            ))
+            items.append(MentionCandidate(item: .table(connectionId: connectionId, name: name)))
         }
 
         let savedBudget = max(0, Self.maxMentionCandidates - items.count)
-        let matchingSavedQueries = viewModel.savedQueries
-            .filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            .prefix(savedBudget)
-        for favorite in matchingSavedQueries {
-            items.append(MentionCandidate(
-                item: .savedQuery(id: favorite.id, name: favorite.name)
-            ))
+        for favorite in Self.rankedSavedQueries(viewModel.savedQueries, query: query).prefix(savedBudget) {
+            items.append(MentionCandidate(item: .savedQuery(id: favorite.id, name: favorite.name)))
         }
 
         return items
@@ -567,8 +559,34 @@ struct AIChatPanelView: View {
 
     private static let maxMentionCandidates = 10
 
-    private func matchesQuery(_ label: String, _ query: String) -> Bool {
-        query.isEmpty || label.localizedCaseInsensitiveContains(query)
+    private static func rankedSavedQueries(_ favorites: [SQLFavorite], query: String) -> [SQLFavorite] {
+        var ranked: [(favorite: SQLFavorite, rank: Int)] = []
+        for favorite in favorites {
+            guard let rank = MentionRank.rank(favorite.name, query: query) else { continue }
+            ranked.append((favorite, rank))
+        }
+        ranked.sort { lhs, rhs in
+            if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+            return lhs.favorite.name.localizedStandardCompare(rhs.favorite.name) == .orderedAscending
+        }
+        return ranked.map(\.favorite)
+    }
+}
+
+// A new conversation whose first send failed before any message stayed, as when the connection's AI Policy is Never.
+private struct AIChatFailureState: View {
+    let failure: AIChatFailure
+
+    var body: some View {
+        UnavailableStateView {
+            Label(String(localized: "The Assistant Couldn’t Answer"), systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(failure.message)
+                .textSelection(.enabled)
+        } actions: {
+            AIChatFailureRow.Actions(failure: failure)
+                .heroControlSize()
+        }
     }
 }
 
@@ -594,5 +612,23 @@ enum CustomSlashCommandPick: Equatable {
             body = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return .compose("/\(command.name) " + body)
+    }
+}
+
+private struct AdaptiveLabelStyle: LabelStyle {
+    let iconOnly: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        if iconOnly {
+            configuration.icon
+        } else {
+            Label(configuration)
+        }
+    }
+}
+
+private extension LabelStyle where Self == AdaptiveLabelStyle {
+    static func adaptive(iconOnly: Bool) -> AdaptiveLabelStyle {
+        AdaptiveLabelStyle(iconOnly: iconOnly)
     }
 }
