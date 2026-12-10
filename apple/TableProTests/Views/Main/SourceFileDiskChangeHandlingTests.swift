@@ -146,14 +146,37 @@ struct SourceFileDiskChangeHandlingTests {
         #expect(tab(id, in: harness.coordinator)?.content.diskChange == .missing)
     }
 
-    @Test("A file put back from where it was moved clears the missing notice")
+    // Changed on purpose (NA-46): a file renamed or moved on its volume is followed, as a document follows its file.
+    @Test("A file moved on its volume keeps its tab, which takes the new path and name")
+    func movedFileIsFollowed() async throws {
+        let harness = makeHarness()
+        defer { harness.coordinator.teardown() }
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("report.sql")
+        let renamed = folder.appendingPathComponent("monthly.sql")
+        let id = try openFileTab(at: url, editedTo: "SELECT 1", in: harness.coordinator)
+        let namedAfterFile = tab(id, in: harness.coordinator)?.title == QueryTab.fileDisplayTitle(for: url)
+
+        try FileManager.default.moveItem(at: url, to: renamed)
+        await refreshDiskChanges(of: harness.coordinator)
+
+        let followed = try #require(tab(id, in: harness.coordinator))
+        #expect(followed.content.diskChange == nil)
+        #expect(followed.content.sourceFileURL?.standardizedFileURL.path == renamed.standardizedFileURL.path)
+        #expect(followed.title == (namedAfterFile ? QueryTab.fileDisplayTitle(for: renamed) : followed.title))
+    }
+
+    @Test("A file moved to a Trash reads as deleted, and putting it back clears the notice")
     func refreshClearsTheMarkWhenTheFileReturns() async throws {
         let harness = makeHarness()
         defer { harness.coordinator.teardown() }
         let folder = try makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("report.sql")
-        let parked = folder.appendingPathComponent("parked.sql")
+        let trash = folder.appendingPathComponent(".Trash", isDirectory: true)
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+        let parked = trash.appendingPathComponent("report.sql")
         let id = try openFileTab(at: url, editedTo: "SELECT 1", in: harness.coordinator)
 
         try FileManager.default.moveItem(at: url, to: parked)

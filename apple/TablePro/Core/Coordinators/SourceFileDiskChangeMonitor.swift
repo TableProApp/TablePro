@@ -77,6 +77,11 @@ internal final class SourceFileDiskChangeMonitor {
               tab.content.savedFileStamp == probe.recordedStamp else { return }
         var settled = tab.content
         let detected = FileTabBaseline.diskChange(in: settled, current: stamp)
+        if case .missing = detected, let recorded = probe.recordedStamp,
+           let moved = SourceFileMove.currentURL(of: recorded, formerly: probe.url) {
+            follow(tab, from: probe.url, to: moved)
+            return
+        }
         // With no edits to lose, the file's new text simply shows, as a document app reverts a clean document.
         if case .modified = detected, !tab.content.isFileDirty, let loaded = FileTextLoader.load(probe.url) {
             tabManager.mutate(tabId: probe.tabId) { FileTabBaseline.adopt(loaded, into: &$0.content) }
@@ -89,5 +94,18 @@ internal final class SourceFileDiskChangeMonitor {
             mutable.content.diskChange = settled.diskChange
             mutable.content.dismissedDiskChange = settled.dismissedDiskChange
         }
+    }
+
+    // A file renamed or moved on its volume keeps its tab, and a tab still named after the file takes the new name.
+    private func follow(_ tab: QueryTab, from old: URL, to moved: URL) {
+        guard let tabManager else { return }
+        let renames = tab.title == QueryTab.fileDisplayTitle(for: old)
+        tabManager.mutate(tabId: tab.id) { mutable in
+            mutable.content.sourceFileURL = moved
+            mutable.content.diskChange = nil
+            mutable.content.dismissedDiskChange = nil
+            if renames { mutable.title = QueryTab.fileDisplayTitle(for: moved) }
+        }
+        if renames { tabManager.markTabRenamed(tab.id) }
     }
 }
