@@ -80,7 +80,8 @@ struct QueryFailureTests {
         #expect(details.hasPrefix(failure.primary))
         #expect(details.contains("LINE 5"))
         #expect(details.contains("SQLSTATE: 42703"))
-        #expect(QueryFailure(message: "no such table: prodcts").presentation.details == "no such table: prodcts")
+        // A one-line error says it all in the pane, where the text is selectable, so there is nothing more to show.
+        #expect(QueryFailure(message: "no such table: prodcts").presentation.details == nil)
     }
 
     @Test("A driver's error code moves to the details")

@@ -84,7 +84,8 @@ struct QueryFailure: Equatable {
         }
     }
 
-    // Show Details carries the whole diagnostic, the first line too, so Copy Details copies what the server said.
+    // Show Details carries the whole diagnostic, the first line too, so Copy Details copies what the server said. A
+    // one-line error has no details: `ErrorPresentation` drops text that repeats the message.
     var presentation: ErrorPresentation {
         ErrorPresentation(title: title, message: primary, details: ([primary] + [details].compactMap { $0 }).joined(separator: "\n"))
     }
