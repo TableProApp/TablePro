@@ -96,6 +96,7 @@ public sealed partial class StructureView : UserControl
         RefreshButton.IsEnabled = false;
         ShowLoading(_shown is null && Designer is null);
         await OpenDesignerAsync().ConfigureAwait(true);
+        await _tab.RefreshStaleDesignAsync().ConfigureAwait(true);
         var structure = await _tab.LoadStructureAsync(refresh).ConfigureAwait(true);
         if (reading != _reading)
         {
@@ -188,12 +189,8 @@ public sealed partial class StructureView : UserControl
     private TableDesignerView CreateDesigner()
     {
         var designer = new TableDesignerView(_owner);
-        designer.Saved += async (_, _) =>
-        {
-            // The rows, their editor and the CREATE script follow the table as it is now.
-            await _tab.StructureSavedAsync().ConfigureAwait(true);
-            await LoadAsync(refresh: true).ConfigureAwait(true);
-        };
+        // The tab read its rows again as the save landed; the CREATE script follows the table as it is now.
+        designer.Saved += async (_, _) => await LoadAsync(refresh: true).ConfigureAwait(true);
         designer.DesignChanged += (_, _) =>
         {
             OptionsItem.Visibility = designer.Design is { Abilities.TableOptions: true }

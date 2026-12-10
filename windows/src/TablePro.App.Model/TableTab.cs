@@ -178,6 +178,9 @@ public sealed class TableTab : IWorkspaceTab
     private ITableEditor? _tableEditor;
     private TableDesign? _design;
     private Task<TableDesign?>? _openingDesign;
+
+    // Set while a structure save refreshes the rows, whose read finds the design already current.
+    private bool _structureSaved;
     private bool _reopenTableEditor;
     private Task? _closing;
     private ITabRun? _run;
@@ -374,10 +377,28 @@ public sealed class TableTab : IWorkspaceTab
     }
 
     // A structure save changes the columns the rows were read with, so the page, its editor and its keys are read again.
-    public Task StructureSavedAsync()
+    // The design read the table itself as the save landed.
+    public async Task StructureSavedAsync()
     {
-        _structure.MarkStale();
-        return RefreshAsync();
+        _structureSaved = true;
+        try
+        {
+            _structure.MarkStale();
+            await RefreshAsync().ConfigureAwait(true);
+        }
+        finally
+        {
+            _structureSaved = false;
+        }
+    }
+
+    // A clean design whose table another read in the tab found changed is read again as it shows; a draft stays.
+    public async Task RefreshStaleDesignAsync()
+    {
+        if (_design is { IsStale: true, HasChanges: false, CanEdit: true } design)
+        {
+            await design.ReloadAsync().ConfigureAwait(true);
+        }
     }
 
     private async Task<TableDesign?> OpenDesignOnceAsync(ITableDesignView view)
@@ -401,6 +422,7 @@ public sealed class TableTab : IWorkspaceTab
         if (opened is not null)
         {
             opened.BeforeRun = SettleRowsAsync;
+            opened.AfterSave = StructureSavedAsync;
         }
 
         _design = opened;
@@ -661,6 +683,11 @@ public sealed class TableTab : IWorkspaceTab
             _keys?.Dispose();
             _keys = null;
             _structure.MarkStale();
+            if (!_structureSaved)
+            {
+                _design?.MarkStale();
+            }
+
             _choices.MarkStale();
             _info.MarkStale();
             await LoadAsync(_page.Offset, recount: true).ConfigureAwait(true);
@@ -677,6 +704,7 @@ public sealed class TableTab : IWorkspaceTab
         _keys?.Dispose();
         _keys = null;
         _structure.MarkStale();
+        _design?.MarkStale();
         _choices.MarkStale();
         if (!IsRunning && !IsSaving && _shown)
         {

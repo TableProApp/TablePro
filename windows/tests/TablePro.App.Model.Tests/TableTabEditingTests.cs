@@ -106,7 +106,43 @@ public sealed class TableTabEditingTests
         Assert.Single(Editor.Saves);
         Assert.Equal(1, designer.Runs);
         Assert.Equal(0, _view.RowsAsked);
+        Assert.Equal(2, _session.Queries.Count);
     }
+
+    [Fact]
+    public async Task ARefreshOfTheRowsReadsACleanDesignAgainAndLeavesADraftToDiscard()
+    {
+        var designer = new FakeTableDesigner(ArtistDraft());
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+
+        await _tab.RefreshAsync();
+        await _tab.RefreshStaleDesignAsync();
+        Assert.Equal(2, designer.Opens);
+        Assert.False(design.IsStale);
+
+        design.SetColumnName(design.Columns[1], "title");
+        await _tab.RefreshAsync();
+        await _tab.RefreshStaleDesignAsync();
+        Assert.Equal(2, designer.Opens);
+        Assert.Equal("title", design.Columns[1].Current.Name);
+
+        await design.DiscardAsync();
+        Assert.Equal(3, designer.Opens);
+        Assert.Equal("name", design.Columns[1].Current.Name);
+    }
+
+    private static TableDraft ArtistDraft() => new(
+        null,
+        "Artist",
+        [
+            new DraftColumn("id", "id", "INTEGER", false, true, false, string.Empty, null, null, null),
+            new DraftColumn("name", "name", "TEXT", true, false, false, string.Empty, null, null, null),
+        ],
+        [],
+        [],
+        null);
 
     [Fact]
     public async Task TheDetailsShowEachColumnOfARowWithItsEditAndWhatMayBeEdited()

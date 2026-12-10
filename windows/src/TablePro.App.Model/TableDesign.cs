@@ -243,6 +243,9 @@ public sealed class TableDesign : IDisposable
     // Asked before the change runs, as the tab holding other edits to the table needs; false holds the save.
     public Func<Task<bool>>? BeforeRun { get; set; }
 
+    // Run once a change to an existing table landed, whichever command saved it, so the tab reads its rows again.
+    public Func<Task>? AfterSave { get; set; }
+
     public static async Task<TableDesign> OpenAsync(
         Func<CancellationToken, Task<ITableDesigner>> open,
         ITableDesignView view,
@@ -926,6 +929,11 @@ public sealed class TableDesign : IDisposable
             Refresh();
         }
 
+        if (AfterSave is { } after)
+        {
+            await after().ConfigureAwait(true);
+        }
+
         return true;
     }
 
@@ -933,6 +941,15 @@ public sealed class TableDesign : IDisposable
     {
         _disposed = true;
         _designer.Dispose();
+    }
+
+    // Something else in the tab read the table again, so a clean design reads it too and Discard does for a draft.
+    public void MarkStale()
+    {
+        if (!_disposed && !IsNewTable)
+        {
+            IsStale = true;
+        }
     }
 
     // The code a save's guard fails with when the table changed after it was read.
