@@ -70,6 +70,8 @@ struct ChatToolTitleTests {
         ("INSERT INTO categories (name) VALUES ('Desks')", "Change Data in categories"),
         ("TRUNCATE TABLE audit_log", "Change Data in audit_log"),
         ("DROP TABLE audit_log", "Change the Structure of audit_log"),
+        ("DROP TABLE IF EXISTS shop.audit_log", "Change the Structure of audit_log"),
+        ("CREATE VIEW recent_orders AS SELECT * FROM orders", "Change the Structure of recent_orders"),
         ("ALTER TABLE orders ADD COLUMN note text", "Change the Structure of orders"),
         ("GRANT SELECT ON orders TO analyst", "Change Permissions"),
         ("-- tidy up\nDELETE FROM audit_log", "Change Data in audit_log"),

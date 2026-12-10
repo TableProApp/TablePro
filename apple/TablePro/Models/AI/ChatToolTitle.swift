@@ -43,8 +43,10 @@ internal enum ChatToolTitle {
 
     // "Run a Query" titled a DELETE as it did a SELECT; the kind and the first table say what the statement does.
     internal static func title(forStatement statement: String) -> String {
-        let table = QueryTableReferenceResolver.sqlReferences(in: statement, grammar: .ansi).first?.name
-        switch ChatStatementKind(statement) {
+        let kind = ChatStatementKind(statement)
+        let defined = kind == .changeStructure ? ChatStatementKind.definedObject(in: statement) : nil
+        let table = defined ?? QueryTableReferenceResolver.sqlReferences(in: statement, grammar: .ansi).first?.name
+        switch kind {
         case .read:
             guard let table else { return String(localized: "Read Data") }
             return String(format: String(localized: "Read %@"), table)
@@ -162,6 +164,28 @@ internal enum ChatStatementKind: Equatable {
             self = .other
         }
     }
+
+    // The object a CREATE or DROP names, which the context resolver leaves out: `DROP TABLE IF EXISTS shop.audit_log`.
+    internal static func definedObject(in statement: String) -> String? {
+        let tokens = QueryTokenScanner.tokens(in: statement, grammar: .ansi)
+        guard let start = tokens.firstIndex(where: { objectKinds.contains($0.keyword ?? "") }) else { return nil }
+        var name: String?
+        var index = start + 1
+        while index < tokens.count {
+            let token = tokens[index]
+            if let keyword = token.keyword, ["IF", "NOT", "EXISTS"].contains(keyword), name == nil {
+                index += 1
+                continue
+            }
+            guard let identifier = token.identifier else { break }
+            name = identifier
+            guard index + 2 < tokens.count, tokens[index + 1].isSymbol(".") else { break }
+            index += 2
+        }
+        return name
+    }
+
+    private static let objectKinds: Set<String> = ["TABLE", "VIEW", "INDEX", "SEQUENCE", "FUNCTION", "PROCEDURE", "TRIGGER", "TYPE"]
 
     // A WITH reads unless its top level writes: `WITH old AS (...) DELETE FROM audit_log ...`.
     private static func verbAfterCommonTableExpressions(in statement: String, grammar: SQLLexicalGrammar) -> String? {

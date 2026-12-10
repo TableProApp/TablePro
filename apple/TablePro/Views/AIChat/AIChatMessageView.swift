@@ -55,15 +55,11 @@ struct AIChatMessageView: View, Equatable {
                         .padding(.horizontal, 8)
                         .accessibilityIdentifier("chat-output-limit")
                 }
-                if endsReply, !isStreaming, !message.plainText.isEmpty {
+                if showsActionRow {
                     actionRow
                 }
             }
             toolLimitPauseRow
-        }
-        // On the message, so Show Details from the context menu of any turn of a reply has somewhere to open.
-        .popover(isPresented: $showsDetails, arrowEdge: .bottom) {
-            detailsPopover
         }
     }
 
@@ -118,6 +114,9 @@ struct AIChatMessageView: View, Equatable {
                     Label(String(localized: "Show Details"), systemImage: "info.circle")
                 }
                 .help(detailsSummary)
+                .popover(isPresented: $showsDetails, arrowEdge: .bottom) {
+                    detailsPopover
+                }
             }
         }
         .labelStyle(.iconOnly)
@@ -135,10 +134,15 @@ struct AIChatMessageView: View, Equatable {
         if let onRegenerate {
             Button(String(localized: "Regenerate"), action: onRegenerate)
         }
-        if message.role == .assistant, hasDetails {
+        // Only where the details button is drawn: the popover hangs from it. Every turn's help carries the same facts.
+        if message.role == .assistant, hasDetails, showsActionRow {
             Divider()
             Button(String(localized: "Show Details")) { showsDetails = true }
         }
+    }
+
+    private var showsActionRow: Bool {
+        message.role == .assistant && endsReply && !isStreaming && !message.plainText.isEmpty
     }
 
     private func copyMessage() {
@@ -245,7 +249,7 @@ struct AIChatMessageView: View, Equatable {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 4)
-            .help(Text(message.timestamp, style: .time))
+            .help(detailsSummary)
         }
     }
 }
