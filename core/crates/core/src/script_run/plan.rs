@@ -55,7 +55,14 @@ pub fn plan_script(text: &str, grammar: SqlGrammar, base_char: usize) -> Planned
             mysql_statements(text, &plan).map(|ranges| ranges.into_iter().map(|range| (range, 1)).collect())
         }
         SqlGrammar::PostgreSql if backslash_in_a_string(text, &plan) => None,
-        _ => Some(closed_batches(text, &plan)),
+        _ if grammar.is_sql() => Some(closed_batches(text, &plan)),
+        // A Redis or MongoDB command ends at its line, open quote or not.
+        _ => Some(
+            plan.batches()
+                .iter()
+                .map(|batch| (batch.range.clone(), batch.repeat.get()))
+                .collect(),
+        ),
     };
     match statements {
         Some(statements) => {
@@ -249,6 +256,13 @@ mod tests {
             planned.diagnostics.as_slice(),
             [ScriptDiagnostic::Unterminated { start: 17, .. }]
         ));
+    }
+
+    #[test]
+    fn a_redis_command_with_an_open_quote_keeps_the_command_before_it_apart() {
+        let planned = plan_script("GET key\nGET \"open", SqlGrammar::Redis, 0);
+
+        assert_eq!(texts(&planned), ["GET key", "GET \"open"]);
     }
 
     #[test]
