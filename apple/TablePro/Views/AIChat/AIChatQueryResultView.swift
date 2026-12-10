@@ -24,6 +24,7 @@ struct AIChatQueryResultView: View {
                     Button(String(localized: "Open in Query Tab")) {
                         actions?.newTab(initialQuery: statement)
                     }
+                    .buttonStyle(.borderless)
                     .controlSize(.small)
                     .disabled(actions == nil)
                     .help(String(localized: "Opens the statement in a new query tab without running it"))
@@ -33,13 +34,13 @@ struct AIChatQueryResultView: View {
                 preview(columns: columns, rows: rows)
             }
         }
-        .padding(.horizontal, 8)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "Query result"))
     }
 
+    // Rows wider than the pane scroll sideways with the indicator showing; a hidden one cut columns with no sign.
     private func preview(columns: [String], rows: [[String]]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView(.horizontal) {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 3) {
                 GridRow {
                     ForEach(Array(columns.enumerated()), id: \.offset) { _, column in
@@ -58,9 +59,9 @@ struct AIChatQueryResultView: View {
                 }
             }
             .textSelection(.enabled)
-            .padding(8)
+            .padding(.vertical, 4)
         }
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .scrollIndicators(.visible, axes: .horizontal)
     }
 
     // Rows are records, so a cell takes the grid's font and text slot, not the editor's.

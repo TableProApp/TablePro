@@ -47,26 +47,34 @@ struct PairingApprovalSheet: View {
         }
     }
 
+    // The question is the title (the name is whatever the request asked to be called, so it is bounded), where the
+    // code goes and when it expires lead the content, and Deny stays the default (S-Assistant spec, kept on purpose).
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            Form {
-                permissionsSection
-                connectionsSection
-                if requestsHiddenConnections {
-                    hiddenConnectionsSection
+        DialogScaffold(
+            String(format: String(localized: "Allow “%@” to Access TablePro?"), String(request.clientName.prefix(60))),
+            lead: String(localized: "An external app is asking for an API token. Review the permissions before approving.")
+        ) {
+            VStack(alignment: .leading, spacing: 8) {
+                destinationLabel
+                TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                    countdownLabel(now: timeline.date)
                 }
-                expirySection
+                Form {
+                    permissionsSection
+                    connectionsSection
+                    if requestsHiddenConnections {
+                        hiddenConnectionsSection
+                    }
+                    expirySection
+                }
+                .formStyle(.grouped)
+                // A grouped Form answers any proposal with the whole height, so it alone is capped (#2930).
+                .frame(maxHeight: 420)
             }
-            .formStyle(.grouped)
-            // A grouped Form answers any proposal with the whole height, so it alone is capped (#2930).
-            .frame(maxHeight: 420)
-
-            Divider()
-            actionBar.padding()
+        } actions: {
+            actionButtons
         }
-        .frame(width: 520)
+        .fittedSheet(minWidth: 480, idealWidth: 520)
         .task {
             connections = ConnectionStorage.shared.loadConnections()
             if access == .all {
@@ -81,25 +89,6 @@ struct PairingApprovalSheet: View {
             guard !Task.isCancelled else { return }
             isExpired = true
         }
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // The name is whatever the request asked to be called, so its length is bounded here.
-            Text(String(format: String(localized: "Allow %@ to access TablePro?"), request.clientName))
-                .font(.headline)
-                .lineLimit(2)
-                .truncationMode(.tail)
-            Text("An external app is asking for an API token. Review the permissions before approving.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            destinationLabel
-            TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                countdownLabel(now: timeline.date)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
     }
 
     // The client name is the request's own label; this says who receives the grant, so it keeps the scheme and host.
@@ -121,9 +110,11 @@ struct PairingApprovalSheet: View {
     private func countdownLabel(now: Date) -> some View {
         let remaining = max(0, Int(codeExpiresAt.timeIntervalSince(now).rounded(.up)))
         let expired = isExpired || remaining == 0
+        // A symbol and words, not red alone.
         return HStack(spacing: 6) {
-            Image(systemName: expired ? "clock.badge.exclamationmark.fill" : "clock")
-                .foregroundStyle(expired ? Color.red : Color.secondary)
+            Image(systemName: expired ? "clock.badge.exclamationmark" : "clock")
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(.secondary)
                 .imageScale(.small)
                 .accessibilityHidden(true)
             Group {
@@ -230,24 +221,25 @@ struct PairingApprovalSheet: View {
         }
     }
 
-    private var actionBar: some View {
-        DialogFooter {
-            Button(String(localized: "Approve")) {
-                let approval = PairingApproval(
-                    grantedPermissions: permissions,
-                    allowedConnectionIds: access == .selected ? selectedConnectionIds : nil,
-                    expiresAt: expiry.resolvedDate(custom: customExpiry),
-                    extraScopes: grantsHiddenConnections && allowsHiddenConnectionListing ? [.connectionsDisplay] : []
-                )
-                onComplete(.success(approval))
-            }
-            .disabled(approveDisabled)
-
-            Button(String(localized: "Deny"), role: .cancel) {
-                onComplete(.failure(DatabaseAccessError.userCancelled))
-            }
-            .keyboardShortcut(.defaultAction)
+    @ViewBuilder
+    private var actionButtons: some View {
+        Button(String(localized: "Approve")) {
+            let approval = PairingApproval(
+                grantedPermissions: permissions,
+                allowedConnectionIds: access == .selected ? selectedConnectionIds : nil,
+                expiresAt: expiry.resolvedDate(custom: customExpiry),
+                extraScopes: grantsHiddenConnections && allowsHiddenConnectionListing ? [.connectionsDisplay] : []
+            )
+            onComplete(.success(approval))
         }
+        .secondaryActionStyle()
+        .disabled(approveDisabled)
+
+        Button(String(localized: "Deny"), role: .cancel) {
+            onComplete(.failure(DatabaseAccessError.userCancelled))
+        }
+        .primaryActionStyle()
+        .keyboardShortcut(.defaultAction)
     }
 
     private var approveDisabled: Bool {

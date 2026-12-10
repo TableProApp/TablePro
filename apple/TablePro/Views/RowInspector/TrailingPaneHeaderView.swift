@@ -42,18 +42,16 @@ internal struct TrailingPaneHeaderView<MenuSectionContent: View>: View {
 
     internal var body: some View {
         let model = self.model
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                leading(model)
-                Spacer(minLength: 8)
-                if !model.menuSections.isEmpty {
-                    menu(model)
-                }
+        // No divider: AppKit draws the scroll edge under the split item accessory that hosts it.
+        HStack(spacing: 8) {
+            leading(model)
+            Spacer(minLength: 8)
+            if !model.menuSections.isEmpty {
+                menu(model)
             }
-            .padding(.horizontal, InspectorMetrics.horizontalInset)
-            .frame(height: TrailingPaneHeaderMetrics.height)
-            Divider()
         }
+        .padding(.horizontal, InspectorMetrics.horizontalInset)
+        .frame(height: TrailingPaneHeaderMetrics.height)
     }
 
     @ViewBuilder

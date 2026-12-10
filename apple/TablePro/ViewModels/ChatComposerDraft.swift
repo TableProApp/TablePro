@@ -14,6 +14,8 @@ import SwiftUI
 @MainActor
 internal final class ChatComposerDraft: ObservableObject {
     @Published internal var text: String = ""
+    // Bumped to move focus into the field, as a walkthrough step does when it attaches itself.
+    @Published internal var focusRequest = 0
 }
 
 /// Hands the draft's text to a view built for it, so that view is the only one a keystroke redraws.

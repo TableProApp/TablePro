@@ -37,15 +37,19 @@ private struct MarkdownContent: View {
         _model = StateObject(wrappedValue: MarkdownDocumentModel(source: source, isStreaming: isStreaming))
     }
 
+    // One change over both values: two `onChange(of:perform:)` closures read each other's value from the render
+    // before, so a reply that settled and lost its walkthrough envelope in one turn got its old text back.
     var body: some View {
         MarkdownBlockStack(blocks: model.document.blocks, isSettled: model.isSettled, spacing: MarkdownMetrics.blockSpacing)
-            .onChange(of: source) { newSource in
-                model.update(source: newSource, isStreaming: isStreaming)
-            }
-            .onChange(of: isStreaming) { newValue in
-                model.update(source: source, isStreaming: newValue)
+            .onChange(of: MarkdownInput(source: source, isStreaming: isStreaming)) { input in
+                model.update(source: input.source, isStreaming: input.isStreaming)
             }
     }
+}
+
+struct MarkdownInput: Equatable {
+    let source: String
+    let isStreaming: Bool
 }
 
 /// Only the last block of a reply still arriving can change, so only the blocks on that last path render unsettled.
@@ -158,8 +162,8 @@ private struct MarkdownBlockquoteView: View {
 
 // MARK: - Table
 
-/// Wider than the pane, a table scrolls sideways. A horizontal scroll view passes vertical scrolling on to the
-/// transcript, which the HIG allows for a scroll view of the other orientation.
+// A table is content, so no card: wider than the pane it scrolls sideways with its indicator showing, and passes
+// vertical scrolling on to the transcript (HIG Scroll views).
 private struct MarkdownTableView: View {
     let table: MarkdownTable
 
@@ -181,14 +185,9 @@ private struct MarkdownTableView: View {
                     }
                 }
             }
-            .padding(8)
+            .padding(.vertical, 4)
         }
-        .background(Color(nsColor: .controlBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
-        )
+        .scrollIndicators(.visible, axes: .horizontal)
     }
 
     private func cell(_ text: AttributedString, column: Int) -> some View {

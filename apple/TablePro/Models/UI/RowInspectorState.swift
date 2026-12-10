@@ -85,3 +85,13 @@ internal struct InspectorValueReadFailure: Equatable {
     internal let contentEpoch: Int
     internal let presentation: ErrorPresentation
 }
+
+extension RowInspectorState {
+    // The rendering the switcher offers, nil when the selection has one rendering only. The pane and its header, which
+    // sit in different hosts, read the same answer.
+    internal var offeredRendering: InspectorViewMode? {
+        guard historyInspection == nil, context.structure == nil, context.queryPlan == nil,
+              context.hasRow, context.jsonRow != nil else { return nil }
+        return viewMode == .fields ? .fields : .json
+    }
+}

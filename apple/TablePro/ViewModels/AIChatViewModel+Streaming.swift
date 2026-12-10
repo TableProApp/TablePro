@@ -57,6 +57,7 @@ extension AIChatViewModel {
         if !answersOnDevice, resolved == nil {
             clearPendingWalkthrough()
             errorMessage = String(localized: "No AI provider configured. Go to Settings > AI to add one.")
+            errorFix = .openSettings
             return
         }
 
@@ -64,6 +65,7 @@ extension AIChatViewModel {
             if policy == .never {
                 clearPendingWalkthrough()
                 errorMessage = String(localized: "AI is disabled for this connection.")
+                errorFix = .editConnectionPolicy
                 if let last = messages.last, last.role == .user {
                     messages.removeLast()
                 }
@@ -93,6 +95,7 @@ extension AIChatViewModel {
         let settings = services.appSettings.ai
         if connection != nil, resolveConnectionPolicy(settings: settings) == .never {
             errorMessage = String(localized: "AI is disabled for this connection.")
+            errorFix = .editConnectionPolicy
             return
         }
         let resolved = AIProviderFactory.resolve(
@@ -102,6 +105,7 @@ extension AIChatViewModel {
         )
         guard let resolved else {
             errorMessage = String(localized: "No AI provider configured. Go to Settings > AI to add one.")
+            errorFix = .openSettings
             return
         }
 

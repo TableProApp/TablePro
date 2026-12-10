@@ -14,12 +14,14 @@ struct MCPTokenRevealSheet: View {
         _selectedClientID = State(initialValue: reveal.setup.choices.first?.id ?? MCPHTTPClientSetup.otherClientID)
     }
 
+    // The one-time warning is the lead line, and Done is the only way out.
     var body: some View {
-        VStack(spacing: 0) {
+        DialogScaffold(
+            String(localized: "Token Created"),
+            lead: String(localized: "Copy this token now. TablePro won't show it again.")
+        ) {
             Form {
                 Section {
-                    NoticeLabel(String(localized: "Copy this token now. TablePro won't show it again."), severity: .warning)
-
                     LabeledContent {
                         HStack(spacing: 8) {
                             Text(verbatim: displayedToken)
@@ -79,15 +81,11 @@ struct MCPTokenRevealSheet: View {
                 }
             }
             .formStyle(.grouped)
-
-            Divider()
-
-            DialogFooter {
-                Button(String(localized: "Done"), action: onDone)
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier("mcp-token-done")
-            }
-            .padding()
+        } actions: {
+            Button(String(localized: "Done"), action: onDone)
+                .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
+                .accessibilityIdentifier("mcp-token-done")
         }
     }
 

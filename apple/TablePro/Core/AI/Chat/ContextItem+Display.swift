@@ -22,12 +22,17 @@ extension ContextItem {
             return url.lastPathComponent
         case .queryContext(let attachment):
             return attachment.chipLabel
+        case .walkthroughStep(let step):
+            return String(format: String(localized: "Step %1$d: %2$@"), step.number, step.title)
         }
     }
 
     var helpText: String? {
-        guard case .queryContext(let attachment) = self else { return nil }
-        return attachment.helpText
+        switch self {
+        case .queryContext(let attachment): attachment.helpText
+        case .walkthroughStep(let step): step.reason.isEmpty ? nil : step.reason
+        default: nil
+        }
     }
 
     var symbolName: String {
@@ -46,6 +51,8 @@ extension ContextItem {
             return "doc"
         case .queryContext:
             return "tablecells"
+        case .walkthroughStep:
+            return "list.number"
         }
     }
 
@@ -65,6 +72,8 @@ extension ContextItem {
             return "file:\(url.absoluteString)"
         case .queryContext(let attachment):
             return "queryContext:\(attachment.id.uuidString)"
+        case .walkthroughStep(let step):
+            return "walkthroughStep:\(step.walkthroughId.uuidString):\(step.number)"
         }
     }
 }

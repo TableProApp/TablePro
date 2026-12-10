@@ -25,6 +25,8 @@ final class AIChatViewModel: ObservableObject {
     let composerDraft = ChatComposerDraft()
     @Published var streamingState: StreamingState = .idle
     @Published var errorMessage: String?
+    // The fix the failure row offers beside Try Again, for a failure a setting causes.
+    @Published var errorFix: AIChatErrorFix?
     @Published var conversations: [AIConversation] = []
     @Published var activeConversationID: UUID?
     // What the open conversation may run. A new one starts at the level chosen last.
@@ -315,8 +317,14 @@ final class AIChatViewModel: ObservableObject {
            let idx = messages.firstIndex(where: { $0.id == assistantID }) {
             let turn = messages[idx]
             turn.finishStreamingTextBlock()
+            // A reasoning block left streaming stayed open and read "Reasoning…" after Stop.
+            for block in turn.blocks where block.isStreaming {
+                block.finishStreaming()
+            }
             if turn.blocks.isEmpty {
                 messages.remove(at: idx)
+            } else if turn.outputLimit == nil {
+                turn.outputLimit = .stopped
             }
         }
         streamingState = .idle
@@ -334,6 +342,7 @@ final class AIChatViewModel: ObservableObject {
 
         streamingState = .idle
         errorMessage = nil
+        errorFix = nil
         startStreaming()
     }
 
@@ -357,6 +366,7 @@ final class AIChatViewModel: ObservableObject {
 
     func clearError() {
         errorMessage = nil
+        errorFix = nil
         onDeviceRefusal = nil
         if case .failed = streamingState {
             streamingState = .idle

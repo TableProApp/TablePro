@@ -7,22 +7,39 @@ import Foundation
 import os
 
 extension AIChatViewModel {
-    func confirmAIAccess() {
+    // `remember` is the alert's "Don't ask again" box: the answer becomes the connection's AI Policy, which syncs and
+    // which the connection editor's Safety pane changes back. Without it the answer lasts until the app quits.
+    func confirmAIAccess(remember: Bool = false) {
         if let connectionID = connection?.id {
             services.aiAccessApprovals.approve(connectionID)
+            if remember { persistAIPolicy(.alwaysAllow, for: connectionID) }
         }
         guard case .awaitingApproval = streamingState else { return }
         streamingState = .idle
         startStreaming()
     }
 
-    func denyAIAccess() {
+    func denyAIAccess(remember: Bool = false) {
+        if remember, let connectionID = connection?.id {
+            persistAIPolicy(.never, for: connectionID)
+        }
         guard case .awaitingApproval = streamingState else { return }
         streamingState = .idle
         clearPendingWalkthrough()
         if let last = messages.last, last.role == .user {
             messages.removeLast()
         }
+    }
+
+    // Writes only this field: the view model's copy of the connection can be stale.
+    private func persistAIPolicy(_ policy: AIConnectionPolicy, for connectionId: UUID) {
+        guard services.connectionStorage.mutateConnections(ids: [connectionId], { stored in
+            stored.aiPolicy = policy
+        }) else {
+            Self.logger.error("Could not record the AI policy for a connection")
+            return
+        }
+        if connection?.id == connectionId { connection?.aiPolicy = policy }
     }
 
     /// The blocks with their settled approval state, and which of them the user answered by hand.

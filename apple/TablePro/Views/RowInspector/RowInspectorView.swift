@@ -31,13 +31,6 @@ internal struct RowInspectorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TrailingPaneHeaderView(
-                surface: .inspector,
-                paneState: paneState,
-                inspectorRendering: offeredRendering
-            ) { section in
-                menuSection(section)
-            }
             if let history = state.historyInspection {
                 HistoryInspectorView(inspection: history)
             } else if let structure = context.structure {
@@ -58,16 +51,6 @@ internal struct RowInspectorView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    @ViewBuilder
-    private func menuSection(_ section: TrailingPaneMenuSection) -> some View {
-        switch section {
-        case .jsonReading:
-            JSONReadingCommands(viewModel: state.jsonViewModel)
-        case .conversations, .clearRecents:
-            EmptyView()
-        }
     }
 
     // Shown only while `offeredRendering` has a value, so the selected segment is the rendering on screen.
@@ -95,9 +78,7 @@ internal struct RowInspectorView: View {
 
     // Only a data row can be drawn both ways; a structure definition or a pane with no row offers no choice.
     private var offeredRendering: InspectorViewMode? {
-        guard state.historyInspection == nil, context.structure == nil, context.queryPlan == nil,
-              context.hasRow, context.jsonRow != nil else { return nil }
-        return showsFields ? .fields : .json
+        state.offeredRendering
     }
 
     // The field list stays mounted and hidden: its search, expansion, focus and scroll position would not survive
@@ -278,7 +259,7 @@ internal enum InspectorPopOutWindow: Equatable {
 
 // The JSON rendering's commands in the pane header's menu. Its own view so it observes the reader's model, which
 // the inspector does not.
-private struct JSONReadingCommands: View {
+struct JSONReadingCommands: View {
     @ObservedObject var viewModel: JSONRowInspectorViewModel
 
     var body: some View {

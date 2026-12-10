@@ -40,6 +40,8 @@ struct MCPTokenListView: View {
 
     @ObservedObject var model: MCPSettingsModel
     let configuredPort: () -> Int
+    // The MCP Server switch in the AI pane, so the empty page offers its next step.
+    var turnOnServer: (() -> Void)?
 
     @State private var selection: Set<UUID> = []
     @State private var confirmation: Confirmation?
@@ -100,7 +102,7 @@ struct MCPTokenListView: View {
                 onAdd: { showsCreateSheet = true },
                 onRemove: { requestDelete(tokens(in: selection)) },
                 leading: {
-                    if !model.canManageTokens {
+                    if !model.canManageTokens, !model.tokens.isEmpty {
                         Text("Turn on the MCP server to change tokens.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -156,11 +158,16 @@ struct MCPTokenListView: View {
                     .accessibilityIdentifier("mcp-token-generate-empty")
                 }
             } else {
-                UnavailableStateView(
-                    String(localized: "No Tokens"),
-                    systemImage: "key",
-                    description: Text("Turn on the MCP server to generate a token.")
-                )
+                UnavailableStateView {
+                    Label("No Tokens", systemImage: "key")
+                } description: {
+                    Text("Turn on the MCP server to generate a token.")
+                } actions: {
+                    if let turnOnServer {
+                        Button(String(localized: "Turn On MCP Server"), action: turnOnServer)
+                            .accessibilityIdentifier("mcp-token-turn-on-server")
+                    }
+                }
             }
         }
     }

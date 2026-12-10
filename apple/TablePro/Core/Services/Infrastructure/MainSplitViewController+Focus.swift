@@ -91,7 +91,7 @@ internal extension MainSplitViewController {
     private func focusComposer(in paneView: NSView?) -> Bool {
         guard let paneView, let window = view.window else { return false }
         paneView.layoutSubtreeIfNeeded()
-        let composer: NSView? = paneView.firstDescendant(of: ChatComposerNSTextView.self)
+        let composer: NSView? = paneView.firstDescendant(of: ChatComposerTextField.self)
         guard let target = composer ?? paneView.firstKeyViewDescendant else { return false }
         return window.makeFirstResponder(target)
     }

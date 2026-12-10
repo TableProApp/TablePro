@@ -10,6 +10,8 @@ import SwiftUI
 struct ToolApprovalActionsRow: View {
     let toolUseId: String
     let toolName: String
+    // What the card calls the call, so three proposals do not read as three identical Run buttons.
+    var callTitle: String?
     // A destructive statement, and any write under a Safe Mode floor, is confirmed every time.
     var allowsStandingGrant: Bool = true
     var standingGrantUnavailableReason: String?
@@ -33,43 +35,39 @@ struct ToolApprovalActionsRow: View {
         return (keys.primary, keys.cancel)
     }
 
+    // Run trailing, as a dialog's primary sits (HIG Alerts); the decision the person makes reads left to right.
     var body: some View {
-        HStack(spacing: 8) {
-            runButton
-                .controlSize(.small)
-                .keyboardShortcut(for: keys.run)
-                .accessibilityLabel(runLabel)
-
-            if allowsStandingGrant {
-                Button {
-                    resolve(.alwaysAllow)
-                } label: {
-                    Text(String(localized: "Always Allow"))
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help(alwaysAllowHelp)
-                .accessibilityLabel(alwaysAllowHelp)
-            }
-
-            Button {
-                resolve(.reject)
-            } label: {
-                Text(String(localized: "Reject"))
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .keyboardShortcut(for: keys.reject)
-            .accessibilityLabel(rejectLabel)
-
+        VStack(alignment: .trailing, spacing: 4) {
             if !allowsStandingGrant, let standingGrantUnavailableReason {
                 Text(standingGrantUnavailableReason)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Button(String(localized: "Reject")) {
+                    resolve(.reject)
+                }
+                .secondaryActionStyle()
+                .keyboardShortcut(for: keys.reject)
+                .accessibilityLabel(rejectLabel)
 
-            Spacer()
+                if allowsStandingGrant {
+                    Button(String(localized: "Always Allow")) {
+                        resolve(.alwaysAllow)
+                    }
+                    .secondaryActionStyle()
+                    .help(alwaysAllowHelp)
+                    .accessibilityLabel(alwaysAllowHelp)
+                }
+
+                runButton
+                    .keyboardShortcut(for: keys.run)
+                    .accessibilityLabel(runLabel)
+            }
+            .controlSize(.small)
         }
         .padding(.top, 2)
     }
@@ -77,19 +75,15 @@ struct ToolApprovalActionsRow: View {
     @ViewBuilder
     private var runButton: some View {
         if isDestructive {
-            Button(role: .destructive) {
+            Button(String(localized: "Run"), role: .destructive) {
                 resolve(.run)
-            } label: {
-                Text(String(localized: "Run"))
             }
-            .buttonStyle(.bordered)
+            .secondaryActionStyle()
         } else {
-            Button {
+            Button(String(localized: "Run")) {
                 resolve(.run)
-            } label: {
-                Text(String(localized: "Run"))
             }
-            .buttonStyle(.borderedProminent)
+            .primaryActionStyle()
         }
     }
 
@@ -98,13 +92,12 @@ struct ToolApprovalActionsRow: View {
         ToolApprovalCenter.shared.resolve(sessionId: sessionId, toolUseId: toolUseId, decision: decision)
     }
 
-    // Three proposals would otherwise read as three identical Run buttons.
     private var runLabel: String {
-        String(format: String(localized: "Run %@"), toolName)
+        String(format: String(localized: "Run %@"), callTitle ?? toolName)
     }
 
     private var rejectLabel: String {
-        String(format: String(localized: "Reject %@"), toolName)
+        String(format: String(localized: "Reject %@"), callTitle ?? toolName)
     }
 
     private var alwaysAllowHelp: String {

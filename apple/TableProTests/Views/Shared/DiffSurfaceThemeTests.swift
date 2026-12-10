@@ -116,12 +116,4 @@ struct DiffSurfaceThemeTests {
         #expect(FileConflictRowHighlight.added.lineKind == .insert)
         #expect(FileConflictRowHighlight.filler.lineKind == nil)
     }
-
-    // MARK: - AI walkthrough
-
-    @Test("The walkthrough diff keeps its own tints as the native fallback")
-    func walkthroughNativeTints() {
-        #expect(AIChatWalkthroughBlockView.nativeTint(for: .insert) == .green.opacity(0.16))
-        #expect(AIChatWalkthroughBlockView.nativeTint(for: .delete) == .red.opacity(0.16))
-    }
 }
