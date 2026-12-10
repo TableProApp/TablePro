@@ -176,6 +176,9 @@ pub async fn run_in_tab(
     slot.follow(&editor);
     if editor.state() != EditorSessionState::Lost {
         slot.note_transaction(&editor, after.transaction);
+        if let Some(state) = after.transaction {
+            let _ = events.send(RunEvent::Settled(state)).await;
+        }
         let _ = events.send(RunEvent::Finished).await;
         return;
     }

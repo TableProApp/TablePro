@@ -117,6 +117,7 @@ pub(crate) async fn run_script(
     let mut emitter = Emitter {
         sink,
         limit: limit.get(),
+        cap: None,
         open: None,
         held_back: None,
         sets: 0,
@@ -138,6 +139,11 @@ pub(crate) async fn run_script(
     if let Some(wanted) = wanted {
         link.limit_selects(flavour, wanted).await?;
     }
+    emitter.cap = match link.select_limit {
+        Some(SelectLimit::Editor(rows)) => Some(rows),
+        Some(SelectLimit::Server) => None,
+        None => Some(limit.get()),
+    };
     let stopping = || stopped.is_cancelled() || halt();
     let mut halted = false;
     // A function a read calls can turn the session's read-only default off, measured on MySQL 8.4.13 and MariaDB
@@ -332,6 +338,8 @@ struct OpenSet {
 struct Emitter<'a> {
     sink: &'a mut dyn ResultSink,
     limit: u64,
+    // Where sql_select_limit stops the server, which a script's first statement may have set above this one's limit.
+    cap: Option<u64>,
     open: Option<OpenSet>,
     // The rows affected of a text's first answer, an OK with no set, kept until the text ends.
     held_back: Option<u64>,
@@ -420,7 +428,7 @@ impl Emitter<'_> {
         if !set.batch.is_empty() {
             self.send(ResultEvent::Rows(set.batch.take())).await;
         }
-        let (truncation, total_rows) = truncation(set.seen, self.limit);
+        let (truncation, total_rows) = truncation(set.seen, self.limit, self.cap);
         if truncation != Truncation::Complete {
             self.send(ResultEvent::RowLimitReached { retained: set.retained }).await;
         }
@@ -495,11 +503,11 @@ impl Emitter<'_> {
     }
 }
 
-// One row past the limit is where sql_select_limit stops the server, so the total is unknown there.
-pub(crate) fn truncation(seen: u64, limit: u64) -> (Truncation, Option<u64>) {
+// One row past the cap is where sql_select_limit stops the server, so the total is unknown there.
+pub(crate) fn truncation(seen: u64, limit: u64, cap: Option<u64>) -> (Truncation, Option<u64>) {
     match seen {
         seen if seen <= limit => (Truncation::Complete, Some(seen)),
-        seen if seen == limit.saturating_add(1) => (Truncation::ServerStopped, None),
+        seen if cap.is_some_and(|cap| seen == cap.saturating_add(1)) => (Truncation::ServerStopped, None),
         seen => (Truncation::ReadPastLimit, Some(seen)),
     }
 }
@@ -538,6 +546,7 @@ mod tests {
         Emitter {
             sink,
             limit: 100,
+            cap: Some(100),
             open: None,
             held_back: None,
             sets: 0,
@@ -607,10 +616,19 @@ mod tests {
 
     #[test]
     fn a_set_cut_by_the_server_is_told_from_one_read_past_the_limit() {
-        assert_eq!(truncation(40, 100), (Truncation::Complete, Some(40)));
-        assert_eq!(truncation(100, 100), (Truncation::Complete, Some(100)));
-        assert_eq!(truncation(101, 100), (Truncation::ServerStopped, None));
-        assert_eq!(truncation(150_000, 100), (Truncation::ReadPastLimit, Some(150_000)));
+        assert_eq!(truncation(40, 100, Some(100)), (Truncation::Complete, Some(40)));
+        assert_eq!(truncation(100, 100, Some(100)), (Truncation::Complete, Some(100)));
+        assert_eq!(truncation(101, 100, Some(100)), (Truncation::ServerStopped, None));
+        assert_eq!(
+            truncation(150_000, 100, Some(100)),
+            (Truncation::ReadPastLimit, Some(150_000))
+        );
+        // A later statement of a script keeps fewer rows than the cap its first statement set.
+        assert_eq!(
+            truncation(60_001, 40_000, Some(60_000)),
+            (Truncation::ServerStopped, None)
+        );
+        assert_eq!(truncation(101, 100, None), (Truncation::ReadPastLimit, Some(101)));
     }
 
     #[test]
