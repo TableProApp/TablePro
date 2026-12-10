@@ -445,8 +445,9 @@ public sealed class TableTab : IWorkspaceTab
 
         switch (await _view.AskSaveRowsBeforeStructureAsync(Title).ConfigureAwait(true))
         {
+            // Read again at once, since the structure change after it may be cancelled or fail.
             case SaveBeforeClose.Save:
-                return await Track(SaveEditsAsync(reload: false)).ConfigureAwait(true);
+                return await Track(SaveEditsAsync(reload: true)).ConfigureAwait(true);
             case SaveBeforeClose.DontSave:
                 _view.DiscardOpenEdit();
                 Unblock();
@@ -1033,12 +1034,29 @@ public sealed class TableTab : IWorkspaceTab
     // save is the tab's save in flight, which the structure's question about the rows waits for.
     private async Task<bool> SaveAllAsync()
     {
-        if (RowsHaveChanges && !await Track(SaveEditsAsync(reload: false)).ConfigureAwait(true))
+        var rowsSaved = false;
+        if (RowsHaveChanges)
         {
-            return false;
+            if (!await Track(SaveEditsAsync(reload: false)).ConfigureAwait(true))
+            {
+                return false;
+            }
+
+            rowsSaved = true;
         }
 
-        return _design is not { HasChanges: true } design || await design.SaveAsync().ConfigureAwait(true);
+        if (_design is not { HasChanges: true } design || await design.SaveAsync().ConfigureAwait(true))
+        {
+            return true;
+        }
+
+        // The tab stays open, so the rows saved above are read again rather than shown as they were.
+        if (rowsSaved)
+        {
+            await RefreshAsync().ConfigureAwait(true);
+        }
+
+        return false;
     }
 
     public void Stop() => _run?.Cancel();

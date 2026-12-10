@@ -864,23 +864,24 @@ public sealed class TableDesign : IDisposable
         IsSaving = true;
         _view.ShowSaving(true);
         TableSaveOutcome outcome;
-        var readAgain = false;
         try
         {
-            outcome = await _designer.RunAsync(plan, confirmed: true, cancellationToken).ConfigureAwait(true);
-            // Still busy while the table is read again, so nothing typed meanwhile is dropped by the read.
+            outcome = await RunAsync(plan, cancellationToken).ConfigureAwait(true);
+            // Still busy while the table and the tab's rows are read again, so nothing typed meanwhile is dropped.
             if (outcome is TableSaveOutcome.Done && !IsNewTable && !_disposed)
             {
-                readAgain = await ReadAgainAsync().ConfigureAwait(true);
+                // The plan's statements ran, so a draft left against the old definition would run them again.
+                if (!await ReadAgainAsync().ConfigureAwait(true))
+                {
+                    SaveWaits = true;
+                    Refresh();
+                }
+
+                if (AfterSave is { } after && !_disposed)
+                {
+                    await after().ConfigureAwait(true);
+                }
             }
-        }
-        catch (TableProException exception)
-        {
-            outcome = new TableSaveOutcome.Failed(exception.Error);
-        }
-        catch (OperationCanceledException)
-        {
-            outcome = new TableSaveOutcome.Unknown(Cancelled);
         }
         catch (ObjectDisposedException)
         {
@@ -919,22 +920,26 @@ public sealed class TableDesign : IDisposable
         {
             CreatedTable = plan.SavedTableName ?? Name.Trim();
             _view.ShowDesign();
-            return true;
-        }
-
-        // The plan's statements ran, so a draft left against the old definition would run them again.
-        if (!readAgain)
-        {
-            SaveWaits = true;
-            Refresh();
-        }
-
-        if (AfterSave is { } after)
-        {
-            await after().ConfigureAwait(true);
         }
 
         return true;
+    }
+
+    // What the run refused or stopped on is its outcome, so only the run's own exceptions are read so.
+    private async Task<TableSaveOutcome> RunAsync(DesignerPlan plan, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _designer.RunAsync(plan, confirmed: true, cancellationToken).ConfigureAwait(true);
+        }
+        catch (TableProException exception)
+        {
+            return new TableSaveOutcome.Failed(exception.Error);
+        }
+        catch (OperationCanceledException)
+        {
+            return new TableSaveOutcome.Unknown(Cancelled);
+        }
     }
 
     public void Dispose()
