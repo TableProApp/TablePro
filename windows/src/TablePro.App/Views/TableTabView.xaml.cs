@@ -519,7 +519,12 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
     private StructureView CreateStructure()
     {
         var structure = new StructureView(_model, () => Owner);
-        structure.DesignChanged += (_, _) => StateChanged?.Invoke(this, EventArgs.Empty);
+        // A structure save holds the rows too, so their controls follow its state as the window's commands do.
+        structure.DesignChanged += (_, _) =>
+        {
+            UpdateEditing();
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        };
         StructureHost.Child = structure;
         return structure;
     }
