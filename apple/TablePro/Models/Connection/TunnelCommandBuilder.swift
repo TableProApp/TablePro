@@ -281,8 +281,8 @@ enum TunnelCommandBuilder {
             // A `,` in the host would add keys to the `--parameters` shorthand.
             usesHost = true
             let target = trimmed(config.awsTarget)
-            if readsAsFile(target) {
-                throw TunnelCommandRefusal.fileTarget(target)
+            if AWSCLIParameter.isLoadedFromFileOrURL(target) {
+                throw TunnelCommandRefusal.loadedTarget(target)
             }
             flagCheckedFields = [(target, String(localized: "Target"))]
         }
@@ -362,10 +362,12 @@ enum TunnelCommandBuilder {
                 message: String(localized: "An SSM target is required, such as i-0123456789abcdef0")
             )]
         }
-        if readsAsFile(target) {
+        if AWSCLIParameter.isLoadedFromFileOrURL(target) {
             return [TunnelCommandIssue(
                 field: .awsTarget,
-                message: String(localized: "A target cannot start with file:// or fileb://, which the AWS CLI reads as a file")
+                message: String(
+                    localized: "A target cannot start with file://, fileb://, http:// or https://, which the AWS CLI reads as a file or URL"
+                )
             )]
         }
         if isFlagLike(target) {
@@ -396,12 +398,6 @@ enum TunnelCommandBuilder {
         return issues
     }
 
-    // The AWS CLI loads a parameter starting with one of these from that file; any case is refused.
-    private static func readsAsFile(_ value: String) -> Bool {
-        let lowered = value.lowercased()
-        return lowered.hasPrefix("file://") || lowered.hasPrefix("fileb://")
-    }
-
     // One argument per field: a leading dash would read as a flag and a space would split it in two.
     private static func isFlagLike(_ value: String) -> Bool {
         guard !value.isEmpty else { return false }
@@ -424,7 +420,7 @@ enum TunnelCommandBuilder {
 enum TunnelCommandRefusal: Error, LocalizedError, Equatable {
     case hostNotAllowed(String)
     case flagLikeValue(String)
-    case fileTarget(String)
+    case loadedTarget(String)
 
     var errorDescription: String? {
         switch self {
@@ -435,9 +431,9 @@ enum TunnelCommandRefusal: Error, LocalizedError, Equatable {
             )
         case .flagLikeValue(let label):
             return String(format: String(localized: "%@ cannot start with a dash or contain spaces"), label)
-        case .fileTarget(let target):
+        case .loadedTarget(let target):
             return String(
-                format: String(localized: "The tunnel was not started: the AWS CLI would read the SSM target %@ from a file."),
+                format: String(localized: "The tunnel was not started: the AWS CLI would read the SSM target %@ from a file or URL."),
                 ShellQuoting.displayWord(target)
             )
         }

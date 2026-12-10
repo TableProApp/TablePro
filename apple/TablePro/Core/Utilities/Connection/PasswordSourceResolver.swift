@@ -30,6 +30,7 @@ enum PasswordSourceResolver {
         case profileStoreNotTrusted
         case signsInWithLease
         case toolNotInstalled(name: String)
+        case secretIdLoadedFromFileOrURL(secretId: String)
 
         var errorDescription: String? {
             switch self {
@@ -77,6 +78,11 @@ enum PasswordSourceResolver {
                 return String(localized: "A Vault database role signs in with a username too, so it cannot stand in for a password alone.")
             case let .toolNotInstalled(name):
                 return String(format: String(localized: "The %@ command line tool is not installed."), name)
+            case let .secretIdLoadedFromFileOrURL(secretId):
+                return String(
+                    format: String(localized: "The secret ID %@ was not looked up: the AWS CLI would read it from a file or URL."),
+                    secretId
+                )
             }
         }
     }
@@ -156,6 +162,9 @@ enum PasswordSourceResolver {
         case let .vault(path, field):
             tool = ("vault", ["kv", "get", "-field=\(field)", "--", path])
         case let .awsSecretsManager(secretId, _):
+            guard !AWSCLIParameter.isLoadedFromFileOrURL(secretId) else {
+                throw ResolutionError.secretIdLoadedFromFileOrURL(secretId: secretId)
+            }
             tool = ("aws", ["secretsmanager", "get-secret-value", "--secret-id=\(secretId)", "--query", "SecretString", "--output", "text"])
         }
         guard let path = ProcessEnvironment.executable(named: tool.name, in: environment) else {
