@@ -33,7 +33,11 @@ const TEXT: Type = Type::Text;
 const INTEGER: Type = Type::Integer;
 const BOOL: Type = Type::Boolean;
 
-const GENERAL: &[Field] = &[option("reopenSession", BOOL), option("queryTimeoutSeconds", INTEGER)];
+const GENERAL: &[Field] = &[
+    option("reopenSession", BOOL),
+    option("queryTimeoutSeconds", INTEGER),
+    option("scriptErrorPolicy", TEXT),
+];
 
 // The editor's colour schemes by id, as the Mac's preferred light and dark themes.
 const APPEARANCE: &[Field] = &[option("editorLightScheme", TEXT), option("editorDarkScheme", TEXT)];

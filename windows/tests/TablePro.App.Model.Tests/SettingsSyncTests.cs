@@ -243,6 +243,25 @@ public sealed class SettingsSyncTests : IDisposable
     }
 
     [Fact]
+    public async Task TheScriptErrorPolicyGoesByNameAndOneThisBuildDoesNotKnowLeavesItAsHeld()
+    {
+        _app.Settings = new AppSettings { ScriptErrorPolicy = ScriptErrorPolicy.Stop };
+        var host = Host();
+
+        var sent = Doc(await host.CategoriesAsync(), "general");
+        await host.ApplyAsync("general", """{"scriptErrorPolicy":"Continue"}""");
+        var pulled = _app.Settings.ScriptErrorPolicy;
+        await host.ApplyAsync("general", """{"scriptErrorPolicy":"AskEachTime"}""");
+
+        Assert.Equal("Stop", (string?)sent["scriptErrorPolicy"]);
+        Assert.Equal(ScriptErrorPolicy.Continue, pulled);
+        Assert.Equal(ScriptErrorPolicy.Continue, _app.Settings.ScriptErrorPolicy);
+        Assert.Equal(
+            ["general"],
+            SettingsCatalog.Changed(new AppSettings(), new AppSettings { ScriptErrorPolicy = ScriptErrorPolicy.Continue }));
+    }
+
+    [Fact]
     public void OnlyTheCategoriesALocalEditChangedAreTold()
     {
         var before = new AppSettings();
