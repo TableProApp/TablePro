@@ -6,8 +6,8 @@ use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan};
 use tablepro_core::sql_syntax::{SqlGrammar, StatementAccess, statement_access};
 use tablepro_core::{
     CallOptions, DriverError, EditorSession, EditorSessionId, EditorSessionState, EditorSessionStatus, LossPhase,
-    ReadOnlyRefusal, ResultEvent, ResultSink, RunEnd, RunOptions, RunSummary, SinkFlow, TransactionState, Truncation,
-    UserSql,
+    ReadOnlyRefusal, ResultBatch, ResultEvent, ResultSink, RunEnd, RunOptions, RunSummary, SinkFlow, TransactionState,
+    Truncation, UserSql,
 };
 use tokio::sync::Mutex;
 
@@ -82,7 +82,7 @@ impl EditorSession for HanaEditorSession {
                         .await
                         == SinkFlow::Continue
                     {
-                        let _ = sink.accept(ResultEvent::Rows(query.rows)).await;
+                        let _ = sink.accept(ResultEvent::Rows(ResultBatch::from_rows(query.rows))).await;
                         let _ = sink
                             .accept(ResultEvent::ResultSetFinished {
                                 retained,
