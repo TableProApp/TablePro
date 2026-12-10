@@ -21,8 +21,9 @@ public sealed partial class ShellTests
         var tree = app.Find("ObjectTree");
         app.FindByName("Track", tree);
         app.TypeInto("Query 1", CreateFlags);
+        // Two statements run as a script, which lists each.
         app.Chord(
-            () => AppSession.TextOf(app.Find("QueryStatus")).StartsWith("Done", StringComparison.Ordinal),
+            () => AppSession.TextOf(app.Find("QueryStatus")).StartsWith("2 statements ran", StringComparison.Ordinal),
             VirtualKeyShort.CONTROL,
             VirtualKeyShort.ENTER);
         // F5 reads the tree again with the folder counting the new table; a folder it closes is opened again.

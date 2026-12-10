@@ -13,6 +13,7 @@ use tablepro_core::script_run::{
 };
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::{ByteLimit, EditorSession, RowLimit, TransactionState, Value};
+use tablepro_test_fixtures::MysqlFlavour;
 use tokio_util::sync::CancellationToken;
 
 use crate::support::{CALL, FLAVOURS, connect, session, setup, start, text, within};
@@ -89,6 +90,14 @@ impl Ran {
                 })
             })
             .expect("a result set from the last statement")
+    }
+}
+
+// A MySQL login that cannot read performance_schema hears Unknown, as the editor session tests show.
+fn said(flavour: MysqlFlavour, state: TransactionState) -> TransactionState {
+    match flavour {
+        MysqlFlavour::Mysql => TransactionState::Unknown,
+        MysqlFlavour::Mariadb => state,
     }
 }
 
@@ -184,10 +193,14 @@ async fn a_script_keeps_row_count_and_warnings_between_its_statements() {
         assert_eq!(prepared.kept.first_cells(prepared.last_set()), ["1"], "{flavour:?}");
         assert_eq!(saved.kept.first_cells(saved.last_set()), ["2"], "{flavour:?}");
         assert_eq!(found.kept.first_cells(found.last_set()), ["4"], "{flavour:?}");
-        assert_eq!(counted.after.transaction, Some(TransactionState::Idle), "{flavour:?}");
+        assert_eq!(
+            counted.after.transaction,
+            Some(said(flavour, TransactionState::Idle)),
+            "{flavour:?}"
+        );
         assert_eq!(
             held.after.transaction,
-            Some(TransactionState::InTransaction),
+            Some(said(flavour, TransactionState::InTransaction)),
             "{flavour:?}"
         );
         editor.close().await;
@@ -212,12 +225,20 @@ async fn a_read_only_script_keeps_its_warnings_and_closes_its_transaction() {
             warned.kept.second_cells(warned.last_set()).contains(&"1292".to_owned()),
             "{flavour:?}"
         );
-        assert_eq!(warned.after.transaction, Some(TransactionState::Idle), "{flavour:?}");
+        assert_eq!(
+            warned.after.transaction,
+            Some(said(flavour, TransactionState::Idle)),
+            "{flavour:?}"
+        );
         assert_eq!(stopped.reports.len(), 2, "{flavour:?}");
-        assert_eq!(stopped.after.transaction, Some(TransactionState::Idle), "{flavour:?}");
+        assert_eq!(
+            stopped.after.transaction,
+            Some(said(flavour, TransactionState::Idle)),
+            "{flavour:?}"
+        );
         assert_eq!(
             editor.transaction_state(within(CALL)).await,
-            Ok(TransactionState::Idle),
+            Ok(said(flavour, TransactionState::Idle)),
             "{flavour:?}"
         );
         editor.close().await;
