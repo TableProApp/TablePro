@@ -9,9 +9,9 @@ import Quartz
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The value window for a cell that holds an image: the picture with zoom, Copy and Quick Look in the toolbar, and its
-/// stored form one toolbar segment away. Read-only on purpose: editing a value stays with the popover and the row
-/// inspector, which are the two places that can record a change.
+// The value window for a cell that holds an image: the picture with zoom, Copy and Quick Look in the toolbar, and its
+// stored form one toolbar segment away. Read-only on purpose: editing a value stays with the popover and the row
+// inspector, which are the two places that can record a change.
 @MainActor
 internal final class CellImageWindowController: ValueViewerWindowController {
     private var quickLook: CellImageQuickLook?

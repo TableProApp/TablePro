@@ -11,17 +11,17 @@ import SwiftUI
 
 @MainActor
 internal enum HexEditorMetrics {
-    /// A dump line is a fixed count of monospaced characters, so the popover is only as wide as
-    /// that count in the value font. Fixing the width instead wraps every line and breaks the
-    /// column alignment the dump exists for.
+    // A dump line is a fixed count of monospaced characters, so the popover is only as wide as
+    // that count in the value font. Fixing the width instead wraps every line and breaks the
+    // column alignment the dump exists for.
     static var popoverWidth: CGFloat {
         let line = ThemeEngine.shared.dataGridFonts.monoCharWidth
             * CGFloat(HexDumpLayout.lineWidthInCharacters)
         return line + textViewChromeWidth
     }
 
-    /// The text container's own inset on both edges, the layout manager's line fragment padding,
-    /// and room for the vertical scroller.
+    // The text container's own inset on both edges, the layout manager's line fragment padding,
+    // and room for the vertical scroller.
     private static let textViewChromeWidth: CGFloat = 42
 }
 

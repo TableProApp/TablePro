@@ -18,8 +18,8 @@ internal enum ImageZoomCommand: Equatable {
 // The value window's toolbar drives the picture; the popover and the inspector show it fitted, with Copy in the footer.
 internal typealias ImageZoomCommands = PassthroughSubject<ImageZoomCommand, Never>
 
-/// The rendered face of a cell that holds an image, shared by the grid popover, the row inspector
-/// and the value window.
+// The rendered face of a cell that holds an image, shared by the grid popover, the row inspector
+// and the value window.
 internal struct CellImagePreviewView: View {
     let data: Data
     let format: CellImageFormat
@@ -119,8 +119,8 @@ internal struct CellImagePreviewView: View {
     }
 }
 
-/// Transparency has to be visible rather than guessed at, and a flat backing turns a transparent
-/// logo into whichever colour the theme happens to use.
+// Transparency has to be visible rather than guessed at, and a flat backing turns a transparent
+// logo into whichever colour the theme happens to use.
 private struct CheckerboardBackground: View {
     private let squareSize: CGFloat = 8
 

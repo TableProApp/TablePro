@@ -5,8 +5,8 @@
 
 import SwiftUI
 
-/// Every switch here is exhaustive on purpose. Two `default`-armed siblings once decided the font
-/// and the height, disagreed with the editor switch and shipped two fonts in one pane.
+// Every switch here is exhaustive on purpose. Two `default`-armed siblings once decided the font
+// and the height, disagreed with the editor switch and shipped two fonts in one pane.
 internal struct FieldEditorContent: View {
     internal let context: FieldEditorContext
     internal let kind: FieldEditorKind
@@ -23,8 +23,8 @@ internal struct FieldEditorContent: View {
         }
     }
 
-    /// A picker shows its pending state as its own selection, so replacing it with a pill would
-    /// take away the control that changes it back.
+    // A picker shows its pending state as its own selection, so replacing it with a pill would
+    // take away the control that changes it back.
     private var isPicker: Bool {
         switch kind {
         case .boolean, .enumPicker, .setPicker, .arrayElements, .vector: return true
@@ -33,8 +33,8 @@ internal struct FieldEditorContent: View {
         }
     }
 
-    /// Only an editor that reads `isExpanded` gets the control: on a fixed-size one it flipped an
-    /// icon and resized nothing. A pending NULL or DEFAULT pill has no editor on screen to grow.
+    // Only an editor that reads `isExpanded` gets the control: on a fixed-size one it flipped an
+    // icon and resized nothing. A pending NULL or DEFAULT pill has no editor on screen to grow.
     internal static func canExpand(kind: FieldEditorKind, state: FieldValueState) -> Bool {
         guard !state.isPending else { return false }
         switch kind {
@@ -54,8 +54,8 @@ internal struct FieldEditorContent: View {
         }
     }
 
-    /// Only the pill takes a height from here. Every editor owns its own, and forcing one on the
-    /// resizable ones from outside would stop the drag handle shrinking them past this floor.
+    // Only the pill takes a height from here. Every editor owns its own, and forcing one on the
+    // resizable ones from outside would stop the drag handle shrinking them past this floor.
     private static func pillHeight(for kind: FieldEditorKind) -> CGFloat? {
         switch kind {
         case .json, .phpSerialized, .binaryValue: return 80
@@ -113,8 +113,8 @@ internal struct FieldEditorContent: View {
 }
 
 internal extension GeometryFieldDescriptor {
-    /// The kind the field would be without its Map segment. Expanding, the pending pill and the
-    /// text window all follow it, so a geometry field behaves like the editor under Text.
+    // The kind the field would be without its Map segment. Expanding, the pending pill and the
+    // text window all follow it, so a geometry field behaves like the editor under Text.
     var textEditorKind: FieldEditorKind {
         switch textEditor {
         case .multiLine: return .multiLine
@@ -124,7 +124,7 @@ internal extension GeometryFieldDescriptor {
     }
 }
 
-/// What a field shows in place of its editor once the user has asked for NULL or DEFAULT.
+// What a field shows in place of its editor once the user has asked for NULL or DEFAULT.
 internal struct PendingStatePill: View {
     @ObservedObject private var themeEngine = ThemeEngine.shared
     internal let state: FieldValueState

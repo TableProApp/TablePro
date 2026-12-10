@@ -68,10 +68,10 @@ struct ForeignKeyPickerView: View {
 
     // MARK: - Header
 
-    /// An engine with schemas qualifies by schema as it always has. One without has no schema to
-    /// show, and naming the referenced database only says something when it is not the database the
-    /// reader is already looking at: every MySQL reference carries one, so spelling it out
-    /// unconditionally put `shop.users` in front of someone browsing `shop`.
+    // An engine with schemas qualifies by schema as it always has. One without has no schema to
+    // show, and naming the referenced database only says something when it is not the database the
+    // reader is already looking at: every MySQL reference carries one, so spelling it out
+    // unconditionally put `shop.users` in front of someone browsing `shop`.
     private var referencedTableDisplay: String {
         let target = targetScope
         if let schema = target.schema {
@@ -128,13 +128,12 @@ struct ForeignKeyPickerView: View {
         }
     }
 
-    /// A term no selected column can hold is not a term that matched nothing. Reporting the two the
-    /// same way made a picker on a numeric key with a numeric label answer "No matching rows" to
-    /// every word while still answering a number, which reads as a search that half works.
-    ///
-    /// A search in flight outranks both, because the answer belongs to the term that produced it:
-    /// clearing an unsearchable term left "No text column to search" standing over the full list
-    /// it was already fetching.
+    // A term no selected column can hold is not a term that matched nothing. Reporting the two the
+    // same way made a picker on a numeric key with a numeric label answer "No matching rows" to
+    // every word while still answering a number, which reads as a search that half works.
+    // A search in flight outranks both, because the answer belongs to the term that produced it:
+    // clearing an unsearchable term left "No text column to search" standing over the full list
+    // it was already fetching.
     @ViewBuilder
     private var emptyState: some View {
         Group {
@@ -171,8 +170,8 @@ struct ForeignKeyPickerView: View {
         }
     }
 
-    /// The key is the stored value, so it wears the Data Grid Font as in the cell it fills; the label
-    /// is there to be read, so it is body text.
+    // The key is the stored value, so it wears the Data Grid Font as in the cell it fills; the label
+    // is there to be read, so it is body text.
     @ViewBuilder
     private func row(for entry: ForeignKeyPickerEntry) -> some View {
         switch entry {
@@ -276,10 +275,10 @@ struct ForeignKeyPickerView: View {
         labelColumns.map(\.name)
     }
 
-    /// Toggling starts from what is on screen, so the first tick over a heuristic label keeps that
-    /// label rather than replacing it, and clearing the last one is remembered as **None** rather
-    /// than as no answer: storing it as absence let the heuristic pick a label again on the next
-    /// open.
+    // Toggling starts from what is on screen, so the first tick over a heuristic label keeps that
+    // label rather than replacing it, and clearing the last one is remembered as **None** rather
+    // than as no answer: storing it as absence let the heuristic pick a label again on the next
+    // open.
     private func toggleLabelColumn(_ name: String) {
         var names = labelColumnNames
         if let index = names.firstIndex(of: name) {
@@ -305,13 +304,12 @@ struct ForeignKeyPickerView: View {
         ForeignKeyPickerEntry.build(rows: rows, term: searchText, keyType: keyColumn?.type)
     }
 
-    /// Return commits whatever the list has selected, which `defaultSelection` puts on the typed
-    /// term when the term could be a key and on the matching row when it could not. A selection
-    /// belongs to the results it was computed from, so typing drops it before the debounce even
-    /// starts: `Return` during an in-flight search must never commit the row the last one found.
-    ///
-    /// The fallback covers a term that matched nothing at all, and applies the same rule: a word on
-    /// a numeric key is a search that failed, not a value to write.
+    // Return commits whatever the list has selected, which `defaultSelection` puts on the typed
+    // term when the term could be a key and on the matching row when it could not. A selection
+    // belongs to the results it was computed from, so typing drops it before the debounce even
+    // starts: `Return` during an in-flight search must never commit the row the last one found.
+    // The fallback covers a term that matched nothing at all, and applies the same rule: a word on
+    // a numeric key is a search that failed, not a value to write.
     private func commitSelection() {
         if let selection, let entry = entries.first(where: { $0.id == selection }) {
             commit(entry)

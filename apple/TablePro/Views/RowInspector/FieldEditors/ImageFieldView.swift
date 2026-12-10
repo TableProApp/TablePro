@@ -5,17 +5,17 @@
 
 import SwiftUI
 
-/// A row inspector field whose value is an image. The stored form keeps the editor it had, one
-/// segment away, so a binary field is still editable as hex and SVG markup is still editable as
-/// text.
+// A row inspector field whose value is an image. The stored form keeps the editor it had, one
+// segment away, so a binary field is still editable as hex and SVG markup is still editable as
+// text.
 internal struct ImageFieldView: View {
     @ObservedObject private var themeEngine = ThemeEngine.shared
     let context: FieldEditorContext
     let format: CellImageFormat
 
-    /// Converted once per value rather than per body evaluation. `MultiRowEditState` is observable
-    /// and a blob field's value is the whole blob as a string, so recomputing it on every keystroke
-    /// and every hover costs 9.5 ms on a 5 MB value, on the main thread.
+    // Converted once per value rather than per body evaluation. `MultiRowEditState` is observable
+    // and a blob field's value is the whole blob as a string, so recomputing it on every keystroke
+    // and every hover costs 9.5 ms on a 5 MB value, on the main thread.
     @State private var data = Data()
     @State private var mode: CellImageViewMode = .image
 
@@ -36,9 +36,9 @@ internal struct ImageFieldView: View {
         }
     }
 
-    /// A binary column's readable form is its dump whatever the bytes hold, so the pane follows the
-    /// column rather than the detected format. Deciding it from the format instead would give one
-    /// SVG document held as bytes a hex pane in the grid popover and a markup pane here.
+    // A binary column's readable form is its dump whatever the bytes hold, so the pane follows the
+    // column rather than the detected format. Deciding it from the format instead would give one
+    // SVG document held as bytes a hex pane in the grid popover and a markup pane here.
     private var sourceKind: CellImageSourceKind {
         Self.sourceKind(for: context.columnType)
     }

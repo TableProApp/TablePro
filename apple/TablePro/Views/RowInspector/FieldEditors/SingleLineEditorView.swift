@@ -48,8 +48,8 @@ internal struct SingleLineEditorView: View {
         )
     }
 
-    /// A disabled text field takes no first responder, so a read-only value could be neither
-    /// selected nor copied out of the field. Selectable text is the read-only presentation.
+    // A disabled text field takes no first responder, so a read-only value could be neither
+    // selected nor copied out of the field. Selectable text is the read-only presentation.
     private var readOnlyValue: some View {
         let value = context.value.wrappedValue
         let placeholder = value.isEmpty ? context.emptyStatePlaceholder : nil

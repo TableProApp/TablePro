@@ -11,8 +11,8 @@ internal enum JSONTreeDocument {
     case tree(JSONTreeNode)
     case unavailable(JSONTreeParseError)
 
-    /// A blank value holds nothing, which is not broken JSON, so it never reaches the parser. The
-    /// cap comes first because the blank check reads every character.
+    // A blank value holds nothing, which is not broken JSON, so it never reaches the parser. The
+    // cap comes first because the blank check reads every character.
     init(displayText: String) {
         let document = JsonReindenter.normalize(displayText)
         guard JSONTreeParser.fitsSizeCap(document) else {
@@ -31,7 +31,7 @@ internal enum JSONTreeDocument {
         }
     }
 
-    /// The size cap counts the document, not the indentation a viewer added to show it.
+    // The size cap counts the document, not the indentation a viewer added to show it.
     static func parse(_ displayText: String) -> Result<JSONTreeNode, JSONTreeParseError> {
         JSONTreeParser.parse(JsonReindenter.normalize(displayText))
     }
@@ -92,8 +92,8 @@ internal struct JSONViewerView: View {
         isEditable && onCommit == nil
     }
 
-    /// The tree is parsed only while it is on screen, so typing in Text mode never pays for it.
-    /// Entering Tree mode parses in the same update that shows it, or the last tree would draw first.
+    // The tree is parsed only while it is on screen, so typing in Text mode never pays for it.
+    // Entering Tree mode parses in the same update that shows it, or the last tree would draw first.
     private var viewModeSelection: Binding<JSONViewMode> {
         Binding(
             get: { viewMode },
@@ -248,8 +248,8 @@ internal struct JSONViewerView: View {
         text = displayText
     }
 
-    /// A pane that is added back runs `onAppear` again over the same text. Parsing it a second time
-    /// would hand the tree a new root, which drops its selection.
+    // A pane that is added back runs `onAppear` again over the same text. Parsing it a second time
+    // would hand the tree a new root, which drops its selection.
     private func parseTree(from displayText: String) {
         guard parsedTree?.source != displayText else { return }
         parsedTree = ParsedTree(source: displayText, document: JSONTreeDocument(displayText: displayText))

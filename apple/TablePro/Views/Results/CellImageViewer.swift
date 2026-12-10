@@ -10,10 +10,10 @@ internal enum CellImageViewMode: Hashable {
     case source
 }
 
-/// Which form the segment beside the picture shows, decided by how the cell stores the value rather
-/// than by what the value turned out to be. An SVG document held as bytes in a binary column is a
-/// blob whose readable form is its dump, and it has to read that way in the popover, the row
-/// inspector and the pop-out window alike.
+// Which form the segment beside the picture shows, decided by how the cell stores the value rather
+// than by what the value turned out to be. An SVG document held as bytes in a binary column is a
+// blob whose readable form is its dump, and it has to read that way in the popover, the row
+// inspector and the pop-out window alike.
 internal enum CellImageSourceKind: Hashable {
     case markup
     case hex
@@ -28,17 +28,16 @@ internal enum CellImageSourceKind: Hashable {
     }
 }
 
-/// A cell whose content is an image, with its stored form one segment away.
-///
-/// The stored form is the caller's, because it differs by where the value came from: a hex dump for
-/// a binary column, the markup for SVG in a text column. Everything else about the two panes is the
-/// same wherever this appears, which is what keeps the popover, the row inspector and the value
-/// window from drifting apart. The mode switcher sits where its host puts switchers: a popover's
-/// heading, a window's toolbar, or over the content in the inspector.
+// A cell whose content is an image, with its stored form one segment away.
+// The stored form is the caller's, because it differs by where the value came from: a hex dump for
+// a binary column, the markup for SVG in a text column. Everything else about the two panes is the
+// same wherever this appears, which is what keeps the popover, the row inspector and the value
+// window from drifting apart. The mode switcher sits where its host puts switchers: a popover's
+// heading, a window's toolbar, or over the content in the inspector.
 internal struct CellImageViewer<Source: View>: View {
-    /// A closure rather than the bytes, so an editable source pane does not copy the whole document
-    /// on every keystroke to feed a pane that is not on screen. It is read when the image segment
-    /// builds, which is also what makes switching back to it show the edits.
+    // A closure rather than the bytes, so an editable source pane does not copy the whole document
+    // on every keystroke to feed a pane that is not on screen. It is read when the image segment
+    // builds, which is also what makes switching back to it show the edits.
     let data: () -> Data
     let format: CellImageFormat
     let sourceKind: CellImageSourceKind

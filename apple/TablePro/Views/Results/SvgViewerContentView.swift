@@ -5,8 +5,8 @@
 
 import SwiftUI
 
-/// The popover a text cell holding SVG markup opens: the drawing, with the markup one segment away
-/// and still editable where the cell is. Sized by its content, inside the popover limits.
+// The popover a text cell holding SVG markup opens: the drawing, with the markup one segment away
+// and still editable where the cell is. Sized by its content, inside the popover limits.
 internal struct SvgViewerContentView: View {
     let heading: PopoverEditorHeading
     let session: ValueEditSession?

@@ -6,13 +6,12 @@
 import SwiftUI
 import TableProPluginKit
 
-/// The row inspector's editor for an array column.
-///
-/// It follows `SetPickerView`: a value built structurally cannot be typed into the field, so the
-/// row shows the stored literal and opens the real editor in a popover that commits once. Writing
-/// through on every keystroke would rebuild the literal from a half-finished element, and NULL and
-/// DEFAULT would have nowhere to live, since the field's binding carries a `String` and neither is
-/// one.
+// The row inspector's editor for an array column.
+// It follows `SetPickerView`: a value built structurally cannot be typed into the field, so the
+// row shows the stored literal and opens the real editor in a popover that commits once. Writing
+// through on every keystroke would rebuild the literal from a half-finished element, and NULL and
+// DEFAULT would have nowhere to live, since the field's binding carries a `String` and neither is
+// one.
 internal struct ArrayFieldEditorView: View {
     @ObservedObject private var themeEngine = ThemeEngine.shared
     internal let context: FieldEditorContext
@@ -68,19 +67,19 @@ internal struct ArrayFieldEditorView: View {
         }
     }
 
-    /// Follows `valueState`, so a NULL column says NULL, a multi-row selection that disagrees says
-    /// so, and a literal the user has just committed shows what they built.
+    // Follows `valueState`, so a NULL column says NULL, a multi-row selection that disagrees says
+    // so, and a literal the user has just committed shows what they built.
     private var displayLabel: String {
         if let placeholder = context.valueState.placeholder { return placeholder }
         let text = context.valueState.editableText
         return text.isEmpty ? String(localized: "Empty array") : text
     }
 
-    /// The field resolves to this editor only for a literal the list can read, but the resolved
-    /// kind is cached on the field, so an **Edit as Text** commit of a bounds-prefixed or
-    /// multi-dimensional literal reaches the popover again. The editor takes the literal and opens
-    /// its raw text mode over it, rather than showing an empty list that the next OK would write
-    /// over the user's value.
+    // The field resolves to this editor only for a literal the list can read, but the resolved
+    // kind is cached on the field, so an **Edit as Text** commit of a bounds-prefixed or
+    // multi-dimensional literal reaches the popover again. The editor takes the literal and opens
+    // its raw text mode over it, rather than showing an empty list that the next OK would write
+    // over the user's value.
     private var initialLiteral: String {
         let text = context.valueState.editableText
         return text.isEmpty

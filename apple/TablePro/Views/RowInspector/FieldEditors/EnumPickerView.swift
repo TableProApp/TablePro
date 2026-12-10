@@ -30,8 +30,8 @@ internal struct EnumPickerView: View {
         .disabled(context.isReadOnly)
     }
 
-    /// Reads `valueState`, so a multi-row selection whose rows disagree shows "Multiple values"
-    /// rather than NULL, and a value picked on a NULL column stays picked.
+    // Reads `valueState`, so a multi-row selection whose rows disagree shows "Multiple values"
+    // rather than NULL, and a value picked on a NULL column stays picked.
     private var selectionBinding: Binding<String> {
         Binding(
             get: { FieldPickerSentinel.tag(for: context.valueState) ?? context.valueState.editableText },

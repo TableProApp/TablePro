@@ -26,10 +26,10 @@ struct ArrayValueEditorView: View {
     @State private var rawText: String
     @State private var selection: UUID?
 
-    /// Takes the stored literal rather than parsed elements, so the editor is total over what a
-    /// column can hold. A literal the list cannot represent, a multi-dimensional one or one
-    /// carrying explicit bounds, opens in text mode over its own text instead of silently
-    /// becoming an empty array that the next Done would write over the user's value.
+    // Takes the stored literal rather than parsed elements, so the editor is total over what a
+    // column can hold. A literal the list cannot represent, a multi-dimensional one or one
+    // carrying explicit bounds, opens in text mode over its own text instead of silently
+    // becoming an empty array that the next Done would write over the user's value.
     init(
         literal: String?,
         heading: PopoverEditorHeading,
@@ -264,8 +264,8 @@ struct ArrayValueEditorView: View {
         )
     }
 
-    /// `TextEditor` left quote and dash substitution on, which rewrote the literal. No inset, as
-    /// `TextEditor` laid it out.
+    // `TextEditor` left quote and dash substitution on, which rewrote the literal. No inset, as
+    // `TextEditor` laid it out.
     private var rawTextEditor: some View {
         TextValueEditor(
             text: $rawText,
@@ -326,10 +326,10 @@ struct ArrayValueEditorView: View {
     }
 }
 
-/// A list of one-line fields can size itself to its rows; a list with a document editor under it
-/// cannot, because the editor has no height of its own to offer. The JSON editor therefore takes a
-/// definite range, the way the JSON cell popover already does, and only the scalar list sizes to
-/// fit.
+// A list of one-line fields can size itself to its rows; a list with a document editor under it
+// cannot, because the editor has no height of its own to offer. The JSON editor therefore takes a
+// definite range, the way the JSON cell popover already does, and only the scalar list sizes to
+// fit.
 private struct ArrayEditorSizing: ViewModifier {
     let isJsonEditor: Bool
 

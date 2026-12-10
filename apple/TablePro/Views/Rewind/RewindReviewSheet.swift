@@ -72,8 +72,8 @@ struct RewindReviewSheet: View {
         )
     }
 
-    /// Names the database as well as the table: a restore reached from a history drawer scoped to
-    /// every connection is not necessarily aimed where the window is pointing.
+    // Names the database as well as the table: a restore reached from a history drawer scoped to
+    // every connection is not necessarily aimed where the window is pointing.
     private var targetDescription: String {
         let target = plan.record.target
         guard !target.database.isEmpty else { return target.qualifiedName }

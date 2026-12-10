@@ -5,11 +5,10 @@
 
 import SwiftUI
 
-/// Inserts a document written as Extended JSON, or edits a stored one as that text.
-///
-/// A grid can only write into the fields its sampled documents already have, so a collection with
-/// no documents has nowhere to type the first field, and a field cannot be added, renamed or removed
-/// from a cell. The whole document is the unit a document store writes, so it is edited whole.
+// Inserts a document written as Extended JSON, or edits a stored one as that text.
+// A grid can only write into the fields its sampled documents already have, so a collection with
+// no documents has nowhere to type the first field, and a field cannot be added, renamed or removed
+// from a cell. The whole document is the unit a document store writes, so it is edited whole.
 struct DocumentEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
 

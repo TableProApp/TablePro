@@ -7,8 +7,8 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// The pop-out window for a geometry value's map. Read-only on purpose: the text stays with the
-/// row inspector, which is the place that can record a change to it.
+// The pop-out window for a geometry value's map. Read-only on purpose: the text stays with the
+// row inspector, which is the place that can record a change to it.
 @MainActor
 internal final class GeometryMapWindowController: ValueViewerWindowController {
     static func open(text: String, source: GeometryFieldSource, columnName: String, subtitle: String? = nil) {
@@ -44,7 +44,7 @@ private struct GeometryMapWindowContent: View {
     let source: GeometryFieldSource
     let fits: PassthroughSubject<Void, Never>
 
-    /// Nil while a large value is still being read.
+    // Nil while a large value is still being read.
     @State private var preview: GeometryFieldPreview?
     @State private var fitToken = 0
 
@@ -106,7 +106,7 @@ private struct GeometryMapWindowContent: View {
         }
     }
 
-    /// `.task` runs again whenever the view comes back, so a preview already read is kept.
+    // `.task` runs again whenever the view comes back, so a preview already read is kept.
     private func readIfNeeded() async {
         guard preview == nil else { return }
         let text = text
