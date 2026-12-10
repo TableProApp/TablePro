@@ -95,7 +95,7 @@ private struct ResetKeysRows: View {
             Text(activationMessage(reset))
         }
         .confirmationDialog(
-            String(localized: "Cancel the reset?"),
+            String(localized: "Stop the Reset?"),
             isPresented: Binding(
                 get: { model.pendingCancel != nil },
                 set: { if !$0 { model.pendingCancel = nil } }
@@ -103,7 +103,7 @@ private struct ResetKeysRows: View {
             titleVisibility: .visible,
             presenting: model.pendingCancel
         ) { reset in
-            Button(String(localized: "Cancel Reset"), role: .destructive) { Task { await model.cancel(reset) } }
+            Button(String(localized: "Stop Reset"), role: .destructive) { Task { await model.cancel(reset) } }
             Button(String(localized: "Keep Waiting"), role: .cancel) {}
         } message: { reset in
             Text(reset.mine
@@ -164,10 +164,10 @@ private struct ResetKeysRows: View {
                         .accessibilityLabel(Text("Working"))
                 }
                 if model.cancelsWithoutRecoveryKey {
-                    Button(String(localized: "Cancel Reset…")) { model.pendingCancel = reset }
+                    Button(String(localized: "Stop Reset…")) { model.pendingCancel = reset }
                         .disabled(model.work != nil)
                 } else {
-                    Button(String(localized: "Cancel with Recovery Key…")) { model.cancelsWithRecoveryKey = ResetCancelRequest(reset: reset) }
+                    Button(String(localized: "Stop with Recovery Key…")) { model.cancelsWithRecoveryKey = ResetCancelRequest(reset: reset) }
                         .disabled(model.work != nil)
                 }
                 if reset.mine {

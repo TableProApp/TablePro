@@ -10,8 +10,10 @@ struct RejectedPluginDetailPage: View {
 
     var body: some View {
         Form {
-            Section {
-                PluginHeaderCard(iconName: row.iconName, name: row.name, detail: caption)
+            if !caption.isEmpty {
+                Section {
+                    PluginDescriptionRow(iconName: row.iconName, detail: caption)
+                }
             }
 
             Section {

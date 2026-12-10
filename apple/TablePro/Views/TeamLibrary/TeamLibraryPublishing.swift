@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import Combine
 import TableProUIModels
 
 internal enum TeamLibraryPublishOutcome: Equatable {
@@ -27,13 +28,13 @@ internal enum TeamLibraryPublishing {
             return nil
         case .publishedWithoutPasswords(_, let leftOut):
             return Message(
-                title: String(localized: "Published without passwords"),
+                title: String(localized: "Published Without Passwords"),
                 text: passwordsText(leftOut),
                 isError: false
             )
         case .queued(let failure):
             return Message(
-                title: String(localized: "Not published yet"),
+                title: String(localized: "Not Published Yet"),
                 text: String(format: String(localized: "%@ TablePro publishes your changes once the team library answers again."), failureText(failure)),
                 isError: false
             )
@@ -44,13 +45,13 @@ internal enum TeamLibraryPublishing {
         switch error {
         case .notWritable:
             return Message(
-                title: String(localized: "Couldn't publish to the team library"),
+                title: String(localized: "Couldn't Publish to the Team Library"),
                 text: String(localized: "Only the team's owner, admins and editors publish to its library."),
                 isError: true
             )
         case .failed(let failure):
             return Message(
-                title: String(localized: "Couldn't publish to the team library"),
+                title: String(localized: "Couldn't Publish to the Team Library"),
                 text: failureText(failure),
                 isError: true
             )
@@ -110,6 +111,8 @@ internal enum TeamLibraryPublishing {
         _ = await AlertHelper.response(to: alert, in: window)
     }
 
+    // A publish that went through with a reservation is news, not a decision, so it is a notice under the Team Library
+    // header (HIG Alerts: no alert merely to inform); a failure is still an alert.
     @MainActor
     static func present(_ outcome: TeamLibraryPublishOutcome, showConflicts: () -> Void) async {
         switch outcome {
@@ -118,11 +121,18 @@ internal enum TeamLibraryPublishing {
         case .finished(.conflicts):
             showConflicts()
         case .finished(let result):
-            if let message = message(for: result) {
-                await present(message)
-            }
+            TeamLibraryPublishNotice.shared.message = message(for: result)
         case .failed(let error):
             await present(message(for: error))
         }
     }
+}
+
+// The last publish's reservation, shown under the Team Library header of the welcome window and the sidebar until it
+// is dismissed or the next publish replaces it.
+@MainActor
+internal final class TeamLibraryPublishNotice: ObservableObject {
+    static let shared = TeamLibraryPublishNotice()
+
+    @Published var message: TeamLibraryPublishing.Message?
 }

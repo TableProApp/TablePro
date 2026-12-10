@@ -110,8 +110,6 @@ internal struct AccountRecoveryKeySheet: View {
                     }
                 }
             }
-            .padding(.horizontal)
-            .padding(.bottom)
         } actions: {
             cancelButton
             continueButton(String(localized: "Continue"))
@@ -190,9 +188,7 @@ internal struct AccountRecoveryKeySheet: View {
             identifier: "account-recovery-key-queued"
         ) {
             AccountRecoveryKeyPanel(groups: flow.groups, copySecret: copySecret)
-                .padding(.horizontal)
-            .padding(.bottom)
-        } actions: {
+            } actions: {
             Button(String(localized: "Done"), action: onClose)
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("account-recovery-key-queued-done")

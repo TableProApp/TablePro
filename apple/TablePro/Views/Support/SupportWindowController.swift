@@ -24,16 +24,25 @@ internal final class SupportWindowController: NSWindowController {
         shared = controller
         (controller.window?.contentViewController as? NSHostingController<SupportView>)?.rootView =
             SupportView(referrer: referrer)
+        controller.window?.title = windowTitle(for: FeatureAccess.shared.supportAudience)
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
         AppActivationPolicyController.shared.activate()
+    }
+
+    // The Help menu item that opens it, without its ellipsis (D-08: one name per idea).
+    internal static func windowTitle(for audience: SupportAudience) -> String {
+        switch audience {
+        case .prospect: String(localized: "Buy a License")
+        case .supporter: String(localized: "Support TablePro")
+        }
     }
 
     private convenience init(referrer: SupportReferrerArg) {
         let hosting = NSHostingController(rootView: SupportView(referrer: referrer))
         hosting.sizingOptions = [.preferredContentSize]
 
-        let window = NSWindow.titled(String(localized: "Support TablePro"), contentViewController: hosting)
+        let window = NSWindow.titled(Self.windowTitle(for: FeatureAccess.shared.supportAudience), contentViewController: hosting)
         window.identifier = NSUserInterfaceItemIdentifier(WindowIdentifier.support)
         window.styleMask = [.titled, .closable]
         window.isRestorable = false

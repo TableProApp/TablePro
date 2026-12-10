@@ -15,10 +15,12 @@ internal struct TeamOwnWordsSheet: View {
     @State private var load: TeamFingerprintLoad = .loading
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        AccountKeysSheetLayout(
+            title: String(localized: "Your Words"),
+            message: nil,
+            identifier: "team-own-words-sheet"
+        ) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Your Words")
-                    .font(.headline)
                 Text("Read these words to the owner or admin who confirms you, or let them take a photo of the code. They are the same on every device of your account.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -34,17 +36,10 @@ internal struct TeamOwnWordsSheet: View {
                     .padding(8)
                 }
             }
-            .padding(20)
-
-            Divider()
-
-            DialogFooter {
-                Button(String(localized: "Done")) { dismiss() }
-                    .keyboardShortcut(.defaultAction)
-            }
-            .padding(16)
+        } actions: {
+            Button(String(localized: "Done")) { dismiss() }
+                .keyboardShortcut(.defaultAction)
         }
-        .frame(width: 560)
         .task { await loadWords() }
     }
 

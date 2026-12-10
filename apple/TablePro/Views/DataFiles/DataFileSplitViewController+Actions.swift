@@ -87,8 +87,8 @@ extension DataFileSplitViewController: RowDeleteCommandResponding {
     }
 
     @objc func dataFileAddColumn(_ sender: Any?) {
-        DataFilePrompts.columnName(title: String(localized: "Add Column"), initial: "", window: view.window) { [weak self] name in
-            guard let self, let name else { return }
+        askColumnName(title: String(localized: "Add Column"), confirmTitle: String(localized: "Add Column")) { [weak self] name in
+            guard let self else { return }
             self.controller.insertColumn(named: name, at: self.controller.columnNames.count)
         }
     }
@@ -105,47 +105,39 @@ extension DataFileSplitViewController: RowDeleteCommandResponding {
         let anchor = targetColumns(from: sender).first.flatMap { controller.columnNames.index(of: $0) }
         let count = controller.columnNames.count
         let index = anchor.map { toRight ? $0 + 1 : $0 } ?? (toRight ? count : 0)
-        DataFilePrompts.columnName(title: String(localized: "Insert Column"), initial: "", window: view.window) { [weak self] name in
-            guard let name else { return }
+        askColumnName(title: String(localized: "Insert Column"), confirmTitle: String(localized: "Insert Column")) { [weak self] name in
             self?.controller.insertColumn(named: name, at: index)
         }
     }
 
     @objc func dataFileRenameColumn(_ sender: Any?) {
         guard let id = targetColumns(from: sender).first, let current = controller.columnNames.name(for: id) else { return }
-        DataFilePrompts.columnName(title: String(localized: "Rename Column"), initial: current, window: view.window) { [weak self] name in
-            guard let name, !name.isEmpty else { return }
+        askColumnName(
+            title: String(format: String(localized: "Rename “%@”"), current),
+            confirmTitle: String(localized: "Rename"),
+            initial: current
+        ) { [weak self] name in
+            guard name != current else { return }
             self?.controller.renameColumn(id, to: name)
         }
     }
 
+    // Undo brings it back and nothing is written until Save, so it asks nothing (HIG Alerts: no alert for undoable actions).
     @objc func dataFileDeleteColumn(_ sender: Any?) {
         let ids = targetColumns(from: sender)
         guard !ids.isEmpty else { return }
-        DataFileDeleteConfirmation.confirm(
-            messageText: DataFileDeleteConfirmation.columnDeleteTitle(count: ids.count),
-            window: view.window
-        ) { [weak self] in
-            self?.controller.deleteColumns(Set(ids))
-        }
+        controller.deleteColumns(Set(ids))
     }
 
     @objc func dataFileSplitColumn(_ sender: Any?) {
         guard let id = targetColumns(from: sender).first else { return }
-        DataFilePrompts.splitSeparator(window: view.window) { [weak self] separator in
-            guard let separator else { return }
-            self?.controller.splitColumn(id, separator: separator)
-        }
+        askSplit(id)
     }
 
     @objc func dataFileMergeColumns(_ sender: Any?) {
         guard let id = targetColumns(from: sender).first, let index = controller.columnNames.index(of: id),
               index + 1 < controller.columnNames.count else { return }
-        let right = controller.columnNames.ids[index + 1]
-        DataFilePrompts.mergeSeparator(window: view.window) { [weak self] separator in
-            guard let separator else { return }
-            self?.controller.mergeColumn(id, with: right, separator: separator)
-        }
+        askMerge(id, with: controller.columnNames.ids[index + 1])
     }
 
     @objc func dataFileSetColumnKind(_ sender: Any?) {

@@ -48,7 +48,7 @@ internal enum TeamLibraryUnsentChanges {
 
     static func presentDiscarded(_ changes: [String]) {
         notify(
-            title: String(localized: "Team Library changes were discarded"),
+            title: String(localized: "Team Library Changes Weren't Uploaded"),
             message: String(
                 format: String(localized: "Team Library ended for this sign-in before these changes were uploaded: %@."),
                 changes.formatted(.list(type: .and))
@@ -65,12 +65,8 @@ internal enum TeamLibraryUnsentChanges {
                 }
             }
             guard let window = AlertHelper.resolveWindow(nil) else { return }
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = title
-            alert.informativeText = message
-            alert.addButton(withTitle: String(localized: "OK"))
-            alert.beginSheetModal(for: window, completionHandler: nil)
+            // Work was lost, so the person has to learn of it: the failure kind, with the caution badge for lost data.
+            AlertHelper.showError(title: title, message: message, window: window, losesData: true)
         }
     }
 }

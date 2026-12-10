@@ -163,7 +163,8 @@ internal final class SettingsSplitViewController: NSSplitViewController, Setting
         guard isViewLoaded else { return }
         sidebar.reflect(location)
         guard !panesReleased else { return }
-        toolbarController.showFilter(for: location.pane, filter: filter(for: location.pane))
+        // A pane's filter searches its own list, so a page drilled into from it has none.
+        toolbarController.showFilter(for: location.pane, filter: location.isRoot ? filter(for: location.pane) : nil)
         detail.show(location.pane)
     }
 

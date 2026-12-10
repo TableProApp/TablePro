@@ -144,6 +144,7 @@ enum DatabaseMenuBuilder {
                 String(localized: "Save Comparison…"),
                 action: #selector(CompareSyncWindowController.saveComparison(_:))
             ),
+            savedComparisonsSubmenu(),
             MenuItemFactory.separator,
             MenuItemFactory.item(
                 String(localized: "Compare Now"),
@@ -157,6 +158,7 @@ enum DatabaseMenuBuilder {
                 String(localized: "Comparison Options…"),
                 action: #selector(CompareSyncWindowController.showOptions(_:))
             ),
+            groupBySubmenu(),
             MenuItemFactory.separator,
             MenuItemFactory.item(
                 String(localized: "Generate Script"),
@@ -173,6 +175,21 @@ enum DatabaseMenuBuilder {
         ])
         submenu.identifier = compareIdentifier
         return submenu
+    }
+
+    // Validation checks the grouping in use, so the window's state shows here as it did in its toolbar menu.
+    private static func groupBySubmenu() -> NSMenuItem {
+        MenuItemFactory.submenu(String(localized: "Group Results By"), items: CompareGrouping.allCases.map { grouping in
+            let item = MenuItemFactory.item(grouping.title, action: #selector(CompareSyncWindowController.groupByChosen(_:)))
+            item.representedObject = grouping.rawValue
+            return item
+        })
+    }
+
+    private static func savedComparisonsSubmenu() -> NSMenuItem {
+        let item = MenuItemFactory.submenu(String(localized: "Saved Comparisons"), items: [])
+        item.submenu?.delegate = CompareSavedComparisonsMenu.shared
+        return item
     }
 
     private static func newSubmenu() -> NSMenuItem {
@@ -347,5 +364,22 @@ enum DatabaseMenuBuilder {
         let container = MenuItemFactory.submenu(String(localized: "Safe Mode"), items: [])
         container.submenu?.delegate = safeModeDelegate
         return container
+    }
+}
+
+// Filled from the Compare & Sync window in front when the menu opens; with none, it says there is nothing to load.
+@MainActor
+final class CompareSavedComparisonsMenu: NSObject, NSMenuDelegate {
+    static let shared = CompareSavedComparisonsMenu()
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        if let controller = NSApp.keyWindow?.windowController as? CompareSyncWindowController {
+            controller.fillSavedComparisons(menu)
+            return
+        }
+        menu.removeAllItems()
+        let none = NSMenuItem(title: String(localized: "No Saved Comparisons"), action: nil, keyEquivalent: "")
+        none.isEnabled = false
+        menu.addItem(none)
     }
 }

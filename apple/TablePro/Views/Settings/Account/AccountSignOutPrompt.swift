@@ -28,7 +28,7 @@ internal enum AccountSignOutPrompt {
     // A Sign Out that throws something away takes no Return, so the loss is never one keystroke from the question.
     static func makeAlert(_ confirmation: AccountSignOutConfirmation) -> (NSAlert, [AccountSignOutAnswer]) {
         let alert = NSAlert()
-        alert.messageText = String(localized: "Sign out of TablePro on this Mac?")
+        alert.messageText = String(localized: "Sign Out of TablePro on This Mac?")
         alert.informativeText = confirmation.message
         let answers: [AccountSignOutAnswer]
         if !confirmation.asksAboutTeamChanges {

@@ -55,7 +55,7 @@ struct SyncMoveSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
                 Text(fromICloud ? String(localized: "Move to TablePro Sync") : String(localized: "Upload to TablePro Sync"))
-                    .font(.headline)
+                    .font(.title2.bold())
                     .accessibilityAddTraits(.isHeader)
 
                 content
@@ -76,7 +76,7 @@ struct SyncMoveSheet: View {
             }
             .padding()
         }
-        .frame(width: 480)
+        .fittedSheet(minWidth: 420, idealWidth: 480)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-sync-move-sheet")
     }

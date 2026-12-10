@@ -32,7 +32,7 @@ internal struct TeamRestartSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Start the Team Key Over")
-                    .font(.headline)
+                    .font(.title2.bold())
                 Text(String(
                     format: String(
                         localized: """
@@ -101,7 +101,7 @@ internal struct TeamRestartSheet: View {
             }
             .padding(16)
         }
-        .frame(width: 520)
+        .fittedSheet(minWidth: 460, idealWidth: 520)
     }
 
     private var changedNames: [String] {

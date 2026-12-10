@@ -4,131 +4,66 @@
 //
 
 import AppKit
+import SwiftUI
 import TableProTabular
 
-@MainActor
-enum DataFilePrompts {
-    static func columnName(title: String, initial: String, window: NSWindow?, completion: @escaping (String?) -> Void) {
-        let field = textField(initial: initial, placeholder: String(localized: "Column name"))
-        present(
-            message: title,
-            confirm: String(localized: "OK"),
-            accessory: field,
-            window: window
-        ) { confirmed in
-            completion(confirmed ? field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) : nil)
+// Commands that need a value ask in a small sheet on the window, never an alert with a bare field (HIG Alerts).
+extension DataFileSplitViewController {
+    func presentDialog<Content: View>(_ content: Content) {
+        guard sheetController == nil, view.window?.attachedSheet == nil else {
+            NSSound.beep()
+            return
         }
+        let host = NSHostingController(rootView: content)
+        host.sizingOptions = [.preferredContentSize]
+        presentSheet(host)
     }
 
-    static func splitSeparator(window: NSWindow?, completion: @escaping (TabularSplitSeparator?) -> Void) {
-        let field = textField(initial: ",", placeholder: String(localized: "Separator"))
-        let regexToggle = NSButton(checkboxWithTitle: String(localized: "Regular Expression"), target: nil, action: nil)
-        present(
-            message: String(localized: "Split Column"),
-            informative: String(localized: "Each value is split at every match. Rows with fewer pieces get empty cells."),
-            confirm: String(localized: "Split"),
-            accessory: stack([field, regexToggle]),
-            window: window
-        ) { confirmed in
-            guard confirmed, !field.stringValue.isEmpty else {
-                completion(nil)
-                return
-            }
-            guard regexToggle.state == .on else {
-                completion(.literal(field.stringValue))
-                return
-            }
-            guard let expression = try? NSRegularExpression(pattern: field.stringValue) else {
-                presentInvalidPattern(window: window)
-                completion(nil)
-                return
-            }
-            completion(.regularExpression(expression))
-        }
-    }
-
-    static func mergeSeparator(window: NSWindow?, completion: @escaping (String?) -> Void) {
-        let field = textField(initial: " ", placeholder: String(localized: "Separator"))
-        present(
-            message: String(localized: "Merge Columns"),
-            informative: String(localized: "Joins this column with the one to its right."),
-            confirm: String(localized: "Merge"),
-            accessory: field,
-            window: window
-        ) { confirmed in
-            completion(confirmed ? field.stringValue : nil)
-        }
-    }
-
-    static func importTarget(
-        from targets: [ConnectedSessionSummary],
-        window: NSWindow?,
-        completion: @escaping (ConnectedSessionSummary?) -> Void
+    func askColumnName(
+        title: String,
+        confirmTitle: String,
+        initial: String = "",
+        completion: @escaping @MainActor (String) -> Void
     ) {
-        let popUp = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 26), pullsDown: false)
-        popUp.addItems(withTitles: targets.map(targetTitle))
-        popUp.setAccessibilityLabel(String(localized: "Connection"))
-        present(
-            message: String(localized: "Import into Table"),
-            informative: String(localized: "Choose a connection. Its import sheet opens with the rows of this file, unsaved edits included."),
-            confirm: String(localized: "Continue"),
-            accessory: popUp,
-            window: window
-        ) { confirmed in
-            let index = popUp.indexOfSelectedItem
-            completion(confirmed && targets.indices.contains(index) ? targets[index] : nil)
-        }
+        presentDialog(DataFileColumnNameSheet(
+            title: title,
+            confirmTitle: confirmTitle,
+            initial: initial,
+            onConfirm: { [weak self] name in
+                self?.dismissSheet()
+                completion(name)
+            },
+            onCancel: { [weak self] in self?.dismissSheet() }
+        ))
     }
 
-    private static func targetTitle(_ target: ConnectedSessionSummary) -> String {
-        guard !target.databaseName.isEmpty, target.databaseName != target.name else { return target.name }
-        return "\(target.name) (\(target.databaseName))"
+    func askSplit(_ id: TabularColumnID) {
+        guard let name = controller.columnNames.name(for: id) else { return }
+        let samples = controller.sampleValues(of: [id], limit: DataFileColumnPreview.rowLimit).map { $0.first ?? "" }
+        presentDialog(DataFileSplitSheet(
+            columnName: name,
+            samples: samples,
+            onSplit: { [weak self] separator in
+                self?.dismissSheet()
+                self?.controller.splitColumn(id, separator: separator)
+            },
+            onCancel: { [weak self] in self?.dismissSheet() }
+        ))
     }
 
-    private static func presentInvalidPattern(window: NSWindow?) {
-        let alert = NSAlert()
-        alert.messageText = String(localized: "Invalid regular expression")
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: String(localized: "OK"))
-        AlertHelper.present(alert, in: window) { _ in }
-    }
-
-    private static func textField(initial: String, placeholder: String) -> NSTextField {
-        let field = NSTextField(string: initial)
-        field.placeholderString = placeholder
-        field.frame = NSRect(x: 0, y: 0, width: 260, height: 22)
-        return field
-    }
-
-    private static func stack(_ views: [NSView]) -> NSStackView {
-        let stack = NSStackView(views: views)
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 8
-        stack.frame = NSRect(x: 0, y: 0, width: 260, height: 52)
-        return stack
-    }
-
-    private static func present(
-        message: String,
-        informative: String? = nil,
-        confirm: String,
-        accessory: NSView,
-        window: NSWindow?,
-        completion: @escaping (Bool) -> Void
-    ) {
-        let alert = NSAlert()
-        alert.messageText = message
-        if let informative {
-            alert.informativeText = informative
-        }
-        alert.addButton(withTitle: confirm)
-        alert.addButton(withTitle: String(localized: "Cancel"))
-        alert.accessoryView = accessory
-        alert.window.initialFirstResponder = accessory is NSStackView ? accessory.subviews.first : accessory
-        AlertHelper.present(alert, in: window) { response in
-            completion(response == .alertFirstButtonReturn)
-        }
+    func askMerge(_ left: TabularColumnID, with right: TabularColumnID) {
+        guard let leftName = controller.columnNames.name(for: left),
+              let rightName = controller.columnNames.name(for: right) else { return }
+        presentDialog(DataFileMergeSheet(
+            leftName: leftName,
+            rightName: rightName,
+            samples: controller.sampleValues(of: [left, right], limit: DataFileColumnPreview.rowLimit),
+            onMerge: { [weak self] separator in
+                self?.dismissSheet()
+                self?.controller.mergeColumn(left, with: right, separator: separator)
+            },
+            onCancel: { [weak self] in self?.dismissSheet() }
+        ))
     }
 }
 
@@ -138,12 +73,6 @@ enum DataFileDeleteConfirmation {
         count == 1
             ? String(localized: "Delete this row?")
             : String(format: String(localized: "Delete %lld rows?"), count)
-    }
-
-    static func columnDeleteTitle(count: Int) -> String {
-        count == 1
-            ? String(localized: "Delete this column?")
-            : String(format: String(localized: "Delete %lld columns?"), count)
     }
 
     static func makeAlert(messageText: String) -> NSAlert {

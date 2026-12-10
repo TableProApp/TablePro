@@ -42,6 +42,9 @@ final class DataFileController: ObservableObject {
     var saveEncoding: TabularTextEncoding?
     var lastWrittenDialect: DelimitedDialect?
     @Published private(set) var raggedRowCount = 0
+    // While set, the grid shows only these rows: the ragged ones, after Show These Rows.
+    @Published var shownRowKeys: Set<Int>?
+    @Published var isRaggedNoticeDismissed = false
     @Published private(set) var undecodableLineCount = 0
     private(set) var chosenDialect: DelimitedDialect?
 
@@ -206,6 +209,8 @@ final class DataFileController: ObservableObject {
         sheets = content.sheets
         dialect = content.dialect
         raggedRowCount = content.raggedRowCount
+        shownRowKeys = nil
+        isRaggedNoticeDismissed = false
         undecodableLineCount = content.undecodableLineCount
         selectedSheetIndex = content.initialSheetIndex
         undoManager?.removeAllActions()

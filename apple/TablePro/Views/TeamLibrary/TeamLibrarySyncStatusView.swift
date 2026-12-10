@@ -121,6 +121,7 @@ internal struct TeamLibraryHeader: View {
     let font: Font
     let resolveConflicts: () -> Void
     @ObservedObject private var library = TeamLibrary.shared
+    @ObservedObject private var notice = TeamLibraryPublishNotice.shared
 
     init(title: String, font: Font, resolveConflicts: @escaping () -> Void) {
         self.title = title
@@ -129,15 +130,27 @@ internal struct TeamLibraryHeader: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text(title)
-                .font(font)
-                .foregroundStyle(.secondary)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 4)
-            TeamLibrarySyncStatusView(library: library, conflicts: library.conflicts, resolveConflicts: resolveConflicts)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(title)
+                    .font(font)
+                    .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                TeamLibrarySyncStatusView(library: library, conflicts: library.conflicts, resolveConflicts: resolveConflicts)
+            }
+            .help(TeamLibrarySyncDescription.help(for: library.status) ?? "")
+            if let message = notice.message {
+                NoticeBar(
+                    severity: .info,
+                    message: message.title,
+                    detail: message.text,
+                    detailLineLimit: 4,
+                    onDismiss: { notice.message = nil }
+                )
+                .accessibilityIdentifier("team-library-publish-notice")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .help(TeamLibrarySyncDescription.help(for: library.status) ?? "")
     }
 }

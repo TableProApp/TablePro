@@ -71,16 +71,22 @@ struct DataFileStatisticsView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             case .failed(let message):
-                Text(message)
-                    .foregroundStyle(.secondary)
+                StatePane(.failed(PaneState.Failure(
+                    title: String(localized: "Couldn't Count the Values"),
+                    message: message,
+                    primary: PaneAction(String(localized: "Try Again"), identifier: "data-file-statistics-retry") {
+                        model.start()
+                    }
+                )))
             case .ready(let summary):
                 summaryGrid(summary)
                 Divider()
                 topValues(summary)
             }
         }
-        .padding(14)
-        .frame(width: 340)
+        .padding()
+        .frame(minWidth: 300, idealWidth: 340)
+        .fixedSize(horizontal: true, vertical: false)
         .onAppear { model.start() }
         .onDisappear { model.cancel() }
     }
@@ -165,34 +171,49 @@ struct DataFileStatisticsView: View {
         }
     }
 
+    // The filter is a visible button on each row, not a click on text that only a tooltip explains.
     private func valueRow(_ value: TabularValueCount, total: Int) -> some View {
-        Button {
-            onPickValue(value)
-        } label: {
-            HStack(spacing: 8) {
-                Text(value.isEmpty ? String(localized: "(empty)") : value.value)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .foregroundStyle(value.isEmpty ? .secondary : .primary)
-                Spacer(minLength: 8)
-                Text(value.count.formatted())
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                Text((Double(value.count) / Double(total)).formatted(.percent.precision(.fractionLength(0))))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .frame(width: 40, alignment: .trailing)
+        let name = value.isEmpty ? String(localized: "(empty)") : value.value
+        return HStack(spacing: 8) {
+            Text(name)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .foregroundStyle(value.isEmpty ? .secondary : .primary)
+                .textSelection(.enabled)
+            Spacer(minLength: 8)
+            Text(value.count.formatted())
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+            Text(DataFileStatisticsFormat.share(count: value.count, total: total))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+            Button(String(localized: "Filter"), systemImage: "line.3.horizontal.decrease.circle") {
+                onPickValue(value)
             }
-            .contentShape(Rectangle())
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .help(String(localized: "Show Only Rows with This Value"))
+            .accessibilityLabel(String(format: String(localized: "Show Only Rows with “%@”"), name))
+            .accessibilityIdentifier("data-file-statistics-filter")
         }
-        .buttonStyle(.plain)
-        .help(String(localized: "Filter rows with this value"))
+        .contextMenu {
+            Button(String(localized: "Show Only Rows with This Value")) { onPickValue(value) }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(String(format: String(localized: "%1$@, %2$@"), name, DataFileCountPhrase.rows(value.count)))
         .accessibilityIdentifier("data-file-statistics-value")
-        .accessibilityLabel(String(
-            format: String(localized: "%1$@, %2$@"),
-            value.isEmpty ? String(localized: "(empty)") : value.value,
-            DataFileCountPhrase.rows(value.count)
-        ))
+    }
+}
+
+enum DataFileStatisticsFormat {
+    // A share that rounds to nothing reads "<1%", never "0%" beside a value that is there.
+    static func share(count: Int, total: Int, locale: Locale = .current) -> String {
+        guard total > 0, count > 0 else { return 0.0.formatted(.percent.precision(.fractionLength(0)).locale(locale)) }
+        let fraction = Double(count) / Double(total)
+        guard fraction < 0.005 else {
+            return fraction.formatted(.percent.precision(.fractionLength(0)).locale(locale))
+        }
+        return String(format: String(localized: "<%@"), 0.01.formatted(.percent.precision(.fractionLength(0)).locale(locale)))
     }
 }
 
