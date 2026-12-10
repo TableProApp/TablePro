@@ -357,6 +357,38 @@ struct PasswordSourceResolverTests {
         #expect(output == arguments.map { "[\($0)]" }.joined())
     }
 
+    // The AWS CLI would send the file's contents, or with version 1 the URL's response, as the secret ID.
+    @Test("A secret ID the AWS CLI would read as a file or URL is refused before aws runs", arguments: [
+        "file://~/.aws/credentials", "fileb:///tmp/key", "FILE://x", "http://169.254.169.254/latest/meta-data/",
+        "https://example.com/secret", "HTTPS://x",
+    ])
+    func awsSecretIdLoadedFromFileOrURLIsRefused(secretId: String) async throws {
+        let tools = try FakeSecretTools()
+        defer { tools.remove() }
+        let source = PasswordSource.awsSecretsManager(secretId: secretId, jsonKey: nil)
+
+        #expect(throws: PasswordSourceResolver.ResolutionError.secretIdLoadedFromFileOrURL(secretId: secretId)) {
+            _ = try PasswordSourceResolver.externalTool(for: source, environment: tools.environment)
+        }
+        await #expect(throws: PasswordSourceResolver.ResolutionError.secretIdLoadedFromFileOrURL(secretId: secretId)) {
+            _ = try await PasswordSourceResolver.resolve(source, environment: tools.environment)
+        }
+    }
+
+    @Test("A secret ARN reaches aws as it was typed")
+    func awsSecretArnRuns() throws {
+        let tools = try FakeSecretTools()
+        defer { tools.remove() }
+        let arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:prod/db-AbCdEf"
+
+        let command = try #require(try PasswordSourceResolver.externalTool(
+            for: .awsSecretsManager(secretId: arn, jsonKey: nil),
+            environment: tools.environment
+        ))
+
+        #expect(command.arguments.contains("--secret-id=\(arn)"))
+    }
+
     @Test("A 1Password reference with a quote and $(...) reaches op as it was typed")
     func onePasswordReferenceArrivesVerbatim() async throws {
         let tools = try FakeSecretTools()
