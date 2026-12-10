@@ -1,0 +1,925 @@
+using TablePro.Interop;
+
+namespace TablePro.App.Model;
+
+// One table's designer in the core: the table as read, what a draft may change, its plan and the run.
+public interface ITableDesigner : IDisposable
+{
+    TableDraft StartingDraft();
+
+    DesignerAbilities Abilities(TableDraft draft);
+
+    DesignerPlan Plan(TableDraft draft);
+
+    Task<TableSaveOutcome> RunAsync(DesignerPlan plan, bool confirmed, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<CharacterSet>> CharacterSetsAsync(CancellationToken cancellationToken);
+}
+
+// What the designer shows and asks.
+public interface ITableDesignView
+{
+    // The rows, their marks, what each may change or the plan changed.
+    void ShowDesign();
+
+    void ShowSaving(bool saving);
+
+    // The gate's question: the statements, what they lose and whether a failure leaves part applied.
+    Task<bool> ConfirmSaveAsync(DesignerPlan plan);
+
+    Task ShowBlockedAsync(SaveBlocker blocker);
+
+    // The connection is read only, by its own setting or its Safe Mode.
+    Task ShowRefusedAsync();
+
+    // The last save may have landed, so another waits for Discard to read the table again.
+    Task ShowSaveWaitsAsync();
+
+    Task ShowSaveFailedAsync(CoreError failure, bool incomplete);
+
+    Task<bool> ConfirmDiscardAsync();
+}
+
+public enum DesignMark
+{
+    None,
+    Added,
+    Changed,
+    Removed,
+}
+
+// A column of the draft as the list shows it; a removed one stays in the list, marked, until Discard or Restore.
+public sealed class DesignColumn
+{
+    internal DesignColumn(DraftColumn? original, DraftColumn current)
+    {
+        Original = original;
+        Current = current;
+        NullableBeforeKey = current.Nullable;
+    }
+
+    public DraftColumn? Original { get; }
+
+    public DraftColumn Current { get; internal set; }
+
+    public bool IsRemoved { get; internal set; }
+
+    public DesignMark Mark => DesignMarks.Of(Original, Current, IsRemoved, (a, b) => a == b);
+
+    // What the engine takes for this column now; null while removed.
+    public ColumnAbilities? Abilities { get; internal set; }
+
+    // Given back when the column leaves the primary key, as joining it turned NULL off.
+    internal bool NullableBeforeKey { get; set; }
+}
+
+public sealed class DesignIndex
+{
+    internal DesignIndex(DraftIndex? original, DraftIndex current)
+    {
+        Original = original;
+        Current = current;
+    }
+
+    public DraftIndex? Original { get; }
+
+    public DraftIndex Current { get; internal set; }
+
+    public bool IsRemoved { get; internal set; }
+
+    public DesignMark Mark => DesignMarks.Of(Original, Current, IsRemoved, DesignMarks.Same);
+
+    // Why the index cannot be dropped; null where it can.
+    public ChangeRefusal? Removal { get; internal set; }
+
+    // The primary key's own index follows the columns' Primary Key flags, so it is never edited as an index.
+    public bool IsPrimary => Current.Primary;
+}
+
+public sealed class DesignForeignKey
+{
+    internal DesignForeignKey(DraftForeignKey? original, DraftForeignKey current)
+    {
+        Original = original;
+        Current = current;
+    }
+
+    public DraftForeignKey? Original { get; }
+
+    public DraftForeignKey Current { get; internal set; }
+
+    public bool IsRemoved { get; internal set; }
+
+    public DesignMark Mark => DesignMarks.Of(Original, Current, IsRemoved, DesignMarks.Same);
+
+    public ChangeRefusal? Removal { get; internal set; }
+}
+
+public static class DesignMarks
+{
+    internal static DesignMark Of<T>(T? original, T current, bool removed, Func<T, T, bool> same)
+        where T : class
+    {
+        if (removed)
+        {
+            return DesignMark.Removed;
+        }
+
+        if (original is null)
+        {
+            return DesignMark.Added;
+        }
+
+        return same(original, current) ? DesignMark.None : DesignMark.Changed;
+    }
+
+    // A record compares its lists by reference, so the keys and columns are compared here by value.
+    public static bool Same(DraftIndex left, DraftIndex right)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        return left.Name == right.Name
+            && left.Unique == right.Unique
+            && left.Primary == right.Primary
+            && left.Predicate == right.Predicate
+            && left.Keys.SequenceEqual(right.Keys);
+    }
+
+    public static bool Same(DraftForeignKey left, DraftForeignKey right)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        return left.Name == right.Name
+            && left.RefSchema == right.RefSchema
+            && left.RefTable == right.RefTable
+            && left.OnDelete == right.OnDelete
+            && left.OnUpdate == right.OnUpdate
+            && left.Columns.SequenceEqual(right.Columns)
+            && left.RefColumns.SequenceEqual(right.RefColumns);
+    }
+}
+
+// A table's structure being edited, or a new table's, over the core's designer: each edit asks the core what the draft
+// may change and what it would run, and Save runs that plan through Safe Mode (docs/decisions/0034-table-designer.md).
+public sealed class TableDesign : IDisposable
+{
+    private readonly Func<CancellationToken, Task<ITableDesigner>> _open;
+    private readonly ITableDesignView _view;
+    private readonly List<DesignColumn> _columns = [];
+    private readonly List<DesignIndex> _indexes = [];
+    private readonly List<DesignForeignKey> _foreignKeys = [];
+    private ITableDesigner _designer;
+    private TableDraft _start;
+    private int _reading;
+
+    private TableDesign(Func<CancellationToken, Task<ITableDesigner>> open, ITableDesignView view, ITableDesigner designer)
+    {
+        _open = open;
+        _view = view;
+        _designer = designer;
+        _start = designer.StartingDraft();
+        Name = _start.Name;
+        Reset();
+    }
+
+    public string Name { get; private set; }
+
+    public string? Schema => _start.Schema;
+
+    public IReadOnlyList<DesignColumn> Columns => _columns;
+
+    public IReadOnlyList<DesignIndex> Indexes => _indexes;
+
+    public IReadOnlyList<DesignForeignKey> ForeignKeys => _foreignKeys;
+
+    public DraftTableOptions? Options { get; private set; }
+
+    // The field as typed; the core reads it against the numbered column.
+    public string NextAutoIncrementText { get; private set; } = string.Empty;
+
+    public DesignerAbilities Abilities { get; private set; } = null!;
+
+    public DesignerPlan Plan { get; private set; } = null!;
+
+    // Why the core could not read the draft at all, as when the connection went; the last plan stays shown.
+    public CoreError? Failure { get; private set; }
+
+    // Empty until read, and while the engine offers none or they could not be read.
+    public IReadOnlyList<CharacterSet> CharacterSets { get; private set; } = [];
+
+    public bool IsNewTable => Abilities.NewTable;
+
+    public bool IsSaving { get; private set; }
+
+    // The last save may have landed, so a plan against the old definition waits for Discard to read it again.
+    public bool SaveWaits { get; private set; }
+
+    public bool HasChanges => Plan.HasChanges || SaveWaits;
+
+    public long PendingCount => Plan.Operations;
+
+    public bool CanSave => Plan.HasChanges && !IsSaving && !SaveWaits;
+
+    public bool CanDiscard => HasChanges && !IsSaving;
+
+    public bool CanPreview => Plan.HasChanges && !IsSaving;
+
+    public bool CanEdit => !IsSaving;
+
+    // The table a new draft created, once its save landed; the workspace opens it in its place.
+    public string? CreatedTable { get; private set; }
+
+    public static async Task<TableDesign> OpenAsync(
+        Func<CancellationToken, Task<ITableDesigner>> open,
+        ITableDesignView view,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(open);
+        ArgumentNullException.ThrowIfNull(view);
+        var designer = await open(cancellationToken).ConfigureAwait(true);
+        try
+        {
+            return new TableDesign(open, view, designer);
+        }
+        catch
+        {
+            designer.Dispose();
+            throw;
+        }
+    }
+
+    // The server's character sets, read apart from the definition; a failure leaves the pickers out.
+    public async Task LoadCharacterSetsAsync(CancellationToken cancellationToken)
+    {
+        if (!Abilities.CharacterSets || CharacterSets.Count > 0)
+        {
+            return;
+        }
+
+        try
+        {
+            CharacterSets = await _designer.CharacterSetsAsync(cancellationToken).ConfigureAwait(true);
+        }
+        catch (TableProException)
+        {
+            CharacterSets = [];
+        }
+
+        _view.ShowDesign();
+    }
+
+    public TableDraft Draft() => new(
+        _start.Schema,
+        Name,
+        [.. _columns.Where(column => !column.IsRemoved).Select(column => column.Current)],
+        [.. _indexes.Where(index => !index.IsRemoved).Select(index => index.Current)],
+        [.. _foreignKeys.Where(key => !key.IsRemoved).Select(key => key.Current)],
+        Options is { } options
+            ? options with { NextAutoIncrementText = NextAutoIncrementText }
+            : null);
+
+    public void SetName(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (!CanEdit || name == Name)
+        {
+            return;
+        }
+
+        Name = name;
+        Refresh();
+    }
+
+    public DesignColumn? AddColumn()
+    {
+        if (!CanEdit || !Abilities.AddColumn)
+        {
+            return null;
+        }
+
+        var column = new DesignColumn(
+            null,
+            new DraftColumn(
+                null,
+                PlaceholderName(),
+                Abilities.DefaultColumnType,
+                Nullable: true,
+                PrimaryKey: false,
+                AutoIncrement: false,
+                DefaultText: string.Empty,
+                Comment: null,
+                CharacterSet: null,
+                Collation: null));
+        _columns.Add(column);
+        Refresh();
+        return column;
+    }
+
+    // A column the draft added goes; one the table has is marked, and Save drops it.
+    public void RemoveColumn(DesignColumn column)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        if (!CanEdit || column.IsRemoved || !_columns.Contains(column) || column.Abilities?.Drop is not null)
+        {
+            return;
+        }
+
+        if (column.Original is null)
+        {
+            _columns.Remove(column);
+        }
+        else
+        {
+            column.IsRemoved = true;
+        }
+
+        Refresh();
+    }
+
+    public void RestoreColumn(DesignColumn column)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        if (!CanEdit || !column.IsRemoved)
+        {
+            return;
+        }
+
+        column.IsRemoved = false;
+        Refresh();
+    }
+
+    // Only where the order reaches the server: a new table's CREATE lists its columns as the draft does, and the core
+    // has no statement that moves a column an existing table has.
+    public bool CanMove(DesignColumn column, int offset)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        var index = _columns.IndexOf(column);
+        var target = index + offset;
+        return CanEdit
+            && Abilities.NewTable
+            && Abilities.DeclaredColumnOrder
+            && index >= 0
+            && target >= 0
+            && target < _columns.Count;
+    }
+
+    public void Move(DesignColumn column, int offset)
+    {
+        if (!CanMove(column, offset))
+        {
+            return;
+        }
+
+        var index = _columns.IndexOf(column);
+        _columns.RemoveAt(index);
+        _columns.Insert(index + offset, column);
+        Refresh();
+    }
+
+    public void SetColumnName(DesignColumn column, string name) =>
+        Edit(column, column.Abilities?.Rename, draft => draft with { Name = name });
+
+    public void SetColumnType(DesignColumn column, string type) =>
+        Edit(column, column.Abilities?.AlterType, draft => draft with { TypeText = type });
+
+    public void SetNullable(DesignColumn column, bool nullable)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        // A key column takes no NULL on any engine.
+        if (column.Current.PrimaryKey && nullable)
+        {
+            return;
+        }
+
+        if (Edit(column, column.Abilities?.AlterNullability, draft => draft with { Nullable = nullable }))
+        {
+            column.NullableBeforeKey = nullable;
+        }
+    }
+
+    public void SetDefault(DesignColumn column, string text) =>
+        Edit(column, column.Abilities?.AlterDefault, draft => draft with { DefaultText = text });
+
+    public void SetComment(DesignColumn column, string text) =>
+        Edit(column, column.Abilities?.AlterComment, draft => draft with { Comment = text.Length == 0 ? null : text });
+
+    // A character set picked takes its default collation, as the server gives one named alone; null follows the table.
+    public void SetCharacterSet(DesignColumn column, string? characterSet) =>
+        Edit(column, column.Abilities?.AlterCollation, draft => draft with
+        {
+            CharacterSet = characterSet,
+            Collation = characterSet is null ? null : DefaultCollation(characterSet),
+        });
+
+    public void SetCollation(DesignColumn column, string? collation) =>
+        Edit(column, column.Abilities?.AlterCollation, draft => draft with { Collation = collation });
+
+    // Joining the key turns NULL off, and leaving it gives back what it held before. Where the engine numbers only a
+    // key column, numbering goes off with the key; where only a key column refuses NULL, a new column's NULL follows it.
+    public void SetPrimaryKey(DesignColumn column, bool key)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        if (!CanEdit || column.IsRemoved || column.Abilities?.AlterPrimaryKey is not null || column.Current.PrimaryKey == key)
+        {
+            return;
+        }
+
+        var draft = column.Current with { PrimaryKey = key };
+        if (column.Abilities?.AlterNullability is null)
+        {
+            if (key)
+            {
+                column.NullableBeforeKey = column.Current.Nullable;
+                draft = draft with { Nullable = false };
+            }
+            else
+            {
+                draft = draft with { Nullable = column.NullableBeforeKey };
+            }
+        }
+        else if (!Abilities.RequiredColumns && column.Original is null)
+        {
+            draft = draft with { Nullable = !key };
+        }
+
+        if (!key && !Abilities.AutoIncrementOutsidePrimaryKey)
+        {
+            draft = draft with { AutoIncrement = false };
+        }
+
+        column.Current = draft;
+        Refresh();
+    }
+
+    // Where the engine numbers only a key column, numbering waits for the key.
+    public bool CanNumber(DesignColumn column)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        return column.Abilities?.AlterAutoIncrement is null
+            && (Abilities.AutoIncrementOutsidePrimaryKey || column.Current.PrimaryKey);
+    }
+
+    public void SetAutoIncrement(DesignColumn column, bool numbered)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        if (numbered && !CanNumber(column))
+        {
+            return;
+        }
+
+        Edit(column, column.Abilities?.AlterAutoIncrement, draft => draft with { AutoIncrement = numbered });
+    }
+
+    public void AddIndex(DraftIndex index)
+    {
+        ArgumentNullException.ThrowIfNull(index);
+        if (!CanEdit || !Abilities.AddIndex)
+        {
+            return;
+        }
+
+        _indexes.Add(new DesignIndex(null, index));
+        Refresh();
+    }
+
+    // An index the table has is dropped and made again, so editing one needs the engine to do both.
+    public bool CanEditIndex(DesignIndex index)
+    {
+        ArgumentNullException.ThrowIfNull(index);
+        return CanEdit
+            && !index.IsRemoved
+            && !index.IsPrimary
+            && (index.Original is null || (index.Removal is null && Abilities.AddIndex));
+    }
+
+    public void ReplaceIndex(DesignIndex index, DraftIndex edited)
+    {
+        ArgumentNullException.ThrowIfNull(index);
+        ArgumentNullException.ThrowIfNull(edited);
+        if (!CanEditIndex(index))
+        {
+            return;
+        }
+
+        index.Current = edited;
+        Refresh();
+    }
+
+    public void RemoveIndex(DesignIndex index)
+    {
+        ArgumentNullException.ThrowIfNull(index);
+        if (!CanEdit || index.IsRemoved || index.IsPrimary || index.Removal is not null)
+        {
+            return;
+        }
+
+        if (index.Original is null)
+        {
+            _indexes.Remove(index);
+        }
+        else
+        {
+            index.IsRemoved = true;
+        }
+
+        Refresh();
+    }
+
+    public void RestoreIndex(DesignIndex index)
+    {
+        ArgumentNullException.ThrowIfNull(index);
+        if (CanEdit && index.IsRemoved)
+        {
+            index.IsRemoved = false;
+            Refresh();
+        }
+    }
+
+    public void AddForeignKey(DraftForeignKey key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        if (!CanEdit || !Abilities.AddForeignKey)
+        {
+            return;
+        }
+
+        _foreignKeys.Add(new DesignForeignKey(null, key));
+        Refresh();
+    }
+
+    public bool CanEditForeignKey(DesignForeignKey key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return CanEdit
+            && !key.IsRemoved
+            && (key.Original is null || (key.Removal is null && Abilities.AddForeignKey));
+    }
+
+    public void ReplaceForeignKey(DesignForeignKey key, DraftForeignKey edited)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(edited);
+        if (!CanEditForeignKey(key))
+        {
+            return;
+        }
+
+        key.Current = edited;
+        Refresh();
+    }
+
+    public void RemoveForeignKey(DesignForeignKey key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        if (!CanEdit || key.IsRemoved || key.Removal is not null)
+        {
+            return;
+        }
+
+        if (key.Original is null)
+        {
+            _foreignKeys.Remove(key);
+        }
+        else
+        {
+            key.IsRemoved = true;
+        }
+
+        Refresh();
+    }
+
+    public void RestoreForeignKey(DesignForeignKey key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        if (CanEdit && key.IsRemoved)
+        {
+            key.IsRemoved = false;
+            Refresh();
+        }
+    }
+
+    // The names the draft's indexes or keys take, but `except`'s own, so a dialog can refuse one taken.
+    public IReadOnlyList<string> IndexNames(DesignIndex? except = null) =>
+        [.. _indexes.Where(index => index != except && !index.IsRemoved).Select(index => index.Current.Name)];
+
+    public IReadOnlyList<string> ForeignKeyNames(DesignForeignKey? except = null) =>
+        [.. _foreignKeys.Where(key => key != except && !key.IsRemoved).Select(key => key.Current.Name)];
+
+    // The columns the draft keeps, in order, which an index or key picks from.
+    public IReadOnlyList<string> ColumnNames() =>
+        [.. _columns.Where(column => !column.IsRemoved).Select(column => column.Current.Name)];
+
+    public void SetTableCharacterSet(string characterSet) => EditOptions(options => options with
+    {
+        CharacterSet = characterSet,
+        Collation = DefaultCollation(characterSet) ?? options.Collation,
+    });
+
+    public void SetTableCollation(string collation) => EditOptions(options => options with { Collation = collation });
+
+    public void SetConvertsColumns(bool converts) => EditOptions(options => options with { ConvertsColumns = converts });
+
+    public void SetNextAutoIncrement(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (!CanEdit || Options is null || text == NextAutoIncrementText)
+        {
+            return;
+        }
+
+        NextAutoIncrementText = text;
+        Refresh();
+    }
+
+    public string? DefaultCollation(string characterSet) =>
+        CharacterSets.FirstOrDefault(set => set.Name == characterSet)?.DefaultCollation;
+
+    // The collations a picker offers: the set's own, or every one the server lists while none is picked.
+    public IReadOnlyList<string> Collations(string? characterSet) => characterSet is null
+        ? [.. CharacterSets.SelectMany(set => set.Collations)]
+        : CharacterSets.FirstOrDefault(set => set.Name == characterSet)?.Collations ?? [];
+
+    // Asks before it drops the draft. After a save whose outcome is unknown, the table is read again.
+    public async Task DiscardAsync()
+    {
+        if (!CanDiscard || !await _view.ConfirmDiscardAsync().ConfigureAwait(true))
+        {
+            return;
+        }
+
+        await DropDraftAsync().ConfigureAwait(true);
+    }
+
+    // Without asking: a Refresh or a close that the user already answered.
+    public async Task DropDraftAsync()
+    {
+        if (IsSaving)
+        {
+            return;
+        }
+
+        if (SaveWaits && !IsNewTable)
+        {
+            await ReloadAsync().ConfigureAwait(true);
+            return;
+        }
+
+        SaveWaits = false;
+        // A new table starts empty, so Discard keeps only the name typed, as on Linux.
+        if (!IsNewTable)
+        {
+            Name = _start.Name;
+        }
+
+        var sets = CharacterSets;
+        Reset();
+        CharacterSets = sets;
+        _view.ShowDesign();
+    }
+
+    // Reads the table as the server defines it now, dropping the draft.
+    public async Task ReloadAsync()
+    {
+        if (IsSaving || IsNewTable)
+        {
+            return;
+        }
+
+        var reading = ++_reading;
+        ITableDesigner designer;
+        try
+        {
+            designer = await _open(CancellationToken.None).ConfigureAwait(true);
+        }
+        catch (TableProException exception)
+        {
+            Failure = exception.Error;
+            _view.ShowDesign();
+            return;
+        }
+
+        if (reading != _reading)
+        {
+            designer.Dispose();
+            return;
+        }
+
+        _designer.Dispose();
+        _designer = designer;
+        _start = designer.StartingDraft();
+        Name = _start.Name;
+        SaveWaits = false;
+        var sets = CharacterSets;
+        Reset();
+        CharacterSets = sets;
+        _view.ShowDesign();
+    }
+
+    public DesignerPlan PlanNow()
+    {
+        Refresh();
+        return Plan;
+    }
+
+    // True once the change landed. A draft that cannot be saved says why; the gate's question comes before the run.
+    public async Task<bool> SaveAsync(CancellationToken cancellationToken = default)
+    {
+        if (IsSaving)
+        {
+            return false;
+        }
+
+        if (SaveWaits)
+        {
+            await _view.ShowSaveWaitsAsync().ConfigureAwait(true);
+            return false;
+        }
+
+        var plan = PlanNow();
+        if (Failure is { } failure)
+        {
+            await _view.ShowSaveFailedAsync(failure, incomplete: false).ConfigureAwait(true);
+            return false;
+        }
+
+        if (plan.Blocked is { } blocker)
+        {
+            await _view.ShowBlockedAsync(blocker).ConfigureAwait(true);
+            return false;
+        }
+
+        if (!plan.HasChanges)
+        {
+            return true;
+        }
+
+        if (plan.Gate == SaveGate.Refuse)
+        {
+            await _view.ShowRefusedAsync().ConfigureAwait(true);
+            return false;
+        }
+
+        if (plan.Gate == SaveGate.Confirm && !await _view.ConfirmSaveAsync(plan).ConfigureAwait(true))
+        {
+            return false;
+        }
+
+        IsSaving = true;
+        _view.ShowSaving(true);
+        TableSaveOutcome outcome;
+        try
+        {
+            outcome = await _designer.RunAsync(plan, confirmed: true, cancellationToken).ConfigureAwait(true);
+        }
+        catch (TableProException exception)
+        {
+            outcome = new TableSaveOutcome.Failed(exception.Error);
+        }
+        catch (OperationCanceledException)
+        {
+            outcome = new TableSaveOutcome.Unknown(Cancelled);
+        }
+        finally
+        {
+            IsSaving = false;
+            _view.ShowSaving(false);
+        }
+
+        switch (outcome)
+        {
+            case TableSaveOutcome.Failed failed:
+                Refresh();
+                await _view.ShowSaveFailedAsync(failed.Error, incomplete: false).ConfigureAwait(true);
+                return false;
+            case TableSaveOutcome.Unknown unknown:
+                SaveWaits = true;
+                Refresh();
+                await _view.ShowSaveFailedAsync(unknown.Error, incomplete: true).ConfigureAwait(true);
+                return false;
+        }
+
+        if (IsNewTable)
+        {
+            CreatedTable = plan.SavedTableName ?? Name.Trim();
+            _view.ShowDesign();
+            return true;
+        }
+
+        await ReloadAsync().ConfigureAwait(true);
+        return true;
+    }
+
+    public void Dispose() => _designer.Dispose();
+
+    private static readonly CoreError Cancelled = new("cancelled", ["cancelled"], "The save was stopped.", null, null);
+
+    private bool Edit(DesignColumn column, ChangeRefusal? refusal, Func<DraftColumn, DraftColumn> edit)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        if (!CanEdit || column.IsRemoved || refusal is not null || !_columns.Contains(column))
+        {
+            return false;
+        }
+
+        var edited = edit(column.Current);
+        if (edited == column.Current)
+        {
+            return false;
+        }
+
+        column.Current = edited;
+        Refresh();
+        return true;
+    }
+
+    private void EditOptions(Func<DraftTableOptions, DraftTableOptions> edit)
+    {
+        if (!CanEdit || Options is not { } options || !Abilities.TableOptions)
+        {
+            return;
+        }
+
+        var edited = edit(options);
+        if (edited == options)
+        {
+            return;
+        }
+
+        Options = edited;
+        Refresh();
+    }
+
+    private void Reset()
+    {
+        _columns.Clear();
+        _indexes.Clear();
+        _foreignKeys.Clear();
+        _columns.AddRange(_start.Columns.Select(column => new DesignColumn(column, column)));
+        _indexes.AddRange(_start.Indexes.Select(index => new DesignIndex(index, index)));
+        _foreignKeys.AddRange(_start.ForeignKeys.Select(key => new DesignForeignKey(key, key)));
+        Options = _start.Options;
+        NextAutoIncrementText = _start.Options?.NextAutoIncrement?.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            ?? string.Empty;
+        CharacterSets = [];
+        Refresh(show: false);
+    }
+
+    // Every edit asks the core again, since what a column may change follows its type and the key it is in.
+    private void Refresh(bool show = true)
+    {
+        var draft = Draft();
+        try
+        {
+            var abilities = _designer.Abilities(draft);
+            Plan = _designer.Plan(draft);
+            Abilities = abilities;
+            Failure = null;
+        }
+        catch (TableProException exception)
+        {
+            Failure = exception.Error;
+            if (Abilities is null)
+            {
+                throw;
+            }
+        }
+
+        var kept = _columns.Where(column => !column.IsRemoved).ToList();
+        foreach (var column in _columns)
+        {
+            var at = kept.IndexOf(column);
+            column.Abilities = at >= 0 && at < Abilities.Columns.Count ? Abilities.Columns[at] : null;
+        }
+
+        var keptIndexes = _indexes.Where(index => !index.IsRemoved).ToList();
+        foreach (var index in _indexes)
+        {
+            var at = keptIndexes.IndexOf(index);
+            // A removed index is restored as it was, which the engine allowed when it went.
+            index.Removal = at >= 0 && at < Abilities.IndexRemovals.Count ? Abilities.IndexRemovals[at] : null;
+        }
+
+        foreach (var key in _foreignKeys)
+        {
+            key.Removal = key.Original is null ? null : Abilities.ForeignKeyRemoval;
+        }
+
+        if (show)
+        {
+            _view.ShowDesign();
+        }
+    }
+
+    // column_N with the first N no column of the draft is named, as the Linux app names it.
+    private string PlaceholderName()
+    {
+        for (var n = 1; ; n++)
+        {
+            var candidate = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"column_{n}");
+            if (!_columns.Any(column => string.Equals(column.Current.Name, candidate, StringComparison.OrdinalIgnoreCase)))
+            {
+                return candidate;
+            }
+        }
+    }
+}

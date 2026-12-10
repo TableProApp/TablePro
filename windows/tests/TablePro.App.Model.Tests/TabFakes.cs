@@ -367,6 +367,20 @@ internal sealed class FakeSession : ITabSession
             : Task.FromResult<ITableEditor>(ResultEditor);
     }
 
+    // The designer each open hands out, the table's own while it is set.
+    public FakeTableDesigner? Designer { get; set; }
+
+    public Task<ITableDesigner> OpenTableDesignerAsync(
+        TableName? table,
+        string? schema,
+        CancellationToken cancellationToken) =>
+        Designer is { } designer
+            ? Task.FromResult<ITableDesigner>(designer.Open())
+            : Task.FromException<ITableDesigner>(new NotSupportedException());
+
+    public Task<IReadOnlyList<ObjectEntry>> GetObjectsAsync(ObjectScope scope, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ObjectEntry>>([]);
+
     public Task<ITableKeys> ReadTableKeysAsync(TableName table, CancellationToken cancellationToken)
     {
         if (KeysFailure is { } failure)

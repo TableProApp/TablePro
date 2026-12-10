@@ -87,6 +87,86 @@ public sealed class TableDesignerTests
         Assert.Equal("designer.unparsed_default", refused.Error.Code);
     }
 
+    [Fact]
+    public async Task TheTableReadBackUnchangedHasNothingToSave()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await SqliteDatabase.CreateAsync();
+        using var designer = await database.Session.OpenTableDesignerAsync(People, cancellationToken: cancellationToken);
+
+        var plan = designer.Plan(designer.StartingDraft());
+        var refused = await Assert.ThrowsAsync<TableProException>(() => designer.RunAsync(plan, confirmed: true, cancellationToken));
+
+        Assert.False(plan.HasChanges);
+        Assert.Empty(plan.Statements);
+        Assert.Equal("designer.nothing_to_save", refused.Error.Code);
+    }
+
+    [Fact]
+    public async Task ADraftTheEngineCannotWriteIsABlockedPreview()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await SqliteDatabase.CreateAsync();
+        using var designer = await database.Session.OpenTableDesignerAsync(People, cancellationToken: cancellationToken);
+        var draft = designer.StartingDraft();
+        var duplicate = draft with { Columns = [.. draft.Columns, draft.Columns[1] with { OriginalName = null }] };
+
+        var plan = designer.Plan(duplicate);
+
+        var blocked = Assert.IsType<SaveBlocker.Draft>(plan.Blocked);
+        Assert.Equal("draft.duplicate_column_name", blocked.Code);
+        Assert.Equal("name", blocked.Subject);
+    }
+
+    [Fact]
+    public async Task DroppingAColumnAsksFirstAndNamesWhatItLoses()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await SqliteDatabase.CreateAsync();
+        using var designer = await database.Session.OpenTableDesignerAsync(People, cancellationToken: cancellationToken);
+        var draft = designer.StartingDraft();
+
+        var plan = designer.Plan(draft with { Columns = [.. draft.Columns.Where(column => column.Name != "note")] });
+        var unanswered = await Assert.ThrowsAsync<TableProException>(() => designer.RunAsync(plan, confirmed: false, cancellationToken));
+        var outcome = await designer.RunAsync(plan, confirmed: true, cancellationToken);
+
+        Assert.Equal(SaveGate.Confirm, plan.Gate);
+        Assert.Contains(plan.Destructive, change => change is DestructiveChange.DropColumn { Column: "note" });
+        Assert.Equal("designer.not_confirmed", unanswered.Error.Code);
+        Assert.IsType<TableSaveOutcome.Done>(outcome);
+        Assert.Equal(["id", "name"], await ColumnNamesAsync(database, "people", cancellationToken));
+    }
+
+    [Fact]
+    public async Task TheAbilitiesFollowTheEngineAndEachTypedValue()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await SqliteDatabase.CreateAsync();
+        using var designer = await database.Session.OpenTableDesignerAsync(People, cancellationToken: cancellationToken);
+        var draft = designer.StartingDraft();
+        var loose = Column("width", "INTEGER((", primaryKey: false, nullable: true) with { DefaultText = "1 +" };
+
+        var abilities = designer.Abilities(draft with { Columns = [.. draft.Columns, loose] });
+
+        Assert.False(abilities.NewTable);
+        Assert.Equal(4, abilities.Columns.Count);
+        Assert.IsType<SyntaxProblem.Invalid>(abilities.Columns[3].TypeProblem);
+        Assert.IsType<SyntaxProblem.Invalid>(abilities.Columns[3].DefaultProblem);
+        Assert.Null(abilities.Columns[1].TypeProblem);
+        Assert.False(abilities.ColumnComments);
+        Assert.IsType<ChangeRefusal.EngineUnsupported>(abilities.Columns[1].AlterComment);
+        Assert.NotEmpty(abilities.TypeSuggestions);
+        Assert.Null(abilities.NextAutoIncrementMaximum);
+    }
+
+    [Fact]
+    public async Task TheCatalogOffersANewTableWhereTheEngineCreatesOne()
+    {
+        await using var database = await SqliteDatabase.CreateAsync();
+
+        Assert.True(database.Session.CatalogAbilities.CreateTable);
+    }
+
     private static DraftColumn Column(string name, string typeText, bool primaryKey, bool nullable) =>
         new(null, name, typeText, nullable, primaryKey, AutoIncrement: false, DefaultText: string.Empty, Comment: null, CharacterSet: null, Collation: null);
 

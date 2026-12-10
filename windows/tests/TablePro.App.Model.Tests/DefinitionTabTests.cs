@@ -274,6 +274,15 @@ internal sealed class DefinitionSession : ITabSession
     public Task<ITableKeys> ReadTableKeysAsync(TableName table, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public Task<ITableDesigner> OpenTableDesignerAsync(
+        TableName? table,
+        string? schema,
+        CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<IReadOnlyList<ObjectEntry>> GetObjectsAsync(ObjectScope scope, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public RunGate GateRun(string sql) => throw new NotSupportedException();
 
     public Range? StatementAt(string sql, int caret) => throw new NotSupportedException();

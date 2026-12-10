@@ -173,6 +173,8 @@ public sealed class TableTab : IWorkspaceTab
     // Where each page of a server-paged table resumes, by its offset: a paging state only goes forward.
     private readonly Dictionary<long, IPageResume> _resumes = [];
     private ITableEditor? _tableEditor;
+    private TableDesign? _design;
+    private Task<TableDesign?>? _openingDesign;
     private bool _reopenTableEditor;
     private Task? _closing;
     private ITabRun? _run;
@@ -331,8 +333,68 @@ public sealed class TableTab : IWorkspaceTab
     // The page's pending changes, made anew for each page read.
     public TableEdits? Edits { get; private set; }
 
-    // An open editor counts, so Save takes it and every close asks; both keep its text first.
-    public bool HasUnsavedChanges => Edits is { HasChanges: true } || (Edits is not null && _view.HasOpenEdit);
+    // An open editor counts, so Save takes it and every close asks; both keep its text first. So does a structure draft.
+    public bool HasUnsavedChanges => RowsHaveChanges || _design is { HasChanges: true };
+
+    private bool RowsHaveChanges => Edits is { HasChanges: true } || (Edits is not null && _view.HasOpenEdit);
+
+    // The editable structure, opened when Structure first shows on a table the connection may change.
+    public TableDesign? Design => _design;
+
+    public DesignReferences References => new(_session);
+
+    // A view or another object with rows has no designer, and a read-only connection shows the structure as read.
+    public bool OffersDesign =>
+        ObjectKind is ObjectKind.Table or ObjectKind.PartitionedTable && !_session.IsReadOnly && !_work.IsClosed;
+
+    // Opened once; a failure is the caller's to show, and the next call tries again.
+    public async Task<TableDesign?> OpenDesignAsync(ITableDesignView view)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        if (_design is not null || !OffersDesign)
+        {
+            return _design;
+        }
+
+        var opening = _openingDesign ??= OpenDesignOnceAsync(view);
+        try
+        {
+            return await opening.ConfigureAwait(true);
+        }
+        finally
+        {
+            _openingDesign = null;
+        }
+    }
+
+    // A structure save changes the columns the rows were read with, so the page, its editor and its keys are read again.
+    public Task StructureSavedAsync()
+    {
+        _structure.MarkStale();
+        return RefreshAsync();
+    }
+
+    private async Task<TableDesign?> OpenDesignOnceAsync(ITableDesignView view)
+    {
+        TableDesign? opened = null;
+        await _work.RunAsync(async token =>
+            {
+                opened = await TableDesign.OpenAsync(
+                        cancel => _session.OpenTableDesignerAsync(Table, null, cancel),
+                        view,
+                        token)
+                    .ConfigureAwait(true);
+            })
+            .ConfigureAwait(true);
+        if (_work.IsClosed)
+        {
+            opened?.Dispose();
+            return null;
+        }
+
+        _design = opened;
+        return _design;
+    }
 
     // The connection's and the table's lock now, else what locked the page when it was read.
     public EditLock? Lock => _tableEditor is { } editor ? editor.Lock ?? _pageLock : null;
@@ -343,11 +405,11 @@ public sealed class TableTab : IWorkspaceTab
 
     public bool CanEdit => AcceptsEdits && Lock is null;
 
-    public bool CanSave => CanEdit && HasUnsavedChanges && !_saveBlocked;
+    public bool CanSave => CanEdit && RowsHaveChanges && !_saveBlocked;
 
-    public bool CanDiscard => HasUnsavedChanges && !IsRunning && !IsSaving;
+    public bool CanDiscard => RowsHaveChanges && !IsRunning && !IsSaving;
 
-    public bool CanPreview => HasUnsavedChanges && _tableEditor is not null && !IsSaving;
+    public bool CanPreview => RowsHaveChanges && _tableEditor is not null && !IsSaving;
 
     // The grid's own undo and redo, from the core tracker (ADR 0068); the text editor keeps its own.
     public bool CanUndoEdit => CanEdit && Edits is { CanUndo: true } && !_saveBlocked;
@@ -511,7 +573,7 @@ public sealed class TableTab : IWorkspaceTab
             return false;
         }
 
-        if (!HasUnsavedChanges)
+        if (!RowsHaveChanges)
         {
             return true;
         }
@@ -889,10 +951,21 @@ public sealed class TableTab : IWorkspaceTab
         var answer = await _view.AskSaveBeforeCloseAsync(Title, offerSave).ConfigureAwait(true);
         return answer switch
         {
-            SaveBeforeClose.Save when offerSave => await Track(SaveEditsAsync(reload: false)).ConfigureAwait(true),
+            SaveBeforeClose.Save when offerSave => await Track(SaveAllAsync()).ConfigureAwait(true),
             SaveBeforeClose.DontSave => true,
             _ => false,
         };
+    }
+
+    // The rows first, then the structure, each through its own gate; the close waits for both to land.
+    private async Task<bool> SaveAllAsync()
+    {
+        if (RowsHaveChanges && !await SaveEditsAsync(reload: false).ConfigureAwait(true))
+        {
+            return false;
+        }
+
+        return _design is not { HasChanges: true } design || await design.SaveAsync().ConfigureAwait(true);
     }
 
     public void Stop() => _run?.Cancel();
@@ -960,6 +1033,8 @@ public sealed class TableTab : IWorkspaceTab
         _tableEditor = null;
         _keys?.Dispose();
         _keys = null;
+        _design?.Dispose();
+        _design = null;
         await _session.ReleaseAsync().ConfigureAwait(true);
     }
 

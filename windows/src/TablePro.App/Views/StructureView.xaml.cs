@@ -10,7 +10,9 @@ using Windows.ApplicationModel.DataTransfer;
 
 namespace TablePro.App.Views;
 
-// A table's columns, indexes, foreign keys and CREATE script, read through its tab and shown read only, as on macOS.
+// A table's columns, indexes, foreign keys and CREATE script, read through its tab. A table the connection may change
+// is edited in the designer (docs/decisions/0034-table-designer.md); a view, or a table on a read-only connection, is
+// shown read only, as on macOS.
 public sealed partial class StructureView : UserControl
 {
     private static readonly string[] ColumnHeaders =
@@ -44,16 +46,22 @@ public sealed partial class StructureView : UserControl
     ];
 
     private readonly TableTab _tab;
+    private readonly Func<FrameworkElement> _owner;
     private TableStructure? _shown;
+    private TableDesignerView? _designer;
+
+    // The engine edits no table structure, so the designer is not asked for again.
+    private bool _readOnly;
     private Section _section;
     private int _reading;
     private string[] _headers = [];
     private List<string?[]> _rows = [];
 
-    internal StructureView(TableTab tab)
+    internal StructureView(TableTab tab, Func<FrameworkElement> owner)
     {
         InitializeComponent();
         _tab = tab;
+        _owner = owner;
         StructureGrid.SizeColumnsToContent = true;
         // The rows are held here, so a header click sorts them here, as the macOS structure grid sorts.
         StructureGrid.SortRequested += (_, sort) => ShowRows(sort);
@@ -65,8 +73,15 @@ public sealed partial class StructureView : UserControl
         Columns,
         Indexes,
         ForeignKeys,
+        Options,
         Ddl,
     }
+
+    // The designer's draft or save changed, which the tab's commands and close prompt read.
+    internal event EventHandler? DesignChanged;
+
+    // Null while the structure shows read only.
+    internal TableDesignerView? Designer => _designer is { Design: not null } designer ? designer : null;
 
     internal DataGridView Grid => StructureGrid;
 
@@ -79,7 +94,8 @@ public sealed partial class StructureView : UserControl
         var reading = ++_reading;
         ErrorBar.IsOpen = false;
         RefreshButton.IsEnabled = false;
-        ShowLoading(_shown is null);
+        ShowLoading(_shown is null && Designer is null);
+        await OpenDesignerAsync().ConfigureAwait(true);
         var structure = await _tab.LoadStructureAsync(refresh).ConfigureAwait(true);
         if (reading != _reading)
         {
@@ -91,6 +107,7 @@ public sealed partial class StructureView : UserControl
         // Null when the read failed, which ShowFailure says, or the tab closed.
         if (structure is null)
         {
+            ShowSection();
             return;
         }
 
@@ -99,8 +116,9 @@ public sealed partial class StructureView : UserControl
         if (!ReferenceEquals(structure, _shown))
         {
             _shown = structure;
-            ShowSection();
         }
+
+        ShowSection();
     }
 
     // What was shown before stays under the bar.
@@ -122,6 +140,10 @@ public sealed partial class StructureView : UserControl
         {
             DdlText.Focus(FocusState.Programmatic);
         }
+        else if (DesignerHost.Visibility == Visibility.Visible && Designer is { } designer)
+        {
+            designer.FocusContent();
+        }
         else if (StructureGrid.Visibility == Visibility.Visible)
         {
             StructureGrid.Focus(FocusState.Programmatic);
@@ -130,6 +152,57 @@ public sealed partial class StructureView : UserControl
         {
             Sections.Focus(FocusState.Programmatic);
         }
+    }
+
+    // Opened once per tab; one the core refuses leaves the structure read only, with the reason on the bar.
+    private async Task OpenDesignerAsync()
+    {
+        if (Designer is not null || _readOnly || !_tab.OffersDesign)
+        {
+            return;
+        }
+
+        var designer = _designer ??= CreateDesigner();
+        try
+        {
+            if (await _tab.OpenDesignAsync(designer).ConfigureAwait(true) is { } design)
+            {
+                designer.Attach(design, _tab.References);
+            }
+        }
+        catch (TableProException exception) when (exception.Error.Code == "designer.unsupported")
+        {
+            // An engine that edits no structure shows it read only, with nothing to say about it.
+            _readOnly = true;
+        }
+        catch (TableProException exception)
+        {
+            ShowFailure(exception.Error);
+        }
+        catch (Exception exception) when (exception is ObjectDisposedException or OperationCanceledException)
+        {
+            // The tab let go of its session while the designer opened; the read-only structure stays.
+        }
+    }
+
+    private TableDesignerView CreateDesigner()
+    {
+        var designer = new TableDesignerView(_owner);
+        designer.Saved += async (_, _) =>
+        {
+            // The rows, their editor and the CREATE script follow the table as it is now.
+            await _tab.StructureSavedAsync().ConfigureAwait(true);
+            await LoadAsync(refresh: true).ConfigureAwait(true);
+        };
+        designer.DesignChanged += (_, _) =>
+        {
+            OptionsItem.Visibility = designer.Design is { Abilities.TableOptions: true }
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            DesignChanged?.Invoke(this, EventArgs.Empty);
+        };
+        DesignerHost.Child = designer;
+        return designer;
     }
 
     // Empty where the server gave no default, comment, condition or action, since the grid words a null cell NULL.
@@ -178,24 +251,42 @@ public sealed partial class StructureView : UserControl
     private void ShowSection()
     {
         CopyButton.Visibility = Visibility.Collapsed;
+        if (_section == Section.Ddl)
+        {
+            DesignerHost.Visibility = Visibility.Collapsed;
+            // The grid lets go of its rows, so a copy from the menu cannot reach a list no longer shown.
+            StructureGrid.SetData(null);
+            StructureGrid.Visibility = Visibility.Collapsed;
+            DdlText.Text = _shown?.Ddl ?? string.Empty;
+            DdlText.Visibility = _shown?.Ddl is null ? Visibility.Collapsed : Visibility.Visible;
+            CopyButton.Visibility = DdlText.Visibility;
+            ShowEmpty(_shown is not null && _shown.Ddl is null ? Strings.Get("StructureNoDdl") : null);
+            return;
+        }
+
+        DdlText.Visibility = Visibility.Collapsed;
+        if (Designer is { } designer)
+        {
+            StructureGrid.SetData(null);
+            StructureGrid.Visibility = Visibility.Collapsed;
+            ShowEmpty(null);
+            DesignerHost.Visibility = Visibility.Visible;
+            designer.ShowSection(_section switch
+            {
+                Section.Indexes => TableDesignerView.Section.Indexes,
+                Section.ForeignKeys => TableDesignerView.Section.ForeignKeys,
+                Section.Options => TableDesignerView.Section.Options,
+                _ => TableDesignerView.Section.Columns,
+            });
+            return;
+        }
+
+        DesignerHost.Visibility = Visibility.Collapsed;
         if (_shown is not { } structure)
         {
             return;
         }
 
-        if (_section == Section.Ddl)
-        {
-            // The grid lets go of its rows, so a copy from the menu cannot reach a list no longer shown.
-            StructureGrid.SetData(null);
-            StructureGrid.Visibility = Visibility.Collapsed;
-            DdlText.Text = structure.Ddl ?? string.Empty;
-            DdlText.Visibility = structure.Ddl is null ? Visibility.Collapsed : Visibility.Visible;
-            CopyButton.Visibility = DdlText.Visibility;
-            ShowEmpty(structure.Ddl is null ? Strings.Get("StructureNoDdl") : null);
-            return;
-        }
-
-        DdlText.Visibility = Visibility.Collapsed;
         var (headers, rows, empty) = ListFor(structure, _section);
         _headers = headers;
         _rows = rows;
@@ -257,6 +348,10 @@ public sealed partial class StructureView : UserControl
         {
             section = Section.ForeignKeys;
         }
+        else if (ReferenceEquals(item, OptionsItem))
+        {
+            section = Section.Options;
+        }
         else if (ReferenceEquals(item, DdlItem))
         {
             section = Section.Ddl;
@@ -293,8 +388,22 @@ public sealed partial class StructureView : UserControl
         }
     }
 
-    private async void OnRefresh(object sender, RoutedEventArgs e) =>
+    // A draft is dropped only once the user agrees, and the table is then read again as the server defines it now.
+    private async void OnRefresh(object sender, RoutedEventArgs e)
+    {
+        if (Designer?.Design is { } design)
+        {
+            if (design.HasChanges && !await RowEditDialogs.ConfirmReloadAsync(_owner(), Strings.Get("DesignRefreshDiscards"))
+                    .ConfigureAwait(true))
+            {
+                return;
+            }
+
+            await design.ReloadAsync().ConfigureAwait(true);
+        }
+
         await LoadAsync(refresh: true).ConfigureAwait(true);
+    }
 
     private async void OnRetry(object sender, RoutedEventArgs e) =>
         await LoadAsync(refresh: true).ConfigureAwait(true);

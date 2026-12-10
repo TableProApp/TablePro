@@ -2006,6 +2006,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         MenuSwitchDatabase.IsEnabled = workspace?.CanSwitchDatabase ?? false;
         MenuNewDatabase.IsEnabled = workspace?.CanCreateDatabase ?? false;
         MenuNewSchema.IsEnabled = workspace?.CanCreateSchema ?? false;
+        MenuNewTable.IsEnabled = workspace?.CanCreateTable ?? false;
         foreach (var item in new[] { MenuUndo, MenuRedo, MenuCut, MenuPaste, MenuFind, MenuReplace })
         {
             item.IsEnabled = editor;
@@ -2016,11 +2017,14 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         // A table tab says what its page can do now, a query tab what its result can.
         var table = tab as TableTabView;
         var query = tab as QueryTabView;
+        var newTable = tab as NewTableTabView;
         MenuFilterRows.IsEnabled = table is not null;
-        MenuSaveChanges.IsEnabled = table is { CanSave: true } || query is not null;
+        MenuSaveChanges.IsEnabled = table is { CanSave: true } || query is not null || newTable is { CanSave: true };
         MenuSaveAs.IsEnabled = query is not null;
-        MenuDiscardChanges.IsEnabled = table is { CanDiscard: true } || query is { CanDiscardRows: true };
-        MenuPreviewSql.IsEnabled = table is { CanPreview: true } || query is { CanPreviewRows: true };
+        MenuDiscardChanges.IsEnabled = table is { CanDiscard: true } || query is { CanDiscardRows: true }
+            || newTable is { CanDiscard: true };
+        MenuPreviewSql.IsEnabled = table is { CanPreview: true } || query is { CanPreviewRows: true }
+            || newTable is { CanPreview: true };
         MenuAddRow.IsEnabled = table is { CanAddRow: true } || query is { CanAddRow: true };
         MenuDuplicateRow.IsEnabled = table is { CanChangeRows: true } || query is { CanChangeRows: true };
         MenuDeleteRows.IsEnabled = table is { CanChangeRows: true } || query is { CanChangeRows: true };
@@ -2221,6 +2225,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
     }
 
+    private void OnNewTable(object sender, RoutedEventArgs e) => Workspace?.NewTable();
+
     // The command itself, not its key: under a preset the key may run something else (docs/decisions/0025).
     private void RunEditorCommand(EditorCommand command)
     {
@@ -2378,6 +2384,9 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             case QueryTabView query:
                 await query.SaveAsync();
                 break;
+            case NewTableTabView newTable:
+                await newTable.SaveAsync();
+                break;
             default:
                 break;
         }
@@ -2401,6 +2410,9 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             case QueryTabView query:
                 await query.DiscardRowsAsync();
                 break;
+            case NewTableTabView newTable:
+                await newTable.DiscardAsync();
+                break;
             default:
                 break;
         }
@@ -2415,6 +2427,9 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
                 break;
             case QueryTabView query:
                 await query.PreviewRowsAsync();
+                break;
+            case NewTableTabView newTable:
+                await newTable.PreviewAsync();
                 break;
             default:
                 break;

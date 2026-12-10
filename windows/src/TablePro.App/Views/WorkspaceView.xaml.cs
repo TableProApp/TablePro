@@ -558,6 +558,34 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         return table;
     }
 
+    private void AddNewTable(string? schema, int? index)
+    {
+        if (_share is null)
+        {
+            return;
+        }
+
+        var view = new NewTableTabView(_share, schema);
+        AddTab(view, IconOf(ObjectKind.Table), index);
+        view.Load();
+    }
+
+    // The created table takes the new table tab's place, on its Structure, once the tree lists it.
+    private async void OnTableCreated(object? sender, TableName table)
+    {
+        if (Tabs.TabItems.OfType<TabViewItem>().FirstOrDefault(item => ReferenceEquals(item.Content, sender)) is not { } item)
+        {
+            return;
+        }
+
+        var index = Tabs.TabItems.IndexOf(item);
+        await _tabs.DiscardAsync(item).ConfigureAwait(true);
+        await RefreshAsync().ConfigureAwait(true);
+        AddTable(table.Schema, table.Name, ObjectKind.Table, Math.Min(index, Tabs.TabItems.Count), null)?.ShowStructure();
+    }
+
+    private async void OnTableCreatedOnClose(object? sender, EventArgs e) => await RefreshAsync().ConfigureAwait(true);
+
     private void OpenDefinition(ObjectEntry entry)
     {
         foreach (var item in Tabs.TabItems.OfType<TabViewItem>())
@@ -627,6 +655,9 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
                 break;
             case { Kind: TabKind.Key, Table: { } key }:
                 AddKey(key, index);
+                break;
+            case { Kind: TabKind.NewTable }:
+                AddNewTable(tab.Schema, index);
                 break;
             default:
                 AddQuery(tab.Sql, tab.Title, index, tab.Database, tab.FilePath, tab.HeldTransaction, tab);
@@ -1272,6 +1303,13 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             table.DialogOwner = this;
         }
 
+        if (item.Content is NewTableTabView newTable)
+        {
+            newTable.DialogOwner = this;
+            newTable.Created += OnTableCreated;
+            newTable.CreatedOnClose += OnTableCreatedOnClose;
+        }
+
         item.ContextRequested += OnTabContextRequested;
         item.KeyDown += OnTabKeyDown;
         item.DoubleTapped += OnTabDoubleTapped;
@@ -1379,6 +1417,12 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         if (item.Content is IExportSource exports)
         {
             exports.ExportRequested -= OnExportRequested;
+        }
+
+        if (item.Content is NewTableTabView newTable)
+        {
+            newTable.Created -= OnTableCreated;
+            newTable.CreatedOnClose -= OnTableCreatedOnClose;
         }
 
         if (item.Content is TableTabView tableTab)
@@ -2476,6 +2520,10 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             if (entry.Kind is ObjectKind.Table or ObjectKind.PartitionedTable)
             {
                 menu.Items.Add(ObjectMenuItem("ObjectMenuImportCsv", Symbol.Import, async () => await ImportCsvAsync(entry).ConfigureAwait(true)));
+                if (CanCreateTable)
+                {
+                    menu.Items.Add(ObjectMenuItem("ObjectMenuNewTable", Symbol.Add, () => NewTable(entry.Schema)));
+                }
             }
 
             menu.Items.Add(new MenuFlyoutSeparator());
@@ -2514,6 +2562,11 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
     {
         var menu = new MenuFlyout();
         var abilities = Abilities;
+        if (abilities.CreateTable)
+        {
+            menu.Items.Add(ObjectMenuItem("ObjectMenuNewTable", Symbol.Add, () => NewTable(schema)));
+        }
+
         if (_session is { Layout: DatabaseLayout.AsSchemas } session)
         {
             if (abilities.CreateDatabase)

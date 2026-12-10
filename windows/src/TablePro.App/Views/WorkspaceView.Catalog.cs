@@ -17,6 +17,17 @@ public sealed partial class WorkspaceView
 
     public bool CanCreateSchema => Abilities.CreateSchema;
 
+    public bool CanCreateTable => Abilities.CreateTable;
+
+    // The designer on an empty draft, in schema or the connection's default (docs/decisions/0034-table-designer.md).
+    public void NewTable(string? schema = null)
+    {
+        if (CanCreateTable)
+        {
+            AddNewTable(schema, null);
+        }
+    }
+
     public bool CanTruncate(ObjectEntry entry) => IsTable(entry) && Abilities.TruncateTable;
 
     public bool CanDrop(ObjectEntry entry) => IsTable(entry) && Abilities.DropTable;

@@ -52,12 +52,14 @@ public sealed record DraftForeignKey(
     ReferentialAction? OnDelete,
     ReferentialAction? OnUpdate);
 
-// ConvertsColumns rewrites every text column to the table's character set. NextAutoIncrement is the next numbered value.
+// ConvertsColumns rewrites every text column to the table's character set. NextAutoIncrement is the next numbered value;
+// NextAutoIncrementText is the field as typed, which the core reads against the numbered column and which wins when set.
 public sealed record DraftTableOptions(
     string? CharacterSet,
     string? Collation,
     bool ConvertsColumns,
-    long? NextAutoIncrement);
+    long? NextAutoIncrement,
+    string? NextAutoIncrementText = null);
 
 // The whole draft the designer plans. For an existing table the app starts from StartingDraft and edits it.
 public sealed record TableDraft(
@@ -93,28 +95,154 @@ public abstract record DestructiveChange
     public sealed record DropForeignKey(string Key) : DestructiveChange;
 }
 
-// Why a draft cannot be saved as it stands, for the app to word.
+// Why the engine refuses one change, which the app words beside the control it turns off.
+public abstract record ChangeRefusal
+{
+    private ChangeRefusal()
+    {
+    }
+
+    public sealed record EngineUnsupported : ChangeRefusal
+    {
+        public static EngineUnsupported Instance { get; } = new();
+    }
+
+    // A sorting or partition key column, which only a table rebuild can change.
+    public sealed record KeyColumn : ChangeRefusal;
+
+    public sealed record GeneratedColumn : ChangeRefusal;
+
+    public sealed record IdentityColumn : ChangeRefusal;
+
+    public sealed record NotAnInteger : ChangeRefusal;
+
+    // The engine numbers the column while it is the table's integer key.
+    public sealed record AlwaysNumbered : ChangeRefusal;
+
+    public sealed record UnmodeledAttribute(string Attribute) : ChangeRefusal;
+
+    public sealed record ColumnInUse(IReadOnlyList<string> Users) : ChangeRefusal;
+
+    public sealed record ReferencedByForeignKeys(IReadOnlyList<string> Keys) : ChangeRefusal;
+
+    public sealed record UnreadableDefinition : ChangeRefusal;
+
+    public sealed record ConflictingAttribute(string Attribute) : ChangeRefusal;
+
+    public sealed record NamesRenamedColumn(string Column) : ChangeRefusal;
+
+    public sealed record InsertedByPosition(IReadOnlyList<string> Triggers) : ChangeRefusal;
+
+    public sealed record ColumnsConverted : ChangeRefusal;
+}
+
+// Why the engine's parser does not read a typed type or default as one.
+public abstract record SyntaxProblem
+{
+    private SyntaxProblem()
+    {
+    }
+
+    public sealed record Empty : SyntaxProblem;
+
+    public sealed record TooLong(long Max) : SyntaxProblem;
+
+    public sealed record Comment : SyntaxProblem;
+
+    public sealed record Invalid : SyntaxProblem;
+
+    // A backslash, which the engine reads differently per session.
+    public sealed record SessionDependentBackslash : SyntaxProblem;
+}
+
+// Why a draft cannot be saved as it stands, for the app to word. A plan carrying one is a preview only, with no
+// statements when the engine could not write the draft.
 public abstract record SaveBlocker
 {
     private SaveBlocker()
     {
     }
 
-    // Code is the draft problem's stable code.
-    public sealed record Draft(string Code) : SaveBlocker;
+    // Code is the draft problem's stable code, Subject the column, index or key it names, UsedBy what still uses a
+    // column the draft dropped.
+    public sealed record Draft(string Code, string? Subject, IReadOnlyList<string> UsedBy) : SaveBlocker;
 
     public sealed record UnparsedDefault(string Column) : SaveBlocker;
+
+    public sealed record InvalidNextAutoIncrement(ulong Maximum) : SaveBlocker;
+
+    // Operation is the core's DdlOperation code.
+    public sealed record Unsupported(string Operation) : SaveBlocker;
+
+    public sealed record Refused(string Column, string Operation, ChangeRefusal Reason) : SaveBlocker;
+
+    public sealed record InvalidType(string Column, SyntaxProblem Problem) : SaveBlocker;
+
+    // A default that has no SQL form in this engine.
+    public sealed record UnwritableDefault(string Column) : SaveBlocker;
+
+    public sealed record MissingCatalogDeclaration(string Column) : SaveBlocker;
+
+    public sealed record UnsupportedReferentialAction(ReferentialAction Action) : SaveBlocker;
+
+    public sealed record NoTableSource : SaveBlocker;
+
+    public sealed record UnreplayableDependent(string Object) : SaveBlocker;
 }
 
+// One column's row: each change it takes, null where allowed, and how its typed type and default read.
+public sealed record ColumnAbilities(
+    ChangeRefusal? Rename,
+    ChangeRefusal? Drop,
+    ChangeRefusal? AlterType,
+    ChangeRefusal? AlterNullability,
+    ChangeRefusal? AlterDefault,
+    ChangeRefusal? AlterPrimaryKey,
+    ChangeRefusal? AlterAutoIncrement,
+    ChangeRefusal? AlterComment,
+    ChangeRefusal? AlterCollation,
+    bool TakesCharacterSet,
+    SyntaxProblem? TypeProblem,
+    SyntaxProblem? DefaultProblem);
+
+// What the designer may change in a draft. Columns and IndexRemovals follow the draft's order.
+// NextAutoIncrementMaximum is null while the Next Auto Increment field has nothing to number.
+public sealed record DesignerAbilities(
+    bool NewTable,
+    bool AddColumn,
+    bool AddIndex,
+    bool AddForeignKey,
+    IReadOnlyList<ColumnAbilities> Columns,
+    IReadOnlyList<ChangeRefusal?> IndexRemovals,
+    ChangeRefusal? ForeignKeyRemoval,
+    bool ExpressionIndexKeys,
+    bool DescendingIndexKeys,
+    bool PartialIndexes,
+    bool ColumnCollations,
+    bool TableOptions,
+    bool CharacterSets,
+    bool ColumnComments,
+    bool ColumnDefaults,
+    bool RequiredColumns,
+    bool AutoIncrementOutsidePrimaryKey,
+    bool DeclaredColumnOrder,
+    IReadOnlyList<ReferentialAction> ReferentialActions,
+    bool ReferencesOtherSchemas,
+    string DefaultColumnType,
+    IReadOnlyList<string> TypeSuggestions,
+    ulong? NextAutoIncrementMaximum);
+
 // The statements a plan runs, what it loses and whether it can be saved now. Blocked is set when the draft cannot be
-// saved; the plan is a preview only then.
+// saved; the plan is a preview only then. StatementByStatement says a failure leaves the statements before it applied.
 public sealed record DesignerPlan(
     IReadOnlyList<string> Statements,
     long Operations,
     IReadOnlyList<DestructiveChange> Destructive,
     string? SavedTableName,
     SaveBlocker? Blocked,
-    SaveGate Gate)
+    SaveGate Gate,
+    bool HasChanges,
+    bool StatementByStatement)
 {
     // Names this plan to RunAsync, so a plan replaced since is never the one written.
     internal ulong PlanId { get; init; }
@@ -151,6 +279,20 @@ public sealed class TableDesigner : IDisposable
 
     // Column types the engine offers, for the type field's completion.
     public IReadOnlyList<string> TypeSuggestions() => CoreCall.Run(() => _designer.TypeSuggestions());
+
+    // What each row and section of the draft may change now; cheap, so the app reads it after every edit.
+    public DesignerAbilities Abilities(TableDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        return Designer.Abilities(CoreCall.Run(() => _designer.Abilities(Designer.Draft(draft))));
+    }
+
+    // The server's character sets with their collations; an engine that keeps none throws, and the draft stays editable.
+    public async Task<IReadOnlyList<CharacterSet>> CharacterSetsAsync(CancellationToken cancellationToken = default)
+    {
+        var sets = await CoreCall.RunAsync(token => _designer.CharacterSets(token), cancellationToken).ConfigureAwait(false);
+        return [.. sets.Select(set => new CharacterSet(set.Name, set.DefaultCollation, [.. set.Collations]))];
+    }
 
     // The statements the draft would run, planned at the session's Safe Mode level now, with what the save loses.
     public DesignerPlan Plan(TableDraft draft)
@@ -208,7 +350,8 @@ internal static class Designer
                 options.CharacterSet,
                 options.Collation,
                 options.ConvertsColumns,
-                options.NextAutoIncrement is { } next ? checked((ulong)next) : null)
+                options.NextAutoIncrement is { } next ? checked((ulong)next) : null,
+                options.NextAutoIncrementText)
             : null);
 
     public static TableDraft Draft(Native.TableDraftInput draft) => new(
@@ -231,9 +374,80 @@ internal static class Designer
         [.. plan.Destructive.Select(Destructive)],
         plan.SavedTableName,
         plan.Blocked is { } blocked ? Blocker(blocked) : null,
-        Mapping.Gate(plan.Gate))
+        Mapping.Gate(plan.Gate),
+        plan.HasChanges,
+        plan.StatementByStatement)
     {
         PlanId = plan.PlanId,
+    };
+
+    public static DesignerAbilities Abilities(Native.DesignerAbilities abilities) => new(
+        abilities.NewTable,
+        abilities.AddColumn,
+        abilities.AddIndex,
+        abilities.AddForeignKey,
+        [.. abilities.Columns.Select(ColumnAbilities)],
+        [.. abilities.IndexRemovals.Select(Refusal)],
+        Refusal(abilities.ForeignKeyRemoval),
+        abilities.ExpressionIndexKeys,
+        abilities.DescendingIndexKeys,
+        abilities.PartialIndexes,
+        abilities.ColumnCollations,
+        abilities.TableOptions,
+        abilities.CharacterSets,
+        abilities.ColumnComments,
+        abilities.ColumnDefaults,
+        abilities.RequiredColumns,
+        abilities.AutoIncrementOutsidePrimaryKey,
+        abilities.DeclaredColumnOrder,
+        [.. abilities.ReferentialActions.Select(Action)],
+        abilities.ReferencesOtherSchemas,
+        abilities.DefaultColumnType,
+        [.. abilities.TypeSuggestions],
+        abilities.NextAutoIncrementMaximum);
+
+    private static ColumnAbilities ColumnAbilities(Native.ColumnAbilities column) => new(
+        Refusal(column.Rename),
+        Refusal(column.Drop),
+        Refusal(column.AlterType),
+        Refusal(column.AlterNullability),
+        Refusal(column.AlterDefault),
+        Refusal(column.AlterPrimaryKey),
+        Refusal(column.AlterAutoIncrement),
+        Refusal(column.AlterComment),
+        Refusal(column.AlterCollation),
+        column.TakesCharacterSet,
+        column.TypeProblem is { } type ? Problem(type) : null,
+        column.DefaultProblem is { } value ? Problem(value) : null);
+
+    private static ChangeRefusal? Refusal(Native.RefusalTag? refusal) => refusal switch
+    {
+        null => null,
+        Native.RefusalTag.EngineUnsupported => ChangeRefusal.EngineUnsupported.Instance,
+        Native.RefusalTag.KeyColumn => new ChangeRefusal.KeyColumn(),
+        Native.RefusalTag.GeneratedColumn => new ChangeRefusal.GeneratedColumn(),
+        Native.RefusalTag.IdentityColumn => new ChangeRefusal.IdentityColumn(),
+        Native.RefusalTag.NotAnInteger => new ChangeRefusal.NotAnInteger(),
+        Native.RefusalTag.AlwaysNumbered => new ChangeRefusal.AlwaysNumbered(),
+        Native.RefusalTag.UnmodeledAttribute attribute => new ChangeRefusal.UnmodeledAttribute(attribute.Attribute),
+        Native.RefusalTag.ColumnInUse inUse => new ChangeRefusal.ColumnInUse([.. inUse.Users]),
+        Native.RefusalTag.ReferencedByForeignKeys keys => new ChangeRefusal.ReferencedByForeignKeys([.. keys.Keys]),
+        Native.RefusalTag.UnreadableDefinition => new ChangeRefusal.UnreadableDefinition(),
+        Native.RefusalTag.ConflictingAttribute attribute => new ChangeRefusal.ConflictingAttribute(attribute.Attribute),
+        Native.RefusalTag.NamesRenamedColumn renamed => new ChangeRefusal.NamesRenamedColumn(renamed.Column),
+        Native.RefusalTag.InsertedByPosition triggers => new ChangeRefusal.InsertedByPosition([.. triggers.Triggers]),
+        Native.RefusalTag.ColumnsConverted => new ChangeRefusal.ColumnsConverted(),
+        _ => throw new InvalidOperationException("The core sent a refusal this build does not know."),
+    };
+
+    private static SyntaxProblem Problem(Native.SyntaxProblemTag problem) => problem switch
+    {
+        Native.SyntaxProblemTag.Empty => new SyntaxProblem.Empty(),
+        Native.SyntaxProblemTag.TooLong tooLong => new SyntaxProblem.TooLong(Mapping.Count(tooLong.Max)),
+        Native.SyntaxProblemTag.Comment => new SyntaxProblem.Comment(),
+        Native.SyntaxProblemTag.Invalid => new SyntaxProblem.Invalid(),
+        Native.SyntaxProblemTag.SessionDependentBackslash => new SyntaxProblem.SessionDependentBackslash(),
+        _ => throw new InvalidOperationException("The core sent a syntax problem this build does not know."),
     };
 
     private static Native.DraftColumnInput Column(DraftColumn column) => new(
@@ -342,8 +556,20 @@ internal static class Designer
 
     private static SaveBlocker Blocker(Native.SaveBlockerTag blocker) => blocker switch
     {
-        Native.SaveBlockerTag.Draft draft => new SaveBlocker.Draft(draft.Code),
+        Native.SaveBlockerTag.Draft draft => new SaveBlocker.Draft(draft.Code, draft.Subject, [.. draft.UsedBy]),
         Native.SaveBlockerTag.UnparsedDefault unparsed => new SaveBlocker.UnparsedDefault(unparsed.Column),
+        Native.SaveBlockerTag.InvalidNextAutoIncrement next => new SaveBlocker.InvalidNextAutoIncrement(next.Maximum),
+        Native.SaveBlockerTag.Unsupported unsupported => new SaveBlocker.Unsupported(unsupported.Operation),
+        Native.SaveBlockerTag.Refused refused =>
+            new SaveBlocker.Refused(refused.Column, refused.Operation, Refusal(refused.Reason)!),
+        Native.SaveBlockerTag.InvalidType type => new SaveBlocker.InvalidType(type.Column, Problem(type.Problem)),
+        Native.SaveBlockerTag.UnwritableDefault unwritable => new SaveBlocker.UnwritableDefault(unwritable.Column),
+        Native.SaveBlockerTag.MissingCatalogDeclaration missing =>
+            new SaveBlocker.MissingCatalogDeclaration(missing.Column),
+        Native.SaveBlockerTag.UnsupportedReferentialAction action =>
+            new SaveBlocker.UnsupportedReferentialAction(Action(action.Action)),
+        Native.SaveBlockerTag.NoTableSource => new SaveBlocker.NoTableSource(),
+        Native.SaveBlockerTag.UnreplayableDependent dependent => new SaveBlocker.UnreplayableDependent(dependent.Object),
         _ => throw new InvalidOperationException("The core sent a save blocker this build does not know."),
     };
 }
