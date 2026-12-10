@@ -85,7 +85,7 @@
                             x:Uid="DesignColumns"
                             Grid.Row="1"
                             AutomationProperties.AutomationId="DesignColumns"
-                            KeyDown="OnColumnListKeyDown"
+                            PreviewKeyDown="OnColumnListKeyDown"
                             SelectionMode="Single" />
                     </Grid>
                 </ScrollViewer>

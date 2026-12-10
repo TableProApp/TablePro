@@ -93,7 +93,6 @@ internal static class DesignRows
                 Text = texts[index],
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
-                IsTextSelectionEnabled = true,
             };
             Grid.SetColumn(text, index + 1);
             root.Children.Add(text);

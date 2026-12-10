@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.Interop;
@@ -270,22 +271,28 @@ public sealed partial class TableDesignerView : UserControl, ITableDesignView
             }
 
             var at = ColumnList.Items.IndexOf(row.Item);
+            Control? focused = null;
             if (at != index)
             {
-                var focused = row.HasFocus;
+                focused = row.FocusedPart;
                 if (at >= 0)
                 {
                     ColumnList.Items.RemoveAt(at);
                 }
 
                 ColumnList.Items.Insert(index, row.Item);
-                if (focused)
-                {
-                    ColumnList.SelectedItem = row.Item;
-                }
             }
 
             row.Show(design, index);
+            // A moved row leaves the tree for a moment, so its focus is given back, to the row where the part went off.
+            if (focused is not null)
+            {
+                ColumnList.SelectedItem = row.Item;
+                if (!focused.IsEnabled || !focused.Focus(FocusState.Programmatic))
+                {
+                    row.Item.Focus(FocusState.Programmatic);
+                }
+            }
         }
 
         AddColumnButton.IsEnabled = design.CanEdit && abilities.AddColumn;
@@ -293,11 +300,7 @@ public sealed partial class TableDesignerView : UserControl, ITableDesignView
 
     private void ShowIndexes(TableDesign design)
     {
-        IndexList.Items.Clear();
-        foreach (var index in design.Indexes)
-        {
-            IndexList.Items.Add(DesignRows.Index(this, design, index));
-        }
+        Rebuild(IndexList, design.Indexes.Select(index => DesignRows.Index(this, design, index)));
 
         NoIndexesText.Visibility = Show(design.Indexes.Count == 0);
         AddIndexButton.IsEnabled = design.CanEdit && design.Abilities.AddIndex && design.ColumnNames().Count > 0;
@@ -306,15 +309,65 @@ public sealed partial class TableDesignerView : UserControl, ITableDesignView
 
     private void ShowForeignKeys(TableDesign design)
     {
-        ForeignKeyList.Items.Clear();
-        foreach (var key in design.ForeignKeys)
-        {
-            ForeignKeyList.Items.Add(DesignRows.ForeignKey(this, design, key));
-        }
+        Rebuild(ForeignKeyList, design.ForeignKeys.Select(key => DesignRows.ForeignKey(this, design, key)));
 
         NoForeignKeysText.Visibility = Show(design.ForeignKeys.Count == 0);
         AddForeignKeyButton.IsEnabled = design.CanEdit && design.Abilities.AddForeignKey && design.ColumnNames().Count > 0;
         AddForeignKeyButton.Visibility = Show(design.Abilities.AddForeignKey);
+    }
+
+    // The rows are made again on each change, so focus inside the list goes back to the row in the same place.
+    private static void Rebuild(ListView list, IEnumerable<ListViewItem> rows)
+    {
+        var focused = FocusedRow(list);
+        list.Items.Clear();
+        foreach (var row in rows)
+        {
+            list.Items.Add(row);
+        }
+
+        if (focused >= 0 && list.Items.Count > 0)
+        {
+            var item = (ListViewItem)list.Items[Math.Min(focused, list.Items.Count - 1)];
+            list.SelectedItem = item;
+            item.Focus(FocusState.Programmatic);
+        }
+    }
+
+    private static int FocusedRow(ListView list)
+    {
+        if (list.XamlRoot is null)
+        {
+            return -1;
+        }
+
+        for (var element = FocusManager.GetFocusedElement(list.XamlRoot) as DependencyObject;
+            element is not null;
+            element = VisualTreeHelper.GetParent(element))
+        {
+            if (element is ListViewItem item)
+            {
+                return list.Items.IndexOf(item);
+            }
+        }
+
+        return -1;
+    }
+
+    // The row the key came from, which a click on one of its fields leaves unselected; else the selected row.
+    private DesignColumn? ColumnAt(object? source)
+    {
+        for (var element = source as DependencyObject; element is not null; element = VisualTreeHelper.GetParent(element))
+        {
+            if (element is ListViewItem item)
+            {
+                return _rows.FirstOrDefault(pair => ReferenceEquals(pair.Value.Item, item)).Key;
+            }
+        }
+
+        return ColumnList.SelectedItem is ListViewItem selected
+            ? _rows.FirstOrDefault(pair => ReferenceEquals(pair.Value.Item, selected)).Key
+            : null;
     }
 
     private void ShowOptions(TableDesign design)
@@ -419,18 +472,15 @@ public sealed partial class TableDesignerView : UserControl, ITableDesignView
     // Delete removes the selected column, Alt+Up and Alt+Down move it where the order reaches the server.
     private void OnColumnListKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (_design is not { } design || ColumnList.SelectedItem is not FrameworkElement selected
-            || _rows.FirstOrDefault(pair => ReferenceEquals(pair.Value.Item, selected)).Key is not { } column)
+        // A field being typed in keeps its own keys.
+        if (_design is not { } design || e.OriginalSource is TextBox or AutoSuggestBox or ComboBox
+            || ColumnAt(e.OriginalSource) is not { } column)
         {
             return;
         }
 
         var alt = (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu)
             & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
-        if (e.OriginalSource is TextBox or AutoSuggestBox)
-        {
-            return;
-        }
 
         switch (e.Key)
         {
@@ -622,10 +672,11 @@ public sealed partial class TableDesignerView : UserControl, ITableDesignView
 
         public ListViewItem Item { get; }
 
-        public bool HasFocus => Item.FocusState != FocusState.Unfocused
-            || _name.FocusState != FocusState.Unfocused
-            || _default.FocusState != FocusState.Unfocused
-            || _comment.FocusState != FocusState.Unfocused;
+        public Control? FocusedPart => new Control[]
+        {
+            Item, _name, _type, _nullable, _default, _key, _numbered, _comment, _characterSet, _collation, _up, _down,
+            _remove, _restore,
+        }.FirstOrDefault(part => part.FocusState != FocusState.Unfocused);
 
         private TableDesign? Design => _owner._design;
 
