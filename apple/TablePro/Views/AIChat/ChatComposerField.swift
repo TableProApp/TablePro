@@ -124,11 +124,15 @@ final class ChatComposerTextField: NSTextField {
         }
     }
 
+    // AppKit makes the cell with a text field's own defaults (focus ring, bezel), which a cell set afterwards lacks.
+    override class var cellClass: AnyClass? {
+        get { ChatComposerTextFieldCell.self }
+        set { super.cellClass = newValue }
+    }
+
     init(maxLines: Int) {
         self.maxLines = maxLines
         super.init(frame: .zero)
-        let cell = ChatComposerTextFieldCell(textCell: "")
-        self.cell = cell
         isEditable = true
         isSelectable = true
         isBezeled = true
@@ -137,9 +141,9 @@ final class ChatComposerTextField: NSTextField {
         font = .systemFont(ofSize: NSFont.systemFontSize)
         usesSingleLineMode = false
         lineBreakMode = .byWordWrapping
-        cell.wraps = true
-        cell.isScrollable = false
-        cell.truncatesLastVisibleLine = false
+        cell?.wraps = true
+        cell?.isScrollable = false
+        cell?.truncatesLastVisibleLine = false
         allowsEditingTextAttributes = false
         importsGraphics = false
         setContentHuggingPriority(.required, for: .vertical)
