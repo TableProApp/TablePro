@@ -25,11 +25,15 @@ extension DataFileSplitViewController {
 
     func presentImportIntoTable() {
         let targets = importTargets()
-        guard !targets.isEmpty, let window = view.window else { return }
-        DataFilePrompts.importTarget(from: targets, window: window) { [weak self] target in
-            guard let self, let target else { return }
-            self.beginImport(into: target)
-        }
+        guard !targets.isEmpty else { return }
+        presentDialog(DataFileImportTargetSheet(
+            targets: targets,
+            onContinue: { [weak self] target in
+                self?.dismissSheet()
+                self?.beginImport(into: target)
+            },
+            onCancel: { [weak self] in self?.dismissSheet() }
+        ))
     }
 
     private func beginImport(into target: ConnectedSessionSummary) {
@@ -66,12 +70,11 @@ extension DataFileSplitViewController {
     }
 
     private func presentImportFailure(_ message: String) {
-        let alert = NSAlert()
-        alert.messageText = String(localized: "Cannot Import")
-        alert.informativeText = message
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: String(localized: "OK"))
-        AlertHelper.present(alert, in: view.window) { _ in }
+        AlertHelper.showError(
+            title: String(format: String(localized: "Couldn't Import “%@”"), importSourceName),
+            message: message,
+            window: view.window
+        )
     }
 
     /// The rows reach the sheet through a snapshot with a generated name, so the sheet is told the

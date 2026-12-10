@@ -15,27 +15,12 @@ internal enum ExportObjectKindPresentation {
         case .mixed: String(localized: "Partly selected")
         }
     }
-
-    internal static func iconColor(for kind: PluginExportObjectKind) -> Color {
-        switch kind {
-        case .table, .foreignTable: return .gray
-        case .view, .materializedView: return .purple
-        case .sequence: return .teal
-        case .userType: return .orange
-        case .routine: return .indigo
-        case .trigger: return .pink
-        case .event: return .brown
-        case .grant: return .yellow
-        @unknown default: return .secondary
-        }
-    }
 }
 
 /// A database row or a kind-group row: a tri-state checkbox that selects everything beneath it.
 internal struct ExportTreeContainerRow: View {
     internal let title: String
     internal let iconName: String
-    internal let iconColor: Color
     internal let state: TristateCheckbox.State
     internal let toggle: () -> Void
 
@@ -49,8 +34,9 @@ internal struct ExportTreeContainerRow: View {
             )
             .frame(width: 18)
 
+            // Monochrome, as the sidebar draws kinds: the symbol says the kind, no hue (design.md, color).
             Image(systemName: iconName)
-                .foregroundStyle(iconColor)
+                .foregroundStyle(.secondary)
                 .font(.body)
                 .accessibilityHidden(true)
 
@@ -84,7 +70,7 @@ internal struct ExportTreeObjectRow: View {
                 .frame(width: 18)
 
             Image(systemName: ExportObjectKindLabel.systemImage(for: object.kind))
-                .foregroundStyle(ExportObjectKindPresentation.iconColor(for: object.kind))
+                .foregroundStyle(.secondary)
                 .font(.body)
                 .accessibilityHidden(true)
 

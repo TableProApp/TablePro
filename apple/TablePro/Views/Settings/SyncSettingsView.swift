@@ -82,8 +82,30 @@ struct SyncSettingsView: View {
                 }
             }
 
+            if Self.offersChoices(provider: settings.provider, layout: layout) {
+                Section(String(localized: "Sync this Mac with")) {
+                    ChoiceTiles(
+                        label: String(localized: "Sync this Mac with"),
+                        tiles: layout.options.map { option in
+                            ChoiceTile(
+                                value: option,
+                                symbol: option.symbolName,
+                                title: option.title,
+                                detail: option.summary,
+                                identifier: "settings-sync-choice-\(option.rawValue)"
+                            )
+                        },
+                        selection: providerSelection
+                    )
+                    .disabled(sheet != nil)
+                    .accessibilityIdentifier("settings-sync-provider")
+                }
+            }
+
             Section {
-                providerPicker(layout)
+                if !Self.offersChoices(provider: settings.provider, layout: layout) {
+                    providerPicker(layout)
+                }
 
                 if let gate = layout.licenseGate {
                     LicenseGateRow(feature: gate)
@@ -169,6 +191,12 @@ struct SyncSettingsView: View {
     }
 
     // MARK: - Provider
+
+    // Off, the three ways are laid out with what each does (design.md: a few choices are large toggle buttons); once a
+    // provider is chosen, the pane is about its status and the choice folds into one pop-up.
+    static func offersChoices(provider: SyncProviderSetting, layout: SyncPaneLayout) -> Bool {
+        provider == .off && !layout.isPickerLocked && layout.options.count > 1
+    }
 
     private func providerPicker(_ layout: SyncPaneLayout) -> some View {
         Picker(selection: providerSelection) {
@@ -559,6 +587,14 @@ enum SyncProviderSheet: Hashable, Identifiable {
 }
 
 extension SyncProviderSetting {
+    var symbolName: String {
+        switch self {
+        case .off: "laptopcomputer"
+        case .iCloud: "icloud"
+        case .tableproSync: "arrow.triangle.2.circlepath"
+        }
+    }
+
     var title: String {
         switch self {
         case .off: String(localized: "Off")

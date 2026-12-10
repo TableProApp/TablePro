@@ -89,19 +89,18 @@ internal struct AccountKeysSignOut {
 @MainActor
 internal enum AccountKeysSignOutPrompt {
     static func askAfterFailure(_ reason: String) async -> AccountKeysSignOutAnswer {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = String(localized: "This Mac's encryption keys weren't erased")
-        alert.informativeText = String(
-            format: String(localized: "%@ If you sign out anyway, the keys stay on this Mac until another account signs in here."),
-            reason
-        )
-        alert.addButton(withTitle: String(localized: "Try Again"))
-        alert.addButton(withTitle: String(localized: "Sign Out Anyway")).hasDestructiveAction = true
-        _ = AlertHelper.addCancelButton(to: alert, title: String(localized: "Cancel"))
         let answers: [AccountKeysSignOutAnswer] = [.retry, .signOutAnyway]
-        let response = await AlertHelper.response(to: alert, in: nil)
-        let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
-        return answers.indices.contains(index) ? answers[index] : .cancel
+        let index = await AlertHelper.choose(
+            title: String(localized: "Couldn't Erase This Mac's Encryption Keys"),
+            message: String(
+                format: String(localized: "%@ If you sign out anyway, the keys stay on this Mac until another account signs in here."),
+                reason
+            ),
+            choices: [
+                AlertChoice(String(localized: "Try Again"), isDefault: true),
+                AlertChoice(String(localized: "Sign Out Anyway"), isDestructive: true),
+            ]
+        )
+        return index.flatMap { answers.indices.contains($0) ? answers[$0] : nil } ?? .cancel
     }
 }

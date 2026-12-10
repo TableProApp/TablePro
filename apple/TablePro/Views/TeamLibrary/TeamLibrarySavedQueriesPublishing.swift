@@ -18,10 +18,10 @@ internal enum TeamLibrarySavedQueriesPublishing {
             let favorites = await SQLFavoriteManager.shared.fetchFavorites()
             let folders = await SQLFavoriteManager.shared.fetchFolders()
             guard !favorites.isEmpty else {
-                AlertHelper.showInfoSheet(
-                    title: String(localized: "Team Library"),
-                    message: String(localized: "You have no saved queries to publish."),
-                    window: nil
+                TeamLibraryPublishNotice.shared.message = TeamLibraryPublishing.Message(
+                    title: String(localized: "No Saved Queries to Publish"),
+                    text: String(localized: "Save a query first, then publish it to the team."),
+                    isError: false
                 )
                 return
             }

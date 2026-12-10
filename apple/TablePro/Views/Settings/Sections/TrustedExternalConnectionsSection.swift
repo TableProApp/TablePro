@@ -62,46 +62,60 @@ internal final class TrustedLinksModel: ObservableObject {
 
 internal struct TrustedLinksPage: View {
     @EnvironmentObject private var model: TrustedLinksModel
+    @State private var selection: ExternalConnectionTrustKey?
     @State private var isConfirmingForgetAll = false
 
     internal var body: some View {
-        Form {
-            Section {
-                if model.entries.isEmpty {
-                    Text("No trusted links")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(model.entries) { entry in
-                        TrustedLinkRow(entry: entry) {
-                            model.forget(entry.key)
-                        }
+        SettingsListPage(
+            identifier: SettingsPage.trustedLinks.pageIdentifier,
+            note: String(localized: "A link you chose Always Allow for connects without asking again. Only connections on this Mac can be trusted.")
+        ) {
+            List(selection: $selection) {
+                ForEach(model.entries) { entry in
+                    TrustedLinkRow(entry: entry) {
+                        model.forget(entry.key)
                     }
+                    .tag(entry.key)
                 }
-
-                SettingsHelpRow(
-                    "A link you chose Always Allow for connects without asking again. Only connections on this Mac can be trusted."
+            }
+            .onDeleteCommand {
+                guard let selection else { return }
+                model.forget(selection)
+            }
+        } emptyState: {
+            if model.entries.isEmpty {
+                UnavailableStateView(
+                    String(localized: "No Trusted Links"),
+                    systemImage: "link",
+                    description: Text(String(localized: "Links you choose Always Allow for show here."))
                 )
-            } footer: {
-                SettingsSectionActions {
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("trusted-links-empty")
+            }
+        } bar: {
+            SettingsListBar {
+                EmptyView()
+            } trailing: {
+                if !model.entries.isEmpty {
                     Button(String(localized: "Forget All…")) {
                         isConfirmingForgetAll = true
                     }
-                    .disabled(model.entries.isEmpty)
                     .accessibilityIdentifier("trusted-links-forget-all-button")
                 }
             }
         }
-        .formStyle(.grouped)
-        .alert(String(localized: "Forget All Trusted Links?"), isPresented: $isConfirmingForgetAll) {
-            Button(String(localized: "Forget All"), role: .destructive) {
-                model.forgetAll()
-            }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: {
-            Text("Each link asks again before it connects. This applies only to this Mac.")
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(SettingsPage.trustedLinks.pageIdentifier)
+        .messageAlert(Binding(
+            get: {
+                guard isConfirmingForgetAll else { return nil }
+                return .command(
+                    String(localized: "Forget All Trusted Links?"),
+                    message: String(localized: "Each link asks again before it connects. This applies only to this Mac."),
+                    verb: String(localized: "Forget All"),
+                    id: "trusted-links-forget-all"
+                ) { model.forgetAll() }
+            },
+            set: { if $0 == nil { isConfirmingForgetAll = false } }
+        ))
     }
 }
 

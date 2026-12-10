@@ -5,7 +5,8 @@
 
 import SwiftUI
 
-// Every key sheet: a header that says what this step does, its content, and the buttons, the default one last.
+// Every key sheet is a `DialogScaffold`: what this step does as its title and lead, its content, and the buttons, the
+// default one last. Sized by its content (design.md), not a fixed width.
 internal struct AccountKeysSheetLayout<Content: View, Auxiliary: View, Actions: View>: View {
     let title: String
     let message: String?
@@ -15,33 +16,14 @@ internal struct AccountKeysSheetLayout<Content: View, Auxiliary: View, Actions: 
     @ViewBuilder let actions: Actions
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(verbatim: title)
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                if let message {
-                    Text(verbatim: message)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-
+        DialogScaffold(title, lead: message) {
             content
-
-            Divider()
-
-            DialogFooter {
-                auxiliary
-            } actions: {
-                actions
-            }
-            .padding()
+        } auxiliary: {
+            auxiliary
+        } actions: {
+            actions
         }
-        .frame(width: 520)
+        .fittedSheet(minWidth: 440, idealWidth: 520)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)
     }

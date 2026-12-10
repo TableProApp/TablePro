@@ -25,19 +25,23 @@ internal final class AcknowledgementsWindowController: NSWindowController {
     private convenience init() {
         let inventory = ThirdPartyLicenseInventory.bundled()
         let selection = SidebarSelection<ThirdPartyComponent.ID>()
+        let search = AcknowledgementsSearch()
         let split = SidebarSplitViewController(
-            sidebar: AcknowledgementsSidebar(inventory: inventory, selection: selection),
-            detail: AcknowledgementsDetail(inventory: inventory, selection: selection),
+            sidebar: AcknowledgementsSidebar(inventory: inventory, selection: selection, search: search),
+            detail: AcknowledgementsDetail(inventory: inventory, selection: selection, search: search),
             sidebarThickness: 220...340,
             idealSidebarThickness: 260,
             detailMinimumThickness: 500
         )
 
-        let window = NSWindow.titled(String(localized: "Acknowledgements"), contentViewController: split)
-        window.identifier = NSUserInterfaceItemIdentifier(WindowIdentifier.acknowledgements)
-        window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+        let window = SecondaryWindowShell.makeWindow(
+            identifier: WindowIdentifier.acknowledgements,
+            size: Self.windowSize,
+            minSize: Self.minimumSize
+        )
+        window.title = String(localized: "Acknowledgements")
         window.isRestorable = false
-        window.contentMinSize = Self.minimumSize
+        window.contentViewController = split
         window.setContentSize(Self.windowSize)
         window.applyAutosaveName(WindowIdentifier.acknowledgements)
         self.init(window: window)

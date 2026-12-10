@@ -95,8 +95,9 @@ extension DataFileController {
                 return DataFileMutationOutcome(table: nil, message: String(localized: "No values contain the separator."))
             }
             var updated = table
+            let names = DataFileColumnPreview.splitColumnNames(base: baseName, count: pieces.count)
             for (offset, values) in pieces.enumerated() {
-                updated.insertColumn(named: "\(baseName) \(offset + 1)", at: index + 1 + offset, values: values)
+                updated.insertColumn(named: names[offset], at: index + 1 + offset, values: values)
             }
             updated.deleteColumns([id])
             return DataFileMutationOutcome(table: updated, message: nil)

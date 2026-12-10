@@ -9,6 +9,7 @@ struct KeyboardSettingsView: View {
     @StateObject private var session: ShortcutRecordingSession
     @State private var selection: ShortcutAction?
     @State private var confirmsRestore = false
+    @State private var scope = ShortcutListScope.all
 
     init(keyboard: SettingsSlice<KeyboardSettings>, filter: SettingsPaneFilter) {
         _keyboard = ObservedObject(wrappedValue: keyboard)
@@ -22,7 +23,8 @@ struct KeyboardSettingsView: View {
         let sections = ShortcutAction.settingsSections(
             matching: filter.query,
             in: settings,
-            enabledModules: modules.enabledModules
+            enabledModules: modules.enabledModules,
+            scope: scope
         )
         SettingsFullPageList {
             List(selection: $selection) {
@@ -45,12 +47,30 @@ struct KeyboardSettingsView: View {
             }
         } emptyState: {
             if sections.isEmpty {
-                UnavailableStateView.search(text: filter.query)
+                if scope == .customized, filter.query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    UnavailableStateView(
+                        String(localized: "No Customized Shortcuts"),
+                        systemImage: "keyboard",
+                        description: Text(String(localized: "Shortcuts you change show here."))
+                    )
+                } else {
+                    UnavailableStateView.search(text: filter.query)
+                }
             }
         } bar: {
             SettingsListBar {
-                Text(Self.summary(customized: settings.customizedCount, preset: appliedPresetName(settings)))
-                    .foregroundStyle(.secondary)
+                // The scope says what the old count line said: Customized lists every changed shortcut.
+                Picker(String(localized: "Show"), selection: $scope) {
+                    ForEach(ShortcutListScope.allCases) { scope in
+                        Text(scope.title).tag(scope)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .help(Self.summary(customized: settings.customizedCount, preset: appliedPresetName(settings)))
+                .accessibilityValue(Self.summary(customized: settings.customizedCount, preset: appliedPresetName(settings)))
+                .accessibilityIdentifier("shortcut-scope")
             } trailing: {
                 HStack(spacing: 8) {
                     KeyboardPresetPullDown(presets: Self.catalog?.listing(first: nil) ?? []) { choice in

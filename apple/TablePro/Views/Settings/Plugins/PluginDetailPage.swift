@@ -10,8 +10,10 @@ struct PluginDetailPage: View {
 
     var body: some View {
         Form {
-            Section {
-                PluginHeaderCard(iconName: entry.pluginIconName, name: entry.name, detail: headerDetail)
+            if !headerDetail.isEmpty {
+                Section {
+                    PluginDescriptionRow(iconName: entry.pluginIconName, detail: headerDetail)
+                }
             }
 
             PluginStatusSection(
@@ -116,26 +118,18 @@ struct PluginLoadedInstance {
     }
 }
 
-struct PluginHeaderCard: View {
+// The page's first row: the window title already names the plugin, so the row holds only its icon and what it does.
+struct PluginDescriptionRow: View {
     let iconName: String
-    let name: String
     let detail: String
 
     var body: some View {
-        HStack(spacing: 12) {
-            PluginIconView(name: iconName, size: 32)
+        Label {
+            Text(verbatim: detail)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            PluginIconView(name: iconName, size: 20)
                 .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: name)
-                    .font(.headline)
-                if !detail.isEmpty {
-                    Text(verbatim: detail)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
     }

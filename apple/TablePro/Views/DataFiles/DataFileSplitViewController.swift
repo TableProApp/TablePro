@@ -16,6 +16,8 @@ final class DataFileSplitViewController: NSSplitViewController {
     let controller: DataFileController
     private let contentItem: NSSplitViewItem
     private let inspectorItem: NSSplitViewItem
+    private let topBar: SplitItemTopBar
+    private let topBarController: DataFileTopBarController
     private var cancellables: Set<AnyCancellable> = []
     var statisticsPopover: NSPopover?
     var sheetController: NSViewController?
@@ -25,9 +27,15 @@ final class DataFileSplitViewController: NSSplitViewController {
         dataFileDocument = document
         controller = document.controller
 
-        let content = NSHostingController(rootView: DataFileContentView(controller: document.controller))
+        let reference = WeakSplitReference()
+        let content = NSHostingController(rootView: DataFileContentView(controller: document.controller) {
+            reference.controller?.dataFileAddColumn(nil)
+        })
         content.sizingOptions = []
-        contentItem = NSSplitViewItem(viewController: content)
+        topBarController = DataFileTopBarController(controller: document.controller)
+        topBar = SplitItemTopBar(content: content, bar: topBarController) { NSSplitViewItem(viewController: $0) }
+        topBar.setHidden(true, animated: false)
+        contentItem = topBar.item
         contentItem.minimumThickness = Self.contentMinThickness
         contentItem.holdingPriority = .defaultLow
 
@@ -39,8 +47,15 @@ final class DataFileSplitViewController: NSSplitViewController {
         inspectorItem.maximumThickness = NSSplitViewItem.unspecifiedDimension
         inspectorItem.holdingPriority = .splitPaneHolding
         inspectorItem.isCollapsed = true
+        // A narrow window gives the grid its room first and folds the inspector away.
+        inspectorItem.canCollapseFromWindowResize = true
 
         super.init(nibName: nil, bundle: nil)
+        reference.controller = self
+        topBarController.onVisibilityChange = { [weak self] visible in
+            self?.topBar.setHidden(!visible, animated: true)
+        }
+        topBarController.startObserving()
         controller.gridAdapter.owner = self
         addSplitViewItem(contentItem)
         addSplitViewItem(inspectorItem)
@@ -91,4 +106,9 @@ final class DataFileSplitViewController: NSSplitViewController {
         }
         return validation.isEnabled
     }
+}
+
+@MainActor
+private final class WeakSplitReference {
+    weak var controller: DataFileSplitViewController?
 }

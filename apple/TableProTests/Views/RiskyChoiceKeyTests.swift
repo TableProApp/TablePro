@@ -33,11 +33,12 @@ struct RiskyChoiceKeyTests {
 
     @Test("A data file changed on disk: Reload drops the edits, so it is destructive and takes no Return")
     func dataFileReload() throws {
-        let alert = DataFileDocument.externalChangeAlert()
+        let alert = DataFileDocument.externalChangeAlert(fileName: "orders.csv")
         let reload = try button("Reload", in: alert)
+        #expect(alert.messageText == "“orders.csv” Changed on Disk")
         #expect(reload.hasDestructiveAction)
         #expect(alert.buttons.first === reload)
-        #expect(try button("Keep Changes", in: alert).keyEquivalent == "\u{1B}")
+        #expect(try button("Keep My Changes", in: alert).keyEquivalent == "\u{1B}")
         #expect(noButtonTakesReturn(alert))
     }
 

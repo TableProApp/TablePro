@@ -63,16 +63,17 @@ internal final class SupportAskSheetPresenter: SupportAskPresenting {
         }
         alert.beginSheetModal(for: parent) { [weak self, weak alert] response in
             guard let alert else { return }
-            self?.finish(alert, with: Self.answer(for: response))
+            self?.finish(alert, with: Self.answer(for: response, offersSignIn: offersSignIn))
         }
         return true
     }
 
-    // Return buys and Escape is Not Now, which macOS shows last; Sign In takes neither key, so closing the sheet never signs in.
+    // Return buys and Escape is Not Now, added last so it ends the stack (HIG Alerts: Cancel at the bottom of a stack);
+    // Sign In takes neither key, so closing the sheet never signs in.
     internal static func makeAlert(usageDays: Int, offersSignIn: Bool) -> NSAlert {
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = String(format: String(localized: "You've used TablePro on %lld different days"), usageDays)
+        alert.messageText = String(format: String(localized: "You've used TablePro on %lld different days."), usageDays)
 
         var paragraphs = [
             String(
@@ -90,21 +91,22 @@ internal final class SupportAskSheetPresenter: SupportAskPresenting {
 
         alert.addButton(withTitle: LicensePurchase.title)
             .setAccessibilityIdentifier("support-ask-buy")
+        if offersSignIn {
+            let signIn = alert.addButton(withTitle: String(localized: "Sign In"))
+            signIn.keyEquivalent = ""
+            signIn.setAccessibilityIdentifier("support-ask-sign-in")
+        }
         AlertHelper.addCancelButton(to: alert, title: String(localized: "Not Now"))
             .setAccessibilityIdentifier("support-ask-not-now")
-        if offersSignIn {
-            alert.addButton(withTitle: String(localized: "Sign In"))
-                .setAccessibilityIdentifier("support-ask-sign-in")
-        }
         return alert
     }
 
     /// The buttons in the order `makeAlert` adds them. Any other response, such as the cancel code
     /// a closing parent ends the sheet with, is Not Now.
-    internal static func answer(for response: NSApplication.ModalResponse) -> SupportAskAnswerTag {
+    internal static func answer(for response: NSApplication.ModalResponse, offersSignIn: Bool) -> SupportAskAnswerTag {
         switch response {
         case .alertFirstButtonReturn: .buy
-        case .alertThirdButtonReturn: .signIn
+        case .alertSecondButtonReturn where offersSignIn: .signIn
         default: .notNow
         }
     }
