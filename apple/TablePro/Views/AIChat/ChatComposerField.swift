@@ -387,7 +387,9 @@ final class ChatComposerFieldEditor: NSTextView {
         guard flag else { return }
         let offered = offeredMentions
         offeredMentions = []
-        guard let item = Self.pickedMention(word, movement: movement, offered: offered) else { return }
+        // A list AppKit closes because the window stopped being key picks nothing.
+        guard window?.isKeyWindow == true || movement != NSTextMovement.other.rawValue,
+              let item = Self.pickedMention(word, movement: movement, offered: offered) else { return }
         if shouldChangeText(in: charRange, replacementString: "") {
             textStorage?.replaceCharacters(in: charRange, with: "")
             didChangeText()

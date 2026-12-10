@@ -188,18 +188,26 @@ struct AIChatPanelView: View {
                 composer(text: text, acceptsImages: acceptsImages)
             }
 
-            HStack(alignment: .center, spacing: 4) {
-                mentionMenu
-                slashCommandMenu
-                permissionMenu
-                modelPicker
-                Spacer(minLength: 4)
-                sendOrStopButton
+            // The narrow pane drops the menus' words before it drops a control; help and VoiceOver keep the names.
+            ViewThatFits(in: .horizontal) {
+                controlsRow(compact: false)
+                controlsRow(compact: true)
             }
             .controlSize(.small)
         }
         .frame(maxWidth: .infinity)
         .padding(8)
+    }
+
+    private func controlsRow(compact: Bool) -> some View {
+        HStack(alignment: .center, spacing: 4) {
+            mentionMenu
+            slashCommandMenu
+            permissionMenu(compact: compact)
+            modelPicker(compact: compact)
+            Spacer(minLength: 4)
+            sendOrStopButton
+        }
     }
 
     // Built by the draft reader on each keystroke, so it takes what it shows rather than looking it up again.
@@ -243,7 +251,7 @@ struct AIChatPanelView: View {
     }
 
     // This conversation's level. The footnotes say what it allows and whether Safe Mode holds it back here.
-    private var permissionMenu: some View {
+    private func permissionMenu(compact: Bool) -> some View {
         let level = viewModel.permission
         let cap = level.safeModeCap(liveSafeModeLevel)
         return Menu {
@@ -262,6 +270,7 @@ struct AIChatPanelView: View {
             }
         } label: {
             Label(level.displayName, systemImage: level.symbolName)
+                .labelStyle(.adaptive(iconOnly: compact))
                 .lineLimit(1)
         }
         .menuStyle(.button)
@@ -312,9 +321,10 @@ struct AIChatPanelView: View {
         }
     }
 
-    // No frame and no .fixedSize(): a 44-character model name held a fixed-size button at 339 pt, 85 pt past a 240 pt pane (macOS 27).
+    // A 44-character model name made a 339 pt button, 85 pt past a 240 pt pane (macOS 27): the compact row shows the
+    // symbol alone, and ViewThatFits takes it whenever the name does not fit.
     @ViewBuilder
-    private var modelPicker: some View {
+    private func modelPicker(compact: Bool) -> some View {
         let providers = aiSettings.value.providers
         if providers.isEmpty {
             EmptyView()
@@ -341,13 +351,18 @@ struct AIChatPanelView: View {
                     )
                 }
             } label: {
-                Text(label)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                if compact {
+                    Label(label, systemImage: "cpu")
+                        .labelStyle(.iconOnly)
+                } else {
+                    Text(label)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
             .menuStyle(.button)
             .buttonStyle(.borderless)
-            .frame(minWidth: 44)
+            .fixedSize()
             .help(String(format: String(localized: "Model: %@"), label))
             .menuAccessibilityLabel(String(localized: "Choose AI provider and model"))
         }
@@ -597,5 +612,23 @@ enum CustomSlashCommandPick: Equatable {
             body = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return .compose("/\(command.name) " + body)
+    }
+}
+
+private struct AdaptiveLabelStyle: LabelStyle {
+    let iconOnly: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        if iconOnly {
+            configuration.icon
+        } else {
+            Label(configuration)
+        }
+    }
+}
+
+private extension LabelStyle where Self == AdaptiveLabelStyle {
+    static func adaptive(iconOnly: Bool) -> AdaptiveLabelStyle {
+        AdaptiveLabelStyle(iconOnly: iconOnly)
     }
 }
