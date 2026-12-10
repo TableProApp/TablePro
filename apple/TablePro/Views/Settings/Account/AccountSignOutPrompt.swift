@@ -17,12 +17,26 @@ internal enum AccountSignOutPrompt {
     private static var open: NSAlert?
 
     static func ask(_ confirmation: AccountSignOutConfirmation) async -> AccountSignOutAnswer {
+        let (alert, answers) = makeAlert(confirmation)
+        open = alert
+        defer { open = nil }
+        let response = await AlertHelper.response(to: alert, in: nil)
+        let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        return answers.indices.contains(index) ? answers[index] : .cancel
+    }
+
+    // A Sign Out that throws something away takes no Return, so the loss is never one keystroke from the question.
+    static func makeAlert(_ confirmation: AccountSignOutConfirmation) -> (NSAlert, [AccountSignOutAnswer]) {
         let alert = NSAlert()
         alert.messageText = String(localized: "Sign out of TablePro on this Mac?")
         alert.informativeText = confirmation.message
         let answers: [AccountSignOutAnswer]
         if !confirmation.asksAboutTeamChanges {
-            alert.addButton(withTitle: String(localized: "Sign Out")).hasDestructiveAction = confirmation.discardsSomething
+            let signOut = alert.addButton(withTitle: String(localized: "Sign Out"))
+            if confirmation.discardsSomething {
+                signOut.hasDestructiveAction = true
+                signOut.keyEquivalent = ""
+            }
             answers = [.discard]
         } else {
             alert.addButton(withTitle: String(localized: "Upload and Sign Out"))
@@ -30,11 +44,7 @@ internal enum AccountSignOutPrompt {
             answers = [.upload, .discard]
         }
         _ = AlertHelper.addCancelButton(to: alert, title: String(localized: "Cancel"))
-        open = alert
-        defer { open = nil }
-        let response = await AlertHelper.response(to: alert, in: nil)
-        let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
-        return answers.indices.contains(index) ? answers[index] : .cancel
+        return (alert, answers)
     }
 
     // Signed out another way while it asks: there is nothing left to answer.

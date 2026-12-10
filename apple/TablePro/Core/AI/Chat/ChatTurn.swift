@@ -503,6 +503,7 @@ enum ToolApprovalState: Codable, Equatable, Sendable {
     case approved
     case pending
     case denied(reason: String)
+    case rejected
     case cancelled
 }
 

@@ -13,6 +13,8 @@ extension DataGridViewController {
     func presentTypedPopover<Content: View>(
         for cell: DataGridEditCell,
         edits: Bool,
+        session: ValueEditSession? = nil,
+        spill: ((String) -> Void)? = nil,
         contentSize: NSSize? = nil,
         behavior: NSPopover.Behavior = .semitransient,
         @ViewBuilder content: (_ dismiss: @escaping () -> Void) -> Content
@@ -27,8 +29,16 @@ extension DataGridViewController {
         state.typedPopoverRow = heldRow(cell)
         state.typedPopoverPane = frame.pane.kind
         state.typedPopoverEdits = edits
+        state.typedPopoverSession = session
+        state.typedPopoverSpill = spill
         state.typedPopoverObserver.onClose = { [weak self] closed in
             self?.typedPopoverDidClose(closed)
+        }
+        state.typedPopoverObserver.shouldClose = { [weak self] closing in
+            self?.typedPopoverShouldClose(closing) ?? true
+        }
+        state.typedPopoverObserver.willClose = { [weak self] closing in
+            self?.typedPopoverWillClose(closing)
         }
         popover.delegate = state.typedPopoverObserver
         if frame.pane.tableView.window?.isVisible == true {
@@ -43,16 +53,50 @@ extension DataGridViewController {
         typedPopoverDidClose(popover)
     }
 
+    // HIG Popovers: "Always save work when automatically closing a nonmodal popover." Only Cancel and Escape drop it.
     private func typedPopoverDidClose(_ popover: NSPopover) {
         let state = editingState
         guard state.typedPopover === popover else { return }
         let edits = state.typedPopoverEdits
+        let session = state.typedPopoverSession
+        let spill = state.typedPopoverSpill
         state.typedPopover = nil
         state.typedPopoverRow = nil
         state.typedPopoverEdits = false
+        state.typedPopoverSession = nil
+        state.typedPopoverSpill = nil
+        if let session, session.isEdited {
+            if !session.holdsUnstageableDraft {
+                session.commit()
+            } else if let spill {
+                spill(session.draft)
+            }
+        }
         if edits {
             model.editingDidEnd()
         }
+    }
+
+    // A click outside over a draft that cannot be staged keeps the popover open, and the editor says why.
+    private func typedPopoverShouldClose(_ popover: NSPopover) -> Bool {
+        let state = editingState
+        guard state.typedPopover === popover, let session = state.typedPopoverSession,
+              !Self.isCancelEvent(NSApp.currentEvent), session.holdsUnstageableDraft else { return true }
+        session.refusedClose = true
+        return false
+    }
+
+    // AppKit closes a popover on Escape itself, past the editor's Cancel button, so the event says which close this is.
+    private func typedPopoverWillClose(_ popover: NSPopover) {
+        guard editingState.typedPopover === popover, Self.isCancelEvent(NSApp.currentEvent) else { return }
+        editingState.typedPopoverSession?.cancel()
+    }
+
+    static func isCancelEvent(_ event: NSEvent?) -> Bool {
+        guard let event, event.type == .keyDown else { return false }
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if modifiers.isEmpty, event.charactersIgnoringModifiers == "\u{1B}" { return true }
+        return modifiers == .command && event.charactersIgnoringModifiers == "."
     }
 
     // Leaving a value window for good: an edit that stages goes in; one that cannot (JSON that does not parse, a refused
@@ -193,6 +237,17 @@ extension DataGridViewController {
 @MainActor
 final class DataGridPopoverCloseObserver: NSObject, NSPopoverDelegate {
     var onClose: (@MainActor (NSPopover) -> Void)?
+    var shouldClose: (@MainActor (NSPopover) -> Bool)?
+    var willClose: (@MainActor (NSPopover) -> Void)?
+
+    func popoverShouldClose(_ popover: NSPopover) -> Bool {
+        shouldClose?(popover) ?? true
+    }
+
+    func popoverWillClose(_ notification: Notification) {
+        guard let popover = notification.object as? NSPopover else { return }
+        willClose?(popover)
+    }
 
     // Names the popover that closed: a replaced one finishes animating out after the next is shown.
     func popoverDidClose(_ notification: Notification) {

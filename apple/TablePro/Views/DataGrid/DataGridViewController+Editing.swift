@@ -22,6 +22,10 @@ final class DataGridEditingState {
     var typedPopoverRow: DataGridHeldRow?
     var typedPopoverPane: DataGridPane.Kind = .main
     var typedPopoverEdits = false
+    // What the typed editor holds; a close stages it, Cancel and Escape drop it.
+    var typedPopoverSession: ValueEditSession?
+    // Where a draft that cannot be staged goes when the grid closes the popover itself, so the text is never lost.
+    var typedPopoverSpill: ((String) -> Void)?
     let typedPopoverObserver = DataGridPopoverCloseObserver()
 
     weak var poppedOutEditor: JSONViewerWindowController?
@@ -107,6 +111,7 @@ extension DataGridViewController {
             }
         }
         editingState.poppedOutSession?.cancel()
+        editingState.typedPopoverSession?.cancel()
         closeCellPopovers()
     }
 

@@ -36,14 +36,44 @@ internal enum ChatToolTitle {
         }
     }
 
-    internal static func status(for state: ToolApprovalState) -> String? {
+    // A call that ran and failed says so: the model's paraphrase alone read as success.
+    internal static func status(for state: ToolApprovalState, result: ToolResultBlock? = nil) -> String? {
         switch state {
         case .pending: return String(localized: "Needs Your Approval")
         case .denied: return String(localized: "Blocked")
+        case .rejected: return String(localized: "Rejected")
         case .cancelled: return String(localized: "Cancelled")
-        case .approved: return nil
+        case .approved: return result?.isError == true ? String(localized: "Failed") : nil
         }
     }
+
+    // What went wrong, in the server's or the gate's words; nothing for a call that succeeded or was answered by a person.
+    internal static func failure(for state: ToolApprovalState, result: ToolResultBlock?) -> String? {
+        let text: String
+        switch state {
+        case .denied(let reason):
+            text = reason
+        case .approved:
+            guard let result, result.isError else { return nil }
+            text = withoutMachinePrefixes(result.content)
+        case .pending, .rejected, .cancelled:
+            return nil
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    // "Error: query_failed: no such column" is how a thrown error reaches the model; the card already says Failed.
+    private static func withoutMachinePrefixes(_ content: String) -> String {
+        var text = Substring(content)
+        if text.hasPrefix(errorPrefix) { text = text.dropFirst(errorPrefix.count) }
+        if let colon = text.firstIndex(of: ":"), MCPToolErrorCode(rawValue: String(text[..<colon])) != nil {
+            text = text[text.index(after: colon)...]
+        }
+        return String(text)
+    }
+
+    private static let errorPrefix = "Error: "
 
     private static func stringArgument(_ key: String, in input: JsonValue) -> String? {
         guard case .object(let fields) = input, case .string(let value)? = fields[key] else { return nil }

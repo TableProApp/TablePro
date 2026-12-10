@@ -14,16 +14,48 @@ internal final class JsonFieldEditor: ObservableObject {
         openedDocument = documentID
     }
 
+    // Typed text that does not parse, kept in the field and not staged, as the cell popover and the value window do.
+    @Published private(set) var heldText: String?
+
+    internal enum Entry: Equatable {
+        case unchanged
+        case stage(String)
+        case held
+    }
+
     internal func typed(_ text: String) -> String? {
         model.typed(text)
+    }
+
+    internal func enter(_ text: String) -> Entry {
+        guard let value = model.typed(text) else { return .unchanged }
+        guard Self.parses(value) else {
+            heldText = value
+            return .held
+        }
+        heldText = nil
+        return .stage(value)
+    }
+
+    // Keep as Text: the person's choice to stage what does not parse.
+    internal func keepHeldText() -> String? {
+        defer { heldText = nil }
+        return heldText
+    }
+
+    // A blank value clears the field, which is not broken JSON.
+    internal static func parses(_ text: String) -> Bool {
+        text.allSatisfy(\.isWhitespace) || text.isValidJson
     }
 
     internal func sync(documentID: UUID?, value: String) {
         if documentID != openedDocument {
             openedDocument = documentID
             model = JsonFieldEditingModel(storedValue: value)
+            heldText = nil
             replacements &+= 1
         } else if model.received(value) {
+            heldText = nil
             replacements &+= 1
         }
     }

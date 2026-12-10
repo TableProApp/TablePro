@@ -9,6 +9,10 @@ internal enum ResizableFieldMetrics {
     static let jsonHeightRange: ClosedRange<Double> = 80...600
     static let defaultJsonHeight: Double = 120
 
+    // The Tree and Raw switch and the filter bar take about 70 pt, so the floor keeps four tree rows under them.
+    static let phpHeightRange: ClosedRange<Double> = 160...600
+    static let defaultPhpHeight: Double = 240
+
     static let textHeightRange: ClosedRange<Double> = 60...600
     static let defaultTextHeight: Double = 110
 

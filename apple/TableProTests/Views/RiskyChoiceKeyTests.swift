@@ -1,0 +1,72 @@
+//
+//  RiskyChoiceKeyTests.swift
+//  TableProTests
+//
+
+import AppKit
+@testable import TablePro
+import Testing
+
+// HIG Alerts: a loss the person did not choose is destructive with no default, a check by eye has no default, and
+// Cancel takes Escape, never Return.
+@MainActor
+struct RiskyChoiceKeyTests {
+    private func button(_ title: String, in alert: NSAlert) throws -> NSButton {
+        try #require(alert.buttons.first { $0.title == title }, "no \(title)")
+    }
+
+    private func noButtonTakesReturn(_ alert: NSAlert) -> Bool {
+        alert.buttons.allSatisfy { $0.keyEquivalent != "\r" }
+    }
+
+    @Test("The theme editor's save failure: leaving without saving is destructive, nothing takes Return")
+    func themeSaveFailure() throws {
+        for title in ["Close Without Saving", "Quit Without Saving"] {
+            let alert = ThemeEditorWindows.discardAlert(name: "Night", reason: "Disk full", discardTitle: title)
+            let discard = try button(title, in: alert)
+            #expect(discard.hasDestructiveAction)
+            #expect(alert.buttons.first === discard)
+            #expect(try button("Cancel", in: alert).keyEquivalent == "\u{1B}")
+            #expect(noButtonTakesReturn(alert))
+        }
+    }
+
+    @Test("A data file changed on disk: Reload drops the edits, so it is destructive and takes no Return")
+    func dataFileReload() throws {
+        let alert = DataFileDocument.externalChangeAlert()
+        let reload = try button("Reload", in: alert)
+        #expect(reload.hasDestructiveAction)
+        #expect(alert.buttons.first === reload)
+        #expect(try button("Keep Changes", in: alert).keyEquivalent == "\u{1B}")
+        #expect(noButtonTakesReturn(alert))
+    }
+
+    @Test("A Sign Out that discards something takes no Return; one that loses nothing keeps it")
+    func signOut() throws {
+        let discarding = AccountSignOutConfirmation(teamChanges: [], removesOfflineFile: true)
+        let (risky, riskyAnswers) = AccountSignOutPrompt.makeAlert(discarding)
+        let signOut = try button("Sign Out", in: risky)
+        #expect(riskyAnswers == [.discard])
+        #expect(signOut.hasDestructiveAction)
+        #expect(noButtonTakesReturn(risky))
+        #expect(try button("Cancel", in: risky).keyEquivalent == "\u{1B}")
+
+        let harmless = AccountSignOutConfirmation(teamChanges: [], removesOfflineFile: false)
+        let (plain, _) = AccountSignOutPrompt.makeAlert(harmless)
+        #expect(try button("Sign Out", in: plain).keyEquivalent == "\r")
+    }
+
+    @Test("Words Match and Confirm in the key checks take no Return, and Cancel takes Escape")
+    func identityChecks() {
+        let keys = [
+            TeamKeyChangeSheet.wordsMatchKeys,
+            AccountApprovalSheet.wordsMatchKeys,
+            TeamMemberConfirmSheet.confirmKeys,
+            TeamRestartHeldSheet.wordsMatchKeys
+        ]
+        for key in keys {
+            #expect(key.primary == .none)
+            #expect(key.cancel == .cancelAction)
+        }
+    }
+}

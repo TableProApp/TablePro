@@ -47,6 +47,8 @@ internal struct JSONViewerView: View {
     var onDismiss: (() -> Void)?
     var onCommit: ((String) -> Void)?
     var onPopOut: ((String) -> Void)?
+    var onDraftChange: ((String) -> Void)?
+    var footerNotice: String?
 
     @State private var viewMode: JSONViewMode
     @State private var treeSearchText = ""
@@ -60,6 +62,8 @@ internal struct JSONViewerView: View {
         onDismiss: (() -> Void)? = nil,
         onCommit: ((String) -> Void)? = nil,
         onPopOut: ((String) -> Void)? = nil,
+        onDraftChange: ((String) -> Void)? = nil,
+        footerNotice: String? = nil,
         initialViewMode: JSONViewMode? = nil
     ) {
         self._text = text
@@ -67,6 +71,8 @@ internal struct JSONViewerView: View {
         self.onDismiss = onDismiss
         self.onCommit = onCommit
         self.onPopOut = onPopOut
+        self.onDraftChange = onDraftChange
+        self.footerNotice = footerNotice
         self._displayText = State(wrappedValue: JsonReindenter.reindent(text.wrappedValue))
         self._viewMode = State(
             initialValue: initialViewMode ?? AppSettingsManager.shared.editor.jsonViewerPreferredMode
@@ -195,6 +201,11 @@ internal struct JSONViewerView: View {
 
     private var editorFooter: some View {
         HStack {
+            if let footerNotice {
+                NoticeLabel(footerNotice, severity: .error)
+                    .font(.callout)
+                    .accessibilityIdentifier("json-editor-close-refused")
+            }
             Spacer()
             Button(String(localized: "Cancel")) { onDismiss?() }
                 .keyboardShortcut(.cancelAction)
@@ -220,6 +231,7 @@ internal struct JSONViewerView: View {
 
     private func handleDisplayTextChange() {
         if viewMode == .tree { parseTree(from: displayText) }
+        onDraftChange?(displayText)
         guard isLiveBinding,
               JsonReindenter.normalize(displayText) != JsonReindenter.normalize(text) else { return }
         text = displayText

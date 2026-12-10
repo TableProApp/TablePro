@@ -12,6 +12,9 @@ internal struct AccountApprovalSheet: View {
     let onAskAgain: () -> Void
     let onClose: () -> Void
 
+    // Comparing words is a check by eye, so Return never confirms it (HIG Alerts: no default where people should read).
+    internal static let wordsMatchKeys = DialogFooterKeys(primaryTakesReturn: false)
+
     private var otherName: String? {
         guard case .approver(let request) = flow.role else { return nil }
         return AccountKeysText.deviceName(request.deviceName)
@@ -186,11 +189,11 @@ internal struct AccountApprovalSheet: View {
             .accessibilityIdentifier("account-approval-approve")
         case .compare:
             Button(String(localized: "Cancel"), action: onClose)
-                .keyboardShortcut(.cancelAction)
+                .keyboardShortcut(for: Self.wordsMatchKeys.cancel)
             Button(String(localized: "Words Match")) {
                 Task { await flow.wordsMatch() }
             }
-            .keyboardShortcut(.defaultAction)
+            .keyboardShortcut(for: Self.wordsMatchKeys.primary)
             .disabled(flow.isWorking)
             .accessibilityIdentifier("account-approval-words-match")
         case .starting, .waiting, .chosen, .confirmed:

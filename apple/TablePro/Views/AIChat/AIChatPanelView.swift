@@ -449,6 +449,7 @@ struct AIChatPanelView: View {
         .help(String(localized: "Slash commands"))
     }
 
+    // An inline Picker so the menu draws the system checkmark on the current model; a Button label's Image draws nothing.
     @ViewBuilder
     private func modelMenuSection(
         provider: AIProviderConfig,
@@ -462,47 +463,36 @@ struct AIChatPanelView: View {
             selected: isSelectedProvider ? selectedModel : nil
         )
         let titles = AIChatModelMenu.titles(for: models)
+        let selection = modelSelection(provider: provider, current: isSelectedProvider ? selectedModel : nil)
 
         if models.count > 1 {
             Section(provider.displayName) {
-                ForEach(models) { model in
-                    modelButton(
-                        provider: provider,
-                        model: model,
-                        title: titles[model.id] ?? model.label,
-                        isSelected: isSelectedProvider && model.id == selectedModel
-                    )
+                Picker(provider.displayName, selection: selection) {
+                    ForEach(models) { model in
+                        Text(titles[model.id] ?? model.label).tag(Optional(model.id))
+                    }
                 }
+                .pickerStyle(.inline)
+                .labelsHidden()
             }
         } else if let single = models.first {
-            modelButton(
-                provider: provider,
-                model: single,
-                title: titles[single.id] ?? single.label,
-                isSelected: isSelectedProvider && single.id == selectedModel,
-                showProviderPrefix: true
-            )
+            Picker(provider.displayName, selection: selection) {
+                Text("\(provider.displayName) (\(titles[single.id] ?? single.label))").tag(Optional(single.id))
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
         }
     }
 
-    private func modelButton(
-        provider: AIProviderConfig,
-        model: AIModelInfo,
-        title: String,
-        isSelected: Bool,
-        showProviderPrefix: Bool = false
-    ) -> some View {
-        Button {
-            viewModel.selectedProviderId = provider.id
-            viewModel.selectedModel = model.id
-        } label: {
-            HStack {
-                Text(showProviderPrefix ? "\(provider.displayName) (\(title))" : title)
-                if isSelected {
-                    Image(systemName: "checkmark")
-                }
+    private func modelSelection(provider: AIProviderConfig, current: String?) -> Binding<String?> {
+        Binding(
+            get: { current },
+            set: { model in
+                guard let model else { return }
+                viewModel.selectedProviderId = provider.id
+                viewModel.selectedModel = model
             }
-        }
+        )
     }
 
     private func updateContext() {

@@ -10,13 +10,19 @@ internal struct PhpSerializedFieldView: View {
     var onPopOut: ((String) -> Void)?
     var isExpanded = false
 
+    // Sized and resized as the JSON field is: a cap of 200 pt left the tree a sliver under its two bars.
     var body: some View {
-        PhpViewerView(
-            rawValue: context.value.wrappedValue,
-            onPopOut: onPopOut
-        )
-        .frame(height: isExpanded ? ResizableFieldMetrics.expandedHeight : nil)
-        .frame(minHeight: isExpanded ? nil : 80, maxHeight: isExpanded ? nil : 200)
-        .valueWell(clipsContent: true)
+        ResizableEditorContainer(
+            column: context.columnName,
+            defaultHeight: ResizableFieldMetrics.defaultPhpHeight,
+            range: ResizableFieldMetrics.phpHeightRange,
+            expandedHeight: isExpanded ? ResizableFieldMetrics.expandedHeight : nil
+        ) {
+            PhpViewerView(
+                rawValue: context.value.wrappedValue,
+                onPopOut: onPopOut
+            )
+            .valueWell(clipsContent: true)
+        }
     }
 }

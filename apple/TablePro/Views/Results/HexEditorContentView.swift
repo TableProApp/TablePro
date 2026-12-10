@@ -32,6 +32,7 @@ struct HexEditorBody: View {
     let onCommit: (String) -> Void
     let onCommitBytes: ((Data) -> Void)?
     let onDismiss: () -> Void
+    let onDraftChange: ((String) -> Void)?
 
     @State private var hexDumpText: String
     @State private var editableHex: String
@@ -51,13 +52,15 @@ struct HexEditorBody: View {
         isEditable: Bool = true,
         onCommit: @escaping (String) -> Void = { _ in },
         onCommitBytes: ((Data) -> Void)? = nil,
-        onDismiss: @escaping () -> Void
+        onDismiss: @escaping () -> Void,
+        onDraftChange: ((String) -> Void)? = nil
     ) {
         self.initialValue = initialValue
         self.isEditable = isEditable
         self.onCommit = onCommit
         self.onCommitBytes = onCommitBytes
         self.onDismiss = onDismiss
+        self.onDraftChange = onDraftChange
 
         let service = BlobFormattingService.shared
         if let value = initialValue, !value.isEmpty {
@@ -141,6 +144,7 @@ struct HexEditorBody: View {
         }
         .onChange(of: editableHex) { newValue in
             scheduleValidation(newValue)
+            onDraftChange?(newValue)
         }
     }
 

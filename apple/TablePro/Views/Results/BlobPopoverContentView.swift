@@ -5,8 +5,7 @@
 
 import SwiftUI
 
-/// The popover a binary cell opens. Bytes that read as an image get the drawing first, with the hex
-/// dump one segment away; everything else is the hex dump on its own, exactly as before.
+// Bytes that read as an image get the drawing first, the hex one segment away; anything else is the hex alone.
 internal struct BlobPopoverContentView: View {
     let initialValue: String?
     let image: CellImageValue?
@@ -15,6 +14,7 @@ internal struct BlobPopoverContentView: View {
     var onCommit: ((String) -> Void)?
     var onCommitBytes: ((Data) -> Void)?
     let onDismiss: () -> Void
+    var onDraftChange: ((String) -> Void)?
 
     var body: some View {
         Group {
@@ -47,7 +47,8 @@ internal struct BlobPopoverContentView: View {
             isEditable: isEditable,
             onCommit: onCommit ?? { _ in },
             onCommitBytes: onCommitBytes,
-            onDismiss: onDismiss
+            onDismiss: onDismiss,
+            onDraftChange: onDraftChange
         )
     }
 }
