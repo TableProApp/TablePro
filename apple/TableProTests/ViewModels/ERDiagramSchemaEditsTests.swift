@@ -177,6 +177,42 @@ struct ERDiagramSchemaEditsTests {
         try await session.stagedSavePlan(for: session.changeManager.getChangesArray()).displayStatements
     }
 
+    // SC-15: Add Column stages a row in the table's own Structure editor and selects it for the inspector.
+    @Test("Add Column stages a new column selected in its table's editor, in the save and undo order")
+    func addColumnSelectsTheStagedRow() async throws {
+        let fixture = try await Self.makeFixture()
+        defer { fixture.tearDown() }
+
+        let session = try #require(try await fixture.edits.stageNewColumn(in: "orders"))
+
+        #expect(fixture.edits.hasChanges)
+        #expect(fixture.edits.editedTables == ["orders"])
+        let added = try #require(session.changeManager.workingColumns.last)
+        #expect(session.editor.inspectorTarget == .entity(.columns, added.id))
+        #expect(fixture.edits.canUndo)
+
+        fixture.edits.undo()
+        #expect(!fixture.edits.hasChanges)
+    }
+
+    @Test("Typing in the inspector puts the table in the save order without a menu command")
+    func inspectorEditsJoinTheSave() async throws {
+        let fixture = try await Self.makeFixture()
+        defer { fixture.tearDown() }
+
+        let session = try #require(try await fixture.edits.revealColumn("customer_id", in: "orders"))
+        guard case .entity(.columns, let id) = session.editor.inspectorTarget else {
+            Issue.record("The column is not selected")
+            return
+        }
+        var column = try #require(session.changeManager.workingColumns.first { $0.id == id })
+        column.name = "client_id"
+        session.changeManager.updateColumn(id: id, with: column)
+
+        #expect(fixture.edits.editedTables == ["orders"])
+        #expect(fixture.edits.canUndo)
+    }
+
     @Test("Adding a foreign key from the diagram composes what the Structure tab composes")
     func addedForeignKeyMatchesTheStructureTab() async throws {
         let fixture = try await Self.makeFixture()
@@ -536,11 +572,8 @@ struct ERDiagramSchemaEditsTests {
         )
         viewModel.coordinator = coordinator
         coordinator.erDiagramModels[tab.id] = viewModel
-        var column = EditableColumnDefinition.placeholder()
-        column.name = "notes"
-        column.dataType = "text"
-
-        viewModel.stageColumn(column, in: "customers")
+        // Add Column stages its row once the table's baseline loads, and the inspector names it.
+        viewModel.addColumn(to: "customers")
 
         #expect(!viewModel.hasStagedEdits)
         #expect(coordinator.hasUnsavedWork(in: tab))
@@ -560,6 +593,29 @@ struct ERDiagramSchemaEditsTests {
             try await fixture.edits.renameColumn("id", to: "customer_key", on: "customers")
         }
         #expect(fixture.edits.editedTables == ["orders"])
+    }
+
+    @Test("A staged key naming a new column renamed in the inspector holds the save")
+    func saveRefusesAKeyOnARenamedNewColumn() async throws {
+        let fixture = try await Self.makeFixture()
+        defer { fixture.tearDown() }
+        var column = EditableColumnDefinition.placeholder()
+        column.name = "new_id"
+        column.dataType = "integer"
+        try await fixture.edits.addColumn(column, to: "customers")
+        var foreignKey = Self.customerKey()
+        foreignKey.referencedColumns = ["new_id"]
+        try await fixture.edits.addForeignKey(foreignKey, to: "orders")
+
+        let session = try #require(try await fixture.edits.revealColumn("new_id", in: "customers"))
+        var renamed = try #require(session.changeManager.workingColumns.first { $0.name == "new_id" })
+        renamed.name = "account_id"
+        session.changeManager.updateColumn(id: renamed.id, with: renamed)
+
+        #expect(fixture.edits.columnMissingUnderStagedKey() == .missingUnderStagedKey(table: "customers", column: "new_id"))
+        renamed.name = "new_id"
+        session.changeManager.updateColumn(id: renamed.id, with: renamed)
+        #expect(fixture.edits.columnMissingUnderStagedKey() == nil)
     }
 
     @Test("A key's own column is not renamed while the staged key still names it")

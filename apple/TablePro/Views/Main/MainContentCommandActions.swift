@@ -828,6 +828,11 @@ final class MainContentCommandActions: ObservableObject {
         coordinator?.wrapsGridText ?? false
     }
 
+    // View > Changes lays out the diff of the Version History tab on screen.
+    var showsVersionHistory: Bool {
+        coordinator?.tabManager.selectedTab?.tabType == .versionHistory
+    }
+
     func toggleWrapText() {
         guard canToggleWrapText, let coordinator else { return }
         coordinator.toggleWrapText()

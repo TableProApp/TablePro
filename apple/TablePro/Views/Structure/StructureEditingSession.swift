@@ -94,6 +94,8 @@ internal final class StructureEditingSession: ObservableObject {
     @Published internal var lastAppliedAt: Date?
 
     internal var isReloadingAfterSave = false
+    // The reload a save runs, which adopts what it wrote even with a refused trigger still staged.
+    internal var isAdoptingAfterSave = false
 
     weak var coordinator: MainContentCoordinator? {
         didSet { editor.coordinator = coordinator }

@@ -46,6 +46,10 @@ internal struct RowInspectorView: View {
                 QueryPlanInspectorView(source: queryPlan)
             } else if let object = context.object {
                 ObjectInspectorView(source: object, server: server)
+            } else if let chart = context.chart {
+                ResultChartInspectorView(model: chart.model)
+            } else if let liveMessage = context.liveMessage {
+                LiveMessageTabInspector(tabId: liveMessage.tabId)
             } else {
                 InspectorSubjectView(subject: context.subject)
                 if offeredRendering != nil {
@@ -98,6 +102,7 @@ internal struct RowInspectorView: View {
     // Only a data row can be drawn both ways; a structure definition or a pane with no row offers no choice.
     private var offeredRendering: InspectorViewMode? {
         guard state.historyInspection == nil, context.structure == nil, context.queryPlan == nil, context.object == nil,
+              context.chart == nil, context.liveMessage == nil,
               context.hasRow, context.jsonRow != nil else { return nil }
         return showsFields ? .fields : .json
     }

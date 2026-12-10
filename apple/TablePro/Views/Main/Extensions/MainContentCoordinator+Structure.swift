@@ -46,6 +46,23 @@ extension MainContentCoordinator {
     }
 
     // The plan on screen and its selected step, for the inspector.
+    var activeChartInspectorSource: ResultChartInspectorSource? {
+        guard let tab = tabManager.selectedTab, tab.display.resultsViewMode == .chart,
+              FeatureAccess.shared.isAvailable(.resultCharts) else { return nil }
+        return ResultChartInspectorSource(model: chartOptionsModel(forTab: tab.id))
+    }
+
+    func chartOptionsModel(forTab tabId: UUID) -> ResultChartOptionsModel {
+        if let existing = chartOptions[tabId] { return existing }
+        let model = ResultChartOptionsModel()
+        model.write = { [weak self] configuration in
+            guard let self, let index = tabManager.tabs.firstIndex(where: { $0.id == tabId }) else { return }
+            tabManager.mutate(at: index) { $0.chartConfiguration = configuration }
+        }
+        chartOptions[tabId] = model
+        return model
+    }
+
     var activeQueryPlanSource: QueryPlanInspectorSource? {
         guard let tab = tabManager.selectedTab, tab.display.resultsViewMode != .structure,
               let explain = tab.display.activeExplainResult, let plan = explain.queryPlan else { return nil }

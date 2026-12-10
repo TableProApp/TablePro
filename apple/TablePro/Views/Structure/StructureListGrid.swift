@@ -14,6 +14,16 @@ internal struct StructureListRow<ID: Hashable>: Hashable {
     // Keyed by column, for a cell whose drawn text reads wrong aloud, such as YES for Enabled.
     internal var spokenValues: [Int: String] = [:]
     internal var tones: [Int: StructureListTone] = [:]
+    // Keyed by column, for a yes-or-no value drawn as the system checkbox.
+    internal var checks: [Int: Bool] = [:]
+    // A change staged on the row, drawn as the Structure grids draw theirs.
+    internal var change: StructureListChange?
+}
+
+internal enum StructureListChange: Hashable {
+    case added
+    case edited
+    case removed
 }
 
 // Status hues stay system under every theme, and the text still turns to the selection text on an
@@ -45,6 +55,19 @@ internal final class StructureListSelection<ID: Hashable>: ObservableObject {
 internal final class StructureListGridModel<ID: Hashable>: ObservableObject {
     internal let grid = HeldRowsGridAdapter(configuration: DataGridConfiguration())
     internal var onSelect: ((Set<ID>) -> Void)?
+    internal var onOpen: ((Set<ID>) -> Void)? {
+        didSet {
+            grid.openRows = onOpen.map { open in
+                { [weak self] rowIDs in
+                    guard let self else { return false }
+                    let ids = Set(rowIDs.compactMap { self.idByRowID[$0] })
+                    guard !ids.isEmpty else { return false }
+                    open(ids)
+                    return true
+                }
+            }
+        }
+    }
 
     internal private(set) var rowIDs: [ID] = []
     private var rowIDByID: [ID: RowID] = [:]
@@ -71,7 +94,8 @@ internal final class StructureListGridModel<ID: Hashable>: ObservableObject {
         defaultWidths: [CGFloat],
         minimumWidths: [CGFloat],
         databaseType: DatabaseType,
-        sortState: SortState?
+        sortState: SortState?,
+        checkboxColumns: Set<Int> = []
     ) {
         var configuration = Self.configuration(
             columns: columns,
@@ -79,6 +103,7 @@ internal final class StructureListGridModel<ID: Hashable>: ObservableObject {
             databaseType: databaseType,
             sorts: sortState != nil
         )
+        configuration.checkboxColumns = checkboxColumns
         configuration.accessibilityLabel = accessibilityLabel
         grid.model.configuration = configuration
         if let sortState {
@@ -117,6 +142,8 @@ internal final class StructureListGridModel<ID: Hashable>: ObservableObject {
         rows.reserveCapacity(listed.count)
         var tones: [RowID: [Int: NSColor]] = [:]
         var spoken: [RowID: [Int: String]] = [:]
+        var checks: [RowID: [Int: Bool]] = [:]
+        var changes: [RowID: RowVisualState] = [:]
         for row in listed {
             let rowID: RowID
             if keptRowIDs[row.id] == nil {
@@ -136,12 +163,24 @@ internal final class StructureListGridModel<ID: Hashable>: ObservableObject {
             if !row.spokenValues.isEmpty {
                 spoken[rowID] = row.spokenValues
             }
+            if !row.checks.isEmpty {
+                checks[rowID] = row.checks
+            }
+            if let change = row.change {
+                changes[rowID] = RowVisualState(
+                    isDeleted: change == .removed,
+                    isInserted: change == .added,
+                    modifiedColumns: change == .edited ? Set(columns.indices) : []
+                )
+            }
         }
         rowIDByID = keptRowIDs
         idByRowID = Dictionary(keptRowIDs.map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first })
         rowIDs = listed.map(\.id)
         grid.textTones = tones
         grid.spokenTexts = spoken
+        grid.visualStates = changes
+        grid.checkboxState = checks.isEmpty ? nil : { rowID, column in checks[rowID]?[column.dataIndex] }
         return TableRows(
             rows: rows,
             columns: columns,
@@ -199,6 +238,8 @@ internal struct StructureListGrid<ID: Hashable>: View {
     internal let selectedIDs: Set<ID>
     internal let select: (Set<ID>) -> Void
     internal var sortState: Binding<SortState>?
+    internal var checkboxColumns: Set<Int> = []
+    internal var open: ((Set<ID>) -> Void)?
 
     internal static func layout(
         _ layout: ColumnLayoutState,
@@ -232,6 +273,7 @@ internal struct StructureListGrid<ID: Hashable>: View {
     private func load() {
         let sortState = sortState
         model.onSelect = select
+        model.onOpen = open
         model.grid.onSortChange = sortState.map { binding in { binding.wrappedValue = $0 } }
         model.load(
             columns: columns,
@@ -239,7 +281,8 @@ internal struct StructureListGrid<ID: Hashable>: View {
             defaultWidths: defaultWidths,
             minimumWidths: minimumWidths,
             databaseType: databaseType,
-            sortState: sortState?.wrappedValue
+            sortState: sortState?.wrappedValue,
+            checkboxColumns: checkboxColumns
         )
         model.syncSelection(selectedIDs)
     }

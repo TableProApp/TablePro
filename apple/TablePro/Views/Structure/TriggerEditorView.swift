@@ -3,25 +3,23 @@ import TableProEditorKit
 import TableProGrammars
 import TableProPluginKit
 
+// The trigger text in the editor, staged with the table's other changes when the sheet closes; Save runs it.
 struct TriggerEditorView: View {
     @ObservedObject private var editorSettings = AppSettingsManager.shared.editorSlice
-    enum Mode {
+    enum Mode: Equatable {
         case create
-        case edit(originalName: String, originalDefinition: String)
+        case edit(name: String)
     }
 
-    let scope: DatabaseScope
-    let connection: DatabaseConnection
     let tableName: String
+    let databaseType: DatabaseType
     let mode: Mode
-    let onClose: () -> Void
+    let onDone: (String) -> Void
+    let onCancel: () -> Void
 
     @State private var sql: String
     @State private var editorState = SourceEditorState()
     @State private var editorConfiguration: SourceEditorConfiguration
-    @State private var isApplying = false
-    @State private var errorMessage: String?
-    @State private var droppedDefinition: String?
     @AppStorage(TriggerEditorView.fontSizeKey, store: AppStorageEnvironment.shared.defaults)
     private var fontSize = TriggerEditorView.defaultFontSize
 
@@ -30,18 +28,18 @@ struct TriggerEditorView: View {
     static let defaultFontSize = 13.0
 
     init(
-        scope: DatabaseScope,
-        connection: DatabaseConnection,
         tableName: String,
+        databaseType: DatabaseType,
         mode: Mode,
         initialSQL: String,
-        onClose: @escaping () -> Void
+        onDone: @escaping (String) -> Void,
+        onCancel: @escaping () -> Void
     ) {
-        self.scope = scope
-        self.connection = connection
         self.tableName = tableName
+        self.databaseType = databaseType
         self.mode = mode
-        self.onClose = onClose
+        self.onDone = onDone
+        self.onCancel = onCancel
         self._sql = State(wrappedValue: initialSQL)
         self._editorConfiguration = State(wrappedValue: Self.initialConfiguration())
     }
@@ -53,40 +51,39 @@ struct TriggerEditorView: View {
         makeConfiguration(fontSize: defaults.object(forKey: fontSizeKey) as? Double ?? defaultFontSize)
     }
 
+    private var title: String {
+        switch mode {
+        case .create: String(localized: "New Trigger")
+        case .edit(let name): String(format: String(localized: "Edit \u{201C}%@\u{201D}"), name)
+        }
+    }
+
+    private var primaryTitle: String {
+        mode == .create ? String(localized: "Add Trigger") : String(localized: "Done")
+    }
+
+    private var isBlank: Bool {
+        sql.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
+        DialogScaffold(
+            title,
+            lead: String(format: String(localized: "On \u{201C}%@\u{201D}. Runs when you save changes."), tableName),
+            primary: DialogAction(primaryTitle, isEnabled: !isBlank, identifier: "trigger-editor-primary") { onDone(sql) },
+            cancel: DialogAction(String(localized: "Cancel"), identifier: "trigger-editor-cancel") { onCancel() }
+        ) {
             SourceEditor(
                 $sql,
-                language: PluginManager.shared.editorLanguage(for: connection.type).treeSitterLanguage,
+                language: PluginManager.shared.editorLanguage(for: databaseType).treeSitterLanguage,
                 configuration: editorConfiguration,
                 state: $editorState,
-                foldProvider: FoldProviderResolver.provider(for: connection.type)
+                foldProvider: FoldProviderResolver.provider(for: databaseType)
             )
-            if let errorMessage {
-                Divider()
-                Label {
-                    RevealedTextView(errorMessage)
-                        .foregroundStyle(.secondary)
-                } icon: {
-                    Image(systemName: NoticeSeverity.error.symbolName)
-                        .foregroundStyle(NoticeSeverity.error.tint)
-                        .accessibilityHidden(true)
-                }
-                .font(.callout)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(8)
-                if let droppedDefinition {
-                    Button("Copy Original Definition") {
-                        ClipboardService.shared.writeText(droppedDefinition)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding([.horizontal, .bottom], 8)
-                }
-            }
+            .frame(minHeight: 240)
+            .accessibilityIdentifier("trigger-editor-text")
         }
-        .frame(minWidth: 560, idealWidth: 680, minHeight: 360, idealHeight: 460)
+        .fittedSheet(minWidth: 560, idealWidth: 760, minHeight: 420, idealHeight: 560)
         .onReceive(AppEvents.shared.themeChanged) { _ in
             editorConfiguration = Self.makeConfiguration(fontSize: fontSize)
         }
@@ -95,66 +92,6 @@ struct TriggerEditorView: View {
         }
         .onChange(of: editorSettings.value) { _ in
             editorConfiguration = Self.makeConfiguration(fontSize: fontSize)
-        }
-    }
-
-    private var header: some View {
-        HStack {
-            Text(isOriginalEdit ? "Edit Trigger" : "New Trigger")
-                .font(.headline)
-            Spacer()
-            Button("Cancel", role: .cancel) { onClose() }
-                .keyboardShortcut(.cancelAction)
-            Button(isEdit ? "Save" : "Create") { apply() }
-                .keyboardShortcut(.defaultAction)
-                .buttonStyle(.borderedProminent)
-                .disabled(sql.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isApplying)
-        }
-        .padding()
-    }
-
-    private var isOriginalEdit: Bool {
-        if case .edit = mode { return true }
-        return false
-    }
-
-    // Once a failed save has left the trigger dropped, the next save creates it; a second DROP would fail.
-    private var isEdit: Bool {
-        isOriginalEdit && droppedDefinition == nil
-    }
-
-    private func apply() {
-        isApplying = true
-        errorMessage = nil
-        let originalName: String?
-        let originalDefinition: String?
-        switch mode {
-        case let .edit(name, definition) where droppedDefinition == nil:
-            originalName = name
-            originalDefinition = definition
-        case .create, .edit:
-            originalName = nil
-            originalDefinition = nil
-        }
-        Task {
-            defer { isApplying = false }
-            do {
-                try await TriggerEditing.apply(
-                    scope: scope,
-                    connection: connection,
-                    tableName: tableName,
-                    sql: sql,
-                    isEdit: isEdit,
-                    originalName: originalName,
-                    originalDefinition: originalDefinition
-                )
-                onClose()
-            } catch {
-                if let dropped = (error as? TriggerEditingError)?.droppedDefinition {
-                    droppedDefinition = dropped
-                }
-                errorMessage = GatedOperationFailure(error).message
-            }
         }
     }
 

@@ -78,6 +78,7 @@ extension DataGridViewController {
     }
 
     func beginEditingActiveCell() {
+        if opensSelectedRowsElsewhere() { return }
         guard let active = model.selection.activeCell else { return }
         reveal(row: active.row, displayColumn: active.displayColumn)
         openEditor(at: active)
@@ -119,7 +120,13 @@ extension DataGridViewController {
     }
 
     func handleCellDoubleClick(at cell: GridCoord) {
+        if opensSelectedRowsElsewhere() { return }
         openEditor(at: cell)
+    }
+
+    private func opensSelectedRowsElsewhere() -> Bool {
+        guard !model.configuration.isEditable, !model.selectedRowIDs.isEmpty else { return false }
+        return model.actions?.gridOpenRows(model.selectedRowIDs) ?? false
     }
 
     func handleClickOnActiveCell(_ cell: GridCoord) {

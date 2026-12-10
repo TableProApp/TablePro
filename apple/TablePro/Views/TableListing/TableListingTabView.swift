@@ -9,6 +9,7 @@ import SwiftUI
 internal struct TableListingTabView: View {
     @ObservedObject var model: TableListingViewModel
     let databaseType: DatabaseType
+    var onNewTable: (@MainActor @Sendable () -> Void)?
 
     var body: some View {
         content
@@ -19,20 +20,14 @@ internal struct TableListingTabView: View {
     private var content: some View {
         switch model.state {
         case .idle, .loading:
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            StatePane(.loading(PaneState.Loading(title: String(localized: "Listing tables…"))))
                 .gridStandInBackground()
         case .failed(let message):
-            UnavailableStateView {
-                Label(String(localized: "Can't List Tables"), systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(message)
-            } actions: {
-                Button(String(localized: "Try Again")) {
-                    model.reload()
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            StatePane(.failed(PaneState.Failure(
+                title: String(localized: "Couldn't List the Tables"),
+                message: message,
+                primary: PaneAction(String(localized: "Try Again"), identifier: "table-listing-retry") { model.reload() }
+            )))
             .gridStandInBackground()
         case .loaded(let listing) where listing.rows.rows.isEmpty:
             emptyState(listing)
@@ -49,16 +44,22 @@ internal struct TableListingTabView: View {
     private func emptyState(_ listing: TableListing) -> some View {
         Group {
             if listing.isIncomplete {
-                UnavailableStateView(
-                    String(localized: "Nothing on This Page"),
-                    systemImage: "ellipsis.rectangle",
-                    description: listing.notice.map { Text($0) }
-                )
+                StatePane(.empty(PaneState.Empty(
+                    title: String(localized: "Nothing on This Page"),
+                    message: listing.notice,
+                    systemImage: "ellipsis.rectangle"
+                )))
             } else {
-                UnavailableStateView(String(localized: "No Tables"), systemImage: "tablecells")
+                StatePane(.empty(PaneState.Empty(
+                    title: String(localized: "No Tables"),
+                    message: String(localized: "Tables you create in this schema appear here."),
+                    systemImage: "tablecells",
+                    primary: onNewTable.map { action in
+                        PaneAction(String(localized: "New Table…"), identifier: "table-listing-new-table", perform: action)
+                    }
+                )))
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .gridStandInBackground()
     }
 

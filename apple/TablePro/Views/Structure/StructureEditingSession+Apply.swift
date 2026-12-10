@@ -8,6 +8,7 @@ import Foundation
 import os
 import TableProPluginKit
 import TableProSQLGrammar
+import TableProUIModels
 
 /// What happened when a tab was asked to apply its staged structure edits.
 ///
@@ -54,7 +55,7 @@ internal extension StructureEditingSession {
         /// the close down, and refusing a save that had no work to do would leave the user unable to
         /// close the tab through Save at all.
         let changes = changeManager.getChangesArray()
-        guard !changes.isEmpty else { return .nothingToApply }
+        guard !changes.isEmpty || !changeManager.stagedTriggers.isEmpty else { return .nothingToApply }
 
         /// A save that is already running holds the tab until it ends. On MongoDB that includes the
         /// check that reads the documents, which can take as long as the query timeout, and a second
@@ -98,13 +99,31 @@ internal extension StructureEditingSession {
         /// are the ones it held, and only while they are still exactly those.
         guard let hold = changeManager.holdForSave() else { return .refused }
         isApplying = true
-        let (outcome, alterFailure) = await saveHeldChanges(hold.changes, coordinator: coordinator)
-        let cleared = changeManager.releaseHold(hold, written: outcome == .applied)
+        let saved: (StructureSaveOutcome, AlterFailure?) = hold.changes.isEmpty
+            ? (.applied, nil)
+            : await saveHeldChanges(hold.changes, coordinator: coordinator)
+        var outcome = saved.0
+        let alterFailure = saved.1
+        var unappliedTriggers = hold.triggers
+        var triggerFailure: TriggerSaveFailure?
+        if outcome == .applied, !hold.triggers.isEmpty {
+            let result = await applyStagedTriggers(hold.triggers)
+            unappliedTriggers = result.unapplied
+            triggerFailure = result.failure
+        }
+        // Written means something reached the database, so the staged edits it wrote are cleared and the table read again.
+        let triggersWrote = unappliedTriggers.count < hold.triggers.count || triggerFailure?.droppedDefinition != nil
+        let written = outcome == .applied && (!hold.changes.isEmpty || triggersWrote)
+        let cleared = changeManager.releaseHold(hold, written: written, keepingTriggers: unappliedTriggers)
         if let alterFailure {
             await settle(alterFailure, coordinator: coordinator)
         }
         isApplying = false
-        guard outcome == .applied else { return outcome }
+        if let triggerFailure {
+            present(triggerFailure, coordinator: coordinator)
+            outcome = triggerFailure.failure.outcome
+        }
+        guard written else { return outcome }
         guard cleared else {
             Self.logger.fault("A structure save landed over staged edits it did not write; they stay staged")
             return .refused
@@ -117,6 +136,66 @@ internal extension StructureEditingSession {
         lastAppliedAt = Date()
         markApplied()
         return outcome
+    }
+
+    // A trigger that failed, after the ones before it were written; it and the ones after it stay staged.
+    struct TriggerSaveFailure {
+        let failure: GatedOperationFailure
+        let startedAt: ContinuousClock.Instant
+        // The trigger is gone and its old definition could not be put back; Show Details holds it to copy.
+        var droppedDefinition: String?
+    }
+
+    private func present(_ triggerFailure: TriggerSaveFailure, coordinator: MainContentCoordinator?) {
+        guard let dropped = triggerFailure.droppedDefinition, let reason = triggerFailure.failure.message else {
+            present(triggerFailure.failure, startedAt: triggerFailure.startedAt, coordinator: coordinator)
+            return
+        }
+        report(.failed(reason: reason), startedAt: triggerFailure.startedAt, coordinator: coordinator)
+        AlertHelper.showError(
+            ErrorPresentation(title: String(localized: "Couldn't Apply Changes"), message: reason, details: dropped).losingData(),
+            window: coordinator?.contentWindow
+        )
+    }
+
+    // Each trigger runs through its own engine strategy (one transaction, or drop then create with the
+    // original put back), in the order it was staged, and the first one that fails stops the rest.
+    func applyStagedTriggers(
+        _ triggers: [StagedTriggerChange]
+    ) async -> (unapplied: [StagedTriggerChange], failure: TriggerSaveFailure?) {
+        var remaining = triggers
+        while let trigger = remaining.first {
+            let startedAt = ContinuousClock.Instant.now
+            do {
+                switch trigger.kind {
+                case .create:
+                    try await TriggerEditing.apply(
+                        scope: scope, connection: connection, tableName: tableName, sql: trigger.sql,
+                        isEdit: false, originalName: nil, originalDefinition: nil, gate: executionGate
+                    )
+                case .edit(let originalName, let originalDefinition):
+                    try await TriggerEditing.apply(
+                        scope: scope, connection: connection, tableName: tableName, sql: trigger.sql,
+                        isEdit: true, originalName: originalName, originalDefinition: originalDefinition,
+                        gate: executionGate
+                    )
+                case .drop:
+                    try await TriggerEditing.drop(
+                        scope: scope, connection: connection, tableName: tableName, name: trigger.name, gate: executionGate
+                    )
+                }
+            } catch {
+                var failure = TriggerSaveFailure(failure: GatedOperationFailure(error), startedAt: startedAt)
+                // The edit dropped the trigger and could not put it back, so what is left to stage is a create.
+                if let dropped = (error as? TriggerEditingError)?.droppedDefinition {
+                    failure.droppedDefinition = dropped
+                    remaining[0] = StagedTriggerChange(id: trigger.id, name: trigger.name, kind: .create, sql: trigger.sql)
+                }
+                return (remaining, failure)
+            }
+            remaining.removeFirst()
+        }
+        return ([], nil)
     }
 
     // A failed save that may have written; its error waits for the table to be read again.
@@ -327,7 +406,8 @@ internal extension StructureEditingSession {
             )
         )
 
-        let cleared = changeManager.releaseHold(hold, written: true)
+        // The review showed the rebuild script alone, so staged triggers wait for the next Save, which shows them.
+        let cleared = changeManager.releaseHold(hold, written: true, keepingTriggers: hold.triggers)
         isApplying = false
         coordinator?.followColumnChanges(hold.changes, table: tableName, schema: schemaName, database: databaseName)
         if cleared {

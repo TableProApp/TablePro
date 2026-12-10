@@ -746,6 +746,13 @@ internal final class RoutineDebugController: ObservableObject {
 
     // MARK: - Helpers
 
+    // "order_discount(p_order_id integer, p_percent numeric)" titles an alert as "order_discount", so the title stays on
+    // one or two lines (HIG Alerts); the message names the routine in full.
+    nonisolated static func shortName(of name: String) -> String {
+        guard let open = name.firstIndex(of: "("), open > name.startIndex else { return name }
+        return String(name[..<open]).trimmingCharacters(in: .whitespaces)
+    }
+
     static func message(for error: Error) -> String {
         if let driverError = error as? any PluginDriverError {
             return join(driverError.pluginErrorMessage, driverError.pluginErrorDetail)

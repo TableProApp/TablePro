@@ -88,6 +88,13 @@ struct InspectorTriggerTests {
         withEditor.structureEditor = ObjectIdentifier(editor)
         #expect(trigger(resultsViewMode: .structure) != withEditor)
     }
+
+    @Test("Selecting a Live Messages tab produces unequal triggers")
+    func liveMessagesTabSelected() {
+        var live = trigger(tableName: nil)
+        live.liveMessageTab = UUID()
+        #expect(trigger(tableName: nil) != live)
+    }
 }
 
 // MARK: - PendingChangeTrigger Tests

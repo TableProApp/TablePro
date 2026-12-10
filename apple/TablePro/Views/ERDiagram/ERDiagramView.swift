@@ -24,9 +24,6 @@ struct ERDiagramView: View {
             }
         }
         .task { await viewModel.loadDiagram() }
-        .sheet(item: $viewModel.editSheet) { sheet in
-            editSheet(sheet)
-        }
     }
 
     @ViewBuilder
@@ -92,55 +89,6 @@ struct ERDiagramView: View {
             if confirmed {
                 viewModel.discardStagedEdits()
             }
-        }
-    }
-
-    // MARK: - Edit Sheets
-
-    @ViewBuilder
-    private func editSheet(_ sheet: ERDiagramEditSheet) -> some View {
-        let viewModel = viewModel
-        switch sheet {
-        case .addForeignKey(let draft):
-            ERDiagramForeignKeySheet(
-                draft: draft,
-                tables: viewModel.referenceableTables,
-                columns: { viewModel.columnNames(of: $0) },
-                referencedKeyColumns: { viewModel.referencedKeyColumns(in: $0) },
-                isNameTaken: { viewModel.isForeignKeyNameTaken($0) },
-                dialect: ForeignKeyDialect.forType(viewModel.editingConnection?.type ?? .mysql),
-                onAdd: { draft in
-                    viewModel.editSheet = nil
-                    viewModel.stageForeignKey(draft)
-                },
-                onCancel: { viewModel.editSheet = nil }
-            )
-        case .addColumn(let table):
-            ERDiagramColumnSheet(
-                table: table,
-                mode: .add,
-                databaseType: viewModel.editingConnection?.type ?? .mysql,
-                isNameTaken: { viewModel.isColumnNameTaken($0, in: table) },
-                onAdd: { column in
-                    viewModel.editSheet = nil
-                    viewModel.stageColumn(column, in: table)
-                },
-                onRename: { _ in },
-                onCancel: { viewModel.editSheet = nil }
-            )
-        case .renameColumn(let table, let column):
-            ERDiagramColumnSheet(
-                table: table,
-                mode: .rename(column),
-                databaseType: viewModel.editingConnection?.type ?? .mysql,
-                isNameTaken: { viewModel.isColumnNameTaken($0, in: table, ignoring: column) },
-                onAdd: { _ in },
-                onRename: { newName in
-                    viewModel.editSheet = nil
-                    viewModel.stageRename(of: column, to: newName, in: table)
-                },
-                onCancel: { viewModel.editSheet = nil }
-            )
         }
     }
 

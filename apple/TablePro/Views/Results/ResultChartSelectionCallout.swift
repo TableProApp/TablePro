@@ -58,12 +58,9 @@ struct ResultChartSelectionCallout: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(maxWidth: 260, alignment: .leading)
-        .background(.regularMaterial, in: .rect(cornerRadius: 8))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color(nsColor: .separatorColor), lineWidth: 0.5)
-        }
-        .shadow(color: Color(nsColor: .shadowColor).opacity(0.12), radius: 6, y: 2)
+        // The chart's own background behind the values, so the marks under the annotation do not show through it;
+        // no material, stroke or shadow (design.md: no glass or shadows on content).
+        .background(.background, in: .rect(cornerRadius: 8, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 

@@ -10,6 +10,9 @@ internal struct VersionHistoryDetailPane: View {
     let databaseType: DatabaseType
     let exportFileName: String
 
+    @AppStorage(TextDiffLayout.preferenceKey, store: AppStorageEnvironment.shared.defaults)
+    private var diffLayout: TextDiffLayout = .split
+
     var body: some View {
         VStack(spacing: 0) {
             VersionHistoryDetailHeader(viewModel: viewModel)
@@ -38,7 +41,7 @@ internal struct VersionHistoryDetailPane: View {
             case .changes:
                 VersionHistoryChangesView(
                     detail: loaded,
-                    layout: viewModel.diffLayout,
+                    layout: diffLayout,
                     databaseType: databaseType,
                     exportFileName: exportFileName
                 )
