@@ -3,17 +3,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
 
 use tablepro_core::ForeignKeyInfo;
-use tablepro_core::column::{ColumnDefault, ColumnType};
+use tablepro_core::column::ColumnDefault;
 use tablepro_core::ddl::{
-    BuildDdlError, ChangeReview, DdlPlan, DestructiveChange, DraftColumn, DraftTableOptions, DraftType,
-    PendingStructure, ReferentialAction, SaveBlocker, TableChanges, TableDefinition, TableDraft, default_text,
-    diff_table, parse_default,
+    BuildDdlError, ChangeReview, CharacterSet, DdlPlan, DefaultRefusal, DestructiveChange, DraftColumn, DraftProblem,
+    DraftTableOptions, DraftType, PendingStructure, Permission, ReferentialAction, RefusalReason, SaveBlocker,
+    StructureAbilities, TableChanges, TableDefinition, TableDraft, diff_table, parse_next_auto_increment,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{IndexInfo, IndexKey, TableRef};
-use tablepro_core::sql_syntax::StatementAccess;
+use tablepro_core::sql_syntax::{ExpressionSyntaxError, StatementAccess, TypeSyntaxError};
 use tablepro_core::statement::SqlBuildError;
-use tablepro_core::{CommitResolution, DriverError, ErrorCategory, SafeModeLevel, WriteGate, WriteReport};
+use tablepro_core::{
+    CommitResolution, DriverError, ErrorCategory, SafeModeLevel, WriteAtomicity, WriteGate, WriteReport,
+};
 use tablepro_session::runtime::Tasks;
 use tablepro_session::{OperationError, OperationKind, Session};
 
@@ -81,6 +83,10 @@ pub struct TableOptionsInput {
     pub collation: Option<String>,
     pub converts_columns: bool,
     pub next_auto_increment: Option<u64>,
+    // The Next Auto Increment field as typed, read against the draft's numbered column; None keeps
+    // `next_auto_increment`.
+    #[uniffi(default = None)]
+    pub next_auto_increment_text: Option<String>,
 }
 
 // The whole draft the designer plans. For an existing table the app starts from `starting_draft` and edits it; for a
@@ -126,13 +132,150 @@ pub enum DestructiveChangeTag {
     },
 }
 
-// Why a draft cannot be saved as it stands, for the app to word.
+// Why the engine refuses one change, which the app words beside the control it turns off.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum RefusalTag {
+    EngineUnsupported,
+    // A sorting or partition key column, which only a table rebuild can change.
+    KeyColumn,
+    GeneratedColumn,
+    IdentityColumn,
+    NotAnInteger,
+    // The engine numbers the column while it is the table's integer key.
+    AlwaysNumbered,
+    UnmodeledAttribute { attribute: String },
+    ColumnInUse { users: Vec<String> },
+    ReferencedByForeignKeys { keys: Vec<String> },
+    UnreadableDefinition,
+    ConflictingAttribute { attribute: String },
+    NamesRenamedColumn { column: String },
+    InsertedByPosition { triggers: Vec<String> },
+    ColumnsConverted,
+}
+
+// Why the engine's parser does not read a typed type or default as one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SyntaxProblemTag {
+    Empty,
+    TooLong { max: u64 },
+    Comment,
+    Invalid,
+    // A backslash, which the engine reads differently per session.
+    SessionDependentBackslash,
+}
+
+// Why a draft cannot be saved as it stands, for the app to word. A plan carrying one is a preview only, with no
+// statements when the engine could not write the draft at all.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum SaveBlockerTag {
-    // The draft itself is invalid; `code` is the DraftProblem's.
-    Draft { code: String },
+    // The draft itself is invalid; `code` is the DraftProblem's, `subject` the column, index or key it names, and
+    // `used_by` what still uses a column the draft dropped.
+    Draft {
+        code: String,
+        subject: Option<String>,
+        used_by: Vec<String>,
+    },
     // A column's typed default the engine's parser refused.
-    UnparsedDefault { column: String },
+    UnparsedDefault {
+        column: String,
+    },
+    // The typed Next Auto Increment is no whole number from 1 to `maximum`.
+    InvalidNextAutoIncrement {
+        maximum: u64,
+    },
+    // `operation` is the DdlOperation's code.
+    Unsupported {
+        operation: String,
+    },
+    Refused {
+        column: String,
+        operation: String,
+        reason: RefusalTag,
+    },
+    InvalidType {
+        column: String,
+        problem: SyntaxProblemTag,
+    },
+    // A default that has no SQL form in this engine.
+    UnwritableDefault {
+        column: String,
+    },
+    // An existing column whose type the catalogue did not spell.
+    MissingCatalogDeclaration {
+        column: String,
+    },
+    UnsupportedReferentialAction {
+        action: ReferentialActionTag,
+    },
+    // The server keeps no CREATE statement the rebuild needs.
+    NoTableSource,
+    // A view, trigger or index the rebuild makes again whose stored statement cannot run as it is.
+    UnreplayableDependent {
+        object: String,
+    },
+}
+
+// One column's row: each change it takes, None where allowed, and how the typed type and default read.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ColumnAbilities {
+    pub rename: Option<RefusalTag>,
+    pub drop: Option<RefusalTag>,
+    pub alter_type: Option<RefusalTag>,
+    pub alter_nullability: Option<RefusalTag>,
+    pub alter_default: Option<RefusalTag>,
+    pub alter_primary_key: Option<RefusalTag>,
+    pub alter_auto_increment: Option<RefusalTag>,
+    pub alter_comment: Option<RefusalTag>,
+    pub alter_collation: Option<RefusalTag>,
+    // Whether the type holds text, the only kind a character set and collation apply to.
+    pub takes_character_set: bool,
+    pub type_problem: Option<SyntaxProblemTag>,
+    pub default_problem: Option<SyntaxProblemTag>,
+}
+
+// What the designer may change in a draft, from the engine's DDL rules and the table as it was read.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DesignerAbilities {
+    pub new_table: bool,
+    pub add_column: bool,
+    pub add_index: bool,
+    pub add_foreign_key: bool,
+    // One per draft column and per draft index, in the draft's order.
+    pub columns: Vec<ColumnAbilities>,
+    pub index_removals: Vec<Option<RefusalTag>>,
+    pub foreign_key_removal: Option<RefusalTag>,
+    pub expression_index_keys: bool,
+    pub descending_index_keys: bool,
+    pub partial_indexes: bool,
+    // Whether a column's character set and collation are picked from the server's list.
+    pub column_collations: bool,
+    // Whether the table's character set, collation and next AUTO_INCREMENT can change.
+    pub table_options: bool,
+    // Whether the designer needs `character_sets`.
+    pub character_sets: bool,
+    pub column_comments: bool,
+    pub column_defaults: bool,
+    // Whether a column outside the primary key can refuse NULL.
+    pub required_columns: bool,
+    // Whether numbering stays on a column that leaves the primary key; where not, it goes off with the key.
+    pub auto_increment_outside_primary_key: bool,
+    // Whether the table keeps its columns in the order the draft lists them.
+    pub declared_column_order: bool,
+    pub referential_actions: Vec<ReferentialActionTag>,
+    // Whether a foreign key can reference a table in another schema.
+    pub references_other_schemas: bool,
+    pub default_column_type: String,
+    pub type_suggestions: Vec<String>,
+    // The largest Next Auto Increment the draft's numbered column takes; None while the field has nothing to number.
+    pub next_auto_increment_maximum: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CharacterSetRecord {
+    pub name: String,
+    // Always one of `collations`: the one a column naming only the set takes.
+    pub default_collation: String,
+    pub collations: Vec<String>,
 }
 
 // The statements a plan runs, what it loses, and whether it can be saved now.
@@ -148,7 +291,12 @@ pub struct TableDesignerPlan {
     pub saved_table_name: Option<String>,
     // Set when the draft cannot be saved; the plan is a preview only.
     pub blocked: Option<SaveBlockerTag>,
+    // Confirm where Safe Mode asks, something is lost, or a failure halfway would leave part of the change applied.
     pub gate: SaveGate,
+    // Whether the draft differs from the table as read, a typed value the draft could not hold included.
+    pub has_changes: bool,
+    // Whether the engine runs the statements one by one, so a failure leaves the ones before it applied.
+    pub statement_by_statement: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
@@ -173,6 +321,12 @@ impl DatabaseSession {
         let session = self.session().clone();
         let tasks = self.tasks().clone();
         let cancel = token(cancel);
+        let ddl_writes = crate::drivers::registry()
+            .iter()
+            .find(|driver| driver.id() == session.metadata().driver_id)
+            .map_or(WriteAtomicity::StatementByStatement, |driver| {
+                driver.capabilities().ddl_writes
+            });
         on_runtime(self.tasks(), async move {
             let original = match table {
                 Some(table) => {
@@ -192,6 +346,7 @@ impl DatabaseSession {
                 tasks,
                 original,
                 new_schema: schema,
+                ddl_writes,
                 planned: Mutex::new(None),
                 last: AtomicBool::new(false),
                 next_id: Mutex::new(0),
@@ -208,6 +363,7 @@ pub struct TableDesigner {
     tasks: Tasks,
     original: Option<TableDefinition>,
     new_schema: Option<String>,
+    ddl_writes: WriteAtomicity,
     planned: Mutex<Option<Planned>>,
     // Whether the ready plan has already run.
     last: AtomicBool,
@@ -217,9 +373,21 @@ pub struct TableDesigner {
 struct Planned {
     id: u64,
     pending: PendingStructure,
-    shown: DdlPlan,
+    // None when the engine could not write the draft, which then never runs.
+    shown: Option<DdlPlan>,
     gate: SaveGate,
     access: StatementAccess,
+    confirms: bool,
+}
+
+// The draft as the core reads it, with what the user typed that it could not hold.
+struct ReadDraft {
+    draft: TableDraft,
+    // One per column, in order: why its typed default was refused.
+    default_problems: Vec<Option<DefaultRefusal>>,
+    unparsed: Vec<String>,
+    // The maximum the typed Next Auto Increment missed.
+    invalid_next: Option<u64>,
 }
 
 #[uniffi::export]
@@ -250,26 +418,143 @@ impl TableDesigner {
             .collect()
     }
 
+    // What each row and section of the draft may change now. Cheap and read on every edit, since a column's abilities
+    // follow its type and the key it is in.
+    pub fn abilities(&self, draft: TableDraftInput) -> Result<DesignerAbilities, CoreError> {
+        let dialect = self.session.current_dialect().ok_or_else(not_connected)?;
+        let abilities = self.abilities_of(&*dialect);
+        let read = self.read_draft(draft, &abilities);
+        let capabilities = abilities.capabilities();
+        let ddl = abilities.ddl();
+        let columns = read
+            .draft
+            .columns
+            .iter()
+            .zip(&read.default_problems)
+            .map(|(column, default_problem)| {
+                let permissions = abilities.column(column);
+                ColumnAbilities {
+                    rename: refusal(&permissions.rename),
+                    drop: refusal(&permissions.drop),
+                    alter_type: refusal(&permissions.alter_type),
+                    alter_nullability: refusal(&permissions.alter_nullability),
+                    alter_default: refusal(&permissions.alter_default),
+                    alter_primary_key: refusal(&permissions.alter_primary_key),
+                    alter_auto_increment: refusal(&permissions.alter_auto_increment),
+                    alter_comment: refusal(&permissions.alter_comment),
+                    alter_collation: refusal(&permissions.alter_collation),
+                    takes_character_set: abilities.takes_character_set(column),
+                    type_problem: abilities.type_problem(column).map(type_problem_tag),
+                    default_problem: default_problem.as_ref().map(default_problem_tag),
+                }
+            })
+            .collect();
+        Ok(DesignerAbilities {
+            new_table: abilities.is_new_table(),
+            add_column: abilities.can_add_column(),
+            add_index: abilities.can_add_index(),
+            add_foreign_key: abilities.can_add_foreign_key(),
+            columns,
+            index_removals: read
+                .draft
+                .indexes
+                .iter()
+                .map(|index| refusal(&abilities.remove_index(index)))
+                .collect(),
+            foreign_key_removal: refusal(&abilities.remove_foreign_key()),
+            expression_index_keys: capabilities.expression_index_keys,
+            descending_index_keys: capabilities.descending_index_keys,
+            partial_indexes: capabilities.partial_indexes,
+            column_collations: capabilities.column_collations,
+            table_options: abilities.offers_table_options(),
+            character_sets: abilities.offers_character_sets(),
+            column_comments: capabilities.column_comments,
+            column_defaults: capabilities.column_defaults,
+            required_columns: capabilities.required_columns,
+            auto_increment_outside_primary_key: capabilities.auto_increment_outside_primary_key,
+            declared_column_order: capabilities.declared_column_order,
+            referential_actions: ddl
+                .map(|ddl| ddl.referential_actions().iter().copied().map(action_tag).collect())
+                .unwrap_or_default(),
+            references_other_schemas: ddl.is_some_and(|ddl| ddl.references_other_schemas()),
+            default_column_type: abilities.default_column_type().to_owned(),
+            type_suggestions: abilities
+                .type_suggestions()
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect(),
+            next_auto_increment_maximum: abilities
+                .offers_table_options()
+                .then(|| abilities.numbered_column_maximum(&read.draft))
+                .flatten(),
+        })
+    }
+
+    // The server's character sets with their collations, a read of its own: a table whose list cannot be read is
+    // still edited, without the pickers.
+    pub async fn character_sets(&self, cancel: Option<Arc<CancelToken>>) -> Result<Vec<CharacterSetRecord>, CoreError> {
+        let session = self.session.clone();
+        let cancel = token(cancel);
+        on_runtime(&self.tasks, async move {
+            let sets: Vec<CharacterSet> = session
+                .run_cancellable(OperationKind::Metadata, &cancel, |lease, options| async move {
+                    Ok(lease.fetch_character_sets(options).await?)
+                })
+                .await?;
+            Ok(sets
+                .into_iter()
+                .map(|set| CharacterSetRecord {
+                    name: set.name,
+                    default_collation: set.default_collation,
+                    collations: set.collations,
+                })
+                .collect())
+        })
+        .await
+    }
+
     // The statements the draft would run, planned at the session's Safe Mode level now, with what the save loses. A
-    // draft the engine cannot plan at all is refused here; one a typed value blocks still returns its preview, with
-    // `blocked` set so the app holds the save.
+    // draft that cannot be saved still returns its plan, with `blocked` saying why and the statements empty when the
+    // engine could not write it.
     pub fn plan(&self, draft: TableDraftInput) -> Result<TableDesignerPlan, CoreError> {
         let dialect = self.session.current_dialect().ok_or_else(not_connected)?;
         let ddl = dialect
             .ddl()
             .ok_or_else(|| CoreError::failed("designer.unsupported", "the engine does not edit table structure"))?;
-        let pending = self.pending(draft, &*dialect);
-        let plan = pending.plan(ddl).map_err(build_error)?;
-        let review = pending.review(ddl).map_err(build_error)?;
-        let blocked = pending.check().err().map(blocker_tag);
-        let access = access_of(&review);
-        let gate = designer_gate(self.session.safe_mode(), access, self.session.read_only());
+        let abilities = self.abilities_of(&*dialect);
+        let read = self.read_draft(draft, &abilities);
+        let invalid_next = read.invalid_next;
+        let pending = self.pending(read);
+        let (shown, review, build_blocker) = match pending.plan(ddl) {
+            Ok(plan) => {
+                let review = match pending.original {
+                    Some(_) => ChangeReview::review(&pending.changes, &plan),
+                    None => ChangeReview::create(&plan),
+                };
+                (Some(plan), Some(review), None)
+            }
+            Err(error) => (None, None, Some(build_blocker_tag(error, &pending))),
+        };
+        // The draft is checked before the engine's plan, so a draft that cannot be written says why first.
+        let blocked = pending
+            .check()
+            .err()
+            .map(|blocker| blocker_tag(blocker, invalid_next))
+            .or(build_blocker);
+        let access = review.as_ref().map_or(StatementAccess::Write, access_of);
+        let confirms = review
+            .as_ref()
+            .is_some_and(|review| review.requires_confirmation(self.ddl_writes));
+        let gate = designer_gate(self.session.safe_mode(), access, self.session.read_only(), confirms);
         let id = {
             let mut next = self.next_id.lock().unwrap_or_else(PoisonError::into_inner);
             *next = next.wrapping_add(1);
             *next
         };
-        let statements = plan.sql().into_iter().map(str::to_owned).collect();
+        let statements: Vec<String> = shown
+            .as_ref()
+            .map(|plan| plan.sql().into_iter().map(str::to_owned).collect())
+            .unwrap_or_default();
         let saved_table_name = pending.saved_table_name().filter(|name| {
             self.original
                 .as_ref()
@@ -277,26 +562,32 @@ impl TableDesigner {
         });
         let record = TableDesignerPlan {
             plan_id: id,
+            statement_by_statement: self.ddl_writes == WriteAtomicity::StatementByStatement && statements.len() > 1,
             statements,
-            operations: review.operations as u64,
-            destructive: review.destructive.iter().map(destructive_tag).collect(),
+            operations: pending.change_count() as u64,
+            destructive: review
+                .as_ref()
+                .map(|review| review.destructive.iter().map(destructive_tag).collect())
+                .unwrap_or_default(),
             saved_table_name,
             blocked,
             gate,
+            has_changes: pending.has_changes(),
         };
         *self.planned.lock().unwrap_or_else(PoisonError::into_inner) = Some(Planned {
             id,
             pending,
-            shown: plan,
+            shown,
             gate,
             access,
+            confirms,
         });
         self.last.store(false, Ordering::Release);
         Ok(record)
     }
 
     // Runs the plan `plan_id` names, once, planned again on the connection that writes it. `confirmed` says the user
-    // answered the gate's question. A draft a typed value blocks, another level than the one planned at, or another
+    // answered the gate's question. A draft that cannot be saved, another level than the one planned at, or another
     // plan refuses before anything is sent.
     pub async fn run(
         &self,
@@ -304,13 +595,25 @@ impl TableDesigner {
         confirmed: bool,
         cancel: Option<Arc<CancelToken>>,
     ) -> Result<TableSaveOutcome, CoreError> {
-        let (pending, shown, gate, access) = {
+        let (pending, shown, gate, access, confirms) = {
             let planned = self.planned.lock().unwrap_or_else(PoisonError::into_inner);
             let Some(planned) = planned.as_ref().filter(|planned| planned.id == plan_id) else {
                 return Err(CoreError::failed("designer.not_planned", "no change is planned"));
             };
             if let Err(blocker) = planned.pending.check() {
                 return Err(blocker_error(&blocker));
+            }
+            let Some(shown) = planned.shown.clone() else {
+                return Err(CoreError::failed(
+                    "designer.blocked",
+                    "the engine cannot write the draft as it stands",
+                ));
+            };
+            if !planned.pending.has_changes() {
+                return Err(CoreError::failed(
+                    "designer.nothing_to_save",
+                    "the draft changes nothing",
+                ));
             }
             match planned.gate {
                 SaveGate::Refuse => {
@@ -329,12 +632,13 @@ impl TableDesigner {
             }
             (
                 planned.pending.clone(),
-                planned.shown.clone(),
+                shown,
                 planned.gate,
                 planned.access,
+                planned.confirms,
             )
         };
-        if designer_gate(self.session.safe_mode(), access, self.session.read_only()) != gate {
+        if designer_gate(self.session.safe_mode(), access, self.session.read_only(), confirms) != gate {
             return Err(safe_mode_changed());
         }
         if self.last.swap(true, Ordering::AcqRel) {
@@ -352,7 +656,7 @@ impl TableDesigner {
                         (pending.clone(), shown.clone(), gated.clone(), target.clone());
                     async move {
                         // Checked again on the lease, so a level saved while the change waited for it holds.
-                        if designer_gate(gated.safe_mode(), access, gated.read_only()) != gate {
+                        if designer_gate(gated.safe_mode(), access, gated.read_only(), confirms) != gate {
                             return Ok(Err(safe_mode_changed()));
                         }
                         let dialect = lease.dialect();
@@ -388,53 +692,100 @@ impl TableDesigner {
 }
 
 impl TableDesigner {
-    fn pending(&self, draft: TableDraftInput, dialect: &dyn SqlDialect) -> PendingStructure {
+    fn abilities_of<'a>(&'a self, dialect: &'a dyn SqlDialect) -> StructureAbilities<'a> {
+        StructureAbilities::new(Some(dialect), self.original.as_ref(), self.original.is_none())
+    }
+
+    fn read_draft(&self, input: TableDraftInput, abilities: &StructureAbilities<'_>) -> ReadDraft {
+        let original = self.original.as_ref();
+        let mut default_problems = Vec::with_capacity(input.columns.len());
         let mut unparsed = Vec::new();
-        let draft = build_draft(draft, self.original.as_ref(), dialect, &mut unparsed);
+        let columns = input
+            .columns
+            .into_iter()
+            .map(|column| {
+                let (column, problem) = draft_column(column, original, abilities);
+                if problem.is_some() {
+                    unparsed.push(column.name.clone());
+                }
+                default_problems.push(problem);
+                column
+            })
+            .collect();
+        let typed_next = input
+            .options
+            .as_ref()
+            .and_then(|options| options.next_auto_increment_text.clone());
+        let mut draft = TableDraft {
+            table: TableRef::new(input.schema, input.name),
+            columns,
+            indexes: input.indexes.into_iter().map(index_info).collect(),
+            foreign_keys: input.foreign_keys.into_iter().map(foreign_key_info).collect(),
+            options: input.options.map(|options| DraftTableOptions {
+                character_set: options.character_set,
+                collation: options.collation,
+                converts_columns: options.converts_columns,
+                next_auto_increment: options.next_auto_increment,
+            }),
+        };
+        let invalid_next = typed_next.and_then(|text| read_next_auto_increment(&mut draft, &text, original, abilities));
+        ReadDraft {
+            draft,
+            default_problems,
+            unparsed,
+            invalid_next,
+        }
+    }
+
+    fn pending(&self, read: ReadDraft) -> PendingStructure {
         let changes = match &self.original {
-            Some(original) => diff_table(original, &draft),
+            Some(original) => diff_table(original, &read.draft),
             None => TableChanges::default(),
         };
         PendingStructure {
             original: self.original.clone(),
-            draft,
+            draft: read.draft,
             changes,
-            unparsed_defaults: unparsed,
-            invalid_auto_increment: false,
+            unparsed_defaults: read.unparsed,
+            invalid_auto_increment: read.invalid_next.is_some(),
         }
     }
 }
 
-fn build_draft(
-    input: TableDraftInput,
+// The typed Next Auto Increment goes into the draft when the numbered column takes it, as the Linux tab reads it;
+// otherwise the table's own value stays. Returns the maximum it missed.
+fn read_next_auto_increment(
+    draft: &mut TableDraft,
+    text: &str,
     original: Option<&TableDefinition>,
-    dialect: &dyn SqlDialect,
-    unparsed: &mut Vec<String>,
-) -> TableDraft {
-    TableDraft {
-        table: TableRef::new(input.schema, input.name),
-        columns: input
-            .columns
-            .into_iter()
-            .map(|column| draft_column(column, original, dialect, unparsed))
-            .collect(),
-        indexes: input.indexes.into_iter().map(index_info).collect(),
-        foreign_keys: input.foreign_keys.into_iter().map(foreign_key_info).collect(),
-        options: input.options.map(|options| DraftTableOptions {
-            character_set: options.character_set,
-            collation: options.collation,
-            converts_columns: options.converts_columns,
-            next_auto_increment: options.next_auto_increment,
-        }),
+    abilities: &StructureAbilities<'_>,
+) -> Option<u64> {
+    let maximum = abilities.numbered_column_maximum(draft);
+    let current = original
+        .and_then(|definition| definition.options.as_ref())
+        .and_then(|options| options.next_auto_increment);
+    let options = draft.options.as_mut()?;
+    let Some(maximum) = maximum else {
+        options.next_auto_increment = current;
+        return None;
+    };
+    match parse_next_auto_increment(text, maximum, current) {
+        Ok(value) => {
+            options.next_auto_increment = value.or(current);
+            None
+        }
+        Err(invalid) => {
+            options.next_auto_increment = current;
+            Some(invalid.maximum)
+        }
     }
 }
 
 fn draft_column(
     input: DraftColumnInput,
     original: Option<&TableDefinition>,
-    dialect: &dyn SqlDialect,
-    unparsed: &mut Vec<String>,
-) -> DraftColumn {
+    abilities: &StructureAbilities<'_>,
+) -> (DraftColumn, Option<DefaultRefusal>) {
     let started = input.original_name.as_ref().and_then(|name| {
         original
             .and_then(|original| original.columns.iter().find(|column| column.name() == name))
@@ -447,33 +798,27 @@ fn draft_column(
         }
         _ => DraftType::Typed(input.type_text.clone()),
     };
-    let default = if input.default_text.trim().is_empty() {
-        ColumnDefault::None
-    } else {
-        let resolved = column_type
-            .column_type(dialect, &input.name)
-            .unwrap_or_else(|_| ColumnType::untyped_text(column_type.text()));
-        match parse_default(dialect, &input.default_text, &resolved) {
-            Ok(default) => default,
-            // The value the user typed is their edit still, so the save is held rather than dropping it without a word.
-            Err(_) => {
-                unparsed.push(input.name.clone());
-                ColumnDefault::None
-            }
-        }
-    };
-    DraftColumn {
+    let mut column = DraftColumn {
         original: started,
         name: input.name,
         column_type,
         nullable: input.nullable,
         primary_key: input.primary_key,
         auto_increment: input.auto_increment,
-        default,
+        default: ColumnDefault::None,
         comment: input.comment,
         character_set: input.character_set,
         collation: input.collation,
-    }
+    };
+    // The value the user typed is their edit still, so a refused one holds the save rather than dropping it unsaid.
+    let problem = match abilities.parse_default(&column, &input.default_text) {
+        Ok(default) => {
+            column.default = default;
+            None
+        }
+        Err(refusal) => Some(refusal),
+    };
+    (column, problem)
 }
 
 fn index_info(input: IndexInput) -> IndexInfo {
@@ -518,13 +863,14 @@ fn referential_action(action: ReferentialActionTag) -> ReferentialAction {
 
 // The draft as records for the app, each column's type and default as the text the user edits.
 fn draft_record(draft: &TableDraft, dialect: &dyn SqlDialect) -> TableDraftInput {
+    let abilities = StructureAbilities::new(Some(dialect), None, false);
     TableDraftInput {
         schema: draft.table.schema.clone(),
         name: draft.table.name.clone(),
         columns: draft
             .columns
             .iter()
-            .map(|column| column_record(column, dialect))
+            .map(|column| column_record(column, &abilities))
             .collect(),
         indexes: draft.indexes.iter().map(index_record).collect(),
         foreign_keys: draft.foreign_keys.iter().map(foreign_key_record).collect(),
@@ -533,21 +879,12 @@ fn draft_record(draft: &TableDraft, dialect: &dyn SqlDialect) -> TableDraftInput
             collation: options.collation.clone(),
             converts_columns: options.converts_columns,
             next_auto_increment: options.next_auto_increment,
+            next_auto_increment_text: None,
         }),
     }
 }
 
-fn column_record(column: &DraftColumn, dialect: &dyn SqlDialect) -> DraftColumnInput {
-    let default_text = match &column.default {
-        ColumnDefault::None => String::new(),
-        default => {
-            let column_type = column
-                .column_type
-                .column_type(dialect, &column.name)
-                .unwrap_or_else(|_| ColumnType::untyped_text(column.column_type.text()));
-            default_text(dialect, default, &column_type)
-        }
-    };
+fn column_record(column: &DraftColumn, abilities: &StructureAbilities<'_>) -> DraftColumnInput {
     DraftColumnInput {
         original_name: column.original_name().map(str::to_owned),
         name: column.name.clone(),
@@ -555,7 +892,7 @@ fn column_record(column: &DraftColumn, dialect: &dyn SqlDialect) -> DraftColumnI
         nullable: column.nullable,
         primary_key: column.primary_key,
         auto_increment: column.auto_increment,
-        default_text,
+        default_text: abilities.default_text(column),
         comment: column.comment.clone(),
         character_set: column.character_set.clone(),
         collation: column.collation.clone(),
@@ -607,6 +944,63 @@ fn action_tag(action: ReferentialAction) -> ReferentialActionTag {
     }
 }
 
+fn refusal(permission: &Permission) -> Option<RefusalTag> {
+    permission.refusal().map(refusal_tag)
+}
+
+fn refusal_tag(reason: &RefusalReason) -> RefusalTag {
+    match reason {
+        RefusalReason::EngineUnsupported => RefusalTag::EngineUnsupported,
+        RefusalReason::KeyColumn => RefusalTag::KeyColumn,
+        RefusalReason::GeneratedColumn => RefusalTag::GeneratedColumn,
+        RefusalReason::IdentityColumn => RefusalTag::IdentityColumn,
+        RefusalReason::NotAnInteger => RefusalTag::NotAnInteger,
+        RefusalReason::AlwaysNumbered => RefusalTag::AlwaysNumbered,
+        RefusalReason::UnmodeledAttribute(attribute) => RefusalTag::UnmodeledAttribute {
+            attribute: attribute.clone(),
+        },
+        RefusalReason::ColumnInUse(users) => RefusalTag::ColumnInUse { users: users.clone() },
+        RefusalReason::ReferencedByForeignKeys(keys) => RefusalTag::ReferencedByForeignKeys { keys: keys.clone() },
+        RefusalReason::UnreadableDefinition => RefusalTag::UnreadableDefinition,
+        RefusalReason::ConflictingAttribute(attribute) => RefusalTag::ConflictingAttribute {
+            attribute: attribute.clone(),
+        },
+        RefusalReason::NamesRenamedColumn(column) => RefusalTag::NamesRenamedColumn { column: column.clone() },
+        RefusalReason::InsertedByPosition(triggers) => RefusalTag::InsertedByPosition {
+            triggers: triggers.clone(),
+        },
+        RefusalReason::ColumnsConverted => RefusalTag::ColumnsConverted,
+    }
+}
+
+fn type_problem_tag(error: TypeSyntaxError) -> SyntaxProblemTag {
+    match error {
+        TypeSyntaxError::Empty => SyntaxProblemTag::Empty,
+        TypeSyntaxError::TooLong { max } => SyntaxProblemTag::TooLong { max: max as u64 },
+        TypeSyntaxError::Comment => SyntaxProblemTag::Comment,
+        TypeSyntaxError::Invalid => SyntaxProblemTag::Invalid,
+        TypeSyntaxError::SessionDependentBackslash => SyntaxProblemTag::SessionDependentBackslash,
+    }
+}
+
+fn expression_problem_tag(error: &ExpressionSyntaxError) -> SyntaxProblemTag {
+    match error {
+        ExpressionSyntaxError::Empty => SyntaxProblemTag::Empty,
+        ExpressionSyntaxError::TooLong { max } => SyntaxProblemTag::TooLong { max: *max as u64 },
+        ExpressionSyntaxError::Comment => SyntaxProblemTag::Comment,
+        ExpressionSyntaxError::Invalid => SyntaxProblemTag::Invalid,
+        ExpressionSyntaxError::SessionDependentBackslash => SyntaxProblemTag::SessionDependentBackslash,
+    }
+}
+
+fn default_problem_tag(refusal: &DefaultRefusal) -> SyntaxProblemTag {
+    match refusal {
+        DefaultRefusal::Syntax(error) => expression_problem_tag(error),
+        // The designer reads with the session's dialect, so this is a session that lost it meanwhile.
+        DefaultRefusal::NotConnected => SyntaxProblemTag::Invalid,
+    }
+}
+
 fn destructive_tag(change: &DestructiveChange) -> DestructiveChangeTag {
     match change {
         DestructiveChange::RebuildTable(rebuild) => DestructiveChangeTag::RebuildTable {
@@ -629,15 +1023,68 @@ fn destructive_tag(change: &DestructiveChange) -> DestructiveChangeTag {
     }
 }
 
-fn blocker_tag(blocker: SaveBlocker) -> SaveBlockerTag {
+fn draft_tag(problem: &DraftProblem) -> SaveBlockerTag {
+    let (subject, used_by) = match problem {
+        DraftProblem::DuplicateColumnName(name)
+        | DraftProblem::EmptyColumnType(name)
+        | DraftProblem::NullablePrimaryKey(name)
+        | DraftProblem::IndexWithoutKeys(name)
+        | DraftProblem::ForeignKeyColumnMismatch(name) => (Some(name.clone()), Vec::new()),
+        DraftProblem::ColumnInUse { column, used_by } => (Some(column.clone()), used_by.clone()),
+        DraftProblem::EmptyTableName
+        | DraftProblem::NoColumns
+        | DraftProblem::EmptyColumnName
+        | DraftProblem::NoPrimaryKey
+        | DraftProblem::EmptyIndexName
+        | DraftProblem::EmptyForeignKeyName => (None, Vec::new()),
+    };
+    SaveBlockerTag::Draft {
+        code: problem.code().to_owned(),
+        subject,
+        used_by,
+    }
+}
+
+fn blocker_tag(blocker: SaveBlocker, invalid_next: Option<u64>) -> SaveBlockerTag {
     match blocker {
-        SaveBlocker::Draft(problem) => SaveBlockerTag::Draft {
-            code: problem.code().to_owned(),
-        },
+        SaveBlocker::Draft(problem) => draft_tag(&problem),
         SaveBlocker::UnparsedDefault(column) => SaveBlockerTag::UnparsedDefault { column },
-        // An invalid auto-increment never crosses the boundary: the app sends a parsed number or none.
-        SaveBlocker::InvalidAutoIncrement => SaveBlockerTag::Draft {
-            code: "ddl.invalid_auto_increment".to_owned(),
+        SaveBlocker::InvalidAutoIncrement => SaveBlockerTag::InvalidNextAutoIncrement {
+            maximum: invalid_next.unwrap_or(u64::MAX),
+        },
+    }
+}
+
+// What the engine refused while writing the draft, worded by the app as the draft's other problems are.
+fn build_blocker_tag(error: BuildDdlError, pending: &PendingStructure) -> SaveBlockerTag {
+    match error {
+        BuildDdlError::Draft(problem) => draft_tag(&problem),
+        BuildDdlError::Unsupported(operation) => SaveBlockerTag::Unsupported {
+            operation: operation.code().to_owned(),
+        },
+        BuildDdlError::Refused {
+            column,
+            operation,
+            reason,
+        } => SaveBlockerTag::Refused {
+            column,
+            operation: operation.code().to_owned(),
+            reason: refusal_tag(&reason),
+        },
+        BuildDdlError::InvalidType { column, error } => SaveBlockerTag::InvalidType {
+            column,
+            problem: type_problem_tag(error),
+        },
+        BuildDdlError::Literal { column, .. } => SaveBlockerTag::UnwritableDefault { column },
+        BuildDdlError::MissingCatalogDeclaration(column) => SaveBlockerTag::MissingCatalogDeclaration { column },
+        BuildDdlError::ReferentialAction(action) => SaveBlockerTag::UnsupportedReferentialAction {
+            action: action_tag(action),
+        },
+        BuildDdlError::NoTableSource => SaveBlockerTag::NoTableSource,
+        BuildDdlError::UnreplayableDependent(object) => SaveBlockerTag::UnreplayableDependent { object },
+        // Neither comes from a table's plan: a review check and a schema or database option.
+        BuildDdlError::NotAsReviewed | BuildDdlError::InvalidOption { .. } => SaveBlockerTag::Unsupported {
+            operation: pending.operation().code().to_owned(),
         },
     }
 }
@@ -664,11 +1111,13 @@ fn access_of(review: &ChangeReview) -> StatementAccess {
     }
 }
 
-fn designer_gate(level: SafeModeLevel, access: StatementAccess, read_only: bool) -> SaveGate {
+// `confirms` is the review's own question: something is lost, or a failure halfway leaves part of it applied.
+fn designer_gate(level: SafeModeLevel, access: StatementAccess, read_only: bool, confirms: bool) -> SaveGate {
     if read_only {
         return SaveGate::Refuse;
     }
     match level.gate(access) {
+        WriteGate::Run if confirms => SaveGate::Confirm,
         WriteGate::Run => SaveGate::Run,
         WriteGate::Confirm => SaveGate::Confirm,
         WriteGate::Refuse => SaveGate::Refuse,
@@ -705,10 +1154,6 @@ fn outcome(
         }
         _ => TableSaveOutcome::Failed { error: info() },
     }
-}
-
-fn build_error(error: BuildDdlError) -> CoreError {
-    CoreError::failed("designer.refused", error.to_string())
 }
 
 fn safe_mode_changed() -> CoreError {

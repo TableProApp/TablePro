@@ -6,7 +6,7 @@ use gtk4 as gtk;
 use gtk4::gio;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use tablepro_core::ddl::{ColumnCapabilities, DraftColumn, DraftType, Permission};
+use tablepro_core::ddl::{ColumnCapabilities, DraftColumn, Permission, StructureAbilities};
 use tablepro_core::dialect::SqlDialect;
 
 use super::character_set_choices::{
@@ -81,17 +81,8 @@ pub(super) fn mark_invalid(row: &adw::EntryRow, error: Option<&str>) {
 /// catalogue's own declaration, typed back as it was, is never parsed
 /// again.
 fn type_error(dialect: Option<&dyn SqlDialect>, column: &DraftColumn, text: &str) -> Option<String> {
-    let declared = column
-        .original
-        .as_ref()
-        .is_some_and(|original| DraftType::Catalog(original.info.column_type.clone()).text() == text);
-    if declared {
-        return None;
-    }
-    let dialect = dialect?;
-    dialect
-        .parse_type(text)
-        .err()
+    StructureAbilities::new(dialect, None, false)
+        .type_problem_of(column, text)
         .map(|error| crate::ui::error_text::type_syntax_message(&error))
 }
 

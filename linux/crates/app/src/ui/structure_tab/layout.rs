@@ -189,10 +189,7 @@ fn indexes_page(tab: &StructureTab, context: &Rc<RefCell<StructureContext>>, sto
     let imp = tab.imp();
     let (listed, sender) = (context.clone(), tab.sender());
     bind_list(&imp.indexes_list, stores.indexes, move |index: &IndexObject| {
-        let context = listed.borrow();
-        let removable = context
-            .table_permission(context.capabilities().drop_index)
-            .and(|| context.index_removal(index.info()));
+        let removable = listed.borrow().abilities().remove_index(index.info());
         build_index_row(index, &removable, &sender)
     });
     let context = Rc::downgrade(context);

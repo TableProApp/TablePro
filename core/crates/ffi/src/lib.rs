@@ -92,8 +92,9 @@ pub use core_handle::{Core, FileOpenRequest};
 pub use core_log::{CoreLogField, CoreLogLevel, CoreLogLine, CoreLogSink, set_core_log_sink};
 pub use definition::ObjectSource;
 pub use designer::{
-    DestructiveChangeTag, DraftColumnInput, ForeignKeyInput, IndexInput, IndexKeyInput, ReferentialActionTag,
-    SaveBlockerTag, TableDesigner, TableDesignerPlan, TableDraftInput, TableOptionsInput, TableSaveOutcome,
+    CharacterSetRecord, ColumnAbilities, DesignerAbilities, DestructiveChangeTag, DraftColumnInput, ForeignKeyInput,
+    IndexInput, IndexKeyInput, ReferentialActionTag, RefusalTag, SaveBlockerTag, SyntaxProblemTag, TableDesigner,
+    TableDesignerPlan, TableDraftInput, TableOptionsInput, TableSaveOutcome,
 };
 pub use drivers::{DataModelTag, DriverInfo, EndpointInfo, EngineCategoryTag, ServerNameOverrideTag};
 pub use dump::{DumpProgress, DumpReportRecord, DumpScopeArg};

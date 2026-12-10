@@ -56,6 +56,51 @@ pub enum DdlOperation {
     OnCluster,
 }
 
+impl DdlOperation {
+    /// A stable name an app words the operation by.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::CreateTable => "create_table",
+            Self::AlterTable => "alter_table",
+            Self::DropTable => "drop_table",
+            Self::DropTableCascade => "drop_table_cascade",
+            Self::RenameTable => "rename_table",
+            Self::AddColumn => "add_column",
+            Self::AddRequiredColumnWithoutDefault => "add_required_column_without_default",
+            Self::DropColumn => "drop_column",
+            Self::RenameColumn => "rename_column",
+            Self::AlterColumnType => "alter_column_type",
+            Self::AlterColumnNullability => "alter_column_nullability",
+            Self::AlterColumnDefault => "alter_column_default",
+            Self::AlterPrimaryKey => "alter_primary_key",
+            Self::AlterAutoIncrement => "alter_auto_increment",
+            Self::SetColumnComment => "set_column_comment",
+            Self::AlterColumnCollation => "alter_column_collation",
+            Self::AlterTableOptions => "alter_table_options",
+            Self::CreateIndex => "create_index",
+            Self::IndexExpressionKey => "index_expression_key",
+            Self::DescendingIndexKey => "descending_index_key",
+            Self::PartialIndex => "partial_index",
+            Self::DropIndex => "drop_index",
+            Self::AddForeignKey => "add_foreign_key",
+            Self::DropForeignKey => "drop_foreign_key",
+            Self::ColumnDefault => "column_default",
+            Self::RequiredColumn => "required_column",
+            Self::TruncateTable => "truncate_table",
+            Self::TruncateTableCascade => "truncate_table_cascade",
+            Self::TruncateRestartIdentity => "truncate_restart_identity",
+            Self::CreateSchema => "create_schema",
+            Self::DropSchema => "drop_schema",
+            Self::DropSchemaCascade => "drop_schema_cascade",
+            Self::CatalogOwner => "catalog_owner",
+            Self::CreateDatabase => "create_database",
+            Self::DropDatabase => "drop_database",
+            Self::DropDatabaseForce => "drop_database_force",
+            Self::OnCluster => "on_cluster",
+        }
+    }
+}
+
 impl fmt::Display for DdlOperation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

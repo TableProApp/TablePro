@@ -9,9 +9,10 @@ use std::sync::Arc;
 
 use secrecy::SecretString;
 use tablepro_ffi::{
-    Core, DatabaseSession, DraftColumnInput, FileOpenRequest, HostConfig, HostSecretError, HostSecrets, ObjectKindTag,
-    ProfileKindTag, ResultSet, RunListener, RunOutcome, RunSettings, SafeModeTag, SaveBlockerTag, SaveGate,
-    SecretDeletionTag, SecretItemTag, SecretKindTag, TableDraftInput, TableName, TableSaveOutcome,
+    Core, DatabaseSession, DestructiveChangeTag, DraftColumnInput, FileOpenRequest, HostConfig, HostSecretError,
+    HostSecrets, ObjectKindTag, ProfileKindTag, RefusalTag, ResultSet, RunListener, RunOutcome, RunSettings,
+    SafeModeTag, SaveBlockerTag, SaveGate, SecretDeletionTag, SecretItemTag, SecretKindTag, SyntaxProblemTag,
+    TableDraftInput, TableName, TableSaveOutcome,
 };
 
 struct NoSecrets;
@@ -257,4 +258,183 @@ async fn a_safe_mode_saved_after_the_plan_refuses_the_run() {
     assert_eq!(plan.gate, SaveGate::Run);
     assert_eq!(refused.code(), "designer.safe_mode_changed");
     assert_eq!(column_names(&session, "items").await, ["id", "name"]);
+}
+
+fn draft_of(name: &str, columns: Vec<DraftColumnInput>) -> TableDraftInput {
+    TableDraftInput {
+        schema: None,
+        name: name.to_owned(),
+        columns,
+        indexes: Vec::new(),
+        foreign_keys: Vec::new(),
+        options: None,
+    }
+}
+
+#[tokio::test]
+async fn a_table_read_back_unchanged_has_nothing_to_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path()).await;
+    run(
+        &session,
+        "CREATE TABLE tags (id INTEGER PRIMARY KEY, label TEXT DEFAULT 'none', made TEXT DEFAULT CURRENT_TIMESTAMP)",
+    )
+    .await;
+    let designer = session
+        .open_table_designer(Some(table("tags")), None, None)
+        .await
+        .unwrap();
+
+    let plan = designer.plan(designer.starting_draft().unwrap()).unwrap();
+    let refused = designer.run(plan.plan_id, true, None).await.unwrap_err();
+
+    assert!(!plan.has_changes, "the loaded defaults read back as they were");
+    assert_eq!(plan.operations, 0);
+    assert!(plan.statements.is_empty(), "{:?}", plan.statements);
+    assert_eq!(refused.code(), "designer.nothing_to_save");
+}
+
+#[tokio::test]
+async fn a_draft_the_engine_cannot_write_is_a_blocked_preview_not_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path()).await;
+    run(&session, "CREATE TABLE crates (id INTEGER PRIMARY KEY, label TEXT)").await;
+    let designer = session
+        .open_table_designer(Some(table("crates")), None, None)
+        .await
+        .unwrap();
+
+    let mut draft = designer.starting_draft().unwrap();
+    draft.columns[1].name = String::new();
+    let plan = designer.plan(draft).unwrap();
+    let refused = designer.run(plan.plan_id, true, None).await.unwrap_err();
+
+    assert_eq!(
+        plan.blocked,
+        Some(SaveBlockerTag::Draft {
+            code: "draft.empty_column_name".to_owned(),
+            subject: None,
+            used_by: Vec::new(),
+        })
+    );
+    assert!(plan.statements.is_empty());
+    assert_eq!(refused.code(), "draft.empty_column_name");
+}
+
+#[tokio::test]
+async fn a_duplicate_column_names_the_column_it_repeats() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path()).await;
+    let designer = session.open_table_designer(None, None, None).await.unwrap();
+    let draft = draft_of(
+        "twice",
+        vec![column("id", "INTEGER", true, false), column("id", "TEXT", false, true)],
+    );
+
+    let plan = designer.plan(draft).unwrap();
+
+    assert_eq!(
+        plan.blocked,
+        Some(SaveBlockerTag::Draft {
+            code: "draft.duplicate_column_name".to_owned(),
+            subject: Some("id".to_owned()),
+            used_by: Vec::new(),
+        })
+    );
+}
+
+#[tokio::test]
+async fn dropping_a_column_asks_first_and_names_what_it_loses() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path()).await;
+    run(
+        &session,
+        "CREATE TABLE boxes (id INTEGER PRIMARY KEY, label TEXT, size INTEGER)",
+    )
+    .await;
+    let designer = session
+        .open_table_designer(Some(table("boxes")), None, None)
+        .await
+        .unwrap();
+
+    let mut draft = designer.starting_draft().unwrap();
+    draft.columns.retain(|column| column.name != "size");
+    let plan = designer.plan(draft).unwrap();
+    let unanswered = designer.run(plan.plan_id, false, None).await.unwrap_err();
+    let outcome = designer.run(plan.plan_id, true, None).await.unwrap();
+
+    assert_eq!(plan.gate, SaveGate::Confirm);
+    assert!(
+        plan.destructive
+            .iter()
+            .any(|change| matches!(change, DestructiveChangeTag::DropColumn { column } if column == "size")),
+        "{:?}",
+        plan.destructive
+    );
+    assert_eq!(unanswered.code(), "designer.not_confirmed");
+    assert_eq!(outcome, TableSaveOutcome::Done);
+    assert_eq!(column_names(&session, "boxes").await, ["id", "label"]);
+}
+
+#[tokio::test]
+async fn the_abilities_follow_the_engine_and_each_typed_value() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path()).await;
+    run(&session, "CREATE TABLE shelves (id INTEGER PRIMARY KEY, label TEXT)").await;
+    let designer = session
+        .open_table_designer(Some(table("shelves")), None, None)
+        .await
+        .unwrap();
+
+    let mut draft = designer.starting_draft().unwrap();
+    let mut loose = column("width", "INTEGER((", false, true);
+    loose.default_text = "1 +".to_owned();
+    draft.columns.push(loose);
+    let abilities = designer.abilities(draft).unwrap();
+
+    assert!(!abilities.new_table);
+    assert_eq!(abilities.columns.len(), 3);
+    assert_eq!(abilities.columns[2].type_problem, Some(SyntaxProblemTag::Invalid));
+    assert_eq!(abilities.columns[2].default_problem, Some(SyntaxProblemTag::Invalid));
+    assert_eq!(
+        abilities.columns[1].type_problem, None,
+        "the catalogue's own type is never parsed again"
+    );
+    assert!(abilities.columns[1].takes_character_set);
+    assert!(!abilities.columns[0].takes_character_set);
+    assert!(!abilities.column_comments, "SQLite keeps no column comment");
+    assert_eq!(abilities.columns[1].alter_comment, Some(RefusalTag::EngineUnsupported));
+    assert!(!abilities.table_options);
+    assert_eq!(abilities.next_auto_increment_maximum, None);
+    assert!(!abilities.type_suggestions.is_empty());
+}
+
+#[tokio::test]
+async fn a_new_table_takes_every_change_to_its_draft() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path()).await;
+    let designer = session.open_table_designer(None, None, None).await.unwrap();
+
+    let abilities = designer
+        .abilities(draft_of("fresh", vec![column("id", "INTEGER", true, false)]))
+        .unwrap();
+
+    assert!(abilities.new_table);
+    assert!(abilities.add_column);
+    assert!(abilities.add_foreign_key);
+    assert_eq!(abilities.columns[0].drop, None);
+    assert_eq!(abilities.columns[0].rename, None);
+    assert_eq!(abilities.foreign_key_removal, None);
+    assert!(!abilities.default_column_type.is_empty());
+}
+
+#[tokio::test]
+async fn an_engine_without_character_sets_refuses_the_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path()).await;
+    let designer = session.open_table_designer(None, None, None).await.unwrap();
+
+    let refused = designer.character_sets(None).await.unwrap_err();
+
+    assert_ne!(refused.code(), "cancelled");
 }
