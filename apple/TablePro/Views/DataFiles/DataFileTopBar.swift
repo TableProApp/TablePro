@@ -59,9 +59,11 @@ struct DataFileTopBar: View {
                 severity: .info,
                 message: String(localized: "Showing Rows with a Different Number of Fields"),
                 detail: nil,
-                actions: [PaneAction(String(localized: "Show All Rows"), identifier: "data-file-show-all-rows") { [weak controller] in
-                    controller?.showAllRows()
-                }],
+                actions: controller.isBusy ? [] : [
+                    PaneAction(String(localized: "Show All Rows"), identifier: "data-file-show-all-rows") { [weak controller] in
+                        controller?.showAllRows()
+                    },
+                ],
                 dismiss: nil
             )
         }
@@ -70,9 +72,11 @@ struct DataFileTopBar: View {
             severity: .warning,
             message: DataFileCountPhrase.raggedRows(controller.raggedRowCount),
             detail: String(localized: "Missing fields read as empty."),
-            actions: [PaneAction(String(localized: "Show These Rows"), identifier: "data-file-show-ragged-rows") { [weak controller] in
-                controller?.showRaggedRows()
-            }],
+            actions: controller.isBusy ? [] : [
+                PaneAction(String(localized: "Show These Rows"), identifier: "data-file-show-ragged-rows") { [weak controller] in
+                    controller?.showRaggedRows()
+                },
+            ],
             dismiss: { [weak controller] in controller?.isRaggedNoticeDismissed = true }
         )
     }

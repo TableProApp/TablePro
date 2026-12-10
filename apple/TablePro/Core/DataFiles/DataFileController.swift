@@ -267,6 +267,9 @@ final class DataFileController: ObservableObject {
         guard let sheetTable = sheet.table else { return }
         table = sheetTable
         installRevision &+= 1
+        // A query started on the table before may ignore cancellation; a new revision keeps its keys off this one.
+        _ = nextQueryRevision()
+        setQueryRunning(false)
         shownRowKeys = nil
         inferredKinds = sheet.kinds
         kindOverrides = [:]

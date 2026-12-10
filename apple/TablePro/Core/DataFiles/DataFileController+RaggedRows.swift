@@ -13,8 +13,9 @@ extension DataFileController {
     }
 
     // Narrows the grid to the rows with a different field count; the filter and the sort still apply on top.
+    // Not while a mutation runs: the scan's activity would replace the mutation's and unlock editing under it.
     func showRaggedRows() {
-        guard let table, shownRowKeys == nil else { return }
+        guard let table, shownRowKeys == nil, !isBusy else { return }
         let activityID = beginActivity(title: String(localized: "Finding Rows…"), isMutation: false)
         let reporter = progressReporter(for: activityID)
         let revision = installRevision
@@ -34,7 +35,7 @@ extension DataFileController {
     }
 
     func showAllRows() {
-        guard shownRowKeys != nil else { return }
+        guard shownRowKeys != nil, !isBusy else { return }
         shownRowKeys = nil
         runQuery()
     }

@@ -98,6 +98,36 @@ struct DataFileColumnCommandTests {
         #expect(controller.visibleRowCount == 4)
     }
 
+    @Test("Show These Rows waits while a mutation runs, so the mutation keeps the window locked")
+    func raggedRowsWaitForMutation() async throws {
+        let controller = try await loaded("id,name\n1,Ada\n2\n")
+        let mutation = controller.beginActivity(title: "Splitting", isMutation: true)
+        #expect(DataFileTopBar.raggedNotice(controller)?.actions.isEmpty == true)
+        controller.showRaggedRows()
+        #expect(controller.isBusy)
+        #expect(!controller.isShowingRaggedRows)
+        controller.endActivity(mutation)
+        #expect(DataFileTopBar.raggedNotice(controller)?.actions.count == 1)
+    }
+
+    @Test("A reload drops the shown rows and outdates any query started on the old table")
+    func reloadDropsShownRows() async throws {
+        let (controller, url) = try await DataFileFixture.open(
+            data: Data("id,name\n1,Ada\n2\n3,Alan\n".utf8), fileExtension: "csv", undoManager: undoManager
+        )
+        controller.showRaggedRows()
+        try await waitUntil { controller.isShowingRaggedRows }
+        await controller.waitForPendingWork()
+        let revision = controller.currentQueryRevision
+        let kind = try #require(DataFileKind.classify(url))
+        controller.load(url: url, kind: kind)
+        await controller.waitForPendingWork()
+        #expect(!controller.isShowingRaggedRows)
+        #expect(controller.currentQueryRevision > revision)
+        #expect(!controller.isQueryRunning)
+        #expect(controller.visibleRowCount == 3)
+    }
+
     @Test("A dismissed notice stays dismissed; the status bar keeps the count")
     func raggedNoticeDismiss() async throws {
         let controller = try await loaded("id,name\n1,Ada\n2\n")
