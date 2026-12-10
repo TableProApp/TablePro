@@ -110,21 +110,16 @@ mod tests {
     #[test]
     fn a_mysql_executable_comment_is_sent_and_read_as_the_server_reads_it() {
         // MySQL 8.0 skips the second comment past its nested `/* */` and
-        // runs the DROP after it.
+        // runs the DROP after it. Only the server can split past an
+        // executable comment, so the script goes as one run sends it.
         let script = "/*!40103 SET TIME_ZONE='+00:00' */;\nSELECT 1 /*!99999 /* */ ' */ ; DROP TABLE orders; -- '";
 
         let off = gated(script, SqlGrammar::MySql, SafeModeLevel::Silent);
         let read_only = gated(script, SqlGrammar::MySql, SafeModeLevel::ReadOnly);
 
         let texts: Vec<&str> = off.batches.iter().map(|batch| batch.text.as_str()).collect();
-        assert_eq!(
-            texts,
-            [
-                "/*!40103 SET TIME_ZONE='+00:00' */",
-                "SELECT 1 /*!99999 /* */ ' */ ; DROP TABLE orders; -- '"
-            ]
-        );
-        assert_eq!(off.confirm, ["SELECT 1 /*!99999 /* */ ' */ ; DROP TABLE orders; -- '"]);
+        assert_eq!(texts, [script]);
+        assert_eq!(off.confirm, [script]);
         assert!(off.destructive);
         assert!(read_only.batches.iter().all(|batch| batch.refused));
     }
