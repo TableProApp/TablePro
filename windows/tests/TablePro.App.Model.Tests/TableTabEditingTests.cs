@@ -285,6 +285,28 @@ public sealed class TableTabEditingTests
         Assert.Equal(1, _view.FiltersFollowed);
     }
 
+    [Fact]
+    public async Task DiscardAfterAnUnsureSaveHasTheRowsFollowWhatLanded()
+    {
+        var designer = new FakeTableDesigner(ArtistDraft())
+        {
+            Outcome = new TableSaveOutcome.Unknown(new CoreError("driver.connection_lost", ["driver.connection_lost"], "lost", null, null)),
+        };
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        await _tab.ApplyFilterAsync(new TableFilter(FilterCombinator.And, [new FilterRule("name", FilterOperator.IsNotNull, null)], null));
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+        Assert.False(await design.SaveAsync(TestContext.Current.CancellationToken));
+        designer.Lands(design.Draft());
+
+        await design.DiscardAsync();
+
+        Assert.False(design.SaveWaits);
+        Assert.Equal("title", Assert.Single(_tab.Filter!.Rules).Column);
+        Assert.Equal(4, _session.Queries.Count);
+    }
+
     private static TableDraft ArtistDraft() => new(
         null,
         "Artist",

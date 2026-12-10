@@ -469,6 +469,13 @@ internal sealed class FakeTableDesigner(TableDraft start, bool newTable = false)
 
     public TableDraft StartingDraft() => _start;
 
+    // The server took the draft after all, as a save whose outcome was unknown may have.
+    public void Lands(TableDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        _start = draft with { Columns = [.. draft.Columns.Select(column => column with { OriginalName = column.Name })] };
+    }
+
     public DesignerAbilities Abilities(TableDraft draft)
     {
         ArgumentNullException.ThrowIfNull(draft);

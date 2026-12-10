@@ -725,11 +725,19 @@ public sealed class TableDesign : IDisposable
             return false;
         }
 
+        // After a save whose outcome was unknown, the table read now says what landed, so the tab follows it too.
+        var recovering = SaveWaits;
         IsReading = true;
         _view.ShowDesign();
         try
         {
-            return await ReadAgainAsync().ConfigureAwait(true);
+            var read = await ReadAgainAsync().ConfigureAwait(true);
+            if (read && recovering && !_disposed && AfterSave is { } after)
+            {
+                await after().ConfigureAwait(true);
+            }
+
+            return read;
         }
         finally
         {

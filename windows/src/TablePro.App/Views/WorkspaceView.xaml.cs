@@ -581,9 +581,15 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         }
 
         await RefreshAsync().ConfigureAwait(true);
-        // The table's tab goes in beside it first, so a window whose only tab this was never empties and closes.
+        // A tab moved to another window meanwhile is that window's now, and stays as it is.
         var index = Tabs.TabItems.IndexOf(item);
-        AddTable(table.Schema, table.Name, ObjectKind.Table, index < 0 ? null : index + 1, null)?.ShowStructure();
+        if (index < 0 || !ReferenceEquals(item.Content, sender))
+        {
+            return;
+        }
+
+        // The table's tab goes in beside it first, so a window whose only tab this was never empties and closes.
+        AddTable(table.Schema, table.Name, ObjectKind.Table, index + 1, null)?.ShowStructure();
         await _tabs.DiscardAsync(item).ConfigureAwait(true);
     }
 
