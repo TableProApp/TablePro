@@ -286,4 +286,21 @@ struct TunnelCommandBuilderTests {
             )
         }
     }
+
+    // The AWS CLI would send the file's contents, or with version 1 the URL's response, as the target.
+    @Test("an SSM target the CLI would read as a file or URL is refused in the form and at launch", arguments: [
+        "file://~/.aws/credentials", "fileb:///tmp/key", "FILE://x", "FileB://x",
+        "http://169.254.169.254/latest/meta-data/", "https://example.com/target", "HTTPS://x",
+        "http://\u{0301}@169.254.169.254/latest/meta-data/", "file://\u{0301}x",
+    ])
+    func awsLoadedTargetIsRefused(target: String) {
+        var config = awsConfig()
+        config.awsTarget = target
+        #expect(TunnelCommandBuilder.validationIssues(for: config) == [String(
+            localized: "A target cannot start with file://, fileb://, http:// or https://, which the AWS CLI reads as a file or URL"
+        )])
+        #expect(throws: TunnelCommandRefusal.loadedTarget(target)) {
+            _ = try TunnelCommandBuilder.invocation(for: config, localPort: 1, remoteHost: "h", remotePort: 2)
+        }
+    }
 }
