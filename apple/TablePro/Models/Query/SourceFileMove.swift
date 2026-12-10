@@ -12,12 +12,7 @@ import TableProUtilities
 // be reused after a delete, so the size and modification time must match too, and a file in a Trash counts as deleted.
 internal enum SourceFileMove {
     nonisolated static func currentURL(of stamp: FileStamp, formerly url: URL) -> URL? {
-        var volume = statfs()
-        let parent = url.deletingLastPathComponent()
-        guard parent.withUnsafeFileSystemRepresentation({ path in path.map { statfs($0, &volume) == 0 } ?? false }) else {
-            return nil
-        }
-        var fsid = volume.f_fsid
+        guard var fsid = volumeID(near: url) else { return nil }
         var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
         guard fsgetpath(&buffer, buffer.count, &fsid, stamp.fileNumber) > 0,
               let path = buffer.withUnsafeBufferPointer({ $0.baseAddress.map { String(cString: $0) } })
@@ -25,8 +20,33 @@ internal enum SourceFileMove {
         let moved = URL(fileURLWithPath: path)
         guard moved.standardizedFileURL.path != url.standardizedFileURL.path,
               !moved.pathComponents.contains(where: { $0 == ".Trash" || $0 == ".Trashes" }),
-              FileStamp.read(moved) == stamp
+              FileStamp.read(moved) == stamp,
+              wasMovedSinceLastWrite(moved)
         else { return nil }
         return moved
+    }
+
+    // The nearest folder still there names the volume: a renamed parent folder moves the file with it.
+    nonisolated private static func volumeID(near url: URL) -> fsid_t? {
+        var folder = url.deletingLastPathComponent()
+        while true {
+            var volume = statfs()
+            if folder.withUnsafeFileSystemRepresentation({ path in path.map { statfs($0, &volume) == 0 } ?? false }) {
+                return volume.f_fsid
+            }
+            let parent = folder.deletingLastPathComponent()
+            guard parent.path != folder.path else { return nil }
+            folder = parent
+        }
+    }
+
+    // A rename sets a file's change time past its last write. The file a deleted symlink pointed at was not moved, and
+    // its stamp, read through the link, matches all the same.
+    nonisolated private static func wasMovedSinceLastWrite(_ url: URL) -> Bool {
+        var info = stat()
+        guard url.withUnsafeFileSystemRepresentation({ path in path.map { stat($0, &info) == 0 } ?? false }) else {
+            return false
+        }
+        return (info.st_ctimespec.tv_sec, info.st_ctimespec.tv_nsec) > (info.st_mtimespec.tv_sec, info.st_mtimespec.tv_nsec)
     }
 }

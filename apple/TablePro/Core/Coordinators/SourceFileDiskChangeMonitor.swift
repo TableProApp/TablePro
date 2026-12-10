@@ -14,6 +14,16 @@ internal final class SourceFileDiskChangeMonitor {
         let tabId: UUID
         let url: URL
         let recordedStamp: FileStamp?
+
+        var lostFile: LostFile? {
+            recordedStamp.map { LostFile(tabId: tabId, stamp: $0, url: url) }
+        }
+    }
+
+    nonisolated struct LostFile: Sendable {
+        let tabId: UUID
+        let stamp: FileStamp
+        let url: URL
     }
 
     private weak var tabManager: QueryTabManager?
@@ -65,20 +75,32 @@ internal final class SourceFileDiskChangeMonitor {
         guard !probes.isEmpty else { return }
         let stamps = await readStamps(probes.map(\.url))
         guard !Task.isCancelled else { return }
+        // A missing file is looked for where it went, off the main actor: a network volume can block a lookup.
+        let lost = zip(probes, stamps).compactMap { probe, stamp in stamp == nil ? probe.lostFile : nil }
+        let found = lost.isEmpty ? [] : await Self.findMovesOffMainActor(lost)
+        guard !Task.isCancelled else { return }
+        var moves: [UUID: URL] = [:]
+        for (file, url) in zip(lost, found) {
+            if let url { moves[file.tabId] = url }
+        }
         for (probe, stamp) in zip(probes, stamps) {
-            apply(stamp, to: probe)
+            apply(stamp, movedTo: moves[probe.tabId], to: probe)
         }
     }
 
-    private func apply(_ stamp: FileStamp?, to probe: Probe) {
+    @concurrent
+    nonisolated static func findMovesOffMainActor(_ lost: [LostFile]) async -> [URL?] {
+        lost.map { SourceFileMove.currentURL(of: $0.stamp, formerly: $0.url) }
+    }
+
+    private func apply(_ stamp: FileStamp?, movedTo moved: URL?, to probe: Probe) {
         guard let tabManager,
               let tab = tabManager.tabs.first(where: { $0.id == probe.tabId }),
               tab.content.sourceFileURL == probe.url,
               tab.content.savedFileStamp == probe.recordedStamp else { return }
         var settled = tab.content
         let detected = FileTabBaseline.diskChange(in: settled, current: stamp)
-        if case .missing = detected, let recorded = probe.recordedStamp,
-           let moved = SourceFileMove.currentURL(of: recorded, formerly: probe.url) {
+        if case .missing = detected, let moved {
             follow(tab, from: probe.url, to: moved)
             return
         }

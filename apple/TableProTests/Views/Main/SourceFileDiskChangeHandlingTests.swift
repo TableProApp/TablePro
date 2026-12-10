@@ -167,6 +167,47 @@ struct SourceFileDiskChangeHandlingTests {
         #expect(followed.title == (namedAfterFile ? QueryTab.fileDisplayTitle(for: renamed) : followed.title))
     }
 
+    @Test("A renamed folder takes its file, and the tab follows")
+    func renamedFolderIsFollowed() async throws {
+        let harness = makeHarness()
+        defer { harness.coordinator.teardown() }
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let queries = folder.appendingPathComponent("queries", isDirectory: true)
+        try FileManager.default.createDirectory(at: queries, withIntermediateDirectories: true)
+        let id = try openFileTab(at: queries.appendingPathComponent("report.sql"), editedTo: "SELECT 1", in: harness.coordinator)
+
+        let archive = folder.appendingPathComponent("archive", isDirectory: true)
+        try FileManager.default.moveItem(at: queries, to: archive)
+        await refreshDiskChanges(of: harness.coordinator)
+
+        let followed = try #require(tab(id, in: harness.coordinator))
+        #expect(followed.content.diskChange == nil)
+        #expect(followed.content.sourceFileURL?.standardizedFileURL.path == archive.appendingPathComponent("report.sql").standardizedFileURL.path)
+    }
+
+    // The stamp is read through a symlink, so it names the file the link points at, which never moved.
+    @Test("A deleted symlink reads as deleted, not as the file it pointed at")
+    func deletedSymlinkIsNotFollowed() async throws {
+        let harness = makeHarness()
+        defer { harness.coordinator.teardown() }
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let original = folder.appendingPathComponent("original.sql")
+        try Data("SELECT 1".utf8).write(to: original)
+        let link = folder.appendingPathComponent("report.sql")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: original)
+        let loaded = try #require(FileTextLoader.load(link))
+        harness.coordinator.tabManager.addTab(initialQuery: loaded.content, sourceFileURL: link, sourceFileStamp: loaded.stamp)
+        let id = try #require(harness.coordinator.tabManager.selectedTabId)
+
+        try FileManager.default.removeItem(at: link)
+        await refreshDiskChanges(of: harness.coordinator)
+
+        #expect(tab(id, in: harness.coordinator)?.content.diskChange == .missing)
+        #expect(tab(id, in: harness.coordinator)?.content.sourceFileURL == link)
+    }
+
     @Test("A file moved to a Trash reads as deleted, and putting it back clears the notice")
     func refreshClearsTheMarkWhenTheFileReturns() async throws {
         let harness = makeHarness()

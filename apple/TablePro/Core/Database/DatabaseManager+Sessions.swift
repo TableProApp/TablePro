@@ -207,8 +207,8 @@ extension DatabaseManager {
                 // Only once it authenticated: a mistyped answer shared with the profile locked every connection out.
                 if promptsForPassword {
                     promptedPasswords[promptCacheKey] = passwordOverride
-                    if PasswordPromptRecord.current?.remember == true {
-                        rememberPromptedPassword(passwordOverride, for: connection)
+                    if let record = PasswordPromptRecord.current, record.remember, let typedFor = record.destination {
+                        rememberPromptedPassword(passwordOverride, for: connection, typedFor: typedFor)
                     }
                 }
             }
@@ -277,6 +277,7 @@ extension DatabaseManager {
             offersRemember: Self.offersRememberingPassword(for: connection)
         )
         record?.asked = true
+        record?.destination = connection.dialedDestination.digest
         guard let answer = await PasswordPromptHelper.ask(request, window: WindowManager.shared.window(for: connection.id)) else {
             finalizeConnectionFailure(
                 for: connection.id,
@@ -297,15 +298,15 @@ extension DatabaseManager {
     }
 
     // The person ticked Remember in Keychain and the server took the password. It is kept only while the saved record
-    // still dials where it was typed for, since sync or another window can repoint it during the prompt, and the prompt
-    // stays on unless the Keychain took the password.
-    func rememberPromptedPassword(_ password: String, for dialed: DatabaseConnection) {
+    // still dials where the prompt said it was signing in, since sync, another window or an SSH profile edit can repoint
+    // it while the connect runs, and the prompt stays on unless the Keychain took the password.
+    func rememberPromptedPassword(_ password: String, for dialed: DatabaseConnection, typedFor destination: String) {
         let storage = ConnectionStorage.shared
         guard let stored = storage.loadConnections().first(where: { $0.id == dialed.id }),
               stored.promptForPassword,
               stored.credentialMode == .inline,
               stored.username == dialed.username,
-              stored.dialedDestination.digest == dialed.dialedDestination.digest,
+              stored.dialedDestination.digest == destination,
               storage.savePassword(password, for: dialed.id)
         else { return }
         storage.mutateConnections(ids: [dialed.id]) { $0.promptForPassword = false }
@@ -1339,6 +1340,8 @@ internal final class PasswordPromptRecord: @unchecked Sendable {
     let refused: Bool
     var asked = false
     var remember = false
+    // Where the connection dialed when the prompt asked, the place the password was typed for.
+    var destination: String?
 
     init(refused: Bool) {
         self.refused = refused
