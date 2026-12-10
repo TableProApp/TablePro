@@ -182,6 +182,14 @@ extension DataGridViewController {
                     popover.positioningRect = frame.rect
                 }
             } else {
+                // A reload hands ids out by position, so the draft must not stage under the old one. JSON moves into
+                // the value window, which finds its record by key.
+                if let session = state.typedPopoverSession {
+                    if session.isEdited, let spill = state.typedPopoverSpill {
+                        spill(session.draft)
+                    }
+                    session.cancel()
+                }
                 closeTypedPopover()
             }
         }

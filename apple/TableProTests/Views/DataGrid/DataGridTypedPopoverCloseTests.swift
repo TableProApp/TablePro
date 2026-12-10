@@ -98,6 +98,26 @@ struct DataGridTypedPopoverCloseTests {
         #expect(grid.controller.editingState.poppedOutSession?.draft == #"{"a":"#)
     }
 
+    @Test("A reload that puts another record under the cell stages nothing there; JSON moves to the value window")
+    func reloadNeverStagesOntoAnotherRecord() throws {
+        let grid = EditingGrid(rows: Self.values)
+        defer { grid.tearDown() }
+        let (_, session) = try open(json, in: grid)
+        session.draft = #"{"a":[7]}"#
+
+        grid.owner.tableRows = TableRows.from(
+            queryRows: [[.text("2"), .text(#"{"b":1}"#), .bytes(Data("CD".utf8))]],
+            columns: ["id", "body", "raw"],
+            columnTypes: [.integer(rawType: "INT"), .json(rawType: "JSON"), .blob(rawType: "BLOB")]
+        )
+        grid.model.reloadRows()
+        defer { grid.controller.closePoppedOutEditor() }
+
+        #expect(grid.controller.editingState.typedPopover == nil)
+        #expect(grid.owner.commits.isEmpty)
+        #expect(grid.controller.editingState.poppedOutSession?.draft == #"{"a":[7]}"#)
+    }
+
     @Test("Save and reload stage an open popover's edit first")
     func commitCellEditingStagesTheDraft() throws {
         let grid = EditingGrid(rows: Self.values)

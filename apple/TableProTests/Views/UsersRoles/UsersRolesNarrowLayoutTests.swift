@@ -90,5 +90,7 @@ struct UsersRolesNarrowLayoutTests {
         }
         let settled: Void? = try? await waitUntil { fits() }
         #expect(settled != nil, "\(describe(splits, in: window))")
+        let list = try #require(splits.first?.arrangedSubviews.first)
+        #expect(!list.isHidden && list.frame.width > 0, "the principal list collapsed: \(describe(splits, in: window))")
     }
 }

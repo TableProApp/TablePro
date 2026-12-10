@@ -499,12 +499,67 @@ struct ToolUseBlock: Codable, Equatable, Sendable {
     }
 }
 
-enum ToolApprovalState: Codable, Equatable, Sendable {
+enum ToolApprovalState: Equatable, Sendable {
     case approved
     case pending
     case denied(reason: String)
     case rejected
     case cancelled
+}
+
+// The previous stable's synthesized form, with Reject written as a flagged `cancelled`, so that build still reads a
+// transcript this one saved (data-sync-storage.md: a storage format stays readable by the previous stable).
+extension ToolApprovalState: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case approved, pending, denied, cancelled
+    }
+
+    private enum DeniedKeys: String, CodingKey {
+        case reason
+    }
+
+    private enum CancelledKeys: String, CodingKey {
+        case rejected
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        guard container.allKeys.count == 1, let key = container.allKeys.first else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(codingPath: container.codingPath, debugDescription: "Expected one approval state")
+            )
+        }
+        switch key {
+        case .approved:
+            self = .approved
+        case .pending:
+            self = .pending
+        case .denied:
+            let fields = try container.nestedContainer(keyedBy: DeniedKeys.self, forKey: .denied)
+            self = .denied(reason: try fields.decode(String.self, forKey: .reason))
+        case .cancelled:
+            let fields = try container.nestedContainer(keyedBy: CancelledKeys.self, forKey: .cancelled)
+            self = try fields.decodeIfPresent(Bool.self, forKey: .rejected) == true ? .rejected : .cancelled
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .approved:
+            _ = container.nestedContainer(keyedBy: CancelledKeys.self, forKey: .approved)
+        case .pending:
+            _ = container.nestedContainer(keyedBy: CancelledKeys.self, forKey: .pending)
+        case .denied(let reason):
+            var fields = container.nestedContainer(keyedBy: DeniedKeys.self, forKey: .denied)
+            try fields.encode(reason, forKey: .reason)
+        case .rejected:
+            var fields = container.nestedContainer(keyedBy: CancelledKeys.self, forKey: .cancelled)
+            try fields.encode(true, forKey: .rejected)
+        case .cancelled:
+            _ = container.nestedContainer(keyedBy: CancelledKeys.self, forKey: .cancelled)
+        }
+    }
 }
 
 struct ToolResultBlock: Codable, Equatable, Sendable {
