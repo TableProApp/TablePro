@@ -696,15 +696,15 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
             <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.91.0-beta.1/TablePro-0.91.0-beta.1-x86_64.tar.xz" length="50498248" type="application/octet-stream" sparkle:edSignature="amTOAOcLb+/BkVs9Q5y6cx0zxns+Wts+dUQDxr1jy9cHtO64/ryVv05BxJGV7AjysWqC7czVqEtPUPxM38REBw=="/>
         </item>
         <item>
-            <title>0.90.0-beta.1</title>
-            <pubDate>Mon, 07 Dec 2026 16:06:26 +0000</pubDate>
+            <title>0.90.0-beta.2</title>
+            <pubDate>Thu, 10 Dec 2026 07:55:54 +0000</pubDate>
             <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
             <sparkle:channel>beta</sparkle:channel>
-            <sparkle:version>900001</sparkle:version>
-            <sparkle:shortVersionString>0.90.0-beta.1</sparkle:shortVersionString>
+            <sparkle:version>900002</sparkle:version>
+            <sparkle:shortVersionString>0.90.0-beta.2</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# What's New in TablePro 0.90.0-beta.1
+            <description sparkle:format="markdown"><![CDATA[# What's New in TablePro 0.90.0-beta.2
 
 ### Added
 
@@ -742,20 +742,23 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 
 - Approval prompts for a synced or team connection showed a password or token typed into its URL or host. ([#4858](https://github.com/TableProApp/TablePro/pull/4858))
 - The Team Library conflict sheet showed a password or token typed into a URL, host or driver field. ([#4860](https://github.com/TableProApp/TablePro/pull/4860))
+- An AWS SSM target starting with file:// made the AWS CLI read that file and send its contents to AWS. ([#4945](https://github.com/TableProApp/TablePro/pull/4945))
+- An AWS SSM target or secret ID starting with http:// made AWS CLI version 1 fetch that URL and send what it got to AWS. ([#4953](https://github.com/TableProApp/TablePro/pull/4953))
+- An AWS Secrets Manager secret ID starting with file:// made the AWS CLI read that file and send its contents to AWS. ([#4953](https://github.com/TableProApp/TablePro/pull/4953))
 
-[View release notes](https://github.com/TableProApp/TablePro/releases/tag/v0.90.0-beta.1)
+[View release notes](https://github.com/TableProApp/TablePro/releases/tag/v0.90.0-beta.2)
 ]]></description>
-            <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.90.0-beta.1/TablePro-0.90.0-beta.1-arm64.tar.xz" length="42024792" type="application/octet-stream" sparkle:edSignature="c2Wk0N44LGA3vnalu9dKMKsIen+Kc46n9i1iPYP+dU1lV8FQwl9umFlgnCHlLPqARTxaR2G7X0+uIjgW0KPrBA=="/>
+            <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.90.0-beta.2/TablePro-0.90.0-beta.2-arm64.tar.xz" length="42022188" type="application/octet-stream" sparkle:edSignature="bUZB1W2N8kQLe2Qk3piupAcM4srZPlIMYhoxG5LOKDNxH3lacs60FBspu+I/Vn8hEcEgPAONsYJZ2TcaWOa1AA=="/>
         </item>
         <item>
-            <title>0.90.0-beta.1</title>
-            <pubDate>Mon, 07 Dec 2026 16:06:26 +0000</pubDate>
+            <title>0.90.0-beta.2</title>
+            <pubDate>Thu, 10 Dec 2026 07:55:54 +0000</pubDate>
             <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
             <sparkle:channel>beta</sparkle:channel>
-            <sparkle:version>900001</sparkle:version>
-            <sparkle:shortVersionString>0.90.0-beta.1</sparkle:shortVersionString>
+            <sparkle:version>900002</sparkle:version>
+            <sparkle:shortVersionString>0.90.0-beta.2</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# What's New in TablePro 0.90.0-beta.1
+            <description sparkle:format="markdown"><![CDATA[# What's New in TablePro 0.90.0-beta.2
 
 ### Added
 
@@ -793,10 +796,13 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 
 - Approval prompts for a synced or team connection showed a password or token typed into its URL or host. ([#4858](https://github.com/TableProApp/TablePro/pull/4858))
 - The Team Library conflict sheet showed a password or token typed into a URL, host or driver field. ([#4860](https://github.com/TableProApp/TablePro/pull/4860))
+- An AWS SSM target starting with file:// made the AWS CLI read that file and send its contents to AWS. ([#4945](https://github.com/TableProApp/TablePro/pull/4945))
+- An AWS SSM target or secret ID starting with http:// made AWS CLI version 1 fetch that URL and send what it got to AWS. ([#4953](https://github.com/TableProApp/TablePro/pull/4953))
+- An AWS Secrets Manager secret ID starting with file:// made the AWS CLI read that file and send its contents to AWS. ([#4953](https://github.com/TableProApp/TablePro/pull/4953))
 
-[View release notes](https://github.com/TableProApp/TablePro/releases/tag/v0.90.0-beta.1)
+[View release notes](https://github.com/TableProApp/TablePro/releases/tag/v0.90.0-beta.2)
 ]]></description>
-            <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.90.0-beta.1/TablePro-0.90.0-beta.1-x86_64.tar.xz" length="50218788" type="application/octet-stream" sparkle:edSignature="lUSiFZ6hyGeA3D67lE4q6SXgsJNt7AP6oA9HkgRFiaOXWGFXyaRtg97Dprhrtku5+HUkcl97oDSZ5V2WoE6aCg=="/>
+            <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.90.0-beta.2/TablePro-0.90.0-beta.2-x86_64.tar.xz" length="50224744" type="application/octet-stream" sparkle:edSignature="BWdVECyJZpNkMellYkfxsf0VEOmF+WoMqdka8yux/lJDK7urpOY1B5c6FVRb2bKw3v5pccSXz3/urHTO7j9EBA=="/>
         </item>
         <item>
             <title>0.89.0</title>
@@ -907,6 +913,6 @@ The grid colors values by type, and large results, queries and startup use less 
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: nukI7Fp0B/znMDR6eK8iThsSrUMeToLxOo1GUQceJ+OC81h6FiGzvRTcysfZ2Ez1ZKLKAhHx6Sf4j/lYrQmLBw==
-length: 115358
+edSignature: ewF2uSRFxFF5kVTGweEZ6HuD9STShPyOhSYAuy/vWD+EmlFihZrcf4iQrXaO+itiTZu488ZbYRsdPrHxvdNSAQ==
+length: 116414
 -->
