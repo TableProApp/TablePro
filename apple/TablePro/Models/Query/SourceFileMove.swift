@@ -21,7 +21,7 @@ internal enum SourceFileMove {
         guard moved.standardizedFileURL.path != url.standardizedFileURL.path,
               !moved.pathComponents.contains(where: { $0 == ".Trash" || $0 == ".Trashes" }),
               FileStamp.read(moved) == stamp,
-              wasMovedSinceLastWrite(moved)
+              moved.lastPathComponent == url.lastPathComponent || wasRenamedSinceLastWrite(moved)
         else { return nil }
         return moved
     }
@@ -40,9 +40,10 @@ internal enum SourceFileMove {
         }
     }
 
-    // A rename sets a file's change time past its last write. The file a deleted symlink pointed at was not moved, and
-    // its stamp, read through the link, matches all the same.
-    nonisolated private static func wasMovedSinceLastWrite(_ url: URL) -> Bool {
+    // A file found under another name was renamed, which sets its change time past its last write, or it is the file a
+    // deleted symlink pointed at, whose stamp was read through the link and matches all the same. A file that kept its
+    // name moved with its folder, which leaves its own times alone.
+    nonisolated private static func wasRenamedSinceLastWrite(_ url: URL) -> Bool {
         var info = stat()
         guard url.withUnsafeFileSystemRepresentation({ path in path.map { stat($0, &info) == 0 } ?? false }) else {
             return false
