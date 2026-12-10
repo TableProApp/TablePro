@@ -72,6 +72,11 @@ public sealed class NewTableTab : IWorkspaceTab
 
     public async Task<bool> ConfirmCloseAsync(bool offerSave)
     {
+        if (Design is { } saving)
+        {
+            await saving.SettleAsync().ConfigureAwait(true);
+        }
+
         if (!HasUnsavedChanges || Design is not { } design)
         {
             return true;

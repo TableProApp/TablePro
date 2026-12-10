@@ -238,7 +238,7 @@ internal static class DesignDialogs
             [.. keys],
             unique.IsChecked == true,
             Primary: false,
-            abilities.PartialIndexes && condition.Length > 0 ? condition : start?.Predicate);
+            abilities.PartialIndexes ? (condition.Length > 0 ? condition : null) : start?.Predicate);
     }
 
     // Null when cancelled. Each of the table's columns ticked pairs with a column of the referenced table, the one of
@@ -288,11 +288,18 @@ internal static class DesignDialogs
         };
 
         var chosen = new Dictionary<string, string?>(StringComparer.Ordinal);
+        // The key's own column order, which its index on the referenced table follows; a column ticked later goes last.
+        var order = new List<string>();
         if (start is not null)
         {
+            // A column the draft dropped cannot be ticked again, so it leaves the key.
             for (var at = 0; at < start.Columns.Count && at < start.RefColumns.Count; at++)
             {
-                chosen[start.Columns[at]] = start.RefColumns[at];
+                if (columns.Contains(start.Columns[at]))
+                {
+                    chosen[start.Columns[at]] = start.RefColumns[at];
+                    order.Add(start.Columns[at]);
+                }
             }
         }
 
@@ -366,10 +373,13 @@ internal static class DesignDialogs
                     if (tick.IsChecked == true)
                     {
                         chosen[key] = SameColumn(referenced, key);
+                        order.Remove(key);
+                        order.Add(key);
                     }
                     else
                     {
                         chosen.Remove(key);
+                        order.Remove(key);
                     }
 
                     ShowPairs();
@@ -469,7 +479,7 @@ internal static class DesignDialogs
             return null;
         }
 
-        var ordered = columns.Where(chosen.ContainsKey).ToList();
+        var ordered = order.Where(chosen.ContainsKey).ToList();
         return new DraftForeignKey(
             name.Text.Trim(),
             ordered,

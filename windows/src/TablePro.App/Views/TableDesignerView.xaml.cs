@@ -125,6 +125,8 @@ public sealed partial class TableDesignerView : UserControl, ITableDesignView
                 NameBox.Text = design.Name;
             }
 
+            NameBox.IsEnabled = design.CanEdit;
+
             ShowColumns(design);
             ShowIndexes(design);
             ShowForeignKeys(design);
@@ -149,16 +151,12 @@ public sealed partial class TableDesignerView : UserControl, ITableDesignView
         DesignChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    // Every field turns off while a save runs, so nothing typed then is dropped unseen.
     public void ShowSaving(bool saving)
     {
         SavingRing.IsActive = saving;
         SavingRing.Visibility = Show(saving);
-        if (_design is { } design)
-        {
-            ShowFooter(design);
-        }
-
-        DesignChanged?.Invoke(this, EventArgs.Empty);
+        ShowDesign();
     }
 
     public Task<bool> ConfirmSaveAsync(DesignerPlan plan) => DesignDialogs.ConfirmSaveAsync(_owner(), Title(), plan);
@@ -175,7 +173,7 @@ public sealed partial class TableDesignerView : UserControl, ITableDesignView
     // A guard that found the table changed since it was read says so in the designer's words.
     public Task ShowSaveFailedAsync(CoreError failure, bool incomplete)
     {
-        var message = failure.Code == "driver.row_guard_failed"
+        var message = failure.Codes.Contains(TableDesign.TableChangedCode)
             ? Strings.Get("DesignTableChanged")
             : Strings.Error(failure);
         return RowEditDialogs.ShowSaveFailedAsync(_owner(), message, incomplete, "DesignSaveUnknown");

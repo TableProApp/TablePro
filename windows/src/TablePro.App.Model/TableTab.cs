@@ -940,6 +940,11 @@ public sealed class TableTab : IWorkspaceTab
     {
         // A save in flight is waited for, never asked about halfway; what it left pending is asked about after.
         await _save.ConfigureAwait(true);
+        if (_design is { } design)
+        {
+            await design.SettleAsync().ConfigureAwait(true);
+        }
+
         // An open edit the grid cannot keep holds the close back while it shows why.
         if (!_view.CommitOpenEdit())
         {

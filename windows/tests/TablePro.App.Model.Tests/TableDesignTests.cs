@@ -267,6 +267,95 @@ public sealed class TableDesignTests
         Assert.Equal("42", designer.Planned.Options!.NextAutoIncrementText);
     }
 
+    [Fact]
+    public async Task ATableChangedBeforeTheSaveIsReadAgainOnDiscard()
+    {
+        var designer = new FakeTableDesigner(People())
+        {
+            Outcome = new TableSaveOutcome.Failed(Error(TableDesign.TableChangedCode)),
+        };
+        var (design, _, _) = await OpenAsync(designer);
+        design.SetColumnName(design.Columns[1], "title");
+
+        Assert.False(await design.SaveAsync(TestContext.Current.CancellationToken));
+        Assert.True(design.IsStale);
+
+        await design.DiscardAsync();
+
+        Assert.Equal(2, designer.Opens);
+        Assert.False(design.IsStale);
+        Assert.Equal("name", design.Columns[1].Current.Name);
+    }
+
+    [Fact]
+    public async Task ASaveWhoseTableCannotBeReadAgainHoldsTheNextSave()
+    {
+        var designer = new FakeTableDesigner(People());
+        var (design, _, _) = await OpenAsync(designer);
+        design.SetColumnName(design.Columns[1], "title");
+        designer.OpenFailure = Error("driver.connection_lost");
+
+        Assert.True(await design.SaveAsync(TestContext.Current.CancellationToken));
+
+        Assert.True(design.SaveWaits);
+        Assert.False(design.CanSave);
+        Assert.Equal(1, designer.Runs);
+    }
+
+    [Fact]
+    public async Task ACreatedTableTakesNoMoreEditsOrSaves()
+    {
+        var fresh = new FakeTableDesigner(new TableDraft(null, string.Empty, [], [], [], null), newTable: true);
+        var (design, _, _) = await OpenAsync(fresh);
+        design.SetName("gadgets");
+        design.AddColumn();
+
+        Assert.True(await design.SaveAsync(TestContext.Current.CancellationToken));
+        Assert.True(await design.SaveAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(1, fresh.Runs);
+        Assert.False(design.CanEdit);
+        Assert.False(design.CanSave);
+        Assert.Null(design.AddColumn());
+    }
+
+    [Fact]
+    public async Task ASecondSaveWhileOneRunsDoesNothingAndAClosingTabWaitsForIt()
+    {
+        var running = new TaskCompletionSource<TableSaveOutcome>();
+        var designer = new FakeTableDesigner(People()) { Running = running.Task };
+        var (design, _, _) = await OpenAsync(designer);
+        design.SetColumnName(design.Columns[1], "title");
+
+        var first = design.SaveAsync(TestContext.Current.CancellationToken);
+        var second = await design.SaveAsync(TestContext.Current.CancellationToken);
+        var settled = design.SettleAsync();
+
+        Assert.False(second);
+        Assert.False(settled.IsCompleted);
+        running.SetResult(TableSaveOutcome.Done.Instance);
+        await settled;
+        Assert.True(await first);
+        Assert.Equal(1, designer.Runs);
+    }
+
+    [Fact]
+    public async Task ADisposedDesignIgnoresTheSaveThatOutlivedIt()
+    {
+        var running = new TaskCompletionSource<TableSaveOutcome>();
+        var designer = new FakeTableDesigner(People()) { Running = running.Task };
+        var (design, _, view) = await OpenAsync(designer);
+        design.SetColumnName(design.Columns[1], "title");
+
+        var saving = design.SaveAsync(TestContext.Current.CancellationToken);
+        design.Dispose();
+        running.SetResult(new TableSaveOutcome.Failed(Error("driver.server")));
+
+        Assert.False(await saving);
+        Assert.Null(view.Failure);
+        Assert.Equal(1, designer.Opens);
+    }
+
     private static TableDraft People() => new(
         null,
         "people",
@@ -286,7 +375,9 @@ public sealed class TableDesignTests
         designer ??= new FakeTableDesigner(People());
         var view = new FakeDesignView();
         var design = await TableDesign.OpenAsync(
-            _ => Task.FromResult<ITableDesigner>(designer.Open()),
+            _ => designer.OpenFailure is { } failure
+                ? Task.FromException<ITableDesigner>(new TableProException(failure))
+                : Task.FromResult<ITableDesigner>(designer.Open()),
             view,
             TestContext.Current.CancellationToken);
         return (design, designer, view);
@@ -307,6 +398,12 @@ internal sealed class FakeTableDesigner(TableDraft start, bool newTable = false)
     public bool TableOptions { get; set; }
 
     public TableSaveOutcome Outcome { get; set; } = TableSaveOutcome.Done.Instance;
+
+    // A run that ends when the test says, with the outcome it is given.
+    public Task<TableSaveOutcome>? Running { get; set; }
+
+    // Set, every later open of the table fails with it.
+    public CoreError? OpenFailure { get; set; }
 
     public TableDraft Planned { get; private set; } = start;
 
@@ -357,10 +454,11 @@ internal sealed class FakeTableDesigner(TableDraft start, bool newTable = false)
             false);
     }
 
-    public Task<TableSaveOutcome> RunAsync(DesignerPlan plan, bool confirmed, CancellationToken cancellationToken)
+    public async Task<TableSaveOutcome> RunAsync(DesignerPlan plan, bool confirmed, CancellationToken cancellationToken)
     {
         Runs++;
-        if (Outcome is TableSaveOutcome.Done)
+        var outcome = Running is { } running ? await running.ConfigureAwait(true) : Outcome;
+        if (outcome is TableSaveOutcome.Done)
         {
             _start = Planned with
             {
@@ -368,7 +466,7 @@ internal sealed class FakeTableDesigner(TableDraft start, bool newTable = false)
             };
         }
 
-        return Task.FromResult(Outcome);
+        return outcome;
     }
 
     public Task<IReadOnlyList<CharacterSet>> CharacterSetsAsync(CancellationToken cancellationToken) =>

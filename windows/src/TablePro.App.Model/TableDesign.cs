@@ -171,6 +171,8 @@ public sealed class TableDesign : IDisposable
     private ITableDesigner _designer;
     private TableDraft _start;
     private int _reading;
+    private Task<bool>? _saving;
+    private bool _disposed;
 
     private TableDesign(Func<CancellationToken, Task<ITableDesigner>> open, ITableDesignView view, ITableDesigner designer)
     {
@@ -214,17 +216,21 @@ public sealed class TableDesign : IDisposable
     // The last save may have landed, so a plan against the old definition waits for Discard to read it again.
     public bool SaveWaits { get; private set; }
 
+    // A save's guard found the table changed since it was read, so Discard reads it again.
+    public bool IsStale { get; private set; }
+
     public bool HasChanges => Plan.HasChanges || SaveWaits;
 
     public long PendingCount => Plan.Operations;
 
-    public bool CanSave => Plan.HasChanges && !IsSaving && !SaveWaits;
+    public bool CanSave => Plan.HasChanges && CanEdit && !SaveWaits;
 
-    public bool CanDiscard => HasChanges && !IsSaving;
+    public bool CanDiscard => HasChanges && CanEdit;
 
-    public bool CanPreview => Plan.HasChanges && !IsSaving;
+    public bool CanPreview => Plan.HasChanges && CanEdit;
 
-    public bool CanEdit => !IsSaving;
+    // A created table's tab takes this one's place, so its draft takes no more edits.
+    public bool CanEdit => !IsSaving && CreatedTable is null && !_disposed;
 
     // The table a new draft created, once its save landed; the workspace opens it in its place.
     public string? CreatedTable { get; private set; }
@@ -251,7 +257,7 @@ public sealed class TableDesign : IDisposable
     // The server's character sets, read apart from the definition; a failure leaves the pickers out.
     public async Task LoadCharacterSetsAsync(CancellationToken cancellationToken)
     {
-        if (!Abilities.CharacterSets || CharacterSets.Count > 0)
+        if (_disposed || !Abilities.CharacterSets || CharacterSets.Count > 0)
         {
             return;
         }
@@ -265,7 +271,10 @@ public sealed class TableDesign : IDisposable
             CharacterSets = [];
         }
 
-        _view.ShowDesign();
+        if (!_disposed)
+        {
+            _view.ShowDesign();
+        }
     }
 
     public TableDraft Draft() => new(
@@ -658,7 +667,7 @@ public sealed class TableDesign : IDisposable
             return;
         }
 
-        if (SaveWaits && !IsNewTable)
+        if ((SaveWaits || IsStale) && !IsNewTable)
         {
             await ReloadAsync().ConfigureAwait(true);
             return;
@@ -677,14 +686,12 @@ public sealed class TableDesign : IDisposable
         _view.ShowDesign();
     }
 
-    // Reads the table as the server defines it now, dropping the draft.
-    public async Task ReloadAsync()
-    {
-        if (IsSaving || IsNewTable)
-        {
-            return;
-        }
+    // Reads the table as the server defines it now, dropping the draft. False when it could not be read.
+    public Task<bool> ReloadAsync() =>
+        IsSaving || IsNewTable || _disposed ? Task.FromResult(false) : ReadAgainAsync();
 
+    private async Task<bool> ReadAgainAsync()
+    {
         var reading = ++_reading;
         ITableDesigner designer;
         try
@@ -693,15 +700,24 @@ public sealed class TableDesign : IDisposable
         }
         catch (TableProException exception)
         {
-            Failure = exception.Error;
-            _view.ShowDesign();
-            return;
+            if (!_disposed)
+            {
+                Failure = exception.Error;
+                _view.ShowDesign();
+            }
+
+            return false;
+        }
+        catch (Exception exception) when (exception is ObjectDisposedException or OperationCanceledException)
+        {
+            // The tab let go of its session while the table was read.
+            return false;
         }
 
-        if (reading != _reading)
+        if (reading != _reading || _disposed)
         {
             designer.Dispose();
-            return;
+            return false;
         }
 
         _designer.Dispose();
@@ -709,10 +725,12 @@ public sealed class TableDesign : IDisposable
         _start = designer.StartingDraft();
         Name = _start.Name;
         SaveWaits = false;
+        IsStale = false;
         var sets = CharacterSets;
         Reset();
         CharacterSets = sets;
         _view.ShowDesign();
+        return true;
     }
 
     public DesignerPlan PlanNow()
@@ -722,11 +740,37 @@ public sealed class TableDesign : IDisposable
     }
 
     // True once the change landed. A draft that cannot be saved says why; the gate's question comes before the run.
-    public async Task<bool> SaveAsync(CancellationToken cancellationToken = default)
+    public Task<bool> SaveAsync(CancellationToken cancellationToken = default)
     {
-        if (IsSaving)
+        if (_saving is { IsCompleted: false })
+        {
+            return Task.FromResult(false);
+        }
+
+        var saving = SaveOnceAsync(cancellationToken);
+        _saving = saving;
+        return saving;
+    }
+
+    // A close waits for a save in flight, so what it left is asked about after, never disposed of halfway.
+    public async Task SettleAsync()
+    {
+        if (_saving is { } saving)
+        {
+            await saving.ConfigureAwait(true);
+        }
+    }
+
+    private async Task<bool> SaveOnceAsync(CancellationToken cancellationToken)
+    {
+        if (IsSaving || _disposed)
         {
             return false;
+        }
+
+        if (CreatedTable is not null)
+        {
+            return true;
         }
 
         if (SaveWaits)
@@ -767,9 +811,15 @@ public sealed class TableDesign : IDisposable
         IsSaving = true;
         _view.ShowSaving(true);
         TableSaveOutcome outcome;
+        var readAgain = false;
         try
         {
             outcome = await _designer.RunAsync(plan, confirmed: true, cancellationToken).ConfigureAwait(true);
+            // Still busy while the table is read again, so nothing typed meanwhile is dropped by the read.
+            if (outcome is TableSaveOutcome.Done && !IsNewTable && !_disposed)
+            {
+                readAgain = await ReadAgainAsync().ConfigureAwait(true);
+            }
         }
         catch (TableProException exception)
         {
@@ -779,15 +829,29 @@ public sealed class TableDesign : IDisposable
         {
             outcome = new TableSaveOutcome.Unknown(Cancelled);
         }
+        catch (ObjectDisposedException)
+        {
+            // The tab closed under the save; nothing is left to show what it did.
+            return false;
+        }
         finally
         {
             IsSaving = false;
-            _view.ShowSaving(false);
+            if (!_disposed)
+            {
+                _view.ShowSaving(false);
+            }
+        }
+
+        if (_disposed)
+        {
+            return outcome is TableSaveOutcome.Done;
         }
 
         switch (outcome)
         {
             case TableSaveOutcome.Failed failed:
+                IsStale = failed.Error.Codes.Contains(TableChangedCode);
                 Refresh();
                 await _view.ShowSaveFailedAsync(failed.Error, incomplete: false).ConfigureAwait(true);
                 return false;
@@ -805,11 +869,24 @@ public sealed class TableDesign : IDisposable
             return true;
         }
 
-        await ReloadAsync().ConfigureAwait(true);
+        // The plan's statements ran, so a draft left against the old definition would run them again.
+        if (!readAgain)
+        {
+            SaveWaits = true;
+            Refresh();
+        }
+
         return true;
     }
 
-    public void Dispose() => _designer.Dispose();
+    public void Dispose()
+    {
+        _disposed = true;
+        _designer.Dispose();
+    }
+
+    // The code a save's guard fails with when the table changed after it was read.
+    public const string TableChangedCode = "driver.row_guard_failed";
 
     private static readonly CoreError Cancelled = new("cancelled", ["cancelled"], "The save was stopped.", null, null);
 
@@ -867,6 +944,11 @@ public sealed class TableDesign : IDisposable
     // Every edit asks the core again, since what a column may change follows its type and the key it is in.
     private void Refresh(bool show = true)
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         var draft = Draft();
         try
         {
