@@ -82,7 +82,9 @@ impl EditorSession for HanaEditorSession {
                         .await
                         == SinkFlow::Continue
                     {
-                        let _ = sink.accept(ResultEvent::Rows(query.rows)).await;
+                        let _ = sink
+                            .accept(ResultEvent::Rows(tablepro_core::ResultBatch::from_rows(query.rows)))
+                            .await;
                         let _ = sink
                             .accept(ResultEvent::ResultSetFinished {
                                 retained,

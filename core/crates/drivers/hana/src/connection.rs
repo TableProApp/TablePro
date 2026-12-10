@@ -240,6 +240,18 @@ impl Connection for HanaConnection {
             .into_query_result())
     }
 
+    // The client reads a result whole before handing it over, so the bounded read is held and then sent.
+    async fn stream_bound(
+        &self,
+        statement: &Statement,
+        limit: RowLimit,
+        sink: &mut dyn tablepro_core::ResultSink,
+        options: CallOptions,
+    ) -> Result<(), DriverError> {
+        let result = self.query_bound(statement, limit, options).await?;
+        tablepro_core::send_query_result(result, sink).await
+    }
+
     async fn count_rows(&self, statement: &Statement, options: CallOptions) -> Result<u64, DriverError> {
         let result = self.execute(statement.sql(), 1, &options).await?;
         let row = result
