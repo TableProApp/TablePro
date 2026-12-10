@@ -169,7 +169,11 @@ enum TunnelCommandBuilder {
         case .awsSSM:
             // A `,` in the host would add keys to the `--parameters` shorthand.
             usesHost = true
-            flagCheckedFields = [(trimmed(config.awsTarget), String(localized: "Target"))]
+            let target = trimmed(config.awsTarget)
+            if AWSCLIParameter.isLoadedFromFileOrURL(target) {
+                throw TunnelCommandRefusal.loadedTarget(target)
+            }
+            flagCheckedFields = [(target, String(localized: "Target"))]
         }
         if usesHost, !TunnelCommandLine.isSubstitutableHost(remoteHost) {
             throw TunnelCommandRefusal.hostNotAllowed(remoteHost)
@@ -228,6 +232,11 @@ enum TunnelCommandBuilder {
         if target.isEmpty {
             issues.append(String(localized: "An SSM target is required, such as i-0123456789abcdef0"))
         }
+        if AWSCLIParameter.isLoadedFromFileOrURL(target) {
+            issues.append(String(
+                localized: "A target cannot start with file://, fileb://, http:// or https://, which the AWS CLI reads as a file or URL"
+            ))
+        }
         for (value, label) in [
             (target, String(localized: "Target")),
             (trimmed(config.awsProfile), String(localized: "Profile")),
@@ -261,6 +270,7 @@ enum TunnelCommandBuilder {
 enum TunnelCommandRefusal: Error, LocalizedError, Equatable {
     case hostNotAllowed(String)
     case flagLikeValue(String)
+    case loadedTarget(String)
 
     var errorDescription: String? {
         switch self {
@@ -271,6 +281,11 @@ enum TunnelCommandRefusal: Error, LocalizedError, Equatable {
             )
         case .flagLikeValue(let label):
             return String(format: String(localized: "%@ cannot start with a dash or contain spaces"), label)
+        case .loadedTarget(let target):
+            return String(
+                format: String(localized: "The tunnel was not started: the AWS CLI would read the SSM target %@ from a file or URL."),
+                ShellQuoting.displayWord(target)
+            )
         }
     }
 }
