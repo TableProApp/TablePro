@@ -7,6 +7,7 @@ import AppKit
 import Foundation
 import SwiftUI
 @testable import TablePro
+import TableProUIModels
 @testable import TableProUtilities
 import Testing
 

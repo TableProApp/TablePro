@@ -7,6 +7,7 @@ import AppKit
 import Foundation
 import SwiftUI
 @testable import TablePro
+import TableProUIModels
 @testable import TableProUtilities
 import Testing
 
@@ -405,7 +406,7 @@ struct SourceFileDiskChangeHandlingTests {
         let trashed = harness.coordinator.trashLinkedFavorite(favorite)
 
         #expect(!trashed)
-        #expect(reportedTitles == [String(localized: "Couldn't Move File to Trash")])
+        #expect(reportedTitles == [String(localized: "Couldn't Move the File to the Trash")])
         #expect(FileManager.default.fileExists(atPath: url.path))
     }
 }

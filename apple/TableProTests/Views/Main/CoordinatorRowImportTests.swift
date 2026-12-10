@@ -8,6 +8,7 @@ import Foundation
 import Testing
 
 @testable import TablePro
+import TableProUIModels
 
 @MainActor
 struct CoordinatorRowImportTests {

@@ -4,6 +4,7 @@
 //
 
 @testable import TablePro
+import TableProUIModels
 import Testing
 
 struct QueryFailureTests {

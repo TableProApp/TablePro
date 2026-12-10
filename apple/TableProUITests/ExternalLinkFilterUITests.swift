@@ -21,7 +21,10 @@ final class ExternalLinkFilterUITests: UITestCase {
         let alert = app.dialogs.firstMatch.exists ? app.dialogs.firstMatch : app.sheets.firstMatch
         let shownFilter = alert.textViews.matching(NSPredicate(format: "value CONTAINS %@", condition)).firstMatch
         XCTAssertTrue(shownFilter.waitToExist(timeout: 5), "The alert must show the whole filter")
-        XCTAssertFalse(alert.buttons["Always Allow"].exists, "A link with a filter must not offer Always Allow")
+        XCTAssertFalse(
+            alert.checkBoxes["Always allow links to this server"].exists,
+            "A link with a filter must not offer to always allow the server"
+        )
 
         alert.buttons["Cancel"].click()
         XCTAssertTrue(waitForPredicate(timeout: 5) { !alert.exists }, "Cancel must close the alert")

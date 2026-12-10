@@ -35,6 +35,32 @@ struct ConnectionRecoveryBarTests {
         }
     }
 
+    // A session change reaches views through connectionStatusChanged, not objectWillChange, so the notice reads the
+    // redial into its target; reading the session in the view left an empty accessory while the loop redialed.
+    @Test("The connection notices follow the session's redial")
+    func noticesFollowTheRedial() {
+        let connection = TestFixtures.makeConnection(name: "Production")
+        let manager = DatabaseManager()
+        var session = ConnectionSession(connection: connection, driver: MockDatabaseDriver(connection: connection))
+        session.recovery = ConnectionRecoveryProgress(attempt: 2, cause: nil)
+        manager.setSession(session, for: connection.id)
+        let controller = ConnectionNoticesController()
+        controller.manager = manager
+        var shown: [Bool] = []
+        controller.onVisibilityChange = { shown.append($0) }
+        controller.target.connectionId = connection.id
+
+        controller.refreshVisibility()
+        #expect(controller.target.recovery?.title == "Reconnecting to Production (2 of 10)")
+        #expect(shown.last == true)
+
+        session.recovery = nil
+        manager.setSession(session, for: connection.id)
+        controller.refreshVisibility()
+        #expect(controller.target.recovery == nil)
+        #expect(shown.last == false)
+    }
+
     /// The pane drew a plug for a lost session while the rail drew the failed-connect triangle in
     /// red for the same state; both now take the presentation's shapes.
     @Test("The unavailable pane draws the presentation's shapes in outline")

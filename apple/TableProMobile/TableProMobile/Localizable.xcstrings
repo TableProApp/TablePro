@@ -46,7 +46,33 @@
     },
     "“%@” is a name the database keeps for itself. Choose another name." : {
       "extractionState" : "manual",
-      "generatesSymbol" : false
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”은(는) 데이터베이스가 예약한 이름입니다. 다른 이름을 선택하세요."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” là tên cơ sở dữ liệu dành riêng cho chính nó. Hãy chọn tên khác."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 是数据库保留的名称。请选择其他名称。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」是資料庫保留的名稱。請選擇其他名稱。"
+          }
+        }
+      }
     },
     "“%@” is a reserved theme identifier." : {
       "extractionState" : "manual",
@@ -109,7 +135,32 @@
       }
     },
     "“%@” is not a Cloudflare D1 database name or UUID" : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”은(는) Cloudflare D1 데이터베이스 이름이나 UUID가 아닙니다"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” không phải là tên hoặc UUID của cơ sở dữ liệu Cloudflare D1"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 不是 Cloudflare D1 数据库名称或 UUID"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」不是 Cloudflare D1 資料庫名稱或 UUID"
+          }
+        }
+      }
     },
     "“%@” is not a file." : {
       "extractionState" : "manual",
@@ -326,7 +377,33 @@
     },
     "“%@” is not an AWS region" : {
       "extractionState" : "manual",
-      "generatesSymbol" : false
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”은(는) AWS 리전이 아닙니다"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” không phải là vùng AWS"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 不是 AWS 区域"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」不是 AWS 區域"
+          }
+        }
+      }
     },
     "“%@” is not on any connection." : {
       "localizations" : {
@@ -5034,7 +5111,32 @@
       }
     },
     "Authentication failed for user “%1$@” against database “%2$@”. Check the username, password, and Auth Database in the connection settings." : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "데이터베이스 “%2$@”에서 사용자 “%1$@”의 인증에 실패했습니다. 연결 설정에서 사용자 이름, 암호, Auth Database를 확인하세요."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xác thực thất bại cho người dùng “%1$@” trên cơ sở dữ liệu “%2$@”. Hãy kiểm tra tên người dùng, mật khẩu và Auth Database trong cài đặt kết nối."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用户“%1$@”在数据库“%2$@”上认证失败。请检查连接设置中的用户名、密码和 Auth Database。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用者「%1$@」在資料庫「%2$@」上驗證失敗。請檢查連線設定中的使用者名稱、密碼和 Auth Database。"
+          }
+        }
+      }
     },
     "Authentication failed. Check your API token and Account ID." : {
 
@@ -7022,7 +7124,32 @@
 
     },
     "ClickHouse returned no definition for view “%@”." : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClickHouse가 뷰 “%@”의 정의를 반환하지 않았습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClickHouse không trả về định nghĩa cho view “%@”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClickHouse 没有返回视图“%@”的定义。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClickHouse 沒有傳回檢視表「%@」的定義。"
+          }
+        }
+      }
     },
     "Client certificate" : {
       "localizations" : {
@@ -8647,7 +8774,33 @@
     },
     "Could not attach “%@”: %@" : {
       "extractionState" : "manual",
-      "generatesSymbol" : false
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”을(를) 연결할 수 없습니다: %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể gắn “%@”: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法附加“%@”：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法附加「%@」：%@"
+          }
+        }
+      }
     },
     "Could not build an INSERT for %@" : {
 
@@ -10317,10 +10470,60 @@
       }
     },
     "Database “%@” not found" : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "데이터베이스 “%@”을(를) 찾을 수 없음"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không tìm thấy cơ sở dữ liệu “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到数据库“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到資料庫「%@」"
+          }
+        }
+      }
     },
     "Database “%@” not found in account" : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계정에서 데이터베이스 “%@”을(를) 찾을 수 없음"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không tìm thấy cơ sở dữ liệu “%@” trong tài khoản"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在账户中找不到数据库“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在帳號中找不到資料庫「%@」"
+          }
+        }
+      }
     },
     "Database & Storage" : {
       "extractionState" : "manual",
@@ -18566,7 +18769,33 @@
     },
     "More than one attached database is named “%@”." : {
       "extractionState" : "manual",
-      "generatesSymbol" : false
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이름이 “%@”인 연결된 데이터베이스가 여러 개입니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Có nhiều cơ sở dữ liệu được gắn kèm cùng tên “%@”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有多个附加的数据库名为“%@”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有多個附加的資料庫名為「%@」。"
+          }
+        }
+      }
     },
     "More than one document has this _id, so it cannot be edited here." : {
 
@@ -21313,7 +21542,32 @@
 
     },
     "Oracle returned no definition for view “%@”." : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle이 뷰 “%@”의 정의를 반환하지 않았습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle không trả về định nghĩa cho view “%@”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 没有返回视图“%@”的定义。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 沒有傳回檢視表「%@」的定義。"
+          }
+        }
+      }
     },
     "Oracle returned no plan for this statement." : {
       "extractionState" : "manual",
@@ -29443,7 +29697,33 @@
     },
     "TablePro could not look up “%@” in DNS to find the AWS endpoint it points to. Check the network and try again." : {
       "extractionState" : "manual",
-      "generatesSymbol" : false
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro가 DNS에서 “%@”을(를) 조회해 가리키는 AWS 엔드포인트를 찾을 수 없었습니다. 네트워크를 확인하고 다시 시도하세요."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro không tra cứu được “%@” trong DNS để tìm điểm cuối AWS mà nó trỏ tới. Hãy kiểm tra mạng và thử lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro 无法在 DNS 中查找“%@”以找到它指向的 AWS 端点。请检查网络后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro 無法在 DNS 中查詢「%@」以找到它指向的 AWS 端點。請檢查網路後再試一次。"
+          }
+        }
+      }
     },
     "TablePro could not reach MotherDuck. Check the network connection, then connect again." : {
       "extractionState" : "manual",
@@ -30350,11 +30630,63 @@
     },
     "The attached database “%@” has no file." : {
       "extractionState" : "manual",
-      "generatesSymbol" : false
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결된 데이터베이스 “%@”에 파일이 없습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cơ sở dữ liệu được gắn kèm “%@” không có tệp."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附加的数据库“%@”没有文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附加的資料庫「%@」沒有檔案。"
+          }
+        }
+      }
     },
     "The attached file “%@” has no name." : {
       "extractionState" : "manual",
-      "generatesSymbol" : false
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결된 파일 “%@”에 이름이 없습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tệp được gắn kèm “%@” không có tên."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附加的文件“%@”没有名称。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附加的檔案「%@」沒有名稱。"
+          }
+        }
+      }
     },
     "The AWS SSO sign-in timed out before it was approved." : {
       "extractionState" : "manual",
@@ -32358,7 +32690,33 @@
     },
     "The RDS Endpoint “%1$@” is not the database at “%2$@”, where the connection goes. Clear the RDS Endpoint unless you connect through a port forward." : {
       "extractionState" : "manual",
-      "generatesSymbol" : false
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RDS 엔드포인트 “%1$@”은(는) 연결이 향하는 “%2$@”의 데이터베이스가 아닙니다. 포트 포워딩을 통해 연결하는 경우가 아니라면 RDS 엔드포인트를 지우세요."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Điểm cuối RDS “%1$@” không phải là cơ sở dữ liệu tại “%2$@”, nơi kết nối đi tới. Hãy xoá Điểm cuối RDS trừ khi bạn kết nối qua chuyển tiếp cổng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RDS 端点“%1$@”不是连接所指向的“%2$@”上的数据库。除非你通过端口转发连接，否则请清除 RDS 端点。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RDS 端點「%1$@」不是連線所指向的「%2$@」上的資料庫。除非你透過連接埠轉送連線，否則請清除 RDS 端點。"
+          }
+        }
+      }
     },
     "the reference “%@” is inside itself" : {
       "extractionState" : "manual",
