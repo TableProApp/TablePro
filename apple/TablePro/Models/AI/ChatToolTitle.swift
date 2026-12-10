@@ -212,13 +212,18 @@ internal struct ChatToolTargetRow: Equatable, Sendable {
 
     private static let shownElsewhere: Set<String> = ["query", "database", "schema"]
 
+    // A nested value is shown as compact JSON, so the card hides nothing the tool will receive.
     private static func scalarText(_ value: JsonValue) -> String? {
         switch value {
-        case .string(let text): text
-        case .int(let number): String(number)
-        case .double(let number): String(number)
-        case .bool(let flag): flag ? "true" : "false"
-        default: nil
+        case .string(let text): return text
+        case .int(let number): return String(number)
+        case .double(let number): return String(number)
+        case .bool(let flag): return flag ? "true" : "false"
+        case .null: return "null"
+        case .array, .object:
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            return (try? encoder.encode(value)).flatMap { String(data: $0, encoding: .utf8) }
         }
     }
 

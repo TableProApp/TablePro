@@ -88,8 +88,7 @@ struct AIChatWalkthroughBlockView: View {
             layout: walkthrough.diffStyle == .split ? .split : .unified
         )
         .accessibilityLabel(String(localized: "Suggested change"))
-        // Both layouts draw the capped pairs, so the pairs left out are what the footer counts.
-        truncationFooter(hidden: presentation.hiddenLines(for: .split))
+        truncationFooter(hidden: presentation.hiddenLinesDrawnFromPairs(for: walkthrough.diffStyle))
     }
 
     private func stepList(_ steps: [SqlWalkthroughStep], presentation: SqlWalkthroughPresentation) -> some View {

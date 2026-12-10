@@ -118,5 +118,10 @@ struct ChatToolTitleTests {
         #expect(rows.map { $0.label } == ["confirmation_phrase", "max_rows", "timeout_seconds"])
         #expect(rows.map { $0.value } == ["I understand", "100", "30"])
         #expect(ChatToolTargetRow.argumentRows(.null).isEmpty)
+
+        let nested = ChatToolTargetRow.argumentRows(.object([
+            "query": .string("SELECT $1"), "parameters": .array([.int(1), .string("a")])
+        ]))
+        #expect(nested.map { $0.value } == ["[1,\"a\"]"])
     }
 }

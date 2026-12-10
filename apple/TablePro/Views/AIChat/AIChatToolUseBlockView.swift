@@ -179,7 +179,8 @@ struct AIChatToolUseBlockView: View {
     // An explicit Run pre-clears the gate, whose dialog names only the connection, so the card names where the call
     // runs: the scope resolved when the card was drawn, which the call is bound to.
     private var targetRows: [ChatToolTargetRow] {
-        if let sessionId, let shown = ToolApprovalCenter.shared.shownScope(sessionId: sessionId, toolUseId: block.id) {
+        // The resolved scope is held only while the call waits; after the answer the card shows what the call named.
+        if isPending, let sessionId, let shown = ToolApprovalCenter.shared.shownScope(sessionId: sessionId, toolUseId: block.id) {
             return ChatToolTargetRow.rows(connection: connectionName, database: shown.namedDatabase, schema: shown.schema)
         }
         var database: String?
