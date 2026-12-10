@@ -577,18 +577,28 @@ extension DataGridViewController {
         let heading = editorHeading(for: cell)
         let subtitle = valueWindowSubtitle(for: cell)
         let session = isEditable ? hexEditSession(for: cell, current: current) : nil
+        // What the hex holds now, so a window opened after an edit shows the edited picture.
+        let currentImage: (CellImageValue) -> CellImageValue = { image in
+            guard let session, let raw = BlobFormattingService.shared.parseHex(session.draft),
+                  let data = raw.data(using: .isoLatin1), let format = CellImageSniffer.format(of: data) else { return image }
+            return CellImageValue(data: data, format: format)
+        }
+        let openImageWindow: (CellImageValue, Bool) -> NSWindow? = { image, ordersFront in
+            let shown = currentImage(image)
+            return CellImageWindowController.open(
+                data: shown.data,
+                format: shown.format,
+                sourceKind: .hex,
+                columnName: name,
+                subtitle: subtitle,
+                ordersFront: ordersFront
+            ).window
+        }
         // Only a picture has a window; the window is a viewer, so an edit stages before it opens.
         let detach: (() -> NSWindow?)? = image.map { image in
             {
                 if let session, !session.holdsUnstageableDraft { session.commit() }
-                return CellImageWindowController.open(
-                    data: image.data,
-                    format: image.format,
-                    sourceKind: .hex,
-                    columnName: name,
-                    subtitle: subtitle,
-                    ordersFront: false
-                ).window
+                return openImageWindow(image, false)
             }
         }
         presentTypedPopover(for: cell, edits: session != nil, session: session, detach: detach) { dismiss in
@@ -600,14 +610,9 @@ extension DataGridViewController {
                 onDismiss: dismiss,
                 onOpenInWindow: image.map { image in
                     {
+                        let window = openImageWindow(image, false)
                         dismiss()
-                        CellImageWindowController.open(
-                            data: image.data,
-                            format: image.format,
-                            sourceKind: .hex,
-                            columnName: name,
-                            subtitle: subtitle
-                        )
+                        window?.makeKeyAndOrderFront(nil)
                     }
                 }
             )

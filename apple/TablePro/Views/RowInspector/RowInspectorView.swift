@@ -179,10 +179,7 @@ internal struct RowInspectorView: View {
         let session = isEditable ? InspectorPopOutSession(editState: state.editState, columnIndex: field.columnIndex) : nil
 
         let subtitle = Self.windowSubtitle(for: context.subject)
-        let geometryMode = AppStorageEnvironment.shared.defaults.string(
-            forKey: PreferenceKeys.rowInspectorGeometryFieldMode.name
-        )
-        switch InspectorPopOutWindow.resolve(for: kind, geometryShowsMap: geometryMode != "text") {
+        switch InspectorPopOutWindow.resolve(for: kind, geometryShowsMap: Self.geometryShowsMap(text, kind: kind)) {
         case .map(let source):
             GeometryMapWindowController.open(text: text, source: source, columnName: field.columnName, subtitle: subtitle)
         case .image(let format):
@@ -225,6 +222,17 @@ internal struct RowInspectorView: View {
         }
     }
 
+    // The field shows its map for a value that draws and its Text segment otherwise; a value too large to read here
+    // opens on the map window, which reads it off the main thread.
+    static func geometryShowsMap(_ text: String, kind: FieldEditorKind) -> Bool {
+        guard case .geometry(let descriptor) = kind else { return false }
+        guard GeometryFieldPreview.readsSynchronously(text) else { return true }
+        if case .drawable = GeometryFieldPreview.make(text: text, source: descriptor.source, state: .value(text)) {
+            return true
+        }
+        return false
+    }
+
     static func windowSubtitle(for subject: InspectorSubject) -> String? {
         switch subject {
         case .tableRow(let table, let position):
@@ -247,7 +255,8 @@ internal enum InspectorPopOutWindow: Equatable {
     case text
 
     internal static func resolve(for kind: FieldEditorKind, geometryShowsMap: Bool = false) -> InspectorPopOutWindow {
-        if case .geometry(let descriptor) = kind, geometryShowsMap {
+        // No text window edits bytes: it would write WKB back as text, so a binary geometry opens its map, read-only.
+        if case .geometry(let descriptor) = kind, geometryShowsMap || descriptor.textEditor == .hex {
             return .map(descriptor.source)
         }
         switch kind {

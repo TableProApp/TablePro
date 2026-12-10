@@ -40,6 +40,8 @@ enum SetValueEditor: Equatable {
 
     static func resolve(for columnType: ColumnType?, enumValues: [String]) -> SetValueEditor {
         guard let columnType else { return .text }
+        // An array takes a literal, which only text spells.
+        if case .array = columnType { return .text }
         if columnType.isBooleanType { return .options(["true", "false"]) }
         if !enumValues.isEmpty, !columnType.isSetType { return .options(enumValues) }
         if columnType.isDateType { return .date(columnType) }
@@ -190,14 +192,22 @@ struct SetValueSheet: View {
                 .labelsHidden()
                 .accessibilityIdentifier("set-value-text")
         case .date(let columnType):
-            SystemDatePicker(
-                date: $date,
-                components: DateEditingService.components(for: columnType),
-                timeZone: DateEditingService.defaultTimeZone,
-                takesFocus: true
-            )
-            .fixedSize()
-            .accessibilityIdentifier("set-value-date")
+            // The text keeps exact entry and functions such as NOW(); the picker writes its pick into it.
+            VStack(alignment: .leading, spacing: 6) {
+                TextField(String(localized: "Value"), text: $text, prompt: Text(String(localized: "Value")))
+                    .labelsHidden()
+                    .accessibilityIdentifier("set-value-text")
+                SystemDatePicker(
+                    date: $date,
+                    components: DateEditingService.components(for: columnType),
+                    timeZone: DateEditingService.defaultTimeZone
+                )
+                .fixedSize()
+                .accessibilityIdentifier("set-value-date")
+            }
+            .onChange(of: date) { picked in
+                text = DateEditingService.defaultString(from: picked, columnType: columnType)
+            }
         case .options(let values):
             Picker(String(localized: "Value"), selection: $option) {
                 ForEach(values, id: \.self) { Text($0).tag($0) }
@@ -212,7 +222,7 @@ struct SetValueSheet: View {
     private var enteredText: String {
         switch request.editor {
         case .text: text
-        case .date(let columnType): DateEditingService.defaultString(from: date, columnType: columnType)
+        case .date: text
         case .options: option
         }
     }

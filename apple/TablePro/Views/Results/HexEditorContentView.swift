@@ -35,12 +35,13 @@ struct HexEditorBody: View {
     @State private var editableHex: String
     private let dumpText: String
 
-    init(initialValue: String?, isEditable: Bool = true, onDraftChange: ((String) -> Void)? = nil) {
+    // `draft` reopens the editor on text typed before a switch to the dump, rather than on the stored value.
+    init(initialValue: String?, isEditable: Bool = true, draft: String? = nil, onDraftChange: ((String) -> Void)? = nil) {
         self.isEditable = isEditable
         self.onDraftChange = onDraftChange
         let service = BlobFormattingService.shared
         let value = initialValue ?? ""
-        self._editableHex = State(initialValue: value.isEmpty ? "" : (service.format(value, for: .edit) ?? ""))
+        self._editableHex = State(initialValue: draft ?? (value.isEmpty ? "" : (service.format(value, for: .edit) ?? "")))
         self.dumpText = value.isEmpty ? "" : (service.format(value, for: .detail) ?? "")
     }
 

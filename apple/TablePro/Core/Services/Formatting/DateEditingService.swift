@@ -64,13 +64,21 @@ enum DateEditingService {
         calendar.timeZone = timeZone
         let components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
 
+        let offset = columnType.storesTimeZone ? offsetSuffix(for: timeZone, at: date) : ""
         if case .date = columnType {
             return dateString(from: components)
         }
         if columnType.isTimeOnly {
-            return timeString(from: components)
+            return timeString(from: components) + offset
         }
-        return dateString(from: components) + " " + timeString(from: components)
+        return dateString(from: components) + " " + timeString(from: components) + offset
+    }
+
+    // "+07:00": without it the server reads the wall clock in its session zone, not the zone it was picked in.
+    static func offsetSuffix(for timeZone: TimeZone, at date: Date) -> String {
+        let seconds = timeZone.secondsFromGMT(for: date)
+        let minutes = abs(seconds) / 60
+        return String(format: "%@%02d:%02d", seconds < 0 ? "-" : "+", minutes / 60, minutes % 60)
     }
 
     /// The zone the picker opens in when the cell holds no value to read one from.

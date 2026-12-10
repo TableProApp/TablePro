@@ -16,6 +16,7 @@ internal struct BlobPopoverContentView: View {
     var onOpenInWindow: (() -> Void)?
 
     @State private var mode: CellImageViewMode = .image
+    @State private var showsDump = false
     @State private var draft: String
 
     init(
@@ -44,6 +45,16 @@ internal struct BlobPopoverContentView: View {
         ) {
             if image != nil {
                 CellImageViewer<EmptyView>.modePicker(mode: $mode, sourceKind: .hex)
+            } else if session != nil {
+                // The dump keeps offsets and the text column beside the bytes being edited, one segment away.
+                Picker(String(localized: "View Mode"), selection: $showsDump) {
+                    Text(String(localized: "Hex")).tag(false)
+                    Text(String(localized: "Dump")).tag(true)
+                }
+                .viewSwitcherStyle()
+                .labelsHidden()
+                .fixedSize()
+                .accessibilityIdentifier("hex-editor-mode")
             }
         } content: {
             if let image {
@@ -63,11 +74,22 @@ internal struct BlobPopoverContentView: View {
         .frame(minHeight: 220, idealHeight: session == nil ? 320 : 380, maxHeight: 480)
     }
 
+    @ViewBuilder
     private var hexEditor: some View {
-        HexEditorBody(initialValue: initialValue, isEditable: session != nil) { hex in
-            draft = hex
-            session?.draft = hex
+        if showsDump, image == nil {
+            HexDumpDisplayView(text: draftDump, font: ThemeEngine.shared.valueFont)
+                .accessibilityIdentifier("hex-editor-dump")
+        } else {
+            HexEditorBody(initialValue: initialValue, isEditable: session != nil, draft: session == nil ? nil : draft) { hex in
+                draft = hex
+                session?.draft = hex
+            }
         }
+    }
+
+    private var draftDump: String {
+        guard let raw = BlobFormattingService.shared.parseHex(draft) else { return "" }
+        return BlobFormattingService.shared.format(raw, for: .detail) ?? ""
     }
 
     // The type, then how many bytes the value holds now.

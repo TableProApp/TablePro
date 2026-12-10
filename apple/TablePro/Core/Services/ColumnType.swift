@@ -90,6 +90,14 @@ enum ColumnType: Equatable, Sendable {
             || base == "TIME WITH TIME ZONE"
     }
 
+    // A value of this type names an instant, so text written for it carries the offset it was picked in.
+    var storesTimeZone: Bool {
+        guard isDateType, let raw = rawType?.uppercased() else { return false }
+        let base = raw.prefix { $0 != "(" }.trimmingCharacters(in: .whitespaces)
+        return base == "TIMESTAMPTZ" || base == "TIMETZ" || base == "DATETIMEOFFSET"
+            || base.hasSuffix(" WITH TIME ZONE") || raw.hasSuffix(" WITH TIME ZONE")
+    }
+
     var isLongText: Bool {
         guard let raw = rawType?.uppercased() else {
             return false

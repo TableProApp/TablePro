@@ -39,6 +39,8 @@ internal struct InspectorFieldRow: View {
     internal let fieldID: FieldEditID
     internal let editorID: UUID
 
+    @State private var heldDraft: String?
+
     var body: some View {
         row
             .contentShape(Rectangle())
@@ -160,7 +162,7 @@ internal struct InspectorFieldRow: View {
         }
         let opensWindow = onPopOut != nil && FieldEditorContent.opensWindow(kind: kind) && !context.valueState.isPending
         if opensWindow, let onPopOut {
-            Button(String(localized: "Open in Window")) { onPopOut(context.value.wrappedValue) }
+            Button(String(localized: "Open in Window")) { onPopOut(heldDraft ?? context.value.wrappedValue) }
         }
         if onToggleExpand != nil || opensWindow {
             Divider()
@@ -197,6 +199,7 @@ internal struct InspectorFieldRow: View {
             onTabStopChange: onTabStopChange
         )
             .id(editorIdentity)
+            .onPreferenceChange(FieldHeldDraftKey.self) { heldDraft = $0 }
             .font(Self.valueFont(for: kind))
             .focused($focusedField, equals: editorID)
             .accessibilityValue(context.valueState.placeholder ?? context.value.wrappedValue)
@@ -223,5 +226,14 @@ internal struct InspectorFieldRow: View {
         case .blobHex, .boolean, .enumPicker, .setPicker, .arrayElements, .vector, .multiLine, .singleLine:
             return ThemeEngine.shared.valueFontSwiftUI
         }
+    }
+}
+
+// A draft an editor holds without staging it, such as JSON that does not parse yet.
+internal struct FieldHeldDraftKey: PreferenceKey {
+    static let defaultValue: String? = nil
+
+    static func reduce(value: inout String?, nextValue: () -> String?) {
+        value = nextValue() ?? value
     }
 }

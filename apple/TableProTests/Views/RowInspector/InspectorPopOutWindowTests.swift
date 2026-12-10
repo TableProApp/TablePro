@@ -54,4 +54,9 @@ struct InspectorPopOutWindowTests {
         #expect(!FieldEditorContent.opensWindow(kind: .singleLine))
         #expect(!FieldEditorContent.opensWindow(kind: .boolean))
     }
+
+    @Test("A geometry stored as bytes never opens the text window, which would write it back as text")
+    func binaryGeometryOpensTheMap() {
+        #expect(InspectorPopOutWindow.resolve(for: geometry(.hex, .spatialColumn)) == .map(.spatialColumn))
+    }
 }

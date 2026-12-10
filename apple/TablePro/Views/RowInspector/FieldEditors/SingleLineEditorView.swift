@@ -5,46 +5,74 @@ internal struct SingleLineEditorView: View {
     @ObservedObject private var themeEngine = ThemeEngine.shared
     let context: FieldEditorContext
 
+    @State private var showsDatePicker = false
+    @State private var dateBaseline: String?
+
     var body: some View {
         if context.isReadOnly {
             readOnlyValue
         } else if let parsed = editableDate {
-            // The grid's date control, so a date edits the same way in the cell and here (D-15).
-            HStack {
-                SystemDatePicker(
-                    date: dateBinding(parsed),
-                    components: DateEditingService.components(for: context.columnType),
-                    timeZone: parsed.timeZone
-                )
-                .fixedSize()
-                .accessibilityLabel(context.columnName)
-                .accessibilityIdentifier("inspector-date-picker")
-                Spacer(minLength: 0)
+            // The text keeps exact entry (a fraction, an offset, infinity); the button opens the grid's date control (D-15).
+            HStack(spacing: 4) {
+                textField
+                Button(String(localized: "Choose Date"), systemImage: "calendar") {
+                    dateBaseline = context.value.wrappedValue
+                    showsDatePicker = true
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .help(String(localized: "Choose Date"))
+                .accessibilityIdentifier("inspector-date-picker-button")
+                .popover(isPresented: $showsDatePicker, arrowEdge: .bottom) {
+                    datePicker(parsed)
+                }
             }
         } else {
-            ValueTextField(text: context.value, placeholder: context.placeholderText, font: themeEngine.valueFont)
-                .valueWell()
+            textField
         }
     }
 
-    // A date column's value that reads as a date; NULL, several values or text the parser rejects keep the text field.
+    private var textField: some View {
+        ValueTextField(text: context.value, placeholder: context.placeholderText, font: themeEngine.valueFont)
+            .valueWell()
+    }
+
+    // A date column's value that reads as a date; NULL, several values or text the parser rejects keep the text alone.
     private var editableDate: ParsedTemporalValue? {
         guard context.columnType.isDateType, context.valueState.placeholder == nil else { return nil }
         return DatabaseDateParser.parse(context.value.wrappedValue)
     }
 
-    // Written back in the spelling it arrived in, as the grid's popover writes it.
-    private func dateBinding(_ parsed: ParsedTemporalValue) -> Binding<Date> {
-        Binding(
-            get: { parsed.wholeSecond },
-            set: { picked in
-                guard picked != parsed.wholeSecond else { return }
-                context.value.wrappedValue = DateEditingService.string(
-                    from: picked,
-                    like: parsed,
-                    offered: DateEditingService.components(for: context.columnType)
+    // A pick stages as it changes, as typing in the field does, so a click outside keeps it; Cancel puts the text back.
+    private func datePicker(_ parsed: ParsedTemporalValue) -> some View {
+        let components = DateEditingService.components(for: context.columnType)
+        let write: (Date) -> Void = { picked in
+            guard picked != parsed.wholeSecond else { return }
+            context.value.wrappedValue = DateEditingService.string(from: picked, like: parsed, offered: components)
+        }
+        return DateTimePickerContentView(
+            initialDate: parsed.wholeSecond,
+            heading: PopoverEditorHeading(
+                column: context.columnName,
+                detail: PopoverEditorHeading.detail(
+                    type: context.columnType.serverName,
+                    zone: parsed.carriesItsOwnZone ? parsed.timeZone : nil
                 )
-            }
+            ),
+            components: components,
+            timeZone: parsed.timeZone,
+            onCommit: { picked in
+                write(picked)
+                dateBaseline = nil
+            },
+            onDismiss: {
+                if let baseline = dateBaseline {
+                    context.value.wrappedValue = baseline
+                    dateBaseline = nil
+                }
+                showsDatePicker = false
+            },
+            onDraftChange: write
         )
     }
 

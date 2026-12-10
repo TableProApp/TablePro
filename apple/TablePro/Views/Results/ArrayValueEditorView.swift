@@ -95,13 +95,19 @@ struct ArrayValueEditorView: View {
                     switch mode {
                     case .text:
                         rawTextEditor
+                            .disabled(isNull || isReadOnly)
                     case .list where isJsonEditor:
-                        ArrayJsonElementEditor(rows: $rows, selection: $selection, isReadOnly: isReadOnly)
+                        // Stays enabled when read-only, so elements can still be picked, read and searched.
+                        VStack(alignment: .leading, spacing: 0) {
+                            ArrayJsonElementEditor(rows: $rows, selection: $selection, isReadOnly: isReadOnly)
+                                .disabled(isNull)
+                            listEditingBar(reorders: true)
+                                .disabled(isNull || isReadOnly)
+                        }
                     case .list:
                         elementList
                     }
                 }
-                .disabled(isNull || isReadOnly)
                 .opacity(isNull ? 0.4 : 1)
             }
         }
@@ -155,12 +161,14 @@ struct ArrayValueEditorView: View {
                 }
             }
             .accessibilityIdentifier("array-editor-list")
-            listEditingBar
+            .disabled(isNull || isReadOnly)
+            listEditingBar(reorders: false)
+                .disabled(isNull || isReadOnly)
         }
     }
 
-    // The system's list editing pair under a list, as Settings draws it.
-    private var listEditingBar: some View {
+    // The system's list editing pair under a list, as Settings draws it. The JSON list has no drag, so it moves by step.
+    private func listEditingBar(reorders: Bool) -> some View {
         HStack(spacing: 0) {
             Button(String(localized: "Add Element"), systemImage: "plus", action: addElement)
                 .accessibilityIdentifier("array-editor-add")
@@ -168,11 +176,24 @@ struct ArrayValueEditorView: View {
             Button(String(localized: "Remove Element"), systemImage: "minus", action: removeSelected)
                 .disabled(selection == nil)
                 .accessibilityIdentifier("array-editor-remove")
+            if reorders {
+                Button(String(localized: "Move Up"), systemImage: "chevron.up") { moveSelected(by: -1) }
+                    .disabled(selectedIndex == nil || selectedIndex == 0)
+                    .help(String(localized: "Move Up"))
+                Button(String(localized: "Move Down"), systemImage: "chevron.down") { moveSelected(by: 1) }
+                    .disabled(selectedIndex == nil || selectedIndex == rows.count - 1)
+                    .help(String(localized: "Move Down"))
+            }
             Spacer()
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
         .padding(.vertical, 4)
+    }
+
+    private func moveSelected(by offset: Int) {
+        guard let selection else { return }
+        rows = ArrayValueEditorModel.moved(rows, id: selection, by: offset)
     }
 
     @ViewBuilder

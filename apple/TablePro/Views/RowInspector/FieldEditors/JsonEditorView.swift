@@ -51,6 +51,8 @@ internal struct JsonEditorView: View {
             }
         }
         .accessibilityElement(children: .contain)
+        // Text that does not parse is held here, not staged, so Open in Window takes it from the editor.
+        .preference(key: FieldHeldDraftKey.self, value: editor.heldText == nil ? nil : editor.model.displayText)
         // The argument, never `context`: the action's context is a render behind and undid every keystroke (#3051).
         .onChange(of: JsonFieldSource(documentID: context.documentID, value: context.value.wrappedValue)) { source in
             editor.sync(documentID: source.documentID, value: source.value)
