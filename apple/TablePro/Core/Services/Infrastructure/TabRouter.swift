@@ -21,7 +21,7 @@ internal enum TabRouterError: Error, LocalizedError {
         switch self {
         case .connectionNotFound(let id):
             return String(
-                format: String(localized: "No saved connection with ID \"%@\"."), id.uuidString
+                format: String(localized: "No saved connection with ID “%@”."), id.uuidString
             )
         case .malformedDatabaseURL(let url):
             return String(

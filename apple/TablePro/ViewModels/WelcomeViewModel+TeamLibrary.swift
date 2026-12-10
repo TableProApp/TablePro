@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import TableProUIModels
 
 extension WelcomeViewModel {
     func publishConnectionsToTeamLibrary(_ connectionsToPublish: [DatabaseConnection], teamID: String) {
@@ -72,14 +73,16 @@ extension WelcomeViewModel {
 
     static func refuseTunnels(of connections: [DatabaseConnection]) {
         let names = ListFormatter.localizedString(byJoining: connections.map(\.name))
-        AlertHelper.showErrorSheet(
-            title: String(localized: "Can't Publish to Team Library"),
-            message: String(
+        AlertHelper.showError(
+            ErrorPresentation(
+                title: String(localized: "Couldn't Publish to the Team Library"),
+                message: String(
                 format: String(localized: "The tunnel command of %@ has a value your teammates' Macs would refuse."),
                 names
             ),
-            recoverySuggestion: String(
+                recoverySuggestion: String(
                 localized: "Edit the connection and use an instance ID such as i-0123456789abcdef0, or a tag, then publish again."
+            )
             ),
             window: NSApp.keyWindow
         )

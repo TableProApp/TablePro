@@ -37,8 +37,8 @@ enum DiagramExporter {
         guard let window = AlertHelper.resolveWindow(nil) else { return }
         guard let data else {
             logger.error("Failed to render the diagram as \(formatName, privacy: .public)")
-            AlertHelper.showErrorSheet(
-                title: String(localized: "Export Failed"),
+            AlertHelper.showError(
+                title: String(localized: "Couldn't Export the Diagram"),
                 message: String(format: String(localized: "The diagram could not be rendered as %@."), formatName),
                 window: window
             )
@@ -57,9 +57,9 @@ enum DiagramExporter {
                 try data.write(to: url, options: .atomic)
             } catch {
                 logger.error("Failed to write the diagram: \(error.localizedDescription)")
-                AlertHelper.showErrorSheet(
-                    title: String(localized: "Could not export the diagram"),
-                    message: error.localizedDescription,
+                AlertHelper.showError(
+                    error,
+                    title: String(localized: "Couldn't Export the Diagram"),
                     window: window
                 )
             }

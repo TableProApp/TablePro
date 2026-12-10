@@ -231,7 +231,7 @@ final class SchemaEditorViewModel: ObservableObject {
 
     private static func missingSchema(_ name: String) -> DatabaseError {
         .queryFailed(
-            String(format: String(localized: "Schema \"%@\" no longer exists."), name)
+            String(format: String(localized: "Schema “%@” no longer exists."), name)
         )
     }
 
@@ -404,9 +404,9 @@ final class SchemaEditorViewModel: ObservableObject {
         let entity = services.pluginManager.schemaEntityName(for: databaseType)
         switch mode {
         case .create:
-            return String(format: String(localized: "Create %1$@ \"%2$@\""), entity, target.name)
+            return String(format: String(localized: "Create %1$@ “%2$@”"), entity, target.name)
         case .edit(let existing):
-            return String(format: String(localized: "Edit %1$@ \"%2$@\""), entity, existing)
+            return String(format: String(localized: "Edit %1$@ “%2$@”"), entity, existing)
         }
     }
 

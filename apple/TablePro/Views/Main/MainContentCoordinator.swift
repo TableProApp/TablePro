@@ -13,6 +13,7 @@ import SwiftUI
 import TableProEditorKit
 import TableProPluginKit
 import TableProSQLGrammar
+import TableProUIModels
 
 enum DiscardAction {
     case refresh
@@ -362,8 +363,8 @@ final class MainContentCoordinator: ObservableObject {
     var importFormatLookup = ImportFormatLookup.live
 
     // Injectable: `AlertHelper.present` goes app-modal with no window, and a unit test host has none, hanging the main thread.
-    var presentError: (String, String, NSWindow?) -> Void = { title, message, window in
-        AlertHelper.showErrorSheet(title: title, message: message, window: window)
+    var presentError: (ErrorPresentation, NSWindow?) -> Void = { presentation, window in
+        AlertHelper.showError(presentation, window: window)
     }
 
     // MARK: - Internal State

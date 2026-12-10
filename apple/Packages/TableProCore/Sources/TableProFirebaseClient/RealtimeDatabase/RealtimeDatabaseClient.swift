@@ -169,7 +169,7 @@ public final class RealtimeDatabaseClient: @unchecked Sendable {
         let namespace = components.queryItems?.filter { $0.name == "ns" } ?? []
         components.percentEncodedQuery = FirebaseQueryString.encode(namespace + query)
         guard let url = components.url else {
-            throw FirebaseError.configuration(String(format: String(localized: "\"%@\" is not a valid path."), path))
+            throw FirebaseError.configuration(String(format: String(localized: "“%@” is not a valid path."), path))
         }
         return url
     }

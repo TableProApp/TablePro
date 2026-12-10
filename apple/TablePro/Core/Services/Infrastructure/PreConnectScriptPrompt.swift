@@ -10,7 +10,10 @@ import Foundation
 internal struct PreConnectScriptPrompt: PreConnectScriptAsking {
     internal func ask(connectionName: String, script: String, postDisconnectScript: String?) async -> ConsentAnswer {
         await AlertHelper.askConsent(
-            title: String(localized: "Pre-Connect Script"),
+            title: String(
+                format: String(localized: "Run a Script Before Connecting to “%@”?"),
+                LoadableExtensionPrompt.singleLine(connectionName)
+            ),
             message: Self.message(connectionName: connectionName, hasPostDisconnectScript: postDisconnectScript != nil),
             confirmButton: String(localized: "Run Script"),
             code: Self.code(script: script, postDisconnectScript: postDisconnectScript),

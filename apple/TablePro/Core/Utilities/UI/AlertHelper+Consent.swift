@@ -20,7 +20,8 @@ extension AlertHelper {
     // An MCP client or a script may wait on a Mac nobody is at, so the prompt withdraws itself.
     static let consentAnswerWindow: TimeInterval = 60
 
-    // Escape cancels and Return does nothing, so approving running code takes a deliberate click.
+    // An approval: Escape cancels and Return does nothing, so running code takes a deliberate click. Code and other text
+    // that arrived with the connection goes into a revealed accessory, never the message.
     static func askConsent(
         title: String,
         message: String,
@@ -28,27 +29,19 @@ extension AlertHelper {
         code: [ConsentCode] = [],
         window: NSWindow?
     ) async -> ConsentAnswer {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.alertStyle = .warning
+        let kind = AlertKind.approval(allow: confirmButton, decline: String(localized: "Cancel"))
+        let alert = makeAlert(AlertContent(title: title, message: message, kind: kind))
         if !code.isEmpty {
-            alert.accessoryView = codeAccessory(code)
+            alert.accessoryView = codeAccessory(code, for: alert)
         }
-        addConfirmAndCancel(to: alert, confirmButton: confirmButton, cancelButton: String(localized: "Cancel"))
-        switch await response(to: alert, in: window, answerWithin: consentAnswerWindow) {
-        case .alertFirstButtonReturn:
-            return .approved
-        case .abort:
-            return .unanswered
-        default:
-            return .declined
-        }
+        let response = await response(to: alert, in: window, answerWithin: consentAnswerWindow)
+        if response == .abort { return .unanswered }
+        return result(of: alert, kind: kind, response: response).answer == 0 ? .approved : .declined
     }
 
     // `informativeText` neither scrolls nor reveals invisible characters, so line breaks or a bidi override could hide
-    // part of the code being approved. An overlay scroller stays hidden until scrolled; a legacy one shows on any overflow.
-    static func codeAccessory(_ sections: [ConsentCode]) -> NSView {
+    // part of the code being approved.
+    static func codeAccessory(_ sections: [ConsentCode], for alert: NSAlert) -> NSView {
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -59,13 +52,11 @@ extension AlertHelper {
                 label.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
                 stack.addArrangedSubview(label)
             }
-            let box = scrollingTextAccessory(RevealedText(section.code).plainText)
-            box.scrollerStyle = .legacy
-            box.autohidesScrollers = true
+            let box = revealedTextAccessory(section.code, for: alert, visibleLines: sections.count > 1 ? 5 : 8)
             box.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
                 box.widthAnchor.constraint(equalToConstant: box.frame.width),
-                box.heightAnchor.constraint(equalToConstant: sections.count > 1 ? 96 : box.frame.height),
+                box.heightAnchor.constraint(equalToConstant: box.frame.height),
             ])
             stack.addArrangedSubview(box)
             if section.caption != nil, section != sections.last {

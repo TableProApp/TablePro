@@ -59,7 +59,7 @@ public struct FirebaseConnectionSettings: Sendable, Equatable {
         let projectId = trimmed(fields[FirebaseFieldID.projectId]) ?? credentialProject
         if let projectId, !isValidProjectId(projectId) {
             throw FirebaseError.configuration(
-                String(format: String(localized: "\"%@\" is not a Google Cloud project ID."), projectId)
+                String(format: String(localized: "“%@” is not a Google Cloud project ID."), projectId)
             )
         }
         let databaseURL = try trimmed(fields[FirebaseFieldID.databaseURL]).map { try parseDatabaseURL($0, emulator: authMethod == .emulator) }
@@ -138,7 +138,7 @@ public struct FirebaseConnectionSettings: Sendable, Equatable {
 
     private static func invalidURL(_ text: String) -> FirebaseError {
         .configuration(String(
-            format: String(localized: "\"%@\" is not a Realtime Database URL. It looks like https://<name>.firebaseio.com or https://<name>.<region>.firebasedatabase.app."),
+            format: String(localized: "“%@” is not a Realtime Database URL. It looks like https://<name>.firebaseio.com or https://<name>.<region>.firebasedatabase.app."),
             text
         ))
     }

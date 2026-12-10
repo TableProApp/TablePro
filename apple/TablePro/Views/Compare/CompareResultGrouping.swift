@@ -105,7 +105,7 @@ internal enum CompareResultGrouping {
         sortedUsing comparators: [KeyPathComparator<CompareResultRow>]
     ) -> CompareResultGroup? {
         group(
-            named: String(localized: "Could Not Compare"),
+            named: String(localized: "Couldn't Compare"),
             identifier: "uncomparable",
             results: results,
             comparators: comparators

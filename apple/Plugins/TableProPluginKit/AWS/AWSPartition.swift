@@ -91,7 +91,7 @@ public struct AWSPartition: Sendable, Equatable {
     static func requireValidRegion(_ region: String) throws {
         guard isValidRegion(region) else {
             throw AWSAuthError.missingConfiguration(
-                String(format: String(localized: "\"%@\" is not an AWS region"), region)
+                String(format: String(localized: "“%@” is not an AWS region"), region)
             )
         }
     }

@@ -10,6 +10,7 @@ import os
 import SwiftUI
 import TableProPluginKit
 import TableProSQLGrammar
+import TableProUIModels
 import TableProUtilities
 
 // Menu and toolbar commands call methods directly; NotificationCenter stays only for multi-listener broadcasts.
@@ -144,9 +145,9 @@ final class MainContentCommandActions: ObservableObject {
             try await coordinator?.saveSidebarEdits(editState: editState)
             return true
         } catch {
-            AlertHelper.showErrorSheet(
-                title: String(localized: "Failed to Save Changes"),
-                message: error.localizedDescription,
+            AlertHelper.showError(
+                error,
+                title: String(localized: "Couldn't Save Changes"),
                 window: window
             )
             return false
@@ -1352,11 +1353,12 @@ final class MainContentCommandActions: ObservableObject {
                 do {
                     try await TabRouter.shared.route(.openSQLFile(url))
                 } catch {
-                    coordinator?.presentError(
-                        String(localized: "Could Not Open File"),
-                        error.localizedDescription,
-                        closeAnchorWindow
-                    )
+                    if let presentation = ErrorPresentationMapper.presentation(
+                        for: error,
+                        title: String(localized: "Couldn't Open the File")
+                    ) {
+                        coordinator?.presentError(presentation, closeAnchorWindow)
+                    }
                 }
             }
         }

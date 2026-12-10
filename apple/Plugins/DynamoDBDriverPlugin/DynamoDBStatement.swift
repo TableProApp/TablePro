@@ -117,7 +117,7 @@ enum DynamoDBStatement: Sendable, Equatable {
         }
         guard let operation = DynamoDBOperation(caseInsensitive: verb) else {
             throw DynamoDBError.invalidStatement(
-                String(format: String(localized: "\"%@\" is not a DynamoDB action this editor runs"), verb)
+                String(format: String(localized: "“%@” is not a DynamoDB action this editor runs"), verb)
             )
         }
         guard window.isEmpty || operation == .scan || operation == .query else {

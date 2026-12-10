@@ -335,7 +335,7 @@ extension ElasticsearchPluginDriver {
             )
         } catch let failure as DocumentPathPlacement.InsideArray {
             throw ElasticsearchError.serverError(String(
-                format: String(localized: "'%@' is a field of an array of objects in this document. Change it with a query."),
+                format: String(localized: "“%@” is a field of an array of objects in this document. Change it with a query."),
                 failure.path
             ))
         }

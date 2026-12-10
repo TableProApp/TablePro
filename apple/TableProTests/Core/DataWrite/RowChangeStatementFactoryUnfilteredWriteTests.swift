@@ -72,7 +72,7 @@ struct RowChangeStatementFactoryUnfilteredWriteTests {
             Issue.record("the save was not refused")
         } catch let error as DataWriteError {
             #expect(error == .changeRefused(table: "items", kind: .update, reason: Self.updateReason))
-            #expect(error.errorDescription?.hasPrefix("Cannot save the edited row in 'items'.") == true)
+            #expect(error.errorDescription?.hasPrefix("Cannot save the edited row in “items”.") == true)
             #expect(error.recoverySuggestion?.hasPrefix("Nothing was saved") == true)
         } catch {
             Issue.record("unexpected error \(error)")

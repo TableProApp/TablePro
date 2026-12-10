@@ -215,7 +215,7 @@ struct CloudflareD1OnIOSTests {
         let thrown = await #expect(throws: (any Error).self) { try await d1.connect() }
 
         #expect(thrown?.localizedDescription
-            == String(format: String(localized: "Database '%@' not found in account"), "missing"))
+            == String(format: String(localized: "Database “%@” not found in account"), "missing"))
     }
 
     // MARK: - Errors

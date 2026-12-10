@@ -420,7 +420,7 @@ public struct ExportDataTool: MCPToolImplementation {
             throw MCPToolExecutionError.invalidArgument(
                 String(
                     format: String(
-                        localized: "Table name '%@' may only contain letters, digits, underscore, and '.'."
+                        localized: "Table name “%@” may only contain letters, digits, underscore, and '.'."
                     ),
                     table
                 )

@@ -86,8 +86,8 @@ extension TransferResults {
             return String(localized: "Restore Complete")
         case .failure:
             switch kind {
-            case .backup: return String(localized: "Backup Failed")
-            case .restore: return String(localized: "Restore Failed")
+            case .backup: return String(localized: "Couldn't Back Up")
+            case .restore: return String(localized: "Couldn't Restore")
             }
         case .cancelled:
             switch kind {

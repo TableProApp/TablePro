@@ -583,14 +583,7 @@ struct MainContentView: View {
                 ConnectionWarningBanner(message: warning) {
                     DatabaseManager.shared.dismissConnectionWarning(for: connection.id)
                 }
-                Divider()
             }
-            ConnectionTransactionBar(
-                connectionId: connection.id,
-                transactions: DatabaseManager.shared.sessionTransactions,
-                databaseManager: DatabaseManager.shared,
-                safeModeLevel: toolbarState.safeModeLevel
-            )
             editorContentView
         }
         .onChange(of: toolbarState.connectionWarning) { warning in

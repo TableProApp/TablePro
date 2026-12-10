@@ -253,7 +253,7 @@ final class ConnectionEditorViewController: NSViewController {
         Task { [weak self] in
             guard let self else { return }
             let confirmation = await store.deleteConfirmation()
-            let confirmed = await AlertHelper.confirmDestructive(
+            let confirmed = await AlertHelper.confirm(
                 title: confirmation.title,
                 message: confirmation.message,
                 confirmButton: String(localized: "Delete"),

@@ -54,7 +54,7 @@ struct UsersRolesTabView: View {
             sheetContent(sheet)
         }
         .alert(
-            String(localized: "Action Failed"),
+            String(localized: "Couldn't Complete the Action"),
             isPresented: actionErrorBinding,
             presenting: viewModel.actionError
         ) { _ in
@@ -173,11 +173,10 @@ struct UsersRolesTabView: View {
         }
         let viewModel = viewModel
         Task { @MainActor in
-            let confirmed = await AlertHelper.confirmDestructive(
+            let confirmed = await AlertHelper.confirm(
                 title: title,
                 message: String(localized: "The drop happens when you save changes."),
                 confirmButton: String(localized: "Drop"),
-                cancelButton: String(localized: "Cancel"),
                 window: coordinator?.contentWindow
             )
             guard confirmed else { return }

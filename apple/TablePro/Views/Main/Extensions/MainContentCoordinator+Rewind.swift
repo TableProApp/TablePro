@@ -8,6 +8,7 @@
 import AppKit
 import Foundation
 import os
+import TableProUIModels
 
 extension MainContentCoordinator {
     nonisolated private static var rewindLogger: Logger {
@@ -67,7 +68,7 @@ extension MainContentCoordinator {
                 AlertHelper.showInfoSheet(
                     title: String(localized: "Nothing to Restore"),
                     message: String(
-                        format: String(localized: "No saved changes to '%@' are being kept."),
+                        format: String(localized: "No saved changes to “%@” are being kept."),
                         target.table
                     ),
                     window: contentWindow
@@ -149,10 +150,11 @@ extension MainContentCoordinator {
         } catch {
             Self.rewindLogger.error("Could not plan a rewind: \(error.publicLogShape, privacy: .public)")
             guard admitsSheetCommand() else { return }
-            AlertHelper.showErrorSheet(
-                title: String(localized: "Could Not Prepare the Restore"),
-                message: error.localizedDescription,
-                window: contentWindow
+            AlertHelper.showError(
+                error,
+                title: String(localized: "Couldn't Prepare the Restore"),
+                window: contentWindow,
+                connection: connection
             )
         }
     }
@@ -172,10 +174,12 @@ extension MainContentCoordinator {
             }
         } catch {
             let writeError = error as? DataWriteError
-            AlertHelper.showErrorSheet(
-                title: String(localized: "Restore Failed"),
-                message: writeError?.errorDescription ?? error.localizedDescription,
-                recoverySuggestion: writeError?.recoverySuggestion,
+            AlertHelper.showError(
+                ErrorPresentation(
+                    title: String(localized: "Couldn't Restore"),
+                    message: writeError?.errorDescription ?? error.localizedDescription,
+                    recoverySuggestion: writeError?.recoverySuggestion
+                ),
                 window: contentWindow
             )
         }

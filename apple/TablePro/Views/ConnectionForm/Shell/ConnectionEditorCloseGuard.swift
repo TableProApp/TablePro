@@ -42,21 +42,11 @@ enum ConnectionEditorCloseGuard {
     // and Cancel, and Return picks neither, since the only other answer discards.
     @MainActor
     static func makeAlert(_ prompt: ConnectionEditorSavePrompt) -> NSAlert {
-        let alert = NSAlert()
-        alert.messageText = prompt.title
-        alert.informativeText = prompt.message
-        alert.alertStyle = .warning
-        if prompt.canSave {
-            alert.addButton(withTitle: String(localized: "Save"))
-            AlertHelper.addCancelButton(to: alert, title: String(localized: "Cancel"))
-        } else {
-            AlertHelper.addCancelButton(to: alert, title: String(localized: "Cancel"))
-        }
-        let dontSave = alert.addButton(withTitle: String(localized: "Don't Save"))
-        dontSave.hasDestructiveAction = true
-        dontSave.keyEquivalent = "d"
-        dontSave.keyEquivalentModifierMask = .command
-        return alert
+        AlertHelper.makeAlert(AlertContent(
+            title: prompt.title,
+            message: prompt.message,
+            kind: .unsaved(canSave: prompt.canSave)
+        ))
     }
 }
 

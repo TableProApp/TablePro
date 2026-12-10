@@ -15,6 +15,7 @@ internal struct WelcomeNotice: Equatable {
         case conflicts
         case approvals
         case whatsNew
+        case damagedStore
     }
 
     internal let kind: Kind
@@ -51,6 +52,7 @@ internal struct WelcomeNoticeArea: View {
     @ObservedObject private var moves = ProviderMoves.shared
     @ObservedObject private var approvals = SyncApprovalsModel.shared
     @ObservedObject private var conflicts = TeamLibrary.shared.conflicts
+    @ObservedObject private var damagedStores = DamagedStoreNotice.shared
     let resolveConflicts: @MainActor @Sendable () -> Void
 
     // Captured once: the same appearance that reads the stored value overwrites it.
@@ -65,7 +67,7 @@ internal struct WelcomeNoticeArea: View {
                     message: notice.message,
                     detail: notice.detail,
                     actions: actions(for: notice),
-                    onDismiss: notice.kind == .whatsNew ? { showsWhatsNew = false } : nil
+                    onDismiss: dismissal(for: notice)
                 )
                 .accessibilityIdentifier("welcome-notice")
             }
@@ -77,7 +79,26 @@ internal struct WelcomeNoticeArea: View {
     }
 
     private var current: WelcomeNotice? {
-        WelcomeNotices.first(of: [license, sync, syncKeys, conflictsNotice, approvalsNotice, whatsNew])
+        WelcomeNotices.first(of: [damagedStore, license, sync, syncKeys, conflictsNotice, approvalsNotice, whatsNew])
+    }
+
+    private var damagedStore: WelcomeNotice? {
+        damagedStores.entries.first.map {
+            WelcomeNotice(kind: .damagedStore, severity: .warning, message: $0.title, detail: $0.detail)
+        }
+    }
+
+    // Only what loses nothing by going away: the update line and a store already replaced.
+    private func dismissal(for notice: WelcomeNotice) -> (() -> Void)? {
+        switch notice.kind {
+        case .whatsNew:
+            return { showsWhatsNew = false }
+        case .damagedStore:
+            guard let entry = damagedStores.entries.first else { return nil }
+            return { damagedStores.dismiss(entry) }
+        default:
+            return nil
+        }
     }
 
     // Only a plan that needs the person; a free account signs in from Settings > Account.
@@ -156,6 +177,11 @@ internal struct WelcomeNoticeArea: View {
         case .whatsNew:
             return [PaneAction(String(localized: "What's New"), identifier: "welcome-notice-whats-new") {
                 NSApp.sendAction(#selector(AppDelegate.openChangelog(_:)), to: nil, from: nil)
+            }]
+        case .damagedStore:
+            guard let entry = damagedStores.entries.first else { return [] }
+            return [PaneAction(String(localized: "Show in Finder"), identifier: "welcome-notice-damaged-store") {
+                damagedStores.showInFinder(entry)
             }]
         }
     }

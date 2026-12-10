@@ -16,8 +16,8 @@ internal struct TransactionEndPrompt: Equatable, Sendable {
 
         var followsSavePrompt: Bool {
             switch self {
-            case .closeEntry, .closeConnection: return true
-            case .disconnect, .quit, .relaunch: return false
+            case .closeEntry, .closeConnection, .disconnect: return true
+            case .quit, .relaunch: return false
             }
         }
     }
@@ -79,7 +79,7 @@ internal struct TransactionEndPrompt: Equatable, Sendable {
                 paragraphs.append(reason)
             }
         }
-        // Only a close asked Save first, so only there can the transaction hold edits the user just saved.
+        // Only a close or disconnect asked Save first, so only there can the transaction hold edits the user just saved.
         if savedUnderManualCommit, action.followsSavePrompt {
             paragraphs.append(String(localized: "Edits saved with Manual Commit on are not committed yet."))
         }
@@ -238,16 +238,14 @@ internal struct TransactionEndPrompt: Equatable, Sendable {
         }
     }
 
-    // A close asks about unsaved work on its own Save alert first, so only these carry it here.
+    // A close or disconnect asks about unsaved work on its own Save alert first, so only these carry it here.
     private static func unsavedLine(for action: Action) -> String? {
         switch action {
-        case .disconnect:
-            return String(localized: "Unsaved changes will be lost.")
         case .quit:
             return String(localized: "Some tabs have unsaved edits. Quitting will discard these changes.")
         case .relaunch:
             return String(localized: "Some tabs have unsaved edits. Relaunching will discard these changes.")
-        case .closeEntry, .closeConnection:
+        case .closeEntry, .closeConnection, .disconnect:
             return nil
         }
     }

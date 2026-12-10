@@ -9,56 +9,69 @@ import Foundation
 // Every surface's disconnect lands here, so the confirmation exists once.
 @MainActor
 internal enum ConnectionDisconnectAction {
+    // The steps a disconnect asks and runs, replaced under test.
+    internal struct Steps {
+        var hasUnsavedWork: @MainActor (UUID) -> Bool = { MainContentCoordinator.hasUnsavedWork(forConnection: $0) }
+        var askSave: @MainActor (_ title: String, _ message: String, NSWindow?) async -> AlertHelper.SaveConfirmationResult = {
+            await AlertHelper.confirmSaveChanges(title: $0, message: $1, window: $2)
+        }
+        var save: @MainActor (UUID) async -> Bool = { await ConnectionDisconnectAction.saveEveryWindowsWork(connectionId: $0) }
+        var confirmWork: @MainActor (RunningWorkPrompt, NSWindow?) async -> Bool = { await RunningWorkApproval.confirm($0, window: $1) }
+        var endTransaction: @MainActor (UUID, String, NSWindow?) async -> TransactionEndingFlow.Outcome = { id, name, window in
+            await TransactionEndingFlow.resolve(connectionId: id, action: .disconnect(name: name), window: { window })
+        }
+        var end: @MainActor (UUID) async -> Void = { await DatabaseManager.shared.disconnectSession($0, origin: .userRequested) }
+    }
+
     internal static func disconnect(
         connectionId: UUID,
         connectionName: String,
         presentingWindow: NSWindow?,
-        registry: RunningWorkRegistry = .shared
+        registry: RunningWorkRegistry = .shared,
+        steps: Steps = Steps()
     ) async {
-        let hasUnsavedWork = MainContentCoordinator.hasUnsavedWork(forConnection: connectionId)
         let work = registry.items(in: .connection(connectionId))
-        var namedUnsavedWork = false
-        if let prompt = RunningWorkPrompt.make(
-            action: .disconnect,
-            work: work,
-            otherLosses: otherLosses(hasUnsavedWork: hasUnsavedWork)
-        ) {
-            guard await RunningWorkApproval.confirm(prompt, window: presentingWindow) else { return }
-            namedUnsavedWork = hasUnsavedWork
-        }
-        switch await TransactionEndingFlow.resolve(
-            connectionId: connectionId,
-            action: .disconnect(name: connectionName),
-            hasUnsavedWork: hasUnsavedWork && !namedUnsavedWork,
-            window: { presentingWindow }
-        ) {
-        case .cancelled:
-            return
-        case .ended:
-            break
-        case .nothingOpen:
-            let unsaved = MainContentCoordinator.hasUnsavedWork(forConnection: connectionId)
-            if !namedUnsavedWork, let message = confirmationMessage(hasUnsavedWork: unsaved) {
-                let confirmed = await AlertHelper.confirmDestructive(
-                    title: String(format: String(localized: "Disconnect from “%@”?"), connectionName),
-                    message: message,
-                    confirmButton: String(localized: "Disconnect"),
-                    window: presentingWindow
-                )
-                guard confirmed else { return }
+        // D-21: edits a disconnect would drop get Save, Don't Save, Cancel, with the running work named in the message.
+        if steps.hasUnsavedWork(connectionId) {
+            let message = RunningWorkPrompt.saveMessage(
+                String(localized: "Your changes will be lost if you don't save them."),
+                action: .disconnect,
+                alsoStopping: work
+            )
+            switch await steps.askSave(saveTitle(connectionName: connectionName), message, presentingWindow) {
+            case .cancel:
+                return
+            case .save:
+                guard await steps.save(connectionId) else { return }
+            case .dontSave:
+                break
             }
+        } else if let prompt = RunningWorkPrompt.make(action: .disconnect, work: work) {
+            guard await steps.confirmWork(prompt, presentingWindow) else { return }
         }
+        // Read after the Save: one under Manual Commit lands in a held transaction.
+        guard await steps.endTransaction(connectionId, connectionName, presentingWindow) != .cancelled else { return }
         // Stopped only once every answer is in and any commit landed.
         registry.cancel(work)
-        await DatabaseManager.shared.disconnectSession(connectionId, origin: .userRequested)
+        await steps.end(connectionId)
     }
 
-    // Nil means disconnect without asking: ending a session the user asked to end loses nothing.
-    internal static func confirmationMessage(hasUnsavedWork: Bool) -> String? {
-        hasUnsavedWork ? String(localized: "Unsaved changes will be lost.") : nil
+    internal static func saveTitle(connectionName: String) -> String {
+        String(
+            format: String(localized: "Do you want to save the changes before disconnecting from “%@”?"),
+            connectionName
+        )
     }
 
-    internal static func otherLosses(hasUnsavedWork: Bool) -> [String] {
-        hasUnsavedWork ? [String(localized: "Unsaved changes")] : []
+    // Every window hosting the connection, every tab in each, as closing it saves.
+    private static func saveEveryWindowsWork(connectionId: UUID) async -> Bool {
+        let hosted = WindowManager.shared.coordinators(for: connectionId)
+        let targets = hosted.isEmpty
+            ? MainContentCoordinator.allActiveCoordinators().filter { $0.connectionId == connectionId && $0.hasAnyUnsavedWork() }
+            : hosted
+        for coordinator in targets where coordinator.hasAnyUnsavedWork() {
+            guard await coordinator.commandActions?.saveEveryTabsWork() == true else { return false }
+        }
+        return true
     }
 }

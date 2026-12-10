@@ -84,14 +84,10 @@ struct FilterBar: View {
         } message: {
             Text("Saved filters appear in this menu for every table.")
         }
-        .alert(
-            String(localized: "Could Not Save Filters"),
-            isPresented: Binding(get: { presetError != nil }, set: { if !$0 { presetError = nil } })
-        ) {
-            Button(String(localized: "OK"), role: .cancel) {}
-        } message: {
-            Text(presetError ?? "")
-        }
+        .errorAlert(Binding(
+            get: { presetError.map { ErrorPresentation(title: String(localized: "Couldn't Save Filters"), message: $0) } },
+            set: { if $0 == nil { presetError = nil } }
+        ))
     }
 
     // MARK: - Conditions

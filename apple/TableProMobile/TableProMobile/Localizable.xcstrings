@@ -41,17 +41,40 @@
     ".%@() takes a whole number." : {
 
     },
-    "'%@' is not a Cloudflare D1 database name or UUID" : {
-
-    },
     "“%@” has an open transaction. Deleting the connection rolls it back and discards its uncommitted changes." : {
 
     },
-    "\"%@\" is a name the database keeps for itself. Choose another name." : {
+    "“%@” is a name the database keeps for itself. Choose another name." : {
       "extractionState" : "manual",
-      "generatesSymbol" : false
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”은(는) 데이터베이스가 예약한 이름입니다. 다른 이름을 선택하세요."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” là tên cơ sở dữ liệu dành riêng cho chính nó. Hãy chọn tên khác."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 是数据库保留的名称。请选择其他名称。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」是資料庫保留的名稱。請選擇其他名稱。"
+          }
+        }
+      }
     },
-    "\"%@\" is a reserved theme identifier." : {
+    "“%@” is a reserved theme identifier." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -64,7 +87,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" là mã định danh theme dành riêng."
+            "value" : "“%@” là mã định danh theme dành riêng."
           }
         },
         "zh-Hans" : {
@@ -81,26 +104,26 @@
         }
       }
     },
-    "\"%@\" is in the list more than once." : {
+    "“%@” is in the list more than once." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" 항목이 목록에 두 번 이상 있습니다."
+            "value" : "“%@” 항목이 목록에 두 번 이상 있습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" có trong danh sách nhiều hơn một lần."
+            "value" : "“%@” có trong danh sách nhiều hơn một lần."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" 在列表中出现了不止一次。"
+            "value" : "“%@” 在列表中出现了不止一次。"
           }
         },
         "zh-Hant" : {
@@ -111,26 +134,54 @@
         }
       }
     },
-    "\"%@\" is not a file." : {
+    "“%@” is not a Cloudflare D1 database name or UUID" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”은(는) Cloudflare D1 데이터베이스 이름이나 UUID가 아닙니다"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” không phải là tên hoặc UUID của cơ sở dữ liệu Cloudflare D1"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 不是 Cloudflare D1 数据库名称或 UUID"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」不是 Cloudflare D1 資料庫名稱或 UUID"
+          }
+        }
+      }
+    },
+    "“%@” is not a file." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" 항목은 파일이 아닙니다."
+            "value" : "“%@” 항목은 파일이 아닙니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" không phải là tệp."
+            "value" : "“%@” không phải là tệp."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" 不是文件。"
+            "value" : "“%@” 不是文件。"
           }
         },
         "zh-Hant" : {
@@ -141,26 +192,26 @@
         }
       }
     },
-    "\"%@\" is not a full path." : {
+    "“%@” is not a full path." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" 항목은 전체 경로가 아닙니다."
+            "value" : "“%@” 항목은 전체 경로가 아닙니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" không phải là đường dẫn đầy đủ."
+            "value" : "“%@” không phải là đường dẫn đầy đủ."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" 不是完整路径。"
+            "value" : "“%@” 不是完整路径。"
           }
         },
         "zh-Hant" : {
@@ -174,7 +225,7 @@
     "“%@” is not a host or host:port" : {
 
     },
-    "\"%@\" is not a TextMate theme." : {
+    "“%@” is not a TextMate theme." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -187,7 +238,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" không phải theme TextMate."
+            "value" : "“%@” không phải theme TextMate."
           }
         },
         "zh-Hans" : {
@@ -204,7 +255,7 @@
         }
       }
     },
-    "\"%@\" is not a valid color. Use #RRGGBB or #RRGGBBAA." : {
+    "“%@” is not a valid color. Use #RRGGBB or #RRGGBBAA." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -217,7 +268,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" không phải màu hợp lệ. Hãy dùng #RRGGBB hoặc #RRGGBBAA."
+            "value" : "“%@” không phải màu hợp lệ. Hãy dùng #RRGGBB hoặc #RRGGBBAA."
           }
         },
         "zh-Hans" : {
@@ -234,26 +285,26 @@
         }
       }
     },
-    "\"%@\" is not a valid entry point name." : {
+    "“%@” is not a valid entry point name." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" 항목은 올바른 엔트리 포인트 이름이 아닙니다."
+            "value" : "“%@” 항목은 올바른 엔트리 포인트 이름이 아닙니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" không phải là tên entry point hợp lệ."
+            "value" : "“%@” không phải là tên entry point hợp lệ."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" 不是有效的入口点名称。"
+            "value" : "“%@” 不是有效的入口点名称。"
           }
         },
         "zh-Hant" : {
@@ -264,26 +315,26 @@
         }
       }
     },
-    "\"%@\" is not a valid RDS endpoint. Use the form host or host:port." : {
+    "“%@” is not a valid RDS endpoint. Use the form host or host:port." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" 항목은 올바른 RDS 엔드포인트가 아닙니다. host 또는 host:port 형식을 사용하십시오."
+            "value" : "“%@” 항목은 올바른 RDS 엔드포인트가 아닙니다. host 또는 host:port 형식을 사용하십시오."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" không phải là RDS endpoint hợp lệ. Hãy dùng dạng host hoặc host:port."
+            "value" : "“%@” không phải là RDS endpoint hợp lệ. Hãy dùng dạng host hoặc host:port."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" 不是有效的 RDS 终端节点。请使用 host 或 host:port 格式。"
+            "value" : "“%@” 不是有效的 RDS 终端节点。请使用 host 或 host:port 格式。"
           }
         },
         "zh-Hant" : {
@@ -294,7 +345,7 @@
         }
       }
     },
-    "\"%@\" is not a valid theme identifier." : {
+    "“%@” is not a valid theme identifier." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -307,7 +358,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" không phải mã định danh theme hợp lệ."
+            "value" : "“%@” không phải mã định danh theme hợp lệ."
           }
         },
         "zh-Hans" : {
@@ -324,9 +375,35 @@
         }
       }
     },
-    "\"%@\" is not an AWS region" : {
+    "“%@” is not an AWS region" : {
       "extractionState" : "manual",
-      "generatesSymbol" : false
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”은(는) AWS 리전이 아닙니다"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” không phải là vùng AWS"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 不是 AWS 区域"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」不是 AWS 區域"
+          }
+        }
+      }
     },
     "“%@” is not on any connection." : {
       "localizations" : {
@@ -5033,8 +5110,33 @@
         }
       }
     },
-    "Authentication failed for user '%1$@' against database '%2$@'. Check the username, password, and Auth Database in the connection settings." : {
-
+    "Authentication failed for user “%1$@” against database “%2$@”. Check the username, password, and Auth Database in the connection settings." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "데이터베이스 “%2$@”에서 사용자 “%1$@”의 인증에 실패했습니다. 연결 설정에서 사용자 이름, 암호, Auth Database를 확인하세요."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xác thực thất bại cho người dùng “%1$@” trên cơ sở dữ liệu “%2$@”. Hãy kiểm tra tên người dùng, mật khẩu và Auth Database trong cài đặt kết nối."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用户“%1$@”在数据库“%2$@”上认证失败。请检查连接设置中的用户名、密码和 Auth Database。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用者「%1$@」在資料庫「%2$@」上驗證失敗。請檢查連線設定中的使用者名稱、密碼和 Auth Database。"
+          }
+        }
+      }
     },
     "Authentication failed. Check your API token and Account ID." : {
 
@@ -7021,8 +7123,33 @@
     "ClickHouse returned HTTP %lld." : {
 
     },
-    "ClickHouse returned no definition for view '%@'." : {
-
+    "ClickHouse returned no definition for view “%@”." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClickHouse가 뷰 “%@”의 정의를 반환하지 않았습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClickHouse không trả về định nghĩa cho view “%@”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClickHouse 没有返回视图“%@”的定义。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClickHouse 沒有傳回檢視表「%@」的定義。"
+          }
+        }
+      }
     },
     "Client certificate" : {
       "localizations" : {
@@ -8615,26 +8742,26 @@
         }
       }
     },
-    "Could not assume role \"%@\": %@" : {
+    "Could not assume role “%@”: %@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "역할 \"%@\"을(를) 맡을 수 없습니다: %@"
+            "value" : "역할 “%@”을(를) 맡을 수 없습니다: %@"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không thể đảm nhận vai trò \"%@\": %@"
+            "value" : "Không thể đảm nhận vai trò “%@”: %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法代入角色 \"%@\"：%@"
+            "value" : "无法代入角色 “%@”：%@"
           }
         },
         "zh-Hant" : {
@@ -8645,9 +8772,35 @@
         }
       }
     },
-    "Could not attach \"%@\": %@" : {
+    "Could not attach “%@”: %@" : {
       "extractionState" : "manual",
-      "generatesSymbol" : false
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”을(를) 연결할 수 없습니다: %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể gắn “%@”: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法附加“%@”：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法附加「%@」：%@"
+          }
+        }
+      }
     },
     "Could not build an INSERT for %@" : {
 
@@ -8658,26 +8811,26 @@
     "Could not build an UPDATE for the mapped columns" : {
 
     },
-    "Could not build the %1$@ endpoint for the AWS region \"%2$@\"." : {
+    "Could not build the %1$@ endpoint for the AWS region “%2$@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "AWS 리전 \"%2$@\"의 %1$@ 엔드포인트를 만들 수 없습니다."
+            "value" : "AWS 리전 “%2$@”의 %1$@ 엔드포인트를 만들 수 없습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không thể tạo endpoint %1$@ cho AWS region \"%2$@\"."
+            "value" : "Không thể tạo endpoint %1$@ cho AWS region “%2$@”."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法为 AWS 区域 \"%2$@\" 构建 %1$@ 终端节点。"
+            "value" : "无法为 AWS 区域 “%2$@” 构建 %1$@ 终端节点。"
           }
         },
         "zh-Hant" : {
@@ -8811,26 +8964,26 @@
         }
       }
     },
-    "Could not determine an AWS region for \"%@\". Set the AWS Region field." : {
+    "Could not determine an AWS region for “%@”. Set the AWS Region field." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\"의 AWS 리전을 확인할 수 없습니다. AWS 리전 필드를 설정하십시오."
+            "value" : "“%@”의 AWS 리전을 확인할 수 없습니다. AWS 리전 필드를 설정하십시오."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không xác định được AWS region cho \"%@\". Hãy điền trường AWS Region."
+            "value" : "Không xác định được AWS region cho “%@”. Hãy điền trường AWS Region."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法确定 \"%@\" 的 AWS 区域。请设置“AWS 区域”字段。"
+            "value" : "无法确定 “%@” 的 AWS 区域。请设置“AWS 区域”字段。"
           }
         },
         "zh-Hant" : {
@@ -8887,26 +9040,26 @@
         }
       }
     },
-    "Could not load the extension \"%@\"." : {
+    "Could not load the extension “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "확장 프로그램 \"%@\"을(를) 불러올 수 없습니다."
+            "value" : "확장 프로그램 “%@”을(를) 불러올 수 없습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không tải được extension \"%@\"."
+            "value" : "Không tải được extension “%@”."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法加载扩展 \"%@\"。"
+            "value" : "无法加载扩展 “%@”。"
           }
         },
         "zh-Hant" : {
@@ -9053,26 +9206,26 @@
     "Could not read which rows are already in the table" : {
 
     },
-    "Could not run the credential_process command for profile \"%@\": %@" : {
+    "Could not run the credential_process command for profile “%@”: %@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"의 credential_process 명령을 실행할 수 없습니다: %@"
+            "value" : "프로필 “%@”의 credential_process 명령을 실행할 수 없습니다: %@"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không chạy được lệnh credential_process cho hồ sơ \"%@\": %@"
+            "value" : "Không chạy được lệnh credential_process cho hồ sơ “%@”: %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法运行配置 \"%@\" 的 credential_process 命令：%@"
+            "value" : "无法运行配置 “%@” 的 credential_process 命令：%@"
           }
         },
         "zh-Hant" : {
@@ -10316,11 +10469,61 @@
         }
       }
     },
-    "Database '%@' not found" : {
-
+    "Database “%@” not found" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "데이터베이스 “%@”을(를) 찾을 수 없음"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không tìm thấy cơ sở dữ liệu “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到数据库“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到資料庫「%@」"
+          }
+        }
+      }
     },
-    "Database '%@' not found in account" : {
-
+    "Database “%@” not found in account" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계정에서 데이터베이스 “%@”을(를) 찾을 수 없음"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không tìm thấy cơ sở dữ liệu “%@” trong tài khoản"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在账户中找不到数据库“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在帳號中找不到資料庫「%@」"
+          }
+        }
+      }
     },
     "Database & Storage" : {
       "extractionState" : "manual",
@@ -13387,26 +13590,26 @@
         }
       }
     },
-    "Failed to build the SSO portal URL for profile \"%@\"." : {
+    "Failed to build the SSO portal URL for profile “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"의 SSO 포털 URL을 만들지 못했습니다."
+            "value" : "프로필 “%@”의 SSO 포털 URL을 만들지 못했습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không tạo được URL cổng SSO cho hồ sơ \"%@\"."
+            "value" : "Không tạo được URL cổng SSO cho hồ sơ “%@”."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法为配置 \"%@\" 构建 SSO 门户 URL。"
+            "value" : "无法为配置 “%@” 构建 SSO 门户 URL。"
           }
         },
         "zh-Hant" : {
@@ -13423,26 +13626,26 @@
     "Failed to create database" : {
 
     },
-    "Failed to decode the SSO portal response for profile \"%@\"." : {
+    "Failed to decode the SSO portal response for profile “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"의 SSO 포털 응답을 디코딩하지 못했습니다."
+            "value" : "프로필 “%@”의 SSO 포털 응답을 디코딩하지 못했습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không giải mã được phản hồi của cổng SSO cho hồ sơ \"%@\"."
+            "value" : "Không giải mã được phản hồi của cổng SSO cho hồ sơ “%@”."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法解码配置 \"%@\" 的 SSO 门户响应。"
+            "value" : "无法解码配置 “%@” 的 SSO 门户响应。"
           }
         },
         "zh-Hant" : {
@@ -13607,26 +13810,26 @@
         }
       }
     },
-    "Failed to reach the SSO portal for profile \"%@\": %@" : {
+    "Failed to reach the SSO portal for profile “%@”: %@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"의 SSO 포털에 연결하지 못했습니다: %@"
+            "value" : "프로필 “%@”의 SSO 포털에 연결하지 못했습니다: %@"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không kết nối được tới cổng SSO cho hồ sơ \"%@\": %@"
+            "value" : "Không kết nối được tới cổng SSO cho hồ sơ “%@”: %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法连接配置 \"%@\" 的 SSO 门户：%@"
+            "value" : "无法连接配置 “%@” 的 SSO 门户：%@"
           }
         },
         "zh-Hant" : {
@@ -18564,9 +18767,35 @@
         }
       }
     },
-    "More than one attached database is named \"%@\"." : {
+    "More than one attached database is named “%@”." : {
       "extractionState" : "manual",
-      "generatesSymbol" : false
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이름이 “%@”인 연결된 데이터베이스가 여러 개입니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Có nhiều cơ sở dữ liệu được gắn kèm cùng tên “%@”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有多个附加的数据库名为“%@”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有多個附加的資料庫名為「%@」。"
+          }
+        }
+      }
     },
     "More than one document has this _id, so it cannot be edited here." : {
 
@@ -21312,8 +21541,33 @@
     "Oracle 11g has no identity columns, so a column cannot be auto-increment." : {
 
     },
-    "Oracle returned no definition for view '%@'." : {
-
+    "Oracle returned no definition for view “%@”." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle이 뷰 “%@”의 정의를 반환하지 않았습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle không trả về định nghĩa cho view “%@”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 没有返回视图“%@”的定义。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 沒有傳回檢視表「%@」的定義。"
+          }
+        }
+      }
     },
     "Oracle returned no plan for this statement." : {
       "extractionState" : "manual",
@@ -22512,26 +22766,26 @@
         }
       }
     },
-    "Profile \"%@\" has a source_profile chain that is too long to resolve." : {
+    "Profile “%@” has a source_profile chain that is too long to resolve." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"의 source_profile 체인이 너무 길어 확인할 수 없습니다."
+            "value" : "프로필 “%@”의 source_profile 체인이 너무 길어 확인할 수 없습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hồ sơ \"%@\" có chuỗi source_profile quá dài để phân giải."
+            "value" : "Hồ sơ “%@” có chuỗi source_profile quá dài để phân giải."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配置 \"%@\" 的 source_profile 链太长，无法解析。"
+            "value" : "配置 “%@” 的 source_profile 链太长，无法解析。"
           }
         },
         "zh-Hant" : {
@@ -22542,26 +22796,26 @@
         }
       }
     },
-    "Profile \"%@\" in ~/.aws/config is missing sso_account_id or sso_role_name." : {
+    "Profile “%@” in ~/.aws/config is missing sso_account_id or sso_role_name." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "~/.aws/config의 프로필 \"%@\"에 sso_account_id 또는 sso_role_name이 없습니다."
+            "value" : "~/.aws/config의 프로필 “%@”에 sso_account_id 또는 sso_role_name이 없습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hồ sơ \"%@\" trong ~/.aws/config thiếu sso_account_id hoặc sso_role_name."
+            "value" : "Hồ sơ “%@” trong ~/.aws/config thiếu sso_account_id hoặc sso_role_name."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "~/.aws/config 中的配置 \"%@\" 缺少 sso_account_id 或 sso_role_name。"
+            "value" : "~/.aws/config 中的配置 “%@” 缺少 sso_account_id 或 sso_role_name。"
           }
         },
         "zh-Hant" : {
@@ -22572,26 +22826,26 @@
         }
       }
     },
-    "Profile \"%@\" in ~/.aws/config is missing sso_start_url or sso_region." : {
+    "Profile “%@” in ~/.aws/config is missing sso_start_url or sso_region." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "~/.aws/config의 프로필 \"%@\"에 sso_start_url 또는 sso_region이 없습니다."
+            "value" : "~/.aws/config의 프로필 “%@”에 sso_start_url 또는 sso_region이 없습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hồ sơ \"%@\" trong ~/.aws/config thiếu sso_start_url hoặc sso_region."
+            "value" : "Hồ sơ “%@” trong ~/.aws/config thiếu sso_start_url hoặc sso_region."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "~/.aws/config 中的配置 \"%@\" 缺少 sso_start_url 或 sso_region。"
+            "value" : "~/.aws/config 中的配置 “%@” 缺少 sso_start_url 或 sso_region。"
           }
         },
         "zh-Hant" : {
@@ -22602,26 +22856,26 @@
         }
       }
     },
-    "Profile \"%@\" not found in ~/.aws/config." : {
+    "Profile “%@” not found in ~/.aws/config." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "~/.aws/config에서 프로필 \"%@\"을(를) 찾을 수 없습니다."
+            "value" : "~/.aws/config에서 프로필 “%@”을(를) 찾을 수 없습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không tìm thấy hồ sơ \"%@\" trong ~/.aws/config."
+            "value" : "Không tìm thấy hồ sơ “%@” trong ~/.aws/config."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 ~/.aws/config 中找不到配置 \"%@\"。"
+            "value" : "在 ~/.aws/config 中找不到配置 “%@”。"
           }
         },
         "zh-Hant" : {
@@ -22632,26 +22886,26 @@
         }
       }
     },
-    "Profile \"%@\" requires an MFA token code, which is not supported yet. Use a profile without mfa_serial." : {
+    "Profile “%@” requires an MFA token code, which is not supported yet. Use a profile without mfa_serial." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"에는 MFA 토큰 코드가 필요하며, 이는 아직 지원되지 않습니다. mfa_serial이 없는 프로필을 사용하십시오."
+            "value" : "프로필 “%@”에는 MFA 토큰 코드가 필요하며, 이는 아직 지원되지 않습니다. mfa_serial이 없는 프로필을 사용하십시오."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hồ sơ \"%@\" cần mã MFA, hiện chưa được hỗ trợ. Hãy dùng hồ sơ không có mfa_serial."
+            "value" : "Hồ sơ “%@” cần mã MFA, hiện chưa được hỗ trợ. Hãy dùng hồ sơ không có mfa_serial."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配置 \"%@\" 需要 MFA 令牌代码，目前尚不支持。请使用不含 mfa_serial 的配置。"
+            "value" : "配置 “%@” 需要 MFA 令牌代码，目前尚不支持。请使用不含 mfa_serial 的配置。"
           }
         },
         "zh-Hant" : {
@@ -22662,26 +22916,26 @@
         }
       }
     },
-    "Profile \"%@\" sets role_arn but has no source_profile or credential_source to provide base credentials." : {
+    "Profile “%@” sets role_arn but has no source_profile or credential_source to provide base credentials." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"은(는) role_arn을 설정하지만 기본 자격 증명을 제공할 source_profile 또는 credential_source가 없습니다."
+            "value" : "프로필 “%@”은(는) role_arn을 설정하지만 기본 자격 증명을 제공할 source_profile 또는 credential_source가 없습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hồ sơ \"%@\" đặt role_arn nhưng không có source_profile hoặc credential_source để cung cấp thông tin xác thực gốc."
+            "value" : "Hồ sơ “%@” đặt role_arn nhưng không có source_profile hoặc credential_source để cung cấp thông tin xác thực gốc."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配置 \"%@\" 设置了 role_arn，但没有提供基础凭据的 source_profile 或 credential_source。"
+            "value" : "配置 “%@” 设置了 role_arn，但没有提供基础凭据的 source_profile 或 credential_source。"
           }
         },
         "zh-Hant" : {
@@ -22692,26 +22946,26 @@
         }
       }
     },
-    "Profile \"%@\" signs in with a web identity token, which is not supported yet." : {
+    "Profile “%@” signs in with a web identity token, which is not supported yet." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"은(는) 웹 ID 토큰으로 로그인하며, 이는 아직 지원되지 않습니다."
+            "value" : "프로필 “%@”은(는) 웹 ID 토큰으로 로그인하며, 이는 아직 지원되지 않습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hồ sơ \"%@\" đăng nhập bằng web identity token, hiện chưa được hỗ trợ."
+            "value" : "Hồ sơ “%@” đăng nhập bằng web identity token, hiện chưa được hỗ trợ."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配置 \"%@\" 使用 Web 身份令牌登录，目前尚不支持。"
+            "value" : "配置 “%@” 使用 Web 身份令牌登录，目前尚不支持。"
           }
         },
         "zh-Hant" : {
@@ -22722,26 +22976,26 @@
         }
       }
     },
-    "Profile \"%@\" uses credential_source \"%@\", which is not supported on the desktop app." : {
+    "Profile “%@” uses credential_source “%@”, which is not supported on the desktop app." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"은(는) credential_source \"%@\"을(를) 사용하며, 이는 데스크톱 앱에서 지원되지 않습니다."
+            "value" : "프로필 “%@”은(는) credential_source “%@”을(를) 사용하며, 이는 데스크톱 앱에서 지원되지 않습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hồ sơ \"%@\" dùng credential_source \"%@\", không được hỗ trợ trên ứng dụng máy tính."
+            "value" : "Hồ sơ “%@” dùng credential_source “%@”, không được hỗ trợ trên ứng dụng máy tính."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配置 \"%@\" 使用 credential_source \"%@\"，桌面应用不支持该方式。"
+            "value" : "配置 “%@” 使用 credential_source “%@”，桌面应用不支持该方式。"
           }
         },
         "zh-Hant" : {
@@ -22752,26 +23006,26 @@
         }
       }
     },
-    "Profile \"%@\" was not found, or has no access keys or credential_process, in ~/.aws/config or ~/.aws/credentials." : {
+    "Profile “%@” was not found, or has no access keys or credential_process, in ~/.aws/config or ~/.aws/credentials." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "~/.aws/config 또는 ~/.aws/credentials에서 프로필 \"%@\"을(를) 찾을 수 없거나, 액세스 키 또는 credential_process가 없습니다."
+            "value" : "~/.aws/config 또는 ~/.aws/credentials에서 프로필 “%@”을(를) 찾을 수 없거나, 액세스 키 또는 credential_process가 없습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không tìm thấy hồ sơ \"%@\", hoặc hồ sơ không có access key hay credential_process, trong ~/.aws/config hoặc ~/.aws/credentials."
+            "value" : "Không tìm thấy hồ sơ “%@”, hoặc hồ sơ không có access key hay credential_process, trong ~/.aws/config hoặc ~/.aws/credentials."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 ~/.aws/config 或 ~/.aws/credentials 中找不到配置 \"%@\"，或该配置没有访问密钥或 credential_process。"
+            "value" : "在 ~/.aws/config 或 ~/.aws/credentials 中找不到配置 “%@”，或该配置没有访问密钥或 credential_process。"
           }
         },
         "zh-Hant" : {
@@ -24585,26 +24839,26 @@
         }
       }
     },
-    "Role \"%@\" in account \"%@\" is not accessible via SSO. Check role permissions in IAM Identity Center." : {
+    "Role “%@” in account “%@” is not accessible via SSO. Check role permissions in IAM Identity Center." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "계정 \"%2$@\"의 역할 \"%1$@\"에 SSO로 접근할 수 없습니다. IAM Identity Center에서 역할 권한을 확인하십시오."
+            "value" : "계정 “%2$@”의 역할 “%1$@”에 SSO로 접근할 수 없습니다. IAM Identity Center에서 역할 권한을 확인하십시오."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không thể truy cập vai trò \"%@\" trong tài khoản \"%@\" qua SSO. Hãy kiểm tra quyền của vai trò trong IAM Identity Center."
+            "value" : "Không thể truy cập vai trò “%@” trong tài khoản “%@” qua SSO. Hãy kiểm tra quyền của vai trò trong IAM Identity Center."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法通过 SSO 访问账户 \"%2$@\" 中的角色 \"%1$@\"。请在 IAM Identity Center 中检查角色权限。"
+            "value" : "无法通过 SSO 访问账户 “%2$@” 中的角色 “%1$@”。请在 IAM Identity Center 中检查角色权限。"
           }
         },
         "zh-Hant" : {
@@ -27818,26 +28072,26 @@
         }
       }
     },
-    "SSO portal returned HTTP %lld for profile \"%@\"." : {
+    "SSO portal returned HTTP %lld for profile “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SSO 포털이 프로필 \"%2$@\"에 대해 HTTP %1$lld을(를) 반환했습니다."
+            "value" : "SSO 포털이 프로필 “%2$@”에 대해 HTTP %1$lld을(를) 반환했습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cổng SSO trả về HTTP %lld cho hồ sơ \"%@\"."
+            "value" : "Cổng SSO trả về HTTP %lld cho hồ sơ “%@”."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SSO 门户为配置 \"%2$@\" 返回了 HTTP %1$lld。"
+            "value" : "SSO 门户为配置 “%2$@” 返回了 HTTP %1$lld。"
           }
         },
         "zh-Hant" : {
@@ -27851,26 +28105,26 @@
     "SSO Region" : {
 
     },
-    "SSO role credentials for profile \"%@\" were already expired. Run 'aws sso login --profile %@' to refresh." : {
+    "SSO role credentials for profile “%@” were already expired. Run 'aws sso login --profile %@' to refresh." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"의 SSO 역할 자격 증명이 이미 만료되었습니다. 갱신하려면 'aws sso login --profile %@'을(를) 실행하십시오."
+            "value" : "프로필 “%@”의 SSO 역할 자격 증명이 이미 만료되었습니다. 갱신하려면 'aws sso login --profile %@'을(를) 실행하십시오."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thông tin xác thực vai trò SSO cho hồ sơ \"%@\" đã hết hạn. Chạy 'aws sso login --profile %@' để làm mới."
+            "value" : "Thông tin xác thực vai trò SSO cho hồ sơ “%@” đã hết hạn. Chạy 'aws sso login --profile %@' để làm mới."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配置 \"%@\" 的 SSO 角色凭据已过期。请运行 'aws sso login --profile %@' 刷新。"
+            "value" : "配置 “%@” 的 SSO 角色凭据已过期。请运行 'aws sso login --profile %@' 刷新。"
           }
         },
         "zh-Hant" : {
@@ -27881,26 +28135,26 @@
         }
       }
     },
-    "SSO session \"%@\" in ~/.aws/config is missing sso_start_url or sso_region." : {
+    "SSO session “%@” in ~/.aws/config is missing sso_start_url or sso_region." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "~/.aws/config의 SSO 세션 \"%@\"에 sso_start_url 또는 sso_region이 없습니다."
+            "value" : "~/.aws/config의 SSO 세션 “%@”에 sso_start_url 또는 sso_region이 없습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Phiên SSO \"%@\" trong ~/.aws/config thiếu sso_start_url hoặc sso_region."
+            "value" : "Phiên SSO “%@” trong ~/.aws/config thiếu sso_start_url hoặc sso_region."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "~/.aws/config 中的 SSO 会话 \"%@\" 缺少 sso_start_url 或 sso_region。"
+            "value" : "~/.aws/config 中的 SSO 会话 “%@” 缺少 sso_start_url 或 sso_region。"
           }
         },
         "zh-Hant" : {
@@ -27911,26 +28165,26 @@
         }
       }
     },
-    "SSO session \"%@\" referenced by profile \"%@\" was not found in ~/.aws/config." : {
+    "SSO session “%@” referenced by profile “%@” was not found in ~/.aws/config." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%2$@\"이(가) 참조하는 SSO 세션 \"%1$@\"을(를) ~/.aws/config에서 찾을 수 없습니다."
+            "value" : "프로필 “%2$@”이(가) 참조하는 SSO 세션 “%1$@”을(를) ~/.aws/config에서 찾을 수 없습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không tìm thấy phiên SSO \"%@\" mà hồ sơ \"%@\" tham chiếu trong ~/.aws/config."
+            "value" : "Không tìm thấy phiên SSO “%@” mà hồ sơ “%@” tham chiếu trong ~/.aws/config."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 ~/.aws/config 中找不到配置 \"%2$@\" 引用的 SSO 会话 \"%1$@\"。"
+            "value" : "在 ~/.aws/config 中找不到配置 “%2$@” 引用的 SSO 会话 “%1$@”。"
           }
         },
         "zh-Hant" : {
@@ -27941,26 +28195,26 @@
         }
       }
     },
-    "SSO session for profile \"%@\" has expired. Run 'aws sso login --profile %@' to refresh." : {
+    "SSO session for profile “%@” has expired. Run 'aws sso login --profile %@' to refresh." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"의 SSO 세션이 만료되었습니다. 갱신하려면 'aws sso login --profile %@'을(를) 실행하십시오."
+            "value" : "프로필 “%@”의 SSO 세션이 만료되었습니다. 갱신하려면 'aws sso login --profile %@'을(를) 실행하십시오."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Phiên SSO của hồ sơ \"%@\" đã hết hạn. Chạy 'aws sso login --profile %@' để làm mới."
+            "value" : "Phiên SSO của hồ sơ “%@” đã hết hạn. Chạy 'aws sso login --profile %@' để làm mới."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配置 \"%@\" 的 SSO 会话已过期。请运行 'aws sso login --profile %@' 刷新。"
+            "value" : "配置 “%@” 的 SSO 会话已过期。请运行 'aws sso login --profile %@' 刷新。"
           }
         },
         "zh-Hant" : {
@@ -27971,26 +28225,26 @@
         }
       }
     },
-    "SSO token cache for profile \"%@\" is malformed. Run 'aws sso login --profile %@' to refresh." : {
+    "SSO token cache for profile “%@” is malformed. Run 'aws sso login --profile %@' to refresh." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"의 SSO 토큰 캐시 형식이 잘못되었습니다. 갱신하려면 'aws sso login --profile %@'을(를) 실행하십시오."
+            "value" : "프로필 “%@”의 SSO 토큰 캐시 형식이 잘못되었습니다. 갱신하려면 'aws sso login --profile %@'을(를) 실행하십시오."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bộ nhớ đệm token SSO của hồ sơ \"%@\" bị hỏng. Chạy 'aws sso login --profile %@' để làm mới."
+            "value" : "Bộ nhớ đệm token SSO của hồ sơ “%@” bị hỏng. Chạy 'aws sso login --profile %@' để làm mới."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配置 \"%@\" 的 SSO 令牌缓存格式错误。请运行 'aws sso login --profile %@' 刷新。"
+            "value" : "配置 “%@” 的 SSO 令牌缓存格式错误。请运行 'aws sso login --profile %@' 刷新。"
           }
         },
         "zh-Hant" : {
@@ -28001,26 +28255,26 @@
         }
       }
     },
-    "SSO token cache not found for profile \"%@\". Run 'aws sso login --profile %@' first." : {
+    "SSO token cache not found for profile “%@”. Run 'aws sso login --profile %@' first." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"의 SSO 토큰 캐시를 찾을 수 없습니다. 먼저 'aws sso login --profile %@'을(를) 실행하십시오."
+            "value" : "프로필 “%@”의 SSO 토큰 캐시를 찾을 수 없습니다. 먼저 'aws sso login --profile %@'을(를) 실행하십시오."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không tìm thấy bộ nhớ đệm token SSO cho hồ sơ \"%@\". Hãy chạy 'aws sso login --profile %@' trước."
+            "value" : "Không tìm thấy bộ nhớ đệm token SSO cho hồ sơ “%@”. Hãy chạy 'aws sso login --profile %@' trước."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "找不到配置 \"%@\" 的 SSO 令牌缓存。请先运行 'aws sso login --profile %@'。"
+            "value" : "找不到配置 “%@” 的 SSO 令牌缓存。请先运行 'aws sso login --profile %@'。"
           }
         },
         "zh-Hant" : {
@@ -29374,26 +29628,26 @@
         }
       }
     },
-    "TablePro cannot sign an RDS token for \"%@\". Enter the RDS Endpoint (for example mydb.abc123.us-east-1.rds.amazonaws.com:5432) when you connect through a port forward or bastion." : {
+    "TablePro cannot sign an RDS token for “%@”. Enter the RDS Endpoint (for example mydb.abc123.us-east-1.rds.amazonaws.com:5432) when you connect through a port forward or bastion." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro가 \"%@\"의 RDS 토큰에 서명할 수 없습니다. 포트 포워딩이나 배스천을 통해 연결할 때는 RDS 엔드포인트(예: mydb.abc123.us-east-1.rds.amazonaws.com:5432)를 입력하십시오."
+            "value" : "TablePro가 “%@”의 RDS 토큰에 서명할 수 없습니다. 포트 포워딩이나 배스천을 통해 연결할 때는 RDS 엔드포인트(예: mydb.abc123.us-east-1.rds.amazonaws.com:5432)를 입력하십시오."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro không thể ký token RDS cho \"%@\". Hãy nhập RDS Endpoint (ví dụ mydb.abc123.us-east-1.rds.amazonaws.com:5432) khi bạn kết nối qua port forward hoặc bastion."
+            "value" : "TablePro không thể ký token RDS cho “%@”. Hãy nhập RDS Endpoint (ví dụ mydb.abc123.us-east-1.rds.amazonaws.com:5432) khi bạn kết nối qua port forward hoặc bastion."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro 无法为 \"%@\" 签署 RDS 令牌。通过端口转发或堡垒机连接时，请输入 RDS 终端节点（例如 mydb.abc123.us-east-1.rds.amazonaws.com:5432）。"
+            "value" : "TablePro 无法为 “%@” 签署 RDS 令牌。通过端口转发或堡垒机连接时，请输入 RDS 终端节点（例如 mydb.abc123.us-east-1.rds.amazonaws.com:5432）。"
           }
         },
         "zh-Hant" : {
@@ -29441,9 +29695,35 @@
         }
       }
     },
-    "TablePro could not look up \"%@\" in DNS to find the AWS endpoint it points to. Check the network and try again." : {
+    "TablePro could not look up “%@” in DNS to find the AWS endpoint it points to. Check the network and try again." : {
       "extractionState" : "manual",
-      "generatesSymbol" : false
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro가 DNS에서 “%@”을(를) 조회해 가리키는 AWS 엔드포인트를 찾을 수 없었습니다. 네트워크를 확인하고 다시 시도하세요."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro không tra cứu được “%@” trong DNS để tìm điểm cuối AWS mà nó trỏ tới. Hãy kiểm tra mạng và thử lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro 无法在 DNS 中查找“%@”以找到它指向的 AWS 端点。请检查网络后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro 無法在 DNS 中查詢「%@」以找到它指向的 AWS 端點。請檢查網路後再試一次。"
+          }
+        }
+      }
     },
     "TablePro could not reach MotherDuck. Check the network connection, then connect again." : {
       "extractionState" : "manual",
@@ -30348,13 +30628,65 @@
     "The app and iOS versions, device model, screen size, language, time zone, and network type" : {
 
     },
-    "The attached database \"%@\" has no file." : {
+    "The attached database “%@” has no file." : {
       "extractionState" : "manual",
-      "generatesSymbol" : false
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결된 데이터베이스 “%@”에 파일이 없습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cơ sở dữ liệu được gắn kèm “%@” không có tệp."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附加的数据库“%@”没有文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附加的資料庫「%@」沒有檔案。"
+          }
+        }
+      }
     },
-    "The attached file \"%@\" has no name." : {
+    "The attached file “%@” has no name." : {
       "extractionState" : "manual",
-      "generatesSymbol" : false
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결된 파일 “%@”에 이름이 없습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tệp được gắn kèm “%@” không có tên."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附加的文件“%@”没有名称。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附加的檔案「%@」沒有名稱。"
+          }
+        }
+      }
     },
     "The AWS SSO sign-in timed out before it was approved." : {
       "extractionState" : "manual",
@@ -30667,26 +30999,26 @@
         }
       }
     },
-    "The code signature of \"%@\" is damaged, so macOS would stop TablePro when it loads." : {
+    "The code signature of “%@” is damaged, so macOS would stop TablePro when it loads." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\"의 코드 서명이 손상되어 불러올 때 macOS가 TablePro를 중지합니다."
+            "value" : "“%@”의 코드 서명이 손상되어 불러올 때 macOS가 TablePro를 중지합니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chữ ký mã của \"%@\" bị hỏng, nên macOS sẽ dừng TablePro khi tải nó."
+            "value" : "Chữ ký mã của “%@” bị hỏng, nên macOS sẽ dừng TablePro khi tải nó."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" 的代码签名已损坏，因此 macOS 会在加载时停止 TablePro。"
+            "value" : "“%@” 的代码签名已损坏，因此 macOS 会在加载时停止 TablePro。"
           }
         },
         "zh-Hant" : {
@@ -30800,26 +31132,26 @@
         }
       }
     },
-    "The credential_process command for profile \"%@\" did not return valid credentials JSON." : {
+    "The credential_process command for profile “%@” did not return valid credentials JSON." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"의 credential_process 명령이 올바른 자격 증명 JSON을 반환하지 않았습니다."
+            "value" : "프로필 “%@”의 credential_process 명령이 올바른 자격 증명 JSON을 반환하지 않았습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lệnh credential_process cho hồ sơ \"%@\" không trả về JSON thông tin xác thực hợp lệ."
+            "value" : "Lệnh credential_process cho hồ sơ “%@” không trả về JSON thông tin xác thực hợp lệ."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配置 \"%@\" 的 credential_process 命令没有返回有效的凭据 JSON。"
+            "value" : "配置 “%@” 的 credential_process 命令没有返回有效的凭据 JSON。"
           }
         },
         "zh-Hant" : {
@@ -30830,26 +31162,26 @@
         }
       }
     },
-    "The credential_process command for profile \"%@\" exited with status %lld.%@" : {
+    "The credential_process command for profile “%@” exited with status %lld.%@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"의 credential_process 명령이 상태 %lld(으)로 종료되었습니다.%@"
+            "value" : "프로필 “%@”의 credential_process 명령이 상태 %lld(으)로 종료되었습니다.%@"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lệnh credential_process cho hồ sơ \"%@\" đã thoát với mã trạng thái %lld.%@"
+            "value" : "Lệnh credential_process cho hồ sơ “%@” đã thoát với mã trạng thái %lld.%@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配置 \"%@\" 的 credential_process 命令以状态 %lld 退出。%@"
+            "value" : "配置 “%@” 的 credential_process 命令以状态 %lld 退出。%@"
           }
         },
         "zh-Hant" : {
@@ -30860,26 +31192,26 @@
         }
       }
     },
-    "The credential_process command for profile \"%@\" is empty or invalid." : {
+    "The credential_process command for profile “%@” is empty or invalid." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"의 credential_process 명령이 비어 있거나 올바르지 않습니다."
+            "value" : "프로필 “%@”의 credential_process 명령이 비어 있거나 올바르지 않습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lệnh credential_process cho hồ sơ \"%@\" trống hoặc không hợp lệ."
+            "value" : "Lệnh credential_process cho hồ sơ “%@” trống hoặc không hợp lệ."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配置 \"%@\" 的 credential_process 命令为空或无效。"
+            "value" : "配置 “%@” 的 credential_process 命令为空或无效。"
           }
         },
         "zh-Hant" : {
@@ -30890,26 +31222,26 @@
         }
       }
     },
-    "The credential_process command for profile \"%@\" is only supported on macOS." : {
+    "The credential_process command for profile “%@” is only supported on macOS." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"의 credential_process 명령은 macOS에서만 지원됩니다."
+            "value" : "프로필 “%@”의 credential_process 명령은 macOS에서만 지원됩니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lệnh credential_process cho hồ sơ \"%@\" chỉ được hỗ trợ trên macOS."
+            "value" : "Lệnh credential_process cho hồ sơ “%@” chỉ được hỗ trợ trên macOS."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配置 \"%@\" 的 credential_process 命令仅在 macOS 上受支持。"
+            "value" : "配置 “%@” 的 credential_process 命令仅在 macOS 上受支持。"
           }
         },
         "zh-Hant" : {
@@ -30920,26 +31252,26 @@
         }
       }
     },
-    "The credential_process command for profile \"%@\" returned unsupported Version %lld (expected 1)." : {
+    "The credential_process command for profile “%@” returned unsupported Version %lld (expected 1)." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"의 credential_process 명령이 지원되지 않는 Version %lld을(를) 반환했습니다(예상 값: 1)."
+            "value" : "프로필 “%@”의 credential_process 명령이 지원되지 않는 Version %lld을(를) 반환했습니다(예상 값: 1)."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lệnh credential_process cho hồ sơ \"%@\" trả về Version %lld không được hỗ trợ (cần 1)."
+            "value" : "Lệnh credential_process cho hồ sơ “%@” trả về Version %lld không được hỗ trợ (cần 1)."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配置 \"%@\" 的 credential_process 命令返回了不受支持的 Version %lld（应为 1）。"
+            "value" : "配置 “%@” 的 credential_process 命令返回了不受支持的 Version %lld（应为 1）。"
           }
         },
         "zh-Hant" : {
@@ -32157,26 +32489,26 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "The path \"%@\" is too long." : {
+    "The path “%@” is too long." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "경로 \"%@\"이(가) 너무 깁니다."
+            "value" : "경로 “%@”이(가) 너무 깁니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Đường dẫn \"%@\" quá dài."
+            "value" : "Đường dẫn “%@” quá dài."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "路径 \"%@\" 太长。"
+            "value" : "路径 “%@” 太长。"
           }
         },
         "zh-Hant" : {
@@ -32356,9 +32688,35 @@
     "The query timed out after %d seconds. Sorting or filtering on a field with no index makes MongoDB read the whole collection, even when you only ask for one page. Add an index for that field, or raise this connection's query timeout in Options." : {
 
     },
-    "The RDS Endpoint \"%1$@\" is not the database at \"%2$@\", where the connection goes. Clear the RDS Endpoint unless you connect through a port forward." : {
+    "The RDS Endpoint “%1$@” is not the database at “%2$@”, where the connection goes. Clear the RDS Endpoint unless you connect through a port forward." : {
       "extractionState" : "manual",
-      "generatesSymbol" : false
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RDS 엔드포인트 “%1$@”은(는) 연결이 향하는 “%2$@”의 데이터베이스가 아닙니다. 포트 포워딩을 통해 연결하는 경우가 아니라면 RDS 엔드포인트를 지우세요."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Điểm cuối RDS “%1$@” không phải là cơ sở dữ liệu tại “%2$@”, nơi kết nối đi tới. Hãy xoá Điểm cuối RDS trừ khi bạn kết nối qua chuyển tiếp cổng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RDS 端点“%1$@”不是连接所指向的“%2$@”上的数据库。除非你通过端口转发连接，否则请清除 RDS 端点。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RDS 端點「%1$@」不是連線所指向的「%2$@」上的資料庫。除非你透過連接埠轉送連線，否則請清除 RDS 端點。"
+          }
+        }
+      }
     },
     "the reference “%@” is inside itself" : {
       "extractionState" : "manual",
@@ -33346,7 +33704,7 @@
         }
       }
     },
-    "The theme identifier \"%1$@\" is already used by %2$@." : {
+    "The theme identifier “%1$@” is already used by %2$@." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -33359,7 +33717,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mã định danh theme \"%1$@\" đã được %2$@ dùng."
+            "value" : "Mã định danh theme “%1$@” đã được %2$@ dùng."
           }
         },
         "zh-Hans" : {
@@ -33376,7 +33734,7 @@
         }
       }
     },
-    "The theme includes \"%@\", which is not next to it." : {
+    "The theme includes “%@”, which is not next to it." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -33389,7 +33747,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Theme include \"%@\", nhưng tệp này không nằm cạnh theme."
+            "value" : "Theme include “%@”, nhưng tệp này không nằm cạnh theme."
           }
         },
         "zh-Hans" : {
@@ -33406,7 +33764,7 @@
         }
       }
     },
-    "The theme includes \"%@\", which is outside its folder. Put that file next to the theme and import again." : {
+    "The theme includes “%@”, which is outside its folder. Put that file next to the theme and import again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -33419,7 +33777,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Theme include \"%@\", nhưng tệp này nằm ngoài thư mục của theme. Hãy đặt tệp đó cạnh theme rồi nhập lại."
+            "value" : "Theme include “%@”, nhưng tệp này nằm ngoài thư mục của theme. Hãy đặt tệp đó cạnh theme rồi nhập lại."
           }
         },
         "zh-Hans" : {
@@ -33436,7 +33794,7 @@
         }
       }
     },
-    "The theme includes itself through \"%@\"." : {
+    "The theme includes itself through “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -33449,7 +33807,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Theme tự include chính nó qua \"%@\"."
+            "value" : "Theme tự include chính nó qua “%@”."
           }
         },
         "zh-Hans" : {
@@ -33466,7 +33824,7 @@
         }
       }
     },
-    "The theme is missing the required field \"%@\"." : {
+    "The theme is missing the required field “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -33479,7 +33837,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Theme thiếu trường bắt buộc \"%@\"."
+            "value" : "Theme thiếu trường bắt buộc “%@”."
           }
         },
         "zh-Hans" : {
@@ -33526,7 +33884,7 @@
         }
       }
     },
-    "The theme sets \"%@\" more than once." : {
+    "The theme sets “%@” more than once." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -33539,7 +33897,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Theme đặt \"%@\" nhiều hơn một lần."
+            "value" : "Theme đặt “%@” nhiều hơn một lần."
           }
         },
         "zh-Hans" : {
@@ -33686,26 +34044,26 @@
         }
       }
     },
-    "There is no file at \"%@\"." : {
+    "There is no file at “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\"에 파일이 없습니다."
+            "value" : "“%@”에 파일이 없습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không có tệp nào tại \"%@\"."
+            "value" : "Không có tệp nào tại “%@”."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" 处没有文件。"
+            "value" : "“%@” 处没有文件。"
           }
         },
         "zh-Hant" : {
@@ -36078,26 +36436,26 @@
     "Unexpected character." : {
 
     },
-    "Unexpected response from the SSO portal for profile \"%@\"." : {
+    "Unexpected response from the SSO portal for profile “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"의 SSO 포털에서 예기치 않은 응답이 왔습니다."
+            "value" : "프로필 “%@”의 SSO 포털에서 예기치 않은 응답이 왔습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Phản hồi không mong đợi từ cổng SSO cho hồ sơ \"%@\"."
+            "value" : "Phản hồi không mong đợi từ cổng SSO cho hồ sơ “%@”."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配置 \"%@\" 的 SSO 门户返回了意外的响应。"
+            "value" : "配置 “%@” 的 SSO 门户返回了意外的响应。"
           }
         },
         "zh-Hant" : {

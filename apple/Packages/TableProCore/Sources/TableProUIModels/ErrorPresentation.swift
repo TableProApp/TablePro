@@ -8,6 +8,8 @@ public enum RecoveryAction: Hashable, Sendable {
     case openPluginSettings(pluginId: String?)
     case openLocalNetworkSettings
     case showInFinder(URL)
+    case changeSafeMode
+    case openMCPSettings
 }
 
 // A failure as people read it: what went wrong, what to do next, and the raw codes kept apart under Details.
@@ -17,15 +19,19 @@ public struct ErrorPresentation: Equatable, Sendable {
     public let recoverySuggestion: String?
     public let details: String?
     public let actions: [RecoveryAction]
+    // Work may be gone, not just undone: the one failure that earns the caution badge.
+    public let losesData: Bool
 
     public init(
         title: String,
         message: String,
         recoverySuggestion: String? = nil,
         details: String? = nil,
-        actions: [RecoveryAction] = []
+        actions: [RecoveryAction] = [],
+        losesData: Bool = false
     ) {
         self.title = title
+        self.losesData = losesData
         self.message = message
         self.recoverySuggestion = Self.meaningful(recoverySuggestion, besides: [message])
         self.details = Self.meaningful(details, besides: [message, recoverySuggestion])
@@ -52,7 +58,19 @@ public struct ErrorPresentation: Equatable, Sendable {
             message: message,
             recoverySuggestion: recoverySuggestion,
             details: details,
-            actions: actions + [.retry]
+            actions: actions + [.retry],
+            losesData: losesData
+        )
+    }
+
+    public func losingData() -> ErrorPresentation {
+        ErrorPresentation(
+            title: title,
+            message: message,
+            recoverySuggestion: recoverySuggestion,
+            details: details,
+            actions: actions,
+            losesData: true
         )
     }
 
@@ -62,7 +80,8 @@ public struct ErrorPresentation: Equatable, Sendable {
             message: message,
             recoverySuggestion: recoverySuggestion,
             details: details,
-            actions: actions
+            actions: actions,
+            losesData: losesData
         )
     }
 

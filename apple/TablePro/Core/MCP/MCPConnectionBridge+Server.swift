@@ -239,7 +239,7 @@ extension MCPConnectionBridge {
         guard provider.acceptsProcessId(processId) else {
             throw DatabaseAccessError.invalidArgument(
                 String(
-                    format: String(localized: "'%@' is not a process id on this engine. Take one from get_server_dashboard."),
+                    format: String(localized: "“%@” is not a process id on this engine. Take one from get_server_dashboard."),
                     processId
                 )
             )

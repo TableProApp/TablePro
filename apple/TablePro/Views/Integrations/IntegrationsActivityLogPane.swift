@@ -279,9 +279,9 @@ struct IntegrationsActivityLogPane: View {
             try Self.csvString(for: filteredEntries, connectionName: connectionName)
                 .write(to: url, atomically: true, encoding: .utf8)
         } catch {
-            AlertHelper.showErrorSheet(
-                title: String(localized: "Could not export activity log"),
-                message: error.localizedDescription,
+            AlertHelper.showError(
+                error,
+                title: String(localized: "Couldn't Export the Activity Log"),
                 window: nil
             )
         }

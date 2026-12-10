@@ -17,6 +17,8 @@ extension RecoveryAction {
         case .openPluginSettings: String(localized: "Open Plugin Settings")
         case .openLocalNetworkSettings: String(localized: "Open System Settings")
         case .showInFinder: String(localized: "Show in Finder")
+        case .changeSafeMode: String(localized: "Change Safe Mode…")
+        case .openMCPSettings: String(localized: "Open MCP Settings")
         }
     }
 
@@ -178,6 +180,11 @@ enum RecoveryActionPerformer {
             ConnectionRecoveryPerformer.openLocalNetworkSettings()
         case .showInFinder(let url):
             reveal(url)
+        case .changeSafeMode:
+            guard let connection else { return }
+            WindowManager.shared.coordinators(for: connection.id).first?.showSafeModeLevels()
+        case .openMCPSettings:
+            opener.openSettings(SettingsLocation(row: .mcpServer))
         }
     }
 

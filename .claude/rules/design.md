@@ -41,6 +41,12 @@ paths:
 - **The control fits the choice:** a segmented picker for a mode (`.viewSwitcherStyle()` for switching views), a pop-up or menu for many options, a switch for on and off, a list with selection for items.
 - **Every empty, failed or unavailable state shows its next action** in a `ContentUnavailableView`, through `UnavailableStateView` until the deployment target reaches macOS 14.
 
+## Messages
+
+- **Where a message goes:** the state of something on screen is a `NoticeBar` in that pane, and one about the whole connection sits in the content column's top accessory; a pane that failed or is unavailable is a `StatePane` with its next action; a failed command is an alert from `ErrorPresentation` with its fix as a button and the codes under Show Details; a decision that cannot be undone is an alert; a secret is an alert sheet with a secure field. An alert never only informs, and nothing alerts at launch.
+- **Every alert is an `AlertKind` built by `AlertHelper`**, and SwiftUI views reach the same path through `.messageAlert` and `.errorAlert`, so no caller sets a key equivalent. A command the person chose keeps Return on a plain verb (HIG Alerts, the Empty Trash rule); a loss they did not choose is red with no default; a request someone else made has no default and its refusal takes Escape; "always" is the alert's suppression checkbox. The caution badge is only for a failure that may have lost data.
+- **Copy:** a failure title is a title-case fragment, "Couldn't Save “orders”"; a confirmation a short question, "Delete “orders”?"; a permission "Allow “Cursor” to Access “Shop”?" with Allow and Don’t Allow; names in curly quotes; Cancel titled Cancel; no message that explains the buttons. `scripts/ci/check-string-catalogs.py` holds the failure pattern and the quotes over the catalog.
+
 ## Shape, symbols, color, motion
 
 - **Corners follow their container:** `ConcentricRectangle` or `.rect(corners: .concentric(minimum:))` (26), and in AppKit `cornerConfiguration` with `.containerConcentric` (27). No fixed radius near a window's edge, no hand-drawn border.

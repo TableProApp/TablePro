@@ -9,6 +9,7 @@ import os
 import SwiftUI
 import TableProPluginKit
 import TableProSQLGrammar
+import TableProUIModels
 
 private let saveChangesLogger = Logger(subsystem: "com.TablePro", category: "RowEditingCoordinator")
 
@@ -333,18 +334,22 @@ extension RowEditingCoordinator {
                 // alert merely to provide information"). Rows that were written and can't be taken back still interrupt,
                 // as does a failure whose tab is gone.
                 if let partial {
-                    AlertHelper.showErrorSheet(
-                        title: String(localized: "Save Incomplete"),
-                        message: [partial.errorDescription, partial.partialCommitMessage]
+                    AlertHelper.showError(
+                        ErrorPresentation(
+                            title: String(localized: "Couldn't Save Every Change"),
+                            message: [partial.errorDescription, partial.partialCommitMessage]
                             .compactMap { $0 }.joined(separator: "\n\n"),
-                        recoverySuggestion: partial.recoverySuggestion,
+                            recoverySuggestion: partial.recoverySuggestion
+                        ),
                         window: parent.contentWindow
                     )
                 } else if failure.wroteRows || !hasTab(savingTabId) {
-                    AlertHelper.showErrorSheet(
-                        title: String(localized: "Save Failed"),
-                        message: failure.message,
-                        recoverySuggestion: failure.recoverySuggestion,
+                    AlertHelper.showError(
+                        ErrorPresentation(
+                            title: String(localized: "Couldn't Save Changes"),
+                            message: failure.message,
+                            recoverySuggestion: failure.recoverySuggestion
+                        ),
                         window: parent.contentWindow
                     )
                 }

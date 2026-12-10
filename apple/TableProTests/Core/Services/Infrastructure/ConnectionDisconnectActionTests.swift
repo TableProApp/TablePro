@@ -3,26 +3,125 @@
 //  TableProTests
 //
 
-import Foundation
+import AppKit
 @testable import TablePro
 import Testing
 
+// D-21 extended to Disconnect: edits a disconnect would drop get Save, Don't Save, Cancel, never a bare Disconnect.
 @MainActor
 struct ConnectionDisconnectActionTests {
+    private final class Log {
+        var savePrompts: [(title: String, message: String)] = []
+        var workPrompts: [RunningWorkPrompt] = []
+        var saves = 0
+        var transactionsAsked = 0
+        var ended = 0
+    }
+
+    private func steps(
+        unsaved: Bool,
+        answer: AlertHelper.SaveConfirmationResult = .save,
+        saveSucceeds: Bool = true,
+        transaction: TransactionEndingFlow.Outcome = .nothingOpen,
+        log: Log
+    ) -> ConnectionDisconnectAction.Steps {
+        var steps = ConnectionDisconnectAction.Steps()
+        steps.hasUnsavedWork = { _ in unsaved }
+        steps.askSave = { title, message, _ in
+            log.savePrompts.append((title, message))
+            return answer
+        }
+        steps.save = { _ in
+            log.saves += 1
+            return saveSucceeds
+        }
+        steps.confirmWork = { prompt, _ in
+            log.workPrompts.append(prompt)
+            return true
+        }
+        steps.endTransaction = { _, _, _ in
+            log.transactionsAsked += 1
+            return transaction
+        }
+        steps.end = { _ in log.ended += 1 }
+        return steps
+    }
+
+    private func disconnect(_ steps: ConnectionDisconnectAction.Steps, registry: RunningWorkRegistry = RunningWorkRegistry(providers: [])) async {
+        await ConnectionDisconnectAction.disconnect(
+            connectionId: UUID(),
+            connectionName: "Shop",
+            presentingWindow: nil,
+            registry: registry,
+            steps: steps
+        )
+    }
+
     @Test("A clean connection disconnects without asking")
-    func cleanConnectionAsksNothing() {
-        #expect(ConnectionDisconnectAction.confirmationMessage(hasUnsavedWork: false) == nil)
-        #expect(ConnectionDisconnectAction.otherLosses(hasUnsavedWork: false).isEmpty)
+    func cleanConnectionAsksNothing() async {
+        let log = Log()
+        await disconnect(steps(unsaved: false, log: log))
+        #expect(log.savePrompts.isEmpty)
+        #expect(log.workPrompts.isEmpty)
+        #expect(log.ended == 1)
     }
 
-    // The transaction gets its own alert after this one, with Commit, so it never rides along here.
-    @Test("With running work, only the unsaved changes join the running-work alert")
-    func unsavedChangesJoinTheRunningWorkAlert() {
-        #expect(ConnectionDisconnectAction.otherLosses(hasUnsavedWork: true) == ["Unsaved changes"])
+    @Test("Unsaved edits ask Save, Don't Save, Cancel; Save saves, then disconnects")
+    func saveThenDisconnect() async {
+        let log = Log()
+        await disconnect(steps(unsaved: true, answer: .save, log: log))
+        #expect(log.savePrompts.map(\.title) == ["Do you want to save the changes before disconnecting from “Shop”?"])
+        #expect(log.saves == 1)
+        #expect(log.transactionsAsked == 1)
+        #expect(log.ended == 1)
     }
 
-    @Test("Unsaved changes alone are asked about")
-    func unsavedChangesAreConfirmed() {
-        #expect(ConnectionDisconnectAction.confirmationMessage(hasUnsavedWork: true) == "Unsaved changes will be lost.")
+    @Test("Don't Save disconnects without saving")
+    func dontSaveDisconnects() async {
+        let log = Log()
+        await disconnect(steps(unsaved: true, answer: .dontSave, log: log))
+        #expect(log.saves == 0)
+        #expect(log.ended == 1)
+    }
+
+    @Test("Cancel, or a Save that fails, keeps the connection")
+    func cancelOrFailedSaveKeepsTheConnection() async {
+        let cancelled = Log()
+        await disconnect(steps(unsaved: true, answer: .cancel, log: cancelled))
+        #expect(cancelled.ended == 0)
+        #expect(cancelled.transactionsAsked == 0)
+
+        let failed = Log()
+        await disconnect(steps(unsaved: true, answer: .save, saveSucceeds: false, log: failed))
+        #expect(failed.saves == 1)
+        #expect(failed.ended == 0)
+    }
+
+    @Test("Running work rides along in the save question, never a second alert")
+    func runningWorkFoldsIntoTheSaveQuestion() async throws {
+        let log = Log()
+        let id = UUID()
+        let registry = RunningWorkRegistry(providers: [])
+        registry.begin(.query, subject: "monthly totals", connectionName: "Shop", connectionIds: [id]) {}
+        var steps = steps(unsaved: true, answer: .dontSave, log: log)
+        steps.hasUnsavedWork = { _ in true }
+        await ConnectionDisconnectAction.disconnect(
+            connectionId: id,
+            connectionName: "Shop",
+            presentingWindow: nil,
+            registry: registry,
+            steps: steps
+        )
+        let message = try #require(log.savePrompts.first?.message)
+        #expect(message.contains("monthly totals"))
+        #expect(log.workPrompts.isEmpty)
+    }
+
+    @Test("A cancelled transaction question keeps the connection")
+    func transactionCancelKeepsTheConnection() async {
+        let log = Log()
+        await disconnect(steps(unsaved: false, transaction: .cancelled, log: log))
+        #expect(log.transactionsAsked == 1)
+        #expect(log.ended == 0)
     }
 }

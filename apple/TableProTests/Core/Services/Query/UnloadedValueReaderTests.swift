@@ -269,7 +269,7 @@ struct UnloadedValueLoadTests {
         let failure = try #require(paneState.inspector.valueReadFailure)
         #expect(failure.tabId == tab.id)
         #expect(failure.rowID == .existing(0))
-        #expect(failure.presentation.title == String(localized: "Could Not Load Value"))
+        #expect(failure.presentation.title == String(localized: "Couldn't Load the Value"))
         #expect(failure.presentation.message == "permission denied for table files")
         #expect(failure.presentation.actions.contains(.retry))
 

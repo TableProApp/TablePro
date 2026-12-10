@@ -67,14 +67,14 @@ struct RowChangeStatementFactoryCoverageTests {
     @Test("The refusal says which kind of change cannot be written, and how many")
     func coverageRefusalNamesTheKindAndCount() {
         let error = DataWriteError.changesNotWritable(table: "items", unwritten: UnwrittenRowCounts(inserts: 1))
-        #expect(error.errorDescription == "Cannot save changes to 'items'. The driver cannot write a new row.")
+        #expect(error.errorDescription == "Cannot save changes to “items”. The driver cannot write a new row.")
 
         let several = DataWriteError.changesNotWritable(
             table: "items", unwritten: UnwrittenRowCounts(updates: 2, deletes: 1)
         )
         #expect(
             several.errorDescription
-                == "Cannot save changes to 'items'. The driver cannot write 2 edited rows. The driver cannot delete a row marked for deletion."
+                == "Cannot save changes to “items”. The driver cannot write 2 edited rows. The driver cannot delete a row marked for deletion."
         )
         #expect(several.recoverySuggestion?.hasPrefix("Nothing was saved") == true)
     }
@@ -95,7 +95,7 @@ struct RowChangeStatementFactoryCoverageTests {
             Issue.record("the save was not refused")
         } catch let error as DataWriteError {
             #expect(error == .changeRefused(table: "items", kind: .insert, reason: "A document needs at least one field."))
-            #expect(error.errorDescription == "Cannot save the new row in 'items'. A document needs at least one field.")
+            #expect(error.errorDescription == "Cannot save the new row in “items”. A document needs at least one field.")
         }
     }
 

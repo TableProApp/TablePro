@@ -26,14 +26,16 @@ final class ErrorAlert: NSObject {
             message: presentation.message,
             recoverySuggestion: presentation.recoverySuggestion
         )
-        alert.alertStyle = actions.isEmpty ? .critical : .warning
+        // NSAlert.h: the caution badge "should be used sparingly", for a possible loss of data.
+        alert.alertStyle = presentation.losesData ? .critical : .warning
 
         for action in actions {
             alert.addButton(withTitle: action.title)
         }
         if actions.isEmpty {
-            alert.addButton(withTitle: String(localized: "OK"))
+            alert.addButton(withTitle: String(localized: "OK")).keyEquivalent = "\r"
         } else {
+            alert.buttons.first?.keyEquivalent = "\r"
             AlertHelper.addCancelButton(to: alert, title: String(localized: "Cancel"))
         }
 

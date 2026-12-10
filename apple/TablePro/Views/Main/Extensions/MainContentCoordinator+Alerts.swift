@@ -107,9 +107,9 @@ extension MainContentCoordinator {
     // MARK: - Error Alerts
 
     func showSaveError(_ error: Error, window: NSWindow?) {
-        AlertHelper.showErrorSheet(
-            title: String(localized: "Failed to Save Changes"),
-            message: error.localizedDescription,
+        AlertHelper.showError(
+            error,
+            title: String(localized: "Couldn't Save Changes"),
             window: window
         )
     }

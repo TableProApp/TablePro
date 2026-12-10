@@ -7,6 +7,7 @@ import AppKit
 import Foundation
 import SwiftUI
 @testable import TablePro
+import TableProUIModels
 @testable import TableProUtilities
 import Testing
 
@@ -50,7 +51,7 @@ struct SourceFileEncodingSaveTests {
             return nil
         }
         let reported = ReportedErrors()
-        coordinator.presentError = { title, message, _ in reported.entries.append((title, message)) }
+        coordinator.presentError = { presentation, _ in reported.entries.append((presentation.title, presentation.message)) }
         return Harness(coordinator: coordinator, actions: actions, reported: reported)
     }
 

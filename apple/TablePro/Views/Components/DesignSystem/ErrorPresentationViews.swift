@@ -59,7 +59,7 @@ struct ErrorPresentationActions {
         }
         showDetails = presentation.offersDetails
             ? PaneAction(String(localized: "Show Details"), identifier: "error-show-details") {
-                AlertHelper.showErrorSheet(presentation, revealsDetails: true, perform: perform)
+                AlertHelper.showError(presentation, revealsDetails: true, perform: perform)
             }
             : nil
     }
@@ -72,6 +72,8 @@ struct ErrorPresentationActions {
         case .openPluginSettings: "error-open-plugin-settings"
         case .openLocalNetworkSettings: "error-open-system-settings"
         case .showInFinder: "error-show-in-finder"
+        case .changeSafeMode: "error-change-safe-mode"
+        case .openMCPSettings: "error-open-mcp-settings"
         }
     }
 }

@@ -67,7 +67,7 @@ struct QueryHistorySettingsPage: View {
     private func confirmClear() {
         let context = context
         Task { @MainActor in
-            let confirmed = await AlertHelper.confirmDestructive(
+            let confirmed = await AlertHelper.confirm(
                 title: String(localized: "Clear All History?"),
                 message: String(
                     localized: """
@@ -76,8 +76,7 @@ struct QueryHistorySettingsPage: View {
                         be undone.
                         """
                 ),
-                confirmButton: String(localized: "Clear"),
-                cancelButton: String(localized: "Cancel")
+                confirmButton: String(localized: "Clear")
             )
             guard confirmed else { return }
             isClearing = true

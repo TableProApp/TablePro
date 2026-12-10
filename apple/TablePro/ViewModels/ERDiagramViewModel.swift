@@ -349,8 +349,8 @@ final class ERDiagramViewModel: ObservableObject {
     }
 
     private func presentRefreshFailure(_ message: String) {
-        AlertHelper.showErrorSheet(
-            title: String(localized: "Could Not Refresh the Diagram"),
+        AlertHelper.showError(
+            title: String(localized: "Couldn't Refresh the Diagram"),
             message: message,
             window: coordinator?.contentWindow
         )

@@ -69,7 +69,7 @@ struct SchemaEditorSheet: View {
         case .create:
             String(format: String(localized: "New %@"), entityName)
         case .edit(let name):
-            String(format: String(localized: "Edit %1$@ \"%2$@\""), entityName, name)
+            String(format: String(localized: "Edit %1$@ “%2$@”"), entityName, name)
         }
     }
 
@@ -301,7 +301,7 @@ struct SchemaEditorSheet: View {
     private var footer: some View {
         VStack(spacing: 8) {
             if let failure = model.failure {
-                InlineErrorBanner(message: failure, onBar: false)
+                InlineErrorBanner(message: failure)
             }
             HStack(spacing: 12) {
                 if let count = statementCount {

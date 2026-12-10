@@ -563,11 +563,10 @@ internal final class ExtensionsPaneModel: ObservableObject {
             if isDriver {
                 message += " " + String(localized: "Saved connections that use it stay in your library.")
             }
-            let confirmed = await AlertHelper.confirmDestructive(
+            let confirmed = await AlertHelper.confirm(
                 title: String(format: String(localized: "Uninstall “%@”?"), name),
                 message: message,
-                confirmButton: String(localized: "Uninstall"),
-                cancelButton: String(localized: "Cancel")
+                confirmButton: String(localized: "Uninstall")
             )
             guard confirmed else { return }
             do {
@@ -583,11 +582,10 @@ internal final class ExtensionsPaneModel: ObservableObject {
     func moveToTrash(_ url: URL, context: SettingsPaneContext) {
         guard let plugin = manager.rejectedPlugins.first(where: { $0.url == url }) else { return }
         Task {
-            let confirmed = await AlertHelper.confirmDestructive(
+            let confirmed = await AlertHelper.confirm(
                 title: String(format: String(localized: "Move “%@” to the Trash?"), plugin.name),
                 message: String(localized: "The plugin can't be loaded. You can put it back from the Trash."),
-                confirmButton: String(localized: "Move to Trash"),
-                cancelButton: String(localized: "Cancel")
+                confirmButton: String(localized: "Move to Trash")
             )
             guard confirmed else { return }
             do {

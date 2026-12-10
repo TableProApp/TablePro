@@ -116,18 +116,18 @@ extension AttachedDatabaseError: LocalizedError {
         case .malformedList:
             return String(localized: "The saved list of attached databases is not in a format TablePro can read.")
         case .missingPath(let database):
-            return String(format: String(localized: "The attached database \"%@\" has no file."), database.name)
+            return String(format: String(localized: "The attached database “%@” has no file."), database.name)
         case .relativePath(let database):
-            return String(format: String(localized: "\"%@\" is not a full path."), database.path)
+            return String(format: String(localized: "“%@” is not a full path."), database.path)
         case .missingName(let database):
-            return String(format: String(localized: "The attached file \"%@\" has no name."), database.path)
+            return String(format: String(localized: "The attached file “%@” has no name."), database.path)
         case .reservedName(let database):
             return String(
-                format: String(localized: "\"%@\" is a name the database keeps for itself. Choose another name."),
+                format: String(localized: "“%@” is a name the database keeps for itself. Choose another name."),
                 database.name
             )
         case .duplicateName(let database):
-            return String(format: String(localized: "More than one attached database is named \"%@\"."), database.name)
+            return String(format: String(localized: "More than one attached database is named “%@”."), database.name)
         case .remoteSession:
             return String(localized: "Attached databases open only for a database file on this Mac, not for a database on a server.")
         }
@@ -160,7 +160,7 @@ public enum AttachedDatabaseAttacher {
             guard fileExists(database.expandedPath) else {
                 failures.append(AttachedDatabaseFailure(
                     database: database,
-                    reason: String(format: String(localized: "There is no file at \"%@\"."), database.path)
+                    reason: String(format: String(localized: "There is no file at “%@”."), database.path)
                 ))
                 continue
             }
@@ -178,7 +178,7 @@ public enum AttachedDatabaseAttacher {
         return failures
             .map {
                 String(
-                    format: String(localized: "Could not attach \"%@\": %@"),
+                    format: String(localized: "Could not attach “%@”: %@"),
                     $0.database.name,
                     $0.reason
                 )

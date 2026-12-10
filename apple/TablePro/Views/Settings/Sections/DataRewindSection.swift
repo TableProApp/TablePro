@@ -58,13 +58,12 @@ struct DataRewindPage: View {
     private func confirmClear() {
         let context = context
         Task { @MainActor in
-            let confirmed = await AlertHelper.confirmDestructive(
+            let confirmed = await AlertHelper.confirm(
                 title: String(localized: "Clear Saved Changes?"),
                 message: String(
                     localized: "Saves already committed stay committed. You will not be able to restore their previous values."
                 ),
-                confirmButton: String(localized: "Clear"),
-                cancelButton: String(localized: "Cancel")
+                confirmButton: String(localized: "Clear")
             )
             guard confirmed else { return }
             isClearing = true

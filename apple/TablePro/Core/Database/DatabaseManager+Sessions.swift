@@ -26,14 +26,27 @@ extension DatabaseManager {
         let connection = resolvedConnectionDefinition(for: requestedConnection)
         // Through its SSH profile as it stands, as `pinSSHRoute` takes it for the dial.
         let source = SSHProfileStorage.shared.refreshingLinkedProfile(connection)
-        try await DialedSecrets.$source.withValue(source) {
-            try await dialSession(
-                connection,
-                passwordOverride: incomingPasswordOverride,
-                sshPasswordOverride: sshPasswordOverride,
-                trigger: trigger,
-                adoptsSSHProfileEdits: adoptsSSHProfileEdits
-            )
+        var refused = false
+        while true {
+            let prompt = PasswordPromptRecord(refused: refused)
+            do {
+                try await PasswordPromptRecord.$current.withValue(prompt) {
+                    try await DialedSecrets.$source.withValue(source) {
+                        try await dialSession(
+                            connection,
+                            passwordOverride: incomingPasswordOverride,
+                            sshPasswordOverride: sshPasswordOverride,
+                            trigger: trigger,
+                            adoptsSSHProfileEdits: adoptsSSHProfileEdits
+                        )
+                    }
+                }
+                return
+            } catch {
+                // A password typed into the prompt and refused by the server asks again in place.
+                guard prompt.asked, ConnectionFailureClassifier.isAuthenticationFailure(error) else { throw error }
+                refused = true
+            }
         }
     }
 
@@ -194,6 +207,9 @@ extension DatabaseManager {
                 // Only once it authenticated: a mistyped answer shared with the profile locked every connection out.
                 if promptsForPassword {
                     promptedPasswords[promptCacheKey] = passwordOverride
+                    if let record = PasswordPromptRecord.current, record.remember, let typedFor = record.destination {
+                        rememberPromptedPassword(passwordOverride, for: connection, typedFor: typedFor)
+                    }
                 }
             }
             setSession(session, for: connection.id)
@@ -251,11 +267,18 @@ extension DatabaseManager {
 
         let isApiOnly = pluginManager.connectionMode(for: connection.type) == .apiOnly
         reportStage(.awaitingCredentials, attempt: attempt, for: connection.id)
-        guard let prompted = await PasswordPromptHelper.prompt(
+        let record = PasswordPromptRecord.current
+        let request = PasswordPromptHelper.request(
             connectionName: connection.name,
+            user: connection.username,
+            host: connection.host,
             isAPIToken: isApiOnly,
-            window: NSApp.keyWindow
-        ) else {
+            refused: record?.refused ?? false,
+            offersRemember: Self.offersRememberingPassword(for: connection)
+        )
+        record?.asked = true
+        record?.destination = connection.dialedDestination.digest
+        guard let answer = await PasswordPromptHelper.ask(request, window: WindowManager.shared.window(for: connection.id)) else {
             finalizeConnectionFailure(
                 for: connection.id,
                 cancelled: isAttemptCancelled(attempt, for: connection.id),
@@ -263,7 +286,30 @@ extension DatabaseManager {
             )
             throw CancellationError()
         }
-        return (prompted, promptsForPassword, promptCacheKey)
+        record?.remember = answer.remember
+        return (answer.password, promptsForPassword, promptCacheKey)
+    }
+
+    // Only a connection of the library's own that asks for itself: a profile's answer is shared by every connection on it.
+    static func offersRememberingPassword(for connection: DatabaseConnection) -> Bool {
+        connection.credentialMode == .inline
+            && connection.promptForPassword
+            && ConnectionStorage.shared.loadConnections().contains { $0.id == connection.id }
+    }
+
+    // The person ticked Remember in Keychain and the server took the password. It is kept only while the saved record
+    // still dials where the prompt said it was signing in, since sync, another window or an SSH profile edit can repoint
+    // it while the connect runs, and the prompt stays on unless the Keychain took the password.
+    func rememberPromptedPassword(_ password: String, for dialed: DatabaseConnection, typedFor destination: String) {
+        let storage = ConnectionStorage.shared
+        guard let stored = storage.loadConnections().first(where: { $0.id == dialed.id }),
+              stored.promptForPassword,
+              stored.credentialMode == .inline,
+              stored.username == dialed.username,
+              stored.dialedDestination.digest == destination,
+              storage.savePassword(password, for: dialed.id)
+        else { return }
+        storage.mutateConnections(ids: [dialed.id]) { $0.promptForPassword = false }
     }
 
     // A profile set to ask every time asks once for every connection on it. Any other answer is kept per
@@ -1285,4 +1331,19 @@ extension DatabaseManager {
         removeSessionEntry(for: connectionId)
     }
     #endif
+}
+
+// What the connect-time password prompt did in one dial, so a refusal can ask again and a success can remember it.
+internal final class PasswordPromptRecord: @unchecked Sendable {
+    @TaskLocal static var current: PasswordPromptRecord?
+
+    let refused: Bool
+    var asked = false
+    var remember = false
+    // Where the connection dialed when the prompt asked, the place the password was typed for.
+    var destination: String?
+
+    init(refused: Bool) {
+        self.refused = refused
+    }
 }

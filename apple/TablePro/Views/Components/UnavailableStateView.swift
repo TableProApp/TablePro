@@ -47,7 +47,7 @@ internal extension UnavailableStateView where Label == SwiftUI.Label<Text, Image
             systemImage: "magnifyingglass",
             description: text.isEmpty
                 ? nil
-                : Text(String(format: String(localized: "No results for \"%@\"."), text))
+                : Text(String(format: String(localized: "No results for “%@”."), text))
         )
     }
 }

@@ -248,7 +248,7 @@ enum RedshiftIAMError: LocalizedError, Equatable {
             )
         case .endpointInvalid(let value):
             return String(
-                format: String(localized: "\"%@\" is not a Redshift cluster or Serverless workgroup endpoint."),
+                format: String(localized: "“%@” is not a Redshift cluster or Serverless workgroup endpoint."),
                 value
             )
         case .endpointNotDialed(let host):

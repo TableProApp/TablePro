@@ -182,12 +182,12 @@ extension DataGridViewController {
         let rowCount = commands.fillTargetRowIDs().count
         guard rowCount > 0 else { return }
         let accessory = FillColumnAccessoryView(choices: commands.fillColumnChoices(for: column))
-        let alert = NSAlert()
-        alert.messageText = String(format: String(localized: "Fill column \"%@\""), column.name)
-        alert.informativeText = DataGridCommands.fillImpactDescription(rowCount: rowCount)
-        alert.accessoryView = accessory
-        alert.addButton(withTitle: String(localized: "Fill"))
-        alert.addButton(withTitle: String(localized: "Cancel"))
+        let alert = AlertHelper.makeAlert(AlertContent(
+            title: String(format: String(localized: "Fill the Column “%@”"), column.name),
+            message: DataGridCommands.fillImpactDescription(rowCount: rowCount),
+            kind: .command(String(localized: "Fill")),
+            accessory: accessory
+        ))
         alert.window.initialFirstResponder = accessory.firstResponderView
         let columnID = column.id
         let epoch = adoptionEpoch

@@ -11,9 +11,11 @@ internal enum NoticeSeverity: Equatable, Sendable {
     case success
     case info
 
+    // Error and warning differ by shape, not only hue: nothing is told by color alone.
     internal var symbolName: String {
         switch self {
-        case .warning, .error: "exclamationmark.triangle.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        case .error: "xmark.octagon.fill"
         case .success: "checkmark.circle.fill"
         case .info: "info.circle"
         }

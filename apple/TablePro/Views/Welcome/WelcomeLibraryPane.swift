@@ -62,7 +62,7 @@ internal struct WelcomeLibraryPane: View {
         case .noProjectSearchMatch(let term, let project):
             StatePane(.empty(PaneState.Empty(
                 title: String(format: String(localized: "No results in %@"), project),
-                message: String(format: String(localized: "No results for \"%@\"."), term),
+                message: String(format: String(localized: "No results for “%@”."), term),
                 systemImage: "magnifyingglass",
                 primary: PaneAction(String(localized: "Search All Connections")) { viewModel.searchAllConnections() }
             )))

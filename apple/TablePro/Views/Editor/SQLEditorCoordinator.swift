@@ -580,9 +580,9 @@ final class SQLEditorCoordinator: ObservableObject, TextViewCoordinator, TextVie
     }
 
     private func showFormatError(_ error: Error, in window: NSWindow?) {
-        AlertHelper.showErrorSheet(
+        AlertHelper.showError(
+            error,
             title: String(localized: "Couldn't Format Query"),
-            message: error.localizedDescription,
             window: window
         )
     }

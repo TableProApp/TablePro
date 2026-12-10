@@ -37,33 +37,28 @@ struct CrossProcessApprovalTests {
         return window.performKeyEquivalent(with: event)
     }
 
-    private func approvalView(gate: ModalDecisionGate<Bool>) -> CrossProcessApprovalView {
-        CrossProcessApprovalView(
-            title: "MCP Access Request",
-            message: "A client wants to access 'prod'.",
-            allowTitle: "Allow",
-            denyTitle: "Deny",
-            onDecide: { gate.deliver(.success($0)) }
-        )
+    private static let request = MCPApprovalRequest(
+        connectionName: "prod",
+        databaseType: "PostgreSQL",
+        clientLabel: "Cursor",
+        memory: .thisRequestOnly
+    )
+
+    // W20 changed on purpose: the request is an NSAlert with no default button, so Return answers nothing.
+    @Test("No button of the MCP access request takes Return, and Don't Allow takes Escape")
+    func accessRequestKeys() throws {
+        let alert = MCPApprovalAlertPresenter.makeAlert(for: Self.request)
+        #expect(alert.buttons.map(\.title) == ["Allow", "Don’t Allow"])
+        #expect(alert.buttons.allSatisfy { $0.keyEquivalent != "\r" })
+        #expect(alert.buttons[1].keyEquivalent == "\u{1B}")
+        #expect(alert.buttons[0].hasDestructiveAction == false)
+        #expect(MCPApprovalAlertPresenter.kind.role(for: .alertSecondButtonReturn) == .cancel)
+        #expect(MCPApprovalAlertPresenter.kind.role(for: .abort) == .cancel)
     }
 
-    @Test("Return denies a cross-process approval")
-    func returnDenies() async throws {
-        let gate = ModalDecisionGate<Bool>.confirmation()
-        let window = window(hosting: approvalView(gate: gate), gate: gate)
-
-        #expect(try press("\r", keyCode: 36, in: window))
-        #expect(try await gate.value() == false)
-    }
-
-    @Test("Escape denies a cross-process approval")
-    func escapeDenies() async throws {
-        let gate = ModalDecisionGate<Bool>.confirmation()
-        let window = window(hosting: approvalView(gate: gate), gate: gate)
-
-        window.cancelOperation(nil)
-
-        #expect(try await gate.value() == false)
+    @Test("The access request names the client and the connection")
+    func accessRequestTitle() {
+        #expect(MCPApprovalAlertPresenter.title(for: Self.request) == "Allow “Cursor” to Access “prod”?")
     }
 
     @Test("Return denies a pairing request")
@@ -88,16 +83,6 @@ struct CrossProcessApprovalTests {
         await #expect(throws: DatabaseAccessError.self) {
             _ = try await gate.value()
         }
-    }
-
-    @Test("The approval prompt is not greedy")
-    func approvalViewHasABoundedHeight() {
-        let gate = ModalDecisionGate<Bool>.confirmation()
-        let host = NSHostingController(rootView: approvalView(gate: gate))
-        host.sizingOptions = []
-        let size = host.sizeThatFits(in: NSSize(width: CrossProcessApprovalView.width, height: .greatestFiniteMagnitude))
-        #expect(size.height.isFinite)
-        #expect(size.height < 600)
     }
 
     private final class Decisions {
@@ -144,14 +129,14 @@ struct CrossProcessApprovalTests {
 
     @Test("A client name of any length leaves the connection it asks for on screen")
     func longClientNameKeepsTheConnectionVisible() {
-        let message = MCPApprovalAlertPresenter.message(for: MCPApprovalRequest(
+        let title = MCPApprovalAlertPresenter.title(for: MCPApprovalRequest(
             connectionName: "prod",
             databaseType: "PostgreSQL",
             clientLabel: String(repeating: "x", count: 5_000),
             memory: .untilRevoked
         ))
 
-        #expect(message.contains("'prod' (PostgreSQL)"))
-        #expect(message.count < MCPApprovalAlertPresenter.maximumClientLabelLength + 300)
+        #expect(title.hasSuffix("to Access “prod”?"))
+        #expect(title.count < MCPApprovalAlertPresenter.maximumClientLabelLength + 40)
     }
 }

@@ -83,9 +83,9 @@ internal enum PluginInstallPrompt {
             return
         }
         logger.error("Install failed for \(pluginName, privacy: .public): \(error.publicLogShape, privacy: .public)")
-        AlertHelper.showErrorSheet(
-            title: String(localized: "Plugin Installation Failed"),
-            message: error.localizedDescription,
+        AlertHelper.showError(
+            error,
+            title: String(localized: "Couldn't Install the Plugin"),
             window: window
         )
     }

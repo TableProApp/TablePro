@@ -85,9 +85,9 @@ extension MainContentCoordinator {
             do {
                 try await SQLFileService.writeFile(content: script, to: url, encoding: .utf8)
             } catch {
-                AlertHelper.showErrorSheet(
-                    title: String(localized: "Could Not Save the Fix Script"),
-                    message: error.localizedDescription,
+                AlertHelper.showError(
+                    error,
+                    title: String(localized: "Couldn't Save the Fix Script"),
                     window: self?.contentWindow
                 )
             }

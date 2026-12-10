@@ -1,4 +1,5 @@
 import SwiftUI
+import TableProUIModels
 
 struct ServerDashboardView: View {
     @ObservedObject var viewModel: ServerDashboardViewModel
@@ -21,39 +22,59 @@ struct ServerDashboardView: View {
         .background { WindowVisibilityReader { viewModel.windowVisibilityChanged($0) } }
         .onAppear { viewModel.startAutoRefresh() }
         .onDisappear { viewModel.stopAutoRefresh() }
-        .alert(
-            String(localized: "Terminate Session"),
-            isPresented: $viewModel.showKillConfirmation,
-            presenting: viewModel.pendingKillSession
-        ) { _ in
-            Button(String(localized: "Cancel"), role: .cancel) { viewModel.pendingKillSession = nil }
-            Button(String(localized: "Terminate"), role: .destructive) {
-                Task { await viewModel.executeKillSession() }
+        .messageAlert(Binding(
+            get: {
+                guard viewModel.showKillConfirmation, let session = viewModel.pendingKillSession else { return nil }
+                return Self.terminateRequest(session, viewModel: viewModel)
+            },
+            set: { request in
+                guard request == nil else { return }
+                viewModel.showKillConfirmation = false
             }
-        } message: { session in
-            Text(ServerDashboardViewModel.killConfirmationMessage(for: session))
+        ))
+        .messageAlert(Binding(
+            get: {
+                guard viewModel.showCancelConfirmation, let session = viewModel.pendingCancelSession else { return nil }
+                return Self.stopQueryRequest(session, viewModel: viewModel)
+            },
+            set: { request in
+                guard request == nil else { return }
+                viewModel.showCancelConfirmation = false
+            }
+        ))
+        .errorAlert(Binding(
+            get: {
+                viewModel.actionError.map {
+                    ErrorPresentation(title: String(localized: "Couldn't Complete the Action"), message: RevealedText($0).plainText)
+                }
+            },
+            set: { if $0 == nil { viewModel.actionError = nil } }
+        ))
+    }
+}
+
+// Both are commands the person chose on a session they picked, so the verb keeps Return (HIG Alerts, the Empty Trash
+// rule) and Cancel stays the button that cancels.
+fileprivate extension ServerDashboardView {
+    static func terminateRequest(_ session: DashboardSession, viewModel: ServerDashboardViewModel) -> MessageAlertRequest {
+        MessageAlertRequest.command(
+            String(localized: "Terminate the Session?"),
+            message: ServerDashboardViewModel.killConfirmationMessage(for: session),
+            verb: String(localized: "Terminate"),
+            id: "terminate-\(session.id)"
+        ) {
+            Task { await viewModel.executeKillSession() }
         }
-        .alert(
-            String(localized: "Cancel Query"),
-            isPresented: $viewModel.showCancelConfirmation,
-            presenting: viewModel.pendingCancelSession
-        ) { _ in
-            Button(String(localized: "Keep Running"), role: .cancel) { viewModel.pendingCancelSession = nil }
-            Button(String(localized: "Cancel Query"), role: .destructive) {
-                Task { await viewModel.executeCancelQuery() }
-            }
-        } message: { session in
-            Text(ServerDashboardViewModel.cancelConfirmationMessage(for: session))
-        }
-        .alert(String(localized: "Action Failed"), isPresented: Binding(
-            get: { viewModel.actionError != nil },
-            set: { if !$0 { viewModel.actionError = nil } }
-        )) {
-            Button(String(localized: "OK"), role: .cancel) { viewModel.actionError = nil }
-        } message: {
-            if let error = viewModel.actionError {
-                Text(verbatim: RevealedText(error).plainText)
-            }
+    }
+
+    static func stopQueryRequest(_ session: DashboardSession, viewModel: ServerDashboardViewModel) -> MessageAlertRequest {
+        MessageAlertRequest.command(
+            String(localized: "Stop the Query?"),
+            message: ServerDashboardViewModel.cancelConfirmationMessage(for: session),
+            verb: String(localized: "Stop Query"),
+            id: "stop-\(session.id)"
+        ) {
+            Task { await viewModel.executeCancelQuery() }
         }
     }
 }

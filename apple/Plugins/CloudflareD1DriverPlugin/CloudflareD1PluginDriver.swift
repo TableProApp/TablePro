@@ -107,7 +107,7 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
         do {
             guard let found = try await Self.lookUpDatabase(databaseName, client: client) else {
                 throw CloudflareD1Error(
-                    message: String(format: String(localized: "Database '%@' not found in account"), databaseName)
+                    message: String(format: String(localized: "Database “%@” not found in account"), databaseName)
                 )
             }
             details = found
@@ -552,7 +552,7 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
             databaseId = name
         } else {
             guard let found = try await Self.lookUpDatabase(name, client: client) else {
-                throw CloudflareD1Error(message: String(format: String(localized: "Database '%@' not found"), name))
+                throw CloudflareD1Error(message: String(format: String(localized: "Database “%@” not found"), name))
             }
             databaseId = found.uuid
         }
@@ -577,7 +577,7 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
             }
             guard let found = try await Self.lookUpDatabase(database, client: client) else {
                 throw CloudflareD1Error(
-                    message: String(format: String(localized: "Database '%@' not found"), database)
+                    message: String(format: String(localized: "Database “%@” not found"), database)
                 )
             }
             target = (found.name, found.uuid)
@@ -597,7 +597,7 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
         // The text goes into the URL path, so only the two shapes D1 accepts get that far.
         guard isUuid(nameOrId) || isDatabaseName(nameOrId) else {
             throw CloudflareD1Error(
-                message: String(format: String(localized: "'%@' is not a Cloudflare D1 database name or UUID"), nameOrId)
+                message: String(format: String(localized: "“%@” is not a Cloudflare D1 database name or UUID"), nameOrId)
             )
         }
         do {

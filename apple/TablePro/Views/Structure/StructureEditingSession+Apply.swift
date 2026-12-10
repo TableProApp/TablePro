@@ -72,7 +72,7 @@ internal extension StructureEditingSession {
         /// is nowhere in the bottom bar to put the explanation; the sheet names every problem at
         /// once.
         guard changeManager.canCommit else {
-            AlertHelper.showErrorSheet(
+            AlertHelper.showError(
                 title: String(localized: "Some Changes Are Incomplete"),
                 message: changeManager.validationSummary,
                 window: coordinator?.contentWindow
@@ -82,7 +82,7 @@ internal extension StructureEditingSession {
 
         let liveSafeModeLevel = coordinator?.safeModeLevel ?? connection.safeModeLevel
         guard !liveSafeModeLevel.blocksAllWrites else {
-            AlertHelper.showErrorSheet(
+            AlertHelper.showError(
                 title: String(localized: "Safe Mode Is Read-Only"),
                 message: String(
                     localized: "Cannot save schema changes: TablePro's Safe Mode is set to read-only for this connection."
@@ -155,9 +155,9 @@ internal extension StructureEditingSession {
             plan = try await stagedSavePlan(for: changes)
         } catch {
             report(.failed(reason: error.localizedDescription), startedAt: planStart, coordinator: coordinator)
-            AlertHelper.showErrorSheet(
-                title: String(localized: "Error Applying Changes"),
-                message: error.localizedDescription,
+            AlertHelper.showError(
+                error,
+                title: String(localized: "Couldn't Apply Changes"),
                 window: coordinator?.contentWindow
             )
             return (.failed(error.localizedDescription), nil)
@@ -223,8 +223,8 @@ internal extension StructureEditingSession {
         if failure.reportsFailure {
             report(.failed(reason: message), startedAt: startedAt, coordinator: coordinator)
         }
-        AlertHelper.showErrorSheet(
-            title: String(localized: "Error Applying Changes"),
+        AlertHelper.showError(
+            title: String(localized: "Couldn't Apply Changes"),
             message: message,
             window: coordinator?.contentWindow
         )
@@ -283,8 +283,8 @@ internal extension StructureEditingSession {
         coordinator: MainContentCoordinator?
     ) async {
         guard !isApplying, changeManager.getChangesArray() == changes, let hold = changeManager.holdForSave() else {
-            AlertHelper.showErrorSheet(
-                title: String(localized: "Error Applying Changes"),
+            AlertHelper.showError(
+                title: String(localized: "Couldn't Apply Changes"),
                 message: String(localized: "The staged changes were edited after this script was prepared. Save again to review the new script."),
                 window: coordinator?.contentWindow
             )

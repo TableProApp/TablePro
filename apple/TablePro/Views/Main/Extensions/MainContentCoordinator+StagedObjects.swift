@@ -67,10 +67,10 @@ extension MainContentCoordinator {
                     stagedObjectsLogger.error("Staged change failed: \(error.publicLogShape, privacy: .public)")
                 }
                 if let message = failure.message {
-                    AlertHelper.showErrorSheet(
+                    AlertHelper.showError(
                         title: operation.isDrop
-                            ? String(localized: "Drop Failed")
-                            : String(localized: "Comment Not Saved"),
+                            ? String(localized: "Couldn't Drop")
+                            : String(localized: "Couldn't Save the Comment"),
                         message: String(format: String(localized: "%1$@: %2$@"), operation.summary, message),
                         window: contentWindow
                     )
@@ -94,7 +94,7 @@ extension MainContentCoordinator {
                 let entity = ref.kind == .schema
                     ? PluginManager.shared.schemaEntityName(for: connection.type)
                     : PluginManager.shared.containerEntityName(for: connection.type)
-                return "-- " + String(format: String(localized: "Drop %1$@ \"%2$@\""), entity, ref.name)
+                return "-- " + String(format: String(localized: "Drop %1$@ “%2$@”"), entity, ref.name)
             case .dropType(let ref, let cascade):
                 return driver?.generateDropTypeSQL(type: ref.type, cascade: cascade)
                     ?? "-- " + operation.summary

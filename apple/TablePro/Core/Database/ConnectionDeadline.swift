@@ -32,7 +32,7 @@ struct ConnectionTimeoutError: Error, LocalizedError, Sendable, Equatable {
 
     var errorDescription: String? {
         String(
-            format: String(localized: "Connecting to '%@' timed out after %lld seconds."),
+            format: String(localized: "Connecting to “%@” timed out after %lld seconds."),
             endpoint.name,
             Int64(configuredSeconds)
         )

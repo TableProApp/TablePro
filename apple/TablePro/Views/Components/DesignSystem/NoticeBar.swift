@@ -36,9 +36,15 @@ struct NoticeBarContent {
     }
 }
 
-// A notice over content: it sits on the content's own background, never a bar material or glass.
+// The one notice over content: a symbol by severity (or progress while work runs), a title over a secondary line, up to
+// two text actions at the content's own control size, and a close button only where dismissing loses nothing. It sits on
+// the content's own background, never a bar material or glass, and draws no divider.
 struct NoticeBar: View {
     private let content: NoticeBarContent
+    private let showsProgress: Bool
+    private let systemImage: String?
+    private let detailLineLimit: Int
+    private let detailIdentifier: String?
     private let onDismiss: (() -> Void)?
 
     init(
@@ -46,18 +52,27 @@ struct NoticeBar: View {
         message: String,
         detail: String? = nil,
         actions: [PaneAction] = [],
+        showsProgress: Bool = false,
+        systemImage: String? = nil,
+        detailLineLimit: Int = 2,
+        detailIdentifier: String? = nil,
         onDismiss: (() -> Void)? = nil
     ) {
         content = NoticeBarContent(severity: severity, message: message, detail: detail, actions: actions)
+        self.showsProgress = showsProgress
+        self.systemImage = systemImage
+        self.detailLineLimit = detailLineLimit
+        self.detailIdentifier = detailIdentifier
         self.onDismiss = onDismiss
     }
 
     var body: some View {
-        PaneNoticeBar(severity: content.severity, onBar: false, onDismiss: onDismiss) {
-            PaneNoticeText(title: content.message, detail: content.detail)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(content.accessibilityLabel)
-        } actions: {
+        HStack(alignment: .center, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                symbol
+                text
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             ForEach(content.actions) { action in
                 Button(role: action.role == .destructive ? .destructive : nil) {
                     action.perform()
@@ -66,7 +81,76 @@ struct NoticeBar: View {
                 }
                 .identified(by: action.identifier)
             }
+            if let onDismiss {
+                Button(String(localized: "Dismiss"), systemImage: "xmark", action: onDismiss)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help(String(localized: "Dismiss"))
+            }
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
         .accessibilityElement(children: .contain)
     }
+
+    @ViewBuilder
+    private var symbol: some View {
+        if showsProgress {
+            ProgressView()
+                .controlSize(.small)
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: systemImage ?? content.severity.symbolName)
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(content.severity.tint)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var text: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(content.message)
+                .font(.body.weight(.semibold))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if let detail = content.detail {
+                Text(detail)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(detailLineLimit)
+                    .truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .help(detail)
+                    .identified(by: detailIdentifier)
+            }
+        }
+        .accessibilityElement(children: detailIdentifier == nil ? .ignore : .contain)
+        .accessibilityLabel(content.accessibilityLabel)
+    }
+}
+
+// Copies a notice's text. The pasteboard change is the feedback; VoiceOver hears it said.
+struct NoticeCopyAction {
+    static func make(_ title: String, text: String, identifier: String? = nil) -> PaneAction {
+        PaneAction(title, identifier: identifier) {
+            ClipboardService.shared.writeText(text)
+            AccessibilityAnnouncement.post(String(localized: "Copied to clipboard"))
+        }
+    }
+}
+
+#Preview {
+    VStack(spacing: 0) {
+        NoticeBar(
+            severity: .warning,
+            message: "Connected with a warning",
+            detail: "ORA-28002: the password will expire within 7 days",
+            actions: [NoticeCopyAction.make("Copy Warning", text: "ORA-28002")],
+            onDismiss: {}
+        )
+        NoticeBar(severity: .error, message: "Syntax Error", detail: "near \"Album\": syntax error", onDismiss: {})
+        NoticeBar(severity: .info, message: "Reconnecting to “Shop”", detail: "Attempt 2 of 10", showsProgress: true)
+        Spacer()
+    }
+    .frame(width: 640, height: 260)
 }

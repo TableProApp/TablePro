@@ -141,16 +141,17 @@ internal struct ImportReviewStep: View {
         let commanded = review.rowsWithCommands
         var keepsCommands = false
         if !commanded.isEmpty {
-            let choice = await AlertHelper.confirmThreeWay(
+            let choice = await AlertHelper.choose(
                 title: String(localized: "Import Commands?"),
                 message: String(localized: """
                     These connections run commands every time they connect: a tunnel command on this Mac, \
                     SQL on the server, or both.
                     """),
                 detail: Self.commandConfirmation(for: commanded),
-                first: String(localized: "Import Without Commands"),
-                second: String(localized: "Import Commands"),
-                third: String(localized: "Cancel"),
+                choices: [
+                    AlertChoice(String(localized: "Import Without Commands"), isDefault: true),
+                    AlertChoice(String(localized: "Import Commands")),
+                ],
                 window: NSApp.keyWindow
             )
             switch choice {

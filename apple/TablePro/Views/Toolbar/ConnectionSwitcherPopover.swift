@@ -522,9 +522,9 @@ struct ConnectionSwitcherPopover: View {
                 await MainActor.run {
                     // A connect failure reports inline in the window's pane; only a failure to open one does here.
                     guard !WindowManager.shared.hasOpenWindow(for: connectionId) else { return }
-                    AlertHelper.showErrorSheet(
-                        title: String(localized: "Connection Failed"),
-                        message: error.localizedDescription,
+                    AlertHelper.showError(
+                        error,
+                        title: String(localized: "Couldn't Connect"),
                         window: NSApp.keyWindow
                     )
                 }

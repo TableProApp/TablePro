@@ -145,7 +145,7 @@ internal enum SampleDatabaseLauncher {
         connectionStorage: ConnectionStorage,
         databaseManager: DatabaseManager
     ) async {
-        let confirmed = await AlertHelper.confirmDestructive(
+        let confirmed = await AlertHelper.confirm(
             title: String(localized: "Reset Sample Database?"),
             message: String(localized: "This discards your edits to the sample database and restores the original copy."),
             confirmButton: String(localized: "Reset Sample"),
@@ -164,9 +164,9 @@ internal enum SampleDatabaseLauncher {
             try sampleService.resetToBundled()
         } catch {
             logger.error("Sample reset failed: \(error.publicLogShape, privacy: .public)")
-            AlertHelper.showErrorSheet(
-                title: String(localized: "Could Not Reset Sample"),
-                message: error.localizedDescription,
+            AlertHelper.showError(
+                error,
+                title: String(localized: "Couldn't Reset the Sample"),
                 window: NSApp.keyWindow
             )
             return
@@ -187,9 +187,9 @@ internal enum SampleDatabaseLauncher {
 
     @MainActor
     private static func defaultErrorHandler(_ error: Error) {
-        AlertHelper.showErrorSheet(
-            title: String(localized: "Could Not Open Sample"),
-            message: error.localizedDescription,
+        AlertHelper.showError(
+            error,
+            title: String(localized: "Couldn't Open the Sample"),
             window: NSApp.keyWindow
         )
     }

@@ -41,7 +41,7 @@ struct PreConnectScriptPromptTests {
     @Test("The well reveals invisible characters and keeps its scroller showing")
     func wellRevealsHiddenText() throws {
         let hidden = "echo safe\u{202E}hs.lim"
-        let accessory = AlertHelper.codeAccessory([ConsentCode(caption: nil, code: hidden)])
+        let accessory = AlertHelper.codeAccessory([ConsentCode(caption: nil, code: hidden)], for: NSAlert())
         let box = try #require(accessory.subviews.compactMap { $0 as? NSScrollView }.first)
         let text = try #require((box.documentView as? NSTextView)?.string)
 

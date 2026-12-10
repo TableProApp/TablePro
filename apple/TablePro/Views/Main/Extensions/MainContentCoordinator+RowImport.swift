@@ -5,6 +5,7 @@
 
 import AppKit
 import Foundation
+import TableProUIModels
 
 internal extension ActiveSheet {
     var carriesImportFile: Bool {
@@ -55,10 +56,12 @@ internal extension MainContentCoordinator {
     func presentRowImportBatch(_ resolution: ImportBatchFiles.Resolution) {
         guard let first = resolution.files.first else {
             presentError(
-                String(localized: "Nothing to Import"),
-                String(
-                    format: String(localized: "None of these files import into a table: %@."),
-                    resolution.leftOut.map(\.lastPathComponent).formatted(.list(type: .and))
+                ErrorPresentation(
+                    title: String(localized: "Nothing to Import"),
+                    message: String(
+                        format: String(localized: "None of these files import into a table: %@."),
+                        resolution.leftOut.map(\.lastPathComponent).formatted(.list(type: .and))
+                    )
                 ),
                 workspaceWindow
             )
@@ -77,8 +80,7 @@ internal extension MainContentCoordinator {
     func reportImportRefusal(_ refusal: RowImportRefusal) {
         guard case .importNotSupported = refusal else { return }
         presentError(
-            String(localized: "Import Not Supported"),
-            refusal.localizedDescription,
+            ErrorPresentation(title: String(localized: "Import Not Supported"), message: refusal.localizedDescription),
             workspaceWindow
         )
     }

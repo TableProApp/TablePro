@@ -457,7 +457,7 @@ extension MCPConnectionBridge {
             )
         @unknown default:
             throw DatabaseAccessError.invalidArgument(
-                String(format: String(localized: "Unknown explain variant '%@'. This database offers: %@."),
+                String(format: String(localized: "Unknown explain variant “%@”. This database offers: %@."),
                        variant.id, variants.map(\.id).joined(separator: ", "))
             )
         }
@@ -475,7 +475,7 @@ extension MCPConnectionBridge {
         if let id {
             guard let variant = variants.first(where: { $0.id == id }) else {
                 throw DatabaseAccessError.invalidArgument(
-                    String(format: String(localized: "Unknown explain variant '%@'. This database offers: %@."), id, offered)
+                    String(format: String(localized: "Unknown explain variant “%@”. This database offers: %@."), id, offered)
                 )
             }
             chosen = variant
@@ -496,7 +496,7 @@ extension MCPConnectionBridge {
         throw DatabaseAccessError.invalidArgument(
             String(
                 format: String(
-                    localized: "The '%1$@' variant does not run the statement. Leave 'analyze' off, or pass one that does: %2$@."
+                    localized: "The “%1$@” variant does not run the statement. Leave 'analyze' off, or pass one that does: %2$@."
                 ),
                 chosen.id,
                 running.map(\.id).joined(separator: ", ")

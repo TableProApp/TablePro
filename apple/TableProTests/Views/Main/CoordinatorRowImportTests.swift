@@ -8,6 +8,7 @@ import Foundation
 import Testing
 
 @testable import TablePro
+import TableProUIModels
 
 @MainActor
 struct CoordinatorRowImportTests {
@@ -29,8 +30,8 @@ struct CoordinatorRowImportTests {
         )
         coordinator.importFormatLookup = lookup
         let recorder = ErrorRecorder()
-        coordinator.presentError = { title, message, _ in
-            recorder.presented.append((title, message))
+        coordinator.presentError = { presentation, _ in
+            recorder.presented.append((presentation.title, presentation.message))
         }
         return (coordinator, recorder)
     }

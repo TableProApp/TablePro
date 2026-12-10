@@ -129,8 +129,8 @@ extension MainContentCoordinator {
         )
         guard case .authorized = decision else {
             if let reason = decision.deniedReason {
-                AlertHelper.showErrorSheet(
-                    title: String(localized: "Rename Failed"),
+                AlertHelper.showError(
+                    title: String(localized: "Couldn't Rename"),
                     message: reason,
                     window: contentWindow
                 )
@@ -144,10 +144,11 @@ extension MainContentCoordinator {
         renameLogger.error(
             "Rename failed for \(object, privacy: .private(mask: .hash)): \(error.publicLogShape, privacy: .public)"
         )
-        AlertHelper.showErrorSheet(
-            title: String(localized: "Rename Failed"),
-            message: error.localizedDescription,
-            window: contentWindow
+        AlertHelper.showError(
+            error,
+            title: String(localized: "Couldn't Rename"),
+            window: contentWindow,
+            connection: connection
         )
     }
 

@@ -1190,7 +1190,7 @@ struct RedisStatementGeneratorRefusalTests {
             (columnIndex: 4, columnName: "Value", oldValue: "old", newValue: "new"),
             (columnIndex: 1, columnName: "Type", oldValue: "string", newValue: "hash"),
         ])
-        let refusal = PluginRowWriteRefusal(rowIndex: 0, reason: "'Type' cannot be changed from the grid.")
+        let refusal = PluginRowWriteRefusal(rowIndex: 0, reason: "“Type” cannot be changed from the grid.")
         #expect(throws: refusal) { try writes(for: [change]) }
     }
 

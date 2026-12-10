@@ -138,52 +138,52 @@ enum HanaFailureMapping {
         switch failure.expected {
         case "date":
             return String(
-                format: String(localized: "Value %1$lld, \"%2$@\", is not a date. SAP HANA expects YYYY-MM-DD."),
+                format: String(localized: "Value %1$lld, “%2$@”, is not a date. SAP HANA expects YYYY-MM-DD."),
                 position, value
             )
         case "time":
             return String(
-                format: String(localized: "Value %1$lld, \"%2$@\", is not a time. SAP HANA expects HH:MM:SS."),
+                format: String(localized: "Value %1$lld, “%2$@”, is not a time. SAP HANA expects HH:MM:SS."),
                 position, value
             )
         case "seconddate":
             return String(
                 format: String(
-                    localized: "Value %1$lld, \"%2$@\", is not a date and time. SAP HANA expects YYYY-MM-DD HH:MM:SS."
+                    localized: "Value %1$lld, “%2$@”, is not a date and time. SAP HANA expects YYYY-MM-DD HH:MM:SS."
                 ),
                 position, value
             )
         case "timestamp":
             return String(
                 format: String(
-                    localized: "Value %1$lld, \"%2$@\", is not a timestamp. SAP HANA expects YYYY-MM-DD HH:MM:SS.FFFFFFF."
+                    localized: "Value %1$lld, “%2$@”, is not a timestamp. SAP HANA expects YYYY-MM-DD HH:MM:SS.FFFFFFF."
                 ),
                 position, value
             )
         case "boolean":
             return String(
-                format: String(localized: "Value %1$lld, \"%2$@\", is not a boolean. SAP HANA expects TRUE or FALSE."),
+                format: String(localized: "Value %1$lld, “%2$@”, is not a boolean. SAP HANA expects TRUE or FALSE."),
                 position, value
             )
         case "integer":
             return String(
-                format: String(localized: "Value %1$lld, \"%2$@\", is not a whole number."),
+                format: String(localized: "Value %1$lld, “%2$@”, is not a whole number."),
                 position, value
             )
         case "decimal":
             return String(
-                format: String(localized: "Value %1$lld, \"%2$@\", is not a decimal number."),
+                format: String(localized: "Value %1$lld, “%2$@”, is not a decimal number."),
                 position, value
             )
         case "double":
             return String(
-                format: String(localized: "Value %1$lld, \"%2$@\", is not a number."),
+                format: String(localized: "Value %1$lld, “%2$@”, is not a number."),
                 position, value
             )
         case "hex":
             return String(
                 format: String(
-                    localized: "Value %1$lld, \"%2$@\", is not hex-encoded well-known binary, the form SAP HANA takes for a spatial value."
+                    localized: "Value %1$lld, “%2$@”, is not hex-encoded well-known binary, the form SAP HANA takes for a spatial value."
                 ),
                 position, value
             )
@@ -194,12 +194,12 @@ enum HanaFailureMapping {
             )
         case "scale":
             return String(
-                format: String(localized: "Value %1$lld, \"%2$@\", has more decimal places than the column allows."),
+                format: String(localized: "Value %1$lld, “%2$@”, has more decimal places than the column allows."),
                 position, value
             )
         default:
             return String(
-                format: String(localized: "Value %1$lld, \"%2$@\", could not be converted for SAP HANA."),
+                format: String(localized: "Value %1$lld, “%2$@”, could not be converted for SAP HANA."),
                 position, value
             )
         }

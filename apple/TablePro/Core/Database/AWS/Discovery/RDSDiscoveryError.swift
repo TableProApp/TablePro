@@ -16,7 +16,7 @@ enum RDSDiscoveryError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .invalidRegion(let region):
-            return String(format: String(localized: "\"%@\" is not a valid AWS region."), region)
+            return String(format: String(localized: "“%@” is not a valid AWS region."), region)
         case .accessDenied(let region):
             return String(
                 format: String(

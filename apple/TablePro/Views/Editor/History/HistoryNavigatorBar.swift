@@ -155,7 +155,7 @@ struct HistoryNavigatorBar: View {
 
     private func confirmClear() {
         Task { @MainActor in
-            let confirmed = await AlertHelper.confirmDestructive(
+            let confirmed = await AlertHelper.confirm(
                 title: String(localized: "Clear Query History?"),
                 message: HistoryClearSummary.message(
                     showsAllConnections: state.showsAllConnections,
@@ -164,8 +164,7 @@ struct HistoryNavigatorBar: View {
                     dateRange: state.dateRange,
                     searchText: state.searchText
                 ),
-                confirmButton: String(localized: "Clear"),
-                cancelButton: String(localized: "Cancel")
+                confirmButton: String(localized: "Clear")
             )
             guard confirmed else { return }
             await viewModel.clearVisibleScope()

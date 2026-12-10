@@ -14,7 +14,7 @@ internal enum ConnectionTransactionActions {
         databaseManager: DatabaseManager = .shared,
         window: NSWindow?
     ) async throws {
-        let confirmed = await AlertHelper.confirmDestructive(
+        let confirmed = await AlertHelper.confirm(
             title: String(localized: "Roll Back the Transaction?"),
             message: String(localized: "Its uncommitted changes are discarded."),
             confirmButton: String(localized: "Roll Back"),
@@ -93,9 +93,9 @@ internal enum ConnectionTransactionActions {
         } catch is CancellationError {
             return
         } catch {
-            AlertHelper.showErrorSheet(
-                title: String(localized: "Could Not End the Transaction"),
-                message: error.localizedDescription,
+            AlertHelper.showError(
+                error,
+                title: String(localized: "Couldn't End the Transaction"),
                 window: window
             )
         }

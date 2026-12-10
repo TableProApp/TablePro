@@ -297,7 +297,7 @@ struct SQLReviewSheet: View {
     private var footer: some View {
         VStack(spacing: 8) {
             if let failure {
-                InlineErrorBanner(message: failure, onBar: false)
+                InlineErrorBanner(message: failure)
             }
             HStack(spacing: 12) {
                 if let onOpenInEditor {

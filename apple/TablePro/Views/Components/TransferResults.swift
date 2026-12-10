@@ -149,9 +149,9 @@ internal enum TransferResults {
                 try csv.write(to: url, atomically: true, encoding: .utf8)
             } catch {
                 logger.error("Failed to save the import error report: \(error.publicLogShape, privacy: .public)")
-                AlertHelper.showErrorSheet(
+                AlertHelper.showError(
+                    error,
                     title: String(localized: "Couldn't Save File"),
-                    message: error.localizedDescription,
                     window: window
                 )
             }
@@ -437,7 +437,7 @@ internal final class TransferReportView: NSView {
         height = Self.textHeight + Self.spacing + button.frame.height
         super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: height))
 
-        let scroll = AlertHelper.scrollingTextAccessory(RevealedText(Self.shownText(shown)).plainText)
+        let scroll = AlertHelper.textScrollView(RevealedText(Self.shownText(shown)).plainText, width: Self.width, height: Self.textHeight)
         scroll.frame = NSRect(
             x: 0,
             y: button.frame.height + Self.spacing,

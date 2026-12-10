@@ -81,18 +81,10 @@ internal struct QueriesNavigatorView: View {
                 folders: viewModel.nodes.collectFolders()
             )
         }
-        .alert(
-            String(localized: "Delete Folder?"),
-            isPresented: $showDeleteFolderAlert,
-            presenting: folderToDelete
-        ) { folder in
-            Button(String(localized: "Cancel"), role: .cancel) {}
-            Button(String(localized: "Delete"), role: .destructive) {
-                viewModel.deleteFolder(folder)
-            }
-        } message: { folder in
-            Text(String(format: String(localized: "The folder \"%@\" will be deleted. Items inside will be moved to the parent level."), folder.name))
-        }
+        .messageAlert(Binding(
+            get: { showDeleteFolderAlert ? folderToDelete.map(deleteFolderRequest) : nil },
+            set: { if $0 == nil { showDeleteFolderAlert = false } }
+        ))
         .sheet(item: $commitTarget) { target in
             LinkedFolderCommitSheet(target: target)
         }
@@ -106,53 +98,21 @@ internal struct QueriesNavigatorView: View {
                 onSaved: {}
             )
         }
-        .alert(
-            String(localized: "Remove Linked Folder?"),
-            isPresented: $showRemoveLinkedFolderAlert,
-            presenting: linkedFolderToRemove
-        ) { folder in
-            Button(String(localized: "Cancel"), role: .cancel) {
-                linkedFolderToRemove = nil
+        .messageAlert(Binding(
+            get: { showRemoveLinkedFolderAlert ? linkedFolderToRemove.map(removeLinkedFolderRequest) : nil },
+            set: { if $0 == nil { showRemoveLinkedFolderAlert = false; linkedFolderToRemove = nil } }
+        ))
+        .messageAlert(Binding(
+            get: { showTrashLinkedFileAlert ? linkedFileToTrash.map(trashLinkedFileRequest) : nil },
+            set: { if $0 == nil { showTrashLinkedFileAlert = false; linkedFileToTrash = nil } }
+        ))
+        .messageAlert(Binding(
+            get: { viewModel.showDeleteConfirmation ? deleteSavedQueriesRequest : nil },
+            set: { request in
+                guard request == nil, viewModel.showDeleteConfirmation else { return }
+                viewModel.showDeleteConfirmation = false
             }
-            Button(String(localized: "Remove"), role: .destructive) {
-                viewModel.removeLinkedFolder(folder)
-                linkedFolderToRemove = nil
-            }
-        } message: { folder in
-            Text(String(format: String(localized: "\"%@\" will be removed from the sidebar. Files on disk will not be deleted."), folder.name))
-        }
-        .alert(
-            String(localized: "Move File to Trash?"),
-            isPresented: $showTrashLinkedFileAlert,
-            presenting: linkedFileToTrash
-        ) { file in
-            Button(String(localized: "Cancel"), role: .cancel) {
-                linkedFileToTrash = nil
-            }
-            Button(String(localized: "Move to Trash"), role: .destructive) {
-                if coordinator?.trashLinkedFavorite(file) == true {
-                    viewModel.reloadLinkedFolders()
-                }
-                linkedFileToTrash = nil
-            }
-        } message: { file in
-            Text(String(format: String(localized: "\"%@\" will be moved to Trash. You can recover it from there."), file.name))
-        }
-        .alert(String(localized: "Delete Saved Query?"), isPresented: $viewModel.showDeleteConfirmation) {
-            Button(String(localized: "Cancel"), role: .cancel) {
-                viewModel.favoritesToDelete = []
-            }
-            Button(String(localized: "Delete"), role: .destructive) {
-                viewModel.confirmDeleteFavorites()
-            }
-        } message: {
-            let count = viewModel.favoritesToDelete.count
-            if count == 1 {
-                Text(String(format: String(localized: "\"%@\" will be permanently deleted."), viewModel.favoritesToDelete.first?.name ?? ""))
-            } else {
-                Text(String(format: String(localized: "%d saved queries will be permanently deleted."), count))
-            }
-        }
+        ))
     }
 
     // Before the filter: the empty state asks whether the user owns anything, which the filtered list cannot answer.
@@ -438,8 +398,8 @@ internal struct QueriesNavigatorView: View {
         let keepsStagedChanges = gitStatusStore.state(for: favorite)?.status?.hasStagedChanges == true
         Task { @MainActor in
             await coordinator?.discardChanges(to: favorite) {
-                await AlertHelper.confirmDestructive(
-                    title: String(format: String(localized: "Discard changes to \"%@\"?"), favorite.fileURL.lastPathComponent),
+                await AlertHelper.confirmLoss(
+                    title: String(format: String(localized: "Discard Changes to “%@”?"), favorite.fileURL.lastPathComponent),
                     message: keepsStagedChanges
                         ? String(localized: "The file goes back to its staged version. You can't undo this action.")
                         : String(localized: "The file goes back to its last committed version. You can't undo this action."),
@@ -471,5 +431,58 @@ internal struct QueriesNavigatorView: View {
     private func noSearchMatchState(_ term: String) -> some View {
         UnavailableStateView.search(text: term)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// Each is a command the person chose from a menu, so the verb keeps Return (HIG Alerts, the Empty Trash rule).
+fileprivate extension QueriesNavigatorView {
+    func deleteFolderRequest(_ folder: SQLFavoriteFolder) -> MessageAlertRequest {
+        .command(
+            String(format: String(localized: "Delete the Folder “%@”?"), folder.name),
+            message: String(localized: "The queries in it move up one level."),
+            verb: String(localized: "Delete"),
+            id: "delete-folder-\(folder.id)"
+        ) { [viewModel] in
+            viewModel.deleteFolder(folder)
+        }
+    }
+
+    func removeLinkedFolderRequest(_ folder: LinkedSQLFolder) -> MessageAlertRequest {
+        .command(
+            String(format: String(localized: "Remove “%@” from the Sidebar?"), folder.name),
+            message: String(localized: "The files on disk stay where they are."),
+            verb: String(localized: "Remove"),
+            id: "remove-linked-folder-\(folder.id)"
+        ) { [viewModel] in
+            viewModel.removeLinkedFolder(folder)
+        }
+    }
+
+    func trashLinkedFileRequest(_ file: LinkedSQLFavorite) -> MessageAlertRequest {
+        .command(
+            String(format: String(localized: "Move “%@” to the Trash?"), file.name),
+            message: String(localized: "You can put it back from the Trash."),
+            verb: String(localized: "Move to Trash"),
+            id: "trash-linked-file-\(file.id)"
+        ) { [coordinator, viewModel] in
+            if coordinator?.trashLinkedFavorite(file) == true {
+                viewModel.reloadLinkedFolders()
+            }
+        }
+    }
+
+    var deleteSavedQueriesRequest: MessageAlertRequest {
+        let favorites = viewModel.favoritesToDelete
+        let title = favorites.count == 1
+            ? String(format: String(localized: "Delete “%@”?"), favorites.first?.name ?? "")
+            : String(format: String(localized: "Delete %lld Saved Queries?"), favorites.count)
+        return .command(
+            title,
+            message: String(localized: "This can’t be undone."),
+            verb: String(localized: "Delete"),
+            id: "delete-saved-queries-" + favorites.map(\.id.uuidString).joined(separator: ",")
+        ) { [viewModel] in
+            viewModel.confirmDeleteFavorites()
+        }
     }
 }

@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import TableProUIModels
 
 // Every sheet and alert the form raises over the editor sheet, each bound to the store state that asks for it. The
 // engine step is the editor sheet's own, not one of these.
@@ -53,42 +54,35 @@ struct ConnectionEditorPresentations: ViewModifier {
             } message: { proposal in
                 Text(proposal.dropped.formatted(.list(type: .and)))
             }
-            .alert(
-                String(localized: "Save Failed"),
-                isPresented: Binding(
-                    get: { Self.alertsSaveError(store.saveError) },
-                    set: { if !$0 { store.saveError = nil } }
-                ),
-                presenting: store.saveError
-            ) { _ in
-                Button(String(localized: "OK"), role: .cancel) {
-                    store.saveError = nil
-                }
-            } message: { error in
-                Text(error.errorDescription ?? "")
-            }
-            .alert(
-                String(localized: "Couldn't Duplicate Connection"),
-                isPresented: $store.duplicateFailed
-            ) {
-                Button(String(localized: "OK"), role: .cancel) {}
-            } message: {
-                Text(String(localized: "The copy could not be saved. Check disk space and permissions, then try again."))
-            }
-            .alert(
-                String(localized: "Delete Failed"),
-                isPresented: Binding(
-                    get: { store.deleteError != nil },
-                    set: { if !$0 { store.deleteError = nil } }
-                ),
-                presenting: store.deleteError
-            ) { _ in
-                Button(String(localized: "OK"), role: .cancel) {
-                    store.deleteError = nil
-                }
-            } message: { error in
-                Text(error.errorDescription ?? "")
-            }
+            .errorAlert(Binding(
+                get: {
+                    guard Self.alertsSaveError(store.saveError), let error = store.saveError else { return nil }
+                    return ErrorPresentation(
+                        title: String(localized: "Couldn't Save the Connection"),
+                        message: error.errorDescription ?? "",
+                        losesData: true
+                    )
+                },
+                set: { if $0 == nil { store.saveError = nil } }
+            ))
+            .errorAlert(Binding(
+                get: {
+                    guard store.duplicateFailed else { return nil }
+                    return ErrorPresentation(
+                        title: String(localized: "Couldn't Duplicate the Connection"),
+                        message: String(localized: "The copy could not be saved. Check disk space and permissions, then try again.")
+                    )
+                },
+                set: { if $0 == nil { store.duplicateFailed = false } }
+            ))
+            .errorAlert(Binding(
+                get: {
+                    store.deleteError.map {
+                        ErrorPresentation(title: String(localized: "Couldn't Delete the Connection"), message: $0.errorDescription ?? "")
+                    }
+                },
+                set: { if $0 == nil { store.deleteError = nil } }
+            ))
     }
 
     // An invalid field already has its place: Save focuses it and the footer names it.

@@ -6,6 +6,7 @@
 import AppKit
 import Foundation
 import os
+import TableProUIModels
 import TableProUtilities
 
 /// Writing a query tab back to the `.sql` file it came from, and the conflict check that guards it.
@@ -91,7 +92,10 @@ extension MainContentCommandActions {
         let title = messages.count == 1
             ? String(localized: "Couldn't Save File")
             : String(localized: "Couldn't Save Files")
-        coordinator?.presentError(title, messages.joined(separator: "\n\n"), closeAnchorWindow)
+        coordinator?.presentError(
+            ErrorPresentation(title: title, message: messages.joined(separator: "\n\n")),
+            closeAnchorWindow
+        )
     }
 
     static func saveFailureMessage(for error: Error, fileName: String) -> String {

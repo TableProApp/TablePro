@@ -24,42 +24,20 @@ internal struct ConnectionRecoveryBarContent: Equatable {
     }
 }
 
-// Over the content while the reconnect loop redials: the driver is kept, so the rows and tabs stay.
-internal struct ConnectionRecoveryBar: View {
+// While the reconnect loop redials: the driver is kept, so the rows and tabs stay under it.
+internal struct ConnectionRecoveryNotice: View {
     let content: ConnectionRecoveryBarContent
-    let onCancel: () -> Void
+    let onCancel: @MainActor () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(content.title)
-                            .font(.callout.weight(.semibold))
-                        if let cause = content.cause {
-                            Text(cause)
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                                .truncationMode(.middle)
-                        }
-                    }
-                    .lineLimit(1)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(content.accessibilityLabel)
-
-                Spacer(minLength: 8)
-
-                Button(String(localized: "Cancel"), action: onCancel)
-            }
-            .controlSize(.small)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .paneBarBackground()
-            Divider()
-        }
+        NoticeBar(
+            severity: .info,
+            message: content.title,
+            detail: content.cause,
+            actions: [PaneAction(String(localized: "Cancel"), identifier: "connection-recovery-cancel", perform: onCancel)],
+            showsProgress: true,
+            detailLineLimit: 1
+        )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("connection-recovery-bar")
     }

@@ -384,11 +384,11 @@ struct ElasticsearchStatementGenerator {
     // MARK: - Refusals
 
     private static func nestedLeafReason(leaf: String, parent: String) -> String {
-        String(format: String(localized: "'%@' is a field of a nested array. Edit the array in '%@' instead."), leaf, parent)
+        String(format: String(localized: "“%@” is a field of a nested array. Edit the array in “%@” instead."), leaf, parent)
     }
 
     private static func metadataReason(_ column: String) -> String {
-        String(format: String(localized: "'%@' is document metadata and cannot be edited."), column)
+        String(format: String(localized: "“%@” is document metadata and cannot be edited."), column)
     }
 
     private static func shortenedValueReason(_ column: String) -> String {

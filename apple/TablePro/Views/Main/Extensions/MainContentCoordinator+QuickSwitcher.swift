@@ -163,10 +163,11 @@ extension MainContentCoordinator {
                 ))
             } catch {
                 guard let self else { return }
-                AlertHelper.showErrorSheet(
-                    title: String(localized: "Could Not Open Table"),
-                    message: error.localizedDescription,
-                    window: contentWindow
+                AlertHelper.showError(
+                    error,
+                    title: String(localized: "Couldn't Open the Table"),
+                    window: contentWindow,
+                    connection: connection
                 )
             }
         }
@@ -180,8 +181,8 @@ extension MainContentCoordinator {
         guard let session = services.databaseManager.session(for: target.connectionId),
               session.isConnected,
               session.driver != nil else {
-            AlertHelper.showErrorSheet(
-                title: String(localized: "Could Not Open Query"),
+            AlertHelper.showError(
+                title: String(localized: "Couldn't Open the Query"),
                 message: String(localized: "The target connection is no longer open."),
                 window: contentWindow
             )

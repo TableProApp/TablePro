@@ -7,6 +7,7 @@ import Combine
 import Foundation
 import os
 import TableProPluginKit
+import TableProUIModels
 
 internal struct CreateTableCompositionKey: Hashable {
     let scope: DatabaseScope
@@ -451,7 +452,7 @@ internal final class CreateTableDraft: ObservableObject {
     }
 
     private func reportIncomplete(_ messages: [String], on coordinator: MainContentCoordinator) {
-        AlertHelper.showErrorSheet(
+        AlertHelper.showError(
             title: String(localized: "Some Changes Are Incomplete"),
             message: messages.joined(separator: "\n"),
             window: coordinator.contentWindow
@@ -460,9 +461,9 @@ internal final class CreateTableDraft: ObservableObject {
 
     private func reportPreviewFailure(_ error: any Error, on coordinator: MainContentCoordinator) {
         Self.logger.error("Create Table preview failed: \(error.publicLogShape, privacy: .public)")
-        AlertHelper.showErrorSheet(
-            title: String(localized: "Preview SQL"),
-            message: error.localizedDescription,
+        AlertHelper.showError(
+            error,
+            title: String(localized: "Couldn't Preview the SQL"),
             window: coordinator.contentWindow
         )
     }
@@ -566,11 +567,13 @@ internal final class CreateTableDraft: ObservableObject {
             )
         } catch let incomplete as CreateTableIncompleteError {
             openCreatedTable(name, in: scope, showStructure: true, coordinator: coordinator)
-            AlertHelper.showErrorSheet(
-                title: String(localized: "Table Created with Errors"),
-                message: incomplete.message,
-                recoverySuggestion: String(
+            AlertHelper.showError(
+                ErrorPresentation(
+                    title: String(localized: "Table Created with Errors"),
+                    message: incomplete.message,
+                    recoverySuggestion: String(
                     localized: "The table exists, but a statement after CREATE TABLE failed. Finish the change in its Structure tab."
+                )
                 ),
                 window: coordinator.contentWindow
             )
@@ -606,8 +609,8 @@ internal final class CreateTableDraft: ObservableObject {
     }
 
     private func reportFailure(_ message: String, on coordinator: MainContentCoordinator) {
-        AlertHelper.showErrorSheet(
-            title: String(localized: "Create Table Failed"),
+        AlertHelper.showError(
+            title: String(localized: "Couldn't Create the Table"),
             message: message,
             window: coordinator.contentWindow
         )

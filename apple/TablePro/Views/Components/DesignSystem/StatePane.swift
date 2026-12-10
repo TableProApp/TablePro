@@ -63,6 +63,7 @@ enum PaneState {
         var systemImage = "exclamationmark.triangle"
         var primary: PaneAction?
         var secondary: [PaneAction] = []
+        var messageIdentifier: String?
     }
 
     struct Unavailable {
@@ -90,6 +91,7 @@ struct StatePaneContent {
     let primary: PaneAction?
     let secondary: [PaneAction]
     let footnote: String?
+    var messageIdentifier: String?
 
     init(_ state: PaneState) {
         switch state {
@@ -127,6 +129,7 @@ struct StatePaneContent {
             primary = failure.primary
             secondary = failure.secondary
             footnote = nil
+            messageIdentifier = failure.messageIdentifier
         case .unavailable(let unavailable):
             kind = .unavailable
             systemImage = unavailable.systemImage
@@ -170,6 +173,8 @@ struct StatePane: View {
             } description: {
                 if let message = content.message {
                     Text(message)
+                        .textSelection(.enabled)
+                        .identified(by: content.messageIdentifier)
                 }
             } actions: {
                 actionStack

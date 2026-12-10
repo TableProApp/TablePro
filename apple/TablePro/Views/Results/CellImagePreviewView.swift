@@ -56,7 +56,7 @@ internal struct CellImagePreviewView: View {
             }
         case .failed:
             UnavailableStateView {
-                Label(String(localized: "Could Not Render This Image"), systemImage: "exclamationmark.triangle")
+                Label(String(localized: "Couldn't Show This Image"), systemImage: "exclamationmark.triangle")
             } description: {
                 Text(String(
                     format: String(localized: "The value reads as %@, but drawing it did not finish."),

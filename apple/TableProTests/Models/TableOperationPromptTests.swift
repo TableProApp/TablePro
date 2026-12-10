@@ -29,29 +29,29 @@ struct TableOperationPromptTests {
 
     @Test("Drop single table names the table")
     func dropSingleTableMessage() {
-        #expect(prompt(.drop).messageText == "Drop table 'users'")
+        #expect(prompt(.drop).messageText == "Drop the Table “users”?")
     }
 
     @Test("Drop multiple tables counts them")
     func dropMultipleTablesMessage() {
-        #expect(prompt(.drop, tableCount: 3).messageText == "Drop 3 tables")
+        #expect(prompt(.drop, tableCount: 3).messageText == "Drop 3 Tables?")
     }
 
     @Test("Truncate single table names the table")
     func truncateSingleTableMessage() {
-        #expect(prompt(.truncate, tableName: "orders").messageText == "Delete all rows from \u{201C}orders\u{201D}?")
+        #expect(prompt(.truncate, tableName: "orders").messageText == "Delete All Rows from “orders”?")
     }
 
     @Test("Truncate multiple tables counts them")
     func truncateMultipleTablesMessage() {
-        #expect(prompt(.truncate, tableCount: 5).messageText == "Delete all rows from 5 tables?")
+        #expect(prompt(.truncate, tableCount: 5).messageText == "Delete All Rows from 5 Tables?")
     }
 
     // MARK: - Informative Text
 
-    @Test("Single table has no informative text")
+    @Test("A single table's message says the change waits for Save")
     func singleTableInformativeText() {
-        #expect(prompt(.drop).informativeText.isEmpty)
+        #expect(prompt(.drop).informativeText == "Nothing changes in the database until you save.")
     }
 
     @Test("Multiple tables explain that options are shared")

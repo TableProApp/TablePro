@@ -5,6 +5,7 @@
 
 import SwiftUI
 import TableProImport
+import TableProUIModels
 import UniformTypeIdentifiers
 
 struct ConnectionExportOptionsSheet: View {
@@ -76,16 +77,10 @@ struct ConnectionExportOptionsSheet: View {
             }
             dismiss()
         }
-        .alert(
-            String(localized: "Export Failed"),
-            isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })
-        ) {
-            Button(String(localized: "OK"), role: .cancel) { exportError = nil }
-        } message: {
-            if let exportError {
-                Text(exportError)
-            }
-        }
+        .errorAlert(Binding(
+            get: { exportError.map { ErrorPresentation(title: String(localized: "Couldn't Export Connections"), message: $0) } },
+            set: { if $0 == nil { exportError = nil } }
+        ))
     }
 
     private var header: some View {

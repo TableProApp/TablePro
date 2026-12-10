@@ -102,23 +102,15 @@ struct AIChatPanelView: View {
 
     // A transcript outlives the provider that wrote it, so the pane keeps it read-only with a way back.
     private var noProviderFooter: some View {
-        VStack(spacing: 0) {
-            Divider()
-            PaneNoticeBar(severity: .warning, onBar: false) {
-                PaneNoticeText(title: Self.noProviderTitle, detail: Self.noProviderDetail)
-            } actions: {
-                if viewModel.isStreaming {
-                    Button(String(localized: "Stop Generating")) {
-                        viewModel.cancelStream()
-                    }
-                }
-                Button(String(localized: "Settings…")) {
-                    WindowOpener.shared.openSettings(tab: .ai)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .paneBarBackground()
-        }
+        NoticeBar(
+            severity: .warning,
+            message: Self.noProviderTitle,
+            detail: Self.noProviderDetail,
+            actions: (viewModel.isStreaming
+                ? [PaneAction(String(localized: "Stop Generating")) { viewModel.cancelStream() }]
+                : []) + [PaneAction(String(localized: "Settings…")) { WindowOpener.shared.openSettings(tab: .ai) }]
+        )
+        .frame(maxWidth: .infinity)
     }
 
     private var noProviderState: some View {
@@ -133,27 +125,21 @@ struct AIChatPanelView: View {
     }
 
     private func errorBanner(_ message: String) -> some View {
-        PaneNoticeBar(
-            severity: .warning,
-            onBar: false,
-            dismissLabel: String(localized: "Dismiss error"),
-            onDismiss: { viewModel.clearError() }
-        ) {
-            Text(message)
-                .font(.callout)
-                .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .help(message)
-        } actions: {
-            if viewModel.onDeviceRefusal != nil, let provider = viewModel.fallbackProviderName {
-                Button(String(format: String(localized: "Send to %@"), provider)) {
-                    viewModel.sendRefusedTurnToProvider()
-                }
-            }
+        var actions: [PaneAction] = []
+        if viewModel.onDeviceRefusal != nil, let provider = viewModel.fallbackProviderName {
+            actions.append(PaneAction(String(format: String(localized: "Send to %@"), provider)) {
+                viewModel.sendRefusedTurnToProvider()
+            })
         }
+        return NoticeBar(
+            severity: .error,
+            message: String(localized: "The Assistant Couldn’t Answer"),
+            detail: message,
+            actions: actions,
+            detailLineLimit: 3,
+            onDismiss: { viewModel.clearError() }
+        )
         .frame(maxWidth: .infinity)
-        .paneBarBackground()
     }
 
     private var inputArea: some View {

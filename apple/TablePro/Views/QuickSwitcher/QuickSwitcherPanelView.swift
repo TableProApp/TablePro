@@ -266,7 +266,7 @@ struct QuickSwitcherPanelContent: View {
             .padding(.horizontal, 24)
             .frame(height: QuickSwitcherMetrics.rowHeight + QuickSwitcherMetrics.listVerticalPadding * 2)
         } else {
-            Text(String(format: String(localized: "No results for \"%@\""), viewModel.searchText))
+            Text(String(format: String(localized: "No results for “%@”"), viewModel.searchText))
                 .font(.body)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -44,7 +44,7 @@ struct DynamoDBEndpoint: Sendable, Equatable {
         let region = resolvedRegion(fields: fields, method: method, profileRegion: profileRegion)
         guard isValidRegion(region) else {
             throw DynamoDBError.configuration(
-                String(format: String(localized: "\"%@\" is not an AWS region"), region)
+                String(format: String(localized: "“%@” is not an AWS region"), region)
             )
         }
         let custom = fields["awsEndpointUrl"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -53,7 +53,7 @@ struct DynamoDBEndpoint: Sendable, Equatable {
             let host = AWSPartition.host(service: "dynamodb", region: region)
             guard let url = URL(string: "https://\(host)/") else {
                 throw DynamoDBError.configuration(
-                    String(format: String(localized: "\"%@\" is not an AWS region"), region)
+                    String(format: String(localized: "“%@” is not an AWS region"), region)
                 )
             }
             return DynamoDBEndpoint(url: url, signingRegion: region, isLocal: false)
@@ -62,7 +62,7 @@ struct DynamoDBEndpoint: Sendable, Equatable {
         let text = custom.isEmpty ? localDefaultURL : custom
         guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), let host = url.host, !host.isEmpty else {
             throw DynamoDBError.configuration(
-                String(format: String(localized: "\"%@\" is not a URL. Enter an endpoint such as http://localhost:8000."), text)
+                String(format: String(localized: "“%@” is not a URL. Enter an endpoint such as http://localhost:8000."), text)
             )
         }
         guard scheme == "https" || scheme == "http" else {

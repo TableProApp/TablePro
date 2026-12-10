@@ -267,7 +267,7 @@ final class UserTypeEditorModel: ObservableObject {
         guard !changes.isEmpty else { return .nothingToApply }
         guard !isSaving else { return .refused }
         if let projection, !projection.issues.isEmpty {
-            AlertHelper.showErrorSheet(
+            AlertHelper.showError(
                 title: String(localized: "Some Changes Are Incomplete"),
                 message: changes.compactMap { projection.issues[$0.id] }.joined(separator: "\n"),
                 window: window
@@ -279,9 +279,9 @@ final class UserTypeEditorModel: ObservableObject {
         do {
             plan = try self.plan()
         } catch {
-            AlertHelper.showErrorSheet(
-                title: String(localized: "Error Applying Changes"),
-                message: error.localizedDescription,
+            AlertHelper.showError(
+                error,
+                title: String(localized: "Couldn't Apply Changes"),
                 window: window
             )
             return .failed(error.localizedDescription)
@@ -304,8 +304,8 @@ final class UserTypeEditorModel: ObservableObject {
         } catch {
             let failure = GatedOperationFailure(error)
             if let message = failure.message {
-                AlertHelper.showErrorSheet(
-                    title: String(localized: "Error Applying Changes"),
+                AlertHelper.showError(
+                    title: String(localized: "Couldn't Apply Changes"),
                     message: message,
                     window: window
                 )

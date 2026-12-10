@@ -941,7 +941,7 @@ final class SnowflakeConnection: @unchecked Sendable {
     private func resolvedAccount() throws -> SnowflakeAccount {
         guard let account else {
             throw SnowflakeError.configuration(String(
-                format: String(localized: "\"%@\" is not a Snowflake account. Enter an identifier such as myorg-myaccount or xy12345.us-east-2.aws."),
+                format: String(localized: "“%@” is not a Snowflake account. Enter an identifier such as myorg-myaccount or xy12345.us-east-2.aws."),
                 params.account
             ))
         }
