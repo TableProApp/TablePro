@@ -250,6 +250,9 @@ public sealed class TableDesign : IDisposable
     // The columns the last save renamed, by the name each had before, which a filter on the rows follows.
     public IReadOnlyDictionary<string, string> SavedRenames { get; private set; } = new Dictionary<string, string>();
 
+    // Whether the server said the last save landed, rather than leaving its outcome to a later read of the table.
+    public bool LastSaveLanded { get; private set; }
+
     public static async Task<TableDesign> OpenAsync(
         Func<CancellationToken, Task<ITableDesigner>> open,
         ITableDesignView view,
@@ -902,6 +905,7 @@ public sealed class TableDesign : IDisposable
         try
         {
             outcome = await RunAsync(plan, cancellationToken).ConfigureAwait(true);
+            LastSaveLanded = outcome is TableSaveOutcome.Done;
             // Still busy while the table and the tab's rows are read again, so nothing typed meanwhile is dropped.
             if (outcome is TableSaveOutcome.Done && !IsNewTable && !_disposed)
             {

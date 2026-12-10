@@ -353,6 +353,23 @@ public sealed class TableTabEditingTests
         Assert.True(design.CanEdit);
     }
 
+    [Fact]
+    public async Task AFilterFollowsALandedRenameEvenWhenANewColumnTakesTheOldName()
+    {
+        var designer = new FakeTableDesigner(ArtistDraft());
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        await _tab.ApplyFilterAsync(new TableFilter(FilterCombinator.And, [new FilterRule("name", FilterOperator.IsNotNull, null)], null));
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+        var added = Assert.IsType<DesignColumn>(design.AddColumn());
+        design.SetColumnName(added, "name");
+
+        Assert.True(await design.SaveAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal("title", Assert.Single(_tab.Filter!.Rules).Column);
+    }
+
     private static TableDraft ArtistDraft() => new(
         null,
         "Artist",
