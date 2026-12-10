@@ -707,6 +707,16 @@ internal sealed class FakeTableView : ITableTabView
 {
     public TableTab? Tab { get; set; }
 
+    public SaveBeforeClose RowsAnswer { get; set; } = SaveBeforeClose.Cancel;
+
+    public int RowsAsked { get; private set; }
+
+    public Task<SaveBeforeClose> AskSaveRowsBeforeStructureAsync(string tab)
+    {
+        RowsAsked++;
+        return Task.FromResult(RowsAnswer);
+    }
+
     // The page each pager update drew.
     public List<TablePage> Pagers { get; } = [];
 

@@ -135,6 +135,9 @@ public interface ITableTabView
     // Without Save when offerSave is off, as when the connection is being made read only.
     Task<SaveBeforeClose> AskSaveBeforeCloseAsync(string tab, bool offerSave);
 
+    // A structure change reads the rows again, so the rows' pending edits are saved or dropped before it runs.
+    Task<SaveBeforeClose> AskSaveRowsBeforeStructureAsync(string tab);
+
     Task<bool> ConfirmDeleteAsync(string table, int rows);
 
     Task<bool> ConfirmSaveAsync(string connection, IReadOnlyList<PlannedStatement> statements);
@@ -395,8 +398,41 @@ public sealed class TableTab : IWorkspaceTab
             return null;
         }
 
+        if (opened is not null)
+        {
+            opened.BeforeRun = SettleRowsAsync;
+        }
+
         _design = opened;
         return _design;
+    }
+
+    // Row edits left against the old columns could no longer be saved as typed, so they are saved or dropped first.
+    private async Task<bool> SettleRowsAsync()
+    {
+        await _save.ConfigureAwait(true);
+        if (!_view.CommitOpenEdit())
+        {
+            return false;
+        }
+
+        if (!RowsHaveChanges)
+        {
+            return true;
+        }
+
+        switch (await _view.AskSaveRowsBeforeStructureAsync(Title).ConfigureAwait(true))
+        {
+            case SaveBeforeClose.Save:
+                return await Track(SaveEditsAsync(reload: false)).ConfigureAwait(true);
+            case SaveBeforeClose.DontSave:
+                _view.DiscardOpenEdit();
+                Unblock();
+                Edits?.Discard();
+                return true;
+            default:
+                return false;
+        }
     }
 
     // The connection's and the table's lock now, else what locked the page when it was read.

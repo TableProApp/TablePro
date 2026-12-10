@@ -44,6 +44,37 @@ public sealed class TableTabEditingTests
     }
 
     [Fact]
+    public async Task AStructureSaveHasThePendingRowEditsSavedOrDroppedFirst()
+    {
+        var designer = new FakeTableDesigner(new TableDraft(
+            null,
+            "Artist",
+            [
+                new DraftColumn("id", "id", "INTEGER", false, true, false, string.Empty, null, null, null),
+                new DraftColumn("name", "name", "TEXT", true, false, false, string.Empty, null, null, null),
+            ],
+            [],
+            [],
+            null));
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        Assert.Null(_tab.CommitEdit(1, 1, "Accept II"));
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+
+        _view.RowsAnswer = SaveBeforeClose.Cancel;
+        Assert.False(await design.SaveAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(0, designer.Runs);
+        Assert.True(_tab.HasUnsavedChanges);
+
+        _view.RowsAnswer = SaveBeforeClose.DontSave;
+        Assert.True(await design.SaveAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(2, _view.RowsAsked);
+        Assert.Equal(1, designer.Runs);
+        Assert.False(_tab.Edits!.HasChanges);
+    }
+
+    [Fact]
     public async Task TheDetailsShowEachColumnOfARowWithItsEditAndWhatMayBeEdited()
     {
         await _tab.RunAsync();

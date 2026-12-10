@@ -395,6 +395,9 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
     Task<SaveBeforeClose> ITableTabView.AskSaveBeforeCloseAsync(string tab, bool offerSave) =>
         RowEditDialogs.AskSaveBeforeCloseAsync(Owner, tab, offerSave);
 
+    Task<SaveBeforeClose> ITableTabView.AskSaveRowsBeforeStructureAsync(string tab) =>
+        DesignDialogs.AskSaveRowsFirstAsync(Owner, tab);
+
     Task<bool> ITableTabView.ConfirmDeleteAsync(string table, int rows) =>
         RowEditDialogs.ConfirmDeleteAsync(Owner, table, rows);
 

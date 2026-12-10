@@ -39,6 +39,26 @@ internal static class DesignDialogs
         }).ConfigureAwait(true) == ContentDialogResult.Primary;
     }
 
+    // Save is the default, as the change the user asked for needs the rows settled first.
+    public static async Task<SaveBeforeClose> AskSaveRowsFirstAsync(FrameworkElement owner, string table)
+    {
+        var result = await RowEditDialogs.ShowAsync(owner, new ContentDialog
+        {
+            Title = Strings.Format("DesignRowsFirstTitle", table),
+            Content = Paragraph(Strings.Get("DesignRowsFirstMessage")),
+            PrimaryButtonText = Strings.Get("SaveBeforeCloseSave"),
+            SecondaryButtonText = Strings.Get("SaveBeforeCloseDontSave"),
+            CloseButtonText = Strings.Get("Cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+        }).ConfigureAwait(true);
+        return result switch
+        {
+            ContentDialogResult.Primary => SaveBeforeClose.Save,
+            ContentDialogResult.Secondary => SaveBeforeClose.DontSave,
+            _ => SaveBeforeClose.Cancel,
+        };
+    }
+
     public static Task ShowMessageAsync(FrameworkElement owner, string title, string message) =>
         RowEditDialogs.ShowAsync(owner, new ContentDialog
         {

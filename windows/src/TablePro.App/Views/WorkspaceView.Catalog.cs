@@ -24,7 +24,8 @@ public sealed partial class WorkspaceView
     {
         if (CanCreateTable)
         {
-            AddNewTable(schema, null);
+            // Where databases are schemas, the one picked in the window is where the table goes, as a query runs there.
+            AddNewTable(schema ?? (_session is { Layout: DatabaseLayout.AsSchemas } ? _defaultDatabase : null), null);
         }
     }
 

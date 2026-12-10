@@ -240,6 +240,9 @@ public sealed class TableDesign : IDisposable
     // The table a new draft created, once its save landed; the workspace opens it in its place.
     public string? CreatedTable { get; private set; }
 
+    // Asked before the change runs, as the tab holding other edits to the table needs; false holds the save.
+    public Func<Task<bool>>? BeforeRun { get; set; }
+
     public static async Task<TableDesign> OpenAsync(
         Func<CancellationToken, Task<ITableDesigner>> open,
         ITableDesignView view,
@@ -845,6 +848,11 @@ public sealed class TableDesign : IDisposable
         if (plan.Gate == SaveGate.Refuse)
         {
             await _view.ShowRefusedAsync().ConfigureAwait(true);
+            return false;
+        }
+
+        if (BeforeRun is { } before && !await before().ConfigureAwait(true))
+        {
             return false;
         }
 

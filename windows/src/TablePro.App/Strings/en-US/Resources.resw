@@ -9298,6 +9298,12 @@ New fingerprint: {2}</value>
   <data name="Error_cancelled" xml:space="preserve">
     <value>The save was stopped before it finished.</value>
   </data>
+  <data name="DesignRowsFirstTitle" xml:space="preserve">
+    <value>Save the row changes to {0} first?</value>
+  </data>
+  <data name="DesignRowsFirstMessage" xml:space="preserve">
+    <value>Changing the table's structure reads its rows again, so the row changes are saved or discarded first.</value>
+  </data>
   <data name="DesignTableChanged" xml:space="preserve">
     <value>The table changed after it was read, so nothing was saved. Discard the draft to read the table again, then make the changes again.</value>
   </data>

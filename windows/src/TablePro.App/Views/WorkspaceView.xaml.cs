@@ -580,10 +580,11 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             return;
         }
 
-        var index = Tabs.TabItems.IndexOf(item);
-        await _tabs.DiscardAsync(item).ConfigureAwait(true);
         await RefreshAsync().ConfigureAwait(true);
-        AddTable(table.Schema, table.Name, ObjectKind.Table, Math.Min(index, Tabs.TabItems.Count), null)?.ShowStructure();
+        // The table's tab goes in beside it first, so a window whose only tab this was never empties and closes.
+        var index = Tabs.TabItems.IndexOf(item);
+        AddTable(table.Schema, table.Name, ObjectKind.Table, index < 0 ? null : index + 1, null)?.ShowStructure();
+        await _tabs.DiscardAsync(item).ConfigureAwait(true);
     }
 
     private async void OnTableCreatedOnClose(object? sender, EventArgs e) => await RefreshAsync().ConfigureAwait(true);
