@@ -136,8 +136,9 @@ impl Shared {
             }
             _ => true,
         };
+        // The probe is a statement of its own, which would take ROW_COUNT() and the warnings from the next one.
         let transaction_state = match &supervised {
-            Ok((_, true)) if placed => {
+            Ok((_, true)) if placed && !options.script_continues => {
                 let asking = self.probe.state(&mut held.connection);
                 tokio::time::timeout(self.liveness.cancel_grace, asking)
                     .await

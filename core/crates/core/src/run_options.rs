@@ -12,6 +12,11 @@ pub struct RunOptions {
     pub byte_limit: ByteLimit,
     pub deadline: Option<Duration>,
     pub cancel: CancellationToken,
+    /// Another statement of the same script runs next on this session, so
+    /// the driver asks the server nothing of its own once this one ends:
+    /// `ROW_COUNT()`, `FOUND_ROWS()` and the warnings stay the user's
+    /// statement's. The run then reports `TransactionState::Unknown`.
+    pub script_continues: bool,
 }
 
 impl RunOptions {
@@ -21,6 +26,7 @@ impl RunOptions {
             byte_limit: ByteLimit::EDITOR_DEFAULT,
             deadline: None,
             cancel,
+            script_continues: false,
         }
     }
 
@@ -34,5 +40,12 @@ impl RunOptions {
 
     pub fn with_deadline(self, deadline: Option<Duration>) -> Self {
         Self { deadline, ..self }
+    }
+
+    pub fn with_script_continues(self, script_continues: bool) -> Self {
+        Self {
+            script_continues,
+            ..self
+        }
     }
 }

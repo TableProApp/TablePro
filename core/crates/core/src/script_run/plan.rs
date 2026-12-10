@@ -2,7 +2,9 @@ use std::ops::Range;
 
 use crate::safe_mode_level::{SafeModeLevel, WriteGate};
 use crate::sql_syntax::script::text_offsets::CharCounter;
-use crate::sql_syntax::script::{BatchErrorPolicy, LexicalSettings, ScriptDiagnostic, ScriptPlan};
+use crate::sql_syntax::script::{
+    BatchErrorPolicy, LexicalSettings, LexicalTracker, ScriptDiagnostic, ScriptPlan, ScriptTokenKind, mysql_statements,
+};
 use crate::sql_syntax::{SqlGrammar, StatementAccess, statement_access};
 
 use super::budget::RunBatch;
@@ -32,40 +34,121 @@ pub struct PlannedScript {
 /// that already reported success. On SQL Server the unit is the `GO`
 /// batch, sent whole as sqlcmd sends it. `base_char` is where `text`
 /// starts in the editor's buffer, in characters.
+///
+/// The split is the one a single run would make: on MySQL the driver's
+/// (`mysql_statements`), so a text only the server can split goes whole,
+/// and elsewhere the rest of the text is read again once a statement sets
+/// how the session reads a string (`standard_conforming_strings`).
 pub fn plan_script(text: &str, grammar: SqlGrammar, base_char: usize) -> PlannedScript {
-    let plan = ScriptPlan::build(text, grammar, LexicalSettings::default_for(grammar));
-    let mut chars = CharCounter::new(text);
-    let batches = plan
-        .batches()
-        .iter()
-        .filter_map(|batch| {
-            let range = batch.range.clone();
-            let whole = text.get(range.clone())?;
-            // A Redis command's range is exact, and a blank Rust trims but
-            // Redis does not, such as U+00A0, is part of an argument.
-            let sent = if grammar.is_sql() { whole.trim() } else { whole };
-            if sent.is_empty() {
-                return None;
+    let mut settings = LexicalSettings::default_for(grammar);
+    let mut plan = ScriptPlan::build(text, grammar, settings);
+    let policy = plan.batch_error_policy();
+    let mut batches = Batches {
+        text,
+        grammar,
+        base_char,
+        chars: CharCounter::new(text),
+        planned: Vec::new(),
+    };
+    if grammar == SqlGrammar::MySql {
+        match mysql_statements(text, &plan) {
+            Some(statements) => {
+                for range in statements {
+                    batches.push(range, 1);
+                }
             }
-            // The server counts an error's position in the text sent, so
-            // the base is where that text starts, past any blank trimmed.
-            let start = range.start + (whole.len() - whole.trim_start().len()) * usize::from(grammar.is_sql());
-            Some(PlannedBatch {
-                batch: RunBatch {
-                    text: sent.to_owned(),
-                    repeat: batch.repeat.get(),
-                    error_base: base_char + chars.char_at(start),
-                    refused: false,
-                },
-                range: start..start + sent.len(),
-            })
-        })
-        .collect();
-    PlannedScript {
-        batches,
-        policy: plan.batch_error_policy(),
-        diagnostics: plan.diagnostics().to_vec(),
+            // As written, when anything but blanks, comments and terminators is there to send.
+            None if plan
+                .tokens(0..text.len())
+                .any(|token| !token.kind.is_trivia() && token.kind != ScriptTokenKind::Semicolon) =>
+            {
+                batches.push(0..text.len(), 1);
+            }
+            None => {}
+        }
+        return PlannedScript {
+            batches: batches.planned,
+            policy,
+            diagnostics: plan.diagnostics().to_vec(),
+        };
     }
+    let mut tracker = LexicalTracker::default();
+    let mut diagnostics = Vec::new();
+    let mut from = 0;
+    'plans: loop {
+        for batch in plan.batches() {
+            let range = from + batch.range.start..from + batch.range.end;
+            let Some(sent) = batches.push(range, batch.repeat.get()) else {
+                continue;
+            };
+            if let Some(next) = tracker.after(&sent, grammar, settings) {
+                // Past this statement the session reads a string another way.
+                diagnostics.extend(shifted(plan.diagnostics(), from, Some(batch.range.end)));
+                settings = next;
+                from += batch.range.end;
+                plan = ScriptPlan::build(text.get(from..).unwrap_or_default(), grammar, settings);
+                continue 'plans;
+            }
+        }
+        diagnostics.extend(shifted(plan.diagnostics(), from, None));
+        break;
+    }
+    PlannedScript {
+        batches: batches.planned,
+        policy,
+        diagnostics,
+    }
+}
+
+struct Batches<'a> {
+    text: &'a str,
+    grammar: SqlGrammar,
+    base_char: usize,
+    chars: CharCounter<'a>,
+    planned: Vec<PlannedBatch>,
+}
+
+impl Batches<'_> {
+    // Ranges come in text order, so each start is counted in one pass. The text sent, when there is any.
+    fn push(&mut self, range: Range<usize>, repeat: u32) -> Option<String> {
+        let whole = self.text.get(range.clone())?;
+        // A Redis command's range is exact, and a blank Rust trims but
+        // Redis does not, such as U+00A0, is part of an argument.
+        let sql = self.grammar.is_sql();
+        let sent = if sql { whole.trim() } else { whole };
+        if sent.is_empty() {
+            return None;
+        }
+        // The server counts an error's position in the text sent, so
+        // the base is where that text starts, past any blank trimmed.
+        let start = range.start + (whole.len() - whole.trim_start().len()) * usize::from(sql);
+        self.planned.push(PlannedBatch {
+            batch: RunBatch {
+                text: sent.to_owned(),
+                repeat,
+                error_base: self.base_char + self.chars.char_at(start),
+                refused: false,
+            },
+            range: start..start + sent.len(),
+        });
+        Some(sent.to_owned())
+    }
+}
+
+// A plan of the text past `from`, read again at `cut`, keeps only what it found before the cut.
+fn shifted(diagnostics: &[ScriptDiagnostic], from: usize, cut: Option<usize>) -> Vec<ScriptDiagnostic> {
+    diagnostics
+        .iter()
+        .filter_map(|diagnostic| match *diagnostic {
+            ScriptDiagnostic::Unterminated { construct, start } => {
+                cut.is_none_or(|cut| start < cut)
+                    .then_some(ScriptDiagnostic::Unterminated {
+                        construct,
+                        start: from + start,
+                    })
+            }
+        })
+        .collect()
 }
 
 /// What Safe Mode asks before a script is sent: each batch read on its own.
@@ -169,6 +252,80 @@ mod tests {
     #[test]
     fn blank_text_plans_nothing() {
         assert!(plan_script(" \n;\n ", SqlGrammar::Sqlite, 0).batches.is_empty());
+        assert!(plan_script(" \n;\n ", SqlGrammar::MySql, 0).batches.is_empty());
+    }
+
+    #[test]
+    fn mysql_splits_plain_statements_as_its_client_does() {
+        let planned = plan_script(
+            "SELECT 1;\n-- next\nUPDATE t SET a = 1;\nSELECT ROW_COUNT()",
+            SqlGrammar::MySql,
+            0,
+        );
+
+        assert_eq!(
+            texts(&planned),
+            ["SELECT 1", "UPDATE t SET a = 1", "SELECT ROW_COUNT()"]
+        );
+        assert_eq!(planned.policy, BatchErrorPolicy::StopScript);
+    }
+
+    // Cut at each `;`, the body would fail and Go on would run its DELETE on its own.
+    #[test]
+    fn a_mysql_body_only_the_server_can_end_goes_whole() {
+        for text in [
+            "CREATE PROCEDURE p() BEGIN SELECT 1; DELETE FROM t; END;\nCALL p()",
+            "SELECT 'a\\'; DELETE FROM t; SELECT \\''; SELECT 1",
+            "SELECT 1; SELECT 'open",
+        ] {
+            let planned = plan_script(text, SqlGrammar::MySql, 0);
+
+            assert_eq!(texts(&planned), [text], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_mysql_delimiter_line_splits_a_body_off_whole() {
+        let text = "DELIMITER //\nCREATE PROCEDURE p() BEGIN SELECT 1; SELECT 2; END//\nDELIMITER ;\nCALL p();";
+        let planned = plan_script(text, SqlGrammar::MySql, 7);
+
+        assert_eq!(
+            texts(&planned),
+            ["CREATE PROCEDURE p() BEGIN SELECT 1; SELECT 2; END", "CALL p()"]
+        );
+        for planned in &planned.batches {
+            assert_eq!(&text[planned.range.clone()], planned.batch.text);
+            assert_eq!(
+                planned.batch.error_base,
+                7 + text[..planned.range.start].chars().count()
+            );
+        }
+    }
+
+    #[test]
+    fn a_statement_that_turns_backslash_escapes_on_reads_the_rest_again() {
+        let text = "SET standard_conforming_strings = off;\nSELECT 'a\\';b';\nSELECT 2";
+        let planned = plan_script(text, SqlGrammar::PostgreSql, 0);
+
+        assert_eq!(
+            texts(&planned),
+            ["SET standard_conforming_strings = off", "SELECT 'a\\';b'", "SELECT 2"]
+        );
+        assert!(planned.diagnostics.is_empty());
+        for planned in &planned.batches {
+            assert_eq!(&text[planned.range.clone()], planned.batch.text);
+        }
+    }
+
+    #[test]
+    fn an_open_string_past_a_reading_change_is_placed_in_the_whole_text() {
+        let text = "SET standard_conforming_strings = off;\nSELECT 'open";
+        let planned = plan_script(text, SqlGrammar::PostgreSql, 0);
+
+        assert!(matches!(
+            planned.diagnostics.as_slice(),
+            [ScriptDiagnostic::Unterminated { start, .. }] if *start == text.find('\'').unwrap_or_default()
+        ));
     }
 
     #[test]

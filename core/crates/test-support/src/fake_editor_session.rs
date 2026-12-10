@@ -41,6 +41,9 @@ pub struct FakeEditorSession {
     closed: AtomicBool,
     stopped_runs: AtomicUsize,
     closing: CancellationToken,
+    continues: Mutex<Vec<bool>>,
+    holds_back: AtomicBool,
+    transaction_asks: AtomicUsize,
 }
 
 impl FakeEditorSession {
@@ -64,7 +67,28 @@ impl FakeEditorSession {
             closed: AtomicBool::new(false),
             stopped_runs: AtomicUsize::new(0),
             closing: CancellationToken::new(),
+            continues: Mutex::new(Vec::new()),
+            holds_back: AtomicBool::new(false),
+            transaction_asks: AtomicUsize::new(0),
         }
+    }
+
+    /// Whether another statement of the same script followed each run,
+    /// in the order they started.
+    pub fn script_continues(&self) -> Vec<bool> {
+        lock(&self.continues).clone()
+    }
+
+    /// A run that another statement of its script follows reports no
+    /// transaction, as a driver whose question would disturb that
+    /// statement does.
+    pub fn hold_back_inside_scripts(&self) {
+        self.holds_back.store(true, Ordering::SeqCst);
+    }
+
+    /// How often `transaction_state` was asked.
+    pub fn transaction_asks(&self) -> usize {
+        self.transaction_asks.load(Ordering::SeqCst)
     }
 
     /// The text of every run and every copy's statement, in the order
@@ -253,6 +277,7 @@ impl EditorSession for FakeEditorSession {
         let started = Instant::now();
         let _running = self.begin()?;
         lock(&self.texts).push(sql.clone());
+        lock(&self.continues).push(options.script_continues);
         let run = lock(&self.runs).next(Some(sql.as_str()));
         let Some(run) = run else {
             return Err(DriverError::Protocol(
@@ -262,10 +287,15 @@ impl EditorSession for FakeEditorSession {
         let loses_session = run.loses_session;
         let end = self.play(run, &options, sink.as_mut()).await;
         self.settle(loses_session, &end);
+        let held_back = options.script_continues && self.holds_back.load(Ordering::SeqCst);
         Ok(RunSummary {
             elapsed: started.elapsed(),
             end: end?,
-            transaction_state: *lock(&self.transaction_state),
+            transaction_state: if held_back {
+                TransactionState::Unknown
+            } else {
+                *lock(&self.transaction_state)
+            },
         })
     }
 
@@ -319,6 +349,7 @@ impl EditorSession for FakeEditorSession {
     }
 
     async fn transaction_state(&self, _options: CallOptions) -> Result<TransactionState, DriverError> {
+        self.transaction_asks.fetch_add(1, Ordering::SeqCst);
         Ok(*lock(&self.transaction_state))
     }
 

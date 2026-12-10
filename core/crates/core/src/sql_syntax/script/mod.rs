@@ -5,6 +5,7 @@ mod directive_scan;
 pub(crate) mod lexer;
 mod lexical_change;
 mod lexical_settings;
+mod mysql_split;
 mod open_construct;
 mod script_batch;
 mod script_diagnostic;
@@ -20,7 +21,9 @@ pub mod unicode_spaces;
 
 pub use batch_error_policy::BatchErrorPolicy;
 pub(crate) use copy_rows::copies_from_stdin;
+pub(crate) use lexical_change::LexicalTracker;
 pub use lexical_settings::LexicalSettings;
+pub use mysql_split::mysql_statements;
 pub use open_construct::OpenConstruct;
 pub use script_batch::ScriptBatch;
 pub use script_diagnostic::ScriptDiagnostic;
