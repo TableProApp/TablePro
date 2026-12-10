@@ -21,7 +21,6 @@ pub mod unicode_spaces;
 
 pub use batch_error_policy::BatchErrorPolicy;
 pub(crate) use copy_rows::copies_from_stdin;
-pub(crate) use lexical_change::LexicalTracker;
 pub use lexical_settings::LexicalSettings;
 pub use mysql_split::mysql_statements;
 pub use open_construct::OpenConstruct;

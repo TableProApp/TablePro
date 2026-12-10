@@ -3,7 +3,7 @@ use std::ops::Range;
 use crate::safe_mode_level::{SafeModeLevel, WriteGate};
 use crate::sql_syntax::script::text_offsets::CharCounter;
 use crate::sql_syntax::script::{
-    BatchErrorPolicy, LexicalSettings, LexicalTracker, ScriptDiagnostic, ScriptPlan, ScriptTokenKind, mysql_statements,
+    BatchErrorPolicy, LexicalSettings, ScriptDiagnostic, ScriptPlan, ScriptTokenKind, mysql_statements,
 };
 use crate::sql_syntax::{SqlGrammar, StatementAccess, statement_access};
 
@@ -35,14 +35,14 @@ pub struct PlannedScript {
 /// batch, sent whole as sqlcmd sends it. `base_char` is where `text`
 /// starts in the editor's buffer, in characters.
 ///
-/// The split is the one a single run would make: on MySQL the driver's
-/// (`mysql_statements`), so a text only the server can split goes whole,
-/// and elsewhere the rest of the text is read again once a statement sets
-/// how the session reads a string (`standard_conforming_strings`).
+/// The split never cuts what one run of the text would send whole: on
+/// MySQL the driver's own (`mysql_statements`), on PostgreSQL the whole
+/// text where a string holds a backslash, which only the session's
+/// `standard_conforming_strings` reads, and everywhere the statement an
+/// open string or comment is in goes with the rest of the text, so the
+/// server refuses it as written.
 pub fn plan_script(text: &str, grammar: SqlGrammar, base_char: usize) -> PlannedScript {
-    let mut settings = LexicalSettings::default_for(grammar);
-    let mut plan = ScriptPlan::build(text, grammar, settings);
-    let policy = plan.batch_error_policy();
+    let plan = ScriptPlan::build(text, grammar, LexicalSettings::default_for(grammar));
     let mut batches = Batches {
         text,
         grammar,
@@ -50,54 +50,72 @@ pub fn plan_script(text: &str, grammar: SqlGrammar, base_char: usize) -> Planned
         chars: CharCounter::new(text),
         planned: Vec::new(),
     };
-    if grammar == SqlGrammar::MySql {
-        match mysql_statements(text, &plan) {
-            Some(statements) => {
-                for range in statements {
-                    batches.push(range, 1);
-                }
-            }
-            // As written, when anything but blanks, comments and terminators is there to send.
-            None if plan
-                .tokens(0..text.len())
-                .any(|token| !token.kind.is_trivia() && token.kind != ScriptTokenKind::Semicolon) =>
-            {
-                batches.push(0..text.len(), 1);
-            }
-            None => {}
+    let statements = match grammar {
+        SqlGrammar::MySql => {
+            mysql_statements(text, &plan).map(|ranges| ranges.into_iter().map(|range| (range, 1)).collect())
         }
-        return PlannedScript {
-            batches: batches.planned,
-            policy,
-            diagnostics: plan.diagnostics().to_vec(),
-        };
-    }
-    let mut tracker = LexicalTracker::default();
-    let mut diagnostics = Vec::new();
-    let mut from = 0;
-    'plans: loop {
-        for batch in plan.batches() {
-            let range = from + batch.range.start..from + batch.range.end;
-            let Some(sent) = batches.push(range, batch.repeat.get()) else {
-                continue;
-            };
-            if let Some(next) = tracker.after(&sent, grammar, settings) {
-                // Past this statement the session reads a string another way.
-                diagnostics.extend(shifted(plan.diagnostics(), from, Some(batch.range.end)));
-                settings = next;
-                from += batch.range.end;
-                plan = ScriptPlan::build(text.get(from..).unwrap_or_default(), grammar, settings);
-                continue 'plans;
+        SqlGrammar::PostgreSql if backslash_in_a_string(text, &plan) => None,
+        _ => Some(closed_batches(text, &plan)),
+    };
+    match statements {
+        Some(statements) => {
+            for (range, repeat) in statements {
+                batches.push(range, repeat);
             }
         }
-        diagnostics.extend(shifted(plan.diagnostics(), from, None));
-        break;
+        // As written, when anything but blanks, comments and terminators is there to send.
+        None if plan
+            .tokens(0..text.len())
+            .any(|token| !token.kind.is_trivia() && token.kind != ScriptTokenKind::Semicolon) =>
+        {
+            batches.push(0..text.len(), 1);
+        }
+        None => {}
     }
     PlannedScript {
         batches: batches.planned,
-        policy,
-        diagnostics,
+        policy: plan.batch_error_policy(),
+        diagnostics: plan.diagnostics().to_vec(),
     }
+}
+
+// The plan's batches up to an open string or comment; from the batch it is in, the rest of the text is one batch, as
+// the DuckDB driver sends it, so the server refuses the statement rather than run it cut short of what follows.
+fn closed_batches(text: &str, plan: &ScriptPlan) -> Vec<(Range<usize>, u32)> {
+    let open_at = plan
+        .diagnostics()
+        .iter()
+        .map(|ScriptDiagnostic::Unterminated { start, .. }| *start)
+        .min();
+    let mut closed = Vec::with_capacity(plan.batches().len());
+    for batch in plan.batches() {
+        if let Some(open_at) = open_at {
+            let ended = batch.range.end <= open_at
+                && plan
+                    .tokens(batch.range.end..open_at)
+                    .any(|token| matches!(token.kind, ScriptTokenKind::Semicolon | ScriptTokenKind::Directive));
+            if !ended {
+                closed.push((batch.range.start..text.len(), batch.repeat.get()));
+                return closed;
+            }
+        }
+        closed.push((batch.range.clone(), batch.repeat.get()));
+    }
+    if let Some(open_at) = open_at {
+        closed.push((open_at..text.len(), 1));
+    }
+    closed
+}
+
+// A plain string reads a backslash as itself only while standard_conforming_strings is on, which a statement, a
+// role or an earlier run can turn off, so the driver splits that text by the session's own setting.
+fn backslash_in_a_string(text: &str, plan: &ScriptPlan) -> bool {
+    plan.tokens(0..text.len()).any(|token| {
+        token.kind == ScriptTokenKind::StringLiteral
+            && text
+                .get(token.range)
+                .is_some_and(|literal| literal.starts_with('\'') && literal.contains('\\'))
+    })
 }
 
 struct Batches<'a> {
@@ -133,22 +151,6 @@ impl Batches<'_> {
         });
         Some(sent.to_owned())
     }
-}
-
-// A plan of the text past `from`, read again at `cut`, keeps only what it found before the cut.
-fn shifted(diagnostics: &[ScriptDiagnostic], from: usize, cut: Option<usize>) -> Vec<ScriptDiagnostic> {
-    diagnostics
-        .iter()
-        .filter_map(|diagnostic| match *diagnostic {
-            ScriptDiagnostic::Unterminated { construct, start } => {
-                cut.is_none_or(|cut| start < cut)
-                    .then_some(ScriptDiagnostic::Unterminated {
-                        construct,
-                        start: from + start,
-                    })
-            }
-        })
-        .collect()
 }
 
 /// What Safe Mode asks before a script is sent: each batch read on its own.
@@ -302,30 +304,39 @@ mod tests {
         }
     }
 
+    // Only the session knows whether `\'` ends the string, so the driver splits it as one run.
     #[test]
-    fn a_statement_that_turns_backslash_escapes_on_reads_the_rest_again() {
-        let text = "SET standard_conforming_strings = off;\nSELECT 'a\\';b';\nSELECT 2";
-        let planned = plan_script(text, SqlGrammar::PostgreSql, 0);
-
-        assert_eq!(
-            texts(&planned),
-            ["SET standard_conforming_strings = off", "SELECT 'a\\';b'", "SELECT 2"]
-        );
-        assert!(planned.diagnostics.is_empty());
-        for planned in &planned.batches {
-            assert_eq!(&text[planned.range.clone()], planned.batch.text);
+    fn a_postgresql_string_holding_a_backslash_goes_whole() {
+        for text in [
+            "SET standard_conforming_strings = off;\nSELECT 'a\\';b';\nSELECT 2",
+            "SELECT 'C:\\temp';\nSELECT 2",
+        ] {
+            assert_eq!(texts(&plan_script(text, SqlGrammar::PostgreSql, 0)), [text], "{text}");
         }
+        assert_eq!(
+            texts(&plan_script(
+                "SELECT E'a\\'';\nSELECT $$b\\$$",
+                SqlGrammar::PostgreSql,
+                0
+            )),
+            ["SELECT E'a\\''", "SELECT $$b\\$$"]
+        );
     }
 
+    // Sent cut short of the comment, the INSERT would run where one run of the text is refused.
     #[test]
-    fn an_open_string_past_a_reading_change_is_placed_in_the_whole_text() {
-        let text = "SET standard_conforming_strings = off;\nSELECT 'open";
-        let planned = plan_script(text, SqlGrammar::PostgreSql, 0);
+    fn an_open_comment_goes_with_the_statement_it_ends() {
+        for grammar in [SqlGrammar::PostgreSql, SqlGrammar::DuckDb, SqlGrammar::Sqlite] {
+            let planned = plan_script("SELECT 1; INSERT INTO t VALUES (1) /* open", grammar, 0);
+            let after = plan_script("SELECT 1; /* open", grammar, 0);
 
-        assert!(matches!(
-            planned.diagnostics.as_slice(),
-            [ScriptDiagnostic::Unterminated { start, .. }] if *start == text.find('\'').unwrap_or_default()
-        ));
+            assert_eq!(
+                texts(&planned),
+                ["SELECT 1", "INSERT INTO t VALUES (1) /* open"],
+                "{grammar:?}"
+            );
+            assert_eq!(texts(&after), ["SELECT 1", "/* open"], "{grammar:?}");
+        }
     }
 
     #[test]

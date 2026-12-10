@@ -198,13 +198,12 @@ impl Shared {
         sink: &mut dyn ResultSink,
         traced: &mut Option<TracedSet>,
     ) -> Result<(RunEnd, bool), DriverError> {
-        let limit = options.row_limit;
         let deadline = options.deadline.map(|limit| Instant::now() + limit);
         let stopped = CancellationToken::new();
         // Read synchronously before each statement goes out, since the
         // select below sees a stop only once the run waits.
         let halt = || self.stop_due(options, deadline).is_some();
-        let running = run_script(held, self.flavour, sql.as_str(), limit, sink, &stopped, halt);
+        let running = run_script(held, self.flavour, sql.as_str(), options, sink, &stopped, halt);
         let mut running = std::pin::pin!(running);
         let stop = tokio::select! {
             outcome = &mut running => {
@@ -422,7 +421,10 @@ impl EditorSession for MysqlEditorSession {
         let asking = async {
             let mut guard = shared.held.lock().await;
             match guard.as_mut() {
-                Some(held) => Ok(shared.probe.state(&mut held.connection).await),
+                Some(held) => {
+                    held.end_read_only(shared.flavour).await?;
+                    Ok(shared.probe.state(&mut held.connection).await)
+                }
                 None => Err(DriverError::ConnectionLost {
                     during: LossPhase::Idle,
                 }),

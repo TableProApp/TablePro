@@ -10,7 +10,8 @@ use tablepro_core::sql_syntax::{
     SourceTable, SqlGrammar, StatementAccess, source_table, statement_access, turns_read_write,
 };
 use tablepro_core::{
-    DriverError, ErrorCategory, ReadOnlyRefusal, ResultBatch, ResultEvent, ResultSink, RowLimit, SinkFlow, Truncation,
+    DriverError, ErrorCategory, ReadOnlyRefusal, ResultBatch, ResultEvent, ResultSink, RowLimit, RunOptions, SinkFlow,
+    Truncation,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -41,6 +42,8 @@ pub(crate) struct EditorLink {
     pub read_only: bool,
     // None once a SET failed, since a KILL that stopped it may have come after it took.
     pub select_limit: Option<SelectLimit>,
+    // The read-only transaction a run its script goes on from left open, for a SHOW WARNINGS after it.
+    pub read_only_open: bool,
 }
 
 impl EditorLink {
@@ -49,7 +52,17 @@ impl EditorLink {
             connection,
             read_only,
             select_limit: Some(SelectLimit::Server),
+            read_only_open: false,
         }
+    }
+
+    // A ROLLBACK ends the read-only transaction a script left open when it stopped before its last statement.
+    pub(crate) async fn end_read_only(&mut self, flavour: MySqlFlavour) -> Result<(), DriverError> {
+        if !self.read_only_open {
+            return Ok(());
+        }
+        self.read_only_open = false;
+        execute(&mut self.connection, flavour, READ_ONLY_END).await
     }
 
     async fn limit_selects(&mut self, flavour: MySqlFlavour, wanted: SelectLimit) -> Result<(), DriverError> {
@@ -75,11 +88,13 @@ pub(crate) struct RunOutcome {
 }
 
 // A sink that stops reading cancels `stopped`; the text already sent is still read to its end, unshown, since only that frees the connection.
+// `options.script_continues`: another statement of the same script runs next, so nothing between the two may reset
+// what ROW_COUNT() and SHOW WARNINGS read.
 pub(crate) async fn run_script(
     link: &mut EditorLink,
     flavour: MySqlFlavour,
     sql: &str,
-    limit: RowLimit,
+    options: &RunOptions,
     sink: &mut dyn ResultSink,
     stopped: &CancellationToken,
     halt: impl Fn() -> bool,
@@ -89,6 +104,7 @@ pub(crate) async fn run_script(
     if link.read_only && turns_read_write(sql, SqlGrammar::MySql) {
         return Err(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard));
     }
+    let (limit, script_continues) = (options.row_limit, options.script_continues);
     let texts = script_split::texts(sql);
     // The table is looked up once the run is over, when only a run of one statement still has what that statement read.
     let trace = match texts.as_slice() {
@@ -106,8 +122,11 @@ pub(crate) async fn run_script(
         traced: None,
     };
     let kinds: Vec<TextKind> = texts.iter().map(|text| text_kind(text)).collect();
-    // Once, before the first statement: a SET between two would reset ROW_COUNT() and the warnings.
-    if let Some(wanted) = wanted_select_limit(&kinds, limit) {
+    // Once, before the first statement: a SET between two would reset ROW_COUNT() and the warnings. A script's
+    // statement sets the limit its reads after it take, so none of them sets it again.
+    let wanted =
+        wanted_select_limit(&kinds, limit).or_else(|| script_continues.then_some(SelectLimit::Editor(limit.get())));
+    if let Some(wanted) = wanted {
         link.limit_selects(flavour, wanted).await?;
     }
     let stopping = || stopped.is_cancelled() || halt();
@@ -115,7 +134,7 @@ pub(crate) async fn run_script(
     // A function a read calls can turn the session's read-only default off, measured on MySQL 8.4.13 and MariaDB
     // 11.4.13, so at read-only every text but a diagnostics one opens a read-only transaction. Each START commits the
     // one before.
-    let mut in_read_only = false;
+    let mut in_read_only = std::mem::take(&mut link.read_only_open);
     let ran: Result<(), DriverError> = async {
         for (text, kind) in texts.into_iter().zip(kinds) {
             if emitter.gone {
@@ -152,9 +171,14 @@ pub(crate) async fn run_script(
         Ok(())
     }
     .await;
-    let ended = match in_read_only {
-        true => execute(&mut link.connection, flavour, READ_ONLY_END).await,
-        false => Ok(()),
+    // A failed statement ends a script's read-only transaction too, as it ends a run.
+    let ended = match (in_read_only, script_continues && ran.is_ok()) {
+        (true, true) => {
+            link.read_only_open = true;
+            Ok(())
+        }
+        (true, false) => execute(&mut link.connection, flavour, READ_ONLY_END).await,
+        (false, _) => Ok(()),
     };
     ran?;
     ended?;
