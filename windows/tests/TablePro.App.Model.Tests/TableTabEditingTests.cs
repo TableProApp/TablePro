@@ -307,6 +307,52 @@ public sealed class TableTabEditingTests
         Assert.Equal(4, _session.Queries.Count);
     }
 
+    [Fact]
+    public async Task DiscardAfterAnUnsureRenameThatDidNotLandKeepsTheFilter()
+    {
+        var designer = new FakeTableDesigner(ArtistDraft())
+        {
+            Outcome = new TableSaveOutcome.Unknown(new CoreError("driver.connection_lost", ["driver.connection_lost"], "lost", null, null)),
+        };
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        var filter = new TableFilter(FilterCombinator.And, [new FilterRule("name", FilterOperator.IsNotNull, null)], null);
+        await _tab.ApplyFilterAsync(filter);
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+        Assert.False(await design.SaveAsync(TestContext.Current.CancellationToken));
+
+        await design.DiscardAsync();
+
+        Assert.Same(filter, _tab.Filter);
+    }
+
+    [Fact]
+    public async Task TheDraftHoldsWhileTheRowsAreSavedBeforeTheStructure()
+    {
+        var designer = new FakeTableDesigner(ArtistDraft());
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        Assert.Null(_tab.CommitEdit(1, 1, "Accept II"));
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+        _view.RowsAnswer = SaveBeforeClose.Save;
+        Editor.Outcome = () => new RowSaveOutcome.Saved(1);
+        var rows = new Gate();
+        Editor.Saving = rows;
+
+        var saving = design.SaveAsync(TestContext.Current.CancellationToken);
+        await rows.Reached;
+        design.SetColumnName(design.Columns[1], "label");
+        var heldEdit = design.Columns[1].Current.Name;
+        rows.Open();
+
+        Assert.True(await saving);
+        Assert.Equal("title", heldEdit);
+        Assert.Equal(1, designer.Runs);
+        Assert.True(design.CanEdit);
+    }
+
     private static TableDraft ArtistDraft() => new(
         null,
         "Artist",

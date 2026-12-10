@@ -414,9 +414,14 @@ public sealed class TableTab : IWorkspaceTab
             return;
         }
 
+        // A rename the server did not take leaves the old name standing, and its rules with it.
         var columns = design.ColumnNames().ToHashSet(StringComparer.Ordinal);
         var rules = filter.Rules
-            .Select(rule => design.SavedRenames.TryGetValue(rule.Column, out var renamed) ? rule with { Column = renamed } : rule)
+            .Select(rule => !columns.Contains(rule.Column)
+                && design.SavedRenames.TryGetValue(rule.Column, out var renamed)
+                && columns.Contains(renamed)
+                    ? rule with { Column = renamed }
+                    : rule)
             .Where(rule => columns.Contains(rule.Column))
             .ToList();
         if (rules.SequenceEqual(filter.Rules))

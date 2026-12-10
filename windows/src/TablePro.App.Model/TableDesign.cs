@@ -174,6 +174,7 @@ public sealed class TableDesign : IDisposable
     private TableDraft _start;
     private int _reading;
     private Task<bool>? _saving;
+    private bool _holding;
     private bool _disposed;
 
     private TableDesign(Func<CancellationToken, Task<ITableDesigner>> open, ITableDesignView view, ITableDesigner designer)
@@ -235,7 +236,7 @@ public sealed class TableDesign : IDisposable
     public bool CanPreview => Plan.HasChanges && CanEdit;
 
     // A created table's tab takes this one's place, so its draft takes no more edits.
-    public bool CanEdit => !IsSaving && !IsReading && CreatedTable is null && !_disposed;
+    public bool CanEdit => !IsSaving && !IsReading && !_holding && CreatedTable is null && !_disposed;
 
     // The table a new draft created, once its save landed; the workspace opens it in its place.
     public string? CreatedTable { get; private set; }
@@ -838,6 +839,26 @@ public sealed class TableDesign : IDisposable
             return false;
         }
 
+        // Held from the plan to the end, so an edit while the rows are saved first or a question is open never replaces
+        // the plan this save runs.
+        _holding = true;
+        _view.ShowDesign();
+        try
+        {
+            return await SaveHeldAsync(cancellationToken).ConfigureAwait(true);
+        }
+        finally
+        {
+            _holding = false;
+            if (!_disposed)
+            {
+                _view.ShowDesign();
+            }
+        }
+    }
+
+    private async Task<bool> SaveHeldAsync(CancellationToken cancellationToken)
+    {
         var plan = PlanNow();
         if (Failure is { } failure)
         {
