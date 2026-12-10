@@ -300,6 +300,7 @@ struct TunnelCommandBuilderTests {
     @Test("an SSM target the CLI would read as a file or URL is refused in the form and at launch", arguments: [
         "file://~/.aws/credentials", "fileb:///tmp/key", "FILE://x", "FileB://x",
         "http://169.254.169.254/latest/meta-data/", "https://example.com/target", "HTTPS://x",
+        "http://\u{0301}@169.254.169.254/latest/meta-data/", "file://\u{0301}x",
     ])
     func awsLoadedTargetIsRefused(target: String) {
         var config = awsConfig()

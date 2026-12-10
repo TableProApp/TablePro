@@ -360,7 +360,7 @@ struct PasswordSourceResolverTests {
     // The AWS CLI would send the file's contents, or with version 1 the URL's response, as the secret ID.
     @Test("A secret ID the AWS CLI would read as a file or URL is refused before aws runs", arguments: [
         "file://~/.aws/credentials", "fileb:///tmp/key", "FILE://x", "http://169.254.169.254/latest/meta-data/",
-        "https://example.com/secret", "HTTPS://x",
+        "https://example.com/secret", "HTTPS://x", "http://\u{0301}@169.254.169.254/latest/meta-data/", "file://\u{0301}x",
     ])
     func awsSecretIdLoadedFromFileOrURLIsRefused(secretId: String) async throws {
         let tools = try FakeSecretTools()
