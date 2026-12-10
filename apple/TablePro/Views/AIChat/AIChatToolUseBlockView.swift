@@ -109,9 +109,11 @@ struct AIChatToolUseBlockView: View {
                 CodeWell(prettyInput, font: Self.inputFont)
             }
 
-            if isPending, !targetRows.isEmpty {
+            // Where the call runs and what else it asked for (row limit, timeout), kept after the answer for review.
+            let rows = targetRows + (proposedStatement == nil ? [] : ChatToolTargetRow.argumentRows(block.input))
+            if !rows.isEmpty {
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 2) {
-                    ForEach(targetRows, id: \.label) { row in
+                    ForEach(rows, id: \.label) { row in
                         GridRow {
                             Text(row.label)
                                 .foregroundStyle(.secondary)

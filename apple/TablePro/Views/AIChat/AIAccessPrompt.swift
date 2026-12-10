@@ -21,8 +21,8 @@ enum AIAccessPrompt {
             title: title,
             message: String(localized: """
                 Each message can include this connection’s schema, the current query and its results, and the rows of \
-                queries you approve. Not asking again sets the connection’s AI Policy to Always Allow, which MCP \
-                clients follow too.
+                queries you approve. Not asking again sets the connection’s AI Policy, which syncs to your other Macs \
+                and which MCP clients follow too.
                 """),
             kind: .approval(allow: String(localized: "Allow"), decline: String(localized: "Don't Allow")),
             suppression: String(localized: "Don't ask again for this connection")

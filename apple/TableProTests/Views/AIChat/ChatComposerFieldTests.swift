@@ -173,4 +173,33 @@ struct ChatComposerFieldTests {
         let editor = makeEditor("Show @ord", caret: 9)
         #expect(!ChatComposerField.Coordinator.handle(#selector(NSResponder.cancelOperation(_:)), in: editor, modifiers: []) {})
     }
+
+    @Test("Two offered items with one name get titles that tell them apart, and a pick resolves to the right one")
+    func duplicateNamesStayApart() {
+        let connectionId = UUID()
+        let table = MentionCandidate(item: .table(connectionId: connectionId, name: "orders"))
+        let saved = MentionCandidate(item: .savedQuery(id: UUID(), name: "orders"))
+        let titles = ChatComposerFieldEditor.completionTitles(for: [table, saved])
+        #expect(titles == ["orders (Table)", "orders (Saved Query)"])
+        #expect(ChatComposerFieldEditor.pickedMention("orders (Saved Query)", movement: NSTextMovement.return.rawValue, offered: [table, saved]) == saved.item)
+
+        let twin = MentionCandidate(item: .savedQuery(id: UUID(), name: "orders"))
+        #expect(Set(ChatComposerFieldEditor.completionTitles(for: [saved, twin])).count == 2)
+    }
+
+    @Test("Tab attaches the first match at the caret; with no @ it moves focus as usual")
+    func tabAttachesFirstMatch() {
+        let connectionId = UUID()
+        let editor = makeEditor("Explain @ord", caret: 12)
+        var attached: [ContextItem] = []
+        editor.mentionCandidates = { _ in [MentionCandidate(item: .table(connectionId: connectionId, name: "orders"))] }
+        editor.onAttachMention = { attached.append($0) }
+
+        #expect(ChatComposerField.Coordinator.handle(#selector(NSResponder.insertTab(_:)), in: editor, modifiers: []) {})
+        #expect(editor.string == "Explain ")
+        #expect(attached == [.table(connectionId: connectionId, name: "orders")])
+
+        let plain = makeEditor("Explain", caret: 7)
+        #expect(!ChatComposerField.Coordinator.handle(#selector(NSResponder.insertTab(_:)), in: plain, modifiers: []) {})
+    }
 }

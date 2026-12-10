@@ -201,6 +201,27 @@ internal struct ChatToolTargetRow: Equatable, Sendable {
         return rows
     }
 
+    // The arguments a statement card does not show elsewhere, by their wire names, in key order.
+    internal static func argumentRows(_ input: JsonValue) -> [ChatToolTargetRow] {
+        guard case .object(let fields) = input else { return [] }
+        return fields.keys.sorted().compactMap { key in
+            guard !shownElsewhere.contains(key), let value = fields[key].flatMap(scalarText) else { return nil }
+            return ChatToolTargetRow(label: key, value: value)
+        }
+    }
+
+    private static let shownElsewhere: Set<String> = ["query", "database", "schema"]
+
+    private static func scalarText(_ value: JsonValue) -> String? {
+        switch value {
+        case .string(let text): text
+        case .int(let number): String(number)
+        case .double(let number): String(number)
+        case .bool(let flag): flag ? "true" : "false"
+        default: nil
+        }
+    }
+
     private static func isFilePath(_ value: String) -> Bool {
         value.hasPrefix("/") || value.hasPrefix("~/") || value.hasPrefix("file:")
     }

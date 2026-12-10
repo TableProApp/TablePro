@@ -95,7 +95,7 @@ struct AIAccessGrantTests {
         let content = AIAccessPrompt.content(connectionName: "Shop", providerName: "Shop Model")
         #expect(content.title == "Send Data from “Shop” to “Shop Model”?")
         #expect(content.suppression == "Don't ask again for this connection")
-        #expect(content.message.contains("Always Allow"))
+        #expect(content.message.contains("AI Policy") && content.message.contains("syncs"))
         let buttons = content.kind.buttons
         #expect(buttons.map { $0.title } == ["Allow", "Don't Allow"])
         #expect(buttons.allSatisfy { $0.keyEquivalent != "\r" })

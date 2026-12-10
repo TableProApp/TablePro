@@ -35,6 +35,20 @@ extension ContextItem {
         }
     }
 
+    // What kind of item it is, to tell two items with one name apart.
+    var kindName: String {
+        switch self {
+        case .schema: String(localized: "Schema")
+        case .table: String(localized: "Table")
+        case .currentQuery: String(localized: "Current Query")
+        case .queryResult: String(localized: "Query Results")
+        case .savedQuery: String(localized: "Saved Query")
+        case .file: String(localized: "File")
+        case .queryContext: String(localized: "Table structure")
+        case .walkthroughStep: String(localized: "Step")
+        }
+    }
+
     var symbolName: String {
         switch self {
         case .schema:

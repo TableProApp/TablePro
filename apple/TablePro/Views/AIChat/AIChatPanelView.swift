@@ -127,6 +127,8 @@ struct AIChatPanelView: View {
                     } label: {
                         Text(prompt)
                             .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity)
                     }
                     .secondaryActionStyle()

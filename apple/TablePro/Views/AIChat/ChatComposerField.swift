@@ -102,6 +102,8 @@ struct ChatComposerField: NSViewRepresentable {
             case #selector(NSResponder.insertLineBreak(_:)):
                 textView.insertNewlineIgnoringFieldEditor(nil)
                 return true
+            case #selector(NSResponder.insertTab(_:)):
+                return (textView as? ChatComposerFieldEditor)?.attachFirstMention() ?? false
             // Escape is AppKit's completion key: over an @ it opens the list, elsewhere it stays out of word completion.
             case #selector(NSResponder.cancelOperation(_:)):
                 return (textView as? ChatComposerFieldEditor)?.currentMention == nil
@@ -309,7 +311,8 @@ final class ChatComposerFieldEditor: NSTextView {
     }
 
     // After the edit settles, so the list opens on the text that is there. AppKit inserts a lone completion without
-    // showing a list (measured, macOS 27), so one match opens nothing until the name is typed in full; Escape opens it.
+    // showing a list (measured, macOS 27), so one match opens nothing until the name is typed in full; Tab attaches it
+    // and Escape opens the list.
     func offerMentionsIfTyping() {
         guard !isCompleting, let mention = currentMention,
               Self.opensListWhileTyping(query: mention.query, candidates: mentionCandidates(mention.query)) else { return }
@@ -348,7 +351,27 @@ final class ChatComposerFieldEditor: NSTextView {
         }
         offeredMentions = mentionCandidates(mention.query)
         index.pointee = 0
-        return offeredMentions.map(\.displayLabel)
+        return Self.completionTitles(for: offeredMentions)
+    }
+
+    // AppKit hands back only the chosen string, so a table and a saved query both named "orders" need titles that
+    // tell them apart.
+    static func completionTitles(for candidates: [MentionCandidate]) -> [String] {
+        let counts = Dictionary(candidates.map { ($0.displayLabel, 1) }, uniquingKeysWith: +)
+        var used: Set<String> = []
+        return candidates.map { candidate in
+            var title = candidate.displayLabel
+            if counts[title, default: 0] > 1 {
+                title = String(format: String(localized: "%1$@ (%2$@)"), title, candidate.item.kindName)
+            }
+            var unique = title
+            var number = 2
+            while !used.insert(unique).inserted {
+                unique = "\(title) \(number)"
+                number += 1
+            }
+            return unique
+        }
     }
 
     // A pick takes the "@query" out of the text and attaches the item as a token; no partial name is typed in.
@@ -371,8 +394,21 @@ final class ChatComposerFieldEditor: NSTextView {
 
     // Escape hands back the typed text, which matches no offered name; Return, Tab and a click pick one.
     static func pickedMention(_ word: String, movement: Int, offered: [MentionCandidate]) -> ContextItem? {
-        guard movement != NSTextMovement.cancel.rawValue else { return nil }
-        return offered.first { $0.displayLabel == word }?.item
+        guard movement != NSTextMovement.cancel.rawValue,
+              let index = completionTitles(for: offered).firstIndex(of: word) else { return nil }
+        return offered[index].item
+    }
+
+    // Tab completes the @ at the caret with its first match, as Tab did in the old list; no list shows for a lone match.
+    func attachFirstMention() -> Bool {
+        guard let mention = currentMention, let first = mentionCandidates(mention.query).first else { return false }
+        if shouldChangeText(in: mention.range, replacementString: "") {
+            textStorage?.replaceCharacters(in: mention.range, with: "")
+            didChangeText()
+        }
+        setSelectedRange(NSRange(location: mention.range.location, length: 0))
+        onAttachMention(first.item)
+        return true
     }
 
     // MARK: - Images

@@ -107,4 +107,16 @@ struct ChatToolTitleTests {
         #expect(server.allSatisfy { $0.help == nil })
         #expect(ChatToolTargetRow.rows(connection: nil, database: "", schema: "").isEmpty)
     }
+
+    @Test("A statement card lists the other arguments it was given, not the statement or the scope again")
+    func argumentRows() {
+        let input = JsonValue.object([
+            "query": .string("SELECT 1"), "database": .string("shop"), "schema": .string("public"),
+            "max_rows": .int(100), "timeout_seconds": .int(30), "confirmation_phrase": .string("I understand")
+        ])
+        let rows = ChatToolTargetRow.argumentRows(input)
+        #expect(rows.map { $0.label } == ["confirmation_phrase", "max_rows", "timeout_seconds"])
+        #expect(rows.map { $0.value } == ["I understand", "100", "30"])
+        #expect(ChatToolTargetRow.argumentRows(.null).isEmpty)
+    }
 }

@@ -10,12 +10,12 @@ import Foundation
 enum AssistantSuggestions {
     static func prompts(tables: [String]) -> [String] {
         let named = tables.filter { !$0.isEmpty }
-        let overview = String(localized: "What does each table in this database hold?")
+        let overview = String(localized: "What does each table hold?")
         guard let first = named.first else {
             return [
                 overview,
                 String(localized: "Which tables have no primary key?"),
-                String(localized: "Write a query that counts the rows in each table"),
+                String(localized: "Count the rows in each table"),
             ]
         }
         let latest = String(format: String(localized: "Show the latest rows in %@"), first)

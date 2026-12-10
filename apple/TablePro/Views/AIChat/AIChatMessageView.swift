@@ -61,6 +61,10 @@ struct AIChatMessageView: View, Equatable {
             }
             toolLimitPauseRow
         }
+        // On the message, so Show Details from the context menu of any turn of a reply has somewhere to open.
+        .popover(isPresented: $showsDetails, arrowEdge: .bottom) {
+            detailsPopover
+        }
     }
 
     private var userMessage: some View {
@@ -114,9 +118,6 @@ struct AIChatMessageView: View, Equatable {
                     Label(String(localized: "Show Details"), systemImage: "info.circle")
                 }
                 .help(detailsSummary)
-                .popover(isPresented: $showsDetails, arrowEdge: .bottom) {
-                    detailsPopover
-                }
             }
         }
         .labelStyle(.iconOnly)
