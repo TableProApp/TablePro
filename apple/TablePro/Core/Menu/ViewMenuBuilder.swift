@@ -68,9 +68,23 @@ enum ViewMenuBuilder {
                 keyboard: keyboard
             ),
             // A focused data grid answers this itself; the window answers for the selected tab's grid otherwise.
-            MenuItemFactory.item(String(localized: "Wrap Text"), action: #selector(MainSplitViewController.toggleWrapText(_:)))
+            MenuItemFactory.item(String(localized: "Wrap Text"), action: #selector(MainSplitViewController.toggleWrapText(_:))),
+            changesLayoutSubmenu()
         ]
         return MenuItemFactory.menu(title, items: panes + content + sidebarItems() + windowItems())
+    }
+
+    // Version History's diff, as Xcode's comparison offers side by side and unified.
+    private static func changesLayoutSubmenu() -> NSMenuItem {
+        let layouts: [(String, TextDiffLayout)] = [
+            (String(localized: "Split"), .split),
+            (String(localized: "Unified"), .unified)
+        ]
+        return MenuItemFactory.submenu(String(localized: "Changes"), items: layouts.map { title, layout in
+            let item = MenuItemFactory.item(title, action: #selector(MainSplitViewController.setChangesLayout(_:)))
+            item.representedObject = layout.rawValue
+            return item
+        })
     }
 
     private static func columnsSubmenu() -> NSMenuItem {

@@ -25,6 +25,17 @@ struct EditableForeignKeyDefinition: Hashable, Codable, Identifiable {
         case cascade = "CASCADE"
         case setNull = "SET NULL"
         case setDefault = "SET DEFAULT"
+
+        // The menus say the action in words; the SQL clause shows under the pop-up.
+        var title: String {
+            switch self {
+            case .noAction: String(localized: "No Action")
+            case .restrict: String(localized: "Restrict")
+            case .cascade: String(localized: "Cascade")
+            case .setNull: String(localized: "Set Null")
+            case .setDefault: String(localized: "Set Default")
+            }
+        }
     }
 
     /// Create a placeholder foreign key for adding new FKs

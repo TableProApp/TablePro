@@ -208,7 +208,7 @@ private struct DashboardTileContentView: View {
         let fetched = isTruncated
             ? [String(format: String(localized: "First %@ rows only"), DashboardTileTable.rowCap.formatted())]
             : []
-        return fetched + ResultChartToolbar.notices(for: projection)
+        return fetched + ResultChartOptions.notices(for: projection)
     }
 }
 

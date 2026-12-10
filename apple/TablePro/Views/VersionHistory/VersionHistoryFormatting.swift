@@ -34,19 +34,81 @@ internal enum VersionHistoryFormatting {
         return parts.joined(separator: ", ")
     }
 
+    // Under its day's section a row needs only the time: "Run" over "12:25", or "12:25" alone.
+    static func rowTitle(for entry: VersionHistoryEntry) -> String {
+        if entry.isCurrent {
+            return String(localized: "Current Version")
+        }
+        if let summary = entry.summary, !summary.isBlank {
+            return summary
+        }
+        return entry.date.map(timeText) ?? String(localized: "Earlier Version")
+    }
+
     static func rowSubtitle(for entry: VersionHistoryEntry) -> String {
         var parts: [String] = []
         if entry.isCurrent, entry.hasUncommittedChanges {
             parts.append(String(localized: "Uncommitted changes"))
         }
+        let showsTimeInTitle = !entry.isCurrent && (entry.summary ?? "").isBlank
+        if !showsTimeInTitle, !entry.isCurrent, let date = entry.date {
+            parts.append(timeText(date))
+        }
         if let author = entry.author, !author.isBlank {
             parts.append(author)
         }
-        let showsDateInTitle = !entry.isCurrent && (entry.summary ?? "").isBlank
-        if !showsDateInTitle, let date = entry.date {
-            parts.append(date.formatted(date: .abbreviated, time: .omitted))
-        }
         return parts.joined(separator: ", ")
+    }
+
+    private static func timeText(_ date: Date) -> String {
+        date.formatted(date: .omitted, time: .shortened)
+    }
+
+    struct DaySection: Equatable, Identifiable {
+        let id: String
+        let title: String?
+        let entries: [VersionHistoryEntry]
+    }
+
+    // The current version on its own, then one section a day, newest first, as the list already runs: Today,
+    // Yesterday, then the date.
+    static func daySections(
+        _ entries: [VersionHistoryEntry],
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [DaySection] {
+        var sections: [DaySection] = []
+        let current = entries.filter(\.isCurrent)
+        if !current.isEmpty {
+            sections.append(DaySection(id: "current", title: nil, entries: current))
+        }
+        var order: [Date] = []
+        var byDay: [Date: [VersionHistoryEntry]] = [:]
+        var undated: [VersionHistoryEntry] = []
+        for entry in entries where !entry.isCurrent {
+            guard let date = entry.date else {
+                undated.append(entry)
+                continue
+            }
+            let day = calendar.startOfDay(for: date)
+            if byDay[day] == nil { order.append(day) }
+            byDay[day, default: []].append(entry)
+        }
+        for day in order {
+            sections.append(DaySection(id: "\(day.timeIntervalSinceReferenceDate)", title: dayTitle(day, now: now, calendar: calendar), entries: byDay[day] ?? []))
+        }
+        if !undated.isEmpty {
+            sections.append(DaySection(id: "undated", title: String(localized: "Earlier"), entries: undated))
+        }
+        return sections
+    }
+
+    static func dayTitle(_ day: Date, now: Date, calendar: Calendar) -> String {
+        if calendar.isDate(day, inSameDayAs: now) { return String(localized: "Today") }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(day, inSameDayAs: yesterday) {
+            return String(localized: "Yesterday")
+        }
+        return day.formatted(date: .abbreviated, time: .omitted)
     }
 
     static func shortLabel(for entry: VersionHistoryEntry) -> String {

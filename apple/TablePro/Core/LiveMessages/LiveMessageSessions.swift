@@ -3,12 +3,16 @@
 //  TablePro
 //
 
+import Combine
 import Foundation
 
 // Every live tab's subscription, by the tab that shows it. Closing the tab is what ends it.
 @MainActor
-internal final class LiveMessageSessions {
+internal final class LiveMessageSessions: ObservableObject {
     static let shared = LiveMessageSessions()
+
+    // Moves when a tab's controller is registered or ended, so a view showing a tab's controller follows a restart.
+    @Published private(set) var revision = 0
 
     private struct Entry {
         let controller: LiveMessageController
@@ -19,6 +23,7 @@ internal final class LiveMessageSessions {
 
     func register(_ controller: LiveMessageController, tabId: UUID, connectionId: UUID) {
         entries[tabId] = Entry(controller: controller, connectionId: connectionId)
+        revision &+= 1
     }
 
     func controller(forTab tabId: UUID) -> LiveMessageController? {
@@ -27,6 +32,7 @@ internal final class LiveMessageSessions {
 
     func end(tabId: UUID) {
         entries.removeValue(forKey: tabId)?.controller.stop()
+        revision &+= 1
     }
 
     // Before the connection's transport goes, so no subscription keeps redialing through a closed tunnel.
@@ -50,6 +56,7 @@ internal final class LiveMessageSessions {
         }
         let ending = entries.values.map(\.controller)
         entries.removeAll()
+        revision &+= 1
         for controller in ending {
             controller.stop()
         }

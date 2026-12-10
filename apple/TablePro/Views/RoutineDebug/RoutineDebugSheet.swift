@@ -3,67 +3,65 @@
 //  TablePro
 //
 
-import AppKit
 import SwiftUI
 
-// A SwiftUI view as a window sheet whose answer is awaited. The coordinator asks from a task, so there is no binding to present from.
+// A sheet the coordinator awaits from a task: the window's own SwiftUI sheet, answered once through a continuation.
+@MainActor
+final class AwaitedSheet: Identifiable {
+    let id = UUID()
+    let content: AnyView
+    private var finish: (() -> Void)?
+
+    init(content: AnyView, onDismiss: @escaping () -> Void) {
+        self.content = content
+        finish = onDismiss
+    }
+
+    // Closing the sheet any other way, or the window under it, answers it as Cancel would.
+    func dismissed() {
+        let pending = finish
+        finish = nil
+        pending?()
+    }
+}
+
 @MainActor
 internal enum RoutineDebugSheet {
     // A cancelled `setup` answers the sheet as dismissed, the way Cancel would.
     static func present<Value: Sendable, Content: View>(
-        on parent: NSWindow,
+        on coordinator: MainContentCoordinator,
         setup: RoutineDebugSetup,
         @ViewBuilder content: (@escaping @MainActor (Value?) -> Void) -> Content
     ) async -> Value? {
-        guard !setup.isCancelled, parent.attachedSheet == nil else { return nil }
-        let presentation = Presentation<Value>(parent: parent)
-        let hosting = NSHostingController(rootView: content { presentation.finish($0) })
-        let sheet = NSWindow(contentViewController: hosting)
-        sheet.isReleasedWhenClosed = false
-        presentation.sheet = sheet
-        setup.dismissPresentation = { presentation.finish(nil) }
-        // A window closed under its sheet, as closing the connection from another window does, never answers it.
-        let parentClosing = NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification,
-            object: parent,
-            queue: .main
-        ) { _ in
-            MainActor.assumeIsolated {
-                presentation.finish(nil)
+        guard !setup.isCancelled, coordinator.activeSheet == nil else { return nil }
+        let answer = Answer<Value>()
+        let sheet = AwaitedSheet(content: AnyView(content { answer.give($0) })) { answer.give(nil) }
+        answer.onAnswer = { [weak coordinator] in
+            if case .awaited(let shown) = coordinator?.activeSheet, shown === sheet {
+                coordinator?.activeSheet = nil
             }
+            sheet.dismissed()
         }
+        setup.dismissPresentation = { answer.give(nil) }
         let value = await withCheckedContinuation { continuation in
-            presentation.continuation = continuation
-            parent.beginSheet(sheet)
+            answer.continuation = continuation
+            coordinator.activeSheet = .awaited(sheet)
         }
-        NotificationCenter.default.removeObserver(parentClosing)
         setup.dismissPresentation = nil
         return value
     }
 
     @MainActor
-    private final class Presentation<Value: Sendable> {
-        weak var parent: NSWindow?
-        var sheet: NSWindow?
+    private final class Answer<Value: Sendable> {
         var continuation: CheckedContinuation<Value?, Never>?
+        var onAnswer: (() -> Void)?
 
-        init(parent: NSWindow) {
-            self.parent = parent
-        }
-
-        func finish(_ value: Value?) {
-            guard let continuation, let sheet else { return }
+        func give(_ value: Value?) {
+            guard let continuation else { return }
             self.continuation = nil
-            self.sheet = nil
-            if let parent {
-                parent.endSheet(sheet)
-            } else {
-                sheet.orderOut(nil)
-            }
-            // Released on the next turn: the hosting view is still inside the button action that answered.
-            Task { @MainActor in
-                sheet.contentViewController = nil
-            }
+            let close = onAnswer
+            onAnswer = nil
+            close?()
             continuation.resume(returning: value)
         }
     }

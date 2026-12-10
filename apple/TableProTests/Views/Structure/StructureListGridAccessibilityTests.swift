@@ -74,7 +74,8 @@ private final class MountedStructureList {
 
 @MainActor
 struct StructureListGridAccessibilityTests {
-    @Test("The Enabled column draws YES and NO and reads Enabled and Disabled")
+    // Enabled is a checkbox column now, so its cell draws no text; it still reads as a word.
+    @Test("The Enabled column draws no text and reads Enabled and Disabled")
     func triggerEnabledIsSpoken() throws {
         DataGridAccessibility.isActive = true
         defer { DataGridAccessibility.isActive = false }
@@ -93,8 +94,9 @@ struct StructureListGridAccessibilityTests {
         defer { grid.tearDown() }
         let enabled = TriggerListColumns.enabledColumn
 
-        #expect(grid.drawn(row: 0, dataColumn: enabled) == "YES")
-        #expect(grid.drawn(row: 1, dataColumn: enabled) == "NO")
+        #expect(rows.allSatisfy { $0.values[enabled].isEmpty })
+        #expect(grid.drawn(row: 0, dataColumn: enabled) != "YES")
+        #expect(grid.drawn(row: 1, dataColumn: enabled) != "NO")
         #expect(try grid.spoken(row: 0, dataColumn: enabled) == String(localized: "Enabled"))
         #expect(try grid.spoken(row: 1, dataColumn: enabled) == String(localized: "Disabled"))
         #expect(try grid.cell(row: 1, dataColumn: enabled).accessibilityLabel() == String(

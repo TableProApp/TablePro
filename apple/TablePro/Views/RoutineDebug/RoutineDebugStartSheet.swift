@@ -117,11 +117,11 @@ internal struct RoutineDebugStartSheet: View {
     static func present(
         plan: PluginDebugPlan,
         rememberedOption: (String) -> String?,
-        on window: NSWindow,
+        on coordinator: MainContentCoordinator,
         setup: RoutineDebugSetup
     ) async -> RoutineDebugStartChoice? {
         let model = RoutineDebugStartModel(plan: plan, rememberedOption: rememberedOption)
-        return await RoutineDebugSheet.present(on: window, setup: setup) { finish in
+        return await RoutineDebugSheet.present(on: coordinator, setup: setup) { finish in
             RoutineDebugStartSheet(model: model, onFinish: finish)
         }
     }
@@ -133,10 +133,23 @@ internal struct RoutineDebugStartSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(String(format: String(localized: "Debug %@"), model.plan.target.name))
-                .font(.headline)
+        DialogScaffold(
+            String(format: String(localized: "Debug \u{201C}%@\u{201D}"), RoutineDebugController.shortName(of: model.plan.target.name)),
+            lead: model.plan.target.name,
+            primary: DialogAction(
+                String(localized: "Start Debugging"),
+                isEnabled: model.entryPoint != nil,
+                identifier: "routine-debug-start"
+            ) { onFinish(model.choice()) },
+            cancel: DialogAction(String(localized: "Cancel")) { onFinish(nil) }
+        ) {
+            fields
+        }
+        .fittedSheet(minWidth: 560, idealWidth: 640, minHeight: 280, idealHeight: 380)
+    }
 
+    private var fields: some View {
+        VStack(alignment: .leading, spacing: 16) {
             if model.plan.entryPoints.count > 1 {
                 Picker(String(localized: "Entry Point"), selection: entryPointBinding) {
                     ForEach(Array(model.plan.entryPoints.enumerated()), id: \.offset) { index, entryPoint in
@@ -166,22 +179,7 @@ internal struct RoutineDebugStartSheet: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-
-            HStack {
-                Spacer()
-                Button(String(localized: "Cancel")) {
-                    onFinish(nil)
-                }
-                .keyboardShortcut(.cancelAction)
-                Button(String(localized: "Debug")) {
-                    onFinish(model.choice())
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(model.entryPoint == nil)
-            }
         }
-        .padding(20)
-        .frame(width: 600)
     }
 
     private var entryPointBinding: Binding<Int> {

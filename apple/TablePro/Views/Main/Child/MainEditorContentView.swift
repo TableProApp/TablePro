@@ -172,9 +172,16 @@ struct MainEditorContentView: View {
             RoutineDebugTabContent(tabId: tab.id, databaseType: connection.type)
                 .id(tab.id)
         case .liveMessages:
-            LiveMessageTabContent(tabId: tab.id)
-                .id(tab.id)
+            liveMessagesContent(tab: tab)
         }
+    }
+
+    private func liveMessagesContent(tab: QueryTab) -> some View {
+        let owner = coordinator
+        let tabId = tab.id
+        let listenAgain: @MainActor @Sendable () -> Void = { owner.listenAgain(inTab: tabId) }
+        return LiveMessageTabContent(tabId: tabId, onListenAgain: listenAgain)
+            .id(tabId)
     }
 
     private func tableListingContent(tab: QueryTab) -> some View {
@@ -192,7 +199,16 @@ struct MainEditorContentView: View {
                 )
             )
         }
-        return TableListingTabView(model: model, databaseType: connection.type)
+        let canCreateTable = !coordinator.safeModeLevel.blocksAllWrites
+            && CreateTableEligibility.canCreateTable(with: DatabaseManager.shared.driver(for: connection.id))
+        let database = tab.tableContext.databaseName
+        let schema = tab.tableContext.schemaName
+        let owner = coordinator
+        var newTable: (@MainActor @Sendable () -> Void)?
+        if canCreateTable {
+            newTable = { @MainActor @Sendable in owner.createNewTable(databaseName: database, schemaName: schema) }
+        }
+        return TableListingTabView(model: model, databaseType: connection.type, onNewTable: newTable)
             .id(tab.id)
     }
 
@@ -687,6 +703,7 @@ struct MainEditorContentView: View {
                     resultSetId: resultSet.id,
                     dataRevision: coordinator.tabSessionRegistry.session(for: tab.id)?.dataRevision ?? 0,
                     isUnlocked: featureAccess.isAvailable(.resultCharts),
+                    options: coordinator.chartOptionsModel(forTab: tab.id),
                     onShowData: showData
                 )
             }

@@ -62,8 +62,8 @@ extension MainContentCoordinator {
         let databaseManager = services.databaseManager
         launchDebugging { [weak self] flow, setup in
             await flow.choose(setup: setup) { chooserSetup in
-                guard let window = self?.contentWindow else { return nil }
-                let target = await RoutineDebugChooserSheet.present(on: window, setup: chooserSetup) {
+                guard let self else { return nil }
+                let target = await RoutineDebugChooserSheet.present(on: self, setup: chooserSetup) {
                     guard AppModuleSettings.shared.isEnabled(.routineDebugger) else { throw CancellationError() }
                     return try await databaseManager.withMetadataDriver(scope: listed) { driver in
                         try await Self.metadataDebugger(driver).debugTargets(schema: listed.schema)
@@ -117,11 +117,11 @@ extension MainContentCoordinator {
                 }
             },
             presentStartSheet: { [weak self] plan, setup in
-                guard let window = self?.contentWindow else { return nil }
+                guard let self else { return nil }
                 let choice = await RoutineDebugStartSheet.present(
                     plan: plan,
                     rememberedOption: { fieldId in options.value(for: fieldId, connectionId: connectionId) },
-                    on: window,
+                    on: self,
                     setup: setup
                 )
                 if let choice {
@@ -132,7 +132,7 @@ extension MainContentCoordinator {
             reportFailure: { [weak self] target, error in
                 guard !(error is CancellationError) else { return }
                 AlertHelper.showError(
-                    title: String(format: String(localized: "Couldn't Debug “%@”"), target.name),
+                    title: String(format: String(localized: "Couldn't Debug “%@”"), RoutineDebugController.shortName(of: target.name)),
                     message: RoutineDebugController.message(for: error),
                     window: self?.contentWindow
                 )

@@ -43,33 +43,33 @@ internal struct LiveMessageStartSheet: View {
         !request.channels.isEmpty || !request.patterns.isEmpty
     }
 
+    // Up to two fields: a columns form with colon labels (design.md, Controls).
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(LiveMessageKindText.sheetTitle(kind))
-                .font(.headline)
+        DialogScaffold(
+            LiveMessageKindText.sheetTitle(kind),
+            lead: LiveMessageKindText.sheetNote(kind),
+            primary: DialogAction(
+                LiveMessageKindText.startTitle(kind),
+                isEnabled: canStart,
+                identifier: "live-messages-start"
+            ) { onFinish(request) },
+            cancel: DialogAction(String(localized: "Cancel")) { onFinish(nil) }
+        ) {
             Form {
-                TextField(LiveMessageKindText.channelsLabel(kind), text: $channels)
-                    .accessibilityIdentifier("live-messages-channels")
+                TextField(
+                    LiveMessageKindText.channelsLabel(kind) + ":",
+                    text: $channels,
+                    prompt: Text(LiveMessageKindText.channelsPrompt(kind))
+                )
+                .accessibilityIdentifier("live-messages-channels")
                 if kind == .pubSub {
-                    TextField(String(localized: "Patterns"), text: $patterns)
+                    TextField(String(localized: "Patterns:"), text: $patterns, prompt: Text(verbatim: "news.*"))
                         .accessibilityIdentifier("live-messages-patterns")
                 }
             }
-            Text(LiveMessageKindText.sheetNote(kind))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Spacer()
-                Button(String(localized: "Cancel"), role: .cancel) { onFinish(nil) }
-                    .keyboardShortcut(.cancelAction)
-                Button(LiveMessageKindText.startTitle(kind)) { onFinish(request) }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!canStart)
-            }
+            .formStyle(.columns)
         }
-        .padding(20)
-        .frame(width: 440)
+        .fittedSheet(minWidth: 440, idealWidth: 480)
     }
 }
 
@@ -87,13 +87,18 @@ internal enum LiveMessageKindText {
         kind == .topics ? String(localized: "Topics") : String(localized: "Channels")
     }
 
+    // As Console names its own: Start Listening for the command that begins the stream.
     static func startTitle(_ kind: PluginLiveMessageKind) -> String {
         switch kind {
         case .pubSub: String(localized: "Subscribe")
-        case .topics: String(localized: "Follow")
-        case .notifications: String(localized: "Listen")
-        @unknown default: String(localized: "Listen")
+        case .topics: String(localized: "Start Following")
+        case .notifications: String(localized: "Start Listening")
+        @unknown default: String(localized: "Start Listening")
         }
+    }
+
+    static func channelsPrompt(_ kind: PluginLiveMessageKind) -> String {
+        kind == .topics ? "orders, audit" : "order_events, audit"
     }
 
     static func sheetNote(_ kind: PluginLiveMessageKind) -> String {

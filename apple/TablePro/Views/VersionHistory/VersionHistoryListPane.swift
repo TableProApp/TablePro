@@ -10,7 +10,9 @@ internal struct VersionHistoryListPane: View {
 
     var body: some View {
         FieldDrivenList(
-            sections: [FieldDrivenListSection(id: "versions", items: viewModel.page.entries)],
+            sections: VersionHistoryFormatting.daySections(viewModel.page.entries).map { section in
+                FieldDrivenListSection(id: section.id, title: section.title, items: section.entries)
+            },
             selection: selectionBinding,
             rowHeight: 44,
             menuItems: { ids in menuItems(for: ids) },

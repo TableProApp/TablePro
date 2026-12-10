@@ -25,16 +25,35 @@ extension MainContentCoordinator {
     }
 
     func openLiveMessages() {
-        guard let kind = liveMessaging?.liveMessageKind, let window = contentWindow else { return }
+        guard let kind = liveMessaging?.liveMessageKind else { return }
         let suggested = kind == .topics ? tabManager.selectedTab?.tableContext.tableName : nil
         let setup = RoutineDebugSetup()
         Task {
-            let request = await RoutineDebugSheet.present(on: window, setup: setup) { finish in
+            let request = await RoutineDebugSheet.present(on: self, setup: setup) { finish in
                 LiveMessageStartSheet(kind: kind, suggestedChannel: suggested ?? "", onFinish: finish)
             }
             guard let request else { return }
             openLiveMessageTab(kind: kind, request: request)
         }
+    }
+
+    var activeLiveMessageSource: LiveMessageInspectorSource? {
+        guard let tab = tabManager.selectedTab, tab.tabType == .liveMessages else { return nil }
+        return LiveMessageInspectorSource(tabId: tab.id)
+    }
+
+    // The same channels again in the same tab, after the subscription ended or the tab was restored without one.
+    func listenAgain(inTab tabId: UUID) {
+        guard let ended = LiveMessageSessions.shared.controller(forTab: tabId) else {
+            openLiveMessages()
+            return
+        }
+        guard let controller = makeLiveMessageController(
+            kind: ended.kind, request: ended.request, scope: ended.scope ?? browseScope
+        ) else { return }
+        LiveMessageSessions.shared.end(tabId: tabId)
+        LiveMessageSessions.shared.register(controller, tabId: tabId, connectionId: connectionId)
+        controller.start()
     }
 
     // Not a user close: nothing goes to Reopen Closed Tab and the saved tab set is left alone.
@@ -46,17 +65,27 @@ extension MainContentCoordinator {
     }
 
     private func openLiveMessageTab(kind: PluginLiveMessageKind, request: PluginLiveSubscriptionRequest) {
-        // Read again: the module may have gone off, or the connection dropped, while the sheet was up.
-        guard let messaging = liveMessaging, let scope = browseScope else { return }
+        guard let controller = makeLiveMessageController(kind: kind, request: request, scope: browseScope) else { return }
+        let tabId = UUID()
+        LiveMessageSessions.shared.register(controller, tabId: tabId, connectionId: connectionId)
+        tabManager.addLiveMessagesTab(id: tabId, title: LiveMessageController.title(for: request))
+        controller.start()
+    }
+
+    // Read again each time: the module may have gone off, or the connection dropped, while a sheet was up.
+    private func makeLiveMessageController(
+        kind: PluginLiveMessageKind,
+        request: PluginLiveSubscriptionRequest,
+        scope: DatabaseScope?
+    ) -> LiveMessageController? {
+        guard let messaging = liveMessaging, let scope else { return nil }
         let controller = LiveMessageController(
             kind: kind,
             request: request,
             makeSource: { LiveMessageSessionSource.live(scope: scope) },
             subscribe: { source in try await messaging.subscribe(request, sessions: source) }
         )
-        let tabId = UUID()
-        LiveMessageSessions.shared.register(controller, tabId: tabId, connectionId: connectionId)
-        tabManager.addLiveMessagesTab(id: tabId, title: LiveMessageController.title(for: request))
-        controller.start()
+        controller.scope = scope
+        return controller
     }
 }

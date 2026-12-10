@@ -315,4 +315,33 @@ struct StructureChangeManagerUndoTests {
         #expect(manager.canUndo == false)
         #expect(manager.canRedo == false)
     }
+
+    @Test("A typing run counts one undo step once it changes something, and none when it changes nothing")
+    @MainActor func typingRunCountsOneStepWhenItChanges() {
+        let manager = makeManager()
+        loadSampleSchema(manager)
+        let column = manager.workingColumns[1]
+        let start = manager.undoStepCount
+
+        manager.stageTyping(in: "columns.name", actionName: "Edit Column") {
+            manager.updateColumn(id: column.id, with: column)
+        }
+        #expect(manager.undoStepCount == start)
+
+        var renamed = column
+        renamed.name = "full"
+        manager.stageTyping(in: "columns.name", actionName: "Edit Column") {
+            manager.updateColumn(id: column.id, with: renamed)
+        }
+        renamed.name = "full_name"
+        manager.stageTyping(in: "columns.name", actionName: "Edit Column") {
+            manager.updateColumn(id: column.id, with: renamed)
+        }
+        #expect(manager.undoStepCount == start + 1)
+
+        var typed = manager.workingColumns[2]
+        typed.dataType = "TEXT"
+        manager.updateColumn(id: typed.id, with: typed)
+        #expect(manager.undoStepCount == start + 2)
+    }
 }

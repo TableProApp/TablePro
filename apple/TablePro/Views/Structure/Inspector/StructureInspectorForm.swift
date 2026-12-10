@@ -71,11 +71,27 @@ struct StructureInspectorForm: Equatable {
             section: adapter.section,
             entityID: entityID,
             name: (values.first ?? nil) ?? "",
-            fields: fields,
+            fields: shownFields(fields, section: adapter.section, orderedFields: provider.orderedColumnFields),
             isEditable: isEditable,
             isDeleted: state.isDeleted,
             isNew: state.isInserted
         )
+    }
+
+    // A field that only means something once another is set stays out of the form until then: a column's expression
+    // shows once it is generated.
+    @MainActor
+    static func shownFields(_ fields: [Field], section: StructureSection, orderedFields: [StructureColumnField]) -> [Field] {
+        guard section == .columns,
+              let generated = orderedFields.firstIndex(of: .generated),
+              let expression = orderedFields.firstIndex(of: .generationExpression),
+              fields.indices.contains(generated), fields.indices.contains(expression)
+        else { return fields }
+        let generation = fields[generated].value ?? ""
+        let isGenerated = !generation.isEmpty && generation != StructureRowProvider.notGeneratedOption
+        let hasExpression = !(fields[expression].value ?? "").isEmpty
+        guard !isGenerated, !hasExpression else { return fields }
+        return fields.filter { $0.id != expression }
     }
 
     @MainActor

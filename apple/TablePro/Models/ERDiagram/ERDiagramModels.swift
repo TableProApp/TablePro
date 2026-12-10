@@ -95,6 +95,26 @@ struct ERDiagramGraph: Sendable {
     func nodeId(of table: String) -> UUID? {
         nodeIndex[CatalogName(table)]
     }
+
+    // The diagram without some of its objects (views, when the reader hides them) and every line that touches one.
+    func hiding(_ hidden: (ERTableNode) -> Bool) -> ERDiagramGraph {
+        let kept = nodes.filter { !hidden($0) }
+        guard kept.count != nodes.count else { return self }
+        let index = kept.reduce(into: [CatalogName: UUID]()) { result, node in
+            result[CatalogName(node.tableName)] = node.id
+        }
+        let visible = { (edge: EREdge) in
+            index[CatalogName(edge.fromTable)] != nil && index[CatalogName(edge.toTable)] != nil
+        }
+        return ERDiagramGraph(
+            nodes: kept,
+            edges: edges.filter(visible),
+            nodeIndex: index,
+            junctionTableIds: junctionTableIds,
+            manyToManyEdges: manyToManyEdges.filter(visible),
+            undrawnForeignKeyNames: undrawnForeignKeyNames
+        )
+    }
 }
 
 // MARK: - Graph Builder

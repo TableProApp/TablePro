@@ -18,6 +18,7 @@ final class ForeignKeyReferenceMenus {
     /// Grid columns on the Foreign Keys tab whose list depends on the row: 1 Columns, 2 Ref Table,
     /// 3 Ref Columns. Read by `StructureRowProvider` so the chevron and the menu agree.
     static let rowDependentColumns: Set<Int> = [1, 2, 3]
+    static let referencedTableColumn = 2
 
     private let connectionId: UUID
     private let databaseType: DatabaseType

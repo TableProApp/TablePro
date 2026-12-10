@@ -315,6 +315,15 @@ private struct DiagramInspectorPane: View {
     }
 
     var body: some View {
+        if let session = diagram.inspectedSession {
+            DiagramDefinitionPane(editor: session.editor, session: session) { facts }
+        } else {
+            facts
+        }
+    }
+
+    @ViewBuilder
+    private var facts: some View {
         if let node = selectedNode {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -344,6 +353,22 @@ private struct DiagramInspectorPane: View {
                 description: Text(String(localized: "Select a table in the diagram to see its details."))
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+// SC-15: a column or key staged on the canvas edits in the Structure editor's own form, so the diagram and the
+// Structure view never word, check or stage a definition two ways.
+private struct DiagramDefinitionPane<Facts: View>: View {
+    @ObservedObject var editor: StructureDefinitionEditor
+    let session: StructureEditingSession
+    @ViewBuilder let facts: () -> Facts
+
+    var body: some View {
+        if case .entity = editor.inspectorTarget {
+            StructureInspectorView(source: .table(session), tableMetadata: nil)
+        } else {
+            facts()
         }
     }
 }

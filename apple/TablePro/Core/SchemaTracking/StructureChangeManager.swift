@@ -16,7 +16,11 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
     @Published private(set) var pendingChanges: [SchemaChangeIdentifier: SchemaChange] = [:]
     private var changeOrder: [SchemaChangeIdentifier] = []
     @Published private(set) var validationErrors: [SchemaChangeIdentifier: String] = [:]
-    var hasChanges: Bool { !pendingChanges.isEmpty || holdsInvalidAutoIncrementEntry }
+    var hasChanges: Bool { hasDefinitionChanges || !stagedTriggers.isEmpty }
+    // The table's own definitions: a staged trigger never stops them being read again, since Save runs it on its own.
+    var hasDefinitionChanges: Bool { !pendingChanges.isEmpty || holdsInvalidAutoIncrementEntry }
+    // Triggers staged on the Structure view; Save runs them after the table's own changes.
+    @Published private(set) var stagedTriggers: [StagedTriggerChange] = []
     @Published var reloadVersion: Int = 0
 
     // Current state (loaded from database)
@@ -108,6 +112,7 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
             endTableCommentRun()
             undoManager.beginUndoGrouping()
             typingRun = (key, actionName)
+            openGroupCounted = false
         }
         isStagingTyping = true
         defer { isStagingTyping = false }
@@ -122,6 +127,11 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
 
     var redoMenuItemTitle: String { undoManager.redoMenuItemTitle }
 
+    // Moves once per undo step a person starts, so an owner of several managers (the ER diagram) can keep one undo order.
+    @Published private(set) var undoStepCount = 0
+    // Whether the open group (a typing run or one undo step of several edits) has been counted yet.
+    private var openGroupCounted = false
+
     /// Mirrors `DataChangeManager.registerUndo`. The `groupingLevel` check is what lets
     /// `performAsOneUndoStep` nest: inside one, a group is already open and this adds to it rather
     /// than closing a group the batch still needs. An open comment run ends first, so an edit made
@@ -132,6 +142,15 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
             if !isStagingTyping { endTypingRun() }
         }
         let opensOwnGroup = !undoManager.groupsByEvent && undoManager.groupingLevel == 0
+        // Counted when an action registers, so a run that changed nothing (typing a trimmed space) is no step.
+        if !undoManager.isUndoing, !undoManager.isRedoing {
+            if opensOwnGroup {
+                undoStepCount &+= 1
+            } else if !openGroupCounted {
+                openGroupCounted = true
+                undoStepCount &+= 1
+            }
+        }
         if opensOwnGroup { undoManager.beginUndoGrouping() }
         undoManager.registerUndo(withTarget: self, handler: handler)
         undoManager.setActionName(actionName)
@@ -145,6 +164,7 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
         guard !isHeldForSave else { return }
         endTableCommentRun()
         if !isStagingTyping { endTypingRun() }
+        if undoManager.groupingLevel == 0 { openGroupCounted = false }
         undoManager.beginUndoGrouping()
         defer { undoManager.endUndoGrouping() }
         body()
@@ -828,6 +848,7 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
             original: tableOptions.original, isAutoIncrementConfirmed: tableOptions.isAutoIncrementConfirmed
         )
         invalidAutoIncrementEntry = nil
+        stagedTriggers.removeAll()
         pendingChanges.removeAll()
         changeOrder.removeAll()
         validationErrors.removeAll()
@@ -843,7 +864,7 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
 
     // What the pending changes bar counts: a definition added, changed or dropped, and a table property changed.
     var changeSummary: PendingChangeSummary {
-        getChangesArray().reduce(into: PendingChangeSummary()) { summary, change in
+        var counted = getChangesArray().reduce(into: PendingChangeSummary()) { summary, change in
             switch change {
             case .addColumn, .addIndex, .addForeignKey, .addCheckConstraint:
                 summary.added += 1
@@ -853,6 +874,27 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
                  .modifyTableComment, .modifyTableCharacterSet, .modifyAutoIncrement:
                 summary.edited += 1
             }
+        }
+        for trigger in stagedTriggers {
+            switch trigger.kind {
+            case .create: counted.added += 1
+            case .edit: counted.edited += 1
+            case .drop: counted.deleted += 1
+            }
+        }
+        return counted
+    }
+
+    var pendingChangeCount: Int { changeOrder.count + stagedTriggers.count }
+
+    // MARK: - Triggers
+
+    func stageTriggers(_ triggers: [StagedTriggerChange], actionName: String) {
+        guard !isHeldForSave, triggers != stagedTriggers else { return }
+        let old = stagedTriggers
+        stagedTriggers = triggers
+        registerUndo(actionName) { manager in
+            manager.stageTriggers(old, actionName: actionName)
         }
     }
 
@@ -864,7 +906,7 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
         endTableCommentRun()
         endTypingRun()
         guard heldSave == nil, hasChanges else { return nil }
-        let snapshot = StructureSaveSnapshot(changes: getChangesArray())
+        let snapshot = StructureSaveSnapshot(changes: getChangesArray(), triggers: stagedTriggers)
         heldSave = snapshot
         return snapshot
     }
@@ -873,10 +915,14 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
     /// still exactly the ones it read, so nothing it did not write is cleared, and a hold that has
     /// already ended cannot clear what was staged after it. Returns whether the edits were cleared.
     @discardableResult
-    func releaseHold(_ snapshot: StructureSaveSnapshot, written: Bool) -> Bool {
+    func releaseHold(
+        _ snapshot: StructureSaveSnapshot,
+        written: Bool,
+        keepingTriggers unapplied: [StagedTriggerChange] = []
+    ) -> Bool {
         guard heldSave?.id == snapshot.id else { return false }
         heldSave = nil
-        guard written, getChangesArray() == snapshot.changes else { return false }
+        guard written, getChangesArray() == snapshot.changes, stagedTriggers == snapshot.triggers else { return false }
         // The written comment is the new baseline now, or the field shows the old one until the refetch lands.
         for case .modifyTableComment(_, let savedComment) in snapshot.changes {
             tableComment = ObjectCommentDraft(original: savedComment)
@@ -897,6 +943,7 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
         tableOptions = TableOptionsDraft(original: writtenOptions, isAutoIncrementConfirmed: isAutoIncrementConfirmed)
         adoptWrittenDefinitions()
         discardChanges()
+        stagedTriggers = unapplied
         return true
     }
 
@@ -1301,4 +1348,5 @@ enum SchemaUndoAction {
 struct StructureSaveSnapshot: Equatable {
     let id = UUID()
     let changes: [SchemaChange]
+    var triggers: [StagedTriggerChange] = []
 }

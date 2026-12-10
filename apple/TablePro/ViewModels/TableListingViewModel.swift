@@ -10,8 +10,10 @@ import Foundation
 internal final class TableListingViewModel: ObservableObject {
     @Published private(set) var state: MetadataLoadState<TableListing> = .idle
 
-    // Outlives the tab's view, so the sort, the selection and the column widths survive a tab switch.
-    let grid = HeldRowsGridAdapter(configuration: DataGridConfiguration(), sortsHeldRows: true)
+    // Outlives the tab's view, so the sort, the selection and the column widths survive a tab switch. Sorted here, by
+    // each size's number, since the cells hold the sizes as people read them.
+    let grid = HeldRowsGridAdapter(configuration: DataGridConfiguration(), sortsHeldRows: false)
+    private var presented: TableListingPresentation.Result?
 
     private let scope: DatabaseScope
     private let loader: TableListingLoader
@@ -33,6 +35,12 @@ internal final class TableListingViewModel: ObservableObject {
         refreshSubscription = refreshRequests
             .filter { $0 == tabId }
             .sink { [weak self] _ in self?.reload() }
+        grid.onSortChange = { [weak self] sort in self?.showSorted(by: sort) }
+    }
+
+    private func showSorted(by sort: SortState) {
+        guard let presented else { return }
+        grid.setRows(TableListingPresentation.sorted(presented, by: sort))
     }
 
     @discardableResult
@@ -71,7 +79,9 @@ internal final class TableListingViewModel: ObservableObject {
         guard token == generation else { return }
         state = state.settled(by: outcome, discardingValue: false)
         if case .loaded(let listing) = state {
-            grid.setRows(listing.rows)
+            let result = TableListingPresentation.present(listing.rows)
+            presented = result
+            grid.setRows(TableListingPresentation.sorted(result, by: grid.model.store.sortState))
         }
     }
 }
