@@ -65,13 +65,22 @@ public sealed partial class ShellTests
             AppSession.Wait,
             throwOnTimeout: false).Success);
         app.Screenshot("254-new-table");
-        app.Click(app.Find("DesignSave"), () => tree.FindFirstDescendant(condition => condition.ByName("Gadget")) is not null);
+        // The created table's own tab takes the draft's place, shown on its Structure.
         var tabs = app.Find("Tabs");
+        app.Click(app.Find("DesignSave"), () => tabs.FindFirstDescendant(condition =>
+            condition.ByControlType(ControlType.TabItem).And(condition.ByName("Gadget"))) is not null);
+        var createdItem = tabs.FindFirstDescendant(condition =>
+            condition.ByControlType(ControlType.TabItem).And(condition.ByName("Gadget")));
+        Assert.NotNull(createdItem);
+        var created = createdItem.AsTabItem();
+        Assert.True(Retry.WhileFalse(() => created.IsSelected, AppSession.Wait, throwOnTimeout: false).Success);
         Assert.True(Retry.WhileFalse(
-            () => tabs.FindFirstDescendant(condition =>
-                condition.ByControlType(ControlType.TabItem).And(condition.ByName("Gadget"))) is not null,
+            () => app.TryFind("DesignColumns") is { IsOffscreen: false } list
+                && NameBoxes(list).Select(box => box.Text).SequenceEqual(["column_1"]),
             AppSession.Wait,
             throwOnTimeout: false).Success);
+        Assert.Null(tabs.FindFirstDescendant(condition =>
+            condition.ByControlType(ControlType.TabItem).And(condition.ByName("New Table"))));
         app.Screenshot("255-new-table-created");
     }
 

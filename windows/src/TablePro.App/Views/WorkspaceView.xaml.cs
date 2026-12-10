@@ -589,8 +589,18 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         }
 
         // The table's tab goes in beside it first, so a window whose only tab this was never empties and closes.
-        AddTable(table.Schema, table.Name, ObjectKind.Table, index + 1, null)?.ShowStructure();
+        if (AddTable(table.Schema, table.Name, ObjectKind.Table, index + 1, null) is not { } created)
+        {
+            return;
+        }
+
+        created.ShowStructure();
         await _tabs.DiscardAsync(item).ConfigureAwait(true);
+        // Removing the draft's tab moves the strip's selection, so the table's own tab is shown again.
+        if (Tabs.TabItems.OfType<TabViewItem>().FirstOrDefault(tab => ReferenceEquals(tab.Content, created)) is { } shown)
+        {
+            Tabs.SelectedItem = shown;
+        }
     }
 
     private async void OnTableCreatedOnClose(object? sender, EventArgs e) => await RefreshAsync().ConfigureAwait(true);
