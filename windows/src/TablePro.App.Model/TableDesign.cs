@@ -246,6 +246,9 @@ public sealed class TableDesign : IDisposable
     // Run once a change to an existing table landed, whichever command saved it, so the tab reads its rows again.
     public Func<Task>? AfterSave { get; set; }
 
+    // The columns the last save renamed, by the name each had before, which a filter on the rows follows.
+    public IReadOnlyDictionary<string, string> SavedRenames { get; private set; } = new Dictionary<string, string>();
+
     public static async Task<TableDesign> OpenAsync(
         Func<CancellationToken, Task<ITableDesigner>> open,
         ITableDesignView view,
@@ -863,6 +866,9 @@ public sealed class TableDesign : IDisposable
 
         IsSaving = true;
         _view.ShowSaving(true);
+        SavedRenames = _columns
+            .Where(column => !column.IsRemoved && column.Current.OriginalName is { } before && before != column.Current.Name)
+            .ToDictionary(column => column.Current.OriginalName!, column => column.Current.Name, StringComparer.Ordinal);
         TableSaveOutcome outcome;
         try
         {

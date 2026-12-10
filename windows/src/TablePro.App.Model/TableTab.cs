@@ -138,6 +138,9 @@ public interface ITableTabView
     // A structure change reads the rows again, so the rows' pending edits are saved or dropped before it runs.
     Task<SaveBeforeClose> AskSaveRowsBeforeStructureAsync(string tab);
 
+    // The filter followed a structure change: a renamed column's rules took its new name and a dropped one's went.
+    void ShowFilterFollowed();
+
     Task<bool> ConfirmDeleteAsync(string table, int rows);
 
     Task<bool> ConfirmSaveAsync(string connection, IReadOnlyList<PlannedStatement> statements);
@@ -392,6 +395,7 @@ public sealed class TableTab : IWorkspaceTab
             _sort = GridSort.None;
             _shownSort = GridSort.None;
             _results.Sort = GridSort.None;
+            FollowStructure();
             _structure.MarkStale();
             await RefreshAsync().ConfigureAwait(true);
         }
@@ -399,6 +403,31 @@ public sealed class TableTab : IWorkspaceTab
         {
             _structureSaved = false;
         }
+    }
+
+    // A filter on a column the change renamed or dropped would be refused on every read, so it follows the table as
+    // the design read it back. A raw WHERE is the user's text and stays as typed.
+    private void FollowStructure()
+    {
+        if (Filter is not { } filter || _design is not { SaveWaits: false } design)
+        {
+            return;
+        }
+
+        var columns = design.ColumnNames().ToHashSet(StringComparer.Ordinal);
+        var rules = filter.Rules
+            .Select(rule => design.SavedRenames.TryGetValue(rule.Column, out var renamed) ? rule with { Column = renamed } : rule)
+            .Where(rule => columns.Contains(rule.Column))
+            .ToList();
+        if (rules.SequenceEqual(filter.Rules))
+        {
+            return;
+        }
+
+        var followed = rules.Count == 0 && string.IsNullOrWhiteSpace(filter.RawSql) ? null : filter with { Rules = rules };
+        Filter = followed;
+        _shownFilter = followed;
+        _view.ShowFilterFollowed();
     }
 
     // A clean design whose table another read in the tab found changed is read again as it shows; a draft stays.

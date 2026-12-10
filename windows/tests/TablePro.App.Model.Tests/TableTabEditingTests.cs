@@ -249,6 +249,38 @@ public sealed class TableTabEditingTests
         Assert.Equal(2, _session.Queries.Count);
     }
 
+    [Fact]
+    public async Task AFilterFollowsARenamedColumnAndDropsARuleOnADroppedOne()
+    {
+        var people = ArtistDraft() with
+        {
+            Columns =
+            [
+                .. ArtistDraft().Columns,
+                new DraftColumn("note", "note", "TEXT", true, false, false, string.Empty, null, null, null),
+            ],
+        };
+        var designer = new FakeTableDesigner(people);
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        await _tab.ApplyFilterAsync(new TableFilter(
+            FilterCombinator.And,
+            [
+                new FilterRule("name", FilterOperator.IsNotNull, null),
+                new FilterRule("note", FilterOperator.IsNull, null),
+            ],
+            null));
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+        design.RemoveColumn(design.Columns[2]);
+
+        Assert.True(await design.SaveAsync(TestContext.Current.CancellationToken));
+
+        var rule = Assert.Single(_tab.Filter!.Rules);
+        Assert.Equal("title", rule.Column);
+        Assert.Equal(1, _view.FiltersFollowed);
+    }
+
     private static TableDraft ArtistDraft() => new(
         null,
         "Artist",

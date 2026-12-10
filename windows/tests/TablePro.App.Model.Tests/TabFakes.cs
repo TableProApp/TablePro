@@ -717,6 +717,10 @@ internal sealed class FakeTableView : ITableTabView
         return Task.FromResult(RowsAnswer);
     }
 
+    public int FiltersFollowed { get; private set; }
+
+    public void ShowFilterFollowed() => FiltersFollowed++;
+
     // The page each pager update drew.
     public List<TablePage> Pagers { get; } = [];
 
