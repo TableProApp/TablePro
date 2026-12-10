@@ -24,6 +24,8 @@ struct StagedTriggerChangesTests {
         #expect(StagedTriggerChanges.name(in: "CREATE DEFINER='root'@'localhost' TRIGGER audit BEFORE INSERT ON t", databaseType: .mysql) == "audit")
         #expect(StagedTriggerChanges.name(in: "CREATE DEFINER = `root`@`%` TRIGGER audit BEFORE INSERT ON t", databaseType: .mysql) == "audit")
         #expect(StagedTriggerChanges.name(in: "CREATE TRIGGER \"a\"\"b\" AFTER UPDATE ON t", databaseType: .postgresql) == "a\"b")
+        #expect(StagedTriggerChanges.name(in: "CREATE TRIGGER [a]] b] ON dbo.orders AFTER INSERT AS SELECT 1", databaseType: .mssql) == "a] b")
+        #expect(StagedTriggerChanges.name(in: "CREATE TRIGGER [dbo].[a]].b] ON dbo.orders AFTER INSERT AS SELECT 1", databaseType: .mssql) == "a].b")
         #expect(TriggerStatementShape.timing(in: function) == "AFTER")
         #expect(TriggerStatementShape.events(in: "CREATE TRIGGER t BEFORE INSERT OR UPDATE ON x") == "INSERT, UPDATE")
         let sqlServer = "CREATE OR ALTER TRIGGER [dbo].[trg] ON [dbo].[orders] AFTER INSERT, UPDATE AS BEGIN SET NOCOUNT ON; END"

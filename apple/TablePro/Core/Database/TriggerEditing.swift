@@ -187,7 +187,13 @@ enum TriggerStatementShape {
                 let close: Character = char == "[" ? "]" : char
                 current.append(char)
                 index += 1
-                while index < iterator.count, iterator[index] != close {
+                // A doubled closing quote is one quote of the name: [a]] b] is "a] b".
+                while index < iterator.count {
+                    if iterator[index] == close {
+                        guard index + 1 < iterator.count, iterator[index + 1] == close else { break }
+                        current.append(close)
+                        index += 1
+                    }
                     current.append(iterator[index])
                     index += 1
                 }
@@ -212,10 +218,21 @@ enum TriggerStatementShape {
         var parts: [String] = []
         var current = ""
         var quote: Character?
-        for char in token {
+        let chars = Array(token)
+        var index = 0
+        while index < chars.count {
+            let char = chars[index]
+            index += 1
             if let open = quote {
                 current.append(char)
-                if char == (open == "[" ? "]" : open) { quote = nil }
+                let close: Character = open == "[" ? "]" : open
+                guard char == close else { continue }
+                if index < chars.count, chars[index] == close {
+                    current.append(close)
+                    index += 1
+                } else {
+                    quote = nil
+                }
             } else if char == "\"" || char == "`" || char == "[" {
                 quote = char
                 current.append(char)
