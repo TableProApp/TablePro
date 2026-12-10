@@ -154,7 +154,9 @@ struct DataGridSetValueTests {
 
     @Test("Fill Column is refused on a key column and offered on the others")
     func fillRefusesKeyColumns() throws {
-        let grid = Fixture.grid()
+        var configuration = CommandGrid.editable()
+        configuration.primaryKeyColumns = ["id"]
+        let grid = CommandGrid(Fixture.grid().owner.tableRows, configuration: configuration)
         let id = try #require(grid.model.columns.column(at: Fixture.id))
         let note = try #require(grid.model.columns.column(at: Fixture.note))
         #expect(grid.commands.fillRequest(column: id) == nil)

@@ -106,7 +106,8 @@ internal class ValueViewerWindowController {
             }
     }
 
-    // The hosting view rewrites the window's size limits from its content on every constraint pass, so the floor lives in the content.
+    // The window keeps its own limits: a hosting view sizing a full-size window would add the toolbar's safe area to
+    // the content's minimum, and it rewrites the limits on every constraint pass.
     static func makeWindow<Content: View>(
         identifier: String,
         title: String,
@@ -115,16 +116,10 @@ internal class ValueViewerWindowController {
         toolbar: SecondaryWindowToolbar? = nil,
         @ViewBuilder content: (@escaping () -> Void) -> Content
     ) -> NSWindow {
-        let contentFloor = NSWindow.contentRect(
-            forFrameRect: NSRect(origin: .zero, size: minSize),
-            styleMask: SecondaryWindowShell.styleMask
-        ).size
         // The content's close reaches a window that does not exist yet when the content is built.
         let reference = WeakWindowReference()
-        let host = NSHostingView(
-            rootView: content { reference.window?.close() }
-                .frame(minWidth: contentFloor.width, minHeight: contentFloor.height)
-        )
+        let host = NSHostingView(rootView: content { reference.window?.close() })
+        host.sizingOptions = []
         // The window names itself; SwiftUI's title bridging blanked the subtitle with no navigation subtitle set.
         if #available(macOS 14.0, *) {
             host.sceneBridgingOptions = []

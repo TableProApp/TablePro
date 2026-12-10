@@ -323,6 +323,7 @@ internal final class GeometryFieldPreviewStore: ObservableObject {
 internal extension View {
     // Shows while the map builds, or for a value with nothing to draw.
     func geometryMapWell() -> some View {
-        valueWell(clipsContent: true)
+        themeBackground(.editorBackground, native: Color(nsColor: .textBackgroundColor))
+            .valueWell(clipsContent: true)
     }
 }
