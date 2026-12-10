@@ -275,10 +275,17 @@ public sealed class ScriptLog
             Position = 1,
             Rows = set.Retained,
             TotalRows = set.TotalRows,
-            Truncated = set.Truncation != Truncation.Complete,
+            Truncated = IsCut(set),
             StoppedOnServer = set.Truncation == Truncation.ServerStopped,
             SizeLimit = set.SizeLimit,
         };
+    }
+
+    // The driver's limit, or the run's own across the script, cut the set short of the rows the statement returned.
+    public static bool IsCut(ScriptEntry.ResultSet set)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        return set.Truncation != Truncation.Complete || set.RunLimit is not null || set.SizeLimit is not null;
     }
 
     // The first characters of a statement on one line, to tell the list's lines apart.

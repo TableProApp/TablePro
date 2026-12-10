@@ -125,6 +125,21 @@ public sealed class ScriptLogTests
         Assert.Equal(1, log.FirstToShow);
     }
 
+    // The driver read every row, and the script's own budget kept none of them.
+    [Fact]
+    public void ASetTheRunsLimitCutIsCut()
+    {
+        var log = new ScriptLog(Text, Batches, []);
+        log.Apply(
+            FakeScriptRun.Batch(0, BatchVerdict.Completed, new ScriptEntry.ResultSet(0, 0, 1, Truncation.Complete, 100_000, null)),
+            out _);
+
+        var result = ScriptLog.Result(log.Lines[0], [new ResultColumn("one", "INTEGER", ValueKind.Integer)]);
+
+        Assert.True(result.Truncated);
+        Assert.False(ScriptLog.IsCut(FakeScriptRun.Rows(1, 3)));
+    }
+
     [Fact]
     public void NothingIsHeldBeforeAnyRowsCome()
     {

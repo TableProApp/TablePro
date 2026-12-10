@@ -822,9 +822,9 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         return line.Entry switch
         {
             ScriptEntry.ResultSet when line.Released => Strings.Get("ScriptLineReleased"),
-            ScriptEntry.ResultSet { Truncation: not Truncation.Complete, TotalRows: { } total } =>
+            ScriptEntry.ResultSet { TotalRows: { } total } set when ScriptLog.IsCut(set) =>
                 Strings.Plural("ScriptLineRows", total, total, milliseconds),
-            ScriptEntry.ResultSet { Truncation: not Truncation.Complete } set =>
+            ScriptEntry.ResultSet set when ScriptLog.IsCut(set) =>
                 Strings.Plural("ScriptLineRowsMore", set.Retained, set.Retained, milliseconds),
             ScriptEntry.ResultSet set => Strings.Plural("ScriptLineRows", set.Retained, set.Retained, milliseconds),
             ScriptEntry.Command { RowsAffected: { } affected } =>
