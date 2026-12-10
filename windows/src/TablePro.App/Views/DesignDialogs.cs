@@ -333,7 +333,7 @@ internal static class DesignDialogs
         // The pairs follow the table whose columns were read last; another table typed or picked holds the form until
         // its columns are read, so a key never pairs one table's name with another's columns.
         var loading = false;
-        string? readFor = null;
+        (string? Schema, string Table)? readFor = null;
 
         string? Schema() => abilities.ReferencesOtherSchemas && schema.Text.Trim().Length > 0 ? schema.Text.Trim() : design.Schema;
 
@@ -446,6 +446,7 @@ internal static class DesignDialogs
         {
             var read = ++reading;
             var target = Target();
+            var schemaRead = Schema();
             loading = true;
             Check();
             IReadOnlyList<string> found = target.Length == 0
@@ -459,7 +460,7 @@ internal static class DesignDialogs
             }
 
             loading = false;
-            readFor = target;
+            readFor = (schemaRead, target);
             referenced = found;
             foreach (var column in chosen.Keys.ToList())
             {
@@ -500,6 +501,8 @@ internal static class DesignDialogs
         name.TextChanged += (_, _) => Check();
         schema.LostFocus += async (_, _) =>
         {
+            loading = true;
+            Check();
             await ReadTablesAsync().ConfigureAwait(true);
             await ReadColumnsAsync().ConfigureAwait(true);
         };
@@ -508,7 +511,7 @@ internal static class DesignDialogs
         // A name typed and not submitted is read now, and the form waits for it.
         dialog.PrimaryButtonClick += (sender, args) =>
         {
-            if (!string.Equals(Target(), readFor, StringComparison.Ordinal))
+            if (readFor != (Schema(), Target()))
             {
                 args.Cancel = true;
                 _ = ReadColumnsAsync();

@@ -882,6 +882,12 @@ public sealed class TableDesign : IDisposable
                     await after().ConfigureAwait(true);
                 }
             }
+
+            // A change that may have landed in part leaves the rows on columns that may be gone, so they are read too.
+            if (outcome is TableSaveOutcome.Unknown && !IsNewTable && !_disposed && AfterSave is { } unsure)
+            {
+                await unsure().ConfigureAwait(true);
+            }
         }
         catch (ObjectDisposedException)
         {

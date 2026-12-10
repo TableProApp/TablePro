@@ -185,6 +185,9 @@ public sealed class TableTab : IWorkspaceTab
     private Task? _closing;
     private ITabRun? _run;
     private GridSort _sort = GridSort.None;
+
+    // The page read in flight, which a structure save waits for before it reads the rows again.
+    private Task _loading = Task.CompletedTask;
     private GridSort _shownSort = GridSort.None;
 
     // The filter the rows shown were read with, which a refused filter goes back to.
@@ -383,6 +386,12 @@ public sealed class TableTab : IWorkspaceTab
         _structureSaved = true;
         try
         {
+            // A page read that started before the change would make the refresh wait its turn and be dropped.
+            await _loading.ConfigureAwait(true);
+            // The sort names a column by its place, which a dropped or added column moves.
+            _sort = GridSort.None;
+            _shownSort = GridSort.None;
+            _results.Sort = GridSort.None;
             _structure.MarkStale();
             await RefreshAsync().ConfigureAwait(true);
         }
@@ -1183,7 +1192,9 @@ public sealed class TableTab : IWorkspaceTab
                 ForgetResumes();
             }
 
-            await _work.RunAsync(token => LoadPageAsync(offset, recount, token)).ConfigureAwait(true);
+            var loading = _work.RunAsync(token => LoadPageAsync(offset, recount, token));
+            _loading = loading;
+            await loading.ConfigureAwait(true);
         }
     }
 

@@ -215,6 +215,40 @@ public sealed class TableTabEditingTests
         Assert.True(_tab.CanEdit);
     }
 
+    [Fact]
+    public async Task AStructureSaveReadsTheRowsWithoutTheSortItsColumnsMayHaveMoved()
+    {
+        var designer = new FakeTableDesigner(ArtistDraft());
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        await _tab.SortAsync(new GridSort(1, SortDirection.Descending));
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+
+        Assert.True(await design.SaveAsync(TestContext.Current.CancellationToken));
+
+        Assert.NotNull(_session.Queries[^2].Sort);
+        Assert.Null(_session.Queries[^1].Sort);
+    }
+
+    [Fact]
+    public async Task AStructureSaveThatMayHaveLandedInPartReadsTheRowsAgain()
+    {
+        var designer = new FakeTableDesigner(ArtistDraft())
+        {
+            Outcome = new TableSaveOutcome.Unknown(new CoreError("driver.connection_lost", ["driver.connection_lost"], "lost", null, null)),
+        };
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+
+        Assert.False(await design.SaveAsync(TestContext.Current.CancellationToken));
+
+        Assert.True(design.SaveWaits);
+        Assert.Equal(2, _session.Queries.Count);
+    }
+
     private static TableDraft ArtistDraft() => new(
         null,
         "Artist",
