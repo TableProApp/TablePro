@@ -543,7 +543,7 @@ struct TeradataUnreadableColumnTests {
         }
         #expect(name == "amount")
         #expect(typeCode == 605)
-        #expect(error.description.contains("\"amount\""))
+        #expect(error.description.contains("“amount”"))
         #expect(error.description.contains("NUMBER"))
         #expect(error.description.contains("CAST it to DECIMAL or VARCHAR"))
     }
@@ -551,7 +551,7 @@ struct TeradataUnreadableColumnTests {
     @Test("Another unreadable type names itself and says to cast it to VARCHAR")
     func periodColumn() throws {
         let error = try #require(Self.decodingError(type: 833, name: "span"))
-        #expect(error.description.contains("\"span\""))
+        #expect(error.description.contains("“span”"))
         #expect(error.description.contains("PERIOD(DATE)"))
         #expect(error.description.contains("CAST it to VARCHAR"))
         #expect(!error.description.contains("DECIMAL"))

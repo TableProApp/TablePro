@@ -22,7 +22,7 @@ final class LinkedFolderCommitUITests: UITestCase {
 
         let sheet = window.sheets.firstMatch
         XCTAssertTrue(sheet.waitToExist(timeout: 15), "Commit… opens the commit sheet")
-        let message = sheet.textViews.firstMatch
+        let message = sheet.descendants(matching: .any).matching(identifier: "linked-commit-message").firstMatch
         XCTAssertTrue(waitUntilHittable(message, timeout: 15), "The sheet takes a commit message")
         message.click()
         message.typeText("Update the report")

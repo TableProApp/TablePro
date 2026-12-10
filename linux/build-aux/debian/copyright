@@ -7793,7 +7793,7 @@ License: Apache-2.0 or CC0-1.0 or MIT-0
      party to this document and has no duty or obligation with respect to
      this CC0 or use of the Work.
 
-Files: vendor/ecdsa-0.17.0/*
+Files: vendor/ecdsa-0.17.1/*
  vendor/ed25519-3.0.0/*
  vendor/rfc6979-0.6.0/*
 Copyright: 2018-2022 RustCrypto Developers
@@ -7949,7 +7949,7 @@ License: Apache-2.0 or Expat
 
 Files: vendor/elliptic-curve-0.14.3/*
  vendor/p256-0.14.0/*
- vendor/p521-0.14.0/*
+ vendor/p521-0.14.1/*
  vendor/password-hash-0.6.1/*
 Copyright: 2020-2026 RustCrypto Developers
 License: Apache-2.0 or Expat
@@ -18871,9 +18871,9 @@ License: Apache-2.0 or Expat
  IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
  CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-Files: vendor/serde-1.0.229/*
- vendor/serde_core-1.0.229/*
- vendor/serde_derive-1.0.229/*
+Files: vendor/serde-1.0.230/*
+ vendor/serde_core-1.0.230/*
+ vendor/serde_derive-1.0.230/*
  vendor/serde_derive_internals-0.29.1/*
  vendor/serde_derive_internals-0.30.0/*
 Copyright: Erick Tryzelaar <erick.tryzelaar@gmail.com>

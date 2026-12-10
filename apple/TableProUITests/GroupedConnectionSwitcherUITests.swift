@@ -45,12 +45,8 @@ final class GroupedConnectionSwitcherUITests: UITestCase {
         XCTAssertEqual(mainWindowCount(in: app), 1, "Switching connection must not open a window")
     }
 
-    // Matched on the placeholder: every NativeSearchField publishes the same default identifier,
-    // and the object browser's filter field is always on screen.
     private func connectionSearchField(in app: XCUIApplication) -> XCUIElement {
-        app.searchFields.matching(
-            NSPredicate(format: "placeholderValue BEGINSWITH[c] %@", "Search connections")
-        ).firstMatch
+        app.searchFields["connection-switcher-search"].firstMatch
     }
 
     private func mainWindowCount(in app: XCUIApplication) -> Int {

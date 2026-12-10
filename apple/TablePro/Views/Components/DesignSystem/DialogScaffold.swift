@@ -52,6 +52,7 @@ struct DialogFooterKeys: Equatable {
 struct DialogScaffold<Content: View, Auxiliary: View, Actions: View>: View {
     private let title: String
     private let lead: String?
+    private let fillsHeight: Bool
     private let content: Content
     private let auxiliary: Auxiliary
     private let actions: Actions
@@ -59,12 +60,14 @@ struct DialogScaffold<Content: View, Auxiliary: View, Actions: View>: View {
     init(
         _ title: String,
         lead: String? = nil,
+        fillsHeight: Bool = true,
         @ViewBuilder content: () -> Content,
         @ViewBuilder auxiliary: () -> Auxiliary,
         @ViewBuilder actions: () -> Actions
     ) {
         self.title = title
         self.lead = lead
+        self.fillsHeight = fillsHeight
         self.content = content()
         self.auxiliary = auxiliary()
         self.actions = actions()
@@ -84,10 +87,11 @@ struct DialogScaffold<Content: View, Auxiliary: View, Actions: View>: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            // A fitted sheet keeps the height it opened at when its content shrinks, so the content reads from the top.
+            // A fitted sheet keeps the height it opened at when its content shrinks, so the content reads from the top. A root
+            // a decision window sizes from its own measure does not fill: it would measure as tall as any proposal (#2930).
             content
                 .padding(.vertical)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .topLeading)
             DialogFooter {
                 auxiliary
             } actions: {
@@ -102,10 +106,13 @@ extension DialogScaffold where Auxiliary == EmptyView {
     init(
         _ title: String,
         lead: String? = nil,
+        fillsHeight: Bool = true,
         @ViewBuilder content: () -> Content,
         @ViewBuilder actions: () -> Actions
     ) {
-        self.init(title, lead: lead, content: content, auxiliary: { EmptyView() }, actions: actions)
+        self.init(
+            title, lead: lead, fillsHeight: fillsHeight, content: content, auxiliary: { EmptyView() }, actions: actions
+        )
     }
 }
 
