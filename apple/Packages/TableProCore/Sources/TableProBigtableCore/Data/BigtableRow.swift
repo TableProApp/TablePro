@@ -19,7 +19,7 @@ public struct BigtableColumn: Hashable, Sendable, Comparable {
     public init(name: String) throws {
         guard let colon = name.unicodeScalars.firstIndex(of: ":"), colon != name.startIndex else {
             throw BigtableError.configuration(String(
-                format: String(localized: "\"%@\" is not a column. Name it as family:qualifier."), name
+                format: String(localized: "“%@” is not a column. Name it as family:qualifier."), name
             ))
         }
         self.family = String(name.unicodeScalars[..<colon])

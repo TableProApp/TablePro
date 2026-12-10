@@ -285,7 +285,7 @@ nonisolated extension ClickHousePluginDriver {
         let result = try await execute(query: sql)
         guard let row = result.rows.first else {
             throw ClickHouseError(message: String(
-                format: String(localized: "ClickHouse returned no definition for view '%@'."), view))
+                format: String(localized: "ClickHouse returned no definition for view “%@”."), view))
         }
 
         if row[safe: 0]?.asText == "MaterializedView" {
@@ -295,7 +295,7 @@ nonisolated extension ClickHousePluginDriver {
         guard let body = row[safe: 1]?.asText,
               !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ClickHouseError(message: String(
-                format: String(localized: "ClickHouse returned no definition for view '%@'."), view))
+                format: String(localized: "ClickHouse returned no definition for view “%@”."), view))
         }
         /// `as_select` is the view's `SELECT` alone, so it needs the header a dump replays. Written
         /// bare it made the restore run a query and create no view.

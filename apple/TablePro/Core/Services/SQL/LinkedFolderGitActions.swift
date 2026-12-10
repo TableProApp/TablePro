@@ -112,8 +112,8 @@ internal final class LinkedFolderGitActions: ObservableObject {
         start(
             .pull,
             in: folder,
-            announcing: String(format: String(localized: "Pulled \"%@\""), folder.name),
-            failureTitle: String(format: String(localized: "Couldn't Pull \"%@\""), folder.name)
+            announcing: String(format: String(localized: "Pulled “%@”"), folder.name),
+            failureTitle: String(format: String(localized: "Couldn't Pull “%@”"), folder.name)
         ) {
             try await self.pull(in: $0)
         }
@@ -123,8 +123,8 @@ internal final class LinkedFolderGitActions: ObservableObject {
         start(
             .push,
             in: folder,
-            announcing: String(format: String(localized: "Pushed \"%@\""), folder.name),
-            failureTitle: String(format: String(localized: "Couldn't Push \"%@\""), folder.name)
+            announcing: String(format: String(localized: "Pushed “%@”"), folder.name),
+            failureTitle: String(format: String(localized: "Couldn't Push “%@”"), folder.name)
         ) {
             try await self.push(in: $0)
         }

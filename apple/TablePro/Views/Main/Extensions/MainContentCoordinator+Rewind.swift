@@ -68,7 +68,7 @@ extension MainContentCoordinator {
                 AlertHelper.showInfoSheet(
                     title: String(localized: "Nothing to Restore"),
                     message: String(
-                        format: String(localized: "No saved changes to '%@' are being kept."),
+                        format: String(localized: "No saved changes to “%@” are being kept."),
                         target.table
                     ),
                     window: contentWindow

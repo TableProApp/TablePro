@@ -191,7 +191,7 @@ final class DatabaseSwitcherViewModel: ObservableObject {
         let request = CreateDatabaseRequest(name: name, values: values)
         let entity = services.pluginManager.containerEntityName(for: databaseType)
         try await services.databaseManager.runContainerOperation(
-            description: String(format: String(localized: "Create %1$@ \"%2$@\""), entity, name),
+            description: String(format: String(localized: "Create %1$@ “%2$@”"), entity, name),
             kind: .schemaMutation,
             scope: scope,
             databaseType: databaseType,

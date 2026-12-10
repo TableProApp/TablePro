@@ -149,7 +149,7 @@ struct EtcdStatementGenerator {
     }
 
     private static func serverOwnedReason(_ column: String) -> String {
-        String(format: String(localized: "'%@' is set by etcd and cannot be edited."), column)
+        String(format: String(localized: "“%@” is set by etcd and cannot be edited."), column)
     }
 
     // MARK: - Helpers

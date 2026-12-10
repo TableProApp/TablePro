@@ -64,7 +64,7 @@ extension ConnectionSignInProvider {
         title: String(localized: "AWS SSO Sign-In Required"),
         message: { fields in
             String(
-                format: String(localized: "The SSO session for profile \"%@\" has expired. Sign in with your browser?"),
+                format: String(localized: "The SSO session for profile “%@” has expired. Sign in with your browser?"),
                 AWSSSOLoginService.signInProfileName(from: fields)
             )
         },

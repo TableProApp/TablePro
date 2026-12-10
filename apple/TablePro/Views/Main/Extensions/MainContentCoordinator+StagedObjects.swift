@@ -94,7 +94,7 @@ extension MainContentCoordinator {
                 let entity = ref.kind == .schema
                     ? PluginManager.shared.schemaEntityName(for: connection.type)
                     : PluginManager.shared.containerEntityName(for: connection.type)
-                return "-- " + String(format: String(localized: "Drop %1$@ \"%2$@\""), entity, ref.name)
+                return "-- " + String(format: String(localized: "Drop %1$@ “%2$@”"), entity, ref.name)
             case .dropType(let ref, let cascade):
                 return driver?.generateDropTypeSQL(type: ref.type, cascade: cascade)
                     ?? "-- " + operation.summary

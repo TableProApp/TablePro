@@ -28,36 +28,36 @@ enum DataWriteError: LocalizedError, Equatable {
             )
         case .statementGenerationFailed(let table):
             return String(
-                format: String(localized: "Could not generate SQL for '%@'."),
+                format: String(localized: "Could not generate SQL for “%@”."),
                 table
             )
         case .objectOperationUnsupported(let object):
             return String(
-                format: String(localized: "This database has no statement for '%@'."),
+                format: String(localized: "This database has no statement for “%@”."),
                 object
             )
         case .rowsNotIdentifiable(let table, let kind):
             switch kind {
             case .update:
                 return String(
-                    format: String(localized: "Cannot save changes to '%@'. Some rows could not be identified."),
+                    format: String(localized: "Cannot save changes to “%@”. Some rows could not be identified."),
                     table
                 )
             case .delete:
                 return String(
-                    format: String(localized: "Cannot delete rows in '%@'. Some rows could not be identified."),
+                    format: String(localized: "Cannot delete rows in “%@”. Some rows could not be identified."),
                     table
                 )
             case .insert:
                 return String(
-                    format: String(localized: "Cannot insert rows into '%@'."),
+                    format: String(localized: "Cannot insert rows into “%@”."),
                     table
                 )
             }
         case .changeRefused(let table, let kind, let reason):
             return String(format: Self.refusalFormat(for: kind), table, reason)
         case .changesNotWritable(let table, let unwritten):
-            let lead = String(format: String(localized: "Cannot save changes to '%@'."), table)
+            let lead = String(format: String(localized: "Cannot save changes to “%@”."), table)
             return ([lead] + unwritten.sentences).joined(separator: " ")
         case .identityNotPreservable(let engine):
             return String(
@@ -67,7 +67,7 @@ enum DataWriteError: LocalizedError, Equatable {
         case .tooManyRowsAffected(let table, let expected, let actual):
             return String(
                 format: String(
-                    localized: "A statement on '%1$@' matched %2$d rows instead of %3$d, so nothing was saved."
+                    localized: "A statement on “%1$@” matched %2$d rows instead of %3$d, so nothing was saved."
                 ),
                 table, actual, expected
             )
@@ -75,7 +75,7 @@ enum DataWriteError: LocalizedError, Equatable {
              .keyNoLongerMatchesOneRow(let table, let expected, let actual):
             return String(
                 format: String(
-                    localized: "A statement on '%1$@' matched %2$d rows instead of %3$d, so nothing was saved."
+                    localized: "A statement on “%1$@” matched %2$d rows instead of %3$d, so nothing was saved."
                 ),
                 table, actual, expected
             )
@@ -83,7 +83,7 @@ enum DataWriteError: LocalizedError, Equatable {
              .tooManyRowsAffectedInSessionTransaction(let table, let expected, let actual):
             return String(
                 format: String(
-                    localized: "A statement on '%1$@' matched %2$d rows instead of %3$d."
+                    localized: "A statement on “%1$@” matched %2$d rows instead of %3$d."
                 ),
                 table, actual, expected
             )
@@ -95,14 +95,14 @@ enum DataWriteError: LocalizedError, Equatable {
         case .tooManyRowsAffected(let table, _, _):
             return String(
                 format: String(
-                    localized: "'%@' has no primary key, so identical rows cannot be told apart. Add a primary key, or edit the rows with a query."
+                    localized: "“%@” has no primary key, so identical rows cannot be told apart. Add a primary key, or edit the rows with a query."
                 ),
                 table
             )
         case .tooManyRowsAffectedUnrecoverable(let table, _, _):
             return String(
                 format: String(
-                    localized: "This engine has no transactions, so the extra rows were already written. '%@' has no primary key, so identical rows cannot be told apart."
+                    localized: "This engine has no transactions, so the extra rows were already written. “%@” has no primary key, so identical rows cannot be told apart."
                 ),
                 table
             )
@@ -146,13 +146,13 @@ enum DataWriteError: LocalizedError, Equatable {
     private static func refusalFormat(for kind: RowWriteKind?) -> String {
         switch kind {
         case .insert:
-            return String(localized: "Cannot save the new row in '%1$@'. %2$@")
+            return String(localized: "Cannot save the new row in “%1$@”. %2$@")
         case .update:
-            return String(localized: "Cannot save the edited row in '%1$@'. %2$@")
+            return String(localized: "Cannot save the edited row in “%1$@”. %2$@")
         case .delete:
-            return String(localized: "Cannot delete the row in '%1$@'. %2$@")
+            return String(localized: "Cannot delete the row in “%1$@”. %2$@")
         case nil:
-            return String(localized: "Cannot save changes to '%1$@'. %2$@")
+            return String(localized: "Cannot save changes to “%1$@”. %2$@")
         }
     }
 }

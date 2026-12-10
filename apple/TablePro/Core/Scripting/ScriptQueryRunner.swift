@@ -198,10 +198,10 @@ internal enum ScriptQueryRunner {
 
     private static func confirmationTitle(client: String?, connection: String) -> String {
         guard let client, !client.isEmpty else {
-            return String(format: String(localized: "A script wants to run a query on \"%@\""), connection)
+            return String(format: String(localized: "A script wants to run a query on “%@”"), connection)
         }
         return String(
-            format: String(localized: "%1$@ wants to run a query on \"%2$@\""),
+            format: String(localized: "%1$@ wants to run a query on “%2$@”"),
             client,
             connection
         )

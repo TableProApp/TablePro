@@ -31,7 +31,7 @@ internal struct FileConflictDiffSheet: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(String(localized: "File Modified Externally"))
                 .font(.headline)
-            Text(String(format: String(localized: "\"%@\" was changed since you opened it. Review the diff and choose how to resolve."), fileName))
+            Text(String(format: String(localized: "“%@” was changed since you opened it. Review the diff and choose how to resolve."), fileName))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if presentation?.showsLineDiff == false {

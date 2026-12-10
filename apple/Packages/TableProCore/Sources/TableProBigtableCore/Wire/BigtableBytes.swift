@@ -30,7 +30,7 @@ public enum BigtableBytes {
     public static func parse(_ text: String) throws -> Data {
         guard text.hasPrefix(base64Prefix) else { return Data(text.utf8) }
         guard let data = Data(base64Encoded: String(text.dropFirst(base64Prefix.count))) else {
-            throw BigtableError.configuration(String(format: String(localized: "\"%@\" is not valid base64."), text))
+            throw BigtableError.configuration(String(format: String(localized: "“%@” is not valid base64."), text))
         }
         return data
     }

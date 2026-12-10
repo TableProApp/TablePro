@@ -69,7 +69,7 @@ struct SchemaEditorSheet: View {
         case .create:
             String(format: String(localized: "New %@"), entityName)
         case .edit(let name):
-            String(format: String(localized: "Edit %1$@ \"%2$@\""), entityName, name)
+            String(format: String(localized: "Edit %1$@ “%2$@”"), entityName, name)
         }
     }
 

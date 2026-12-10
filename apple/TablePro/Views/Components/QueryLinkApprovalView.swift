@@ -30,7 +30,7 @@ internal struct QueryLinkApprovalView: View {
         DialogScaffold(
             String(localized: "Open a Query from a Link?"),
             lead: String(
-                format: String(localized: "A link wants to open this query on \"%@\". It opens in the editor and does not run."),
+                format: String(localized: "A link wants to open this query on “%@”. It opens in the editor and does not run."),
                 connectionName
             )
         ) {

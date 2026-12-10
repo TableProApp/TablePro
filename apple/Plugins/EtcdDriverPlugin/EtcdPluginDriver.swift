@@ -682,7 +682,7 @@ final class EtcdPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             )
         case .targetExists:
             throw EtcdGuardedWriteRefusal(message: String(
-                format: String(localized: "A key named '%@' already exists."),
+                format: String(localized: "A key named “%@” already exists."),
                 EtcdCommandText.text(key) ?? EtcdCommandText.quoted(key)
             ))
         case .sourceChanged:

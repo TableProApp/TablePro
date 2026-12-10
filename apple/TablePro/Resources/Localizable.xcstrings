@@ -548,154 +548,13 @@
         }
       }
     },
-    "'%@' cannot be changed from the grid." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false,
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "« %@ » ne peut pas être modifié depuis la grille."
-          }
-        }
-      }
-    },
-    "'%@' cannot be saved from the grid. SurrealDB ignores it on a relation, so delete the relation and RELATE it again. Otherwise, UPDATE it in the editor." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false,
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "« %@ » ne peut pas être enregistré depuis la grille. SurrealDB l’ignore sur une relation, supprimez donc la relation et exécutez de nouveau RELATE. Sinon, utilisez UPDATE dans l’éditeur."
-          }
-        }
-      }
-    },
-    "'%@' has no primary key, so identical rows cannot be told apart. Add a primary key, or edit the rows with a query." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "« %@ » n’a pas de clé primaire, les lignes identiques ne peuvent donc pas être distinguées. Ajoutez une clé primaire ou modifiez les lignes avec une requête."
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "'%@'에 기본 키가 없어 동일한 행을 구분할 수 없습니다. 기본 키를 추가하거나 쿼리로 행을 편집하십시오."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "'%@' birincil anahtara sahip değil, bu yüzden aynı satırlar birbirinden ayırt edilemiyor. Bir birincil anahtar ekleyin veya satırları bir sorguyla düzenleyin."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "'%@' không có khoá chính nên không thể phân biệt các dòng giống nhau. Hãy thêm khoá chính, hoặc sửa các dòng bằng truy vấn."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "'%@' 没有主键，因此无法区分完全相同的行。请添加主键，或用查询编辑这些行。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "'%@' 沒有主鍵，因此無法區分完全相同的列。請新增主鍵，或用查詢編輯這些列。"
-          }
-        }
-      }
-    },
     "'%@' has no primary key, so the row is found by matching every column. Another client may have changed it, or a value in it cannot be compared. Your edit is still here." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "« %@ » n’a pas de clé primaire, la ligne est donc retrouvée en comparant chaque colonne. Un autre client l’a peut-être modifiée, ou l’une de ses valeurs ne peut pas être comparée. Votre modification est conservée."
-          }
-        }
-      }
-    },
-    "'%@' is a field of a nested array. Edit the array in '%@' instead." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false,
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "« %@ » est un champ d’un tableau imbriqué. Modifiez plutôt le tableau dans « %@ »."
-          }
-        }
-      }
-    },
-    "'%@' is a field of an array of objects in this document. Change it with a query." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "'%@' is document metadata and cannot be edited." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false,
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "« %@ » fait partie des métadonnées du document et ne peut pas être modifié."
-          }
-        }
-      }
-    },
-    "'%@' is not a Cloudflare D1 database name or UUID" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "'%@' is not a process id on this engine. Take one from get_server_dashboard." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "« %@ » n’est pas un identifiant de processus sur ce moteur. Utilisez-en un fourni par get_server_dashboard."
-          }
-        }
-      }
-    },
-    "'%@' is not a valid key: a key is 1 to 250 bytes with no spaces or control characters" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "'%@' is not a valid number here" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "'%@' is not a valid regular expression" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "'%@' is not a valid regular expression." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false,
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "« %@ » n’est pas une expression régulière valide."
-          }
-        }
-      }
-    },
-    "'%@' is set by etcd and cannot be edited." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false,
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "« %@ » est défini par etcd et ne peut pas être modifié."
           }
         }
       }
@@ -741,6 +600,7 @@
       }
     },
     "\"%@\"" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -833,6 +693,30 @@
         }
       }
     },
+    "“%@” cannot be changed from the grid." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » ne peut pas être modifié depuis la grille."
+          }
+        }
+      }
+    },
+    "“%@” cannot be saved from the grid. SurrealDB ignores it on a relation, so delete the relation and RELATE it again. Otherwise, UPDATE it in the editor." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » ne peut pas être enregistré depuis la grille. SurrealDB l’ignore sur une relation, supprimez donc la relation et exécutez de nouveau RELATE. Sinon, utilisez UPDATE dans l’éditeur."
+          }
+        }
+      }
+    },
     "“%@” changed after you deleted it" : {
 
     },
@@ -879,14 +763,70 @@
     "“%@” changed since you last synced" : {
 
     },
+    "“%@” has no primary key, so identical rows cannot be told apart. Add a primary key, or edit the rows with a query." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » n’a pas de clé primaire, les lignes identiques ne peuvent donc pas être distinguées. Ajoutez une clé primaire ou modifiez les lignes avec une requête."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”에 기본 키가 없어 동일한 행을 구분할 수 없습니다. 기본 키를 추가하거나 쿼리로 행을 편집하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” birincil anahtara sahip değil, bu yüzden aynı satırlar birbirinden ayırt edilemiyor. Bir birincil anahtar ekleyin veya satırları bir sorguyla düzenleyin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” không có khoá chính nên không thể phân biệt các dòng giống nhau. Hãy thêm khoá chính, hoặc sửa các dòng bằng truy vấn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 没有主键，因此无法区分完全相同的行。请添加主键，或用查询编辑这些行。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 沒有主鍵，因此無法區分完全相同的列。請新增主鍵，或用查詢編輯這些列。"
+          }
+        }
+      }
+    },
     "“%@” holds no file to import." : {
 
     },
-    "\"%@\" is a name the database keeps for itself. Choose another name." : {
+    "“%@” is a field of a nested array. Edit the array in “%@” instead." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » est un champ d’un tableau imbriqué. Modifiez plutôt le tableau dans « %@ »."
+          }
+        }
+      }
+    },
+    "“%@” is a field of an array of objects in this document. Change it with a query." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "\"%@\" is a reserved theme identifier." : {
+    "“%@” is a name the database keeps for itself. Choose another name." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "“%@” is a reserved theme identifier." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -902,7 +842,7 @@
     "“%@” is already validated." : {
 
     },
-    "\"%@\" is an attached database. Change its tables' structure from a connection that opens it." : {
+    "“%@” is an attached database. Change its tables' structure from a connection that opens it." : {
 
     },
     "“%@” Is Approved" : {
@@ -921,7 +861,7 @@
         }
       }
     },
-    "\"%@\" is declared as two different types" : {
+    "“%@” is declared as two different types" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -933,7 +873,19 @@
         }
       }
     },
-    "\"%@\" is in the list more than once." : {
+    "“%@” is document metadata and cannot be edited." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » fait partie des métadonnées du document et ne peut pas être modifié."
+          }
+        }
+      }
+    },
+    "“%@” is in the list more than once." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -958,26 +910,30 @@
         }
       }
     },
-    "\"%@\" is not a Bigtable instance ID." : {
+    "“%@” is not a Bigtable instance ID." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "\"%@\" is not a Bigtable table ID." : {
+    "“%@” is not a Bigtable table ID." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "\"%@\" is not a collection path." : {
+    "“%@” is not a Cloudflare D1 database name or UUID" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "\"%@\" is not a column. Name it as family:qualifier." : {
+    "“%@” is not a collection path." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "“%@” is not a column. Name it as family:qualifier." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
     "“%@” is not a constraint any more." : {
 
     },
-    "\"%@\" is not a DynamoDB action this editor runs" : {
+    "“%@” is not a DynamoDB action this editor runs" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -989,7 +945,7 @@
         }
       }
     },
-    "\"%@\" is not a DynamoDB number" : {
+    "“%@” is not a DynamoDB number" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -1004,7 +960,7 @@
     "“%@” is not a field any more." : {
 
     },
-    "\"%@\" is not a file." : {
+    "“%@” is not a file." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -1016,7 +972,7 @@
         }
       }
     },
-    "\"%@\" is not a full path." : {
+    "“%@” is not a full path." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -1028,7 +984,7 @@
         }
       }
     },
-    "\"%@\" is not a Google Cloud project ID." : {
+    "“%@” is not a Google Cloud project ID." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -1039,6 +995,7 @@
 
     },
     "\"%@\" is not a library." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -1048,30 +1005,40 @@
         }
       }
     },
-    "\"%@\" is not a number." : {
+    "“%@” is not a number." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "\"%@\" is not a Realtime Database URL. It looks like https://<name>.firebaseio.com or https://<name>.<region>.firebasedatabase.app." : {
+    "“%@” is not a process id on this engine. Take one from get_server_dashboard." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » n’est pas un identifiant de processus sur ce moteur. Utilisez-en un fourni par get_server_dashboard."
+          }
+        }
+      }
+    },
+    "“%@” is not a Realtime Database URL. It looks like https://<name>.firebaseio.com or https://<name>.<region>.firebasedatabase.app." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "\"%@\" is not a Redshift cluster or Serverless workgroup endpoint." : {
+    "“%@” is not a Redshift cluster or Serverless workgroup endpoint." : {
 
     },
-    "\"%@\" is not a row limit. Use a whole number above 0." : {
+    "“%@” is not a row limit. Use a whole number above 0." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "\"%@\" is not a Snowflake account. Enter an identifier such as myorg-myaccount or xy12345.us-east-2.aws." : {
+    "“%@” is not a Snowflake account. Enter an identifier such as myorg-myaccount or xy12345.us-east-2.aws." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "\"%@\" is not a TextMate theme." : {
+    "“%@” is not a TextMate theme." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "\"%@\" is not a URL. Enter an endpoint such as http://localhost:8000." : {
+    "“%@” is not a URL. Enter an endpoint such as http://localhost:8000." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -1089,11 +1056,11 @@
     "“%@” is not a usable Protobuf schema." : {
 
     },
-    "\"%@\" is not a valid %@. Example: %@" : {
+    "“%@” is not a valid %@. Example: %@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "\"%@\" is not a valid AWS region." : {
+    "“%@” is not a valid AWS region." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -1103,11 +1070,11 @@
         }
       }
     },
-    "\"%@\" is not a valid color. Use #RRGGBB or #RRGGBBAA." : {
+    "“%@” is not a valid color. Use #RRGGBB or #RRGGBBAA." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "\"%@\" is not a valid entry point name." : {
+    "“%@” is not a valid entry point name." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -1119,15 +1086,23 @@
         }
       }
     },
-    "\"%@\" is not a valid key. Keys cannot be empty or contain . # $ [ ] or /." : {
+    "“%@” is not a valid key: a key is 1 to 250 bytes with no spaces or control characters" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "\"%@\" is not a valid path." : {
+    "“%@” is not a valid key. Keys cannot be empty or contain . # $ [ ] or /." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "\"%@\" is not a valid RDS endpoint. Use the form host or host:port." : {
+    "“%@” is not a valid number here" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "“%@” is not a valid path." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "“%@” is not a valid RDS endpoint. Use the form host or host:port." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -1139,15 +1114,31 @@
         }
       }
     },
-    "\"%@\" is not a valid theme identifier." : {
+    "“%@” is not a valid regular expression" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "\"%@\" is not an app profile ID." : {
+    "“%@” is not a valid regular expression." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » n’est pas une expression régulière valide."
+          }
+        }
+      }
+    },
+    "“%@” is not a valid theme identifier." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "\"%@\" is not an AWS region" : {
+    "“%@” is not an app profile ID." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "“%@” is not an AWS region" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -1159,7 +1150,7 @@
         }
       }
     },
-    "\"%@\" is not true or false" : {
+    "“%@” is not true or false" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -1171,13 +1162,25 @@
         }
       }
     },
-    "\"%@\" is not true or false." : {
+    "“%@” is not true or false." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "\"%@\" is not valid base64." : {
+    "“%@” is not valid base64." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "“%@” is set by etcd and cannot be edited." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » est défini par etcd et ne peut pas être modifié."
+          }
+        }
+      }
     },
     "“%@” is signed out. Enter your recovery key so TablePro can change your keys, and the removed device can't read anything new." : {
 
@@ -1255,7 +1258,7 @@
     "“%@” Removed" : {
 
     },
-    "\"%@\" was changed since you opened it. Review the diff and choose how to resolve." : {
+    "“%@” was changed since you opened it. Review the diff and choose how to resolve." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -1266,25 +1269,25 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" 항목이 열린 후 변경되었습니다. 차이점을 검토하고 해결 방법을 선택하십시오."
+            "value" : "“%@” 항목이 열린 후 변경되었습니다. 차이점을 검토하고 해결 방법을 선택하십시오."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" siz açtıktan sonra değiştirildi. Farkları inceleyin ve nasıl çözeceğinizi seçin."
+            "value" : "“%@” siz açtıktan sonra değiştirildi. Farkları inceleyin ve nasıl çözeceğinizi seçin."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" đã thay đổi kể từ khi bạn mở. Xem lại phần khác biệt và chọn cách xử lý."
+            "value" : "“%@” đã thay đổi kể từ khi bạn mở. Xem lại phần khác biệt và chọn cách xử lý."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\"在您打开后已被更改。请查看差异并选择处理方式。"
+            "value" : "“%@”在您打开后已被更改。请查看差异并选择处理方式。"
           }
         },
         "zh-Hant" : {
@@ -1342,6 +1345,7 @@
 
     },
     "\"%@\" was deleted or moved." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -1382,6 +1386,7 @@
       }
     },
     "\"%@\" was modified on disk." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -1465,6 +1470,7 @@
 
     },
     "\"%@\" will be moved to Trash. You can recover it from there." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -1505,6 +1511,7 @@
       }
     },
     "\"%@\" will be permanently deleted." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -1585,6 +1592,7 @@
       }
     },
     "\"%@\" will be removed from the sidebar. Files on disk will not be deleted." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -1625,6 +1633,7 @@
       }
     },
     "\"%@\" will be removed from your system. This action cannot be undone." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -1790,7 +1799,7 @@
         }
       }
     },
-    "\"%1$@\" is not a valid %2$@ value." : {
+    "“%1$@” is not a valid %2$@ value." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -4673,6 +4682,7 @@
       }
     },
     "%@ is already used by \"%@\" in %@. Reassigning removes it from that action." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6791,6 +6801,7 @@
       }
     },
     "%@ wants to access '%@' (%@)." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9500,7 +9511,7 @@
     "%1$@ transactions old, past the %2$@ at which autovacuum forces a freeze. %3$@ remain before wraparound." : {
 
     },
-    "%1$@ wants to run a query on \"%2$@\"" : {
+    "%1$@ wants to run a query on “%2$@”" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -9510,7 +9521,7 @@
         }
       }
     },
-    "%1$@ wants to run this on '%2$@'." : {
+    "%1$@ wants to run this on “%2$@”." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -19561,7 +19572,7 @@
         }
       }
     },
-    "A built-in plugin \"%@\" already provides this bundle ID" : {
+    "A built-in plugin “%@” already provides this bundle ID" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -19572,25 +19583,25 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "기본 제공 플러그인 \"%@\"에서 이미 이 번들 ID를 제공합니다"
+            "value" : "기본 제공 플러그인 “%@”에서 이미 이 번들 ID를 제공합니다"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A built-giriş plugin \"%@\" already provides this bundle ID"
+            "value" : "A built-giriş plugin “%@” already provides this bundle ID"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Plugin tích hợp \"%@\" đã cung cấp bundle ID này"
+            "value" : "Plugin tích hợp “%@” đã cung cấp bundle ID này"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "内置插件 \"%@\" 已提供此 bundle ID"
+            "value" : "内置插件 “%@” 已提供此 bundle ID"
           }
         },
         "zh-Hant" : {
@@ -20665,7 +20676,7 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "A key named '%@' already exists." : {
+    "A key named “%@” already exists." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -20718,7 +20729,7 @@
     "A larger text, JSON or binary value stays on the server until you open, copy or export it. The grid shows the start of a text value. Applies to tables with a primary key." : {
 
     },
-    "A link wants to open this query on \"%@\". It opens in the editor and does not run." : {
+    "A link wants to open this query on “%@”. It opens in the editor and does not run." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -21855,7 +21866,7 @@
         }
       }
     },
-    "A script wants to run a query on \"%@\"" : {
+    "A script wants to run a query on “%@”" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -22409,7 +22420,7 @@
     "A statement may have moved this connection to another database. Pass database." : {
 
     },
-    "A statement on '%1$@' matched %2$d rows instead of %3$d, so nothing was saved." : {
+    "A statement on “%1$@” matched %2$d rows instead of %3$d, so nothing was saved." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -22420,36 +22431,36 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%1$@'의 명령문이 %3$d개가 아니라 %2$d개 행과 일치하여 아무것도 저장되지 않았습니다."
+            "value" : "“%1$@”의 명령문이 %3$d개가 아니라 %2$d개 행과 일치하여 아무것도 저장되지 않았습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%1$@' üzerindeki bir ifade %3$d yerine %2$d satırla eşleşti, bu yüzden hiçbir şey kaydedilmedi."
+            "value" : "“%1$@” üzerindeki bir ifade %3$d yerine %2$d satırla eşleşti, bu yüzden hiçbir şey kaydedilmedi."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Một câu lệnh trên '%1$@' khớp %2$d dòng thay vì %3$d, nên không có gì được lưu."
+            "value" : "Một câu lệnh trên “%1$@” khớp %2$d dòng thay vì %3$d, nên không có gì được lưu."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%1$@' 上的语句匹配了 %2$d 行而不是 %3$d 行，因此未保存任何内容。"
+            "value" : "“%1$@” 上的语句匹配了 %2$d 行而不是 %3$d 行，因此未保存任何内容。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%1$@' 上的陳述式符合 %2$d 列而不是 %3$d 列，因此未儲存任何內容。"
+            "value" : "“%1$@” 上的陳述式符合 %2$d 列而不是 %3$d 列，因此未儲存任何內容。"
           }
         }
       }
     },
-    "A statement on '%1$@' matched %2$d rows instead of %3$d." : {
+    "A statement on “%1$@” matched %2$d rows instead of %3$d." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -22460,31 +22471,31 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%1$@'의 명령문이 %3$d개가 아니라 %2$d개 행과 일치했습니다."
+            "value" : "“%1$@”의 명령문이 %3$d개가 아니라 %2$d개 행과 일치했습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%1$@' üzerindeki bir ifade %3$d yerine %2$d satırla eşleşti."
+            "value" : "“%1$@” üzerindeki bir ifade %3$d yerine %2$d satırla eşleşti."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Một câu lệnh trên '%1$@' khớp %2$d dòng thay vì %3$d."
+            "value" : "Một câu lệnh trên “%1$@” khớp %2$d dòng thay vì %3$d."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%1$@' 上的语句匹配了 %2$d 行而不是 %3$d 行。"
+            "value" : "“%1$@” 上的语句匹配了 %2$d 行而不是 %3$d 行。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%1$@' 上的陳述式符合 %2$d 列而不是 %3$d 列。"
+            "value" : "“%1$@” 上的陳述式符合 %2$d 列而不是 %3$d 列。"
           }
         }
       }
@@ -30216,12 +30227,12 @@
         }
       }
     },
-    "Allow %@ on '%@'?" : {
+    "Allow %@ on “%@”?" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Allow %1$@ on '%2$@'?"
+            "value" : "Allow %1$@ on “%2$@”?"
           }
         },
         "fr" : {
@@ -30233,31 +30244,31 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%2$@'에서 %1$@을(를) 허용하시겠습니까?"
+            "value" : "“%2$@”에서 %1$@을(를) 허용하시겠습니까?"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%2$@' üzerinde %1$@ izni verilsin mi?"
+            "value" : "“%2$@” üzerinde %1$@ izni verilsin mi?"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cho phép %1$@ trên '%2$@'?"
+            "value" : "Cho phép %1$@ trên “%2$@”?"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "允许在 '%2$@' 上执行 %1$@ 吗？"
+            "value" : "允许在 “%2$@” 上执行 %1$@ 吗？"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "允許在 '%2$@' 上執行 %1$@ 嗎？"
+            "value" : "允許在 “%2$@” 上執行 %1$@ 嗎？"
           }
         }
       }
@@ -30312,13 +30323,13 @@
         }
       }
     },
-    "Allow %1$@ on '%2$@', database '%3$@', schema '%4$@'?" : {
+    "Allow %1$@ on “%2$@”, database “%3$@”, schema “%4$@”?" : {
 
     },
-    "Allow %1$@ on '%2$@', database '%3$@'?" : {
+    "Allow %1$@ on “%2$@”, database “%3$@”?" : {
 
     },
-    "Allow %1$@ on '%2$@', schema '%3$@'?" : {
+    "Allow %1$@ on “%2$@”, schema “%3$@”?" : {
 
     },
     "Allow AI Access" : {
@@ -32159,6 +32170,7 @@
       }
     },
     "An external link wants to open a query on \"%@\":\n\n%@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -32290,7 +32302,7 @@
         }
       }
     },
-    "An MCP client wants to access '%@' (%@). Allow?" : {
+    "An MCP client wants to access “%@” (%@). Allow?" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -32301,25 +32313,25 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MCP 클라이언트가 '%@' (%@)에 접근하려고 합니다. 허용하시겠습니까?"
+            "value" : "MCP 클라이언트가 “%@” (%@)에 접근하려고 합니다. 허용하시겠습니까?"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bir MCP istemcisi '%@' (%@) erişmek istiyor. İzin verilsin mi?"
+            "value" : "Bir MCP istemcisi “%@” (%@) erişmek istiyor. İzin verilsin mi?"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Một MCP client muốn truy cập '%@' (%@). Cho phép?"
+            "value" : "Một MCP client muốn truy cập “%@” (%@). Cho phép?"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MCP 客户端请求访问 '%@'（%@）。是否允许？"
+            "value" : "MCP 客户端请求访问 “%@”（%@）。是否允许？"
           }
         },
         "zh-Hant" : {
@@ -35979,7 +35991,7 @@
         }
       }
     },
-    "Are you sure you want to delete \"%@\"?" : {
+    "Are you sure you want to delete “%@”?" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -35990,25 +36002,25 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\"을(를) 삭제하시겠습니까?"
+            "value" : "“%@”을(를) 삭제하시겠습니까?"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" öğesini silmek istediğinize emin misiniz?"
+            "value" : "“%@” öğesini silmek istediğinize emin misiniz?"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bạn có chắc muốn xóa \"%@\" không?"
+            "value" : "Bạn có chắc muốn xóa “%@” không?"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "确定要删除 \"%@\" 吗？"
+            "value" : "确定要删除 “%@” 吗？"
           }
         },
         "zh-Hant" : {
@@ -36019,7 +36031,7 @@
         }
       }
     },
-    "Are you sure you want to delete \"%@\"? Saved queries linked to this connection will also be deleted." : {
+    "Are you sure you want to delete “%@”? Saved queries linked to this connection will also be deleted." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -36030,19 +36042,19 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\"을(를) 삭제하시겠습니까? 이 연결에 링크된 저장된 쿼리도 삭제됩니다."
+            "value" : "“%@”을(를) 삭제하시겠습니까? 이 연결에 링크된 저장된 쿼리도 삭제됩니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" öğesini silmek istediğinizden emin misiniz? Bu bağlantıya bağlı kayıtlı sorgular da silinecek."
+            "value" : "“%@” öğesini silmek istediğinizden emin misiniz? Bu bağlantıya bağlı kayıtlı sorgular da silinecek."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bạn có chắc muốn xóa \"%@\"? Các truy vấn đã lưu liên kết với kết nối này cũng sẽ bị xóa."
+            "value" : "Bạn có chắc muốn xóa “%@”? Các truy vấn đã lưu liên kết với kết nối này cũng sẽ bị xóa."
           }
         },
         "zh-Hans" : {
@@ -36140,6 +36152,7 @@
       }
     },
     "Are you sure you want to delete the group \"%@\" and its subgroups? Their connections will be moved to the top level." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -38642,7 +38655,7 @@
 
     },
     "Authentication failed for user '%1$@' against database '%2$@'. Check the username, password, and Auth Database in the connection settings." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
@@ -45284,7 +45297,7 @@
         }
       }
     },
-    "Cannot delete rows in '%@'. Some rows could not be identified." : {
+    "Cannot delete rows in “%@”. Some rows could not be identified." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -45295,36 +45308,36 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%@'의 행을 삭제할 수 없습니다. 일부 행을 식별할 수 없습니다."
+            "value" : "“%@”의 행을 삭제할 수 없습니다. 일부 행을 식별할 수 없습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%@' içindeki satırlar silinemiyor. Bazı satırlar tanımlanamadı."
+            "value" : "“%@” içindeki satırlar silinemiyor. Bazı satırlar tanımlanamadı."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không thể xoá dòng trong '%@'. Một số dòng không xác định được."
+            "value" : "Không thể xoá dòng trong “%@”. Một số dòng không xác định được."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法删除 '%@' 中的行。有些行无法被识别。"
+            "value" : "无法删除 “%@” 中的行。有些行无法被识别。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法刪除 '%@' 中的列。有些列無法被識別。"
+            "value" : "無法刪除 “%@” 中的列。有些列無法被識別。"
           }
         }
       }
     },
-    "Cannot delete the row in '%1$@'. %2$@" : {
+    "Cannot delete the row in “%1$@”. %2$@" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -45464,7 +45477,7 @@
         }
       }
     },
-    "Cannot insert rows into '%@'." : {
+    "Cannot insert rows into “%@”." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -45475,31 +45488,31 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%@'에 행을 삽입할 수 없습니다."
+            "value" : "“%@”에 행을 삽입할 수 없습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%@' içine satır eklenemiyor."
+            "value" : "“%@” içine satır eklenemiyor."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không thể chèn dòng vào '%@'."
+            "value" : "Không thể chèn dòng vào “%@”."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法向 '%@' 插入行。"
+            "value" : "无法向 “%@” 插入行。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法向 '%@' 插入列。"
+            "value" : "無法向 “%@” 插入列。"
           }
         }
       }
@@ -45603,7 +45616,7 @@
     "Cannot run this query: it calls a function that can change data, and Safe Mode is held at Read-Only for this connection." : {
 
     },
-    "Cannot save changes to '%@'." : {
+    "Cannot save changes to “%@”." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -45613,7 +45626,7 @@
         }
       }
     },
-    "Cannot save changes to '%@'. Some rows could not be identified." : {
+    "Cannot save changes to “%@”. Some rows could not be identified." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -45624,36 +45637,36 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%@'의 변경 사항을 저장할 수 없습니다. 일부 행을 식별할 수 없습니다."
+            "value" : "“%@”의 변경 사항을 저장할 수 없습니다. 일부 행을 식별할 수 없습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%@' üzerindeki değişiklikler kaydedilemiyor. Bazı satırlar tanımlanamadı."
+            "value" : "“%@” üzerindeki değişiklikler kaydedilemiyor. Bazı satırlar tanımlanamadı."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không thể lưu thay đổi vào '%@'. Một số dòng không xác định được."
+            "value" : "Không thể lưu thay đổi vào “%@”. Một số dòng không xác định được."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法保存对 '%@' 的更改。有些行无法被识别。"
+            "value" : "无法保存对 “%@” 的更改。有些行无法被识别。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法儲存對 '%@' 的變更。有些列無法被識別。"
+            "value" : "無法儲存對 “%@” 的變更。有些列無法被識別。"
           }
         }
       }
     },
-    "Cannot save changes to '%1$@'. %2$@" : {
+    "Cannot save changes to “%1$@”. %2$@" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -45743,7 +45756,7 @@
         }
       }
     },
-    "Cannot save the edited row in '%1$@'. %2$@" : {
+    "Cannot save the edited row in “%1$@”. %2$@" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -45753,7 +45766,7 @@
         }
       }
     },
-    "Cannot save the new row in '%1$@'. %2$@" : {
+    "Cannot save the new row in “%1$@”. %2$@" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -53949,7 +53962,7 @@
         }
       }
     },
-    "ClickHouse returned no definition for view '%@'." : {
+    "ClickHouse returned no definition for view “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -57625,11 +57638,11 @@
         }
       }
     },
-    "Column \"%1$@\" has Teradata type %2$@, which TablePro cannot read yet. CAST it to DECIMAL or VARCHAR in the query." : {
+    "Column “%1$@” has Teradata type %2$@, which TablePro cannot read yet. CAST it to DECIMAL or VARCHAR in the query." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "Column \"%1$@\" has Teradata type %2$@, which TablePro cannot read yet. CAST it to VARCHAR in the query." : {
+    "Column “%1$@” has Teradata type %2$@, which TablePro cannot read yet. CAST it to VARCHAR in the query." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -62174,22 +62187,6 @@
         }
       }
     },
-    "Connecting to '%@' timed out after %lld seconds." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Connecting to '%1$@' timed out after %2$lld seconds."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La connexion à « %1$@ » a expiré après %2$lld secondes."
-          }
-        }
-      }
-    },
     "Connecting to '%@' timed out." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -62227,6 +62224,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "連線到 '%@' 已逾時。"
+          }
+        }
+      }
+    },
+    "Connecting to “%@” timed out after %lld seconds." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Connecting to “%1$@” timed out after %2$lld seconds."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion à « %1$@ » a expiré après %2$lld secondes."
           }
         }
       }
@@ -62408,6 +62421,7 @@
       }
     },
     "Connection \"%@\" has a script that will run before connecting:\n\n%@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -62454,6 +62468,7 @@
       }
     },
     "Connection \"%@\" loads SQLite extensions that were not added on this Mac:" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -67843,7 +67858,7 @@
         }
       }
     },
-    "Could not assume role \"%@\": %@" : {
+    "Could not assume role “%@”: %@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -67855,7 +67870,7 @@
         }
       }
     },
-    "Could not attach \"%@\": %@" : {
+    "Could not attach “%@”: %@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -67984,7 +67999,7 @@
     "Could not build an UPDATE for the mapped columns" : {
 
     },
-    "Could not build the %1$@ endpoint for the AWS region \"%2$@\"." : {
+    "Could not build the %1$@ endpoint for the AWS region “%2$@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -68443,7 +68458,7 @@
         }
       }
     },
-    "Could not determine an AWS region for \"%@\". Set the AWS Region field." : {
+    "Could not determine an AWS region for “%@”. Set the AWS Region field." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -68791,7 +68806,7 @@
         }
       }
     },
-    "Could not generate SQL for '%@'." : {
+    "Could not generate SQL for “%@”." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -68802,31 +68817,31 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%@'에 대한 SQL을 생성할 수 없습니다."
+            "value" : "“%@”에 대한 SQL을 생성할 수 없습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%@' için SQL üretilemedi."
+            "value" : "“%@” için SQL üretilemedi."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không tạo được SQL cho '%@'."
+            "value" : "Không tạo được SQL cho “%@”."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法为 '%@' 生成 SQL。"
+            "value" : "无法为 “%@” 生成 SQL。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法為 '%@' 產生 SQL。"
+            "value" : "無法為 “%@” 產生 SQL。"
           }
         }
       }
@@ -69009,7 +69024,7 @@
         }
       }
     },
-    "Could not load the extension \"%@\"." : {
+    "Could not load the extension “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -69943,7 +69958,7 @@
         }
       }
     },
-    "Could not run the credential_process command for profile \"%@\": %@" : {
+    "Could not run the credential_process command for profile “%@”: %@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -71435,10 +71450,10 @@
         }
       }
     },
-    "Couldn't Pull \"%@\"" : {
+    "Couldn't Pull “%@”" : {
 
     },
-    "Couldn't Push \"%@\"" : {
+    "Couldn't Push “%@”" : {
 
     },
     "Couldn't Put the Theme Back" : {
@@ -72618,7 +72633,7 @@
         }
       }
     },
-    "counting rows in '%@'" : {
+    "counting rows in “%@”" : {
 
     },
     "Counting values…" : {
@@ -72769,7 +72784,7 @@
         }
       }
     },
-    "Create %1$@ \"%2$@\"" : {
+    "Create %1$@ “%2$@”" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -73653,7 +73668,7 @@
         }
       }
     },
-    "creating database '%@'" : {
+    "creating database “%@”" : {
 
     },
     "Creating the link" : {
@@ -76235,7 +76250,7 @@
         }
       }
     },
-    "Database '%@' not found" : {
+    "Database “%@” not found" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -76247,7 +76262,7 @@
         }
       }
     },
-    "Database '%@' not found in account" : {
+    "Database “%@” not found in account" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -80375,6 +80390,7 @@
       }
     },
     "Delete \"%@\"" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -84580,6 +84596,7 @@
       }
     },
     "Discard changes to \"%@\"?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -86940,7 +86957,7 @@
         }
       }
     },
-    "Drop %1$@ \"%2$@\"" : {
+    "Drop %1$@ “%2$@”" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -87916,6 +87933,7 @@
       }
     },
     "Drop table '%@'" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -88231,12 +88249,12 @@
     "Dropped" : {
 
     },
-    "dropping %@ '%@'" : {
+    "dropping %@ “%@”" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "dropping %1$@ '%2$@'"
+            "value" : "dropping %1$@ “%2$@”"
           }
         },
         "fr" : {
@@ -88248,31 +88266,31 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ '%2$@' 삭제"
+            "value" : "%1$@ “%2$@” 삭제"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ '%2$@' silme"
+            "value" : "%1$@ “%2$@” silme"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "xoá %1$@ '%2$@'"
+            "value" : "xoá %1$@ “%2$@”"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "删除 %1$@ '%2$@'"
+            "value" : "删除 %1$@ “%2$@”"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "刪除 %1$@ '%2$@'"
+            "value" : "刪除 %1$@ “%2$@”"
           }
         }
       }
@@ -89632,7 +89650,7 @@
         }
       }
     },
-    "Edit %1$@ \"%2$@\"" : {
+    "Edit %1$@ “%2$@”" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -89643,6 +89661,7 @@
       }
     },
     "Edit %1$@ \"%2$@\"…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -93436,6 +93455,7 @@
       }
     },
     "Enter the %@ for \"%@\"" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -93704,6 +93724,7 @@
       }
     },
     "Enter the passphrase for SSH key \"%@\":" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -99486,7 +99507,7 @@
         }
       }
     },
-    "Export format '%@' not found" : {
+    "Export format “%@” not found" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -99497,25 +99518,25 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "내보내기 형식 '%@'을(를) 찾을 수 없습니다"
+            "value" : "내보내기 형식 “%@”을(를) 찾을 수 없습니다"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dışa aktarma biçimi '%@' bulunamadı"
+            "value" : "Dışa aktarma biçimi “%@” bulunamadı"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không tìm thấy định dạng xuất '%@'"
+            "value" : "Không tìm thấy định dạng xuất “%@”"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未找到导出格式 '%@'"
+            "value" : "未找到导出格式 “%@”"
           }
         },
         "zh-Hant" : {
@@ -101244,7 +101265,7 @@
         }
       }
     },
-    "Failed to build the SSO portal URL for profile \"%@\"." : {
+    "Failed to build the SSO portal URL for profile “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -101356,7 +101377,7 @@
         }
       }
     },
-    "Failed to decode the SSO portal response for profile \"%@\"." : {
+    "Failed to decode the SSO portal response for profile “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -101584,7 +101605,7 @@
         }
       }
     },
-    "Failed to fetch DDL for table '%@'" : {
+    "Failed to fetch DDL for table “%@”" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -102367,7 +102388,7 @@
         }
       }
     },
-    "Failed to reach the SSO portal for profile \"%@\": %@" : {
+    "Failed to reach the SSO portal for profile “%@”: %@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -103991,6 +104012,7 @@
       }
     },
     "Fill column \"%@\"" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -106934,12 +106956,12 @@
     "Follow Topics" : {
 
     },
-    "Follow-up on step %d \"%@\" (%@): %@" : {
+    "Follow-up on step %d “%@” (%@): %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Follow-up on step %1$d \"%2$@\" (%3$@): %4$@"
+            "value" : "Follow-up on step %1$d “%2$@” (%3$@): %4$@"
           }
         },
         "fr" : {
@@ -106951,25 +106973,25 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "단계 %1$d \"%2$@\"(%3$@)에 대한 후속 조치: %4$@"
+            "value" : "단계 %1$d “%2$@”(%3$@)에 대한 후속 조치: %4$@"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$d. adım için ek soru \"%2$@\" (%3$@): %4$@"
+            "value" : "%1$d. adım için ek soru “%2$@” (%3$@): %4$@"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hỏi thêm về bước %1$d \"%2$@\" (%3$@): %4$@"
+            "value" : "Hỏi thêm về bước %1$d “%2$@” (%3$@): %4$@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关于第 %1$d 步的追问 \"%2$@\"（%3$@）：%4$@"
+            "value" : "关于第 %1$d 步的追问 “%2$@”（%3$@）：%4$@"
           }
         },
         "zh-Hant" : {
@@ -141116,7 +141138,7 @@
         }
       }
     },
-    "More than one attached database is named \"%@\"." : {
+    "More than one attached database is named “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -149252,7 +149274,7 @@
     "No integer type holds larger values." : {
 
     },
-    "No item read so far holds \"%@\" as a key type. Create this index from the editor with its AttributeDefinitions." : {
+    "No item read so far holds “%@” as a key type. Create this index from the editor with its AttributeDefinitions." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -151728,7 +151750,7 @@
         }
       }
     },
-    "No results for \"%@\"" : {
+    "No results for “%@”" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -151739,19 +151761,19 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\"에 대한 결과 없음"
+            "value" : "“%@”에 대한 결과 없음"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" için sonuç yok"
+            "value" : "“%@” için sonuç yok"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không có kết quả cho \"%@\""
+            "value" : "Không có kết quả cho “%@”"
           }
         },
         "zh-Hans" : {
@@ -151808,7 +151830,7 @@
         }
       }
     },
-    "No results for \"%@\"." : {
+    "No results for “%@”." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -152154,7 +152176,7 @@
         }
       }
     },
-    "No saved changes to '%@' are being kept." : {
+    "No saved changes to “%@” are being kept." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -152165,31 +152187,31 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%@'에 대해 보관 중인 저장된 변경 사항이 없습니다."
+            "value" : "“%@”에 대해 보관 중인 저장된 변경 사항이 없습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%@' için saklanan kaydedilmiş değişiklik yok."
+            "value" : "“%@” için saklanan kaydedilmiş değişiklik yok."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không có thay đổi đã lưu nào của '%@' đang được giữ lại."
+            "value" : "Không có thay đổi đã lưu nào của “%@” đang được giữ lại."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没有为 '%@' 保留任何已保存的更改。"
+            "value" : "没有为 “%@” 保留任何已保存的更改。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "沒有為 '%@' 保留任何已儲存的變更。"
+            "value" : "沒有為 “%@” 保留任何已儲存的變更。"
           }
         }
       }
@@ -152237,7 +152259,7 @@
     "No saved connection uses it. This cannot be undone." : {
 
     },
-    "No saved connection with ID \"%@\"." : {
+    "No saved connection with ID “%@”." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -152248,25 +152270,25 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ID가 \"%@\"인 저장된 연결이 없습니다."
+            "value" : "ID가 “%@”인 저장된 연결이 없습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" ID'li kayıtlı bağlantı yok."
+            "value" : "“%@” ID'li kayıtlı bağlantı yok."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không có kết nối đã lưu với ID \"%@\"."
+            "value" : "Không có kết nối đã lưu với ID “%@”."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未找到 ID 为 \"%@\" 的已保存连接。"
+            "value" : "未找到 ID 为 “%@” 的已保存连接。"
           }
         },
         "zh-Hant" : {
@@ -152618,7 +152640,7 @@
         }
       }
     },
-    "No Sentinel monitors a primary group named \"%@\". Tried %@, which monitor %@." : {
+    "No Sentinel monitors a primary group named “%@”. Tried %@, which monitor %@." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -152630,7 +152652,7 @@
         }
       }
     },
-    "No Sentinel monitors a primary group named \"%@\". Tried %@." : {
+    "No Sentinel monitors a primary group named “%@”. Tried %@." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -165138,7 +165160,7 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "Oracle returned no definition for view '%@'." : {
+    "Oracle returned no definition for view “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -170706,12 +170728,12 @@
         }
       }
     },
-    "Plugin '%@' has an invalid descriptor: %@" : {
+    "Plugin “%@” has an invalid descriptor: %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Plugin '%1$@' has an invalid descriptor: %2$@"
+            "value" : "Plugin “%1$@” has an invalid descriptor: %2$@"
           }
         },
         "fr" : {
@@ -170723,25 +170745,25 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "플러그인 '%1$@'의 설명자가 올바르지 않습니다: %2$@"
+            "value" : "플러그인 “%1$@”의 설명자가 올바르지 않습니다: %2$@"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%@' eklentisinin tanımlayıcısı geçersiz: %@"
+            "value" : "“%@” eklentisinin tanımlayıcısı geçersiz: %@"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Plugin '%@' có mô tả không hợp lệ: %@"
+            "value" : "Plugin “%@” có mô tả không hợp lệ: %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "插件 '%@' 的描述符无效：%@"
+            "value" : "插件 “%@” 的描述符无效：%@"
           }
         },
         "zh-Hant" : {
@@ -175385,7 +175407,7 @@
         }
       }
     },
-    "Profile \"%@\" has a source_profile chain that is too long to resolve." : {
+    "Profile “%@” has a source_profile chain that is too long to resolve." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -175397,7 +175419,7 @@
         }
       }
     },
-    "Profile \"%@\" in ~/.aws/config is missing sso_account_id or sso_role_name." : {
+    "Profile “%@” in ~/.aws/config is missing sso_account_id or sso_role_name." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -175409,7 +175431,7 @@
         }
       }
     },
-    "Profile \"%@\" in ~/.aws/config is missing sso_start_url or sso_region." : {
+    "Profile “%@” in ~/.aws/config is missing sso_start_url or sso_region." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -175421,7 +175443,7 @@
         }
       }
     },
-    "Profile \"%@\" not found in ~/.aws/config." : {
+    "Profile “%@” not found in ~/.aws/config." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -175433,7 +175455,7 @@
         }
       }
     },
-    "Profile \"%@\" requires an MFA token code, which is not supported yet. Use a profile without mfa_serial." : {
+    "Profile “%@” requires an MFA token code, which is not supported yet. Use a profile without mfa_serial." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -175445,7 +175467,7 @@
         }
       }
     },
-    "Profile \"%@\" sets role_arn but has no source_profile or credential_source to provide base credentials." : {
+    "Profile “%@” sets role_arn but has no source_profile or credential_source to provide base credentials." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -175457,7 +175479,7 @@
         }
       }
     },
-    "Profile \"%@\" signs in with a web identity token, which is not supported yet." : {
+    "Profile “%@” signs in with a web identity token, which is not supported yet." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -175469,7 +175491,7 @@
         }
       }
     },
-    "Profile \"%@\" uses credential_source \"%@\", which is not supported on the desktop app." : {
+    "Profile “%@” uses credential_source “%@”, which is not supported on the desktop app." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -175481,7 +175503,7 @@
         }
       }
     },
-    "Profile \"%@\" was not found, or has no access keys or credential_process, in ~/.aws/config or ~/.aws/credentials." : {
+    "Profile “%@” was not found, or has no access keys or credential_process, in ~/.aws/config or ~/.aws/credentials." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -176815,7 +176837,7 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "Pulled \"%@\"" : {
+    "Pulled “%@”" : {
 
     },
     "Pulling…" : {
@@ -176910,7 +176932,7 @@
     "Push" : {
 
     },
-    "Pushed \"%@\"" : {
+    "Pushed “%@”" : {
 
     },
     "Pushing…" : {
@@ -181334,7 +181356,7 @@
         }
       }
     },
-    "reading rows from '%@'" : {
+    "reading rows from “%@”" : {
 
     },
     "Reading Tables" : {
@@ -190541,6 +190563,7 @@
       }
     },
     "Restore this version of \"%@\"?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -192699,7 +192722,7 @@
         }
       }
     },
-    "Role \"%@\" in account \"%@\" is not accessible via SSO. Check role permissions in IAM Identity Center." : {
+    "Role “%@” in account “%@” is not accessible via SSO. Check role permissions in IAM Identity Center." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -196909,7 +196932,7 @@
     "Runs in bash once the session ends, only after its pre-connect script ran. A failure is logged, not shown." : {
 
     },
-    "Runs on '%@'." : {
+    "Runs on “%@”." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -200223,7 +200246,7 @@
         }
       }
     },
-    "Schema \"%@\" no longer exists." : {
+    "Schema “%@” no longer exists." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -207926,7 +207949,7 @@
         }
       }
     },
-    "Shadows the SQL keyword '%@'" : {
+    "Shadows the SQL keyword “%@”" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -207937,25 +207960,25 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SQL 키워드 '%@'와 이름이 겹칩니다"
+            "value" : "SQL 키워드 “%@”와 이름이 겹칩니다"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%@' SQL anahtar sözcüğünü gölgeliyor"
+            "value" : "“%@” SQL anahtar sözcüğünü gölgeliyor"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trùng với từ khoá SQL '%@'"
+            "value" : "Trùng với từ khoá SQL “%@”"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "与 SQL 关键字 '%@' 冲突"
+            "value" : "与 SQL 关键字 “%@” 冲突"
           }
         },
         "zh-Hant" : {
@@ -208835,10 +208858,10 @@
     "Shortcuts" : {
 
     },
-    "Shortcuts wants to add %1$lld rows to \"%2$@\"" : {
+    "Shortcuts wants to add %1$lld rows to “%2$@”" : {
 
     },
-    "Shortcuts wants to add a row to \"%@\"" : {
+    "Shortcuts wants to add a row to “%@”" : {
 
     },
     "Shortest" : {
@@ -220226,7 +220249,7 @@
         }
       }
     },
-    "SSO portal returned HTTP %lld for profile \"%@\"." : {
+    "SSO portal returned HTTP %lld for profile “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -220238,7 +220261,7 @@
         }
       }
     },
-    "SSO role credentials for profile \"%@\" were already expired. Run 'aws sso login --profile %@' to refresh." : {
+    "SSO role credentials for profile “%@” were already expired. Run 'aws sso login --profile %@' to refresh." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -220250,7 +220273,7 @@
         }
       }
     },
-    "SSO session \"%@\" in ~/.aws/config is missing sso_start_url or sso_region." : {
+    "SSO session “%@” in ~/.aws/config is missing sso_start_url or sso_region." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -220262,7 +220285,7 @@
         }
       }
     },
-    "SSO session \"%@\" referenced by profile \"%@\" was not found in ~/.aws/config." : {
+    "SSO session “%@” referenced by profile “%@” was not found in ~/.aws/config." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -220274,7 +220297,7 @@
         }
       }
     },
-    "SSO session for profile \"%@\" has expired. Run 'aws sso login --profile %@' to refresh." : {
+    "SSO session for profile “%@” has expired. Run 'aws sso login --profile %@' to refresh." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -220286,7 +220309,7 @@
         }
       }
     },
-    "SSO token cache for profile \"%@\" is malformed. Run 'aws sso login --profile %@' to refresh." : {
+    "SSO token cache for profile “%@” is malformed. Run 'aws sso login --profile %@' to refresh." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -220298,7 +220321,7 @@
         }
       }
     },
-    "SSO token cache not found for profile \"%@\". Run 'aws sso login --profile %@' first." : {
+    "SSO token cache not found for profile “%@”. Run 'aws sso login --profile %@' first." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -225671,7 +225694,7 @@
         }
       }
     },
-    "Switching to database '%@' timed out." : {
+    "Switching to database “%@” timed out." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -225682,36 +225705,36 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "데이터베이스 '%@' 전환 시간이 초과되었습니다."
+            "value" : "데이터베이스 “%@” 전환 시간이 초과되었습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%@' veritabanına geçiş zaman aşımına uğradı."
+            "value" : "“%@” veritabanına geçiş zaman aşımına uğradı."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chuyển sang cơ sở dữ liệu '%@' đã hết thời gian chờ."
+            "value" : "Chuyển sang cơ sở dữ liệu “%@” đã hết thời gian chờ."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "切换到数据库 '%@' 超时。"
+            "value" : "切换到数据库 “%@” 超时。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "切換到資料庫 '%@' 已逾時。"
+            "value" : "切換到資料庫 “%@” 已逾時。"
           }
         }
       }
     },
-    "Switching to schema '%@' timed out." : {
+    "Switching to schema “%@” timed out." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -225722,31 +225745,31 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스키마 '%@' 전환 시간이 초과되었습니다."
+            "value" : "스키마 “%@” 전환 시간이 초과되었습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%@' şemasına geçiş zaman aşımına uğradı."
+            "value" : "“%@” şemasına geçiş zaman aşımına uğradı."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chuyển sang schema '%@' đã hết thời gian chờ."
+            "value" : "Chuyển sang schema “%@” đã hết thời gian chờ."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "切换到 Schema '%@' 超时。"
+            "value" : "切换到 Schema “%@” 超时。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "切換到綱要 '%@' 已逾時。"
+            "value" : "切換到綱要 “%@” 已逾時。"
           }
         }
       }
@@ -227746,7 +227769,7 @@
         }
       }
     },
-    "Table name '%@' may only contain letters, digits, underscore, and '.'." : {
+    "Table name “%@” may only contain letters, digits, underscore, and '.'." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -227757,31 +227780,31 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "테이블 이름 '%@'에는 문자, 숫자, 밑줄, '.'만 사용할 수 있습니다."
+            "value" : "테이블 이름 “%@”에는 문자, 숫자, 밑줄, '.'만 사용할 수 있습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'%@' tablo adı yalnızca harf, rakam, alt çizgi ve '.' içerebilir."
+            "value" : "“%@” tablo adı yalnızca harf, rakam, alt çizgi ve '.' içerebilir."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tên bảng '%@' chỉ được chứa chữ cái, chữ số, dấu gạch dưới và '.'."
+            "value" : "Tên bảng “%@” chỉ được chứa chữ cái, chữ số, dấu gạch dưới và '.'."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "表名 '%@' 只能包含字母、数字、下划线和 '.'。"
+            "value" : "表名 “%@” 只能包含字母、数字、下划线和 '.'。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "資料表名稱 '%@' 只能包含字母、數字、底線和 '.'。"
+            "value" : "資料表名稱 “%@” 只能包含字母、數字、底線和 '.'。"
           }
         }
       }
@@ -228852,7 +228875,7 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "TablePro cannot sign an RDS token for \"%@\". Enter the RDS Endpoint (for example mydb.abc123.us-east-1.rds.amazonaws.com:5432) when you connect through a port forward or bastion." : {
+    "TablePro cannot sign an RDS token for “%@”. Enter the RDS Endpoint (for example mydb.abc123.us-east-1.rds.amazonaws.com:5432) when you connect through a port forward or bastion." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -228871,10 +228894,10 @@
 
     },
     "TablePro cannot tell which Redshift cluster or workgroup \"%@\" is. Set Host to the endpoint AWS issued, such as my-cluster.abc123.us-east-1.redshift.amazonaws.com, or enter that endpoint as the Redshift Endpoint when you connect through a port forward." : {
-
+      "extractionState" : "stale"
     },
     "TablePro cannot tell which Redshift cluster or workgroup \"%@\" is. Set Host to the endpoint AWS issued, such as my-cluster.abc123.us-east-1.redshift.amazonaws.com, or to a custom domain name that points to it, or enter that endpoint as the Redshift Endpoint." : {
-
+      "extractionState" : "stale"
     },
     "TablePro cannot upload changes until there is space in iCloud." : {
 
@@ -229026,7 +229049,7 @@
         }
       }
     },
-    "TablePro could not look up \"%@\" in DNS to find the AWS endpoint it points to. Check the network and try again." : {
+    "TablePro could not look up “%@” in DNS to find the AWS endpoint it points to. Check the network and try again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -234434,7 +234457,7 @@
         }
       }
     },
-    "The '%1$@' variant does not run the statement. Leave 'analyze' off, or pass one that does: %2$@." : {
+    "The “%1$@” variant does not run the statement. Leave 'analyze' off, or pass one that does: %2$@." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -235231,15 +235254,16 @@
         }
       }
     },
-    "The attached database \"%@\" has no file." : {
+    "The attached database “%@” has no file." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "The attached file \"%@\" has no name." : {
+    "The attached file “%@” has no name." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
     "The authenticity of host '%@' can't be established.\n\n%@ key fingerprint is:\n%@\n\nAre you sure you want to continue connecting?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -236601,7 +236625,7 @@
         }
       }
     },
-    "The code signature of \"%@\" is damaged, so macOS would stop TablePro when it loads." : {
+    "The code signature of “%@” is damaged, so macOS would stop TablePro when it loads." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -237617,7 +237641,7 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "The credential_process command for profile \"%@\" did not return valid credentials JSON." : {
+    "The credential_process command for profile “%@” did not return valid credentials JSON." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -237629,7 +237653,7 @@
         }
       }
     },
-    "The credential_process command for profile \"%@\" exited with status %lld.%@" : {
+    "The credential_process command for profile “%@” exited with status %lld.%@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -237641,7 +237665,7 @@
         }
       }
     },
-    "The credential_process command for profile \"%@\" is empty or invalid." : {
+    "The credential_process command for profile “%@” is empty or invalid." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -237653,7 +237677,7 @@
         }
       }
     },
-    "The credential_process command for profile \"%@\" is only supported on macOS." : {
+    "The credential_process command for profile “%@” is only supported on macOS." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -237665,7 +237689,7 @@
         }
       }
     },
-    "The credential_process command for profile \"%@\" returned unsupported Version %lld (expected 1)." : {
+    "The credential_process command for profile “%@” returned unsupported Version %lld (expected 1)." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -239021,6 +239045,7 @@
       }
     },
     "The extra rows are pending in the transaction already open on this connection. Roll it back to discard them. '%@' has no primary key, so identical rows cannot be told apart." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -239576,6 +239601,7 @@
 
     },
     "The folder \"%@\" will be deleted. Items inside will be moved to the parent level." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -240301,7 +240327,7 @@
         }
       }
     },
-    "The key \"%@\" appears twice in one JSON object" : {
+    "The key “%@” appears twice in one JSON object" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -242329,7 +242355,7 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "The path \"%@\" is too long." : {
+    "The path “%@” is too long." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -243378,7 +243404,7 @@
         }
       }
     },
-    "The RDS Endpoint \"%1$@\" is not the database at \"%2$@\", where the connection goes. Clear the RDS Endpoint unless you connect through a port forward." : {
+    "The RDS Endpoint “%1$@” is not the database at “%2$@”, where the connection goes. Clear the RDS Endpoint unless you connect through a port forward." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -243479,10 +243505,10 @@
       }
     },
     "The Redshift Endpoint applies only when Host is a local port forward or that same endpoint, and \"%@\" is neither." : {
-
+      "extractionState" : "stale"
     },
     "The Redshift Endpoint applies only when Host is a local port forward, a custom domain name or that same endpoint, and \"%@\" is none of them." : {
-
+      "extractionState" : "stale"
     },
     "the reference “%@” is inside itself" : {
       "extractionState" : "manual",
@@ -246366,7 +246392,7 @@
         }
       }
     },
-    "The SSO session for profile \"%@\" has expired. Sign in with your browser?" : {
+    "The SSO session for profile “%@” has expired. Sign in with your browser?" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -246377,25 +246403,25 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로필 \"%@\"의 SSO 세션이 만료되었습니다. 브라우저에서 로그인하시겠습니까?"
+            "value" : "프로필 “%@”의 SSO 세션이 만료되었습니다. 브라우저에서 로그인하시겠습니까?"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" profilinin SSO oturumunun süresi doldu. Tarayıcınızla giriş yapmak ister misiniz?"
+            "value" : "“%@” profilinin SSO oturumunun süresi doldu. Tarayıcınızla giriş yapmak ister misiniz?"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Phiên SSO của hồ sơ \"%@\" đã hết hạn. Đăng nhập bằng trình duyệt?"
+            "value" : "Phiên SSO của hồ sơ “%@” đã hết hạn. Đăng nhập bằng trình duyệt?"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配置文件 \"%@\" 的 SSO 会话已过期。要通过浏览器登录吗？"
+            "value" : "配置文件 “%@” 的 SSO 会话已过期。要通过浏览器登录吗？"
           }
         },
         "zh-Hant" : {
@@ -246697,7 +246723,7 @@
       "generatesSymbol" : false
     },
     "The structure of \"%@\" changed. Reload to show its current columns." : {
-
+      "extractionState" : "stale"
     },
     "The structure of a table in an attached database cannot be changed here." : {
       "extractionState" : "manual",
@@ -247681,23 +247707,23 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "The theme identifier \"%1$@\" is already used by %2$@." : {
+    "The theme identifier “%1$@” is already used by %2$@." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "The theme includes \"%@\", which is not next to it." : {
+    "The theme includes “%@”, which is not next to it." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "The theme includes \"%@\", which is outside its folder. Put that file next to the theme and import again." : {
+    "The theme includes “%@”, which is outside its folder. Put that file next to the theme and import again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "The theme includes itself through \"%@\"." : {
+    "The theme includes itself through “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "The theme is missing the required field \"%@\"." : {
+    "The theme is missing the required field “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -247705,7 +247731,7 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "The theme sets \"%@\" more than once." : {
+    "The theme sets “%@” more than once." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -248924,7 +248950,7 @@
         }
       }
     },
-    "There is no file at \"%@\"." : {
+    "There is no file at “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -251320,7 +251346,7 @@
         }
       }
     },
-    "This database has no statement for '%@'." : {
+    "This database has no statement for “%@”." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -252323,7 +252349,7 @@
         }
       }
     },
-    "This engine has no transactions, so the extra rows were already written. '%@' has no primary key, so identical rows cannot be told apart." : {
+    "This engine has no transactions, so the extra rows were already written. “%@” has no primary key, so identical rows cannot be told apart." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -252334,31 +252360,31 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 엔진에는 트랜잭션이 없어 추가된 행이 이미 기록되었습니다. '%@'에는 기본 키가 없어 동일한 행을 구분할 수 없습니다."
+            "value" : "이 엔진에는 트랜잭션이 없어 추가된 행이 이미 기록되었습니다. “%@”에는 기본 키가 없어 동일한 행을 구분할 수 없습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu motorda işlem yok, bu yüzden fazladan satırlar zaten yazıldı. '%@' birincil anahtara sahip değil, bu yüzden aynı satırlar birbirinden ayırt edilemiyor."
+            "value" : "Bu motorda işlem yok, bu yüzden fazladan satırlar zaten yazıldı. “%@” birincil anahtara sahip değil, bu yüzden aynı satırlar birbirinden ayırt edilemiyor."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Engine này không có transaction nên các dòng thừa đã được ghi. '%@' không có khoá chính nên không thể phân biệt các dòng giống nhau."
+            "value" : "Engine này không có transaction nên các dòng thừa đã được ghi. “%@” không có khoá chính nên không thể phân biệt các dòng giống nhau."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此引擎没有事务，因此多出来的行已经写入。'%@' 没有主键，因此无法区分完全相同的行。"
+            "value" : "此引擎没有事务，因此多出来的行已经写入。“%@” 没有主键，因此无法区分完全相同的行。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此引擎沒有交易，因此多出來的列已經寫入。'%@' 沒有主鍵，因此無法區分完全相同的列。"
+            "value" : "此引擎沒有交易，因此多出來的列已經寫入。“%@” 沒有主鍵，因此無法區分完全相同的列。"
           }
         }
       }
@@ -256088,6 +256114,7 @@
       }
     },
     "This shortcut is reserved for \"%@\" and cannot be assigned." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -256720,6 +256747,7 @@
       }
     },
     "This will detach partition '%@'. Data will be preserved but inaccessible until re-attached." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -256968,6 +256996,7 @@
       }
     },
     "This will permanently delete all data in partition '%@'." : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -261224,6 +261253,7 @@
       }
     },
     "Truncate table '%@'" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -263178,7 +263208,7 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "Unexpected response from the SSO portal for profile \"%@\"." : {
+    "Unexpected response from the SSO portal for profile “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -263981,7 +264011,7 @@
         }
       }
     },
-    "Unknown attribute type \"%@\"" : {
+    "Unknown attribute type “%@”" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -264232,7 +264262,7 @@
         }
       }
     },
-    "Unknown explain variant '%@'. This database offers: %@." : {
+    "Unknown explain variant “%@”. This database offers: %@." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -269383,7 +269413,7 @@
         }
       }
     },
-    "Value %1$lld, \"%2$@\", could not be converted for SAP HANA." : {
+    "Value %1$lld, “%2$@”, could not be converted for SAP HANA." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -269395,7 +269425,7 @@
         }
       }
     },
-    "Value %1$lld, \"%2$@\", has more decimal places than the column allows." : {
+    "Value %1$lld, “%2$@”, has more decimal places than the column allows." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -269407,7 +269437,7 @@
         }
       }
     },
-    "Value %1$lld, \"%2$@\", is not a boolean. SAP HANA expects TRUE or FALSE." : {
+    "Value %1$lld, “%2$@”, is not a boolean. SAP HANA expects TRUE or FALSE." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -269419,7 +269449,7 @@
         }
       }
     },
-    "Value %1$lld, \"%2$@\", is not a date and time. SAP HANA expects YYYY-MM-DD HH:MM:SS." : {
+    "Value %1$lld, “%2$@”, is not a date and time. SAP HANA expects YYYY-MM-DD HH:MM:SS." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -269431,7 +269461,7 @@
         }
       }
     },
-    "Value %1$lld, \"%2$@\", is not a date. SAP HANA expects YYYY-MM-DD." : {
+    "Value %1$lld, “%2$@”, is not a date. SAP HANA expects YYYY-MM-DD." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -269443,7 +269473,7 @@
         }
       }
     },
-    "Value %1$lld, \"%2$@\", is not a decimal number." : {
+    "Value %1$lld, “%2$@”, is not a decimal number." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -269455,7 +269485,7 @@
         }
       }
     },
-    "Value %1$lld, \"%2$@\", is not a number." : {
+    "Value %1$lld, “%2$@”, is not a number." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -269467,7 +269497,7 @@
         }
       }
     },
-    "Value %1$lld, \"%2$@\", is not a time. SAP HANA expects HH:MM:SS." : {
+    "Value %1$lld, “%2$@”, is not a time. SAP HANA expects HH:MM:SS." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -269479,7 +269509,7 @@
         }
       }
     },
-    "Value %1$lld, \"%2$@\", is not a timestamp. SAP HANA expects YYYY-MM-DD HH:MM:SS.FFFFFFF." : {
+    "Value %1$lld, “%2$@”, is not a timestamp. SAP HANA expects YYYY-MM-DD HH:MM:SS.FFFFFFF." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -269491,7 +269521,7 @@
         }
       }
     },
-    "Value %1$lld, \"%2$@\", is not a whole number." : {
+    "Value %1$lld, “%2$@”, is not a whole number." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -269503,7 +269533,7 @@
         }
       }
     },
-    "Value %1$lld, \"%2$@\", is not hex-encoded well-known binary, the form SAP HANA takes for a spatial value." : {
+    "Value %1$lld, “%2$@”, is not hex-encoded well-known binary, the form SAP HANA takes for a spatial value." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
@@ -272046,6 +272076,7 @@
       }
     },
     "WARNING: The host key for '%@' has changed!\n\nThis could mean someone is doing something malicious, or the server was reinstalled.\n\nPrevious fingerprint: %@\nCurrent fingerprint: %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {

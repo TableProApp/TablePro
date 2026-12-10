@@ -525,7 +525,7 @@ struct AIChatWalkthroughBlockView: View {
         activeFollowUpStepID = nil
         followUpText = ""
         let prompt = String(
-            format: String(localized: "Follow-up on step %d \"%@\" (%@): %@"),
+            format: String(localized: "Follow-up on step %d “%@” (%@): %@"),
             index + 1,
             step.title,
             step.why,

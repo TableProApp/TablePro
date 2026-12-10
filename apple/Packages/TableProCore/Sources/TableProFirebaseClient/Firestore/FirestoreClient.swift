@@ -176,11 +176,11 @@ public final class FirestoreClient: @unchecked Sendable {
 
     func url(_ path: String, query: [URLQueryItem] = []) throws -> URL {
         guard var components = URLComponents(string: baseURL.absoluteString + path) else {
-            throw FirebaseError.configuration(String(format: String(localized: "\"%@\" is not a valid path."), path))
+            throw FirebaseError.configuration(String(format: String(localized: "“%@” is not a valid path."), path))
         }
         components.percentEncodedQuery = FirebaseQueryString.encode(query)
         guard let url = components.url else {
-            throw FirebaseError.configuration(String(format: String(localized: "\"%@\" is not a valid path."), path))
+            throw FirebaseError.configuration(String(format: String(localized: "“%@” is not a valid path."), path))
         }
         return url
     }

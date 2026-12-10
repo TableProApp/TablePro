@@ -243,7 +243,7 @@ private struct RequestScanner {
         }
         guard let text = query["limit"] else { return nil }
         guard let limit = Int(text), limit > 0 else {
-            throw BigtableError.configuration(String(format: String(localized: "\"%@\" is not a row limit. Use a whole number above 0."), text))
+            throw BigtableError.configuration(String(format: String(localized: "“%@” is not a row limit. Use a whole number above 0."), text))
         }
         return limit
     }

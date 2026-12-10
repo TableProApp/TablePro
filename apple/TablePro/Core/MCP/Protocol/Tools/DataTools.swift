@@ -104,7 +104,7 @@ public struct BrowseTableTool: MCPToolImplementation {
             scope: scope,
             meta: meta,
             allowsDestructive: false,
-            operationLabel: String(format: String(localized: "reading rows from '%@'"), table),
+            operationLabel: String(format: String(localized: "reading rows from “%@”"), table),
             context: context,
             services: services
         )
@@ -197,7 +197,7 @@ public struct CountRowsTool: MCPToolImplementation {
             scope: scope,
             meta: meta,
             allowsDestructive: false,
-            operationLabel: String(format: String(localized: "counting rows in '%@'"), table),
+            operationLabel: String(format: String(localized: "counting rows in “%@”"), table),
             context: context,
             services: services
         )

@@ -705,7 +705,7 @@ extension MainContentCoordinator {
         let kind = target.kind
         let connectionId = connectionId
         try await DatabaseManager.shared.runContainerOperation(
-            description: String(format: String(localized: "Drop %1$@ \"%2$@\""), entity, name),
+            description: String(format: String(localized: "Drop %1$@ “%2$@”"), entity, name),
             kind: .destructiveQuery,
             scope: scope,
             databaseType: connection.type,

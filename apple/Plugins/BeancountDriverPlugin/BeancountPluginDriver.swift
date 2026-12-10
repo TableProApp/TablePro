@@ -399,7 +399,7 @@ final class BeancountPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             """)
         guard let ddl = result.rows.first?.first?.asText else {
             throw BeancountDriverError.queryFailed(
-                String(format: String(localized: "Failed to fetch DDL for table '%@'"), table)
+                String(format: String(localized: "Failed to fetch DDL for table “%@”"), table)
             )
         }
         return ddl.hasSuffix(";") ? ddl : ddl + ";"

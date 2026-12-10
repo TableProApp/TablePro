@@ -54,7 +54,7 @@ public enum ThemeLoadError: LocalizedError, Equatable, Sendable {
                 supported
             )
         case let .missingField(name):
-            return String(format: String(localized: "The theme is missing the required field \"%@\"."), name)
+            return String(format: String(localized: "The theme is missing the required field “%@”."), name)
         case .invalidName:
             return String(
                 format: String(localized: "A theme name must be one line of at most %d characters."),
@@ -66,7 +66,7 @@ public enum ThemeLoadError: LocalizedError, Equatable, Sendable {
                 ThemeFileFormat.maximumTextLength
             )
         case let .invalidColor(value):
-            return String(format: String(localized: "\"%@\" is not a valid color. Use #RRGGBB or #RRGGBBAA."), value)
+            return String(format: String(localized: "“%@” is not a valid color. Use #RRGGBB or #RRGGBBAA."), value)
         case let .unknownKeys(names):
             let shown = ListFormatter.localizedString(byJoining: names.prefix(3).map { "\"\($0)\"" })
             return String(format: String(localized: "TablePro does not use these theme keys: %@."), shown)
@@ -74,14 +74,14 @@ public enum ThemeLoadError: LocalizedError, Equatable, Sendable {
             let shown = ListFormatter.localizedString(byJoining: names.prefix(3).map { "\"\($0)\"" })
             return String(format: String(localized: "These theme keys need theme format %1$d: %2$@."), format, shown)
         case let .duplicateKey(path):
-            return String(format: String(localized: "The theme sets \"%@\" more than once."), path)
+            return String(format: String(localized: "The theme sets “%@” more than once."), path)
         case let .reservedIdentifier(identifier):
-            return String(format: String(localized: "\"%@\" is a reserved theme identifier."), identifier)
+            return String(format: String(localized: "“%@” is a reserved theme identifier."), identifier)
         case let .invalidIdentifier(identifier):
-            return String(format: String(localized: "\"%@\" is not a valid theme identifier."), identifier)
+            return String(format: String(localized: "“%@” is not a valid theme identifier."), identifier)
         case let .duplicateIdentifier(identifier, existingFile):
             return String(
-                format: String(localized: "The theme identifier \"%1$@\" is already used by %2$@."),
+                format: String(localized: "The theme identifier “%1$@” is already used by %2$@."),
                 identifier,
                 existingFile
             )
@@ -102,14 +102,14 @@ public enum ThemeLoadError: LocalizedError, Equatable, Sendable {
         case let .includeOutsideFolder(path):
             return String(
                 format: String(
-                    localized: "The theme includes \"%@\", which is outside its folder. Put that file next to the theme and import again."
+                    localized: "The theme includes “%@”, which is outside its folder. Put that file next to the theme and import again."
                 ),
                 path
             )
         case let .includeMissing(path):
-            return String(format: String(localized: "The theme includes \"%@\", which is not next to it."), path)
+            return String(format: String(localized: "The theme includes “%@”, which is not next to it."), path)
         case let .includeCycle(path):
-            return String(format: String(localized: "The theme includes itself through \"%@\"."), path)
+            return String(format: String(localized: "The theme includes itself through “%@”."), path)
         case let .includeTooDeep(limit):
             return String(format: String(localized: "The theme nests includes more than %d levels deep."), limit)
         case .invalidColorMap:
@@ -117,7 +117,7 @@ public enum ThemeLoadError: LocalizedError, Equatable, Sendable {
         case .invalidTokenColors:
             return String(localized: "\"tokenColors\" must be a list of rules or the path to a .tmTheme file.")
         case let .invalidTextMateTheme(fileName):
-            return String(format: String(localized: "\"%@\" is not a TextMate theme."), fileName)
+            return String(format: String(localized: "“%@” is not a TextMate theme."), fileName)
         case let .tooManyTokenRules(limit):
             return String(format: String(localized: "The theme has more than %@ token color rules."), limit.formatted())
         case let .tokenScopeTooLong(limit):

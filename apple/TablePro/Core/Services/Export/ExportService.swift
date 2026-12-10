@@ -34,7 +34,7 @@ enum ExportError: LocalizedError {
         case .encodingFailed:
             return String(localized: "Failed to encode content as UTF-8")
         case .formatNotFound(let formatId):
-            return String(format: String(localized: "Export format '%@' not found"), formatId)
+            return String(format: String(localized: "Export format “%@” not found"), formatId)
         }
     }
 }

@@ -942,7 +942,7 @@ final class MetadataConnectionPool {
         try await bounded(
             driver: driver,
             timeoutSeconds: timeoutSeconds,
-            timeoutMessage: String(format: String(localized: "Switching to database '%@' timed out."), database)
+            timeoutMessage: String(format: String(localized: "Switching to database “%@” timed out."), database)
         ) {
             try await plugin.switchDatabase(to: database)
         }
@@ -958,7 +958,7 @@ final class MetadataConnectionPool {
         try await bounded(
             driver: driver,
             timeoutSeconds: timeoutSeconds,
-            timeoutMessage: String(format: String(localized: "Switching to schema '%@' timed out."), schema)
+            timeoutMessage: String(format: String(localized: "Switching to schema “%@” timed out."), schema)
         ) {
             if unconditionally {
                 try await switchable.switchSchema(to: schema)

@@ -106,12 +106,12 @@ internal enum OperationConfirmationPrompt {
             guard let connection, !connection.isEmpty else {
                 return String(localized: "Review this before it runs.")
             }
-            return String(format: String(localized: "Runs on '%@'."), connection)
+            return String(format: String(localized: "Runs on “%@”."), connection)
         }
         guard let connection, !connection.isEmpty else {
             return String(format: String(localized: "%@ wants to run this."), client)
         }
-        return String(format: String(localized: "%1$@ wants to run this on '%2$@'."), client, connection)
+        return String(format: String(localized: "%1$@ wants to run this on “%2$@”."), client, connection)
     }
 
     internal static var destructiveDataWarning: String {
