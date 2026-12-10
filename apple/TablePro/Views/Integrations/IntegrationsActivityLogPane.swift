@@ -35,8 +35,6 @@ struct IntegrationsActivityLogPane: View {
             connectionLabel: connectionName
         ))
         .toolbar(content: toolbar)
-        .navigationTitle(IntegrationsActivitySection.activityLog.title)
-        .navigationSubtitle(retentionSubtitle)
         .sheet(isPresented: $showsClientSetup) {
             MCPClientSetupSheet()
         }
@@ -80,7 +78,7 @@ struct IntegrationsActivityLogPane: View {
         case .noActivityYet:
             StatePane(.empty(PaneState.Empty(
                 title: String(localized: "No Activity Yet"),
-                message: String(localized: "Requests from MCP clients show here."),
+                message: String(localized: "Requests from MCP clients show here and are kept for 90 days."),
                 systemImage: "list.bullet.rectangle",
                 primary: PaneAction(
                     String(localized: "Connect a Client…"),
@@ -195,10 +193,6 @@ struct IntegrationsActivityLogPane: View {
 
     private var hasActiveFilters: Bool {
         !filter.isDefault
-    }
-
-    private var retentionSubtitle: String {
-        String(localized: "Activity is retained for 90 days.")
     }
 
     private var filteredEntries: [AuditEntry] {
@@ -466,7 +460,6 @@ private struct ActivityLogInspector: View {
                 )
             }
         }
-        .navigationTitle(String(localized: "Activity Details"))
     }
 
     private func detailForm(for entry: AuditEntry) -> some View {

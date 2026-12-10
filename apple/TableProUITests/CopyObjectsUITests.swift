@@ -15,7 +15,7 @@ final class CopyObjectsUITests: UITestCase {
 
         // A direct child, so no lookup walks the window behind the sheet.
         let sheet = window.children(matching: .sheet).firstMatch
-        let objects = sheet.outlines.matching(identifier: "copy-objects-list").firstMatch
+        let objects = sheet.descendants(matching: .any).matching(identifier: "copy-objects-list").firstMatch
         XCTAssertTrue(objects.waitToExist(timeout: 20), "Copy To must open a sheet listing the objects to copy")
 
         let search = sheet.searchFields.matching(identifier: "copy-objects-search").firstMatch

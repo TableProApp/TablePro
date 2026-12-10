@@ -141,3 +141,21 @@ internal struct TeamLibraryHeader: View {
         .help(TeamLibrarySyncDescription.help(for: library.status) ?? "")
     }
 }
+
+// The last publish's note over the saved queries, where a note has room; the header rows have a fixed height.
+internal struct TeamLibraryPublishNoticeBar: View {
+    @ObservedObject private var notice = TeamLibraryPublishNotice.shared
+
+    var body: some View {
+        if let message = notice.message {
+            NoticeBar(
+                severity: .info,
+                message: message.title,
+                detail: message.text,
+                detailLineLimit: 4,
+                onDismiss: { notice.message = nil }
+            )
+            .accessibilityIdentifier("team-library-publish-notice")
+        }
+    }
+}

@@ -13,24 +13,28 @@ final class SyncSettingsUITests: UITestCase {
             "The sync link must open the Sync pane, the window is titled \(settings.title)"
         )
 
-        let picker = settings.popUpButtons["settings-sync-provider"]
-        XCTAssertTrue(waitUntilHittable(picker, timeout: 5), "The pane must offer the provider picker")
-        XCTAssertEqual(picker.value as? String, "Off", "A new Mac syncs with nothing")
+        // Off, the providers are tiles with what each does; choosing one signed out asks for a plan and leaves Off.
+        let off = settings.descendants(matching: .any)["settings-sync-choice-off"]
+        XCTAssertTrue(waitUntilHittable(off, timeout: 5), "The pane must offer the providers as choices")
+        XCTAssertTrue(isOn(off), "A new Mac syncs with nothing")
         attachScreenshot(of: settings, named: "settings-sync-off")
 
-        for provider in ["TablePro Sync", "iCloud"] {
-            picker.click()
-            let item = picker.menuItems[provider]
-            XCTAssertTrue(item.waitToExist(timeout: 5), "The picker must offer \(provider)")
-            XCTAssertTrue(picker.menuItems["Off"].exists, "The picker must offer Off")
-            item.click()
+        for (identifier, provider) in [("tablepro-sync", "TablePro Sync"), ("icloud", "iCloud")] {
+            let tile = settings.descendants(matching: .any)["settings-sync-choice-\(identifier)"]
+            XCTAssertTrue(tile.waitToExist(timeout: 5), "The pane must offer \(provider)")
+            tile.click()
 
             let alert = settings.children(matching: .sheet).firstMatch
             XCTAssertTrue(alert.waitToExist(timeout: 5), "Choosing \(provider) signed out must ask for a plan")
             XCTAssertTrue(alert.buttons["Cancel"].exists, "The plan sheet must let the person back out")
             alert.buttons["Cancel"].click()
             XCTAssertTrue(waitForPredicate(timeout: 5) { !alert.exists }, "Cancel must close the plan sheet")
-            XCTAssertEqual(picker.value as? String, "Off", "Backing out of \(provider) must leave the Mac on Off")
+            XCTAssertTrue(isOn(off), "Backing out of \(provider) must leave the Mac on Off")
         }
+    }
+
+    private func isOn(_ toggle: XCUIElement) -> Bool {
+        if let number = toggle.value as? NSNumber { return number.boolValue }
+        return (toggle.value as? String) == "1" || toggle.isSelected
     }
 }

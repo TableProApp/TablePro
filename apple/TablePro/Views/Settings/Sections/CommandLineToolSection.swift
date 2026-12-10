@@ -22,8 +22,10 @@ struct CommandLineToolPage: View {
                             .accessibilityIdentifier("command-line-status")
                     }
                 } label: {
-                    Text("tablepro command")
-                    Text("Opens database URLs and files, runs queries and exports tables from the terminal. Run `tablepro help` to see every command.")
+                    Text(String(localized: "Status"))
+                    if let detail = link?.statusDetail(path: tool.linkPath) {
+                        Text(detail)
+                    }
                 }
 
                 LabeledContent("Location") {
@@ -45,6 +47,8 @@ struct CommandLineToolPage: View {
                         }
                     }
                 }
+            } footer: {
+                Text("The `tablepro` command opens database URLs and files, runs queries and exports tables from the terminal. Run `tablepro help` to see every command.")
             }
         }
         .formStyle(.grouped)
@@ -67,15 +71,19 @@ private struct CommandLineToolLink: Equatable {
     let status: CommandLineShimStatus
     let command: String?
 
+    // A status value in title case, as the other status values in Settings are; what is in the way goes under the label.
     var statusText: String {
         switch status {
         case .linked:
-            String(localized: "Linked")
-        case .notLinked:
-            String(localized: "Not linked")
-        case .otherFile:
-            String(localized: "Another file is there")
+            String(localized: "Installed")
+        case .notLinked, .otherFile:
+            String(localized: "Not Installed")
         }
+    }
+
+    func statusDetail(path: String) -> String? {
+        guard status == .otherFile else { return nil }
+        return String(format: String(localized: "A different file is at %@."), path)
     }
 
     var instruction: String {

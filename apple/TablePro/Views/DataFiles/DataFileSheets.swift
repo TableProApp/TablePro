@@ -53,6 +53,7 @@ enum DataFilePropertyOptions {
 
 struct DataFilePropertiesSheet: View {
     private let base: DelimitedDialect
+    private let discardsEdits: Bool
     private let onReload: (DelimitedDialect) -> Void
     private let onCancel: () -> Void
 
@@ -63,8 +64,14 @@ struct DataFilePropertiesSheet: View {
     @State private var lineEnding: DelimitedDialect.LineEnding
     @State private var hasHeaderRow: Bool
 
-    init(dialect: DelimitedDialect, onReload: @escaping (DelimitedDialect) -> Void, onCancel: @escaping () -> Void) {
+    init(
+        dialect: DelimitedDialect,
+        discardsEdits: Bool,
+        onReload: @escaping (DelimitedDialect) -> Void,
+        onCancel: @escaping () -> Void
+    ) {
         base = dialect
+        self.discardsEdits = discardsEdits
         self.onReload = onReload
         self.onCancel = onCancel
         _delimiter = State(initialValue: dialect.delimiter)
@@ -77,73 +84,85 @@ struct DataFilePropertiesSheet: View {
         _hasHeaderRow = State(initialValue: dialect.hasHeaderRow)
     }
 
+    // Said once, here, and only when there is something to lose: the reload is the command the person chose.
+    static func lead(discardsEdits: Bool) -> String {
+        discardsEdits
+            ? String(localized: "The file is read again with these settings. Your unsaved changes are discarded.")
+            : String(localized: "The file is read again with these settings.")
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("File Properties").font(.headline)
-            Text("Re-read the file with these settings. This discards unsaved changes.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+        DialogScaffold(
+            String(localized: "File Properties"),
+            lead: Self.lead(discardsEdits: discardsEdits),
+            primary: DialogAction(String(localized: "Reload"), identifier: "data-file-properties-reload") {
+                onReload(DataFilePropertyOptions.dialect(
+                    base: base,
+                    delimiter: delimiter,
+                    quote: quote,
+                    escapeIndex: escapeIndex,
+                    encoding: encoding,
+                    lineEnding: lineEnding,
+                    hasHeaderRow: hasHeaderRow
+                ))
+            },
+            cancel: DialogAction(String(localized: "Cancel")) { onCancel() }
+        ) {
             Form {
-                Picker("Delimiter", selection: $delimiter) {
-                    ForEach(DataFilePropertyOptions.delimiters, id: \.byte) { option in
-                        Text(option.label).tag(option.byte)
+                Section(String(localized: "Fields")) {
+                    Picker(String(localized: "Delimiter"), selection: $delimiter) {
+                        ForEach(DataFilePropertyOptions.delimiters, id: \.byte) { option in
+                            Text(option.label).tag(option.byte)
+                        }
+                    }
+                    Picker(String(localized: "Quote character"), selection: $quote) {
+                        ForEach(DataFilePropertyOptions.quotes, id: \.byte) { option in
+                            Text(option.label).tag(option.byte)
+                        }
+                    }
+                    Picker(String(localized: "Escape character"), selection: $escapeIndex) {
+                        Text(String(localized: "Doubled Quote")).tag(DataFilePropertyOptions.escapesByDoubling)
+                        Text(String(localized: "Backslash  \\")).tag(DataFilePropertyOptions.escapesWithBackslash)
+                    }
+                    Toggle(String(localized: "First row is a header"), isOn: $hasHeaderRow)
+                }
+                Section(String(localized: "Text")) {
+                    Picker(String(localized: "Encoding"), selection: $encoding) {
+                        ForEach(DataFilePropertyOptions.encodings, id: \.self) { option in
+                            Text(option.displayName).tag(option)
+                        }
+                    }
+                    Picker(String(localized: "Line ending"), selection: $lineEnding) {
+                        ForEach(DataFilePropertyOptions.lineEndings, id: \.self) { option in
+                            Text(DataFileDialectDescription.lineEndingName(option)).tag(option)
+                        }
                     }
                 }
-                Picker("Quote character", selection: $quote) {
-                    ForEach(DataFilePropertyOptions.quotes, id: \.byte) { option in
-                        Text(option.label).tag(option.byte)
-                    }
-                }
-                Picker("Escape character", selection: $escapeIndex) {
-                    Text("Doubled Quote").tag(DataFilePropertyOptions.escapesByDoubling)
-                    Text(String(localized: "Backslash  \\")).tag(DataFilePropertyOptions.escapesWithBackslash)
-                }
-                Picker("Encoding", selection: $encoding) {
-                    ForEach(DataFilePropertyOptions.encodings, id: \.self) { option in
-                        Text(option.displayName).tag(option)
-                    }
-                }
-                Picker("Line ending", selection: $lineEnding) {
-                    ForEach(DataFilePropertyOptions.lineEndings, id: \.self) { option in
-                        Text(DataFileDialectDescription.lineEndingName(option)).tag(option)
-                    }
-                }
-                Toggle("First row is a header", isOn: $hasHeaderRow)
             }
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel, action: onCancel)
-                    .keyboardShortcut(.cancelAction)
-                Button("Reload") {
-                    onReload(DataFilePropertyOptions.dialect(
-                        base: base,
-                        delimiter: delimiter,
-                        quote: quote,
-                        escapeIndex: escapeIndex,
-                        encoding: encoding,
-                        lineEnding: lineEnding,
-                        hasHeaderRow: hasHeaderRow
-                    ))
-                }
-                .keyboardShortcut(.defaultAction)
-            }
+            .formStyle(.grouped)
+            .scrollDisabled(true)
         }
-        .padding(20)
-        .frame(width: 360)
+        .frame(minWidth: 420, idealWidth: 460)
     }
 }
 
+struct DataFileColumnChoice: Identifiable, Hashable {
+    let id: TabularColumnID
+    let name: String
+}
+
 struct DataFileDuplicatesSheet: View {
-    let columns: [(id: TabularColumnID, name: String)]
+    let columns: [DataFileColumnChoice]
     let onRemove: ([TabularColumnID], TabularDuplicateOptions) -> Void
     let onCancel: () -> Void
 
     @State private var selected: Set<TabularColumnID>
+    @State private var search = ""
     @State private var ignoresCase = false
     @State private var ignoresWhitespace = false
 
     init(
-        columns: [(id: TabularColumnID, name: String)],
+        columns: [DataFileColumnChoice],
         onRemove: @escaping ([TabularColumnID], TabularDuplicateOptions) -> Void,
         onCancel: @escaping () -> Void
     ) {
@@ -153,81 +172,100 @@ struct DataFileDuplicatesSheet: View {
         _selected = State(initialValue: Set(columns.map(\.id)))
     }
 
+    private var shown: [DataFileColumnChoice] {
+        let query = search.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return columns }
+        return columns.filter { $0.name.localizedCaseInsensitiveContains(query) }
+    }
+
+    private var allShownChecked: Bool? {
+        let checked = shown.filter { selected.contains($0.id) }.count
+        if checked == 0 { return false }
+        return checked == shown.count ? true : nil
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Remove Duplicate Rows").font(.headline)
-            Text("Keeps the first row of each group of matching rows. Rows hidden by a filter or search are not compared.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Compare these columns:")
-            List {
-                ForEach(columns, id: \.id) { column in
-                    Toggle(column.name, isOn: Binding(
-                        get: { selected.contains(column.id) },
-                        set: { isOn in
-                            if isOn {
-                                selected.insert(column.id)
-                            } else {
-                                selected.remove(column.id)
-                            }
+        DialogScaffold(
+            String(localized: "Remove Duplicate Rows"),
+            lead: String(localized: "Keeps the first row of each group of matching rows. Rows hidden by a filter or search are not compared."),
+            primary: DialogAction(
+                String(localized: "Remove Duplicates"),
+                isEnabled: !selected.isEmpty,
+                identifier: "data-file-duplicates-remove"
+            ) {
+                onRemove(
+                    columns.map(\.id).filter { selected.contains($0) },
+                    TabularDuplicateOptions(ignoresCase: ignoresCase, ignoresSurroundingWhitespace: ignoresWhitespace)
+                )
+            },
+            cancel: DialogAction(String(localized: "Cancel")) { onCancel() }
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(String(localized: "Compare these columns:"))
+                CheckableObjectList(
+                    searchText: $search,
+                    searchPrompt: String(localized: "Search Columns"),
+                    items: shown,
+                    isChecked: { selected.contains($0.id) },
+                    setChecked: { column, isOn in
+                        if isOn {
+                            selected.insert(column.id)
+                        } else {
+                            selected.remove(column.id)
                         }
-                    ))
+                    },
+                    allChecked: allShownChecked,
+                    toggleAll: {
+                        if allShownChecked == true {
+                            selected.subtract(shown.map(\.id))
+                        } else {
+                            selected.formUnion(shown.map(\.id))
+                        }
+                    },
+                    summary: String(
+                        format: String(localized: "%1$lld of %2$lld columns"),
+                        Int64(selected.count),
+                        Int64(columns.count)
+                    ),
+                    visibleRows: 6,
+                    identifierPrefix: "data-file-duplicates"
+                ) { column in
+                    Text(verbatim: column.name)
                 }
-            }
-            .frame(height: 180)
-            HStack {
-                Button("Select All") { selected = Set(columns.map(\.id)) }
-                Button("Deselect All") { selected.removeAll() }
-            }
-            .buttonStyle(.link)
-            Toggle("Ignore case", isOn: $ignoresCase)
-            Toggle("Ignore leading and trailing whitespace", isOn: $ignoresWhitespace)
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel, action: onCancel)
-                    .keyboardShortcut(.cancelAction)
-                Button("Remove") {
-                    onRemove(
-                        columns.map(\.id).filter { selected.contains($0) },
-                        TabularDuplicateOptions(ignoresCase: ignoresCase, ignoresSurroundingWhitespace: ignoresWhitespace)
-                    )
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(selected.isEmpty)
+                Toggle(String(localized: "Ignore case"), isOn: $ignoresCase)
+                Toggle(String(localized: "Ignore leading and trailing whitespace"), isOn: $ignoresWhitespace)
             }
         }
-        .padding(20)
-        .frame(width: 380)
+        .frame(minWidth: 420, idealWidth: 440)
     }
 }
 
 extension DataFileSplitViewController {
     func presentPropertiesSheet() {
-        guard sheetController == nil, let dialect = controller.dialect else { return }
-        let sheet = DataFilePropertiesSheet(
+        guard let dialect = controller.dialect else { return }
+        presentDialog(DataFilePropertiesSheet(
             dialect: dialect,
+            discardsEdits: dataFileDocument?.isDocumentEdited == true,
             onReload: { [weak self] newDialect in
                 self?.dismissSheet()
-                self?.confirmReload(with: newDialect)
+                self?.dataFileDocument?.reload(with: newDialect)
             },
             onCancel: { [weak self] in self?.dismissSheet() }
-        )
-        presentSheet(NSHostingController(rootView: sheet))
+        ))
     }
 
     func presentDuplicatesSheet() {
-        guard sheetController == nil else { return }
-        let columns = zip(controller.columnNames.ids, controller.columnNames.displayNames).map { (id: $0, name: $1) }
-        let sheet = DataFileDuplicatesSheet(
+        let columns = zip(controller.columnNames.ids, controller.columnNames.displayNames).map {
+            DataFileColumnChoice(id: $0, name: $1)
+        }
+        presentDialog(DataFileDuplicatesSheet(
             columns: columns,
             onRemove: { [weak self] ids, options in
                 self?.dismissSheet()
                 self?.controller.removeDuplicateRows(comparing: ids, options: options)
             },
             onCancel: { [weak self] in self?.dismissSheet() }
-        )
-        presentSheet(NSHostingController(rootView: sheet))
+        ))
     }
 
     func presentSheet(_ hosting: NSViewController) {
@@ -239,22 +277,5 @@ extension DataFileSplitViewController {
         guard let sheet = sheetController else { return }
         dismiss(sheet)
         sheetController = nil
-    }
-
-    private func confirmReload(with dialect: DelimitedDialect) {
-        guard dataFileDocument?.isDocumentEdited == true, let window = view.window else {
-            dataFileDocument?.reload(with: dialect)
-            return
-        }
-        let alert = NSAlert()
-        alert.messageText = String(localized: "Reload with new properties?")
-        alert.informativeText = String(localized: "This discards your unsaved changes and re-reads the file with the chosen settings.")
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: String(localized: "Reload"))
-        alert.addButton(withTitle: String(localized: "Cancel"))
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard response == .alertFirstButtonReturn else { return }
-            self?.dataFileDocument?.reload(with: dialect)
-        }
     }
 }

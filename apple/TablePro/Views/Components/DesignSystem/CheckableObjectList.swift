@@ -2,7 +2,7 @@ import SwiftUI
 
 // A searchable checklist where a check always means "included": the value filter, Filter Databases and
 // Filter Schemas, and later Export and Copy To. Select All sits over the list and a summary line under it.
-struct CheckableObjectList<Item: Identifiable, Label: View>: View {
+struct CheckableObjectList<Item: Identifiable, Label: View, Accessory: View>: View {
     @Binding var searchText: String
     let searchPrompt: String
     // The items the search leaves, in order.
@@ -19,6 +19,8 @@ struct CheckableObjectList<Item: Identifiable, Label: View>: View {
     var onSubmit: (() -> Void)?
     var identifierPrefix = "checkable-list"
     @ViewBuilder let label: (Item) -> Label
+    // Beside the checkbox, never in its label: a button there would flip the check on the way.
+    @ViewBuilder var accessory: (Item) -> Accessory
 
     private var isSearching: Bool {
         !searchText.trimmingCharacters(in: .whitespaces).isEmpty
@@ -77,12 +79,66 @@ struct CheckableObjectList<Item: Identifiable, Label: View>: View {
                         }
                     }
                     .toggleStyle(.checkbox)
-                    .listRowSeparator(.hidden)
                     .accessibilityIdentifier("\(identifierPrefix)-value")
+                    .modifier(CheckableRowAccessory(accessory: accessory(item)))
+                    .listRowSeparator(.hidden)
                 }
             }
             .listStyle(.bordered(alternatesRowBackgrounds: false))
             .frame(height: ChooserMetrics.height(rows: max(items.count, 3), headers: 0, visibleRows: visibleRows))
+        }
+    }
+}
+
+extension CheckableObjectList where Accessory == EmptyView {
+    init(
+        searchText: Binding<String>,
+        searchPrompt: String,
+        items: [Item],
+        isChecked: @escaping (Item) -> Bool,
+        setChecked: @escaping (Item, Bool) -> Void,
+        allChecked: Bool?,
+        toggleAll: @escaping () -> Void,
+        count: ((Item) -> Int)? = nil,
+        summary: String? = nil,
+        visibleRows: Int = 8,
+        focusesSearchOnAppear: Bool = false,
+        onSubmit: (() -> Void)? = nil,
+        identifierPrefix: String = "checkable-list",
+        @ViewBuilder label: @escaping (Item) -> Label
+    ) {
+        self.init(
+            searchText: searchText,
+            searchPrompt: searchPrompt,
+            items: items,
+            isChecked: isChecked,
+            setChecked: setChecked,
+            allChecked: allChecked,
+            toggleAll: toggleAll,
+            count: count,
+            summary: summary,
+            visibleRows: visibleRows,
+            focusesSearchOnAppear: focusesSearchOnAppear,
+            onSubmit: onSubmit,
+            identifierPrefix: identifierPrefix,
+            label: label,
+            accessory: { _ in EmptyView() }
+        )
+    }
+}
+
+private struct CheckableRowAccessory<Accessory: View>: ViewModifier {
+    let accessory: Accessory
+
+    func body(content: Content) -> some View {
+        if Accessory.self == EmptyView.self {
+            content
+        } else {
+            HStack(spacing: 6) {
+                content
+                Spacer(minLength: 8)
+                accessory
+            }
         }
     }
 }

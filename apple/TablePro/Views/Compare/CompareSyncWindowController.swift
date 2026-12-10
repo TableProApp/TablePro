@@ -22,22 +22,17 @@ import AppKit
 import SwiftUI
 
 internal extension NSToolbarItem.Identifier {
-    static let compareSaved = NSToolbarItem.Identifier("com.TablePro.compare.saved")
     static let compareSource = NSToolbarItem.Identifier("com.TablePro.compare.source")
     static let compareSwap = NSToolbarItem.Identifier("com.TablePro.compare.swap")
     static let compareTarget = NSToolbarItem.Identifier("com.TablePro.compare.target")
     static let compareMode = NSToolbarItem.Identifier("com.TablePro.compare.mode")
     static let compareRun = NSToolbarItem.Identifier("com.TablePro.compare.run")
-    static let compareOptions = NSToolbarItem.Identifier("com.TablePro.compare.options")
-    static let compareGrouping = NSToolbarItem.Identifier("com.TablePro.compare.grouping")
     static let compareSearch = NSToolbarItem.Identifier("com.TablePro.compare.search")
-    static let compareGenerate = NSToolbarItem.Identifier("com.TablePro.compare.generate")
-    static let compareApply = NSToolbarItem.Identifier("com.TablePro.compare.apply")
 }
 
 @MainActor
 internal final class CompareSyncWindowController: NSWindowController,
-    NSWindowDelegate, NSToolbarDelegate, NSMenuDelegate, NSUserInterfaceValidations {
+    NSWindowDelegate, NSToolbarDelegate, NSUserInterfaceValidations {
     private static var controllers: [UUID?: CompareSyncWindowController] = [:]
 
     private let session = CompareSyncSession()
@@ -52,6 +47,7 @@ internal final class CompareSyncWindowController: NSWindowController,
     }
     private weak var modeControl: NSSegmentedControl?
     private weak var searchToolbarItem: NSSearchToolbarItem?
+    private var shownPrimaryAction: CompareSyncPrimaryAction?
     private var renderedEndpoints: String?
     private let windowBackdrop: ThemeWindowBackdrop
 
@@ -80,7 +76,6 @@ internal final class CompareSyncWindowController: NSWindowController,
         window.delegate = self
         window.applyAutosaveName(WindowIdentifier.compareSync)
         installToolbar(on: window)
-        installStatusStrip(on: window)
         /// A restored data comparison has a pair but no table list, and the list is what the mode
         /// needs before anything can be ticked. Routed through the one chrome refresh so the
         /// subtitle, the picker titles and the load all follow the same rule.
@@ -93,34 +88,22 @@ internal final class CompareSyncWindowController: NSWindowController,
     }
 
     internal static func makeWindow() -> NSWindow {
-        let window = ContentWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1_100, height: 700),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
+        let window = SecondaryWindowShell.makeWindow(
+            identifier: WindowIdentifier.compareSync,
+            size: NSSize(width: 1_100, height: 700),
+            minSize: NSSize(width: 720, height: 460)
         )
-        window.minSize = NSSize(width: 720, height: 460)
         window.title = String(localized: "Compare & Sync")
-        window.identifier = NSUserInterfaceItemIdentifier(WindowIdentifier.compareSync)
-        window.keepsKeyViewLoopCurrent()
         window.isRestorable = false
-        window.isReleasedWhenClosed = false
         return window
     }
 
     private func makeContentController() -> NSViewController {
-        let content = CompareWindowContentView(
+        CompareSplitViewController(
             session: session,
             onCompare: { [weak self] in self?.runner.compare() },
-            onGenerateScript: { [weak self] in self?.runner.buildScript() },
-            onApply: { [weak self] in self?.presentApplySheet() }
+            onGenerateScript: { [weak self] in self?.runner.buildScript() }
         )
-        .environment(\.appServices, .live)
-        let hosting = NSHostingController(rootView: content)
-        /// A standalone window wants the content's minimum to become the window's, unlike a split
-        /// pane's host, where the same minimum would pin the window's dividers.
-        hosting.sizingOptions = [.minSize]
-        return hosting
     }
 
     /// The window opens where it was left, which is what makes running the same comparison again
@@ -140,30 +123,10 @@ internal final class CompareSyncWindowController: NSWindowController,
         session.restore(setup, keepingSource: prefilled)
     }
 
-    /// The strip belongs to the window frame, not to the content: it reports what the window is
-    /// doing, so it stays put while the panes scroll and it is not a row the split view has to
-    /// budget for. `NSTitlebarAccessoryViewController`'s `.bottom` means the bottom of the
-    /// *titlebar*, which is exactly this position, directly under the toolbar.
-    private func installStatusStrip(on window: NSWindow) {
-        let hosting = NSHostingController(rootView: CompareStatusStrip(session: session))
-        hosting.sizingOptions = [.preferredContentSize]
-        let accessory = NSTitlebarAccessoryViewController()
-        /// The accessory owns the hosting controller, not just its view. Handing over the bare view
-        /// leaves nothing retaining the controller, and a deallocated `NSHostingController` stops
-        /// updating the SwiftUI it was built from.
-        accessory.addChild(hosting)
-        accessory.view = hosting.view
-        accessory.layoutAttribute = .bottom
-        window.addTitlebarAccessoryViewController(accessory)
-    }
-
     // MARK: - Toolbar
 
     private func installToolbar(on window: NSWindow) {
-        let toolbar = Self.makeToolbar(delegate: self)
-        window.toolbar = toolbar
-        window.toolbarStyle = .unified
-        insertSavedComparisonsItemOnce(into: toolbar)
+        window.toolbar = Self.makeToolbar(delegate: self)
     }
 
     internal static func makeToolbar(delegate: NSToolbarDelegate?) -> NSToolbar {
@@ -176,37 +139,22 @@ internal final class CompareSyncWindowController: NSWindowController,
         return toolbar
     }
 
-    // A saved configuration restores only its own identifiers, so the item is inserted once; a user who removes it keeps it out.
-    private func insertSavedComparisonsItemOnce(into toolbar: NSToolbar) {
-        let defaults = AppStorageEnvironment.shared.defaults
-        guard !defaults.bool(forKey: Self.savedComparisonsInsertedKey) else { return }
-        if !toolbar.items.contains(where: { $0.itemIdentifier == .compareSaved }) {
-            toolbar.insertItem(withItemIdentifier: .compareSaved, at: 0)
-        }
-        // Recorded only once the item is placed, so a window that failed to place it gets another chance.
-        guard toolbar.items.contains(where: { $0.itemIdentifier == .compareSaved }) else { return }
-        defaults.set(true, forKey: Self.savedComparisonsInsertedKey)
-    }
-
-    private static let savedComparisonsInsertedKey = "compareSyncToolbarHasSavedComparisonsItem"
-
-    /// The HIG's item grouping: what the window is about on the leading edge, view controls in the
-    /// middle, and the actions on the trailing edge, where "items on the trailing edge remain
-    /// visible at all window sizes" and where the one primary action belongs. Compare used to sit
-    /// on the leading edge beside the pickers, which put the primary action in the group reserved
-    /// for identity and made it the first thing to be clipped.
+    // Three groups (HIG Toolbars: "aim for a maximum of three"): the pair being compared, the mode, then the filter and the
+    // one prominent action, which is Compare until there are differences and Apply… after. Generate Script, Group By,
+    // Options and Saved Comparisons are commands of Database > Compare; an item this delegate no longer returns leaves a
+    // saved configuration too.
     internal func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [
-            .compareSaved, .compareSource, .compareSwap, .compareTarget,
+            .compareSource, .compareSwap, .compareTarget,
             .flexibleSpace,
-            .compareMode, .compareGrouping, .compareOptions, .compareSearch,
-            .space,
-            .compareGenerate, .compareApply, .compareRun
+            .compareMode,
+            .flexibleSpace,
+            .compareSearch, .compareRun
         ]
     }
 
     internal func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar) + [.space, .sidebarTrackingSeparator]
+        toolbarDefaultItemIdentifiers(toolbar) + [.space]
     }
 
     internal func toolbar(
@@ -215,8 +163,6 @@ internal final class CompareSyncWindowController: NSWindowController,
         willBeInsertedIntoToolbar flag: Bool
     ) -> NSToolbarItem? {
         switch itemIdentifier {
-        case .compareSaved:
-            return savedComparisonsItem(itemIdentifier)
         case .compareSource:
             return endpointMenus.item(for: .source, identifier: itemIdentifier)
         case .compareTarget:
@@ -231,39 +177,15 @@ internal final class CompareSyncWindowController: NSWindowController,
         case .compareMode:
             return modeItem(itemIdentifier)
         case .compareRun:
+            let primary = currentPrimaryAction
             return button(
                 itemIdentifier,
-                label: String(localized: "Compare"),
-                symbol: "arrow.triangle.2.circlepath",
-                action: #selector(runComparison(_:)),
+                label: primary.title,
+                symbol: primary.symbol,
+                action: #selector(performPrimaryAction(_:)),
                 prominent: true,
                 visibility: .high
             )
-        case .compareGenerate:
-            return button(
-                itemIdentifier,
-                label: String(localized: "Generate Script"),
-                symbol: "doc.text",
-                action: #selector(generateScript(_:))
-            )
-        case .compareApply:
-            return button(
-                itemIdentifier,
-                label: String(localized: "Apply…"),
-                symbol: "square.and.arrow.down.on.square",
-                action: #selector(applyToTarget(_:)),
-                visibility: .high
-            )
-        case .compareOptions:
-            return button(
-                itemIdentifier,
-                label: String(localized: "Options"),
-                symbol: "slider.horizontal.3",
-                action: #selector(showOptions(_:)),
-                visibility: .low
-            )
-        case .compareGrouping:
-            return groupingItem(itemIdentifier)
         case .compareSearch:
             return searchItem(itemIdentifier)
         default:
@@ -344,56 +266,24 @@ internal final class CompareSyncWindowController: NSWindowController,
         modeControl?.isEnabled = !session.isBusy
     }
 
-    /// Loading a saved comparison is the one action that sets both endpoints at once, so it sits on
-    /// the leading edge with them rather than among the view controls. Its menu is built by
-    /// `menuNeedsUpdate` rather than at construction, because a comparison saved a moment ago has
-    /// to be in the list without the window being reopened.
-    private func savedComparisonsItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
-        let item = NSMenuToolbarItem(itemIdentifier: identifier)
-        item.label = String(localized: "Comparisons")
-        item.paletteLabel = String(localized: "Saved Comparisons")
-        item.toolTip = String(localized: "Load a saved source, target and options")
-        item.image = NSImage(
-            systemSymbolName: "list.star",
-            accessibilityDescription: String(localized: "Saved Comparisons")
-        )
-        item.showsIndicator = true
-        let menu = NSMenu()
-        /// Identified rather than remembered. Customize Toolbar asks the delegate for more copies
-        /// of an item with `willBeInsertedIntoToolbar` false, so a stored reference ends up naming
-        /// a palette copy that was thrown away, and the menu the user actually opens never matches
-        /// it. The same trap `refreshTitles` documents for the endpoint items.
-        menu.identifier = Self.savedComparisonsMenuIdentifier
-        menu.delegate = self
-        item.menu = menu
-        return item
-    }
-
-    private static let savedComparisonsMenuIdentifier =
-        NSUserInterfaceItemIdentifier("com.TablePro.compare.savedMenu")
-
-    internal func menuNeedsUpdate(_ menu: NSMenu) {
-        guard menu.identifier == Self.savedComparisonsMenuIdentifier else { return }
+    // Database > Compare > Saved Comparisons, built when it opens, so a comparison saved a moment ago is in the list.
+    internal func fillSavedComparisons(_ menu: NSMenu) {
         menu.removeAllItems()
-        for profile in session.savedProfiles {
+        let profiles = session.savedProfiles
+        for profile in profiles {
             let entry = NSMenuItem(title: profile.name, action: #selector(loadProfile(_:)), keyEquivalent: "")
             entry.target = self
             entry.representedObject = profile.id
             entry.toolTip = describe(profile)
             menu.addItem(entry)
         }
-        if !menu.items.isEmpty {
-            menu.addItem(.separator())
+        guard !profiles.isEmpty else {
+            let none = NSMenuItem(title: String(localized: "No Saved Comparisons"), action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+            return
         }
-        let save = NSMenuItem(
-            title: String(localized: "Save Comparison…"),
-            action: #selector(saveComparison(_:)),
-            keyEquivalent: ""
-        )
-        save.target = self
-        menu.addItem(save)
-        let profiles = session.savedProfiles
-        guard !profiles.isEmpty else { return }
+        menu.addItem(.separator())
         let delete = NSMenuItem(title: String(localized: "Delete"), action: nil, keyEquivalent: "")
         let deleteMenu = NSMenu(title: delete.title)
         for profile in profiles {
@@ -426,48 +316,16 @@ internal final class CompareSyncWindowController: NSWindowController,
         session.deleteProfile(profile)
     }
 
-    /// The name is asked for in an alert rather than in the Options popover, because a user who has
-    /// just set up a pair should not have to find a text field in a settings sheet to keep it.
+    // A name is input, so it is asked in a small sheet rather than an alert with a bare field (HIG Alerts).
     @objc internal func saveComparison(_ sender: Any?) {
-        guard let window, session.source != nil, session.target != nil else { return }
-        let alert = NSAlert()
-        alert.messageText = String(localized: "Save this comparison")
-        alert.informativeText = String(
-            localized: "The source, the target, the mode and the options come back when you load it."
-        )
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        field.placeholderString = String(localized: "Name")
-        alert.accessoryView = field
-        alert.addButton(withTitle: String(localized: "Save"))
-        alert.addButton(withTitle: String(localized: "Cancel"))
-        alert.beginSheetModal(for: window) { response in
-            guard response == .alertFirstButtonReturn else { return }
-            MainActor.assumeIsolated { self.session.saveProfile(named: field.stringValue) }
-        }
-        /// The accessory is only in the window once the sheet is up, so focus is asked for after.
-        DispatchQueue.main.async { alert.window.makeFirstResponder(field) }
-    }
-
-    private func groupingItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
-        let item = NSMenuToolbarItem(itemIdentifier: identifier)
-        item.label = String(localized: "Group By")
-        item.paletteLabel = String(localized: "Group By")
-        item.toolTip = String(localized: "Group results by difference or object type")
-        item.image = NSImage(
-            systemSymbolName: "list.bullet.indent",
-            accessibilityDescription: String(localized: "Group By")
-        )
-        item.showsIndicator = true
-        let menu = NSMenu()
-        for grouping in CompareGrouping.allCases {
-            let entry = NSMenuItem(title: grouping.title, action: #selector(groupingChanged(_:)), keyEquivalent: "")
-            entry.target = self
-            entry.representedObject = grouping.rawValue
-            entry.state = session.grouping == grouping ? .on : .off
-            menu.addItem(entry)
-        }
-        item.menu = menu
-        return item
+        guard session.source != nil, session.target != nil else { return }
+        presentDialog(CompareSaveComparisonSheet(
+            onSave: { [weak self] name in
+                self?.dismissSheet()
+                self?.session.saveProfile(named: name)
+            },
+            onCancel: { [weak self] in self?.dismissSheet() }
+        ))
     }
 
     /// `NSSearchToolbarItem` stretches past `preferredWidthForSearchField` to absorb whatever slack
@@ -517,6 +375,29 @@ internal final class CompareSyncWindowController: NSWindowController,
         presentApplySheet()
     }
 
+    @objc internal func performPrimaryAction(_ sender: Any?) {
+        switch currentPrimaryAction {
+        case .compare: runner.compare()
+        case .apply: presentApplySheet()
+        }
+    }
+
+    private var currentPrimaryAction: CompareSyncPrimaryAction {
+        CompareSyncPrimaryAction.resolve(lastAction: session.lastAction, canApply: session.canApply)
+    }
+
+    // The toolbar's one prominent item follows the session: Compare, then Apply… once there is something to write.
+    private func syncPrimaryItem() {
+        let primary = currentPrimaryAction
+        guard shownPrimaryAction != primary,
+              let item = window?.toolbar?.items.first(where: { $0.itemIdentifier == .compareRun }) else { return }
+        shownPrimaryAction = primary
+        item.label = primary.title
+        item.paletteLabel = primary.title
+        item.image = NSImage(systemSymbolName: primary.symbol, accessibilityDescription: primary.title)
+        item.menuFormRepresentation?.title = primary.title
+    }
+
     /// `swapEndpoints` resets on its own, so only the chrome half runs here. Calling the whole
     /// funnel reset the session twice for one press, which advanced the setup generation twice and
     /// wrote the remembered setup twice.
@@ -563,7 +444,7 @@ internal final class CompareSyncWindowController: NSWindowController,
     }
 
     @objc internal func showOptions(_ sender: Any?) {
-        presentOptionsPopover(from: sender)
+        presentOptionsSheet()
     }
 
     @objc internal func stopComparison(_ sender: Any?) {
@@ -598,17 +479,10 @@ internal final class CompareSyncWindowController: NSWindowController,
         refreshEndpointChrome()
     }
 
-    /// Only the Group By menu, found by identifier. Walking every `NSMenuToolbarItem` also reached
-    /// the Source and Target popups and rewrote their checkmarks from a grouping value.
-    @objc private func groupingChanged(_ sender: NSMenuItem) {
+    @objc internal func groupByChosen(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String,
               let grouping = CompareGrouping(rawValue: raw) else { return }
         session.grouping = grouping
-        let item = window?.toolbar?.items.first { $0.itemIdentifier == .compareGrouping }
-        guard let menu = (item as? NSMenuToolbarItem)?.menu else { return }
-        for entry in menu.items {
-            entry.state = (entry.representedObject as? String) == raw ? .on : .off
-        }
     }
 
     @objc private func searchChanged(_ sender: NSSearchField) {
@@ -636,6 +510,10 @@ internal final class CompareSyncWindowController: NSWindowController,
     /// Every toolbar item is also a menu-bar command, so both validate here. The HIG requires the
     /// menu-bar mirror; this is the single place that decides whether either is available.
     internal func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(groupByChosen(_:)), let menuItem = item as? NSMenuItem {
+            menuItem.state = (menuItem.representedObject as? String) == session.grouping.rawValue ? .on : .off
+        }
+        syncPrimaryItem()
         let reason = disabledReason(for: item.action)
         describe(item, reason: reason)
         syncModeControl()
@@ -651,6 +529,10 @@ internal final class CompareSyncWindowController: NSWindowController,
             return session.scriptDisabledReason
         case #selector(applyToTarget(_:)):
             return session.applyDisabledReason
+        case #selector(performPrimaryAction(_:)):
+            return currentPrimaryAction == .apply ? session.applyDisabledReason : session.compareDisabledReason
+        case #selector(groupByChosen(_:)):
+            return nil
         case #selector(swapEndpoints(_:)):
             guard session.canSwap else { return String(localized: "Choose a source or a target first.") }
             return session.isBusy ? String(localized: "A comparison is already running.") : nil
@@ -683,11 +565,11 @@ internal final class CompareSyncWindowController: NSWindowController,
 
     private func purpose(of identifier: NSToolbarItem.Identifier) -> String? {
         switch identifier {
-        case .compareRun: return String(localized: "Compare the two databases")
-        case .compareGenerate: return String(localized: "Build the SQL that brings the target in line")
-        case .compareApply: return String(localized: "Run the script against the target")
+        case .compareRun:
+            return currentPrimaryAction == .apply
+                ? String(localized: "Run the script against the target")
+                : String(localized: "Compare the two databases")
         case .compareSwap: return String(localized: "Make the target the source and the source the target")
-        case .compareOptions: return String(localized: "What to compare, and how")
         default: return nil
         }
     }
@@ -721,27 +603,23 @@ internal final class CompareSyncWindowController: NSWindowController,
             }
             .environment(\.appServices, .live)
         )
-        sheet.sizingOptions = []
-        sheet.preferredContentSize = NSSize(width: 640, height: 520)
+        sheet.sizingOptions = [.preferredContentSize]
         window.contentViewController?.presentAsSheet(sheet)
     }
 
-    /// The anchor used to be `(sender as? NSToolbarItem)?.view`, which is nil for a plain
-    /// image-and-action item, so the guard below it returned every time and the whole options
-    /// popover was unreachable. `PopoverPresenter` takes the item itself, and AppKit resolves the
-    /// anchor even when the item has been clipped into the overflow menu.
-    private func presentOptionsPopover(from sender: Any?) {
-        let item = (sender as? NSToolbarItem)
-            ?? window?.toolbar?.items.first { $0.itemIdentifier == .compareOptions }
-        guard let item else { return }
-        PopoverPresenter.show(
-            relativeTo: item,
-            in: window,
-            contentSize: NSSize(width: 420, height: 520)
-        ) { _ in
-            CompareOptionsView(session: self.session)
-                .environment(\.appServices, .live)
+    // A sheet, not a popover: the options are a long form (HIG Popovers: avoid making a popover too big).
+    private func presentOptionsSheet() {
+        presentDialog(CompareOptionsSheet(session: session) { [weak self] in self?.dismissSheet() })
+    }
+
+    private func presentDialog<Content: View>(_ content: Content) {
+        guard let window, window.attachedSheet == nil else {
+            NSSound.beep()
+            return
         }
+        let sheet = NSHostingController(rootView: content.environment(\.appServices, .live))
+        sheet.sizingOptions = [.preferredContentSize]
+        window.contentViewController?.presentAsSheet(sheet)
     }
 
     private func dismissSheet() {

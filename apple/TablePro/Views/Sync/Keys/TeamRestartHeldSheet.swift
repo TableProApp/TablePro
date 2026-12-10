@@ -25,35 +25,30 @@ internal struct TeamRestartHeldSheet: View {
     @State private var held: Load = .loading
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        AccountKeysSheetLayout(
+            title: String(localized: "The Team Key Was Started Over"),
+            message: nil,
+            identifier: "team-restart-held-sheet"
+        ) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("The Team Key Was Started Over")
-                    .font(.headline)
                 content
             }
-            .padding(20)
-
-            Divider()
-
-            DialogFooter {
-                if case .loaded(let info) = held {
-                    Button(String(localized: "Not Now"), role: .cancel) { dismiss() }
-                        .keyboardShortcut(for: Self.wordsMatchKeys.cancel)
-                    Button(String(localized: "Words Match")) {
-                        Task {
-                            if await model.acceptRestart(signerIk: info.signerIk) { dismiss() }
-                        }
+        } actions: {
+            if case .loaded(let info) = held {
+                Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
+                    .keyboardShortcut(for: Self.wordsMatchKeys.cancel)
+                Button(String(localized: "Words Match")) {
+                    Task {
+                        if await model.acceptRestart(signerIk: info.signerIk) { dismiss() }
                     }
-                    .keyboardShortcut(for: Self.wordsMatchKeys.primary)
-                    .disabled(model.work != nil)
-                } else {
-                    Button(String(localized: "Close")) { dismiss() }
-                        .keyboardShortcut(.defaultAction)
                 }
+                .keyboardShortcut(for: Self.wordsMatchKeys.primary)
+                .disabled(model.work != nil)
+            } else {
+                Button(String(localized: "Close")) { dismiss() }
+                    .keyboardShortcut(.defaultAction)
             }
-            .padding(16)
         }
-        .frame(width: 480)
         .task { await load() }
     }
 

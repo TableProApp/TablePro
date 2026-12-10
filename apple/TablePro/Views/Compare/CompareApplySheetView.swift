@@ -4,7 +4,7 @@
 //
 //  The last thing shown before anything is written, and the record of what was.
 //
-//  Cancel is the default button and Apply is destructive, because this is the
+//  No button is the default and Apply is destructive, because this is the
 //  only sheet in the app whose confirmation writes to someone else's database.
 //  Every sentence names the target, so a user reading only one of them still
 //  knows which database is about to change.
@@ -26,8 +26,8 @@ internal struct CompareApplySheetView: View {
     }
 
     private enum Pane: String, CaseIterable, Hashable {
-        case script
         case summary
+        case script
         case warnings
 
         var title: String {
@@ -50,46 +50,38 @@ internal struct CompareApplySheetView: View {
     @State private var pane: Pane = .summary
 
     internal var body: some View {
-        VStack(spacing: 0) {
-            headline
-            Divider()
-            TabView(selection: $pane) {
-                scriptPane
-                    .tabItem { Text(Pane.script.title) }
-                    .tag(Pane.script)
-                summaryPane
-                    .tabItem { Text(Pane.summary.title) }
-                    .tag(Pane.summary)
-                warningsPane
-                    .tabItem { Text(Pane.warnings.title) }
-                    .tag(Pane.warnings)
+        DialogScaffold(headlineText, lead: String(localized: "Nothing is written until Apply.")) {
+            VStack(alignment: .leading, spacing: 12) {
+                Picker(String(localized: "Show"), selection: $pane) {
+                    ForEach(Pane.allCases, id: \.self) { pane in
+                        Text(pane.title).tag(pane)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .accessibilityIdentifier("compare.apply.pane")
+                Group {
+                    switch pane {
+                    case .summary: summaryPane
+                    case .script: scriptPane
+                    case .warnings: warningsPane
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-            Divider()
-            actionRow
+        } auxiliary: {
+            heldBackNote
+        } actions: {
+            actionButtons
         }
-        /// Apply is disabled while anything is held back and the action row says to go to Warnings,
-        /// so the sheet opens on the tab that can actually unblock it.
+        .frame(minWidth: 560, idealWidth: 640, minHeight: 440, idealHeight: 520)
+        /// Apply is disabled while anything is held back and the note says to go to Warnings, so the
+        /// sheet opens on the pane that can actually unblock it.
         .onAppear {
             guard session.unacknowledgedHazardCount > 0 else { return }
             pane = .warnings
         }
-    }
-
-    // MARK: - Headline
-
-    private var headline: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(headlineText)
-                .font(.headline)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Nothing is written until Apply.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
     }
 
     /// The count carries the noun and the target name follows it, so the singular cannot come from a
@@ -400,33 +392,36 @@ internal struct CompareApplySheetView: View {
 
     // MARK: - Actions
 
-    private var actionRow: some View {
-        HStack(spacing: 12) {
-            if session.unacknowledgedHazardCount > 0 {
-                Label {
-                    Text("Allow every held-back statement on the Warnings tab, or exclude the objects that produced them, before applying.")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "hand.raised.fill")
-                        .foregroundStyle(CompareStatusStyle.warning)
-                }
-                .font(.callout)
+    @ViewBuilder
+    private var heldBackNote: some View {
+        if session.unacknowledgedHazardCount > 0 {
+            Label {
+                Text("Allow every held-back statement on the Warnings tab, or exclude the objects that produced them, before applying.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "hand.raised.fill")
+                    .foregroundStyle(CompareStatusStyle.warning)
             }
-            Spacer(minLength: 0)
-            // Neither button takes Return: applying writes to the target, and HIG Alerts keeps Cancel off the default.
-            Button("Cancel") {
-                callback(.cancel)
-            }
-            .keyboardShortcut(.cancelAction)
-            .accessibilityIdentifier("compare.apply.cancel")
-            Button(applyTitle, role: .destructive) {
-                callback(.apply)
-            }
-            .disabled(!canApply)
-            .accessibilityIdentifier("compare.apply.confirm")
+            .font(.callout)
         }
-        .padding(16)
+    }
+
+    // Neither button takes Return: applying writes to the target, and HIG Alerts keeps Cancel off the default.
+    @ViewBuilder
+    private var actionButtons: some View {
+        Button("Cancel") {
+            callback(.cancel)
+        }
+        .keyboardShortcut(.cancelAction)
+        .secondaryActionStyle()
+        .accessibilityIdentifier("compare.apply.cancel")
+        Button(applyTitle, role: .destructive) {
+            callback(.apply)
+        }
+        .secondaryActionStyle()
+        .disabled(!canApply)
+        .accessibilityIdentifier("compare.apply.confirm")
     }
 
     private var applyTitle: String {

@@ -27,7 +27,6 @@ struct IntegrationsConnectedClientsPane: View {
             }
         }
         .task(id: ambiguousClientIDs) { await detectAmbiguousClients() }
-        .navigationTitle(IntegrationsActivitySection.connectedClients.title)
         .navigationSubtitle(subtitle)
         .task { await manager.refreshClientsWhileShown() }
         .toolbar(content: toolbar)

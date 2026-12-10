@@ -21,20 +21,30 @@ struct SupportView: View {
             appIcon
 
             VStack(spacing: 12) {
+                Text(title)
+                    .font(.title.bold())
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
                 ForEach(paragraphs, id: \.self) { paragraph in
                     Text(paragraph)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .foregroundStyle(.secondary)
 
             actions
         }
         .padding(.horizontal, 32)
         .padding(.vertical, 28)
-        .frame(width: 460)
+        .frame(idealWidth: 460)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var title: String {
+        switch featureAccess.supportAudience {
+        case .supporter: String(localized: "Thanks for Your License")
+        case .prospect: String(localized: "Licenses Pay for TablePro")
+        }
     }
 
     private var appIcon: some View {
@@ -49,7 +59,7 @@ struct SupportView: View {
         switch featureAccess.supportAudience {
         case .supporter:
             return [
-                String(localized: "Thanks. Your license is what pays for the next release."),
+                String(localized: "Your license is what pays for the next release."),
                 String(
                     localized: """
                     TablePro takes no funding and sells no data. If you want to do more, \
@@ -79,15 +89,15 @@ struct SupportView: View {
     @ViewBuilder
     private var actions: some View {
         HStack(spacing: 12) {
+            Link("Sponsor on GitHub", destination: SupportLinks.sponsors(.support))
+                .secondaryActionStyle()
+                .accessibilityIdentifier("support-sponsor")
+
             if let offer = Self.purchaseOffer(referrer: referrer, state: featureAccess.state) {
                 LicensePurchaseLink(offer: offer)
-                    .buttonStyle(.borderedProminent)
+                    .primaryActionStyle()
                     .accessibilityIdentifier("support-buy-license")
             }
-
-            Link("Sponsor on GitHub", destination: SupportLinks.sponsors(.support))
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("support-sponsor")
         }
         .controlSize(.large)
     }

@@ -24,10 +24,12 @@ internal struct TeamMemberConfirmSheet: View {
     @State private var showsMismatch = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        AccountKeysSheetLayout(
+            title: String(format: String(localized: "Confirm %@"), member.displayName),
+            message: nil,
+            identifier: "team-member-confirm-sheet"
+        ) {
             VStack(alignment: .leading, spacing: 14) {
-                Text(String(format: String(localized: "Confirm %@"), member.displayName))
-                    .font(.headline)
                 Text(String(
                     format: String(
                         localized: "Ask %@ to read the six words under Settings > Account > Teams > %@ > Show My Words. Confirm only if they match these."
@@ -63,27 +65,20 @@ internal struct TeamMemberConfirmSheet: View {
                     codeCheckLabel
                 }
             }
-            .padding(20)
-
-            Divider()
-
-            DialogFooter {
-                Button(String(localized: "Words Don't Match")) { showsMismatch = true }
-                    .disabled(!hasWords)
-            } actions: {
-                Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
-                    .keyboardShortcut(for: Self.confirmKeys.cancel)
-                Button(String(localized: "Confirm")) {
-                    Task {
-                        if await model.confirm(member) { dismiss() }
-                    }
+        } auxiliary: {
+            Button(String(localized: "Words Don't Match")) { showsMismatch = true }
+                .disabled(!hasWords)
+        } actions: {
+            Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
+                .keyboardShortcut(for: Self.confirmKeys.cancel)
+            Button(String(localized: "Confirm")) {
+                Task {
+                    if await model.confirm(member) { dismiss() }
                 }
-                .keyboardShortcut(for: Self.confirmKeys.primary)
-                .disabled(!canConfirm)
             }
-            .padding(16)
+            .keyboardShortcut(for: Self.confirmKeys.primary)
+            .disabled(!canConfirm)
         }
-        .frame(width: 480)
         .task { await loadWords() }
         .alert(String(format: String(localized: "Don't Confirm %@"), member.displayName), isPresented: $showsMismatch) {
             Button(String(localized: "Close")) { dismiss() }

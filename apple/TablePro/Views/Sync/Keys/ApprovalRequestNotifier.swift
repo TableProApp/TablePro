@@ -351,13 +351,13 @@ internal final class ApprovalRequestAlert: ApprovalRequestPrompting {
     private var showing: (request: String, alert: NSAlert)?
 
     internal static func alert(for request: ApprovalRequestInfo) -> NSAlert {
-        let alert = NSAlert()
-        alert.messageText = ApprovalRequestNotifier.title(for: request)
-        alert.informativeText = ApprovalRequestNotifier.message(for: request)
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: String(localized: "Approve…"))
-        AlertHelper.addCancelButton(to: alert, title: String(localized: "Not Now"))
-        return alert
+        // Another device asks, so it is the request kind: Return approves nothing and Not Now takes Escape.
+        AlertHelper.makeAlert(AlertContent(
+            title: ApprovalRequestNotifier.title(for: request),
+            message: ApprovalRequestNotifier.message(for: request),
+            kind: .approval(allow: String(localized: "Approve…"), decline: String(localized: "Not Now")),
+            style: .informational
+        ))
     }
 
     internal func prompt(_ request: ApprovalRequestInfo, answered: @escaping @MainActor (Bool) -> Void) -> Bool {

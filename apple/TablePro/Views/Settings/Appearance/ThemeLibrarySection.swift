@@ -150,12 +150,15 @@ internal struct ThemeLibrarySection: View {
             renameField(for: theme)
         } else {
             // No combined element: the UI tests find a row by its name's text.
-            VStack(alignment: .leading, spacing: 1) {
-                Text(theme.name)
-                    .lineLimit(1)
-                Text(ThemeLibraryModel.rowSubtitle(theme.appearance, isInUse: isInUse))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                ThemePreviewTile(theme: theme)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(theme.name)
+                        .lineLimit(1)
+                    Text(ThemeLibraryModel.rowSubtitle(theme.appearance, isInUse: isInUse))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             }
             .padding(.vertical, 2)
             .onDrag { model.dragItemProvider(for: theme.id) }
