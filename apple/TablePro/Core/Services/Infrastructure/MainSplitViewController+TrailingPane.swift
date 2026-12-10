@@ -89,10 +89,7 @@ extension MainSplitViewController: TrailingPaneProxy {
     func showSelectedTrailingPane() {
         let selected = workspaces.selected
         followStoredSurface(of: selected?.trailingPaneState)
-        defer {
-            syncInspectorVisibility()
-            refreshTrailingHeader()
-        }
+        defer { syncInspectorVisibility() }
         guard let selected else {
             inspectorPaneHost.show(nil)
             return

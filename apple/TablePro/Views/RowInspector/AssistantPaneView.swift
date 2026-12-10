@@ -9,14 +9,22 @@ import SwiftUI
 internal struct AssistantPaneView: View {
     private let connection: DatabaseConnection
     @ObservedObject private var state: AssistantState
+    private let paneState: TrailingPaneState
 
     internal init(connection: DatabaseConnection, paneState: TrailingPaneState) {
         self.connection = connection
         _state = ObservedObject(wrappedValue: paneState.assistant)
+        self.paneState = paneState
     }
 
     var body: some View {
         VStack(spacing: 0) {
+            TrailingPaneHeaderView(
+                surface: .assistant,
+                paneState: paneState
+            ) { section in
+                menuSection(section)
+            }
             // Activated in `.task`, never in `body`: reading it here published mid-update and cost a second layout pass.
             if let viewModel = state.viewModelIfActivated {
                 AIChatPanelView(
@@ -34,21 +42,6 @@ internal struct AssistantPaneView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .task(id: connection.id) {
             state.activate(connection: connection)
-        }
-    }
-}
-
-// The pane's header, hosted in the inspector item's accessory (TrailingPaneHeaderBar): the surface picker and the
-// conversation menu.
-internal struct AssistantPaneHeader: View {
-    let paneState: TrailingPaneState
-    @ObservedObject var assistant: AssistantState
-
-    private var state: AssistantState { assistant }
-
-    var body: some View {
-        TrailingPaneHeaderView(surface: .assistant, paneState: paneState) { section in
-            menuSection(section)
         }
     }
 

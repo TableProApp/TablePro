@@ -9,7 +9,7 @@ import Testing
 
 @MainActor
 struct ChatComposerFieldTests {
-    private func editor(_ text: String, caret: Int) -> ChatComposerFieldEditor {
+    private func makeEditor(_ text: String, caret: Int) -> ChatComposerFieldEditor {
         let editor = ChatComposerFieldEditor()
         editor.string = text
         editor.setSelectedRange(NSRange(location: caret, length: 0))
@@ -54,7 +54,7 @@ struct ChatComposerFieldTests {
 
     @Test("A slash pick into an empty composer leaves the caret after the command")
     func emptyComposerCaretFollowsText() {
-        let editor = editor("", caret: 0)
+        let editor = makeEditor("", caret: 0)
         editor.replaceAll(with: "/explain ")
         #expect(editor.string == "/explain ")
         #expect(editor.selectedRange() == NSRange(location: 9, length: 0))
@@ -62,11 +62,11 @@ struct ChatComposerFieldTests {
 
     @Test("A caret inside the text stays where it was, and one past the new end is clamped")
     func caretRules() {
-        let inside = editor("select 1", caret: 3)
+        let inside = makeEditor("select 1", caret: 3)
         inside.replaceAll(with: "select 1 from t")
         #expect(inside.selectedRange() == NSRange(location: 3, length: 0))
 
-        let past = editor("select 1 from t", caret: 12)
+        let past = makeEditor("select 1 from t", caret: 12)
         past.replaceAll(with: "select")
         #expect(past.selectedRange() == NSRange(location: 6, length: 0))
     }
@@ -111,7 +111,7 @@ struct ChatComposerFieldTests {
 
     @Test("Typing @ offers the mention list for the word at the caret")
     func mentionCompletionOffersCandidates() throws {
-        let editor = editor("Show the latest @ord", caret: 20)
+        let editor = makeEditor("Show the latest @ord", caret: 20)
         let connectionId = UUID()
         var queries: [String] = []
         editor.mentionCandidates = { query in
@@ -133,7 +133,7 @@ struct ChatComposerFieldTests {
         let connectionId = UUID()
         let orders = MentionCandidate(item: .table(connectionId: connectionId, name: "orders"))
 
-        let picking = editor("Show @ord", caret: 9)
+        let picking = makeEditor("Show @ord", caret: 9)
         var attached: [ContextItem] = []
         picking.mentionCandidates = { _ in [orders] }
         picking.onAttachMention = { attached.append($0) }
@@ -152,8 +152,25 @@ struct ChatComposerFieldTests {
 
     @Test("A word with no @ before it is AppKit's own completion")
     func plainWordIsNotAMention() {
-        let editor = editor("select ord", caret: 10)
+        let editor = makeEditor("select ord", caret: 10)
         editor.mentionCandidates = { _ in Issue.record("asked for mentions without an @"); return [] }
         #expect(editor.currentMention == nil)
+    }
+
+    @Test("While typing, the list opens for two or more matches, and for one only once its name is typed in full")
+    func listOpensWhileTyping() {
+        let connectionId = UUID()
+        let orders = MentionCandidate(item: .table(connectionId: connectionId, name: "orders"))
+        let items = MentionCandidate(item: .table(connectionId: connectionId, name: "order_items"))
+        #expect(ChatComposerFieldEditor.opensListWhileTyping(query: "ord", candidates: [orders, items]))
+        #expect(!ChatComposerFieldEditor.opensListWhileTyping(query: "ord", candidates: [orders]))
+        #expect(ChatComposerFieldEditor.opensListWhileTyping(query: "Orders", candidates: [orders]))
+        #expect(!ChatComposerFieldEditor.opensListWhileTyping(query: "x", candidates: []))
+    }
+
+    @Test("Escape over an @ is left to AppKit, which opens the list")
+    func escapeOverMentionOpensList() {
+        let editor = makeEditor("Show @ord", caret: 9)
+        #expect(!ChatComposerField.Coordinator.handle(#selector(NSResponder.cancelOperation(_:)), in: editor, modifiers: []) {})
     }
 }

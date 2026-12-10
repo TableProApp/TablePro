@@ -18,44 +18,56 @@ internal struct TrailingPaneUnavailableView: View {
 
     private let surface: TrailingPaneSurface
     private let reason: Reason
+    private let paneState: TrailingPaneState?
     private let onConnect: (() -> Void)?
 
     internal init(
         surface: TrailingPaneSurface,
         reason: Reason,
+        paneState: TrailingPaneState?,
         onConnect: (() -> Void)? = nil
     ) {
         self.surface = surface
         self.reason = reason
+        self.paneState = paneState
         self.onConnect = onConnect
     }
 
     internal var body: some View {
-        if reason == .connecting {
-            UnavailableStateView {
-                Label {
-                    Text(title)
-                } icon: {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-            } description: {
-                Text(description)
+        VStack(spacing: 0) {
+            TrailingPaneHeaderView(
+                surface: surface,
+                paneState: paneState,
+                hasContent: false
+            ) { _ in
+                EmptyView()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            // The window's own reconnect, so the pane offers its next step (design.md: every unavailable state).
-            UnavailableStateView {
-                Label(title, systemImage: systemImage)
-            } description: {
-                Text(description)
-            } actions: {
-                if let onConnect {
-                    Button(String(localized: "Connect"), action: onConnect)
-                        .secondaryActionStyle()
+            if reason == .connecting {
+                UnavailableStateView {
+                    Label {
+                        Text(title)
+                    } icon: {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                } description: {
+                    Text(description)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                // The window's own reconnect, so the pane offers its next step (design.md: every unavailable state).
+                UnavailableStateView {
+                    Label(title, systemImage: systemImage)
+                } description: {
+                    Text(description)
+                } actions: {
+                    if let onConnect {
+                        Button(String(localized: "Connect"), action: onConnect)
+                            .secondaryActionStyle()
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 

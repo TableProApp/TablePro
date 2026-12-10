@@ -80,8 +80,6 @@ internal final class MainSplitViewController: NSSplitViewController {
     private var navigationSidebar: NavigationSidebarViewController!
     internal private(set) var detailPaneHost: WorkspacePaneHost!
     internal private(set) var inspectorPaneHost: WorkspacePaneHost!
-    internal let trailingHeader = TrailingPaneHeaderController()
-    private var inspectorTopBar: SplitItemTopBar!
 
     weak var observedTrailingPaneState: TrailingPaneState?
     var trailingSurfaceCancellable: AnyCancellable?
@@ -294,11 +292,7 @@ internal final class MainSplitViewController: NSSplitViewController {
 
         inspectorPaneHost = WorkspacePaneHost()
         inspectorPaneHost.installBackdrop(SplitItemBackdrop.makeView())
-        // The header sits in the item's top accessory, where AppKit draws the scroll edge over the pane's content.
-        inspectorTopBar = SplitItemTopBar(content: inspectorPaneHost, bar: trailingHeader) {
-            NSSplitViewItem(inspectorWithViewController: $0)
-        }
-        inspectorSplitItem = inspectorTopBar.item
+        inspectorSplitItem = NSSplitViewItem(inspectorWithViewController: inspectorPaneHost)
         inspectorSplitItem.canCollapse = true
         inspectorSplitItem.minimumThickness = Self.inspectorMinThickness
         inspectorSplitItem.maximumThickness = NSSplitViewItem.unspecifiedDimension
@@ -861,6 +855,7 @@ internal final class MainSplitViewController: NSSplitViewController {
             TrailingPaneUnavailableView(
                 surface: .inspector,
                 reason: .forPane(workspace.resolvedPane),
+                paneState: workspace.trailingPaneState,
                 onConnect: connectAction(for: workspace)
             )
         }
@@ -880,6 +875,7 @@ internal final class MainSplitViewController: NSSplitViewController {
             TrailingPaneUnavailableView(
                 surface: .assistant,
                 reason: .forPane(workspace.resolvedPane),
+                paneState: workspace.trailingPaneState,
                 onConnect: connectAction(for: workspace)
             )
         }
@@ -889,7 +885,6 @@ internal final class MainSplitViewController: NSSplitViewController {
         guard let selected = workspaces.selected else { return }
         selected.panes.inspector.rootView = AnyView(buildInspectorView(for: selected).onSplitItem())
         selected.panes.assistant.rootView = AnyView(buildAssistantView(for: selected).onSplitItem())
-        refreshTrailingHeader()
     }
 
     // The window's own reconnect, offered only while the connection is down rather than dialing.
@@ -897,23 +892,6 @@ internal final class MainSplitViewController: NSSplitViewController {
         guard workspace.resolvedPane != .connecting else { return nil }
         let connectionId = workspace.connectionId
         return { [weak self] in self?.reconnectWorkspace(connectionId) }
-    }
-
-    func refreshTrailingHeader() {
-        guard let selected = workspaces.selected else {
-            trailingHeader.show(nil)
-            return
-        }
-        let surface = resolvedTrailingSurface(for: selected)
-        guard selected.resolvedPane == .content, selected.session != nil,
-              let paneState = selected.trailingPaneState else {
-            trailingHeader.show(.unavailable(surface, selected.trailingPaneState))
-            return
-        }
-        switch surface {
-        case .inspector: trailingHeader.show(.inspector(paneState))
-        case .assistant: trailingHeader.show(.assistant(paneState))
-        }
     }
 
     // MARK: - Session Bindings

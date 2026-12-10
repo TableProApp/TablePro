@@ -102,8 +102,9 @@ struct ChatComposerField: NSViewRepresentable {
             case #selector(NSResponder.insertLineBreak(_:)):
                 textView.insertNewlineIgnoringFieldEditor(nil)
                 return true
+            // Escape is AppKit's completion key: over an @ it opens the list, elsewhere it stays out of word completion.
             case #selector(NSResponder.cancelOperation(_:)):
-                return true
+                return (textView as? ChatComposerFieldEditor)?.currentMention == nil
             default:
                 return false
             }
@@ -307,13 +308,30 @@ final class ChatComposerFieldEditor: NSTextView {
         return MentionDetector.detect(in: string, caret: selection.location)
     }
 
-    // After the edit settles, so the list opens on the text that is there; nothing to offer opens nothing.
+    // After the edit settles, so the list opens on the text that is there. AppKit inserts a lone completion without
+    // showing a list (measured, macOS 27), so one match opens nothing until the name is typed in full; Escape opens it.
     func offerMentionsIfTyping() {
-        guard let mention = currentMention, !mentionCandidates(mention.query).isEmpty else { return }
+        guard !isCompleting, let mention = currentMention,
+              Self.opensListWhileTyping(query: mention.query, candidates: mentionCandidates(mention.query)) else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.currentMention == mention, self.window != nil else { return }
+            guard let self, !self.isCompleting, self.currentMention == mention, self.window != nil else { return }
             self.complete(nil)
         }
+    }
+
+    static func opensListWhileTyping(query: String, candidates: [MentionCandidate]) -> Bool {
+        guard candidates.count == 1 else { return candidates.count > 1 }
+        return candidates[0].displayLabel.caseInsensitiveCompare(query) == .orderedSame
+    }
+
+    // AppKit runs the list in a loop of its own and edits the text from inside it; this keeps those edits from
+    // starting a second list.
+    private var isCompleting = false
+
+    override func complete(_ sender: Any?) {
+        isCompleting = true
+        defer { isCompleting = false }
+        super.complete(sender)
     }
 
     override var rangeForUserCompletion: NSRange {

@@ -533,13 +533,7 @@ struct AIChatPanelView: View {
         }
 
         let savedBudget = max(0, Self.maxMentionCandidates - items.count)
-        let rankedSaved = viewModel.savedQueries
-            .compactMap { favorite in MentionRank.rank(favorite.name, query: query).map { (favorite, $0) } }
-            .sorted { lhs, rhs in
-                lhs.1 != rhs.1 ? lhs.1 < rhs.1 : lhs.0.name.localizedStandardCompare(rhs.0.name) == .orderedAscending
-            }
-            .prefix(savedBudget)
-        for (favorite, _) in rankedSaved {
+        for favorite in Self.rankedSavedQueries(viewModel.savedQueries, query: query).prefix(savedBudget) {
             items.append(MentionCandidate(item: .savedQuery(id: favorite.id, name: favorite.name)))
         }
 
@@ -547,6 +541,19 @@ struct AIChatPanelView: View {
     }
 
     private static let maxMentionCandidates = 10
+
+    private static func rankedSavedQueries(_ favorites: [SQLFavorite], query: String) -> [SQLFavorite] {
+        var ranked: [(favorite: SQLFavorite, rank: Int)] = []
+        for favorite in favorites {
+            guard let rank = MentionRank.rank(favorite.name, query: query) else { continue }
+            ranked.append((favorite, rank))
+        }
+        ranked.sort { lhs, rhs in
+            if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+            return lhs.favorite.name.localizedStandardCompare(rhs.favorite.name) == .orderedAscending
+        }
+        return ranked.map(\.favorite)
+    }
 }
 
 // A new conversation whose first send failed before any message stayed, as when the connection's AI Policy is Never.
