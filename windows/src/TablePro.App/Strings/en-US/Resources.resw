@@ -9304,6 +9304,9 @@ New fingerprint: {2}</value>
   <data name="DesignRowsFirstMessage" xml:space="preserve">
     <value>Changing the table's structure reads its rows again, so the row changes are saved or discarded first.</value>
   </data>
+  <data name="DesignForeignKeyReading" xml:space="preserve">
+    <value>Reading the columns of the referenced table.</value>
+  </data>
   <data name="DesignTableChanged" xml:space="preserve">
     <value>The table changed after it was read, so nothing was saved. Discard the draft to read the table again, then make the changes again.</value>
   </data>

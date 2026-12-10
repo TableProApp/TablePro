@@ -196,6 +196,25 @@ public sealed class TableTabEditingTests
         Assert.Equal(2, _session.Queries.Count);
     }
 
+    [Fact]
+    public async Task TheRowsTakeNoEditWhileAStructureSaveRuns()
+    {
+        var running = new TaskCompletionSource<TableSaveOutcome>();
+        var designer = new FakeTableDesigner(ArtistDraft()) { Running = running.Task };
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+
+        var saving = design.SaveAsync(TestContext.Current.CancellationToken);
+
+        Assert.False(_tab.CanEdit);
+        Assert.IsType<EditRefusal.Busy>(_tab.CommitEdit(1, 1, "Accept II"));
+        running.SetResult(TableSaveOutcome.Done.Instance);
+        Assert.True(await saving);
+        Assert.True(_tab.CanEdit);
+    }
+
     private static TableDraft ArtistDraft() => new(
         null,
         "Artist",

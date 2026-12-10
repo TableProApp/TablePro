@@ -330,6 +330,10 @@ internal static class DesignDialogs
 
         IReadOnlyList<string> referenced = [];
         var reading = 0;
+        // The pairs follow the table whose columns were read last; another table typed or picked holds the form until
+        // its columns are read, so a key never pairs one table's name with another's columns.
+        var loading = false;
+        string? readFor = null;
 
         string? Schema() => abilities.ReferencesOtherSchemas && schema.Text.Trim().Length > 0 ? schema.Text.Trim() : design.Schema;
 
@@ -359,6 +363,10 @@ internal static class DesignDialogs
             else if (unpaired is not null)
             {
                 why = Strings.Format("DesignForeignKeyUnpaired", unpaired);
+            }
+            else if (loading)
+            {
+                why = Strings.Get("DesignForeignKeyReading");
             }
 
             problem.Message = why ?? string.Empty;
@@ -438,6 +446,8 @@ internal static class DesignDialogs
         {
             var read = ++reading;
             var target = Target();
+            loading = true;
+            Check();
             IReadOnlyList<string> found = target.Length == 0
                 ? []
                 : string.Equals(target, design.Name.Trim(), StringComparison.Ordinal) && Schema() == design.Schema
@@ -448,6 +458,8 @@ internal static class DesignDialogs
                 return;
             }
 
+            loading = false;
+            readFor = target;
             referenced = found;
             foreach (var column in chosen.Keys.ToList())
             {
@@ -493,6 +505,15 @@ internal static class DesignDialogs
         };
         table.SelectionChanged += async (_, _) => await ReadColumnsAsync().ConfigureAwait(true);
         table.TextSubmitted += async (_, _) => await ReadColumnsAsync().ConfigureAwait(true);
+        // A name typed and not submitted is read now, and the form waits for it.
+        dialog.PrimaryButtonClick += (sender, args) =>
+        {
+            if (!string.Equals(Target(), readFor, StringComparison.Ordinal))
+            {
+                args.Cancel = true;
+                _ = ReadColumnsAsync();
+            }
+        };
         ShowPairs();
         dialog.Opened += async (_, _) =>
         {

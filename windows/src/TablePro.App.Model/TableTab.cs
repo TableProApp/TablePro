@@ -462,16 +462,19 @@ public sealed class TableTab : IWorkspaceTab
     public EditLock? Lock => _tableEditor is { } editor ? editor.Lock ?? _pageLock : null;
 
     // The grid opens an editor, which a lock then refuses with its reason.
+    // A structure change or its read of the table holds the rows too, since it can change the columns they edit.
     public bool AcceptsEdits =>
-        Edits is not null && _tableEditor is not null && !IsRunning && !IsSaving && !_work.IsClosed;
+        Edits is not null && _tableEditor is not null && !IsRunning && !IsSaving && !StructureBusy && !_work.IsClosed;
+
+    private bool StructureBusy => _design is { IsSaving: true } or { IsReading: true };
 
     public bool CanEdit => AcceptsEdits && Lock is null;
 
     public bool CanSave => CanEdit && RowsHaveChanges && !_saveBlocked;
 
-    public bool CanDiscard => RowsHaveChanges && !IsRunning && !IsSaving;
+    public bool CanDiscard => RowsHaveChanges && !IsRunning && !IsSaving && !StructureBusy;
 
-    public bool CanPreview => RowsHaveChanges && _tableEditor is not null && !IsSaving;
+    public bool CanPreview => RowsHaveChanges && _tableEditor is not null && !IsSaving && !StructureBusy;
 
     // The grid's own undo and redo, from the core tracker (ADR 0068); the text editor keeps its own.
     public bool CanUndoEdit => CanEdit && Edits is { CanUndo: true } && !_saveBlocked;
