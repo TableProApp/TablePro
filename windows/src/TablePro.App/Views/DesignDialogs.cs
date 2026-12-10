@@ -335,9 +335,17 @@ internal static class DesignDialogs
         var loading = false;
         (string? Schema, string Table)? readFor = null;
 
-        string? Schema() => abilities.ReferencesOtherSchemas && schema.Text.Trim().Length > 0 ? schema.Text.Trim() : design.Schema;
+        // A name the catalog gave is kept as it is, spaces included; only what the user typed is trimmed.
+        var givenSchema = start?.RefSchema ?? design.Schema ?? string.Empty;
 
-        string Target() => (table.SelectedItem as string ?? table.Text ?? string.Empty).Trim();
+        string? Schema() => !abilities.ReferencesOtherSchemas
+            ? design.Schema
+            : schema.Text == givenSchema
+                ? start?.RefSchema ?? design.Schema
+                : schema.Text.Trim().Length > 0 ? schema.Text.Trim() : design.Schema;
+
+        string Target() => table.SelectedItem as string
+            ?? (table.Text == start?.RefTable ? start.RefTable : (table.Text ?? string.Empty).Trim());
 
         void Check()
         {
