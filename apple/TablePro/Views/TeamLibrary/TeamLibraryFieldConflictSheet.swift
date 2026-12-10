@@ -500,7 +500,7 @@ internal struct TeamLibraryFieldConflictContent: View {
     }
 }
 
-// One row per field and a column per side; a side that deleted the item reads Deleted in its column.
+// One row per field and a column for each side that still holds the item.
 private struct TeamLibraryConflictFieldTable: View {
     let presentation: TeamLibraryFieldConflictPresentation
 
@@ -508,27 +508,49 @@ private struct TeamLibraryConflictFieldTable: View {
         presentation.personal ? String(localized: "Other Devices' Version") : String(localized: "Team's Version")
     }
 
+    // A table's columns are fixed by its declaration, so each shape declares its own.
     var body: some View {
-        Table(presentation.rows) {
-            TableColumn(String(localized: "Field")) { row in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.label)
-                        .lineLimit(2)
-                    // Without it the two versions read alike and the choice seems to change nothing.
-                    if row.changedOutOfSight {
-                        Text(SyncApprovalPresentation.changedOutOfSightNote)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+        switch presentation.shape {
+        case .bothChanged:
+            Table(presentation.rows) {
+                TableColumn(String(localized: "Field")) { row in fieldCell(row) }
+                    .width(min: 100, ideal: 140, max: 200)
+                TableColumn(String(localized: "Your Version")) { row in
+                    cell(row.mine, column: "mine", title: String(localized: "Your Version"), row: row)
+                }
+                TableColumn(theirsTitle) { row in
+                    cell(row.theirs, column: "theirs", title: theirsTitle, row: row)
                 }
             }
-            .width(min: 100, ideal: 140, max: 200)
-            TableColumn(String(localized: "Your Version")) { row in
-                cell(presentation.shape == .youDeleted ? nil : row.mine ?? .notSet, column: "mine", title: String(localized: "Your Version"), row: row)
+        case .youDeleted:
+            Table(presentation.rows) {
+                TableColumn(String(localized: "Field")) { row in fieldCell(row) }
+                    .width(min: 100, ideal: 140, max: 200)
+                TableColumn(theirsTitle) { row in
+                    cell(row.theirs, column: "theirs", title: theirsTitle, row: row)
+                }
             }
-            TableColumn(theirsTitle) { row in
-                cell(presentation.shape == .teamDeleted ? nil : row.theirs ?? .notSet, column: "theirs", title: theirsTitle, row: row)
+        case .teamDeleted:
+            Table(presentation.rows) {
+                TableColumn(String(localized: "Field")) { row in fieldCell(row) }
+                    .width(min: 100, ideal: 140, max: 200)
+                TableColumn(String(localized: "Your Version")) { row in
+                    cell(row.mine, column: "mine", title: String(localized: "Your Version"), row: row)
+                }
+            }
+        }
+    }
+
+    private func fieldCell(_ row: TeamLibraryFieldConflictPresentation.Row) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(row.label)
+                .lineLimit(2)
+            // Without it the two versions read alike and the choice seems to change nothing.
+            if row.changedOutOfSight {
+                Text(SyncApprovalPresentation.changedOutOfSightNote)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -539,21 +561,12 @@ private struct TeamLibraryConflictFieldTable: View {
         title: String,
         row: TeamLibraryFieldConflictPresentation.Row
     ) -> some View {
-        Group {
-            if let value {
-                TeamLibraryConflictValueCell(value: value)
-            } else {
-                Text(String(localized: "Deleted"))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            Text(title) + Text(verbatim: ", ")
-                + Text(verbatim: value.map(TeamLibraryConflictValueCell.spoken) ?? String(localized: "Deleted"))
-        )
-        .accessibilityIdentifier("team-library-conflict-\(column)-\(row.field)")
+        let shown = value ?? .notSet
+        return TeamLibraryConflictValueCell(value: shown)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(title) + Text(verbatim: ", ") + Text(verbatim: TeamLibraryConflictValueCell.spoken(shown)))
+            .accessibilityIdentifier("team-library-conflict-\(column)-\(row.field)")
     }
 }
 

@@ -86,7 +86,7 @@ struct ToolbarActivityTests {
             view.apply(activity, force: true)
             let shown = Self.drawn(in: stack)
             #expect(activity.statusTitle == String(localized: "Connected"), "\(type.rawValue)")
-            #expect(shown.compactMap { $0 as? NSTextField }.map(\.stringValue) == [String(localized: "Connected")], "\(type.rawValue)")
+            #expect(Self.words(shown) == [String(localized: "Connected")], "\(type.rawValue)")
             #expect(!shown.contains { $0 is NSProgressIndicator }, "\(type.rawValue)")
             #expect(Self.statusButton(in: stack)?.isHidden != false, "\(type.rawValue)")
         }
@@ -409,7 +409,7 @@ struct ToolbarActivityTests {
         view.apply(Self.resolve(safeMode: SafeModeStatus(level: .silent, floor: nil)), force: true)
         let stack = try #require(view.subviews.compactMap { $0 as? NSStackView }.first)
         let shown = Self.drawn(in: stack)
-        #expect(shown.compactMap { $0 as? NSTextField }.map(\.stringValue) == [String(localized: "Connected")])
+        #expect(Self.words(shown) == [String(localized: "Connected")])
         #expect(!shown.contains { $0 is NSProgressIndicator })
         #expect(Self.statusButton(in: stack)?.isHidden != false)
 
@@ -429,7 +429,7 @@ struct ToolbarActivityTests {
         fast.apply(Self.resolve(isExecuting: true, startedAt: .now), force: true)
         let fastStack = try #require(fast.subviews.compactMap { $0 as? NSStackView }.first)
         let early = Self.drawn(in: fastStack)
-        #expect(early.compactMap { $0 as? NSTextField }.map(\.stringValue) == [String(localized: "Connected")])
+        #expect(Self.words(early) == [String(localized: "Connected")])
         #expect(!early.contains { $0 is NSProgressIndicator })
 
         let slow = Self.makeView()
@@ -449,6 +449,17 @@ struct ToolbarActivityTests {
                 == [ConnectionStatusPresentation(.reconnecting(attempt: 1, of: 10)).label],
             "a dial names itself while a run's spinner still dwells"
         )
+    }
+
+    // The connected word is a borderless button now, since a click opens the connection's details.
+    @MainActor
+    private static func words(_ views: [NSView]) -> [String] {
+        views.compactMap { view in
+            if let field = view as? NSTextField { return field.stringValue }
+            guard let button = view as? NSButton, !(button is NSPopUpButton), !button.isBordered, !button.title.isEmpty
+            else { return nil }
+            return button.title
+        }
     }
 
     @MainActor
