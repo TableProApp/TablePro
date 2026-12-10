@@ -170,12 +170,15 @@ extension DataFileSplitViewController: RowDeleteCommandResponding {
     }
 
     func presentSetCellsToValue(_ target: DataFileCellTarget) {
-        SetCellsToValuePrompt.present(
-            informative: String(localized: "Every targeted cell gets this value."),
-            window: view.window
-        ) { [weak self] value in
-            guard let value else { return }
-            self?.controller.applyCleanup(.setValue(value), target: target, actionName: String(localized: "Set Cells to Value"))
+        guard let window = view.window else { return }
+        let request = SetValueRequest(
+            lead: String(localized: "Every targeted cell gets this value."),
+            detail: nil,
+            choices: [.value],
+            editor: .text
+        )
+        SetValueSheetPresenter.present(request, on: window) { [weak self] _, value in
+            self?.controller.applyCleanup(.setValue(value), target: target, actionName: String(localized: "Set Value"))
         }
     }
 

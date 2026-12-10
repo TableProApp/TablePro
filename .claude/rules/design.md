@@ -40,6 +40,8 @@ paths:
 - **A choice between a few options is a stack of large toggle buttons, not radio rows:** `Toggle` with `.toggleStyle(.button)`, a `Label` with a symbol, a title and a detail line, `.buttonSizing(.flexible)` and `.buttonBorderShape(.roundedRectangle)`. The detail keeps the label color, since `.secondary` on the selected fill is blue on blue.
 - **The control fits the choice:** a segmented picker for a mode (`.viewSwitcherStyle()` for switching views), a pop-up or menu for many options, a switch for on and off, a list with selection for items.
 - **Every empty, failed or unavailable state shows its next action** in a `ContentUnavailableView`, through `UnavailableStateView` until the deployment target reaches macOS 14.
+- **A value popover is a `PopoverEditorShell`:** the column as its heading with the type in the server's words (and a date's zone), the editor, then Cancel and Done; Done stages, since Save names the database write. A click outside stages what was typed and only Cancel or Escape drops it (HIG Popovers). A popover with a value window detaches into it by drag and offers Open in Window in its footer; no pop-out icons.
+- **A window a command opens beside the connection window is a `SecondaryWindowShell`:** full-size content under a unified toolbar that holds its mode switcher and commands, titled by what it shows with where it came from as the subtitle, and its editor first responder.
 
 ## Messages
 

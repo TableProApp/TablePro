@@ -168,4 +168,32 @@ struct ArrayValueEditorModelTests {
         #expect(ArrayValueEditorModel.committedElement(untouched, elementEditor: .json) == .value(stored))
         #expect(ArrayValueEditorModel.committedElement(changed, elementEditor: .json) == .value("{\"blob\":\"\(blob)\",\"id\":2}"))
     }
+
+    @Test("A drag in the list moves the element and keeps every other in order")
+    func dragReorders() {
+        let rows = ArrayValueEditorModel.rows(from: [.value("a"), .value("b"), .value("c"), .value("d")])
+        let down = ArrayValueEditorModel.moving(rows, fromOffsets: IndexSet(integer: 0), toOffset: 3)
+        #expect(down.map(\.element) == [.value("b"), .value("c"), .value("a"), .value("d")])
+        let up = ArrayValueEditorModel.moving(rows, fromOffsets: IndexSet(integer: 3), toOffset: 0)
+        #expect(up.map(\.element) == [.value("d"), .value("a"), .value("b"), .value("c")])
+        let toEnd = ArrayValueEditorModel.moving(rows, fromOffsets: IndexSet([0, 1]), toOffset: 4)
+        #expect(toEnd.map(\.element) == [.value("c"), .value("d"), .value("a"), .value("b")])
+        #expect(Set(down.map(\.id)) == Set(rows.map(\.id)))
+    }
+
+    @Test("A drag that names no row changes nothing")
+    func dragOutsideTheRows() {
+        let rows = ArrayValueEditorModel.rows(from: [.value("a"), .value("b")])
+        #expect(ArrayValueEditorModel.moving(rows, fromOffsets: IndexSet(integer: 7), toOffset: 0).map(\.id) == rows.map(\.id))
+    }
+
+    @Test("NULL is one element's own state and serializes as NULL")
+    func perElementNull() {
+        let rows = ArrayValueEditorModel.rows(from: [.value("1"), .value("2")])
+        let nulled = ArrayValueEditorModel.settingNull(rows, id: rows[1].id, isNull: true)
+        #expect(nulled.map(\.element) == [.value("1"), .null])
+        #expect(ArrayValueEditorModel.literal(from: nulled, delimiter: ",") == "{1,NULL}")
+        let cleared = ArrayValueEditorModel.settingNull(nulled, id: rows[1].id, isNull: false)
+        #expect(cleared.map(\.element) == [.value("1"), .value("")])
+    }
 }

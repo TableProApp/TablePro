@@ -121,6 +121,14 @@ struct ValueEditOrigin: Equatable {
         guard let name else { return nil }
         return [database, schema ?? "", name].joined(separator: "\u{1}")
     }
+
+    // The table's own name, for a value window's subtitle.
+    static func tableName(of table: String?) -> String? {
+        guard let last = table?.split(separator: "\u{1}", omittingEmptySubsequences: false).last, !last.isEmpty else {
+            return nil
+        }
+        return String(last)
+    }
 }
 
 extension QueryTab {

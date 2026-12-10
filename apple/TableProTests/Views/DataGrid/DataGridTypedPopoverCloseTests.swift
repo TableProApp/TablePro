@@ -179,4 +179,38 @@ struct DataGridTypedPopoverCloseTests {
         #expect(!DataGridViewController.isCancelEvent(click))
         #expect(!DataGridViewController.isCancelEvent(nil))
     }
+
+    // MARK: - Detach
+
+    @Test("Dragging the JSON popover off its cell moves the draft into the JSON window, which stages it on close")
+    func detachMovesTheDraftIntoTheWindow() throws {
+        let grid = EditingGrid(rows: Self.values)
+        defer { grid.tearDown() }
+        let (popover, session) = try open(json, in: grid)
+        let observer = grid.controller.editingState.typedPopoverObserver
+        session.draft = #"{"a":[1,2,3,4]}"#
+
+        #expect(observer.popoverShouldDetach(popover))
+        let window = try #require(observer.detachableWindow(for: popover))
+        defer { window.close() }
+        #expect(window.title == "body")
+        #expect(!session.isEdited)
+        #expect(grid.controller.editingState.poppedOutSession?.draft == #"{"a":[1,2,3,4]}"#)
+
+        observer.popoverDidClose(Notification(name: NSPopover.didCloseNotification, object: popover))
+        #expect(grid.owner.commits.isEmpty)
+        #expect(window.isVisible)
+
+        window.performClose(nil)
+        let staged = try #require(committedText(grid).first ?? nil)
+        #expect(JsonReindenter.normalize(staged) == JsonReindenter.normalize(#"{"a":[1,2,3,4]}"#))
+    }
+
+    @Test("Bytes that are not a picture have no window to detach into")
+    func hexHasNoWindow() throws {
+        let grid = EditingGrid(rows: Self.values)
+        defer { grid.tearDown() }
+        let (popover, _) = try open(blob, in: grid)
+        #expect(!grid.controller.editingState.typedPopoverObserver.popoverShouldDetach(popover))
+    }
 }

@@ -90,6 +90,14 @@ enum ColumnType: Equatable, Sendable {
             || base == "TIME WITH TIME ZONE"
     }
 
+    // A value of this type names an instant, so text written for it carries the offset it was picked in.
+    var storesTimeZone: Bool {
+        guard isDateType, let raw = rawType?.uppercased() else { return false }
+        let base = raw.prefix { $0 != "(" }.trimmingCharacters(in: .whitespaces)
+        return base == "TIMESTAMPTZ" || base == "TIMETZ" || base == "DATETIMEOFFSET"
+            || base.hasSuffix(" WITH TIME ZONE") || raw.hasSuffix(" WITH TIME ZONE")
+    }
+
     var isLongText: Bool {
         guard let raw = rawType?.uppercased() else {
             return false
@@ -268,6 +276,13 @@ enum ColumnType: Equatable, Sendable {
         let modifier = rawType[rawType.index(after: open)..<close].trimmingCharacters(in: .whitespaces)
         guard let dimensions = Int(modifier), dimensions > 0 else { return nil }
         return dimensions
+    }
+
+    // The type as the server names it, which the inspector and the value popovers show; the generic word only where
+    // the driver reports none (Redis marks its own kinds).
+    var serverName: String {
+        guard let raw = rawType, !raw.isEmpty, !raw.hasPrefix("Redis") else { return badgeLabel }
+        return raw
     }
 
     var badgeLabel: String {

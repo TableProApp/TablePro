@@ -26,9 +26,12 @@ final class DataGridEditingState {
     var typedPopoverSession: ValueEditSession?
     // Where a draft that cannot be staged goes when the grid closes the popover itself, so the text is never lost.
     var typedPopoverSpill: ((String) -> Void)?
+    // The value window a drag turns the popover into (HIG Popovers: let people detach a popover); nil where none fits.
+    var typedPopoverDetach: (() -> NSWindow?)?
+    var typedPopoverDetachedWindow: NSWindow?
     let typedPopoverObserver = DataGridPopoverCloseObserver()
 
-    weak var poppedOutEditor: JSONViewerWindowController?
+    weak var poppedOutEditor: ValueViewerWindowController?
     weak var poppedOutSession: ValueEditSession?
     var poppedOutRow: DataGridHeldRow?
     var poppedOutOrigin: ValueEditOrigin?

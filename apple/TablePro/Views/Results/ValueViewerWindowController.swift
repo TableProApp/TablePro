@@ -8,37 +8,50 @@ import Combine
 import SwiftUI
 import TableProTheme
 
-// The detached window a popped-out cell value opens in. Subclasses supply the content and the window's identity; the
-// bookkeeping that keeps a detached window alive lives here once.
+// The detached window a popped-out cell value opens in, on `SecondaryWindowShell`. Subclasses supply the content, the
+// toolbar and the window's identity; the bookkeeping that keeps a detached window alive lives here once.
 @MainActor
 internal class ValueViewerWindowController {
     private static var activeWindows: [ObjectIdentifier: ValueViewerWindowController] = [:]
     static let defaultSize = NSSize(width: 640, height: 500)
     static let minSize = NSSize(width: 400, height: 300)
-    private static let styleMask: NSWindow.StyleMask = [.titled, .closable, .resizable, .miniaturizable]
 
-    private var window: NSWindow?
+    private(set) var window: NSWindow?
     private var windowBackdrop: ThemeWindowBackdrop?
     private var closeObserver: NSObjectProtocol?
     private var editDelegate: ValueEditWindowDelegate?
     private var editObserver: AnyCancellable?
+    private var toolbar: SecondaryWindowToolbar?
 
     // Closes without staging: whoever opened it decided the edit has nowhere to go.
     func close() {
         window?.close()
     }
 
+    // `ordersFront` is false only for a popover detaching into the window: AppKit shows it when the drag ends.
+    @discardableResult
     func present<Content: View>(
         identifier: String,
         title: String,
+        subtitle: String? = nil,
         autosaveName: NSWindow.FrameAutosaveName,
         size: NSSize = defaultSize,
         session: ValueEditSession? = nil,
+        toolbar: SecondaryWindowToolbar? = nil,
+        ordersFront: Bool = true,
         @ViewBuilder content: (@escaping () -> Void) -> Content
-    ) {
-        let window = Self.makeWindow(identifier: identifier, title: title, size: size, content: content)
+    ) -> NSWindow {
+        let window = Self.makeWindow(
+            identifier: identifier,
+            title: title,
+            subtitle: subtitle,
+            size: size,
+            toolbar: toolbar,
+            content: content
+        )
 
         self.window = window
+        self.toolbar = toolbar
         windowBackdrop = ThemeWindowBackdrop(window: window)
         if let session {
             observe(session, in: window)
@@ -60,15 +73,27 @@ internal class ValueViewerWindowController {
                 self?.windowBackdrop = nil
                 self?.editObserver = nil
                 self?.editDelegate = nil
+                self?.toolbar = nil
             }
         }
 
         window.applyAutosaveName(autosaveName)
-        window.makeKeyAndOrderFront(nil)
+        if ordersFront {
+            window.makeKeyAndOrderFront(nil)
+            focusEditor(in: window)
+        }
+        return window
     }
 
-    // The window's delegate decides the close and answers File > Save; the title bar says Edited, as a document
-    // window's does, until the edit is staged.
+    func focusEditor(in window: NSWindow) {
+        DispatchQueue.main.async { [weak window] in
+            guard let window else { return }
+            SecondaryWindowShell.focusFirstTextInput(in: window)
+        }
+    }
+
+    // The window's delegate decides the close and answers File > Save; the close button's dot says the edit is not
+    // staged yet, as a document window's does, while the subtitle keeps saying where the value came from.
     private func observe(_ session: ValueEditSession, in window: NSWindow) {
         let delegate = ValueEditWindowDelegate(session: session, window: window)
         editDelegate = delegate
@@ -78,40 +103,50 @@ internal class ValueViewerWindowController {
             .sink { [weak window, weak session] _ in
                 guard let window, let session else { return }
                 window.isDocumentEdited = session.isEdited
-                window.subtitle = session.isEdited ? String(localized: "Edited") : ""
             }
     }
 
-    // The hosting view rewrites the window's size limits from its content on every constraint pass, so the floor lives in the content.
+    // The hosting view rewrites the window's size limits from its content on every constraint pass, so the floor lives in
+    // the content. The content sits under the titlebar's safe area, so the floor leaves the titlebar out.
     static func makeWindow<Content: View>(
         identifier: String,
         title: String,
+        subtitle: String? = nil,
         size: NSSize = defaultSize,
+        toolbar: SecondaryWindowToolbar? = nil,
         @ViewBuilder content: (@escaping () -> Void) -> Content
     ) -> NSWindow {
-        let window = ContentWindow(
-            contentRect: NSRect(origin: .zero, size: size),
-            styleMask: styleMask,
-            backing: .buffered,
-            defer: false
-        )
-        window.identifier = NSUserInterfaceItemIdentifier(identifier)
-        window.keepsKeyViewLoopCurrent()
-        window.title = title
-        window.isReleasedWhenClosed = false
-        window.minSize = minSize
-        window.collectionBehavior = [.fullScreenPrimary]
-
         let contentFloor = NSWindow.contentRect(
             forFrameRect: NSRect(origin: .zero, size: minSize),
-            styleMask: styleMask
+            styleMask: SecondaryWindowShell.styleMask.subtracting(.fullSizeContentView)
         ).size
-        window.contentView = NSHostingView(
-            rootView: content { [weak window] in window?.close() }
+        // The content's close reaches a window that does not exist yet when the content is built.
+        let reference = WeakWindowReference()
+        let host = NSHostingView(
+            rootView: content { reference.window?.close() }
                 .frame(minWidth: contentFloor.width, minHeight: contentFloor.height)
         )
-        return window
+        // The window names itself; SwiftUI's title bridging blanked the subtitle with no navigation subtitle set.
+        if #available(macOS 14.0, *) {
+            host.sceneBridgingOptions = []
+        }
+        let made = SecondaryWindowShell.makeWindow(
+            identifier: identifier,
+            title: title,
+            subtitle: subtitle,
+            size: size,
+            minSize: minSize,
+            toolbar: toolbar,
+            contentView: host
+        )
+        reference.window = made
+        return made
     }
+}
+
+@MainActor
+private final class WeakWindowReference {
+    weak var window: NSWindow?
 }
 
 // Closing stages the edit, File > Save (Command-S) stages it and keeps the window open. It is in the responder chain as
@@ -171,26 +206,20 @@ final class ValueEditWindowDelegate: NSObject, NSWindowDelegate, NSMenuItemValid
     }
 
     private func confirmInvalidJSON(in window: NSWindow, closing: Bool) {
-        let alert = NSAlert()
-        alert.messageText = String(localized: "Invalid JSON")
-        alert.informativeText = String(localized: "The text is not valid JSON. Keep it as the value anyway?")
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: String(localized: "Keep Anyway"))
-        if closing {
-            alert.addButton(withTitle: String(localized: "Discard Changes"))
-        }
-        AlertHelper.addCancelButton(to: alert, title: String(localized: "Cancel"))
+        let content = InvalidJSONAlert.content(closing: closing)
+        let alert = AlertHelper.makeAlert(content)
         alert.beginSheetModal(for: window) { [weak self, weak window] response in
             guard let self, let window else { return }
-            switch response {
-            case .alertFirstButtonReturn:
+            let result = AlertHelper.result(of: alert, kind: content.kind, response: response)
+            switch InvalidJSONAlert.answer(to: result) {
+            case .keepAsText:
                 if self.stage(), closing {
                     window.close()
                 }
-            case .alertSecondButtonReturn where closing:
+            case .discard:
                 self.session.cancel()
                 window.close()
-            default:
+            case .cancel:
                 break
             }
         }

@@ -8,22 +8,22 @@ import SwiftUI
 // The grid's JSON popover. Its draft lives in the session, so a click outside stages it and only Cancel drops it.
 struct JSONEditorContentView: View {
     @ObservedObject var session: ValueEditSession
-    let columnName: String?
+    let heading: PopoverEditorHeading
     let onDismiss: () -> Void
-    var onPopOut: ((String) -> Void)?
+    var onOpenInWindow: ((String) -> Void)?
 
     private let openingText: String
 
     init(
         session: ValueEditSession,
-        columnName: String? = nil,
+        heading: PopoverEditorHeading,
         onDismiss: @escaping () -> Void,
-        onPopOut: ((String) -> Void)? = nil
+        onOpenInWindow: ((String) -> Void)? = nil
     ) {
         self.session = session
-        self.columnName = columnName
+        self.heading = heading
         self.onDismiss = onDismiss
-        self.onPopOut = onPopOut
+        self.onOpenInWindow = onOpenInWindow
         self.openingText = session.draft
     }
 
@@ -31,6 +31,7 @@ struct JSONEditorContentView: View {
         JSONViewerView(
             text: .constant(openingText),
             isEditable: true,
+            chrome: .popover(heading, onOpenInWindow: onOpenInWindow),
             onDismiss: {
                 session.cancel()
                 onDismiss()
@@ -39,13 +40,12 @@ struct JSONEditorContentView: View {
                 session.draft = text
                 session.commit()
             },
-            onPopOut: onPopOut,
             onDraftChange: { session.draft = $0 },
             footerNotice: session.refusedClose
                 ? String(localized: "Not valid JSON. Fix it, or press Cancel to drop the change.")
                 : nil
         )
         .frame(width: 560)
-        .frame(minHeight: 200, maxHeight: 480)
+        .frame(minHeight: 240, idealHeight: 420, maxHeight: 520)
     }
 }

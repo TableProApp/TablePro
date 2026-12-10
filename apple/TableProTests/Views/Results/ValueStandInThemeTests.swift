@@ -75,6 +75,7 @@ struct ValueStandInThemeTests {
     private var rawArrayEditor: some View {
         ArrayValueEditorView(
             literal: "{{1,2},{3}}",
+            heading: PopoverEditorHeading(column: "scores", detail: "_int4"),
             allowedValues: [],
             isNullable: true,
             onCommit: { _ in },

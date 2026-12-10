@@ -17,6 +17,7 @@ extension DataGridViewController {
         spill: ((String) -> Void)? = nil,
         contentSize: NSSize? = nil,
         behavior: NSPopover.Behavior = .semitransient,
+        detach: (() -> NSWindow?)? = nil,
         @ViewBuilder content: (_ dismiss: @escaping () -> Void) -> Content
     ) -> NSPopover? {
         endOpenTextEditor()
@@ -31,6 +32,14 @@ extension DataGridViewController {
         state.typedPopoverEdits = edits
         state.typedPopoverSession = session
         state.typedPopoverSpill = spill
+        state.typedPopoverDetach = detach
+        state.typedPopoverDetachedWindow = nil
+        state.typedPopoverObserver.shouldDetach = { [weak self] candidate in
+            self?.editingState.typedPopover === candidate && self?.editingState.typedPopoverDetach != nil
+        }
+        state.typedPopoverObserver.detachableWindow = { [weak self] candidate in
+            self?.typedPopoverDetachableWindow(candidate)
+        }
         state.typedPopoverObserver.onClose = { [weak self] closed in
             self?.typedPopoverDidClose(closed)
         }
@@ -65,6 +74,15 @@ extension DataGridViewController {
         state.typedPopoverEdits = false
         state.typedPopoverSession = nil
         state.typedPopoverSpill = nil
+        state.typedPopoverDetach = nil
+        // AppKit shows a detached popover's window itself; one it did not show is shown here, so the value is never lost.
+        if let window = state.typedPopoverDetachedWindow {
+            state.typedPopoverDetachedWindow = nil
+            if !window.isVisible {
+                window.makeKeyAndOrderFront(nil)
+            }
+            SecondaryWindowShell.focusFirstTextInput(in: window)
+        }
         if let session, session.isEdited {
             if !session.holdsUnstageableDraft {
                 session.commit()
@@ -75,6 +93,15 @@ extension DataGridViewController {
         if edits {
             model.editingDidEnd()
         }
+    }
+
+    // The draft moves into the window, so the popover's own close stages nothing.
+    private func typedPopoverDetachableWindow(_ popover: NSPopover) -> NSWindow? {
+        let state = editingState
+        guard state.typedPopover === popover, let detach = state.typedPopoverDetach,
+              let window = detach() else { return nil }
+        state.typedPopoverDetachedWindow = window
+        return window
     }
 
     // A click outside over a draft that cannot be staged keeps the popover open, and the editor says why.
@@ -119,7 +146,7 @@ extension DataGridViewController {
     }
 
     // The window follows its record only within the table and column list it was read from.
-    func adoptPoppedOutEditor(_ window: JSONViewerWindowController, session: ValueEditSession, row: DataGridHeldRow) {
+    func adoptPoppedOutEditor(_ window: ValueViewerWindowController, session: ValueEditSession, row: DataGridHeldRow) {
         let state = editingState
         state.poppedOutEditor = window
         state.poppedOutSession = session
@@ -232,7 +259,7 @@ extension DataGridViewController {
             let target = DataGridEditTarget(rowID: row.id, columnID: held.target.columnID)
             state.poppedOutRow = DataGridHeldRow(target: target, values: row.values)
             let value = model.columns.column(id: target.columnID).map { row[$0.dataIndex].asText } ?? nil
-            session.retarget(to: poppedOutStager(for: target), value: value)
+            session.retarget(to: poppedOutStager(for: target, format: session.format), value: value)
         case .gone:
             state.poppedOutRow = nil
             state.poppedOutOrigin = nil
@@ -247,6 +274,16 @@ final class DataGridPopoverCloseObserver: NSObject, NSPopoverDelegate {
     var onClose: (@MainActor (NSPopover) -> Void)?
     var shouldClose: (@MainActor (NSPopover) -> Bool)?
     var willClose: (@MainActor (NSPopover) -> Void)?
+    var shouldDetach: (@MainActor (NSPopover) -> Bool)?
+    var detachableWindow: (@MainActor (NSPopover) -> NSWindow?)?
+
+    func popoverShouldDetach(_ popover: NSPopover) -> Bool {
+        shouldDetach?(popover) ?? false
+    }
+
+    func detachableWindow(for popover: NSPopover) -> NSWindow? {
+        detachableWindow?(popover)
+    }
 
     func popoverShouldClose(_ popover: NSPopover) -> Bool {
         shouldClose?(popover) ?? true

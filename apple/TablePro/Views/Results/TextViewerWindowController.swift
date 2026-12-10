@@ -9,20 +9,20 @@ import SwiftUI
 @MainActor
 internal final class TextViewerWindowController: ValueViewerWindowController {
     @discardableResult
-    static func open(session: ValueEditSession, columnName: String?) -> TextViewerWindowController {
-        let title: String
-        if let columnName {
-            title = String(format: String(localized: "Text: %@"), columnName)
-        } else {
-            title = String(localized: "Text Viewer")
-        }
-
+    static func open(
+        session: ValueEditSession,
+        columnName: String?,
+        subtitle: String? = nil,
+        ordersFront: Bool = true
+    ) -> TextViewerWindowController {
         let controller = TextViewerWindowController()
         controller.present(
             identifier: "text-viewer",
-            title: title,
+            title: columnName ?? String(localized: "Text"),
+            subtitle: subtitle,
             autosaveName: "TextViewerWindow",
-            session: session.isEditable ? session : nil
+            session: session.isEditable ? session : nil,
+            ordersFront: ordersFront
         ) { dismiss in
             TextViewerWindowContent(session: session, onDismiss: dismiss)
         }

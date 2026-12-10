@@ -11,26 +11,28 @@ enum EnumMenuPicker {
         defaultValue: String?,
         onCommit: @escaping (String?) -> Void
     ) {
+        let menu = makeEnumMenu(
+            allowedValues: allowedValues,
+            currentValue: currentValue,
+            isNullable: isNullable,
+            defaultValue: defaultValue,
+            onCommit: onCommit
+        )
+        let anchor = NSPoint(x: rect.minX, y: rect.maxY)
+        menu.popUp(positioning: nil, at: anchor, in: view)
+    }
+
+    // The values in their declared order, a value outside the declaration, then NULL last with a checkmark when it is
+    // the value, as the boolean menu and the inspector's pickers order it.
+    static func makeEnumMenu(
+        allowedValues: [String],
+        currentValue: String?,
+        isNullable: Bool,
+        defaultValue: String?,
+        onCommit: @escaping (String?) -> Void
+    ) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-
-        if isNullable {
-            let nullItem = NSMenuItem(
-                title: String(localized: "NULL"),
-                action: nil,
-                keyEquivalent: ""
-            )
-            nullItem.attributedTitle = NSAttributedString(
-                string: String(localized: "NULL"),
-                attributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize).italic()]
-            )
-            nullItem.target = ItemTarget.shared
-            nullItem.action = #selector(ItemTarget.invoke(_:))
-            nullItem.representedObject = ItemPayload(value: nil, onCommit: onCommit)
-            if currentValue == nil { nullItem.state = .on }
-            menu.addItem(nullItem)
-            menu.addItem(.separator())
-        }
 
         for value in allowedValues {
             let item = NSMenuItem(title: value, action: nil, keyEquivalent: "")
@@ -64,8 +66,16 @@ enum EnumMenuPicker {
             )
         }
 
-        let anchor = NSPoint(x: rect.minX, y: rect.maxY)
-        menu.popUp(positioning: nil, at: anchor, in: view)
+        if isNullable {
+            menu.addItem(.separator())
+            let nullItem = NSMenuItem(title: String(localized: "NULL"), action: nil, keyEquivalent: "")
+            nullItem.target = ItemTarget.shared
+            nullItem.action = #selector(ItemTarget.invoke(_:))
+            nullItem.representedObject = ItemPayload(value: nil, onCommit: onCommit)
+            if currentValue == nil { nullItem.state = .on }
+            menu.addItem(nullItem)
+        }
+        return menu
     }
 
     static func presentSet(
@@ -168,12 +178,5 @@ private final class SetSelection {
         let ordered = allowedValues.filter { selection.contains($0) }
             + selection.filter { !allowedValues.contains($0) }.sorted()
         onCommit(ordered.joined(separator: ","))
-    }
-}
-
-private extension NSFont {
-    func italic() -> NSFont {
-        let descriptor = fontDescriptor.withSymbolicTraits(.italic)
-        return NSFont(descriptor: descriptor, size: pointSize) ?? self
     }
 }

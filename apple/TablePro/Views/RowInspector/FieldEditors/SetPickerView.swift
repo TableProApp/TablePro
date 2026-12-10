@@ -31,9 +31,9 @@ internal struct SetPickerView: View {
                 }
             }
         } label: {
-            /// The label is the value alone. A borderless menu draws its own trailing chevron, and
-            /// a second one in the label does not land beside it: measured, the label's chevron
-            /// renders at the *leading* edge, so the field read `⌄ a,b ⌄`.
+            // The label is the value alone. A borderless menu draws its own trailing chevron, and
+            // a second one in the label does not land beside it: measured, the label's chevron
+            // renders at the *leading* edge, so the field read `⌄ a,b ⌄`.
             Text(displayLabel)
                 .font(themeEngine.valueFontSwiftUI)
                 .foregroundStyle(context.valueState.placeholder == nil ? .primary : .secondary)
@@ -46,7 +46,7 @@ internal struct SetPickerView: View {
         .buttonStyle(.borderless)
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
-        .background(.quinary, in: RoundedRectangle(cornerRadius: 5))
+        .valueWell()
         .disabled(context.isReadOnly)
         .popover(isPresented: $isSetPopoverPresented) {
             SetPopoverContentView(
@@ -58,8 +58,8 @@ internal struct SetPickerView: View {
         }
     }
 
-    /// Follows `valueState`, so a set the user has just edited on a NULL column shows what they
-    /// chose, and a multi-row selection that disagrees says so instead of reporting NULL.
+    // Follows `valueState`, so a set the user has just edited on a NULL column shows what they
+    // chose, and a multi-row selection that disagrees says so instead of reporting NULL.
     private var displayLabel: String {
         if let placeholder = context.valueState.placeholder { return placeholder }
         let text = context.valueState.editableText

@@ -39,6 +39,8 @@ internal struct InspectorFieldRow: View {
     internal let fieldID: FieldEditID
     internal let editorID: UUID
 
+    @State private var heldDraft: String?
+
     var body: some View {
         row
             .contentShape(Rectangle())
@@ -57,20 +59,7 @@ internal struct InspectorFieldRow: View {
                 fieldLabel
                 Spacer(minLength: 4)
                 modifiedGlyph
-                TypeBadge(context.columnType.badgeLabel)
-                if let onToggleExpand {
-                    Button(
-                        isExpanded ? String(localized: "Collapse") : String(localized: "Expand"),
-                        systemImage: isExpanded
-                            ? "arrow.down.right.and.arrow.up.left"
-                            : "arrow.up.left.and.arrow.down.right",
-                        action: onToggleExpand
-                    )
-                    .labelStyle(.iconOnly)
-                    .font(.caption2)
-                    .buttonStyle(.borderless)
-                    .help(isExpanded ? String(localized: "Collapse") : String(localized: "Expand"))
-                }
+                typeName
                 valueMenu
             }
             editor
@@ -100,6 +89,17 @@ internal struct InspectorFieldRow: View {
     }
 
     // MARK: - Header pieces
+
+    // The server's own word for the type ("timestamptz", not "date"), as the grid header's tooltip says it.
+    private var typeName: some View {
+        Text(context.columnType.serverName)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .help(context.columnType.serverName)
+            .accessibilityIdentifier("inspector-field-type")
+    }
 
     // The row's label says what they mean. A row with neither takes no width, so its name lines up with its value.
     @ViewBuilder
@@ -132,7 +132,7 @@ internal struct InspectorFieldRow: View {
         var parts = [context.columnName]
         if isPrimaryKey { parts.append(String(localized: "Primary key")) }
         if isForeignKey { parts.append(String(localized: "Foreign key")) }
-        parts.append(context.columnType.badgeLabel)
+        parts.append(context.columnType.serverName)
         if isModified { parts.append(String(localized: "Modified")) }
         return parts.joined(separator: ", ")
     }
@@ -157,6 +157,16 @@ internal struct InspectorFieldRow: View {
 
     @ViewBuilder
     private var menuContent: some View {
+        if let onToggleExpand {
+            Button(isExpanded ? String(localized: "Collapse") : String(localized: "Expand"), action: onToggleExpand)
+        }
+        let opensWindow = onPopOut != nil && FieldEditorContent.opensWindow(kind: kind) && !context.valueState.isPending
+        if opensWindow, let onPopOut {
+            Button(String(localized: "Open in Window")) { onPopOut(heldDraft ?? context.value.wrappedValue) }
+        }
+        if onToggleExpand != nil || opensWindow {
+            Divider()
+        }
         FieldMenuContent(
             value: context.copyableValue,
             columnType: context.columnType,
@@ -185,11 +195,11 @@ internal struct InspectorFieldRow: View {
             kind: kind,
             onSetNull: context.canMutate && commands.contains(.null) ? { onSetValue(.null) } : nil,
             onSetDefault: context.canMutate && commands.contains(.defaultValue) ? { onSetValue(.defaultValue) } : nil,
-            onPopOut: onPopOut,
             isExpanded: isExpanded,
             onTabStopChange: onTabStopChange
         )
             .id(editorIdentity)
+            .onPreferenceChange(FieldHeldDraftKey.self) { heldDraft = $0 }
             .font(Self.valueFont(for: kind))
             .focused($focusedField, equals: editorID)
             .accessibilityValue(context.valueState.placeholder ?? context.value.wrappedValue)
@@ -216,5 +226,14 @@ internal struct InspectorFieldRow: View {
         case .blobHex, .boolean, .enumPicker, .setPicker, .arrayElements, .vector, .multiLine, .singleLine:
             return ThemeEngine.shared.valueFontSwiftUI
         }
+    }
+}
+
+// A draft an editor holds without staging it, such as JSON that does not parse yet.
+internal struct FieldHeldDraftKey: PreferenceKey {
+    static let defaultValue: String? = nil
+
+    static func reduce(value: inout String?, nextValue: () -> String?) {
+        value = nextValue() ?? value
     }
 }
