@@ -63,6 +63,7 @@
         <Grid x:Name="ResultsArea" Grid.Row="2">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
@@ -74,7 +75,7 @@
             <ListView
                 x:Name="ScriptList"
                 x:Uid="ScriptResults"
-                Grid.RowSpan="2"
+                Grid.RowSpan="3"
                 Width="320"
                 AutomationProperties.AutomationId="ScriptResults"
                 BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
@@ -97,14 +98,14 @@
             <grid:DataGridView
                 x:Name="ResultGrid"
                 x:Uid="ResultsGrid"
-                Grid.Row="1"
+                Grid.Row="2"
                 Grid.Column="1"
                 AutomationProperties.AutomationId="ResultsGrid"
                 Visibility="Collapsed" />
 
             <TextBlock
                 x:Name="Placeholder"
-                Grid.Row="1"
+                Grid.Row="2"
                 Grid.Column="1"
                 Margin="24"
                 HorizontalAlignment="Center"

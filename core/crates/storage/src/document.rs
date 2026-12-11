@@ -109,6 +109,47 @@ pub fn write_document_blocking<D: VersionedDocument>(path: &Path, document: &D) 
     crate::fs::write_private_blocking(path, &bytes)
 }
 
+// A file a newer TablePro wrote stays as it is, since that version can still read it, and the problem returned keeps
+// it from being written this session; any other unusable file is moved aside and the app starts over.
+pub fn load_document_blocking<D: VersionedDocument + Default>(path: &Path) -> (D, Option<DocumentProblem>) {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return (D::default(), None);
+        }
+        Err(error) => {
+            return suppress(DocumentProblem::new(
+                path,
+                DocumentProblemKind::Unreadable {
+                    detail: error.to_string(),
+                },
+            ));
+        }
+    };
+
+    match decode_document::<D>(path, &bytes) {
+        Ok(document) => (document, None),
+        Err(problem) if problem.is_newer_version() => suppress(problem),
+        Err(problem) => start_over(path, problem),
+    }
+}
+
+fn suppress<D: Default>(problem: DocumentProblem) -> (D, Option<DocumentProblem>) {
+    tracing::warn!(%problem, "keeping this file as it is and not saving to it this session");
+    (D::default(), Some(problem))
+}
+
+fn start_over<D: Default>(path: &Path, problem: DocumentProblem) -> (D, Option<DocumentProblem>) {
+    match crate::fs::move_aside_blocking(path, std::time::SystemTime::now()) {
+        Ok(moved) => tracing::warn!(%problem, moved = %moved.display(), "moved the unusable file aside"),
+        Err(error) => {
+            tracing::warn!(%problem, %error, "could not move the unusable file aside");
+            return (D::default(), Some(problem));
+        }
+    }
+    (D::default(), None)
+}
+
 pub fn encode_document<D: VersionedDocument>(document: &D) -> Result<Vec<u8>, serde_json::Error> {
     #[derive(Serialize)]
     struct Versioned<'a, D> {
@@ -152,6 +193,42 @@ mod tests {
 
         assert_eq!(decoded, sample);
         assert!(String::from_utf8_lossy(&bytes).contains("\"version\": 1"));
+    }
+
+    #[derive(Debug, Default, PartialEq, Serialize, serde::Deserialize)]
+    struct Loaded {
+        #[serde(default)]
+        items: Vec<String>,
+    }
+
+    impl VersionedDocument for Loaded {
+        const KIND: &'static str = "loaded";
+        const VERSION: u32 = 1;
+    }
+
+    #[test]
+    fn a_missing_file_loads_empty_a_newer_one_is_kept_and_a_broken_one_moves_aside() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let path = root.path().join("state.json");
+
+        let (missing, problem) = load_document_blocking::<Loaded>(&path);
+        assert_eq!((missing, problem.is_none()), (Loaded::default(), true));
+
+        std::fs::write(&path, r#"{"version": 9, "items": ["x"]}"#).expect("written");
+        let (newer, problem) = load_document_blocking::<Loaded>(&path);
+        assert_eq!(newer, Loaded::default());
+        assert!(problem.is_some_and(|problem| problem.is_newer_version()));
+        assert!(path.exists(), "a newer file stays where it is");
+
+        std::fs::write(&path, "not json").expect("written");
+        let (broken, problem) = load_document_blocking::<Loaded>(&path);
+        assert_eq!((broken, problem.is_none()), (Loaded::default(), true));
+        assert!(!path.exists(), "a broken file is moved aside");
+
+        std::fs::write(&path, r#"{"version": 1, "items": ["kept"]}"#).expect("written");
+        let (read, problem) = load_document_blocking::<Loaded>(&path);
+        assert_eq!(read.items, ["kept"]);
+        assert!(problem.is_none());
     }
 
     #[test]

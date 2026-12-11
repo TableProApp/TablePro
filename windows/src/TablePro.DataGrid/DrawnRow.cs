@@ -31,6 +31,7 @@ internal sealed unsafe partial class DrawnRow : Microsoft.UI.Xaml.Controls.Grid
     private bool _washed;
     private int _layoutVersion = -1;
     private int _inkVersion = -1;
+    private int _tintVersion = -1;
     private int _generation = -1;
     private float _drawnHeight = -1;
 
@@ -131,14 +132,26 @@ internal sealed unsafe partial class DrawnRow : Microsoft.UI.Xaml.Controls.Grid
         painter.EnsureBrushes();
         var layoutVersion = _grid.LayoutVersion;
         var inkVersion = _grid.InkVersion(_frozen || _washed);
+        var tintVersion = _grid.TintVersion;
         var rowHeight = (float)_grid.RowHeightOf(Row);
         if (Row == DrawnRowIndex && first == DrawnFirst && last == DrawnLast && layoutVersion == _layoutVersion
-            && inkVersion == _inkVersion && _generation == device.Generation && rowHeight == _drawnHeight)
+            && inkVersion == _inkVersion && tintVersion == _tintVersion && _generation == device.Generation
+            && rowHeight == _drawnHeight)
         {
             return;
         }
         var mark = _grid.MarkOf(Row);
-        _washed = mark != RowMark.None && !painter.Colors.HighContrast;
+        var highContrast = painter.Colors.HighContrast;
+        // A find wash covers the selection box beneath the row as a pending one does; a highlight lets it show through.
+        var findWashed = false;
+        if (!highContrast)
+        {
+            for (var column = first; column <= last && !findWashed; column++)
+            {
+                findWashed = _grid.TintOf(Row, column).Find != FindMark.None;
+            }
+        }
+        _washed = (mark != RowMark.None && !highContrast) || findWashed;
         var started = Stopwatch.GetTimestamp();
         if (layoutVersion != _layoutVersion || DrawnRowIndex != Row)
         {
@@ -214,15 +227,26 @@ internal sealed unsafe partial class DrawnRow : Microsoft.UI.Xaml.Controls.Grid
             var x = (float)(columns.PaneX(cell.Column) - x0);
             var w = (float)columns.Width(cell.Column);
             var selected = rowSelected && cell.Column >= selection.FirstColumn && cell.Column <= selection.LastColumn;
+            var area = new D2D_RECT_F(x, 0, x + w, rowHeight);
+            var tint = _grid.TintOf(Row, cell.Column);
+            var highlight = tint.Highlight is { } color ? painter.HighlightBrush(color) : null;
+            if (highlight != null)
+            {
+                context->FillRectangle(&area, highlight);
+            }
             var fill = _washed ? painter.FillBrush(cell.Marks) : null;
+            var find = highContrast ? null : painter.FindBrush(tint.Find);
             if (fill != null)
             {
-                var area = new D2D_RECT_F(x, 0, x + w, rowHeight);
                 context->FillRectangle(&area, fill);
-                if (selected && tinted)
-                {
-                    context->FillRectangle(&area, painter.SelectionBrush);
-                }
+            }
+            if (find != null)
+            {
+                context->FillRectangle(&area, find);
+            }
+            if ((fill != null || find != null) && selected && tinted)
+            {
+                context->FillRectangle(&area, painter.SelectionBrush);
             }
             if (cell.Layout != 0)
             {
@@ -232,6 +256,12 @@ internal sealed unsafe partial class DrawnRow : Microsoft.UI.Xaml.Controls.Grid
                     _grid.WrapsText
                         ? D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP
                         : D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+            }
+            var outlineBrush = highContrast ? painter.FindBrush(tint.Find) : null;
+            if (outlineBrush != null)
+            {
+                var outline = new D2D_RECT_F(x + 1, 1, x + w - 2, rowHeight - 2);
+                context->DrawRectangle(&outline, outlineBrush, tint.Find == FindMark.Current ? 2 : 1, null);
             }
             var divider = new D2D_RECT_F(x + w - 1, 0, x + w, rowHeight);
             context->FillRectangle(&divider, painter.DividerBrush);
@@ -257,6 +287,7 @@ internal sealed unsafe partial class DrawnRow : Microsoft.UI.Xaml.Controls.Grid
         DrawnLast = last;
         _drawnHeight = rowHeight;
         _inkVersion = _grid.InkVersion(_frozen || _washed);
+        _tintVersion = tintVersion;
         _generation = device.Generation;
         _grid.Counters.RowsDrawn++;
         _grid.Counters.DrawMilliseconds += Stopwatch.GetElapsedTime(started).TotalMilliseconds;

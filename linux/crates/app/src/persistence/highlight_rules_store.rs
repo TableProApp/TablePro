@@ -1,9 +1,9 @@
 use std::rc::Rc;
 
 use tablepro_session::runtime::Tasks;
+use tablepro_storage::highlight_rules::HighlightRulesDocument;
 use uuid::Uuid;
 
-use super::highlight_rules_document::HighlightRulesDocument;
 use super::{StateFile, StateFileError, TableStateKey};
 use crate::services::grid::HighlightRule;
 
@@ -25,15 +25,7 @@ impl HighlightRulesStore {
 
     pub fn rules(&self, key: impl Into<TableStateKey>, schema: Option<&str>, table: &str) -> Vec<HighlightRule> {
         let key = key.into();
-        self.file.read(|document| {
-            document
-                .connections
-                .get(key.as_str())
-                .and_then(|schemas| schemas.get(schema.unwrap_or("")))
-                .and_then(|tables| tables.get(table))
-                .cloned()
-                .unwrap_or_default()
-        })
+        self.file.read(|document| document.rules(key.as_str(), schema, table))
     }
 
     pub fn set_rules(
@@ -44,42 +36,13 @@ impl HighlightRulesStore {
         rules: Vec<HighlightRule>,
     ) {
         let key = key.into();
-        self.file.update(|document| {
-            let schemas = document.connections.entry(key.as_str().to_owned()).or_default();
-            let schema_key = schema.unwrap_or("").to_owned();
-            if rules.is_empty() {
-                let removed = schemas
-                    .get_mut(&schema_key)
-                    .is_some_and(|tables| tables.remove(table).is_some());
-                if schemas.get(&schema_key).is_some_and(|tables| tables.is_empty()) {
-                    schemas.remove(&schema_key);
-                }
-                if schemas.is_empty() {
-                    document.connections.remove(key.as_str());
-                }
-                return removed;
-            }
-            let slot = schemas
-                .entry(schema_key)
-                .or_default()
-                .entry(table.to_owned())
-                .or_default();
-            if *slot == rules {
-                return false;
-            }
-            *slot = rules;
-            true
-        });
+        self.file
+            .update(|document| document.set_rules(key.as_str(), schema, table, rules));
     }
 
     pub fn forget_connection(&self, connection_id: Uuid) {
-        self.file.update(|document| {
-            let before = document.connections.len();
-            document
-                .connections
-                .retain(|key, _| !TableStateKey::belongs_to(key, connection_id));
-            before != document.connections.len()
-        });
+        self.file
+            .update(|document| document.forget_scopes(|key| TableStateKey::belongs_to(key, connection_id)));
     }
 
     pub fn failing(&self) -> tokio::sync::watch::Receiver<bool> {

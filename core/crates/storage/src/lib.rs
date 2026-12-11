@@ -16,6 +16,7 @@ pub mod favourites;
 pub mod fs;
 mod group_name_error;
 mod group_tree;
+pub mod highlight_rules;
 pub mod journal;
 mod lenient;
 mod library_icon;

@@ -28,6 +28,7 @@ internal sealed partial class Workbench : IDisposable
         Sessions = new SessionStore(Path.Combine(folder, "session.json"));
         TableFilters = new TableFilterMemory(Path.Combine(folder, "table-filters.json"));
         ColumnLayouts = new ColumnLayoutMemory(Path.Combine(folder, "table-columns.json"));
+        HighlightRules = new HighlightRuleMemory(HighlightRuleFile.Open(Path.Combine(folder, "highlight-rules.json")));
         var loaded = _settings.Load();
         Settings = loaded.WithDefaultModel(Core.Assistant.DefaultModel);
         if (Settings != loaded)
@@ -80,6 +81,9 @@ internal sealed partial class Workbench : IDisposable
 
     // Each table's column order, hidden columns and frozen count, read when the table opens again.
     public ColumnLayoutMemory ColumnLayouts { get; }
+
+    // Each table's highlight rules, read when the table opens again.
+    public HighlightRuleMemory HighlightRules { get; }
 
     public AppSettings Settings { get; private set; }
 
@@ -561,6 +565,7 @@ internal sealed partial class Workbench : IDisposable
             deleteHistory,
             savedQueries is null ? null : id => savedQueries.DeleteForConnectionAsync(id),
             history is null ? null : id => history.DeleteForConnectionAsync(id)).ConfigureAwait(true);
+        HighlightRules.ForgetConnection(TableFilterMemory.ConnectionKey(connectionId, null));
         if (deleteHistory && history is not null)
         {
             HistoryCleared?.Invoke(this, EventArgs.Empty);
@@ -595,6 +600,7 @@ internal sealed partial class Workbench : IDisposable
 
     public void Dispose()
     {
+        HighlightRules.Dispose();
         StopPolicy();
         _lifetime.Cancel();
         _signingIn?.Cancel();

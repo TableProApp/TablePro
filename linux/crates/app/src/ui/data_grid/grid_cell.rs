@@ -14,7 +14,7 @@ use crate::services::change_tracker::CellState;
 use crate::services::grid::display_text::{
     DisplayText, WRAP_MAX_LINES, auto_filled_sentinel, display_text_formatted, keep_line_breaks, line_cut, null_text,
 };
-use crate::services::grid::{CellLock, GridColumn, HighlightColor};
+use crate::services::grid::{CellLock, GridColumn, HighlightColor, HighlightCss};
 
 /// Enough for any number, date or short text.
 const SCRATCH_KEPT_BYTES: usize = 256;

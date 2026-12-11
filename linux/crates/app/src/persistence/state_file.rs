@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tablepro_session::runtime::{LatestWinsWriter, Tasks};
-use tablepro_storage::document::{VersionedDocument, decode_document, write_document_blocking};
-use tablepro_storage::{DocumentProblem, DocumentProblemKind, StorageError};
+use tablepro_storage::document::{VersionedDocument, load_document_blocking, write_document_blocking};
+use tablepro_storage::{DocumentProblem, StorageError};
 use tokio::sync::watch;
 
 #[derive(Debug, Clone, thiserror::Error)]
@@ -51,7 +51,7 @@ where
     D: VersionedDocument + Default + Clone + Send + Sync + 'static,
 {
     pub fn load(path: PathBuf, tasks: &Tasks) -> Self {
-        let (value, problem) = read(&path);
+        let (value, problem) = load_document_blocking(&path);
         let protected = problem.is_some();
         let failure = problem.map(|problem| StateFileError::Protected(Arc::new(problem)));
         let status = Arc::new(Mutex::new(WriteStatus {
@@ -179,52 +179,13 @@ where
     }
 }
 
-fn read<D: VersionedDocument + Default>(path: &std::path::Path) -> (D, Option<DocumentProblem>) {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return (D::default(), None);
-        }
-        Err(error) => {
-            return suppress(DocumentProblem::new(
-                path,
-                DocumentProblemKind::Unreadable {
-                    detail: error.to_string(),
-                },
-            ));
-        }
-    };
-
-    match decode_document::<D>(path, &bytes) {
-        Ok(document) => (document, None),
-        // A newer TablePro can recover its own document; writing over it would destroy that option.
-        Err(problem) if problem.is_newer_version() => suppress(problem),
-        Err(problem) => start_over(path, problem),
-    }
-}
-
-fn suppress<D: Default>(problem: DocumentProblem) -> (D, Option<DocumentProblem>) {
-    tracing::warn!(%problem, "keeping this file as it is and not saving to it this session");
-    (D::default(), Some(problem))
-}
-
-fn start_over<D: Default>(path: &std::path::Path, problem: DocumentProblem) -> (D, Option<DocumentProblem>) {
-    match tablepro_storage::fs::move_aside_blocking(path, std::time::SystemTime::now()) {
-        Ok(moved) => tracing::warn!(%problem, moved = %moved.display(), "moved the unusable file aside"),
-        Err(error) => {
-            tracing::warn!(%problem, %error, "could not move the unusable file aside");
-            return (D::default(), Some(problem));
-        }
-    }
-    (D::default(), None)
-}
-
 #[cfg(test)]
 mod tests {
     use serde::{Deserialize, Serialize};
 
     use super::*;
     use crate::test_support::paused_tasks;
+    use tablepro_storage::document::decode_document;
 
     #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
     struct Sample {

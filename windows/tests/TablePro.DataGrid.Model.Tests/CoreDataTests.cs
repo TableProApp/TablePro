@@ -220,9 +220,11 @@ internal sealed class QueryResult(QueryRun run, ResultSet set, ResultSetData dat
 {
     public ResultSetData Data { get; } = data;
 
+    public ResultSet Set { get; } = set;
+
     public void Dispose()
     {
-        set.Dispose();
+        Set.Dispose();
         run.Dispose();
     }
 }
