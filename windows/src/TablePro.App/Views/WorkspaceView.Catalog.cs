@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml.Controls;
+using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.Interop;
 
@@ -200,7 +201,9 @@ public sealed partial class WorkspaceView
             return;
         }
 
-        var referencing = await ReferencingAsync(session, table).ConfigureAwait(true);
+        // A table pointing at this one that already waits for its drop runs first in the same write, in the order held.
+        IReadOnlyList<TableName> referencing =
+            [.. (await ReferencingAsync(session, table).ConfigureAwait(true)).Where(source => !WaitsForDrop(source))];
         if (!Holds(session))
         {
             return;
@@ -405,6 +408,11 @@ public sealed partial class WorkspaceView
         // It may have landed in part or in full.
         Unknown,
     }
+
+    private bool WaitsForDrop(TableName table) => _pending.Dropped.Any(dropped =>
+        ObjectFolders.HasRows(dropped.Kind)
+        && string.Equals(dropped.Name, table.Name, StringComparison.Ordinal)
+        && (dropped.Schema is null || table.Schema is null || string.Equals(dropped.Schema, table.Schema, StringComparison.Ordinal)));
 
     // The keys that cannot be read leave the refusal to the server.
     private static async Task<IReadOnlyList<TableName>> ReferencingAsync(DatabaseSession session, TableName table)
