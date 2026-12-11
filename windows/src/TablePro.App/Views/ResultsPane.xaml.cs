@@ -49,9 +49,9 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     {
         InitializeComponent();
         InitializeFind();
-        Grid.SetRow(_jsonView, 1);
+        Grid.SetRow(_jsonView, 2);
         ResultsArea.Children.Add(_jsonView);
-        Grid.SetRow(_planView, 1);
+        Grid.SetRow(_planView, 2);
         ResultsArea.Children.Add(_planView);
         Placeholder.Text = Strings.Get("ResultsEmpty");
         ResultGrid.SizeColumnsToContent = true;

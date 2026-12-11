@@ -44,6 +44,7 @@
         <Grid x:Name="ResultsArea" Grid.Row="2">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
@@ -60,13 +61,13 @@
             <grid:DataGridView
                 x:Name="ResultGrid"
                 x:Uid="ResultsGrid"
-                Grid.Row="1"
+                Grid.Row="2"
                 AutomationProperties.AutomationId="ResultsGrid"
                 Visibility="Collapsed" />
 
             <TextBlock
                 x:Name="Placeholder"
-                Grid.Row="1"
+                Grid.Row="2"
                 Margin="24"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"

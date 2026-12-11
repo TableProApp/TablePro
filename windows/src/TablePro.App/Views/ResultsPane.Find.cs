@@ -1,4 +1,3 @@
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -22,7 +21,7 @@ public sealed partial class ResultsPane
 
     private readonly GridFindBar _findBar = new();
     private readonly GridSearch _search = new();
-    private DispatcherQueueTimer? _findTimer;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _findTimer;
     private CancellationTokenSource? _searching;
     private bool _moveOnAnswer;
     private ResultTints? _tints;
@@ -56,7 +55,7 @@ public sealed partial class ResultsPane
 
     private void InitializeFind()
     {
-        Grid.SetRow(_findBar, 0);
+        Grid.SetRow(_findBar, 1);
         ResultsArea.Children.Add(_findBar);
         _findBar.QueryChanged += (_, _) => QueueSearch(moving: true);
         _findBar.NextRequested += (_, back) => StepFind(!back);
@@ -91,6 +90,7 @@ public sealed partial class ResultsPane
         _findBar.Close();
         _findTimer?.Stop();
         _searching?.Cancel();
+        _moveOnAnswer = false;
         var cursor = _search.Cursor;
         _search.Clear();
         _tints?.SetFind(null, null);
@@ -263,13 +263,12 @@ public sealed partial class ResultsPane
     private async Task SearchAsync()
     {
         _searching?.Cancel();
-        var moving = _moveOnAnswer;
-        _moveOnAnswer = false;
         var query = _findBar.Query;
         var set = ShownSet;
         var tints = _tints;
         if (!_findBar.IsOpen || query.Length == 0 || set is null || tints is null)
         {
+            _moveOnAnswer = false;
             _search.Clear();
             tints?.SetFind(null, null);
             ResultGrid.TintsChanged();
@@ -311,7 +310,9 @@ public sealed partial class ResultsPane
             found.Dispose();
             return;
         }
-        var target = _search.Take(new CoreMatches(found), moving);
+        // A typed search's move waits for the answer that lands, whichever search a later change started.
+        var target = _search.Take(new CoreMatches(found), _moveOnAnswer);
+        _moveOnAnswer = false;
         tints.SetFind(found, _search.CurrentCell);
         ResultGrid.TintsChanged();
         if (target is { } cell)
