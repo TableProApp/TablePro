@@ -37,6 +37,8 @@ nonisolated enum PostgreSQLTableAccess {
         // Nil while the relation keeps the default privileges, which the catalog stores as NULL.
         let acl: [Item]?
         var columns: [Column] = []
+        // An identity column's sequence takes its table's owner with it, so pg_dump writes no owner for it.
+        var isIdentitySequence = false
 
         var isSequence: Bool { relkind == "S" }
     }
@@ -45,33 +47,56 @@ nonisolated enum PostgreSQLTableAccess {
     private static let sequenceDepth = 1_000_000
 
     // The relation and every partition its script creates, a foreign partition aside, then the sequences its column
-    // defaults read, each followed by the columns that carry privileges of their own.
+    // defaults read and its identity columns' own sequences, each followed by the columns that carry privileges of
+    // their own. An identity sequence's grants are pg_dump's for its SEQUENCE NAME, which the table DDL writes.
     static func query(schema: String, table: String) -> String {
         let below = PostgreSQLTableDDL.partitionRelations(schema: schema, table: table, scope: .below)
+        let tableLiteral = PostgreSQLObjectQueries.quoteLiteral(table)
+        let schemaLiteral = PostgreSQLObjectQueries.quoteLiteral(schema)
         return """
             \(below), rels AS (
-                SELECT c.oid AS relid, 0 AS depth
+                SELECT c.oid AS relid, 0 AS depth, false AS is_identity
                 FROM pg_catalog.pg_class c
                 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-                WHERE c.relname = \(PostgreSQLObjectQueries.quoteLiteral(table))
-                  AND n.nspname = \(PostgreSQLObjectQueries.quoteLiteral(schema))
+                WHERE c.relname = \(tableLiteral)
+                  AND n.nspname = \(schemaLiteral)
                 UNION ALL
-                SELECT parts.relid, parts.depth
+                SELECT parts.relid, parts.depth, false
                 FROM parts
                 JOIN pg_catalog.pg_class c ON c.oid = parts.relid
                 WHERE c.relkind IN ('r', 'p')
                 UNION ALL
-                SELECT DISTINCT seq.oid, \(sequenceDepth)
+                SELECT DISTINCT seq.oid, \(sequenceDepth), false
                 FROM pg_catalog.pg_class c
                 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
                 JOIN pg_catalog.pg_attrdef ad ON ad.adrelid = c.oid
                 JOIN pg_catalog.pg_depend dep ON dep.objid = ad.oid
                     AND \(PostgreSQLSequenceQueries.columnDefaultDependency(alias: "dep"))
                 JOIN pg_catalog.pg_class seq ON seq.oid = dep.refobjid
-                WHERE c.relname = \(PostgreSQLObjectQueries.quoteLiteral(table))
-                  AND n.nspname = \(PostgreSQLObjectQueries.quoteLiteral(schema))
+                WHERE c.relname = \(tableLiteral)
+                  AND n.nspname = \(schemaLiteral)
                   AND seq.relkind = 'S'
                   AND seq.relnamespace = c.relnamespace
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_depend own
+                      WHERE own.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND own.objid = seq.oid
+                        AND own.refobjid = c.oid
+                        AND own.deptype = 'i')
+                UNION ALL
+                SELECT seq.oid, \(sequenceDepth), true
+                FROM pg_catalog.pg_class c
+                JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                JOIN pg_catalog.pg_depend dep
+                    ON dep.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                    AND dep.refobjid = c.oid
+                    AND dep.refobjsubid > 0
+                    AND dep.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                    AND dep.deptype = 'i'
+                JOIN pg_catalog.pg_class seq ON seq.oid = dep.objid
+                WHERE c.relname = \(tableLiteral)
+                  AND n.nspname = \(schemaLiteral)
+                  AND seq.relkind = 'S'
             )
             SELECT rels.depth,
                    pg_catalog.quote_ident(n.nspname) || '.' || pg_catalog.quote_ident(c.relname),
@@ -79,7 +104,8 @@ nonisolated enum PostgreSQLTableAccess {
                    pg_catalog.pg_get_userbyid(c.relowner),
                    c.relacl::text,
                    NULL::text,
-                   0
+                   0,
+                   rels.is_identity
             FROM rels
             JOIN pg_catalog.pg_class c ON c.oid = rels.relid
             JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -90,7 +116,8 @@ nonisolated enum PostgreSQLTableAccess {
                    NULL::text,
                    a.attacl::text,
                    a.attname::text,
-                   a.attnum::int
+                   a.attnum::int,
+                   rels.is_identity
             FROM rels
             JOIN pg_catalog.pg_class c ON c.oid = rels.relid
             JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -100,7 +127,7 @@ nonisolated enum PostgreSQLTableAccess {
             """
     }
 
-    // Rows from `query`: depth, relation, relkind, owner, ACL, column, attnum.
+    // Rows from `query`: depth, relation, relkind, owner, ACL, column, attnum, whether it is an identity sequence.
     static func relations(from rows: [[String?]]) -> [Relation] {
         var relations: [Relation] = []
         for row in rows {
@@ -110,7 +137,9 @@ nonisolated enum PostgreSQLTableAccess {
                       let acl = parseACL(row[4]) else { continue }
                 relations[index].columns.append(Column(name: column, acl: acl))
             } else {
-                relations.append(Relation(name: name, relkind: relkind, owner: row[3], acl: parseACL(row[4])))
+                var relation = Relation(name: name, relkind: relkind, owner: row[3], acl: parseACL(row[4]))
+                relation.isIdentitySequence = row.count > 7 && PostgreSQLCatalogBoolean.isTrue(row[7])
+                relations.append(relation)
             }
         }
         return relations
@@ -273,7 +302,7 @@ nonisolated enum PostgreSQLTableAccess {
         var ownership: [String] = []
         var privileges: [String] = []
         for relation in relations {
-            if let owner = relation.owner, let keyword = ownerKeyword(relkind: relation.relkind) {
+            if let owner = relation.owner, !relation.isIdentitySequence, let keyword = ownerKeyword(relkind: relation.relkind) {
                 ownership.append("ALTER \(keyword) \(relation.name) OWNER TO \(quote(owner));")
             }
             if let acl = relation.acl {

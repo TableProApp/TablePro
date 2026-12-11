@@ -133,7 +133,9 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             try writeHeader(to: writer, dataSource: dataSource)
             let columnsByTable = try await prefetchColumns(tables: rowObjects, progress: progress, run: run)
             let fkMap = try await prefetchForeignKeys(tables: rowObjects, progress: progress, run: run)
-            let sortedTables = topologicallySort(rowObjects, fkMap: fkMap, run: run)
+            let parents = try await prefetchTableInheritance(
+                tables: rowObjects, dataSource: dataSource, progress: progress, run: run)
+            let sortedTables = topologicallySort(rowObjects, fkMap: fkMap, parents: parents, run: run)
             noteContainerSpan(of: tables, run: run)
             try writeDependencyCycleNote(to: writer, run: run)
 
@@ -241,6 +243,11 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
     private static let definitionKindsAfterIndexes: [PluginExportObjectKind] = [.trigger, .event]
 
     // What one export records. Every window and scene shares the plugin, so none of it lives on the instance.
+    private enum DescendantRows {
+        case all
+        case these([PluginExportTable])
+    }
+
     private final class ExportRun {
         let options: SQLExportOptions
         let groupReads: SQLExportGroupReads
@@ -259,6 +266,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         var emittedSequenceNames: Set<[UInt8]> = []
         // Unqualified names across two containers send one schema's rows into the other's table.
         var exportSpansContainers = false
+        // By node identifier, the descendants whose rows a table's read leaves out, since their own INSERTs carry them.
+        var excludedDescendants: [String: DescendantRows] = [:]
         private let containerNames = SortNames()
         private var tableNames: [[UInt8]: SortNames] = [:]
 
@@ -289,6 +298,10 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                 onDelete: key.onDelete,
                 onUpdate: key.onUpdate
             )
+        }
+
+        func inheritanceNode(_ table: ForeignKeyTopologicalSort.Table) -> ForeignKeyTopologicalSort.Table {
+            node(named: table.name, in: table.schema)
         }
 
         private func node(named name: String, in container: String?) -> ForeignKeyTopologicalSort.Table {
@@ -443,6 +456,93 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         return foreignKeys
     }
 
+    // Each table's parents, keyed by node identifier. A read that fails leaves the order to the foreign keys and reads
+    // every table whole, so a child created before its parent fails the restore; the summary says so.
+    private func prefetchTableInheritance(
+        tables: [PluginExportTable],
+        dataSource: any PluginExportDataSource,
+        progress: PluginExportProgress,
+        run: ExportRun
+    ) async throws -> [String: Set<String>] {
+        var inheritance: [String: PluginTableInheritance] = [:]
+        var anyReadFailed = false
+        // By the container's bytes: two schemas whose names differ only in Unicode form are two reads.
+        var byContainer: [[UInt8]: [PluginExportTable]] = [:]
+        var containers: [(key: [UInt8], name: String)] = []
+        for table in tables {
+            let key = PluginExportSpelling.key(table.databaseName)
+            if byContainer[key] == nil { containers.append((key, table.databaseName)) }
+            byContainer[key, default: []].append(table)
+        }
+        for container in containers {
+            do {
+                let answer = try await dataSource.fetchAllTableInheritance(databaseName: container.name)
+                guard !answer.isEmpty else { continue }
+                // By the name's bytes, as the server keeps two names apart that differ only in Unicode form.
+                let byName = Dictionary(
+                    answer.map { (PluginExportSpelling.key($0.key), $0.value) }, uniquingKeysWith: { first, _ in first }
+                )
+                for table in byContainer[container.key] ?? [] {
+                    guard let entry = byName[PluginExportSpelling.key(table.name)] else { continue }
+                    inheritance[run.node(for: table).identifier] = entry
+                }
+            } catch {
+                try Self.rethrowIfCancelled(error, progress: progress)
+                Self.logger.warning("Failed to fetch table inheritance: \(error.localizedDescription)")
+                anyReadFailed = true
+            }
+        }
+        if anyReadFailed {
+            run.metadataWarnings.append(String(localized:
+                "Could not read which tables inherit from others, so a child table may be created before its parent."))
+        }
+        // Each table whose rows a read returns gets them written once: by itself when the dump writes it, else by the
+        // deepest written table above it (the first by name among several), whose read keeps them. Every other read
+        // leaves them out.
+        var withRows: [String: PluginExportTable] = [:]
+        for table in tables where optionValue(table, at: 2) && table.kind.carriesRows {
+            withRows[run.node(for: table).identifier] = table
+        }
+        var named: [String: ForeignKeyTopologicalSort.Table] = [:]
+        let below = inheritance.mapValues { entry in
+            Set(entry.descendants.map { table in
+                let identifier = run.inheritanceNode(table).identifier
+                named[identifier] = table
+                return identifier
+            })
+        }
+        let readers = below.filter { withRows[$0.key] != nil && !$0.value.isEmpty }
+        func writer(of descendant: String) -> String? {
+            if withRows[descendant] != nil { return descendant }
+            let above = readers.filter { $0.value.contains(descendant) }.map { $0.key }
+            let deepest = above.filter { candidate in !above.contains { below[candidate]?.contains($0) == true } }
+            return deepest.min()
+        }
+        for (identifier, descendants) in readers {
+            let leftOut = descendants.filter { writer(of: $0) != identifier }
+            guard !leftOut.isEmpty else { continue }
+            run.excludedDescendants[identifier] = leftOut == descendants
+                ? .all
+                : .these(leftOut.sorted().compactMap { descendant in
+                    withRows[descendant] ?? named[descendant].map { table in
+                        PluginExportTable(
+                            name: table.name, databaseName: table.schema ?? "", tableType: "table",
+                            schema: table.schema, kind: .table
+                        )
+                    }
+                })
+        }
+        // Only a CREATE names its parents: a child whose structure the dump leaves out keeps the foreign key order,
+        // which rows loaded into existing tables need.
+        var parents: [String: Set<String>] = [:]
+        for table in tables where optionValue(table, at: 0) {
+            let identifier = run.node(for: table).identifier
+            guard let entry = inheritance[identifier] else { continue }
+            parents[identifier] = Set(entry.parents.map { run.inheritanceNode($0).identifier })
+        }
+        return parents
+    }
+
     private func prefetchColumns(
         tables: [PluginExportTable],
         progress: PluginExportProgress,
@@ -474,6 +574,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
     private func topologicallySort(
         _ tables: [PluginExportTable],
         fkMap: [String: [PluginForeignKeyInfo]],
+        parents: [String: Set<String>],
         run: ExportRun
     ) -> [PluginExportTable] {
         let byIdentifier = Dictionary(
@@ -488,7 +589,35 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         run.tablesUnorderedByCycle = ordering.unorderedByCycle.compactMap { byIdentifier[$0.identifier] }.map {
             ForeignKeyTopologicalSort.Table(name: $0.name, schema: $0.containerName).identifier
         }
-        return ordering.tables.compactMap { byIdentifier[$0.identifier] }
+        return Self.placingParentsFirst(
+            ordering.tables.compactMap { byIdentifier[$0.identifier] },
+            parents: { parents[run.node(for: $0).identifier] ?? [] },
+            identifier: { run.node(for: $0).identifier }
+        )
+    }
+
+    // A child's CREATE names its parents, so it waits for every parent the export holds, even inside a foreign key cycle
+    // that keeps listed order. Otherwise each table keeps its place.
+    static func placingParentsFirst(
+        _ tables: [PluginExportTable],
+        parents: (PluginExportTable) -> Set<String>,
+        identifier: (PluginExportTable) -> String
+    ) -> [PluginExportTable] {
+        let exported = Set(tables.map(identifier))
+        var placed: Set<String> = []
+        var pending = tables
+        var ordered: [PluginExportTable] = []
+        while !pending.isEmpty {
+            let ready = pending.firstIndex { table in
+                parents(table).allSatisfy { $0 == identifier(table) || !exported.contains($0) || placed.contains($0) }
+            }
+            // Inheritance has no cycle, so this only guards a malformed answer.
+            guard let ready else { return ordered + pending }
+            let table = pending.remove(at: ready)
+            placed.insert(identifier(table))
+            ordered.append(table)
+        }
+        return ordered
     }
 
     // States what the file is, not a remedy: foreignKeyDisableStatements is nil on SQL Server, Oracle, Snowflake and DuckDB.
@@ -934,10 +1063,24 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         let columnRef = dataSource.quoteIdentifier(columnName)
         let tableLiteral = dataSource.escapeStringLiteral(tableRef)
         let columnLiteral = dataSource.escapeStringLiteral(columnName)
-        return "SELECT pg_catalog.setval("
-            + "pg_catalog.pg_get_serial_sequence('\(tableLiteral)', '\(columnLiteral)'), "
-            + "GREATEST(COALESCE((SELECT MAX(\(columnRef)) FROM \(tableRef)), 0), 1), "
-            + "true);"
+        // The table DDL replays the sequence's own START, INCREMENT and bounds. The next value follows the last one the
+        // table's rows hold in the sequence's direction, or is its START when they hold none. Rows an inheritance child
+        // holds are its own, with an identity of their own; a partitioned table's rows all sit in its partitions. A
+        // value past the bounds, which only a BY DEFAULT column can hold, never came from the sequence. Operators are
+        // named in pg_catalog, since the restore runs on whatever path the target session has, and the table is
+        // aliased, or one named `s` would hide the sequence's row.
+        let relation = "'\(tableLiteral)'::pg_catalog.regclass"
+        let sequence = "pg_catalog.pg_get_serial_sequence('\(tableLiteral)', '\(columnLiteral)')::pg_catalog.regclass"
+        let ownRows = "(r.tableoid OPERATOR(pg_catalog.=) \(relation) OR (SELECT k.relkind FROM pg_catalog.pg_class k "
+            + "WHERE k.oid OPERATOR(pg_catalog.=) \(relation)) OPERATOR(pg_catalog.=) 'p')"
+        let inBounds = "r.\(columnRef) OPERATOR(pg_catalog.>=) s.seqmin AND r.\(columnRef) OPERATOR(pg_catalog.<=) s.seqmax"
+        func edge(_ aggregate: String) -> String {
+            "(SELECT pg_catalog.\(aggregate)(r.\(columnRef)) FROM \(tableRef) AS r WHERE \(ownRows) AND \(inBounds))"
+        }
+        return "SELECT pg_catalog.setval(s.seqrelid, COALESCE(e.edge, s.seqstart), e.edge IS NOT NULL) "
+            + "FROM pg_catalog.pg_sequence s CROSS JOIN LATERAL (SELECT CASE WHEN s.seqincrement OPERATOR(pg_catalog.>) 0 "
+            + "THEN \(edge("max")) ELSE \(edge("min")) END AS edge) e "
+            + "WHERE s.seqrelid OPERATOR(pg_catalog.=) \(sequence);"
     }
 
     private func groupForeignKeysByConstraint(
@@ -1067,7 +1210,12 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             try writer.write(statement, opening: identityInsert)
         }
 
-        let stream = dataSource.streamRows(for: table)
+        let stream: AsyncThrowingStream<PluginStreamElement, Error>
+        switch run.excludedDescendants[run.node(for: table).identifier] {
+        case .none: stream = dataSource.streamRows(for: table)
+        case .all: stream = dataSource.streamRows(for: table, excludingDescendants: nil)
+        case .these(let descendants): stream = dataSource.streamRows(for: table, excludingDescendants: descendants)
+        }
         for try await element in stream {
             try progress.checkCancellation()
 
