@@ -12,14 +12,14 @@ The grid's menu and Edit had one Copy, the selection as Excel's TSV. The core re
 ### Copy
 
 - Copy keeps its output. Copy with headers is the same text with the columns' names first, on every grid.
-- Copy as, on a results grid, holds CSV, CSV with headers, JSON, Markdown, then INSERT statements and IN clause, as macOS's Copy Special. Each takes the selected rows under the selected columns in the order shown, with their pending edits and new rows; the IN list takes the one column a range covers, else the focused cell's. INSERT needs a table the rows are one of, and IN an engine that reads SQL. The work runs on the pool; a failure and the values an IN list left out show in the tab's status.
+- Copy as, on a results grid, holds CSV, CSV with headers, JSON, Markdown, then INSERT statements and IN clause, as macOS's Copy Special. Each takes the selected rows under the selected columns in the order shown, with their pending edits and new rows; the IN list takes the one column a range covers, else the focused cell's. INSERT needs a table the rows are one of, and IN an engine that reads SQL. The work runs on the pool; a failure, a copy whose rows an edit moved meanwhile, and the values an IN list left out show in the tab's status.
 - The grid's menu and Edit have both, Edit's Copy as a submenu. Keys follow macOS with Shift for Option, since Ctrl+Alt is AltGr in some languages (0025): Copy with headers Ctrl+Shift+C, Copy as JSON Ctrl+Shift+J. Both are rebindable in the Data grid group (0028); Ctrl+C in the grid now copies only without Shift. A submenu's items are not in the tree while it is closed, so Copy as JSON's key sits on the window's content and runs the item.
 - Every copy of a results grid's rows puts the core's cells beside the text in the format `grid_cells_format` names, as a stream, so a paste reads each value and NULL back exactly and places copied columns by name.
 
 ### Paste
 
 - Ctrl+V or Shift+Insert in an editable grid, Edit > Paste while the grid had focus last or the tab has no editor, and Paste on the grid's menu read the cells a copy offered, else the text, and paste from the focused cell's column on, over the columns shown. Edit > Paste still pastes text into the SQL editor otherwise.
-- One value goes into the focused cell as typed there, a NULL as Set value puts it. Rows go in as new rows after the data, one undo step, and are selected; the status says how many and how many values no column took. Past 1,000 rows a dialog asks first, Paste the default. A table tab's grid and an editable query result paste alike.
+- One value goes into the focused cell as typed there, a NULL as Set value puts it, unless an edit moved the rows while the paste was read. Rows go in as new rows after the data, one undo step, and are selected; the status says how many and how many values no column took. Past 1,000 rows a dialog asks first, Paste the default. A table tab's grid and an editable query result paste alike.
 - What the core could not read, a locked table and a table read again meanwhile are said in the tab's status, as other edit refusals are.
 
 ### Undo

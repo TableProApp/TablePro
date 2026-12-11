@@ -64,13 +64,17 @@ public abstract record PasteOutcome
     public sealed record Pasted(int FirstRow, long Count, long Skipped) : PasteOutcome;
 }
 
+// A copy taken on the UI thread: Render runs on the pool, and IsCurrent, back on the UI thread, says the rows it named by
+// place are still the ones shown, with no edit made since.
+public sealed record PendingCopy(Func<GridCopy> Render, Func<bool> IsCurrent);
+
 // A tab whose grid shows a set's rows: what Copy As writes, the cells its plain copies offer and a paste of rows.
 public interface IRowsClipboard
 {
     bool CanCopyAs(CopyAs format);
 
-    // rows are grid rows and columns the set's in the order the grid shows them; the work runs off the UI thread.
-    Func<GridCopy>? CopyAs(CopyAs format, IReadOnlyList<int> rows, IReadOnlyList<int> columns, int inClauseColumn);
+    // rows are grid rows and columns the set's in the order the grid shows them.
+    PendingCopy? CopyAs(CopyAs format, IReadOnlyList<int> rows, IReadOnlyList<int> columns, int inClauseColumn);
 
     Func<string?>? CopyCells(IReadOnlyList<int> rows, IReadOnlyList<int> columns, bool withHeaders);
 
@@ -91,39 +95,50 @@ internal static class RowsClipboard
         _ => edits is not null || shown is not null,
     };
 
-    // Taken on the UI thread; what it returns runs on the pool. rows are grid rows, columns the set's in display order.
-    public static Func<GridCopy>? Copy(
+    // rows are grid rows, columns the set's in display order; current gives the tab's edits and set as they are then.
+    public static PendingCopy? Copy(
         CopyAs format,
         TableEdits? edits,
         ResultSet? shown,
         ITabSession session,
         IReadOnlyList<int> rows,
         IReadOnlyList<int> columns,
-        int inClauseColumn)
+        int inClauseColumn,
+        Func<(TableEdits? Edits, ResultSet? Shown)> current)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(columns);
+        ArgumentNullException.ThrowIfNull(current);
         if (!CanCopy(format, edits, shown, session) || rows.Count == 0)
         {
             return null;
         }
 
+        var version = edits?.Version;
+        bool IsCurrent() => current() is var now
+            && ReferenceEquals(now.Edits, edits)
+            && ReferenceEquals(now.Shown, shown)
+            && now.Edits?.Version == version;
+
         if (edits is not null)
         {
-            return format switch
+            var render = format switch
             {
                 CopyAs.Insert => edits.CopyAsInsert(rows, columns),
                 CopyAs.InClause => edits.CopyInClause(rows, inClauseColumn),
                 _ => edits.Copy(rows, columns, FormatOf(format)),
             };
+            return new PendingCopy(render, IsCurrent);
         }
 
         var set = shown!;
         long[] places = [.. rows.Select(row => (long)row)];
         int[] picked = [.. columns];
-        return format == CopyAs.InClause
-            ? () => session.CopyInClause(set, places, inClauseColumn)
-            : () => set.Copy(places, picked, FormatOf(format));
+        return new PendingCopy(
+            format == CopyAs.InClause
+                ? () => session.CopyInClause(set, places, inClauseColumn)
+                : () => set.Copy(places, picked, FormatOf(format)),
+            IsCurrent);
     }
 
     // The cells a plain copy offers beside its text, so a paste reads each value and NULL back exactly.
@@ -160,6 +175,8 @@ internal static class RowsClipboard
     {
         ArgumentNullException.ThrowIfNull(editing);
         ArgumentNullException.ThrowIfNull(target);
+        // A cell is named by its place, which a delete or an undo while the paste is read moves to another row.
+        var version = editing.Edits.Version;
         PasteRead read;
         try
         {
@@ -193,6 +210,7 @@ internal static class RowsClipboard
             PasteRead.TooLarge => PasteOutcome.TooLarge.Instance,
             PasteRead.TooWide wide => new PasteOutcome.TooWide(wide.Line, wide.Limit),
             PasteRead.Refused refused => new PasteOutcome.Refused(refused.Fault),
+            PasteRead.Value when editing.Edits.Version != version => PasteOutcome.Changed.Instance,
             PasteRead.Value value when target.AtCell => refusal() is { } stopped
                 ? new PasteOutcome.Rejected(stopped)
                 : editing.PasteValue(target.Row, target.Column, value.Text) is { } refused

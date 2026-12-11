@@ -851,8 +851,8 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
     public bool CanCopyAs(CopyAs format) => RowsClipboard.CanCopy(format, Edits, ShownRows, _session);
 
     // rows are grid rows and columns the set's in the order the grid shows them; the work runs off the UI thread.
-    public Func<GridCopy>? CopyAs(CopyAs format, IReadOnlyList<int> rows, IReadOnlyList<int> columns, int inClauseColumn) =>
-        RowsClipboard.Copy(format, Edits, ShownRows, _session, rows, columns, inClauseColumn);
+    public PendingCopy? CopyAs(CopyAs format, IReadOnlyList<int> rows, IReadOnlyList<int> columns, int inClauseColumn) =>
+        RowsClipboard.Copy(format, Edits, ShownRows, _session, rows, columns, inClauseColumn, () => (Edits, ShownRows));
 
     public Func<string?>? CopyCells(IReadOnlyList<int> rows, IReadOnlyList<int> columns, bool withHeaders) =>
         RowsClipboard.Cells(Edits, ShownRows, rows, columns, withHeaders);

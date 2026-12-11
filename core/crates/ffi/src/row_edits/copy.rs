@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use tablepro_core::column::{ColumnInfo, ResultColumn};
 use tablepro_core::edit::CellInput;
+use tablepro_core::edits::RowKey;
 use tablepro_core::grid::copy::{CopyRequest, InClauseRows, InsertCopy, InsertRow};
 use tablepro_core::value::Value;
 
@@ -9,62 +10,80 @@ use super::{TableEditor, draft_at, draft_ids};
 use crate::error::CoreError;
 use crate::results::{GridCopy, GridCopyFormat, ResultSet, copy_kind, picked, render};
 
-// A grid row as a copy reads it: a place among the data rows of the set, or a new row after them.
-enum Place {
-    Data(u64),
-    Draft(u64),
+// What a copy reads of one grid row from the tracker.
+enum Shown {
+    // A data row and its pending values among the copied columns.
+    Data { row: u64, pending: Vec<(usize, Value)> },
+    // A new row's values, a value the server fills as NULL, and the cells its INSERT writes.
+    Draft { values: Vec<Value>, cells: Vec<CellInput> },
+}
+
+impl Shown {
+    fn values(&self, rows: &ResultSet, indices: &[usize]) -> Vec<Value> {
+        match self {
+            Self::Data { row, pending } => indices
+                .iter()
+                .map(|&column| match pending.iter().find(|(at, _)| *at == column) {
+                    Some((_, value)) => value.clone(),
+                    None => rows.copy_value(*row, column),
+                })
+                .collect(),
+            Self::Draft { values, .. } => indices
+                .iter()
+                .map(|&column| values.get(column).cloned().unwrap_or(Value::Null))
+                .collect(),
+        }
+    }
 }
 
 impl TableEditor {
-    // `order` is the new rows' order, taken once for a copy of many rows.
-    fn place(rows: &ResultSet, order: &[u64], place: u64) -> Result<Place, CoreError> {
-        let data_rows = rows.row_count();
-        if place < data_rows {
-            return Ok(Place::Data(place));
-        }
-        draft_at(order, place - data_rows)
-            .map(Place::Draft)
-            .ok_or_else(|| CoreError::failed("ffi.out_of_range", format!("no row {place}")))
-    }
-
-    // Each place's values under `indices`, as the grid shows them: a data row with its pending edits laid over, a new
-    // row with a value the server fills as NULL (core ADR 0093).
-    fn shown_rows(&self, rows: &ResultSet, places: &[u64], indices: &[usize]) -> Result<Vec<Vec<Value>>, CoreError> {
+    // Each place as the grid shows it, read under one hold of the tracker so an undo or an edit made while a large
+    // copy runs cannot mix two states or drop a new row (core ADR 0093). The keys are read off the hold: they come
+    // from the stored rows, which no edit changes.
+    fn snapshot(&self, rows: &ResultSet, places: &[u64], indices: &[usize]) -> Result<Vec<Shown>, CoreError> {
         let read = rows.result_columns();
-        let laid = {
+        let data_rows = rows.row_count();
+        let has_updates = {
             let tracker = self.tracker();
             tracker.pending_count() > tracker.drafts().len()
-        } && self.check_layout(rows, &read).is_ok();
+        };
+        let keys: Vec<Option<RowKey>> = match has_updates && self.check_layout(rows, &read).is_ok() {
+            true => places
+                .iter()
+                .map(|&place| match place < data_rows {
+                    true => self.row_key(rows, &read, place).ok(),
+                    false => None,
+                })
+                .collect(),
+            false => vec![None; places.len()],
+        };
         let width = indices.iter().max().map_or(0, |last| last + 1);
-        let order = draft_ids(&self.tracker());
+        let tracker = self.tracker();
+        let order = draft_ids(&tracker);
         places
             .iter()
-            .map(|&place| match Self::place(rows, &order, place)? {
-                Place::Data(row) => {
-                    let pending = match laid {
-                        true => self
-                            .row_key(rows, &read, row)
-                            .map(|key| self.tracker().pending_values(&key, width))
-                            .unwrap_or_default(),
-                        false => Vec::new(),
-                    };
-                    Ok(indices
-                        .iter()
-                        .map(|&column| match pending.iter().find(|(at, _)| *at == column) {
-                            Some((_, value)) => value.clone(),
-                            None => rows.copy_value(row, column),
-                        })
-                        .collect())
+            .zip(keys)
+            .map(|(&place, key)| {
+                if place < data_rows {
+                    let pending = key.map_or_else(Vec::new, |key| tracker.pending_values(&key, width));
+                    return Ok(Shown::Data { row: place, pending });
                 }
-                Place::Draft(id) => {
-                    let values = self.tracker().draft_values(id).unwrap_or_default();
-                    Ok(indices
-                        .iter()
-                        .map(|&column| values.get(column).cloned().unwrap_or(Value::Null))
-                        .collect())
-                }
+                let missing = || CoreError::failed("ffi.out_of_range", format!("no row {place}"));
+                let id = draft_at(&order, place - data_rows).ok_or_else(missing)?;
+                Ok(Shown::Draft {
+                    values: tracker.draft_values(id).ok_or_else(missing)?,
+                    cells: tracker.draft_cells(id, &self.columns).ok_or_else(missing)?,
+                })
             })
             .collect()
+    }
+
+    fn shown_rows(&self, rows: &ResultSet, places: &[u64], indices: &[usize]) -> Result<Vec<Vec<Value>>, CoreError> {
+        Ok(self
+            .snapshot(rows, places, indices)?
+            .iter()
+            .map(|shown| shown.values(rows, indices))
+            .collect())
     }
 }
 
@@ -115,23 +134,19 @@ impl TableEditor {
             .filter(|index| *index < self.columns.len())
             .collect();
         let infos: Arc<[ColumnInfo]> = indices.iter().map(|&index| self.columns[index].clone()).collect();
-        let shown = self.shown_rows(&rows, &places, &indices)?;
-        let order = draft_ids(&self.tracker());
-        let mut inserts = Vec::with_capacity(places.len());
-        for (&place, values) in places.iter().zip(shown) {
-            inserts.push(match Self::place(&rows, &order, place)? {
-                Place::Draft(id) => {
-                    let cells = self.tracker().draft_cells(id, &self.columns).unwrap_or_default();
-                    InsertRow::Draft(
-                        indices
-                            .iter()
-                            .map(|&index| cells.get(index).cloned().unwrap_or(CellInput::Default))
-                            .collect(),
-                    )
-                }
-                Place::Data(_) => InsertRow::Saved(values),
-            });
-        }
+        let inserts = self
+            .snapshot(&rows, &places, &indices)?
+            .into_iter()
+            .map(|shown| match shown {
+                Shown::Draft { cells, .. } => InsertRow::Draft(
+                    indices
+                        .iter()
+                        .map(|&index| cells.get(index).cloned().unwrap_or(CellInput::Default))
+                        .collect(),
+                ),
+                data => InsertRow::Saved(data.values(&rows, &indices)),
+            })
+            .collect();
         render(CopyRequest::Insert(InsertCopy {
             dialect,
             table: self.table.clone(),

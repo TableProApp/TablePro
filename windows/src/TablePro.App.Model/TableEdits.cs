@@ -40,6 +40,9 @@ public sealed class TableEdits
 
     public bool OutcomeUnknown => _summary.OutcomeUnknown;
 
+    // Moves on every change, so work begun on the rows' places can tell whether they still name the same rows.
+    public long Version { get; private set; }
+
     public bool IsAdded(int row) => row >= DataRows && row < RowCount;
 
     public bool IsDeleted(int row) => Snapshot().IsDeleted(row);
@@ -120,6 +123,7 @@ public sealed class TableEdits
         DataRows = dataRows;
         _summary = _editor.Pending;
         _snapshot = null;
+        Version++;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -181,6 +185,7 @@ public sealed class TableEdits
     {
         _summary = summary;
         _snapshot = null;
+        Version++;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

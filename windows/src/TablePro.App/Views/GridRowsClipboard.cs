@@ -52,7 +52,7 @@ internal sealed class GridRowsClipboard
         var (rows, columns) = Picked(range);
         // The one column a cell range covers, else the focused cell's, as macOS picks an IN list's column.
         var inColumn = _results.DataColumn(range.ColumnCount == 1 ? range.FirstColumn : Grid.FocusedColumn);
-        if (_model.CopyAs(format, rows, columns, inColumn) is not { } work)
+        if (_model.CopyAs(format, rows, columns, inColumn) is not { } pending)
         {
             return;
         }
@@ -60,7 +60,12 @@ internal sealed class GridRowsClipboard
         GridCopy copy;
         try
         {
-            copy = await Task.Run(work).ConfigureAwait(true);
+            copy = await Task.Run(pending.Render).ConfigureAwait(true);
+            if (!pending.IsCurrent())
+            {
+                _status(Strings.Get("GridCopyChanged"));
+                return;
+            }
         }
         catch (TableProException exception)
         {

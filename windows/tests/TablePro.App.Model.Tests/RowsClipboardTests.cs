@@ -28,9 +28,9 @@ public sealed class RowsClipboardTests
     {
         await _tab.RunAsync();
 
-        var csv = _tab.CopyAs(CopyAs.CsvWithHeaders, [0, 1], [1], 1)!();
-        var insert = _tab.CopyAs(CopyAs.Insert, [2], [0, 1], 1)!();
-        var inClause = _tab.CopyAs(CopyAs.InClause, [0, 2], [0, 1], 1)!();
+        var csv = _tab.CopyAs(CopyAs.CsvWithHeaders, [0, 1], [1], 1)!.Render();
+        var insert = _tab.CopyAs(CopyAs.Insert, [2], [0, 1], 1)!.Render();
+        var inClause = _tab.CopyAs(CopyAs.InClause, [0, 2], [0, 1], 1)!.Render();
 
         Assert.Equal("CsvWithHeaders", csv.Text);
         Assert.Equal("INSERT", insert.Text);
@@ -55,6 +55,37 @@ public sealed class RowsClipboardTests
         Assert.Null(_tab.CopyAs(CopyAs.Insert, [0], [0, 1], 1));
         Assert.Null(_tab.CopyAs(CopyAs.InClause, [0], [0, 1], 1));
         Assert.Null(_tab.CopyAs(CopyAs.Json, [], [0, 1], 1));
+    }
+
+    [Fact]
+    public async Task ACopyMadeBeforeAnEditNoLongerNamesTheRowsShown()
+    {
+        await _tab.RunAsync();
+        var pending = _tab.CopyAs(CopyAs.Json, [0], [1], 1)!;
+        pending.Render();
+
+        Assert.True(pending.IsCurrent());
+        Assert.Null(_tab.CommitEdit(0, 1, "Accept II"));
+        Assert.False(pending.IsCurrent());
+    }
+
+    [Fact]
+    public async Task AValueReadWhileTheRowsChangedIsNotPutInACell()
+    {
+        await _tab.RunAsync();
+        using var reading = new ManualResetEventSlim();
+        Editor.Pastes = (_, _, _) =>
+        {
+            reading.Wait(TestContext.Current.CancellationToken);
+            return new PasteRead.Value("Accept II");
+        };
+
+        var paste = _tab.PasteAsync(new PasteSource.Text("Accept II"), new PasteTarget(1, 1, [1]));
+        Assert.Null(_tab.AddRow(out _));
+        reading.Set();
+
+        Assert.Equal(PasteOutcome.Changed.Instance, await paste);
+        Assert.Null(_tab.Edits!.GetCell(1, 1));
     }
 
     [Fact]

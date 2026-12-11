@@ -219,8 +219,16 @@ public sealed partial class QueryTab : IRowsClipboard
         RowsClipboard.CanCopy(format, _editing?.Edits, _results.ShownSet, _session);
 
     // rows are grid rows and columns the set's in the order the grid shows them; the work runs off the UI thread.
-    public Func<GridCopy>? CopyAs(CopyAs format, IReadOnlyList<int> rows, IReadOnlyList<int> columns, int inClauseColumn) =>
-        RowsClipboard.Copy(format, _editing?.Edits, _results.ShownSet, _session, rows, columns, inClauseColumn);
+    public PendingCopy? CopyAs(CopyAs format, IReadOnlyList<int> rows, IReadOnlyList<int> columns, int inClauseColumn) =>
+        RowsClipboard.Copy(
+            format,
+            _editing?.Edits,
+            _results.ShownSet,
+            _session,
+            rows,
+            columns,
+            inClauseColumn,
+            () => (_editing?.Edits, _results.ShownSet));
 
     public Func<string?>? CopyCells(IReadOnlyList<int> rows, IReadOnlyList<int> columns, bool withHeaders) =>
         RowsClipboard.Cells(_editing?.Edits, _results.ShownSet, rows, columns, withHeaders);

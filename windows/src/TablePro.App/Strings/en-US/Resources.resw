@@ -1979,6 +1979,9 @@ New fingerprint: {2}</value>
   <data name="GridCopyFailed" xml:space="preserve">
     <value>Another app is holding the clipboard. Copy again.</value>
   </data>
+  <data name="GridCopyChanged" xml:space="preserve">
+    <value>The rows changed while copying. Copy again.</value>
+  </data>
   <data name="GridCopyLeftOut_one" xml:space="preserve">
     <value>Left out {0:N0} NULL or binary value, which an IN list can't hold.</value>
     <comment>{0} is the number of values left out of the copied IN list.</comment>

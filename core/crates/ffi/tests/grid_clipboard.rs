@@ -365,3 +365,45 @@ async fn a_query_result_s_copy_pastes_back_under_its_aliases() {
 
     assert_eq!(new_row.text, "Ada\t36\n");
 }
+
+#[tokio::test]
+async fn a_name_two_columns_of_a_result_share_finds_neither() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path()).await;
+    let sql = "SELECT id, name AS label, age AS label FROM people";
+    let shown = run(&session, sql).await.unwrap();
+    let editor = session
+        .result_editor(sql.to_owned(), shown.clone(), None)
+        .await
+        .unwrap();
+    let copy = editor
+        .copy(shown.clone(), vec![0], vec![2], GridCopyFormat::Tsv)
+        .unwrap();
+
+    // The copied age goes where the paste starts, not into the first column called label.
+    let rows = pasted(editor.read_paste(
+        PasteSource::Cells {
+            json: copy.cells.unwrap(),
+        },
+        vec![2],
+        false,
+    ));
+    editor.insert_pasted(rows).unwrap();
+    let new_row = editor
+        .copy(shown.clone(), vec![3], vec![1, 2], GridCopyFormat::Tsv)
+        .unwrap();
+    let refused = editor.read_paste(
+        PasteSource::Text {
+            text: "forty\n".to_owned(),
+        },
+        vec![2],
+        false,
+    );
+    session.close().await.unwrap();
+
+    assert_eq!(new_row.text, "NULL\t36\n");
+    match refused {
+        PasteRead::Refused { fault } => assert_eq!(fault.column, "label"),
+        _ => panic!("forty was read as an age"),
+    }
+}

@@ -63,21 +63,41 @@ impl PastedRows {
 
 impl TableEditor {
     // The columns under the names the grid shows, which a copy of its rows names: a query result's as it read them,
-    // aliases included, so a copied cell finds the column it came from.
+    // aliases included, so a copied cell finds the column it came from. A name two columns share names neither, so
+    // such a value goes in by place or is left out, never into the other column; a NUL is in no name a copy carries.
     fn named_as_read(&self) -> Cow<'_, [ColumnInfo]> {
-        match &self.layout {
-            Layout::Page => Cow::Borrowed(&self.columns),
-            Layout::Result { read, .. } => Cow::Owned(
-                self.columns
-                    .iter()
-                    .zip(read.iter())
-                    .map(|(column, read)| ColumnInfo {
-                        name: read.name.clone(),
-                        ..column.clone()
-                    })
-                    .collect(),
-            ),
-        }
+        let Layout::Result { read, .. } = &self.layout else {
+            return Cow::Borrowed(&self.columns);
+        };
+        // As a paste matches a name: exactly, else trimmed in any case.
+        let folded = |name: &str| name.trim().to_lowercase();
+        let shared = |name: &str| read.iter().filter(|other| folded(&other.name) == folded(name)).count() > 1;
+        Cow::Owned(
+            self.columns
+                .iter()
+                .zip(read.iter())
+                .enumerate()
+                .map(|(index, (column, read))| ColumnInfo {
+                    name: match shared(&read.name) {
+                        true => format!("\0{index}"),
+                        false => read.name.clone(),
+                    },
+                    ..column.clone()
+                })
+                .collect(),
+        )
+    }
+
+    // The name the grid shows for a column `named_as_read` hid, for a refusal the app words.
+    fn shown_name(&self, name: String) -> String {
+        let (Layout::Result { read, .. }, Some(index)) = (&self.layout, name.strip_prefix('\0')) else {
+            return name;
+        };
+        index
+            .parse::<usize>()
+            .ok()
+            .and_then(|index| read.get(index))
+            .map_or_else(|| name.clone(), |read| read.name.clone())
     }
 }
 
@@ -111,7 +131,10 @@ impl TableEditor {
                 limit: limit as u64,
             },
             CoreRead::Unreadable(_) => PasteRead::Unreadable,
-            CoreRead::Refused(error) => PasteRead::Refused { fault: error.into() },
+            CoreRead::Refused(mut error) => {
+                error.column = self.shown_name(error.column);
+                PasteRead::Refused { fault: error.into() }
+            }
         }
     }
 
