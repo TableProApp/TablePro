@@ -120,6 +120,20 @@ struct DataGridModelTests {
 
     // MARK: - Selection by identity
 
+    @Test("A value filter hides rows and keeps each shown row's number")
+    func valueFilterKeepsRowNumbers() {
+        let owner = FakeGridOwner(Self.people)
+        let (model, _) = mount(owner)
+        #expect((0..<5).compactMap { model.rowNumber(atDisplayRow: $0) } == [1, 2, 3, 4, 5])
+
+        model.setValueFilter(nameFilter(["bob", "dee"]))
+
+        #expect(model.rowNumber(atDisplayRow: 0) == 2)
+        #expect(model.rowNumber(atDisplayRow: 1) == 4)
+        #expect(model.rowNumber(atDisplayRow: 2) == nil)
+        #expect(model.rowNumberCeiling == 5)
+    }
+
     @Test("The selection follows its row through a value filter and back")
     func selectionFollowsRowThroughFilter() {
         let owner = FakeGridOwner(Self.people)

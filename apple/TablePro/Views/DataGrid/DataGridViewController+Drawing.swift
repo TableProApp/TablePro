@@ -78,7 +78,7 @@ extension DataGridViewController {
         let cellRect = NSRect(x: columnRect.minX, y: 0, width: columnRect.width, height: view.bounds.height)
         switch pane.slot(atTableIndex: index, columns: model.columns) {
         case .rowNumber:
-            let number = (model.dataSource?.gridRowNumberOffset ?? 0) + line.row + 1
+            guard let number = model.rowNumber(atDisplayRow: line.row) else { return }
             presenter.renderer.drawRowNumber(
                 number,
                 in: line.wrap?.firstLine(of: cellRect) ?? cellRect,

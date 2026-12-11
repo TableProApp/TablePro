@@ -16,6 +16,9 @@ public sealed class DatabaseDumpTests
         var text = await File.ReadAllTextAsync(path, cancellationToken);
         Assert.Equal(1, report.Tables);
         Assert.Equal(SqliteDatabase.PeopleRows, report.Rows);
+        Assert.Empty(report.Omitted);
+        Assert.Empty(report.Skipped);
+        Assert.Empty(report.Unordered);
         Assert.Equal(SqliteDatabase.PeopleRows, progress.Last.Rows);
         Assert.Contains("CREATE TABLE", text, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("'Ada'", text, StringComparison.Ordinal);
@@ -62,11 +65,25 @@ public sealed class DatabaseDumpTests
 
         await using var target = await SqliteDatabase.CreateAsync();
         await target.ExecuteAsync("DROP TABLE people");
-        var report = await target.Session.ImportSqlFileAsync(path, SqlImportOptions.Default, cancellationToken: cancellationToken);
+        var report = await target.Session.ImportSqlFileAsync(
+            path, SqlImportOptions.Default, null, confirmed: false, cancellationToken: cancellationToken);
 
         Assert.IsType<SqlImportEnd.Completed>(report.End);
         Assert.Equal(0, report.Failed);
         Assert.Equal(SqliteDatabase.PeopleRows, await CountAsync(target, "people", cancellationToken));
+    }
+
+    [Fact]
+    public async Task APathThatIsNotWholeIsRefusedWithACode()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await SqliteDatabase.CreateAsync();
+
+        var error = await Assert.ThrowsAsync<TableProException>(
+            () => database.Session.DumpDatabaseAsync(
+                DumpScope.Database.Instance, data: true, "dump.sql", cancellationToken: cancellationToken));
+
+        Assert.Equal("ffi.export_bad_path", error.Code);
     }
 
     private static string Beside(SqliteDatabase database, string name) =>

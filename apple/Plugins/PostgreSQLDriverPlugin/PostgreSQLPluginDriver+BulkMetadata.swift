@@ -33,6 +33,14 @@ extension PostgreSQLPluginDriver {
         try await exportCatalog.fetchAllTableDDL(schema: schema)
     }
 
+    func fetchAllTableInheritance(schema: String?) async throws -> [String: PluginTableInheritance] {
+        try await exportCatalog.fetchAllTableInheritance(schema: schema)
+    }
+
+    func rowSource(of qualifiedName: String, excludingDescendants descendants: [String]?) -> PluginRowSource? {
+        PostgreSQLCatalogExport.rowSource(of: qualifiedName, excludingDescendants: descendants)
+    }
+
     func fetchAllCommentDDL(schema: String?) async throws -> [String: [String]] {
         try await exportCatalog.fetchAllCommentDDL(schema: schema)
     }

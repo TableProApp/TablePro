@@ -27,6 +27,14 @@ public protocol PluginExportDataSource: AnyObject, Sendable {
     func fetchAllDependentTypes(databaseName: String) async throws -> [String: [PluginEnumTypeInfo]]
     // `fetchTableDDL` for the tables of the schema the driver answers from one snapshot; a table left out is read alone.
     func fetchAllTableDDL(databaseName: String) async throws -> [String: String]
+    // Mirrors `PluginDatabaseDriver.fetchAllTableInheritance`.
+    func fetchAllTableInheritance(databaseName: String) async throws -> [String: PluginTableInheritance]
+    // `streamRows(for:)` without the rows these descendants hold, for a dump that writes them into their own tables,
+    // where a parent read whole would load them twice; nil leaves out every descendant. The default reads every row.
+    func streamRows(
+        for object: PluginExportTable,
+        excludingDescendants descendants: [PluginExportTable]?
+    ) -> AsyncThrowingStream<PluginStreamElement, Error>
 
     /// Mirrors `PluginDatabaseDriver.fetchIndexDDL` for the export side: the `CREATE INDEX`
     /// statements this table needs that `fetchTableDDL` does not already declare.
@@ -119,6 +127,14 @@ public extension PluginExportDataSource {
     func fetchAllDependentSequences(databaseName: String) async throws -> [String: [PluginSequenceInfo]] { [:] }
     func fetchAllDependentTypes(databaseName: String) async throws -> [String: [PluginEnumTypeInfo]] { [:] }
     func fetchAllTableDDL(databaseName: String) async throws -> [String: String] { [:] }
+    func fetchAllTableInheritance(databaseName: String) async throws -> [String: PluginTableInheritance] { [:] }
+
+    func streamRows(
+        for object: PluginExportTable,
+        excludingDescendants descendants: [PluginExportTable]?
+    ) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        streamRows(for: object)
+    }
 
     func fetchIndexDDL(table: String, databaseName: String) async throws -> [String] { [] }
 

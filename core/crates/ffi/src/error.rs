@@ -247,7 +247,7 @@ impl ErrorInfo {
         }
     }
 
-    fn plain(codes: &[&str], message: String) -> Self {
+    pub(crate) fn plain(codes: &[&str], message: String) -> Self {
         Self {
             code: codes.last().map(|code| (*code).to_owned()).unwrap_or_default(),
             codes: codes.iter().map(|code| (*code).to_owned()).collect(),

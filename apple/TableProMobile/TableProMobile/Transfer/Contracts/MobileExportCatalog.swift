@@ -17,6 +17,10 @@ nonisolated protocol MobileExportCatalog: Sendable {
     // `ExportRowStreaming`.
     func streamExportRows(for object: PluginExportTable) -> AsyncThrowingStream<PluginExportStreamElement, Error>?
 
+    // `PluginDatabaseDriver.fetchAllTableInheritance` and `rowSource(of:excludingDescendants:)`, the macOS answers.
+    func fetchAllTableInheritance(databaseName: String) async throws -> [String: PluginTableInheritance]
+    func rowSource(of qualifiedName: String, excludingDescendants descendants: [String]?) -> PluginRowSource?
+
     func quoteIdentifier(_ identifier: String) -> String
     func escapeStringLiteral(_ value: String) -> String
     func fetchTableDDL(table: String, databaseName: String) async throws -> String
@@ -47,6 +51,8 @@ nonisolated extension MobileExportCatalog {
     func rowsQuery(for object: PluginExportTable) -> String? { nil }
     func streamExportRows(for object: PluginExportTable)
         -> AsyncThrowingStream<PluginExportStreamElement, Error>? { nil }
+    func fetchAllTableInheritance(databaseName: String) async throws -> [String: PluginTableInheritance] { [:] }
+    func rowSource(of qualifiedName: String, excludingDescendants descendants: [String]?) -> PluginRowSource? { nil }
     func fetchApproximateRowCount(table: String, databaseName: String) async throws -> Int? { nil }
     func fetchDependentSequences(table: String, databaseName: String) async throws -> [PluginSequenceInfo] { [] }
     func fetchDependentTypes(table: String, databaseName: String) async throws -> [PluginEnumTypeInfo] { [] }

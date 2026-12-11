@@ -51,12 +51,34 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
         if object.rowScope.isUnrestricted, let documents = catalog.streamExportRows(for: object) {
             return documents
         }
+        return streamQueriedRows(for: object, from: nil)
+    }
+
+    func streamRows(
+        for object: PluginExportTable,
+        excludingDescendants descendants: [PluginExportTable]?
+    ) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        let source = catalog.rowSource(
+            of: qualifiedName(of: object), excludingDescendants: descendants?.map(qualifiedName(of:))
+        )
+        guard let source else { return streamRows(for: object) }
+        return PluginExportStreamElement.cells(streamQueriedRows(for: object, from: source))
+    }
+
+    func fetchAllTableInheritance(databaseName: String) async throws -> [String: PluginTableInheritance] {
+        try await catalog.fetchAllTableInheritance(databaseName: databaseName)
+    }
+
+    private func streamQueriedRows(
+        for object: PluginExportTable,
+        from source: PluginRowSource?
+    ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         guard let rows = driver as? any ExportRowStreaming else {
             return MobileExportStreams.failing(DatabaseDriverCapabilityError.unsupported(.exportRows))
         }
         let query: String
         do {
-            query = try rowsQuery(for: object)
+            query = try rowsQuery(for: object, from: source)
         } catch {
             return MobileExportStreams.failing(error)
         }
@@ -64,10 +86,10 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
     }
 
     // The engine's own statement when it has one; otherwise every column of the object by its qualified name, narrowed
-    // to the row scope the way the macOS adapter narrows it.
-    func rowsQuery(for object: PluginExportTable) throws -> String {
+    // to the row scope the way the macOS adapter narrows it. `source` replaces that name, and the engine's statement.
+    func rowsQuery(for object: PluginExportTable, from source: PluginRowSource? = nil) throws -> String {
         let scope = object.rowScope
-        if scope.isUnrestricted, let custom = catalog.rowsQuery(for: object) {
+        if scope.isUnrestricted, source == nil, let custom = catalog.rowsQuery(for: object) {
             return custom
         }
         guard databaseType.speaksSQL else {
@@ -77,9 +99,12 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
             ))
         }
         let projection = scope.columns.isEmpty ? "*" : scope.columns.map { catalog.quoteIdentifier($0) }.joined(separator: ", ")
-        var sql = "SELECT \(projection) FROM \(qualifiedName(of: object))"
-        if !scope.sanitizedFilter.isEmpty {
-            sql += " WHERE \(scope.sanitizedFilter)"
+        var sql = "SELECT \(projection) FROM \(source?.from ?? qualifiedName(of: object))"
+        let conditions = [source?.condition, scope.sanitizedFilter.isEmpty ? nil : scope.sanitizedFilter].compactMap { $0 }
+        if conditions.count > 1 {
+            sql += " WHERE " + conditions.map { "(\($0))" }.joined(separator: " AND ")
+        } else if let condition = conditions.first {
+            sql += " WHERE \(condition)"
         }
         if let limit = scope.rowLimit {
             sql += " " + SQLBuilder.paginationClause(orderBy: "", limit: max(0, limit), offset: 0, for: databaseType)

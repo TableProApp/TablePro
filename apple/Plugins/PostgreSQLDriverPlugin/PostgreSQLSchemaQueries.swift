@@ -168,7 +168,8 @@ nonisolated enum PostgreSQLSchemaQueries {
             pg_catalog.pg_indexes_size(c.oid) AS index_size,
             c.reltuples::bigint AS row_count,
             pg_catalog.obj_description(c.oid, 'pg_class') AS comment,
-            am.amname AS access_method
+            am.amname AS access_method,
+            pg_catalog.pg_get_userbyid(c.relowner) AS owner
         FROM pg_catalog.pg_class c
         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
         LEFT JOIN pg_catalog.pg_am am ON am.oid = c.relam
@@ -235,6 +236,30 @@ nonisolated enum PostgreSQLSchemaQueries {
         JOIN pg_catalog.pg_enum e ON e.enumtypid = t.oid
         GROUP BY \(group)
         ORDER BY \(group)
+        """
+    }
+
+    // `dependentEnumTypes` with each type under its own schema, for one table's DDL shown on its own.
+    static func qualifiedDependentEnumTypes(schema: String, table: String) -> String {
+        """
+        SELECT pg_catalog.quote_ident(tn.nspname) || '.' || pg_catalog.quote_ident(t.typname),
+               pg_catalog.array_agg(e.enumlabel ORDER BY e.enumsortorder)::text
+        FROM (
+            SELECT DISTINCT a.atttypid
+            FROM pg_catalog.pg_attribute a
+            JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.relname = \(PostgreSQLObjectQueries.quoteLiteral(table))
+              AND n.nspname = \(PostgreSQLObjectQueries.quoteLiteral(schema))
+              AND c.relkind IN \(relkindsCreatedByTableDDL)
+              AND a.attnum > 0
+              AND NOT a.attisdropped
+        ) used
+        JOIN pg_catalog.pg_type t ON t.oid = used.atttypid
+        JOIN pg_catalog.pg_namespace tn ON tn.oid = t.typnamespace
+        JOIN pg_catalog.pg_enum e ON e.enumtypid = t.oid
+        GROUP BY tn.nspname, t.typname
+        ORDER BY tn.nspname, t.typname
         """
     }
 
@@ -549,19 +574,52 @@ nonisolated enum PostgreSQLSchemaQueries {
         """
     }
 
+    // Named, as pg_dump writes them, so a replayed table keeps the names a migration drops by. A NOT VALID check is
+    // left to `notValidChecksQuery`: inside CREATE TABLE it would check the rows a restore loads. A check an
+    // inheritance child only inherits comes with its INHERITS clause.
     static func tableDDLConstraintsQuery(schema: String, table: String) -> String {
         let schemaLiteral = PostgreSQLObjectQueries.quoteLiteral(schema)
         let tableLiteral = PostgreSQLObjectQueries.quoteLiteral(table)
         return """
             SELECT
-                pg_catalog.pg_get_constraintdef(con.oid, true)
+                \(namedConstraint)
             FROM pg_catalog.pg_constraint con
             JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
             JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
             WHERE c.relname = \(tableLiteral)
               AND n.nspname = \(schemaLiteral)
               AND con.contype IN ('p', 'u', 'c', 'x')
+              AND \(validatedOrNotCheck)
+              AND con.conislocal
             ORDER BY \(constraintOrder)
+            """
+    }
+
+    private static let namedConstraint = """
+        'CONSTRAINT ' || pg_catalog.quote_ident(con.conname) || ' ' || pg_catalog.pg_get_constraintdef(con.oid, true)
+        """
+
+    private static let validatedOrNotCheck = "(con.contype <> 'c' OR con.convalidated)"
+
+    // A check added NOT VALID, as pg_dump adds it after the rows: the server would check every loaded row against it.
+    // Not ONLY, so it reaches the children, as pg_dump writes it. A partition's or an inheritance child's inherited
+    // check comes with its parent's. The relation's name last, for the schema-wide read.
+    static func notValidChecksQuery(schema: String, table: String?) -> String {
+        let tableFilter = table.map { "AND c.relname = \(PostgreSQLObjectQueries.quoteLiteral($0))" } ?? ""
+        return """
+            SELECT
+                'ALTER TABLE ' || pg_catalog.quote_ident(n.nspname) || '.' || pg_catalog.quote_ident(c.relname)
+                    || ' ADD ' || \(namedConstraint),
+                c.relname
+            FROM pg_catalog.pg_constraint con
+            JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = \(PostgreSQLObjectQueries.quoteLiteral(schema))
+              \(tableFilter)
+              AND con.contype = 'c'
+              AND NOT con.convalidated
+              AND con.conislocal
+            ORDER BY c.relname, con.conname
             """
     }
 
@@ -571,17 +629,21 @@ nonisolated enum PostgreSQLSchemaQueries {
         CASE con.contype WHEN 'p' THEN 0 WHEN 'u' THEN 1 WHEN 'c' THEN 2 ELSE 3 END, con.conname
         """
 
-    /// The tables `allTablesDDL` renders: plain tables that are not partitions. A partitioned table, a partition and
-    /// every other kind keeps its own read, which reads the partition tree and the relkind it needs.
+    /// The tables `allTablesDDL` renders: plain tables that are not partitions. A partitioned table, a partition, an
+    /// inheritance child and every other kind keeps its own read, which reads the partition tree, the parents and the
+    /// relkind it needs.
     static func plainTablePredicate(capabilities: PostgreSQLCapabilities) -> String {
-        capabilities.hasDeclarativePartitioning ? "c.relkind = 'r' AND NOT c.relispartition" : "c.relkind = 'r'"
+        let notChild = "NOT EXISTS (SELECT 1 FROM pg_catalog.pg_inherits ci WHERE ci.inhrelid = c.oid)"
+        return capabilities.hasDeclarativePartitioning
+            ? "c.relkind = 'r' AND NOT c.relispartition AND \(notChild)"
+            : "c.relkind = 'r' AND \(notChild)"
     }
 
     // `tableDDLConstraintsQuery` for every plain table of the schema, the table's name last.
     static func allTablesDDLConstraintsQuery(schema: String, capabilities: PostgreSQLCapabilities) -> String {
         """
             SELECT
-                pg_catalog.pg_get_constraintdef(con.oid, true),
+                \(namedConstraint),
                 c.relname
             FROM pg_catalog.pg_constraint con
             JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
@@ -589,17 +651,21 @@ nonisolated enum PostgreSQLSchemaQueries {
             WHERE n.nspname = \(PostgreSQLObjectQueries.quoteLiteral(schema))
               AND \(plainTablePredicate(capabilities: capabilities))
               AND con.contype IN ('p', 'u', 'c', 'x')
+              AND \(validatedOrNotCheck)
             ORDER BY c.relname, \(constraintOrder)
             """
     }
 
-    // `tableDDLColumnsQuery` for every plain table of the schema, with the persistence its shape reads and the
-    // table's name last.
+    // `tableDDLColumnsQuery` for every plain table of the schema, with the persistence and storage parameters its
+    // shape reads, the column's name and the default set after the identity statements, and the table's name last.
     static func allTablesDDLColumnsQuery(schema: String, capabilities: PostgreSQLCapabilities) -> String {
         """
             SELECT
-                \(columnDefinition(capabilities: capabilities)),
+                \(columnDefinition(capabilities: capabilities, identity: false)),
                 c.relpersistence::text,
+                \(PostgreSQLTableDDL.storageParametersColumn),
+                a.attname::text,
+                \(ownIdentityDefault(capabilities)),
                 c.relname
             FROM pg_catalog.pg_attribute a
             JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
@@ -613,11 +679,31 @@ nonisolated enum PostgreSQLSchemaQueries {
             """
     }
 
+    // Past the definition and relkind, what an inheritance child writes apart for a column it only inherits: its name,
+    // whether it is declared, the default to set on it, whether its NOT NULL is the table's own, and the generation
+    // expression it changed from its parent's (SET EXPRESSION, PostgreSQL 17), which pg_dump 18 loses. Then the default
+    // set after the identity statements, whether the column's own NOT NULL is NO INHERIT, and its name.
     static func tableDDLColumnsQuery(schema: String, table: String, capabilities: PostgreSQLCapabilities) -> String {
-        """
+        let changedGeneration = capabilities.hasSetGeneratedExpression ? """
+            CASE WHEN a.attgenerated IN ('s', 'v') AND NOT \(inheritedGeneration)
+                       THEN pg_catalog.pg_get_expr(d.adbin, d.adrelid) END
+            """ : "NULL::text"
+        return """
             SELECT
-                \(columnDefinition(capabilities: capabilities)),
-                c.relkind::text
+                \(columnDefinition(capabilities: capabilities, identity: false, inheritance: true)),
+                c.relkind::text,
+                a.attname::text,
+                (a.attislocal OR \(conflictingParentDefaults)),
+                CASE
+                  WHEN a.atthasdef \(defaultGuard(capabilities))\(identityGuard(capabilities))
+                    THEN pg_catalog.pg_get_expr(d.adbin, d.adrelid)
+                  WHEN \(manufacturedDefaultNull(capabilities)) THEN 'NULL'
+                END,
+                \(ownNotNull(capabilities)),
+                \(changedGeneration),
+                \(ownIdentityDefault(capabilities)),
+                \(capabilities.hasNotNullConstraints ? notNullNoInherit : "false"),
+                \(capabilities.hasNotNullConstraints ? notNullConstraintName : "NULL::text")
             \(relationColumns(schema: schema, table: table))
             """
     }
@@ -635,38 +721,168 @@ nonisolated enum PostgreSQLSchemaQueries {
             """
     }
 
-    static func columnDefinition(capabilities: PostgreSQLCapabilities) -> String {
-        let identityClause = capabilities.hasIdentityColumns ? """
+    // `identity` false leaves the identity to `PostgreSQLTableDDL.identityQuery`, which names its sequence the way pg_dump
+    // does. `inheritance` writes an inheritance child's column as pg_dump's dumpTableSchema does: NOT NULL and a default
+    // only where the child has its own, and no generation expression it inherits unchanged. A table without parents
+    // reads the same either way.
+    static func columnDefinition(
+        capabilities: PostgreSQLCapabilities,
+        identity: Bool = true,
+        inheritance: Bool = false
+    ) -> String {
+        let identityClause = identity && capabilities.hasIdentityColumns ? """
             CASE
                   WHEN a.attidentity = 'a' THEN ' GENERATED ALWAYS AS IDENTITY'
                   WHEN a.attidentity = 'd' THEN ' GENERATED BY DEFAULT AS IDENTITY'
                   ELSE ''
                 END ||
             """ : ""
+        let inheritedArm = inheritance ? """
+
+                  WHEN a.attgenerated IN ('s', 'v') AND \(inheritedGeneration) THEN ''
+            """ : ""
         let generationClause = capabilities.hasGeneratedColumns ? """
-            CASE
+            CASE\(inheritedArm)
                   WHEN a.attgenerated = 's' THEN ' GENERATED ALWAYS AS (' || pg_catalog.pg_get_expr(d.adbin, d.adrelid) || ') STORED'
                   WHEN a.attgenerated = 'v' THEN ' GENERATED ALWAYS AS (' || pg_catalog.pg_get_expr(d.adbin, d.adrelid) || ') VIRTUAL'
                   ELSE ''
                 END ||
             """ : ""
-        // The kinds are named because KingbaseES in Oracle mode reads `''` as NULL, so `= ''` is never true there.
-        let defaultGuard = [
-            capabilities.hasIdentityColumns ? "AND a.attidentity NOT IN ('a', 'd')" : "",
-            capabilities.hasGeneratedColumns ? "AND a.attgenerated NOT IN ('s', 'v')" : ""
-        ].filter { !$0.isEmpty }.joined(separator: " ")
+        let notNull = inheritance ? ownNotNull(capabilities) : "a.attnotnull"
+        let notNullClause = capabilities.hasNotNullConstraints
+            ? "' ' || COALESCE(\(notNullConstraintName), '') || 'NOT NULL'"
+                + " || CASE WHEN \(notNullNoInherit) THEN ' NO INHERIT' ELSE '' END"
+            : "' NOT NULL'"
+        let defaultNull = inheritance ? """
+
+                  WHEN \(manufacturedDefaultNull(capabilities)) THEN ' DEFAULT NULL'
+            """ : ""
+        let identityGuard = identity ? "" : identityGuard(capabilities)
         return """
             pg_catalog.quote_ident(a.attname) || ' ' || pg_catalog.format_type(a.atttypid, a.atttypmod) || \(columnCollateClause) ||
                 \(identityClause)
                 \(generationClause)
-                CASE WHEN a.attnotnull THEN ' NOT NULL' ELSE '' END ||
+                CASE WHEN \(notNull) THEN \(notNullClause) ELSE '' END ||
                 CASE
-                  WHEN a.atthasdef \(defaultGuard)
-                    THEN ' DEFAULT ' || pg_catalog.pg_get_expr(d.adbin, d.adrelid)
+                  WHEN a.atthasdef \(defaultGuard(capabilities))\(identityGuard)
+                    THEN ' DEFAULT ' || pg_catalog.pg_get_expr(d.adbin, d.adrelid)\(defaultNull)
                   ELSE ''
                 END
             """
     }
+
+    // PostgreSQL 18 names each not-null constraint. pg_dump's determineNotNullFlags writes the name only where it is
+    // not the default `<table>_<column>_not_null`, followed by a space.
+    static let notNullConstraintName = """
+        (SELECT CASE WHEN nc.conname <> c.relname || '_' || a.attname || '_not_null'
+                     THEN 'CONSTRAINT ' || pg_catalog.quote_ident(nc.conname) || ' ' END
+         FROM pg_catalog.pg_constraint nc
+         WHERE nc.conrelid = a.attrelid AND nc.contype = 'n' AND nc.conkey[1] = a.attnum)
+        """
+
+    // A not-null constraint its children do not take (PostgreSQL 18), which pg_dump writes as NO INHERIT.
+    private static let notNullNoInherit = """
+        EXISTS (SELECT 1 FROM pg_catalog.pg_constraint ni
+                WHERE ni.conrelid = a.attrelid AND ni.contype = 'n' AND ni.conkey[1] = a.attnum AND ni.connoinherit)
+        """
+
+    // A default that reads one of the table's own identity sequences, which exists only once the statement naming it
+    // ran, so it is set after that statement, as pg_dump breaks the loop with a separate default. Another table's
+    // identity sequence stays a sequence the table's DDL depends on, as before.
+    static let readsOwnIdentitySequence = """
+        EXISTS (SELECT 1 FROM pg_catalog.pg_depend dd
+                JOIN pg_catalog.pg_depend di
+                    ON di.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                    AND di.objid = dd.refobjid
+                    AND di.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                    AND di.refobjid = a.attrelid
+                    AND di.deptype = 'i'
+                WHERE dd.classid = 'pg_catalog.pg_attrdef'::pg_catalog.regclass
+                  AND dd.objid = d.oid
+                  AND dd.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass)
+        """
+
+    // The default `columnDefinition` leaves out for `readsOwnIdentitySequence`, set after the identity statements.
+    // NULL before PostgreSQL 10, which has no identity.
+    static func ownIdentityDefault(_ capabilities: PostgreSQLCapabilities) -> String {
+        guard capabilities.hasIdentityColumns else { return "NULL::text" }
+        return """
+            CASE WHEN a.atthasdef \(defaultGuard(capabilities)) AND \(readsOwnIdentitySequence)
+                       THEN pg_catalog.pg_get_expr(d.adbin, d.adrelid) END
+            """
+    }
+
+    // Parents whose defaults for one column differ make CREATE TABLE refuse a child that does not declare it, so an
+    // inherited column in that state is declared, the one form the server takes.
+    private static let conflictingParentDefaults = """
+        (SELECT pg_catalog.count(DISTINCT pg_catalog.pg_get_expr(pd.adbin, pd.adrelid))
+         FROM pg_catalog.pg_inherits pi
+         JOIN pg_catalog.pg_attribute pa
+             ON pa.attrelid = pi.inhparent AND pa.attname = a.attname AND NOT pa.attisdropped
+         JOIN pg_catalog.pg_attrdef pd ON pd.adrelid = pa.attrelid AND pd.adnum = pa.attnum
+         WHERE pi.inhrelid = a.attrelid) > 1
+        """
+
+    private static func identityGuard(_ capabilities: PostgreSQLCapabilities) -> String {
+        capabilities.hasIdentityColumns ? " AND NOT \(readsOwnIdentitySequence)" : ""
+    }
+
+    // The kinds are named because KingbaseES in Oracle mode reads `''` as NULL, so `= ''` is never true there.
+    private static func defaultGuard(_ capabilities: PostgreSQLCapabilities) -> String {
+        [
+            capabilities.hasIdentityColumns ? "AND a.attidentity NOT IN ('a', 'd')" : "",
+            capabilities.hasGeneratedColumns ? "AND a.attgenerated NOT IN ('s', 'v')" : ""
+        ].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    // A column of the same name on one of the table's direct parents, partitioned or not: only an inheritance child's
+    // column list reads it, since a partition's script writes none.
+    private static func parentColumn(where condition: String, readsDefault: Bool = false) -> String {
+        let parentDefault = readsDefault
+            ? "\n                    LEFT JOIN pg_catalog.pg_attrdef pd ON pd.adrelid = pa.attrelid AND pd.adnum = pa.attnum" : ""
+        return """
+            EXISTS (SELECT 1 FROM pg_catalog.pg_inherits pi
+                    JOIN pg_catalog.pg_attribute pa
+                        ON pa.attrelid = pi.inhparent AND pa.attname = a.attname AND NOT pa.attisdropped\(parentDefault)
+                    WHERE pi.inhrelid = a.attrelid AND \(condition))
+            """
+    }
+
+    // pg_dump leaves out NOT NULL the child only inherits. From 18 the not-null constraint says whether it is the
+    // child's own; before it, pg_dump's flagInhAttrs counts it inherited when any parent has it.
+    static func ownNotNull(_ capabilities: PostgreSQLCapabilities) -> String {
+        if capabilities.hasNotNullConstraints {
+            return """
+                (a.attnotnull AND NOT EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_constraint nn
+                    WHERE nn.conrelid = a.attrelid AND nn.contype = 'n' AND nn.conkey[1] = a.attnum AND NOT nn.conislocal))
+                """
+        }
+        return "(a.attnotnull AND NOT \(parentColumn(where: "pa.attnotnull")))"
+    }
+
+    // pg_dump writes DEFAULT NULL where a parent has a default and the child dropped its own, or the child would take
+    // the parent's back on replay; an identity column too, which refuses ADD GENERATED while it has one. A default
+    // set after the identity statements holds the column's place the same way, against parents that disagree.
+    private static func manufacturedDefaultNull(_ capabilities: PostgreSQLCapabilities) -> String {
+        let generated = capabilities.hasGeneratedColumns ? " AND a.attgenerated NOT IN ('s', 'v')" : ""
+        let parentKind = capabilities.hasGeneratedColumns ? " AND pa.attgenerated NOT IN ('s', 'v')" : ""
+        let ownDefault = capabilities.hasIdentityColumns
+            ? "(NOT a.atthasdef OR \(readsOwnIdentitySequence))" : "NOT a.atthasdef"
+        return "\(ownDefault)\(generated) AND \(parentColumn(where: "pa.atthasdef\(parentKind)"))"
+    }
+
+    // A generation expression every generated parent column shares is inherited on replay, and PostgreSQL 14 refuses
+    // a child that states it again ("child column specifies generation expression").
+    private static let inheritedGeneration = """
+        (\(parentColumn(
+            where: "pa.attgenerated IN ('s', 'v') AND pg_catalog.pg_get_expr(pd.adbin, pd.adrelid) = pg_catalog.pg_get_expr(d.adbin, d.adrelid)",
+            readsDefault: true
+        )) AND NOT \(parentColumn(
+            where: "pa.attgenerated IN ('s', 'v') AND pg_catalog.pg_get_expr(pd.adbin, pd.adrelid) IS DISTINCT FROM pg_catalog.pg_get_expr(d.adbin, d.adrelid)",
+            readsDefault: true
+        )))
+        """
 
     private static func relationColumns(schema: String, table: String) -> String {
         """

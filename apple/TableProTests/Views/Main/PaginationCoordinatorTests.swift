@@ -377,9 +377,10 @@ struct PaginationCoordinatorTests {
         #expect(saved.restoredPage == 4)
 
         let history = AppServices.live.queryHistoryManager
-        let connectionId = page.coordinator.connection.id
-        try await waitUntil { await history.count(scope: .connection(connectionId)) > 0 }
-        let entries = await history.fetch(QueryHistoryFilter(scope: .connection(connectionId)), after: nil, limit: 10)
+        let filter = QueryHistoryFilter(scope: .connection(page.coordinator.connection.id))
+        // A fetch reads the core, which takes a recorded row after the local store does, so wait on the fetch itself.
+        try await waitUntil { await !history.fetch(filter, after: nil, limit: 10).entries.isEmpty }
+        let entries = await history.fetch(filter, after: nil, limit: 10)
         #expect(!entries.entries.isEmpty)
         #expect(entries.entries.allSatisfy { !$0.query.contains("tok_secret") })
     }

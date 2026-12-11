@@ -849,6 +849,10 @@ extension MainSplitViewController: NSMenuItemValidation {
         if action == #selector(toggleAssistant(_:)) { return canToggleAssistant }
         if action == #selector(setResultView(_:)) { return canShowResultView(menuItem) }
         if action == #selector(setChangesLayout(_:)) { return commandActions?.showsVersionHistory == true }
+        if action == #selector(showPrivilegeGranteeInUsersAndRoles(_:)) {
+            return commandActions?.canShowPrivilegeGranteeInUsersAndRoles == true
+        }
+        if action == #selector(toggleTableDDLAccess(_:)) { return commandActions?.offersTableDDLAccess == true }
         if action == #selector(setSafeModeLevel(_:)) { return canChooseSafeModeLevel(menuItem) }
         if action == #selector(setTableAutoRefreshInterval(_:)) { return canSetTableAutoRefresh }
         if action == #selector(retryConnection) { return canReconnect }
@@ -981,6 +985,8 @@ extension MainSplitViewController: NSMenuItemValidation {
             )
         case #selector(toggleWrapText(_:)):
             setState(commandActions?.wrapsGridText == true ? .on : .off, on: menuItem)
+        case #selector(toggleTableDDLAccess(_:)):
+            setState(TableDDLAccessPreference.isIncluded ? .on : .off, on: menuItem)
         case #selector(setResultView(_:)):
             setState(isCurrentResultView(menuItem) ? .on : .off, on: menuItem)
         case #selector(setChangesLayout(_:)):

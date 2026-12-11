@@ -23,6 +23,7 @@ private struct Relation {
     var indexes: [PluginIndexInfo] = []
     var sequences: [PluginSequenceInfo] = []
     var types: [PluginEnumTypeInfo] = []
+    var postData: [String] = []
 }
 
 private func same(_ lhs: String, _ rhs: String) -> Bool {
@@ -119,6 +120,10 @@ private final class ByteExactCatalog: PluginExportDataSource, @unchecked Sendabl
         relation(table, in: databaseName)?.indexes ?? []
     }
 
+    func fetchIndexDDL(table: String, databaseName: String) async throws -> [String] {
+        relation(table, in: databaseName)?.postData ?? []
+    }
+
     func fetchAllIndexes(databaseName: String) async throws -> [String: [PluginIndexInfo]] {
         try group(databaseName, \.indexes)
     }
@@ -175,6 +180,22 @@ private func dictionary(_ tables: [PluginExportTable], from source: ByteExactCat
     return try String(contentsOf: destination, encoding: .utf8)
 }
 
+// The replayed sequence's own direction and bounds place it after the table's own rows, as SQLExportPlugin writes it.
+private func identitySetval(table: String, column: String) -> String {
+    let relation = "'\(table)'::pg_catalog.regclass"
+    let ownRows = "(r.tableoid OPERATOR(pg_catalog.=) \(relation) OR (SELECT k.relkind FROM pg_catalog.pg_class k "
+        + "WHERE k.oid OPERATOR(pg_catalog.=) \(relation)) OPERATOR(pg_catalog.=) 'p')"
+    let inBounds = "r.\"\(column)\" OPERATOR(pg_catalog.>=) s.seqmin AND r.\"\(column)\" OPERATOR(pg_catalog.<=) s.seqmax"
+    func edge(_ aggregate: String) -> String {
+        "(SELECT pg_catalog.\(aggregate)(r.\"\(column)\") FROM \(table) AS r WHERE \(ownRows) AND \(inBounds))"
+    }
+    return "SELECT pg_catalog.setval(s.seqrelid, COALESCE(e.edge, s.seqstart), e.edge IS NOT NULL) "
+        + "FROM pg_catalog.pg_sequence s CROSS JOIN LATERAL (SELECT CASE WHEN s.seqincrement OPERATOR(pg_catalog.>) 0 "
+        + "THEN \(edge("max")) ELSE \(edge("min")) END AS edge) e "
+        + "WHERE s.seqrelid OPERATOR(pg_catalog.=) "
+        + "pg_catalog.pg_get_serial_sequence('\(table)', '\(column)')::pg_catalog.regclass;"
+}
+
 private func column(_ name: String, identity: IdentityKind? = nil) -> PluginColumnInfo {
     PluginColumnInfo(name: name, dataType: "integer", identityKind: identity)
 }
@@ -210,15 +231,25 @@ struct ExportUnicodeNameTests {
         #expect(parent < child)
         #expect(count("INSERT INTO \"\(composed)\" (\"id\", \"a\") OVERRIDING SYSTEM VALUE VALUES", in: output.text) == 1)
         #expect(count("INSERT INTO \"\(decomposed)\" (\"id\", \"b\") VALUES", in: output.text) == 1)
-        #expect(count(
-            "SELECT pg_catalog.setval(pg_catalog.pg_get_serial_sequence('\"\(composed)\"', 'id'), "
-                + "GREATEST(COALESCE((SELECT MAX(\"id\") FROM \"\(composed)\"), 0), 1), true);",
-            in: output.text) == 1)
+        #expect(count(identitySetval(table: "\"\(composed)\"", column: "id"), in: output.text) == 1)
         #expect(lines(output.text).filter { $0.starts(with: Array("SELECT pg_catalog.setval".utf8)) }.count == 1)
         #expect(count(
             "ALTER TABLE \"\(decomposed)\" ADD CONSTRAINT \"child_fk\" FOREIGN KEY (\"b\") REFERENCES \"\(composed)\" (\"id\");",
             in: output.text) == 1)
         #expect(lines(output.text).filter { $0.starts(with: Array("ALTER TABLE".utf8)) }.count == 1)
+    }
+
+    @Test("An identity column's sequence is set before the post-data statements, which can force row-level security")
+    func identitySequenceIsSetBeforeRowSecurity() async throws {
+        let force = "ALTER TABLE \"uni\".\"t\" FORCE ROW LEVEL SECURITY"
+        let source = ByteExactCatalog([
+            Relation(schema: "uni", name: "t", columns: [column("id", identity: .always)], postData: [force])
+        ])
+        let output = try await dump([table("t", in: "uni")], from: source)
+
+        let setval = try #require(lines(output.text).firstIndex { $0.starts(with: Array("SELECT pg_catalog.setval".utf8)) })
+        let forced = try #require(lines(output.text).firstIndex { $0.starts(with: Array(force.utf8)) })
+        #expect(setval < forced)
     }
 
     @Test("Two schemas whose names differ only in Unicode form each take their own group read and qualified names")
@@ -232,10 +263,7 @@ struct ExportUnicodeNameTests {
         #expect(source.calls.filter { $0.hasPrefix("all columns") }.count == 2)
         #expect(count("INSERT INTO \"\(composed)\".\"t\" (\"id\") VALUES", in: output.text) == 1)
         #expect(count("INSERT INTO \"\(decomposed)\".\"t\" (\"other\") VALUES", in: output.text) == 1)
-        #expect(count(
-            "SELECT pg_catalog.setval(pg_catalog.pg_get_serial_sequence('\"\(composed)\".\"t\"', 'id'), "
-                + "GREATEST(COALESCE((SELECT MAX(\"id\") FROM \"\(composed)\".\"t\"), 0), 1), true);",
-            in: output.text) == 1)
+        #expect(count(identitySetval(table: "\"\(composed)\".\"t\"", column: "id"), in: output.text) == 1)
         #expect(lines(output.text).filter { $0.starts(with: Array("SELECT pg_catalog.setval".utf8)) }.count == 1)
     }
 

@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProPluginKit
 
 // Structure commands go to the selected tab's own session or Create Table draft, which hold their edits mounted or not.
 extension MainContentCommandActions {
@@ -17,6 +18,28 @@ extension MainContentCommandActions {
               session.hasChanges else { return nil }
         if tab.display.resultsViewMode == .structure { return session }
         return hasDataWork ? nil : session
+    }
+
+    // The role one selected row of a Structure Privileges pane names, for Database > Server > Show in Users & Roles.
+    private var privilegesSessionAndGrantee: (StructureEditingSession, PluginPrincipalRef)? {
+        guard let coordinator,
+              let tab = coordinator.tabManager.selectedTab,
+              tab.display.resultsViewMode == .structure,
+              let session = coordinator.structureSessions[tab.id],
+              session.pane == .privileges,
+              session.offersUsersAndRoles,
+              let access = session.tableAccess else { return nil }
+        let selected = StructurePrivilegeRow.rows(from: access.privileges)
+            .filter { session.privilegeSelection.ids.contains($0.id) }
+        guard selected.count == 1, let principal = selected.first?.principal else { return nil }
+        return (session, principal)
+    }
+
+    var canShowPrivilegeGranteeInUsersAndRoles: Bool { privilegesSessionAndGrantee != nil }
+
+    func showPrivilegeGranteeInUsersAndRoles() {
+        guard let (session, principal) = privilegesSessionAndGrantee else { return }
+        session.showInUsersAndRoles(principal)
     }
 
     var canDiscardChanges: Bool { discardTarget != nil }

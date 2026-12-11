@@ -76,8 +76,9 @@ struct PostgreSQLTableRebuild {
     var caveats: [String] {
         dependentViewCaveat + invalidIndexCaveat + [
             String(localized: """
-                Grants, row-level security policies, publications, extended statistics, partitioning and \
-                table inheritance are not carried over.
+                The rebuilt table belongs to the role that runs this script. Grants, row-level security \
+                policies, rules, storage parameters, the replica identity, publications, extended statistics, \
+                partitioning and table inheritance are not carried over.
                 """),
             String(localized: """
                 An identity column keeps its value, but its sequence is recreated under a new name because \

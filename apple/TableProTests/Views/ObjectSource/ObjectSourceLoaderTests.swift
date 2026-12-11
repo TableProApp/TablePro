@@ -9,6 +9,7 @@
 import Foundation
 @testable import TablePro
 import TableProPluginKit
+import TableProTestSupport
 import Testing
 
 @MainActor
@@ -118,6 +119,25 @@ struct ObjectSourceLoaderTests {
         #expect(driver.recordedCalls == [fetchCall])
     }
 
+    @Test("A load that started first and lands last does not replace the later one")
+    func earlierLoadLandingLastIsDropped() async {
+        let driver = SourceDefinitionStubDriver()
+        driver.routineDDL["total"] = .success(definition)
+        let (loader, metadata) = makeLoader(driver)
+        let hold = AsyncGate()
+        metadata.holdsNextResult = hold
+
+        async let first: Void = loader.load()
+        await hold.arrived(1)
+        let altered = "CREATE FUNCTION public.total(integer) RETURNS integer AS $$ SELECT 2 $$ LANGUAGE sql"
+        driver.routineDDL["total"] = .success(altered)
+        await loader.load(isRefresh: true)
+        await hold.open()
+        await first
+
+        #expect(loader.source == altered)
+    }
+
     @Test("A server object reads its definition and fresh attributes through the driver")
     func serverObjectLoadsThroughDriver() async {
         let driver = ServerObjectSourceDriver()
@@ -187,6 +207,8 @@ private final class ServerObjectSourceDriver: PluginDriverStub, @unchecked Senda
 private final class ScriptedSourceMetadata: ScopedMetadataProviding {
     private let driver: DatabaseDriver
     var cancelsNextRead = false
+    // Holds the next read after the driver answered, so a later read can land first.
+    var holdsNextResult: AsyncGate?
     private(set) var scopes: [DatabaseScope] = []
 
     init(driver: DatabaseDriver) {
@@ -203,7 +225,12 @@ private final class ScriptedSourceMetadata: ScopedMetadataProviding {
             cancelsNextRead = false
             throw CancellationError()
         }
-        return try await body(driver)
+        let result = try await body(driver)
+        if let gate = holdsNextResult {
+            holdsNextResult = nil
+            await gate.wait()
+        }
+        return result
     }
 
     func browseScope(for connectionId: UUID) -> DatabaseScope? { nil }

@@ -227,6 +227,11 @@ protocol DatabaseDriver: AnyObject, Sendable {
     // The CREATE INDEX and COMMENT statements `fetchTableDDL` does not carry inline.
     func fetchIndexDDL(table: String, schema: String?) async throws -> [String]
     func fetchCommentDDL(table: String, schema: String?) async throws -> [String]
+    // What one table's DDL shown on its own adds around those pieces; nil keeps the dependent sequences and types.
+    func fetchStandaloneTableDDL(table: String, schema: String?) async throws -> PluginStandaloneTableDDL?
+    // The OWNER TO and GRANT statements, nil where the engine keeps no owner or privileges per table.
+    func fetchTableAccessDDL(table: String, schema: String?) async throws -> PluginTableAccessDDL?
+    func fetchTableAccess(table: String, schema: String?) async throws -> PluginTableAccessInfo?
 
     func fetchTriggers(table: String, schema: String?) async throws -> [TriggerInfo]
 
@@ -684,6 +689,12 @@ extension DatabaseDriver {
     func fetchIndexDDL(table: String, schema: String?) async throws -> [String] { [] }
 
     func fetchCommentDDL(table: String, schema: String?) async throws -> [String] { [] }
+
+    func fetchStandaloneTableDDL(table: String, schema: String?) async throws -> PluginStandaloneTableDDL? { nil }
+
+    func fetchTableAccessDDL(table: String, schema: String?) async throws -> PluginTableAccessDDL? { nil }
+
+    func fetchTableAccess(table: String, schema: String?) async throws -> PluginTableAccessInfo? { nil }
 
     func fetchObjectComment(tableName: String, schema: String?) async throws -> String? {
         try await fetchTableMetadata(tableName: tableName, schema: schema).comment

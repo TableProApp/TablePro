@@ -155,4 +155,26 @@ struct StructureAvailabilityTests {
         clickhouse.serverSupport = Self.storageParts
         #expect(clickhouse.availablePanes == clickhouse.editor.sections.map(StructurePane.init) + [.ddl, .parts])
     }
+
+    @Test("Turning owner and privileges off makes a read DDL stale and leaves an unread one alone")
+    func accessToggleMarksTheReadDDLStale() {
+        var state = StructureLoadState()
+        state.markStale(.ddl)
+        #expect(state.needsFetch(.ddl))
+        state.markFetched(.ddl)
+        #expect(!state.needsFetch(.ddl))
+        state.markStale(.ddl)
+        #expect(state.needsFetch(.ddl))
+        #expect(state.hasData(.ddl))
+    }
+
+    @Test("A driver that reads table privileges adds Privileges between Triggers and DDL")
+    func privilegesFollowTriggers() {
+        let postgres = makeSession(.postgresql)
+        #expect(!postgres.availablePanes.contains(.privileges))
+        postgres.serverSupport = StructureServerSupport(
+            unsupportedColumnFields: [], unsupportedIndexTypes: [], offersTableAccess: true
+        )
+        #expect(postgres.availablePanes == postgres.editor.sections.map(StructurePane.init) + [.triggers, .privileges, .ddl])
+    }
 }

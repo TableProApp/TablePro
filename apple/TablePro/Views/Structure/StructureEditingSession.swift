@@ -39,6 +39,8 @@ internal final class StructureEditingSession: ObservableObject {
     @Published internal var checkConstraints: [CheckConstraintInfo] = []
     @Published internal var triggers: [TriggerInfo] = []
     @Published internal var ddlStatement: String = ""
+    @Published internal var tableAccess: PluginTableAccessInfo?
+    internal let privilegeSelection = StructureListSelection<Int>()
     @Published internal var loadState = StructureLoadState()
 
     @Published internal var concurrentRefresh: MetadataLoadState<PluginConcurrentRefreshAvailability?> = .idle
@@ -81,6 +83,7 @@ internal final class StructureEditingSession: ObservableObject {
             switch pane {
             case .triggers: return connection.type.supportsTriggers
             case .parts: return serverSupport.offersStorageParts
+            case .privileges: return serverSupport.offersTableAccess
             default: return true
             }
         }
@@ -165,6 +168,10 @@ internal final class StructureEditingSession: ObservableObject {
             .dropFirst()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.editor.refresh() }
+            .store(in: &cancellables)
+        // The session outlives its view, so a DDL read while another tab showed is read again too.
+        TableDDLAccessPreference.changed
+            .sink { [weak self] _ in self?.reloadDDL() }
             .store(in: &cancellables)
     }
 

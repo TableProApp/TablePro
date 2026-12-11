@@ -2187,6 +2187,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         MenuNewDatabase.IsEnabled = workspace?.CanCreateDatabase ?? false;
         MenuNewSchema.IsEnabled = workspace?.CanCreateSchema ?? false;
         MenuNewTable.IsEnabled = workspace?.CanCreateTable ?? false;
+        MenuExportDatabase.IsEnabled = workspace?.CanExportDatabase ?? false;
+        MenuImportSqlFile.IsEnabled = workspace?.CanImportSqlFile ?? false;
         foreach (var item in new[] { MenuUndo, MenuRedo, MenuCut, MenuPaste, MenuFind, MenuReplace })
         {
             item.IsEnabled = editor;
@@ -2406,6 +2408,22 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     }
 
     private void OnNewTable(object sender, RoutedEventArgs e) => Workspace?.NewTable();
+
+    private async void OnExportDatabase(object sender, RoutedEventArgs e)
+    {
+        if (Workspace is { } workspace)
+        {
+            await workspace.ExportDatabaseAsync().ConfigureAwait(true);
+        }
+    }
+
+    private async void OnImportSqlFile(object sender, RoutedEventArgs e)
+    {
+        if (Workspace is { } workspace)
+        {
+            await workspace.ImportSqlFileAsync().ConfigureAwait(true);
+        }
+    }
 
     // The command itself, not its key: under a preset the key may run something else (docs/decisions/0025).
     private void RunEditorCommand(EditorCommand command)

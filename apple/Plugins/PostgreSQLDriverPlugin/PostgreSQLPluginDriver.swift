@@ -432,6 +432,10 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
         try await exportCatalog.fetchIndexDDL(table: table, schema: schema)
     }
 
+    func fetchStandaloneTableDDL(table: String, schema: String?) async throws -> PluginStandaloneTableDDL? {
+        try await exportCatalog.fetchStandaloneTableDDL(table: table, schema: schema)
+    }
+
     func fetchStandaloneIndexes(table: String, schema: String) async throws -> PostgreSQLStandaloneIndexes {
         try await exportCatalog.fetchStandaloneIndexes(table: table, schema: schema)
     }
@@ -456,7 +460,8 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
             totalSize: totalSize,
             rowCount: rowCount,
             comment: comment?.isEmpty == true ? nil : comment,
-            engine: row[safe: 5]?.asText?.nilIfEmpty
+            engine: row[safe: 5]?.asText?.nilIfEmpty,
+            owner: row[safe: 6]?.asText?.nilIfEmpty
         )
     }
 

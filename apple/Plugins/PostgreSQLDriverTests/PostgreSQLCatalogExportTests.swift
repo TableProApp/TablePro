@@ -119,22 +119,29 @@ struct PostgreSQLCatalogExportTests {
             """)
     }
 
-    @Test("The schema's table DDL takes two reads and gives each table the text of its own read")
+    @Test("The schema's table DDL takes three reads and gives each table the text of its own read")
     func schemaTableDDLMatchesEachTablesRead() async throws {
         let bulkColumns = PostgreSQLSchemaQueries.allTablesDDLColumnsQuery(schema: "app", capabilities: Self.modern)
         let bulkConstraints = PostgreSQLSchemaQueries.allTablesDDLConstraintsQuery(schema: "app", capabilities: Self.modern)
-        let tables: [(name: String, columns: [String], persistence: String, constraints: [String])] = [
-            ("orders", [#""id" integer NOT NULL"#, #""note" text"#], "p", [#"CONSTRAINT "orders_pkey" PRIMARY KEY ("id")"#]),
-            ("scratch", [#""v" jsonb"#], "u", []),
-            ("lines", [#""order_id" integer"#, #""qty" integer DEFAULT 1"#], "p",
+        let bulkIdentity = PostgreSQLTableDDL.identityQuery(schema: "app", table: nil)
+        let identity: [String?] = ["id", "a", "app.orders_id_seq", "integer", "1", "1", "2147483647", "1", "1", "f", "p", "p"]
+        let tables: [(name: String, columns: [String], persistence: String, options: String?, constraints: [String])] = [
+            ("orders", [#""id" integer NOT NULL"#, #""note" text"#], "p", "fillfactor='70'",
+             [#"CONSTRAINT "orders_pkey" PRIMARY KEY ("id")"#]),
+            ("scratch", [#""v" jsonb"#], "u", nil, []),
+            ("lines", [#""order_id" integer"#, #""qty" integer DEFAULT 1"#], "p", nil,
              [#"CONSTRAINT "lines_qty_check" CHECK (qty > 0)"#, #"CONSTRAINT "lines_u" UNIQUE (order_id)"#])
         ]
         let recorder = CatalogReadRecorder { statement in
             switch statement {
             case bulkColumns:
-                return tables.flatMap { table in table.columns.map { ([$0, table.persistence, table.name] as [String?]).cells } }
+                return tables.flatMap { table in
+                    table.columns.map { ([$0, table.persistence, table.options, table.name] as [String?]).cells }
+                }
             case bulkConstraints:
                 return tables.flatMap { table in table.constraints.map { ([$0, table.name] as [String?]).cells } }
+            case bulkIdentity:
+                return [(identity + ["orders"]).cells]
             default:
                 for table in tables {
                     let columns = PostgreSQLSchemaQueries.tableDDLColumnsQuery(
@@ -144,7 +151,10 @@ struct PostgreSQLCatalogExportTests {
                     let shape = PostgreSQLTableDDL.shapeQuery(schema: "app", table: table.name, capabilities: Self.modern)
                     if statement == columns { return table.columns.map { ([$0, "r"] as [String?]).cells } }
                     if statement == constraints { return table.constraints.map { ([$0] as [String?]).cells } }
-                    if statement == shape { return [([table.persistence, nil, nil, nil] as [String?]).cells] }
+                    if statement == shape { return [([table.persistence, nil, nil, nil, table.options] as [String?]).cells] }
+                    if statement == PostgreSQLTableDDL.identityQuery(schema: "app", table: "orders"), table.name == "orders" {
+                        return [(identity + ["orders"]).cells]
+                    }
                 }
                 return []
             }
@@ -152,21 +162,224 @@ struct PostgreSQLCatalogExportTests {
         let catalog = Self.catalog(recorder)
 
         let bulk = try await catalog.fetchAllTableDDL(schema: nil)
-        #expect(recorder.statements == [bulkColumns, bulkConstraints] || recorder.statements == [bulkConstraints, bulkColumns])
+        #expect(Set(recorder.statements) == [bulkColumns, bulkConstraints, bulkIdentity])
+        #expect(recorder.statements.count == 3)
         #expect(Set(bulk.keys) == ["orders", "scratch", "lines"])
         for table in tables {
             let alone = try await catalog.fetchTableDDL(table: table.name, schema: nil)
             #expect(bulk[table.name] == alone, "\(table.name)")
         }
+        #expect(bulk["orders"]?.contains("\n) WITH (fillfactor='70');\n\nALTER TABLE \"app\".\"orders\" ALTER COLUMN") == true)
         #expect(bulk["scratch"]?.hasPrefix(#"CREATE UNLOGGED TABLE "app"."scratch""#) == true)
     }
 
-    @Test("The schema's table DDL reads only plain tables that are not partitions")
+    @Test("The schema's table DDL reads only plain tables that are not partitions or inheritance children")
     func schemaTableDDLLeavesOutPartitions() {
         let modern = PostgreSQLSchemaQueries.allTablesDDLColumnsQuery(schema: "app", capabilities: Self.modern)
         let legacy = PostgreSQLSchemaQueries.allTablesDDLColumnsQuery(schema: "app", capabilities: Self.legacy)
         #expect(modern.contains("c.relkind = 'r' AND NOT c.relispartition"))
         #expect(legacy.contains("c.relkind = 'r'") && !legacy.contains("relispartition"))
+        let notChild = "NOT EXISTS (SELECT 1 FROM pg_catalog.pg_inherits ci WHERE ci.inhrelid = c.oid)"
+        #expect(modern.contains(notChild) && legacy.contains(notChild))
+        #expect(PostgreSQLSchemaQueries.allTablesDDLConstraintsQuery(schema: "app", capabilities: Self.modern).contains(notChild))
+    }
+
+    @Test("Before PostgreSQL 10 the schema's table DDL reads no identity, which the server does not have")
+    func legacySchemaTableDDLReadsNoIdentity() async throws {
+        let recorder = CatalogReadRecorder()
+        _ = try await Self.catalog(recorder, capabilities: Self.legacy).fetchAllTableDDL(schema: nil)
+        #expect(recorder.statements.count == 2)
+        #expect(!recorder.statements.contains { $0.contains("pg_sequence") })
+    }
+
+    // pg_dump 18.7 wrote the same CREATE TABLE and identity statement for app.items (lanes seed).
+    @Test("An identity column is created plain and then named, with its options, as pg_dump writes it")
+    func tableDDLNamesTheIdentitySequence() async throws {
+        let columns = PostgreSQLSchemaQueries.tableDDLColumnsQuery(schema: "app", table: "items", capabilities: Self.modern)
+        let constraints = PostgreSQLSchemaQueries.tableDDLConstraintsQuery(schema: "app", table: "items")
+        let identity = PostgreSQLTableDDL.identityQuery(schema: "app", table: "items")
+        let recorder = CatalogReadRecorder { statement in
+            switch statement {
+            case columns:
+                return [
+                    ["id integer NOT NULL", "r", "id", "t", nil, "t"].cells,
+                    ["label text NOT NULL", "r", "label", "t", nil, "t"].cells
+                ]
+            case constraints: return [["CONSTRAINT items_pkey PRIMARY KEY (id)"].cells]
+            case identity:
+                return [["id", "a", "app.items_id_seq", "integer", "100", "5", "2147483647", "1", "3", "f", "p", "p", "items"].cells]
+            default: return []
+            }
+        }
+        let ddl = try await Self.catalog(recorder).fetchTableDDL(table: "items", schema: nil)
+        #expect(ddl == """
+            CREATE TABLE "app"."items" (
+              id integer NOT NULL,
+              label text NOT NULL,
+              CONSTRAINT items_pkey PRIMARY KEY (id)
+            );
+
+            ALTER TABLE "app"."items" ALTER COLUMN "id" ADD GENERATED ALWAYS AS IDENTITY (
+              SEQUENCE NAME app.items_id_seq
+              START WITH 100
+              INCREMENT BY 5
+              NO MINVALUE
+              NO MAXVALUE
+              CACHE 3
+            );
+            """)
+    }
+
+    @Test("Before PostgreSQL 10 a table's DDL reads no identity")
+    func legacyTableDDLReadsNoIdentity() async throws {
+        let recorder = CatalogReadRecorder { statement in
+            statement.contains("quote_ident(a.attname)") ? [["id integer", "r"].cells] : []
+        }
+        _ = try await Self.catalog(recorder, capabilities: Self.legacy).fetchTableDDL(table: "t", schema: nil)
+        #expect(!recorder.statements.contains { $0.contains("pg_sequence") })
+    }
+
+    // pg_dump 18.7 wrote app.child as: its own columns and check, INHERITS, then SET DEFAULT for the column it inherits.
+    @Test("An inheritance child names its parents and lists only what it declares, as pg_dump writes it")
+    func inheritanceChildDDL() async throws {
+        let columns = PostgreSQLSchemaQueries.tableDDLColumnsQuery(schema: "app", table: "child", capabilities: Self.modern)
+        let constraints = PostgreSQLSchemaQueries.tableDDLConstraintsQuery(schema: "app", table: "child")
+        let shape = PostgreSQLTableDDL.shapeQuery(schema: "app", table: "child", capabilities: Self.modern)
+        let recorder = CatalogReadRecorder { statement in
+            switch statement {
+            case columns:
+                return [
+                    ["id integer", "r", "id", "t", nil, "f"].cells,
+                    ["note text DEFAULT 'c'::text", "r", "note", "t", "'c'::text", "f"].cells,
+                    ["extra integer DEFAULT 7", "r", "extra", "f", "7", "f"].cells,
+                    ["own text", "r", "own", "t", nil, "f"].cells
+                ]
+            case constraints: return [["CONSTRAINT child_own_check CHECK (own IS NOT NULL)"].cells]
+            case shape: return [["p", nil, nil, nil, nil, "app.parent, app.other_parent"].cells]
+            default: return []
+            }
+        }
+        let ddl = try await Self.catalog(recorder).fetchTableDDL(table: "child", schema: nil)
+        #expect(ddl == """
+            CREATE TABLE "app"."child" (
+              id integer,
+              note text DEFAULT 'c'::text,
+              own text,
+              CONSTRAINT child_own_check CHECK (own IS NOT NULL)
+            ) INHERITS (app.parent, app.other_parent);
+
+            ALTER TABLE ONLY "app"."child" ALTER COLUMN "extra" SET DEFAULT 7;
+            """)
+    }
+
+    @Test("A line break in a name stays inside the identity sequence's comment")
+    func identityNoteKeepsNamesInTheComment() throws {
+        let definition = try #require(PostgreSQLSequenceQueries.definitions(from: [
+            ["s\nDROP TABLE t; --", "1", "1", "10", "1", "f", nil, "f", "integer", "1", "t\r\nx", "id", "i"].cells
+        ]).first)
+        let note = try #require(definition.identityNote(schema: "app"))
+        #expect(note.components(separatedBy: .newlines).allSatisfy { $0.hasPrefix("-- ") })
+    }
+
+    @Test("An identity column's sequence exported on its own is a comment: its table's DDL creates it")
+    func exportedSequencesLeaveOutIdentitySequences() async throws {
+        let listing = PostgreSQLSequenceQueries.sequenceList(schema: "app", dependentOnTable: nil, source: .sequencesView)
+        let recorder = CatalogReadRecorder { statement in
+            guard statement == listing else { return [] }
+            return [
+                ["free_seq", "1", "1", "100", "1", "f", nil, "f", "bigint", "1", nil, nil, nil].cells,
+                ["items_id_seq", "1", "1", "100", "1", "f", nil, "f", "integer", "1", "items", "id", "i"].cells,
+                ["orders_id_seq", "1", "1", "100", "1", "f", nil, "f", "integer", "1", "orders", "id", "a"].cells
+            ]
+        }
+        let sequences = try await Self.catalog(recorder).fetchSequences(schema: nil)
+        #expect(sequences.map(\.name) == ["free_seq", "items_id_seq", "orders_id_seq"])
+        #expect(sequences[1].ddl == #"-- "app"."items_id_seq" is the identity sequence of "app"."items"."id"; that table's DDL creates it."#)
+        #expect(sequences[0].ddl.hasPrefix("CREATE SEQUENCE") && sequences[2].ddl.hasPrefix("CREATE SEQUENCE"))
+    }
+
+    @Test("A table's own identity sequence is never created ahead of it; another table's, which a default reads, still is")
+    func ownIdentitySequenceIsNotADependentSequence() async throws {
+        let dependent = PostgreSQLSequenceQueries.sequenceList(schema: "app", dependentOnTable: "idref", source: .sequencesView)
+        let recorder = CatalogReadRecorder { statement in
+            guard statement == dependent else { return [] }
+            return [
+                ["allocator_id_seq", "1", "1", "2147483647", "1", "f", nil, "f", "integer", "1", "allocator", "id", "i"].cells,
+                ["idref_id_seq", "1", "1", "2147483647", "1", "f", nil, "f", "integer", "1", "idref", "id", "i"].cells,
+                ["idref_n_seq", "1", "1", "2147483647", "1", "f", nil, "f", "integer", "1", "idref", "n", "a"].cells
+            ]
+        }
+        let catalog = Self.catalog(recorder)
+        #expect(try await catalog.fetchDependentSequences(table: "idref", schema: nil).map { $0.name }
+            == ["allocator_id_seq", "idref_n_seq"])
+        let standalone = try await catalog.fetchStandaloneTableDDL(table: "idref", schema: nil)
+        #expect(standalone.before.count == 2)
+        #expect(!standalone.before.contains { $0.contains("idref_id_seq") })
+    }
+
+    @Test("The inheritance read gives each table its parents in INHERITS order and every table below it")
+    func inheritanceByTable() async throws {
+        let parentsQuery = PostgreSQLTableDDL.parentsQuery(schema: "app", capabilities: Self.modern)
+        let descendantsQuery = PostgreSQLTableDDL.descendantsQuery(schema: "app", capabilities: Self.modern)
+        let recorder = CatalogReadRecorder { statement in
+            switch statement {
+            case parentsQuery:
+                return [
+                    ["app", "parent", "child"].cells,
+                    ["base", "other_parent", "child"].cells,
+                    ["app", "child", "grandchild"].cells
+                ]
+            case descendantsQuery:
+                return [
+                    ["app", "child", "parent"].cells,
+                    ["app", "grandchild", "parent"].cells,
+                    ["app", "grandchild", "child"].cells
+                ]
+            default: return []
+            }
+        }
+        let inheritance = try await Self.catalog(recorder).fetchAllTableInheritance(schema: nil)
+        #expect(inheritance["child"] == PluginTableInheritance(
+            parents: [
+                ForeignKeyTopologicalSort.Table(name: "parent", schema: "app"),
+                ForeignKeyTopologicalSort.Table(name: "other_parent", schema: "base")
+            ],
+            descendants: [ForeignKeyTopologicalSort.Table(name: "grandchild", schema: "app")]
+        ))
+        #expect(inheritance["parent"]?.parents.isEmpty == true)
+        #expect(inheritance["parent"]?.descendants.map(\.name) == ["child", "grandchild"])
+        #expect(inheritance["grandchild"]?.descendants.isEmpty == true)
+    }
+
+    @Test("A parent and a child whose names differ only in Unicode form fail the read rather than merge")
+    func inheritanceTwinSpellingsThrow() async {
+        let parentsQuery = PostgreSQLTableDDL.parentsQuery(schema: "app", capabilities: Self.modern)
+        let descendantsQuery = PostgreSQLTableDDL.descendantsQuery(schema: "app", capabilities: Self.modern)
+        let recorder = CatalogReadRecorder { statement in
+            switch statement {
+            case parentsQuery: return [["app", "zbase", "cafe\u{301}"].cells]
+            case descendantsQuery: return [["app", "kid", "caf\u{E9}"].cells]
+            default: return []
+            }
+        }
+        await #expect(throws: PluginCatalogNameCollision.self) {
+            try await Self.catalog(recorder).fetchAllTableInheritance(schema: nil)
+        }
+    }
+
+    @Test("A parent read without every descendant is ONLY; without some, it keeps the rest by tableoid")
+    func rowSourceLeavesOutDescendants() {
+        #expect(PostgreSQLCatalogExport.rowSource(of: #""app"."p""#, excludingDescendants: nil)
+            == PluginRowSource(from: #"ONLY "app"."p""#))
+        #expect(PostgreSQLCatalogExport.rowSource(of: #""app"."p""#, excludingDescendants: []) == nil)
+        #expect(PostgreSQLCatalogExport.rowSource(of: #""app"."p""#, excludingDescendants: [#""app"."it's""#])
+            == PluginRowSource(
+                from: #""app"."p""#,
+                condition: #"tableoid OPERATOR(pg_catalog.<>) ALL (ARRAY['"app"."it''s"'::pg_catalog.regclass]::pg_catalog.oid[])"#
+            ))
+        let descendants = PostgreSQLTableDDL.descendantsQuery(schema: "o'rders", capabilities: Self.modern)
+        #expect(descendants.contains("WITH RECURSIVE below") && descendants.contains("'o''rders'"))
+        #expect(PostgreSQLCatalogQualificationTests.unqualifiedCalls(in: descendants).isEmpty)
     }
 
     @Test("A view reached as a table answers with its own definition")
