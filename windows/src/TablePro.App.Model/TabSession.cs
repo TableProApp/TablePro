@@ -66,6 +66,12 @@ public interface ITabSession
 
     Task<ITableKeys> ReadTableKeysAsync(TableName table, CancellationToken cancellationToken);
 
+    // The table as the server defines it now; null opens a new table in schema, the connection's default when null.
+    Task<ITableDesigner> OpenTableDesignerAsync(TableName? table, string? schema, CancellationToken cancellationToken);
+
+    // The catalog's objects in scope as the object tree reads them, for a foreign key's table to pick from.
+    Task<IReadOnlyList<ObjectEntry>> GetObjectsAsync(ObjectScope scope, CancellationToken cancellationToken);
+
     ValueTask ReleaseAsync();
 }
 
@@ -274,7 +280,36 @@ public sealed class CoreTabSession : ITabSession
     public async Task<ITableKeys> ReadTableKeysAsync(TableName table, CancellationToken cancellationToken) =>
         new CoreTableKeys(await _share.Session.ReadTableKeysAsync(table, cancellationToken).ConfigureAwait(true));
 
+    public async Task<ITableDesigner> OpenTableDesignerAsync(
+        TableName? table,
+        string? schema,
+        CancellationToken cancellationToken) =>
+        new CoreTableDesigner(
+            await _share.Session.OpenTableDesignerAsync(table, schema, cancellationToken).ConfigureAwait(true));
+
+    public Task<IReadOnlyList<ObjectEntry>> GetObjectsAsync(ObjectScope scope, CancellationToken cancellationToken) =>
+        _share.Session.GetObjectsAsync(scope, cancellationToken);
+
     public ValueTask ReleaseAsync() => _share.ReleaseAsync();
+}
+
+internal sealed class CoreTableDesigner(TableDesigner designer) : ITableDesigner
+{
+    public TableDraft StartingDraft() => designer.StartingDraft();
+
+    public DesignerAbilities Abilities(TableDraft draft) => designer.Abilities(draft);
+
+    public DesignerPlan Plan(TableDraft draft) => designer.Plan(draft);
+
+    public Task<TableSaveOutcome> RunAsync(DesignerPlan plan, bool confirmed, CancellationToken cancellationToken) =>
+        designer.RunAsync(plan, confirmed, cancellationToken);
+
+    public Task<IReadOnlyList<CharacterSet>> CharacterSetsAsync(CancellationToken cancellationToken) =>
+        designer.CharacterSetsAsync(cancellationToken);
+
+    public SyntaxProblem? ExpressionProblem(string text) => designer.ExpressionProblem(text);
+
+    public void Dispose() => designer.Dispose();
 }
 
 internal sealed class CoreTableKeys(TableKeys keys) : ITableKeys

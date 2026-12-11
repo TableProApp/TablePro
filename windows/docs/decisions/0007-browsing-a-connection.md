@@ -1,6 +1,6 @@
 # 0007: Filtering, structure, definitions, export and query history
 
-- **Status**: Accepted
+- **Status**: Accepted; the Structure view amended by [0034](0034-table-designer.md)
 - **Date**: 2026-11-12
 
 ## Context

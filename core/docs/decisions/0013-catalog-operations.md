@@ -1,6 +1,6 @@
 # 0013: Truncating a table and creating or dropping a schema or database
 
-- **Status**: Accepted
+- **Status**: Accepted; the designer amended by [0127](0127-the-designer-says-what-a-draft-may-change.md)
 - **Date**: 2026-11-05
 
 ## Context
