@@ -23,6 +23,10 @@ public sealed partial class ResultsPane
     private readonly GridSearch _search = new();
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _findTimer;
     private CancellationTokenSource? _searching;
+    // Moves on each change that makes a search under way answer for rows or columns no longer shown.
+    private int _findRevision;
+    private int _searchingRevision;
+    private bool _searchAgain;
     private bool _moveOnAnswer;
     private ResultTints? _tints;
     private IReadOnlyList<HighlightRule> _highlightRules = [];
@@ -58,7 +62,7 @@ public sealed partial class ResultsPane
         Grid.SetRow(_findBar, 1);
         Grid.SetColumn(_findBar, 1);
         ResultsArea.Children.Add(_findBar);
-        _findBar.QueryChanged += (_, _) => QueueSearch(moving: true);
+        _findBar.QueryChanged += (_, _) => QueueSearch(moving: true, invalidates: true);
         _findBar.NextRequested += (_, back) => StepFind(!back);
         _findBar.CloseRequested += (_, _) => CloseFind(refocus: true);
         ResultGrid.KeyDown += OnGridFindKeyDown;
@@ -78,7 +82,7 @@ public sealed partial class ResultsPane
         _findBar.Open();
         if (_findBar.Query.Length > 0 && _search.Matches is null)
         {
-            QueueSearch(moving: true);
+            QueueSearch(moving: true, invalidates: true);
         }
     }
 
@@ -92,6 +96,8 @@ public sealed partial class ResultsPane
         _findTimer?.Stop();
         _searching?.Cancel();
         _moveOnAnswer = false;
+        _searchAgain = false;
+        _findRevision++;
         var cursor = _search.Cursor;
         _search.Clear();
         _tints?.SetFind(null, null);
@@ -116,13 +122,20 @@ public sealed partial class ResultsPane
         if (_tints is { } tints)
         {
             tints.SetHighlighter(_highlightRules.Count == 0 ? null : set.Highlighter(_highlightRules));
+            tints.BlocksRead += (_, _) =>
+            {
+                if (ReferenceEquals(tints, _tints))
+                {
+                    ResultGrid.TintsChanged();
+                }
+            };
         }
         ResultGrid.Tints = _tints;
         _search.Clear();
         _findBar.Show(_search.Status);
         if (_findBar.IsOpen && _findBar.Query.Length > 0)
         {
-            QueueSearch(moving: false);
+            QueueSearch(moving: false, invalidates: true);
         }
     }
 
@@ -137,14 +150,15 @@ public sealed partial class ResultsPane
         CloseFind(refocus: false);
     }
 
-    // Rows arrived, the edits moved or the columns were arranged again: the colours and the matches read them anew.
-    internal void TintedRowsChanged()
+    // Rows arrived, the edits moved or the columns were arranged again: the colors and the matches read them anew.
+    // Arriving rows leave the matches found so far where they are; an edit or a new column order moves them.
+    internal void TintedRowsChanged(bool rowsArrived = false)
     {
         _tints?.Refresh();
         ResultGrid.TintsChanged();
         if (_findBar.IsOpen && _findBar.Query.Length > 0)
         {
-            QueueSearch(moving: false);
+            QueueSearch(moving: false, invalidates: !rowsArrived);
         }
     }
 
@@ -247,9 +261,16 @@ public sealed partial class ResultsPane
             ? new FoundCell(ResultGrid.FocusedRow, DataColumn(ResultGrid.FocusedColumn))
             : null;
 
-    private void QueueSearch(bool moving)
+    // Typing restarts the wait so the box settles first; rows arriving keep the wait under way, so a stream of them
+    // never holds a search off.
+    private void QueueSearch(bool moving, bool invalidates)
     {
         _moveOnAnswer |= moving;
+        if (invalidates)
+        {
+            _findRevision++;
+            _searching?.Cancel();
+        }
         if (_findTimer is null)
         {
             _findTimer = DispatcherQueue.CreateTimer();
@@ -257,13 +278,23 @@ public sealed partial class ResultsPane
             _findTimer.IsRepeating = false;
             _findTimer.Tick += async (_, _) => await SearchAsync().ConfigureAwait(true);
         }
-        _findTimer.Stop();
-        _findTimer.Start();
+        if (moving || invalidates || !_findTimer.IsRunning)
+        {
+            _findTimer.Stop();
+            _findTimer.Start();
+        }
     }
 
     private async Task SearchAsync()
     {
+        // A search of the same rows and columns still under way answers first, and this one follows it.
+        if (_searching is not null && _searchingRevision == _findRevision)
+        {
+            _searchAgain = true;
+            return;
+        }
         _searching?.Cancel();
+        _searchAgain = false;
         var query = _findBar.Query;
         var set = ShownSet;
         var tints = _tints;
@@ -276,8 +307,10 @@ public sealed partial class ResultsPane
             _findBar.Show(_search.Status);
             return;
         }
+        var revision = _findRevision;
         using var searching = new CancellationTokenSource();
         _searching = searching;
+        _searchingRevision = revision;
         GridFind found;
         try
         {
@@ -304,9 +337,9 @@ public sealed partial class ResultsPane
                 _searching = null;
             }
         }
-        // A newer search, a closed bar or another set took this one's place.
-        if (searching.IsCancellationRequested || !_findBar.IsOpen || !ReferenceEquals(tints, _tints)
-            || !string.Equals(query, _findBar.Query, StringComparison.Ordinal))
+        // An edit, a new column order, a newer query, a closed bar or another set took this one's place.
+        if (searching.IsCancellationRequested || revision != _findRevision || !_findBar.IsOpen
+            || !ReferenceEquals(tints, _tints) || !string.Equals(query, _findBar.Query, StringComparison.Ordinal))
         {
             found.Dispose();
             return;
@@ -321,6 +354,11 @@ public sealed partial class ResultsPane
             Visit(cell);
         }
         _findBar.Show(_search.Status);
+        if (_searchAgain)
+        {
+            _searchAgain = false;
+            QueueSearch(moving: false, invalidates: false);
+        }
     }
 
     private void StepFind(bool forward)
@@ -329,7 +367,7 @@ public sealed partial class ResultsPane
         {
             if (_findBar.Query.Length > 0)
             {
-                QueueSearch(moving: true);
+                QueueSearch(moving: true, invalidates: true);
             }
             return;
         }

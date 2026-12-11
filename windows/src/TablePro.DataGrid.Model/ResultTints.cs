@@ -2,8 +2,8 @@ using Interop = TablePro.Interop;
 
 namespace TablePro.DataGrid.Model;
 
-// A result grid's highlight rules and find marks, read from the core a block of rows at a time and kept until the
-// rows, the edits, the rules or the matches change.
+// A result grid's highlight rules and find marks, read from the core a block of rows at a time off the drawing thread,
+// since a rule reads whole values and a block can hold megabytes of them.
 public sealed class ResultTints : IGridTints, IDisposable
 {
     private const int BlockRows = 64;
@@ -11,15 +11,21 @@ public sealed class ResultTints : IGridTints, IDisposable
 
     private readonly IGridData _data;
     private readonly Dictionary<long, Block> _blocks = [];
+    private readonly Dictionary<long, Task> _reading = [];
     private Interop.GridHighlighter? _highlighter;
     private Interop.GridFind? _find;
     private Interop.FoundCell? _current;
+    private int _generation;
+    private bool _disposed;
 
     public ResultTints(IGridData data)
     {
         ArgumentNullException.ThrowIfNull(data);
         _data = data;
     }
+
+    // A block the grid asked for landed; raised on the thread that asked, so the host redraws its rows.
+    public event EventHandler? BlocksRead;
 
     public Interop.GridFind? Find => _find;
 
@@ -36,7 +42,7 @@ public sealed class ResultTints : IGridTints, IDisposable
         {
             _highlighter.SetOverlay(Overlay());
         }
-        _blocks.Clear();
+        Stale();
     }
 
     // The matches drawn and the one the find is on; the tints take the find and dispose it with the next one.
@@ -48,7 +54,7 @@ public sealed class ResultTints : IGridTints, IDisposable
             _find = find;
         }
         _current = find is null ? null : current;
-        _blocks.Clear();
+        Stale();
     }
 
     public void SetCurrent(Interop.FoundCell? current) => _current = _find is null ? null : current;
@@ -57,9 +63,10 @@ public sealed class ResultTints : IGridTints, IDisposable
     public void Refresh()
     {
         _highlighter?.SetOverlay(Overlay());
-        _blocks.Clear();
+        Stale();
     }
 
+    // A block not read yet draws no tint, and one read before the last change draws as it was, until its read lands.
     public GridTint TintOf(int row, int column)
     {
         if ((_highlighter is null && _find is null) || row < 0 || column < 0 || column >= _data.ColumnCount)
@@ -68,23 +75,25 @@ public sealed class ResultTints : IGridTints, IDisposable
         }
         var dataColumn = _data is EditedGridData edited ? edited.DataColumn(column) : column;
         var start = row / BlockRows * (long)BlockRows;
-        if (!_blocks.TryGetValue(start, out var block))
+        var current = _current is { } at && at.Row == row && at.Column == dataColumn;
+        if (!_blocks.TryGetValue(start, out var block) || block.Generation != _generation)
         {
-            if (_blocks.Count >= KeptBlocks)
-            {
-                _blocks.Clear();
-            }
-            block = Read(start);
-            _blocks[start] = block;
+            ReadLater(start);
         }
-        var find = _current is { } current && current.Row == row && current.Column == dataColumn
-            ? FindMark.Current
+        if (block is null)
+        {
+            return new GridTint(null, current ? FindMark.Current : FindMark.None);
+        }
+        var find = current ? FindMark.Current
             : block.Matches.Contains((row, dataColumn)) ? FindMark.Match : FindMark.None;
         Interop.HighlightColor? highlight = block.Cells.TryGetValue((row, dataColumn), out var cell)
             ? cell
             : block.Rows.TryGetValue(row, out var color) ? color : null;
         return new GridTint(highlight, find);
     }
+
+    // Every read the grid asked for so far, landed.
+    public Task WhenReadAsync() => Task.WhenAll([.. _reading.Values]);
 
     // The pending edits as the grid draws them, by place, for the core's rules and find.
     public Interop.PendingOverlay Overlay()
@@ -109,17 +118,64 @@ public sealed class ResultTints : IGridTints, IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
         _highlighter?.Dispose();
         _highlighter = null;
         _find?.Dispose();
         _find = null;
+        Stale();
         _blocks.Clear();
     }
 
-    private Block Read(long start)
+    private void Stale()
     {
-        var block = new Block();
-        if (_highlighter is { } highlighter)
+        _generation++;
+        _reading.Clear();
+    }
+
+    private void ReadLater(long start)
+    {
+        if (_disposed || _reading.ContainsKey(start))
+        {
+            return;
+        }
+        _reading[start] = ReadAsync(start, _generation, _highlighter, _find);
+    }
+
+    private async Task ReadAsync(long start, int generation, Interop.GridHighlighter? highlighter, Interop.GridFind? find)
+    {
+        Block? block;
+        try
+        {
+            block = await Task.Run(() => Read(start, generation, highlighter, find)).ConfigureAwait(true);
+        }
+        // The highlighter or the find it read was let go for a newer one, whose own read follows.
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+        catch (Interop.TableProException)
+        {
+            return;
+        }
+        if (generation != _generation || _disposed)
+        {
+            return;
+        }
+        _reading.Remove(start);
+        if (_blocks.Count >= KeptBlocks && !_blocks.ContainsKey(start))
+        {
+            _blocks.Clear();
+        }
+        _blocks[start] = block;
+        BlocksRead?.Invoke(this, EventArgs.Empty);
+    }
+
+    private static Block Read(
+        long start, int generation, Interop.GridHighlighter? highlighter, Interop.GridFind? find)
+    {
+        var block = new Block(generation);
+        if (highlighter is not null)
         {
             foreach (var tint in highlighter.ReadRows(start, BlockRows))
             {
@@ -133,7 +189,7 @@ public sealed class ResultTints : IGridTints, IDisposable
                 }
             }
         }
-        if (_find is { } find)
+        if (find is not null)
         {
             foreach (var found in find.InRows(start, BlockRows))
             {
@@ -152,8 +208,10 @@ public sealed class ResultTints : IGridTints, IDisposable
         },
         cell.Text);
 
-    private sealed class Block
+    private sealed class Block(int generation)
     {
+        public int Generation { get; } = generation;
+
         public Dictionary<long, Interop.HighlightColor> Rows { get; } = [];
 
         public Dictionary<(long Row, int Column), Interop.HighlightColor> Cells { get; } = [];

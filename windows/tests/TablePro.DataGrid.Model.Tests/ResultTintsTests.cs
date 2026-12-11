@@ -33,13 +33,13 @@ public sealed class ResultTintsTests
         tints.SetFind(find, new FoundCell(2, 1));
 
         Assert.Equal([2, 1], tints.ShownColumns());
-        Assert.Equal(new GridTint(null, FindMark.Match), tints.TintOf(0, 1));
-        Assert.Equal(default, tints.TintOf(0, 0));
-        Assert.Equal(new GridTint(HighlightColor.Green, FindMark.None), tints.TintOf(1, 0));
-        Assert.Equal(new GridTint(HighlightColor.Red, FindMark.None), tints.TintOf(1, 1));
-        Assert.Equal(new GridTint(HighlightColor.Green, FindMark.None), tints.TintOf(2, 0));
-        Assert.Equal(new GridTint(null, FindMark.Current), tints.TintOf(2, 1));
-        Assert.Equal(default, tints.TintOf(9, 0));
+        Assert.Equal(new GridTint(null, FindMark.Match), await ReadAsync(tints, 0, 1));
+        Assert.Equal(default, await ReadAsync(tints, 0, 0));
+        Assert.Equal(new GridTint(HighlightColor.Green, FindMark.None), await ReadAsync(tints, 1, 0));
+        Assert.Equal(new GridTint(HighlightColor.Red, FindMark.None), await ReadAsync(tints, 1, 1));
+        Assert.Equal(new GridTint(HighlightColor.Green, FindMark.None), await ReadAsync(tints, 2, 0));
+        Assert.Equal(new GridTint(null, FindMark.Current), await ReadAsync(tints, 2, 1));
+        Assert.Equal(default, await ReadAsync(tints, 9, 0));
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public sealed class ResultTintsTests
         tints.SetHighlighter(result.Set.Highlighter([
             HighlightRule.New("status") with { Value = new FilterValue.One("error"), Color = HighlightColor.Blue },
         ]));
-        Assert.Equal(HighlightColor.Blue, tints.TintOf(1, 0).Highlight);
+        Assert.Equal(HighlightColor.Blue, (await ReadAsync(tints, 1, 0)).Highlight);
 
         edited.Edits = new GridEdits(
             new Dictionary<(int Row, int Column), PendingCell> { [(1, 1)] = new(PendingKind.Value, "fixed") },
@@ -60,8 +60,8 @@ public sealed class ResultTintsTests
             [[new PendingCell(PendingKind.Value, "4"), new PendingCell(PendingKind.Value, "error")]]);
         tints.Refresh();
 
-        Assert.Null(tints.TintOf(1, 0).Highlight);
-        Assert.Equal(HighlightColor.Blue, tints.TintOf(3, 2).Highlight);
+        Assert.Null((await ReadAsync(tints, 1, 0)).Highlight);
+        Assert.Equal(HighlightColor.Blue, (await ReadAsync(tints, 3, 2)).Highlight);
         var overlay = tints.Overlay();
         Assert.Equal(new OverlayCell(1, 1, new Interop.PendingCell(Interop.PendingKind.Value, "fixed")), Assert.Single(overlay.Cells));
         Assert.Single(overlay.Drafts);
@@ -77,7 +77,39 @@ public sealed class ResultTintsTests
         tints.SetHighlighter(result.Set.Highlighter([HighlightRule.New("missing") with { Value = new FilterValue.One("x") }]));
 
         Assert.Equal([0, 1, 2], tints.ShownColumns());
-        Assert.True(tints.TintOf(1, 1).IsNone);
+        Assert.True((await ReadAsync(tints, 1, 1)).IsNone);
         Assert.Empty(tints.Overlay().Cells);
+    }
+
+    [Fact]
+    public async Task ARowDrawsBeforeItsBlockIsReadAndAChangedBlockDrawsAsItWasUntilItsReadLands()
+    {
+        await using var database = await CoreDatabase.CreateAsync();
+        using var result = await database.QueryAsync(Orders);
+        using var tints = new ResultTints(result.Data);
+        var reads = 0;
+        tints.BlocksRead += (_, _) => reads++;
+        tints.SetHighlighter(result.Set.Highlighter([
+            HighlightRule.New("status") with { Value = new FilterValue.One("error"), Color = HighlightColor.Purple },
+        ]));
+
+        Assert.True(tints.TintOf(1, 0).IsNone, "the block is read off the drawing thread");
+        await tints.WhenReadAsync();
+        Assert.Equal(HighlightColor.Purple, tints.TintOf(1, 0).Highlight);
+        Assert.Equal(1, reads);
+
+        tints.Refresh();
+
+        Assert.Equal(HighlightColor.Purple, tints.TintOf(1, 0).Highlight);
+        await tints.WhenReadAsync();
+        Assert.Equal(2, reads);
+    }
+
+    // The first ask starts the block's read; the answer after it lands is the one the grid draws next.
+    private static async Task<GridTint> ReadAsync(ResultTints tints, int row, int column)
+    {
+        tints.TintOf(row, column);
+        await tints.WhenReadAsync();
+        return tints.TintOf(row, column);
     }
 }

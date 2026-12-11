@@ -530,7 +530,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             if (ReferenceEquals(held, _picked))
             {
                 ResultGrid.RowsChanged();
-                TintedRowsChanged();
+                TintedRowsChanged(rowsArrived: true);
                 QueueJson(rowsArrived: true);
                 if (ended)
                 {
