@@ -35,6 +35,18 @@ impl LivenessPolicy {
         ssh_keepalive_max: 3,
         close_timeout: Duration::from_secs(10),
     };
+
+    /// The bounds a connect works within when the connection names how
+    /// long the whole of it may take: no one step waits longer than that.
+    pub fn within_connect_budget(self, budget: Duration) -> Self {
+        Self {
+            connect_timeout: budget,
+            login_timeout: budget,
+            ssh_handshake_timeout: budget,
+            ssh_channel_open_timeout: budget,
+            ..self
+        }
+    }
 }
 
 #[cfg(test)]
@@ -62,5 +74,32 @@ mod tests {
         assert_eq!(seconds, [10, 15, 30, 10, 45, 5, 5, 5, 20, 10, 15, 10]);
         assert_eq!(policy.tcp_keepalive_retries, 3);
         assert_eq!(policy.ssh_keepalive_max, 3);
+    }
+
+    #[test]
+    fn a_connect_budget_bounds_every_step_of_a_connect_and_nothing_else() {
+        let budget = Duration::from_secs(90);
+
+        let within = LivenessPolicy::DESKTOP.within_connect_budget(budget);
+
+        assert_eq!(
+            [
+                within.connect_timeout,
+                within.login_timeout,
+                within.ssh_handshake_timeout,
+                within.ssh_channel_open_timeout
+            ],
+            [budget; 4]
+        );
+        assert_eq!(
+            LivenessPolicy {
+                connect_timeout: LivenessPolicy::DESKTOP.connect_timeout,
+                login_timeout: LivenessPolicy::DESKTOP.login_timeout,
+                ssh_handshake_timeout: LivenessPolicy::DESKTOP.ssh_handshake_timeout,
+                ssh_channel_open_timeout: LivenessPolicy::DESKTOP.ssh_channel_open_timeout,
+                ..within
+            },
+            LivenessPolicy::DESKTOP
+        );
     }
 }

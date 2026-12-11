@@ -1341,6 +1341,7 @@ fn connect_request(
     connection: &SavedConnection,
 ) -> ConnectRequest {
     ConnectRequest {
+        connect_timeout: connection.connect_timeout(),
         metadata: ConnectionMetadata {
             id: connection.id,
             name: connection.name.clone(),

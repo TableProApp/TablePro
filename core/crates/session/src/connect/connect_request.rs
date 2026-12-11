@@ -1,5 +1,6 @@
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
 use tablepro_core::{DatabaseDriver, SafeModeLevel, WorkspaceSettings};
 
@@ -15,6 +16,9 @@ pub struct ConnectRequest {
     /// The level the session starts at. Read-Only also opens the
     /// connection read-only, through `workspace_settings`.
     pub safe_mode: SafeModeLevel,
+    /// How long the whole of opening the connection may take, `None`
+    /// for the liveness policy's own bound on each step.
+    pub connect_timeout: Option<Duration>,
 }
 
 impl ConnectRequest {

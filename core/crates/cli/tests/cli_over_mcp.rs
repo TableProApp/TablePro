@@ -137,6 +137,7 @@ async fn open_session(dir: &Path, file: &Path, id: Uuid, create: bool) -> Arc<Se
     }
     .expect("a file endpoint");
     let request = ConnectRequest {
+        connect_timeout: None,
         metadata: ConnectionMetadata {
             id,
             name: "shop".to_owned(),

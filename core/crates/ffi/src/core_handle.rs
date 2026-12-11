@@ -214,6 +214,7 @@ impl Core {
                 None => file_engine(&registry, &tasks, path.clone()).await?,
             };
             let mut connect = ConnectRequest {
+                connect_timeout: None,
                 metadata: ConnectionMetadata {
                     id: Uuid::new_v4(),
                     name: file_name(&path),

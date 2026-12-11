@@ -188,6 +188,7 @@ fn ids(read: &PageRead) -> Vec<i64> {
 fn tunnelled_request(mongo: &MongoFixture, sshd: &OpenSshFixture, private_key: PathBuf) -> ConnectRequest {
     let credentials = mongo.password_credentials();
     ConnectRequest {
+        connect_timeout: None,
         metadata: ConnectionMetadata {
             id: Uuid::new_v4(),
             name: "MongoDB".to_owned(),
