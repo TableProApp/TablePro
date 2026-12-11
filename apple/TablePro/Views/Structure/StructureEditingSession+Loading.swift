@@ -74,6 +74,9 @@ internal extension StructureEditingSession {
         case .ddl:
             guard loadState.needsFetch(.ddl) else { return }
             await fetch(.ddl)
+        case .privileges:
+            guard loadState.needsFetch(.privileges) else { return }
+            await fetch(.privileges)
         case .columns, .indexes, .foreignKeys, .checkConstraints, .parts:
             return
         }
@@ -95,11 +98,24 @@ internal extension StructureEditingSession {
             case .ddl:
                 let table = tableName
                 let schema = scope.schema
-                ddlStatement = try await loader.perform { driver in
+                let includesAccess = TableDDLAccessPreference.isIncluded
+                let statement = try await loader.perform { driver in
                     try await TableDDLComposer.fetchDDL(
-                        for: table, using: driver, includesDependencies: true, schema: schema
+                        for: table, using: driver, includesDependencies: true, includesAccess: includesAccess, schema: schema
                     )
                 }
+                // The setting changed while this read ran: read it again under the new one.
+                guard includesAccess == TableDDLAccessPreference.isIncluded else {
+                    await fetch(.ddl)
+                    return
+                }
+                ddlStatement = statement
+            case .privileges:
+                let table = tableName
+                let schema = scope.schema
+                tableAccess = try await loader.perform { driver in
+                    try await driver.fetchTableAccess(table: table, schema: schema)
+                } ?? PluginTableAccessInfo(owner: nil, privileges: [])
             }
             loadState.markFetched(item)
         } catch {
@@ -109,13 +125,32 @@ internal extension StructureEditingSession {
         }
     }
 
+    // View > Include Owner and Privileges changed: a DDL already read is read again, the old text shown until the new
+    // one lands. Off screen it is only marked, and the next time DDL shows reads it.
+    func reloadDDL() {
+        loadState.markStale(.ddl)
+        guard pane == .ddl, loadState.hasData(.ddl) else { return }
+        Task { await loadPaneIfNeeded(.ddl) }
+    }
+
+    func showInUsersAndRoles(_ principal: PluginPrincipalRef) {
+        coordinator?.showInUsersAndRoles(
+            principal,
+            scope: .table(database: databaseName, schema: schemaName, table: tableName)
+        )
+    }
+
+    var offersUsersAndRoles: Bool {
+        DatabaseManager.shared.driver(for: connection.id)?.plugin?.capabilities.contains(.userManagement) == true
+    }
+
     func retry(_ item: StructureLoadState.Item) {
         Task {
             switch item {
             case .columns, .indexes, .foreignKeys, .checkConstraints:
                 await fetchDefinitionsNeedingFetch()
                 adoptIfCurrent()
-            case .triggers, .ddl:
+            case .triggers, .ddl, .privileges:
                 await fetch(item)
             }
         }

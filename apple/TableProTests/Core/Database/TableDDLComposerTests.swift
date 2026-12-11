@@ -5,6 +5,7 @@
 
 import Foundation
 @testable import TablePro
+import TableProPluginKit
 import Testing
 
 struct TableDDLComposerTests {
@@ -161,5 +162,70 @@ struct TableDDLComposerTests {
 
         #expect(composed == TableDDLComposer.compose(tableDDL: tableDDL, indexDDL: [index], commentDDL: [comment]))
         #expect(!composed.contains("GO"))
+    }
+
+    @Test("The owner follows the CREATE, the foreign keys follow the indexes and the grants come last, as pg_dump orders them")
+    func accessPiecesFollowPgDumpOrder() throws {
+        let composed = TableDDLComposer.compose(
+            tableDDL: tableDDL,
+            indexDDL: [index],
+            commentDDL: [comment],
+            preamble: "CREATE TYPE \"app\".\"mood\" AS ENUM ('ok');\n",
+            ownershipDDL: ["ALTER TABLE \"app\".\"orders\" OWNER TO \"alice\""],
+            trailingDDL: ["ALTER TABLE ONLY \"app\".\"orders\" ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES app.p(id)"],
+            privilegeDDL: ["GRANT SELECT ON TABLE \"app\".\"orders\" TO \"bob\""]
+        )
+        let order = try ["CREATE TYPE", "CREATE TABLE", "OWNER TO", "COMMENT ON", "CREATE INDEX", "ADD CONSTRAINT fk", "GRANT SELECT"]
+            .map { try offset(of: $0, in: composed) }
+        #expect(order == order.sorted())
+        #expect(composed.hasSuffix("TO \"bob\";"))
+    }
+
+    @Test("Owner and grants come only when asked for; the standalone pieces replace the dependency preamble")
+    @MainActor
+    func fetchedDDLCarriesAccessOnlyWhenAsked() async throws {
+        let stub = AccessStubDriver()
+        stub.tableDDL["orders"] = "CREATE TABLE \"app\".\"orders\" (id integer)"
+        let adapter = PluginDriverAdapter(connection: TestFixtures.makeConnection(type: .postgresql), pluginDriver: stub)
+
+        let clean = try await TableDDLComposer.fetchDDL(for: "orders", using: adapter, includesDependencies: true, schema: "app")
+        #expect(!clean.contains("OWNER TO"))
+        #expect(!clean.contains("GRANT"))
+        #expect(clean.hasPrefix("CREATE SEQUENCE \"app\".\"s\";"))
+        #expect(clean.contains("ADD CONSTRAINT fk"))
+
+        let full = try await TableDDLComposer.fetchDDL(
+            for: "orders", using: adapter, includesDependencies: true, includesAccess: true, schema: "app"
+        )
+        #expect(try offset(of: "OWNER TO", in: full) < offset(of: "ADD CONSTRAINT fk", in: full))
+        #expect(full.hasSuffix("GRANT SELECT ON TABLE \"app\".\"orders\" TO PUBLIC;"))
+
+        let forTools = try await TableDDLComposer.fetchDDL(for: "orders", using: adapter, includesDependencies: false, schema: "app")
+        #expect(!forTools.contains("CREATE SEQUENCE"))
+        #expect(forTools.contains("ADD CONSTRAINT fk"))
+    }
+}
+
+private final class AccessStubDriver: PluginDriverStub, PluginTableAccess, @unchecked Sendable {
+    var tableDDL: [String: String] = [:]
+
+    func fetchTableDDL(table: String, schema: String?) async throws -> String { tableDDL[table] ?? "" }
+
+    func fetchStandaloneTableDDL(table: String, schema: String?) async throws -> PluginStandaloneTableDDL? {
+        PluginStandaloneTableDDL(
+            before: ["CREATE SEQUENCE \"app\".\"s\";"],
+            after: ["ALTER TABLE ONLY \"app\".\"orders\" ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES \"app\".\"p\"(id);"]
+        )
+    }
+
+    func fetchTableAccess(table: String, schema: String?) async throws -> PluginTableAccessInfo {
+        PluginTableAccessInfo(owner: "alice", privileges: [])
+    }
+
+    func fetchTableAccessDDL(table: String, schema: String?) async throws -> PluginTableAccessDDL {
+        PluginTableAccessDDL(
+            ownership: ["ALTER TABLE \"app\".\"orders\" OWNER TO \"alice\";"],
+            privileges: ["GRANT SELECT ON TABLE \"app\".\"orders\" TO PUBLIC;"]
+        )
     }
 }

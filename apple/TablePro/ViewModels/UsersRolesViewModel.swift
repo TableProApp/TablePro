@@ -266,6 +266,7 @@ final class UsersRolesViewModel: ObservableObject {
                 await loadGrants(for: selection)
             }
             restoreScopePresentation()
+            revealRequestedPrincipal()
         } catch {
             loadError = error.localizedDescription
             Self.logger.error("Failed to load principals: \(error.localizedDescription)")
@@ -288,6 +289,23 @@ final class UsersRolesViewModel: ObservableObject {
         } catch {
             grantsError = error.localizedDescription
             Self.logger.error("Failed to load grants: \(error.localizedDescription)")
+        }
+    }
+
+    // Show in Users & Roles, once the list is in: the role selected, and the object it came from listed and selected
+    // in the outline, so its checklist is the one on screen.
+    func revealRequestedPrincipal() {
+        guard hasLoadedSnapshot, let request = UsersRolesRevealRequests.shared.take(connectionId: connectionId),
+              changeManager.principals.contains(where: { $0.ref == request.principal }) else { return }
+        principalFilter = ""
+        selectedRefs = [request.principal]
+        selection = request.principal
+        detailSegment = .privileges
+        guard let scope = request.scope else { return }
+        selectedScopes = [scope]
+        if capabilities.scopeSearch, case let .table(_, _, table) = scope {
+            scopeFilter = table
+            searchScopes()
         }
     }
 

@@ -4,49 +4,43 @@
 //
 
 import Foundation
+import TableProPluginKit
 import TableProSQLGrammar
 import TableProSQLQuoting
 
-/// Joins a relation's `CREATE` statement to the statements that stand outside it.
-///
-/// A driver answers `fetchTableDDL` with the relation alone, `fetchCommentDDL` with its comments and
-/// `fetchIndexDDL` with the indexes that statement does not declare, because a dump replays them in
-/// different phases: the table and its comments before its rows, the indexes after. Anything showing
-/// one table's whole definition at once, Copy DDL and the MCP schema tools among them, puts the
-/// pieces back together here rather than each spelling out its own separator.
+// Joins a relation's CREATE to the statements a dump runs in other phases (comments before the rows, indexes after),
+// so everything that shows one table whole, Copy DDL and the MCP schema tools among them, writes it one way.
 internal enum TableDDLComposer {
-    /// The comments keep the dump's own placement, between the table and its indexes, so the text
-    /// Show DDL and Copy DDL hand over is the text a restore runs.
-    ///
-    /// An engine whose client ends a batch at a `GO` line gets one after every statement once more
-    /// than one is written. SQL Server reads everything after a `CREATE VIEW` in its batch as part of
-    /// the view, so an indexed view's `CREATE INDEX` written after a `;` failed with Msg 156.
+    // A restore runs this text as is. An engine whose client ends a batch at a GO line gets one after every
+    // statement: SQL Server reads everything after a CREATE VIEW in its batch as part of the view (Msg 156).
     internal static func compose(
         tableDDL: String,
         indexDDL: [String],
         commentDDL: [String] = [],
         preamble: String = "",
+        ownershipDDL: [String] = [],
+        trailingDDL: [String] = [],
+        privilegeDDL: [String] = [],
         databaseType: DatabaseType? = nil
     ) -> String {
-        let comments = terminated(commentDDL)
-        let indexes = terminated(indexDDL)
+        // pg_dump's order: the owner right after the CREATE, the grants last.
+        let blocks = [ownershipDDL, commentDDL, indexDDL, trailingDDL, privilegeDDL].map(terminated)
+        let hasMore = blocks.contains { !$0.isEmpty }
 
-        if let databaseType, databaseType.lexicalGrammar.contains(.batchSeparatorLines),
-           !comments.isEmpty || !indexes.isEmpty {
+        if let databaseType, databaseType.lexicalGrammar.contains(.batchSeparatorLines), hasMore {
             let script = SQLScriptText(databaseType: databaseType)
-            let blocks = [[tableDDL], comments, indexes].filter { !$0.isEmpty }.map(script.script)
-            let composed = blocks.joined(separator: "\n\n")
+            let composed = ([[tableDDL]] + blocks).filter { !$0.isEmpty }.map(script.script).joined(separator: "\n\n")
             return preamble.isEmpty ? composed : "\(preamble)\n\(composed)"
         }
 
         var composed = preamble.isEmpty ? tableDDL : "\(preamble)\n\(tableDDL)"
-        guard !comments.isEmpty || !indexes.isEmpty else { return composed }
+        guard hasMore else { return composed }
         if let databaseType {
             composed = SQLScriptText(databaseType: databaseType).endedBySemicolon(composed)
         } else if !composed.hasSuffix(";") {
             composed += ";"
         }
-        for block in [comments, indexes] where !block.isEmpty {
+        for block in blocks where !block.isEmpty {
             composed += "\n\n" + block.joined(separator: "\n")
         }
         return composed
@@ -61,21 +55,37 @@ internal enum TableDDLComposer {
 
     // The Structure tab, Show DDL and Copy DDL all read here, so they never disagree about one object.
     // Every piece takes the same schema: one container's CREATE TABLE with another's indexes is no real table.
+    // `includesAccess` adds the owner and the grants (View > Include Owner and Privileges).
     internal static func fetchDDL(
         for table: String,
         using driver: DatabaseDriver,
         includesDependencies: Bool,
+        includesAccess: Bool = false,
         schema: String?
     ) async throws -> String {
-        let preamble = includesDependencies ? try await dependencyPreamble(for: table, schema: schema, using: driver) : ""
+        let standalone = includesDependencies
+            ? try await driver.fetchStandaloneTableDDL(table: table, schema: schema)
+            : (try? await driver.fetchStandaloneTableDDL(table: table, schema: schema)) ?? nil
+        let preamble: String
+        if !includesDependencies {
+            preamble = ""
+        } else if let standalone {
+            preamble = standalone.before.isEmpty ? "" : terminated(standalone.before).joined(separator: "\n\n") + "\n"
+        } else {
+            preamble = try await dependencyPreamble(for: table, schema: schema, using: driver)
+        }
         let baseDDL = try await driver.fetchTableDDL(table: table, schema: schema)
         let indexDDL = (try? await driver.fetchIndexDDL(table: table, schema: schema)) ?? []
         let commentDDL = (try? await driver.fetchCommentDDL(table: table, schema: schema)) ?? []
+        let access = includesAccess ? (try? await driver.fetchTableAccessDDL(table: table, schema: schema)) ?? nil : nil
         return compose(
             tableDDL: baseDDL,
             indexDDL: indexDDL,
             commentDDL: commentDDL,
             preamble: preamble,
+            ownershipDDL: access?.ownership ?? [],
+            trailingDDL: standalone?.after ?? [],
+            privilegeDDL: access?.privileges ?? [],
             databaseType: driver.connection.type
         )
     }

@@ -190,10 +190,11 @@ struct TriggerListGridTests {
         #expect(grid.model.rows.rows.compactMap { $0.values.first?.asText } == ["trg_a", "trg_c", "trg_b"])
     }
 
-    @Test("Edit and Delete act on one trigger and have none while several are selected")
+    @Test("Edit and Delete act on one selected trigger and have none while none or several are selected")
     func actionTargetIsSingle() {
         let state = TriggerInspectorState()
-        #expect(state.actionTarget(triggers)?.name == "trg_a")
+        #expect(state.actionTarget(triggers) == nil)
+        #expect(state.selectedTrigger(triggers) == nil)
 
         state.select([triggers[2].id])
         #expect(state.actionTarget(triggers)?.name == "trg_c")
@@ -201,6 +202,28 @@ struct TriggerListGridTests {
         state.select([triggers[0].id, triggers[2].id])
         #expect(state.actionTarget(triggers) == nil)
         #expect(state.selectedTrigger(triggers)?.name == "trg_b")
+    }
+
+    @Test("A filter that hides the selected trigger leaves Edit, Delete and the definition with no trigger")
+    func filterHidingTheSelectionLeavesNoTarget() {
+        let state = TriggerInspectorState()
+        state.select([triggers[0].id])
+        #expect(state.actionTarget(triggers)?.id == triggers[0].id)
+
+        state.searchText = "zzz_no_match"
+        #expect(state.actionTarget(triggers) == nil)
+        #expect(state.selectedTrigger(triggers) == nil)
+    }
+
+    @Test("Filtering keeps each trigger's number from the unfiltered list")
+    func filteredTriggersKeepTheirNumbers() {
+        let state = TriggerInspectorState()
+        let all = state.rowNumbers(triggers)
+        let last = state.displayed(triggers).last!
+        state.searchText = last.name
+        #expect(state.displayed(triggers).map(\.id) == [last.id])
+        #expect(state.rowNumbers(triggers)[last.id] == triggers.count)
+        #expect(all[last.id] == triggers.count)
     }
 
     @Test("A refresh keeps the selected triggers that remain and falls back to the first otherwise")

@@ -89,7 +89,7 @@ extension DataGridViewController {
     func valueWindowSubtitle(for cell: DataGridEditCell) -> String? {
         SecondaryWindowShell.locationSubtitle(
             table: ValueEditOrigin.tableName(of: model.configuration.recordTable),
-            row: (model.dataSource?.gridRowNumberOffset ?? 0) + cell.coord.row + 1
+            row: model.rowNumber(atDisplayRow: cell.coord.row) ?? cell.coord.row + 1
         )
     }
 

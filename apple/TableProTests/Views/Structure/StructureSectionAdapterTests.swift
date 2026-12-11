@@ -54,6 +54,25 @@ struct StructureSectionAdapterTests {
         return manager
     }
 
+    @Test("Columns: the Filter field and a sort keep each column's number, its place in the table")
+    func filteredColumnsKeepTheirNumbers() {
+        let editor = makeEditor(manager: columns(named: ["id", "name", "email", "created_at"]))
+        let adapter = editor.adapter(for: .columns)
+        let model = adapter.model
+
+        editor.searchText = "created"
+
+        #expect(model.rowCount == 1)
+        #expect(model.rowNumber(atDisplayRow: 0) == 4)
+        #expect(model.rowNumberCeiling == 4)
+
+        editor.searchText = ""
+        adapter.sortDidChange(SortState(
+            columns: [SortColumn(columnIndex: 0, direction: .descending, columnName: "Name")], source: .user
+        ))
+        #expect((0..<4).compactMap { model.rowNumber(atDisplayRow: $0) } == [2, 1, 3, 4])
+    }
+
     @Test("Columns: Add Row appends a placeholder column")
     func columnsAddsColumn() {
         let editor = makeEditor()

@@ -69,6 +69,11 @@ enum ViewMenuBuilder {
             ),
             // A focused data grid answers this itself; the window answers for the selected tab's grid otherwise.
             MenuItemFactory.item(String(localized: "Wrap Text"), action: #selector(MainSplitViewController.toggleWrapText(_:))),
+            // Checked while a table's DDL carries its OWNER TO and GRANT statements, as pg_dump writes them.
+            MenuItemFactory.item(
+                String(localized: "Include Owner and Privileges"),
+                action: #selector(MainSplitViewController.toggleTableDDLAccess(_:))
+            ),
             changesLayoutSubmenu()
         ]
         return MenuItemFactory.menu(title, items: panes + content + sidebarItems() + windowItems())

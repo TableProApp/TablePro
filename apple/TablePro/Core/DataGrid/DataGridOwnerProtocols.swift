@@ -50,6 +50,11 @@ protocol DataGridDataSource: AnyObject {
     var gridRows: TableRows { get }
     var gridChangeState: AnyChangeManager { get }
     var gridRowNumberOffset: Int { get }
+    // A row's gutter number when the owner filters or sorts before the grid, so a filter never renumbers it. Nil
+    // numbers it by its place in gridRows.
+    func gridRowNumber(of rowID: RowID) -> Int?
+    // The largest number gridRowNumber gives, which sizes the gutter.
+    var gridRowNumberCeiling: Int? { get }
     var gridHighlightRules: [HighlightRule] { get }
     // The rows are one page of more, so Find counts what this page holds.
     var gridHasUnloadedRows: Bool { get }
@@ -64,6 +69,8 @@ protocol DataGridDataSource: AnyObject {
 
 extension DataGridDataSource {
     var gridRowNumberOffset: Int { 0 }
+    func gridRowNumber(of rowID: RowID) -> Int? { nil }
+    var gridRowNumberCeiling: Int? { nil }
     var gridHighlightRules: [HighlightRule] { [] }
     var gridHasUnloadedRows: Bool { false }
     func gridVisualState(for rowID: RowID) -> RowVisualState? { nil }

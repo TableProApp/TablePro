@@ -286,7 +286,10 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         for (table, rows) in columns {
             let definitions = rows.compactMap { $0.first?.asText }
             guard !definitions.isEmpty else { continue }
-            let shape = PostgreSQLTableDDL.Shape(isUnlogged: rows.first?[safe: 1]?.asText == "u")
+            let shape = PostgreSQLTableDDL.Shape(
+                isUnlogged: rows.first?[safe: 1]?.asText == "u",
+                storageParameters: rows.first?[safe: 2]?.asText?.nilIfEmpty
+            )
             scripts[table] = PostgreSQLTableDDL.script(
                 name: PostgreSQLObjectQueries.qualifiedName(schema: resolvedSchema, name: table),
                 definitions: definitions + (constraints[table] ?? []).compactMap { $0.first?.asText },
@@ -301,15 +304,27 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
 
     func fetchAllIndexDDL(schema: String?) async throws -> [String: [String]] {
         let resolvedSchema = schema ?? currentSchema
+        async let checkRows = rowsByRelation(PostgreSQLSchemaQueries.notValidChecksQuery(
+            schema: resolvedSchema, table: nil, capabilities: capabilities
+        ))
+        async let postDataRows = rowsByRelation(PostgreSQLTableDDL.postDataQuery(
+            schema: resolvedSchema, table: nil, capabilities: capabilities
+        ))
         let grouped = try await rowsByRelation(PostgreSQLIndexQueries.schemaStandaloneIndexQuery(schema: resolvedSchema))
         var invalid = 0
-        let statements = grouped.mapValues { rows in
+        var statements = grouped.mapValues { rows in
             let indexes = PostgreSQLIndexQueries.standaloneIndexes(rows: rows)
             invalid += indexes.invalidNames.count
             return indexes.definitions.map(PostgreSQLTableDDL.indexCoveringPartitions)
         }
         if invalid > 0 {
             Self.logger.info("Left out \(invalid) invalid index(es) across the schema")
+        }
+        let (checks, postData) = try await (checkRows, postDataRows)
+        for grouped in [checks, postData] {
+            for (relation, rows) in grouped {
+                statements[relation, default: []] += rows.compactMap { $0.first?.asText }
+            }
         }
         return statements
     }
@@ -756,10 +771,39 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         return PostgreSQLViewDefinition.statement(name: view, schema: resolvedSchema, row: catalogRow)
     }
 
-    // `pg_get_indexdef` is what pg_dump emits, and it qualifies the table whatever the path holds.
+    // `pg_get_indexdef` is what pg_dump emits, and it qualifies the table whatever the path holds. A NOT VALID check,
+    // row-level security, rules and the rest of pg_dump's post-data follow: a dump runs these after the rows.
     func fetchIndexDDL(table: String, schema: String?) async throws -> [String] {
-        try await fetchStandaloneIndexes(table: table, schema: schema ?? currentSchema).definitions
+        let resolvedSchema = schema ?? currentSchema
+        async let checks = rows(PostgreSQLSchemaQueries.notValidChecksQuery(
+            schema: resolvedSchema, table: table, capabilities: capabilities
+        ))
+        async let postData = rows(PostgreSQLTableDDL.postDataQuery(
+            schema: resolvedSchema, table: table, capabilities: capabilities
+        ))
+        let indexes = try await fetchStandaloneIndexes(table: table, schema: resolvedSchema).definitions
             .map(PostgreSQLTableDDL.indexCoveringPartitions)
+        return indexes + (try await checks + postData).compactMap { $0.first?.asText }
+    }
+
+    // One table's DDL shown on its own: the enum types and sequences it reads created first, each under its schema,
+    // and after it its foreign keys and each serial's OWNED BY, which a dump writes after every table's rows.
+    func fetchStandaloneTableDDL(table: String, schema: String?) async throws -> PluginStandaloneTableDDL {
+        let resolvedSchema = schema ?? currentSchema
+        async let enumRows = rows(PostgreSQLSchemaQueries.qualifiedDependentEnumTypes(schema: resolvedSchema, table: table))
+        async let foreignKeyRows = rows(PostgreSQLTableDDL.foreignKeyStatementsQuery(schema: resolvedSchema, table: table))
+        async let foreignKeyCommentRows = rows(PostgreSQLTableDDL.foreignKeyCommentsQuery(schema: resolvedSchema, table: table))
+        let sequences = try await sequenceDefinitions(schema: resolvedSchema, dependentOnTable: table)
+        let types = try await enumRows.compactMap { row -> String? in
+            guard let name = row[safe: 0]?.asText, let labels = row[safe: 1]?.asText else { return nil }
+            let quoted = PostgreSQLTextArray.values(labels).map(PostgreSQLObjectQueries.quoteLiteral)
+            return "CREATE TYPE \(name) AS ENUM (\(quoted.joined(separator: ", ")));"
+        }
+        let foreignKeys = try await (foreignKeyRows + foreignKeyCommentRows).compactMap { $0.first?.asText }
+        return PluginStandaloneTableDDL(
+            before: types + sequences.map { $0.standaloneDDL(schema: resolvedSchema) },
+            after: foreignKeys + sequences.compactMap { $0.ownedByStatement(schema: resolvedSchema) }
+        )
     }
 
     func fetchStandaloneIndexes(table: String, schema: String) async throws -> PostgreSQLStandaloneIndexes {

@@ -130,6 +130,21 @@ final class DataGridModel: ObservableObject {
         order.displayIndex(of: rowID, in: rows)
     }
 
+    // The row number the gutter, VoiceOver and a value window show: the number the row has with no filter, page
+    // offset included, so a value filter hides rows and never renumbers them.
+    func rowNumber(atDisplayRow displayIndex: Int) -> Int? {
+        let rows = rows
+        guard let id = order.rowID(at: displayIndex, in: rows) else { return nil }
+        if let number = dataSource?.gridRowNumber(of: id) { return number }
+        let offset = dataSource?.gridRowNumberOffset ?? 0
+        guard order.isFiltered else { return offset + displayIndex + 1 }
+        return rows.index(of: id).map { offset + $0 + 1 }
+    }
+
+    var rowNumberCeiling: Int {
+        dataSource?.gridRowNumberCeiling ?? (dataSource?.gridRowNumberOffset ?? 0) + rows.count
+    }
+
     func reloadRows() {
         let current = rows
         prefetchSchemas(in: current, storageRows: nil, retryingFailures: true)

@@ -50,7 +50,7 @@ extension PostgreSQLPluginDriver: PluginPrincipalManagement {
             serverPrivileges: [],
             databasePrivileges: PostgreSQLPrincipalQueries.databasePrivileges,
             schemaPrivileges: PostgreSQLPrincipalQueries.schemaPrivileges,
-            tablePrivileges: PostgreSQLPrincipalQueries.tablePrivileges,
+            tablePrivileges: PostgreSQLPrincipalQueries.tablePrivileges(capabilities: versionedCapabilities),
             columnPrivileges: PostgreSQLPrincipalQueries.columnPrivileges,
             supportsDynamicPrivileges: false
         )

@@ -398,6 +398,13 @@ extension StructureSectionAdapter: DataGridDataSource {
     var gridRows: TableRows { snapshot.rows }
     var gridChangeState: AnyChangeManager { changeState }
 
+    // A definition's place in the table, so the Filter field, a sort or a value filter never renumbers it.
+    func gridRowNumber(of rowID: RowID) -> Int? {
+        snapshot.rows.index(of: rowID).flatMap(provider.sourceIndex(atDisplay:)).map { $0 + 1 }
+    }
+
+    var gridRowNumberCeiling: Int? { rowCount }
+
     func gridVisualState(for rowID: RowID) -> RowVisualState? {
         snapshot.state(for: rowID)
     }

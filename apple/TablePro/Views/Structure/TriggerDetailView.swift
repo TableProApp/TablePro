@@ -21,16 +21,21 @@ final class TriggerInspectorState: ObservableObject {
         return TriggerListColumns.sorted(filtered, by: sortState)
     }
 
+    // Only a trigger both shown and selected: a filter can hide the selection, and the first row shown was never
+    // picked.
     func selectedTrigger(_ triggers: [TriggerInfo]) -> TriggerInfo? {
-        let list = displayed(triggers)
-        return list.first { selectedIDs.contains($0.id) } ?? list.first
+        displayed(triggers).first { selectedIDs.contains($0.id) }
     }
 
     func actionTarget(_ triggers: [TriggerInfo]) -> TriggerInfo? {
-        let list = displayed(triggers)
-        let selected = list.filter { selectedIDs.contains($0.id) }
-        guard selected.count <= 1 else { return nil }
-        return selected.first ?? list.first
+        let selected = displayed(triggers).filter { selectedIDs.contains($0.id) }
+        return selected.count == 1 ? selected.first : nil
+    }
+
+    // A trigger's number is its place in the sorted list before the filter, so typing in Filter never renumbers.
+    func rowNumbers(_ triggers: [TriggerInfo]) -> [TriggerInfo.ID: Int] {
+        let sorted = TriggerListColumns.sorted(triggers, by: sortState)
+        return Dictionary(sorted.enumerated().map { ($1.id, $0 + 1) }, uniquingKeysWith: { first, _ in first })
     }
 
     func select(_ ids: Set<TriggerInfo.ID>) {
@@ -454,13 +459,15 @@ internal struct TriggerListPane: View {
         let showsEnabled = showsEnabled
         let inspector = state
         let changes = changes
+        let numbers = inspector.rowNumbers(triggers)
         let rows = inspector.displayed(triggers).map { trigger in
             StructureListRow(
                 id: trigger.id,
                 values: TriggerListColumns.values(for: trigger, showsEnabled: showsEnabled),
                 spokenValues: TriggerListColumns.spokenValues(for: trigger, showsEnabled: showsEnabled),
                 checks: TriggerListColumns.checks(for: trigger, showsEnabled: showsEnabled),
-                change: changes[trigger.id]
+                change: changes[trigger.id],
+                number: numbers[trigger.id]
             )
         }
         return StructureListGrid(
@@ -474,7 +481,8 @@ internal struct TriggerListPane: View {
             select: { inspector.select($0) },
             sortState: $state.sortState,
             checkboxColumns: showsEnabled ? [TriggerListColumns.enabledColumn] : [],
-            open: onOpen
+            open: onOpen,
+            rowNumberCeiling: triggers.count
         )
     }
 }

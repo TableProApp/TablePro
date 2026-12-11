@@ -300,6 +300,10 @@ extension MainSplitViewController {
         commandActions?.showUsersAndRoles()
     }
 
+    @objc func showPrivilegeGranteeInUsersAndRoles(_ sender: Any?) {
+        commandActions?.showPrivilegeGranteeInUsersAndRoles()
+    }
+
     @objc func showQueryInsights(_ sender: Any?) {
         commandActions?.showQueryInsights()
     }

@@ -79755,6 +79755,9 @@
     "Couldn't Read the Parts" : {
 
     },
+    "Couldn't Read the Privileges" : {
+
+    },
     "Couldn't read the referenced table" : {
       "localizations" : {
         "fr" : {
@@ -123309,6 +123312,9 @@
         }
       }
     },
+    "Granted By" : {
+
+    },
     "Granted by another role" : {
       "localizations" : {
         "fr" : {
@@ -123358,6 +123364,9 @@
           }
         }
       }
+    },
+    "Grantee" : {
+
     },
     "Grants, row-level security policies, publications, extended statistics, partitioning and table inheritance are not carried over." : {
       "extractionState" : "manual",
@@ -130875,6 +130884,9 @@
           }
         }
       }
+    },
+    "Include Owner and Privileges" : {
+
     },
     "Include passwords" : {
       "localizations" : {
@@ -146922,6 +146934,9 @@
           }
         }
       }
+    },
+    "Loading privileges" : {
+
     },
     "Loading rows…" : {
       "localizations" : {
@@ -166433,6 +166448,9 @@
           }
         }
       }
+    },
+    "No role holds a privilege on this table." : {
+
     },
     "No Roles" : {
       "localizations" : {
@@ -229251,6 +229269,9 @@
         }
       }
     },
+    "Show in Users & Roles" : {
+
+    },
     "Show Inspector" : {
       "localizations" : {
         "fr" : {
@@ -266086,6 +266107,10 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "The rebuilt table belongs to the role that runs this script. Grants, row-level security policies, rules, storage parameters, the replica identity, publications, extended statistics, partitioning and table inheritance are not carried over." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "The redirect address is not a local callback, so pairing was refused." : {
       "localizations" : {
         "fr" : {
@@ -300135,6 +300160,9 @@
           }
         }
       }
+    },
+    "With Grant Option" : {
+
     },
     "WITH GRANT OPTION" : {
       "localizations" : {

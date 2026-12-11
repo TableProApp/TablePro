@@ -16,6 +16,7 @@ struct StructureServerSupport: Equatable, Sendable {
     let checkConstraintRefusal: String?
 
     let offersStorageParts: Bool
+    let offersTableAccess: Bool
 
     static let unrestricted = StructureServerSupport(unsupportedColumnFields: [], unsupportedIndexTypes: [])
 
@@ -23,12 +24,14 @@ struct StructureServerSupport: Equatable, Sendable {
         unsupportedColumnFields: Set<StructureColumnField>,
         unsupportedIndexTypes: Set<String>,
         checkConstraintRefusal: String? = nil,
-        offersStorageParts: Bool = false
+        offersStorageParts: Bool = false,
+        offersTableAccess: Bool = false
     ) {
         self.unsupportedColumnFields = unsupportedColumnFields
         self.unsupportedIndexTypes = Set(unsupportedIndexTypes.map { $0.uppercased() })
         self.checkConstraintRefusal = checkConstraintRefusal
         self.offersStorageParts = offersStorageParts
+        self.offersTableAccess = offersTableAccess
     }
 
     init(driver: (any DatabaseDriver)?) {
@@ -40,7 +43,8 @@ struct StructureServerSupport: Equatable, Sendable {
             unsupportedColumnFields: driver.unsupportedStructureColumnFields,
             unsupportedIndexTypes: driver.unsupportedIndexTypes,
             checkConstraintRefusal: driver.checkConstraintRefusal,
-            offersStorageParts: driver.plugin is any PluginStorageParts
+            offersStorageParts: driver.plugin is any PluginStorageParts,
+            offersTableAccess: driver.plugin is any PluginTableAccess
         )
     }
 
