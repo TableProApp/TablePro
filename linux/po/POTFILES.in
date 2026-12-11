@@ -540,7 +540,6 @@ crates/app/src/ui/projects/manage_projects_dialog.rs
 crates/app/src/ui/projects/mod.rs
 crates/app/src/ui/projects/project_menu.rs
 crates/app/src/ui/projects/project_name_dialog.rs
-crates/app/src/ui/quick_open/matching.rs
 crates/app/src/ui/quick_open/mod.rs
 crates/app/src/ui/quick_open/past_source.rs
 crates/app/src/ui/quick_open/past_tests.rs

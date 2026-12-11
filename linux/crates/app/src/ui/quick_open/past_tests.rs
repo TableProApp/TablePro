@@ -1,6 +1,6 @@
 use std::time::{Duration, SystemTime};
 
-use tablepro_storage::query_history::{NewEntry, Outcome};
+use tablepro_storage::query_history::{NewEntry, Outcome, RunDetails, RunSource};
 use tablepro_test_support::{ConnectionScript, FakeReply};
 use uuid::Uuid;
 
@@ -22,7 +22,10 @@ fn entry(connection: Uuid, query: &str, outcome: Outcome) -> NewEntry {
         duration_us: Some(1),
         rows_affected: None,
         outcome,
-        details: Default::default(),
+        details: RunDetails {
+            source: Some(RunSource::Editor),
+            ..RunDetails::default()
+        },
     }
 }
 

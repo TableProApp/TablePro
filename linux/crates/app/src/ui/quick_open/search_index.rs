@@ -1,10 +1,9 @@
+use std::collections::HashMap;
 use std::sync::Arc;
-use tablepro_core::meta::{ObjectInfo, TableRef};
+
+use tablepro_core::meta::{ObjectInfo, ObjectKind, TableRef};
+use tablepro_core::quick_open::{self, QuickOpenItem, QuickOpenKind};
 use uuid::Uuid;
-
-use super::matching;
-
-pub(super) const LISTED: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Identity {
@@ -41,87 +40,59 @@ impl Candidate {
         }
     }
 
-    fn scope(&self) -> &str {
+    fn item(&self) -> QuickOpenItem {
         match self {
-            Self::Table(object) => object.schema.as_deref().unwrap_or_default(),
-            Self::SavedQuery { .. } | Self::PastQuery { .. } => "",
-        }
-    }
-
-    fn source_order(&self) -> u8 {
-        match self {
-            Self::Table(_) => 0,
-            Self::SavedQuery { .. } => 1,
-            Self::PastQuery { .. } => 2,
-        }
-    }
-
-    // Compared only within one source, which `source_order` already split.
-    fn id_order(&self) -> u128 {
-        match self {
-            Self::Table(_) => 0,
-            Self::SavedQuery { id, .. } => id.as_u128(),
-            Self::PastQuery { id, .. } => u128::try_from(*id).unwrap_or_default(),
+            Self::Table(object) => {
+                let schema = object.schema.clone().unwrap_or_default();
+                let kind = match object.kind {
+                    ObjectKind::View | ObjectKind::MaterializedView => QuickOpenKind::View,
+                    _ => QuickOpenKind::Table,
+                };
+                QuickOpenItem {
+                    subtitle: schema.clone(),
+                    location: quick_open::location(None, Some(&schema)),
+                    ..QuickOpenItem::new(format!("object:{schema}.{}", object.name), &object.name, kind)
+                }
+            }
+            Self::SavedQuery { id, name } => {
+                QuickOpenItem::new(format!("savedQuery:{id}"), name, QuickOpenKind::SavedQuery)
+            }
+            Self::PastQuery { id, name, sql } => QuickOpenItem {
+                body: Some(sql.to_string()),
+                ..QuickOpenItem::new(format!("history:{id}"), name, QuickOpenKind::History)
+            },
         }
     }
 }
 
-#[derive(Debug, Default)]
+// The core ranks the rows (core ADR 0095); this keeps what each one opens beside it.
+#[derive(Default)]
 pub(super) struct SearchIndex {
-    entries: Vec<(Candidate, Vec<char>, Vec<char>)>,
+    candidates: Vec<Candidate>,
+    index: quick_open::SearchIndex,
 }
 
 impl SearchIndex {
     pub(super) fn new(objects: &[ObjectInfo], queries: Vec<Candidate>) -> Self {
-        let candidates = objects
+        let candidates: Vec<Candidate> = objects
             .iter()
             .filter(|object| object.kind.is_browsable())
             .cloned()
             .map(Candidate::Table)
-            .chain(queries);
-        let mut entries: Vec<_> = candidates
-            .map(|candidate| {
-                let name = matching::normalize(candidate.name());
-                let qualified = if let Candidate::PastQuery { sql, .. } = &candidate {
-                    matching::normalize(sql)
-                } else {
-                    matching::normalize(&if candidate.scope().is_empty() {
-                        candidate.name().to_owned()
-                    } else {
-                        format!("{}.{}", candidate.scope(), candidate.name())
-                    })
-                };
-                (candidate, name, qualified)
-            })
+            .chain(queries)
             .collect();
-        entries.sort_by(|(a, an, _), (b, bn, _)| {
-            an.cmp(bn)
-                .then_with(|| a.source_order().cmp(&b.source_order()))
-                .then_with(|| a.scope().cmp(b.scope()))
-                .then_with(|| a.name().cmp(b.name()))
-                .then_with(|| a.id_order().cmp(&b.id_order()))
-        });
-        Self { entries }
+        let index = quick_open::SearchIndex::new(candidates.iter().map(Candidate::item).collect());
+        Self { candidates, index }
     }
 
     pub(super) fn search(&self, typed: &str) -> Vec<Candidate> {
-        let typed = matching::normalize(typed.trim());
-        let mut found: Vec<_> = self
-            .entries
-            .iter()
-            .filter_map(|(candidate, name, qualified)| {
-                matching::rank(&typed, name)
-                    .into_iter()
-                    .chain(matching::rank(&typed, qualified))
-                    .min()
-                    .map(|rank| (rank, candidate))
-            })
-            .collect();
-        found.sort_by_key(|(rank, _)| *rank);
-        found
-            .into_iter()
-            .take(LISTED)
-            .map(|(_, candidate)| candidate.clone())
+        // Nothing here cancels a search: a newer one only drops this one's answer.
+        let hits = self
+            .index
+            .search(typed, None, &HashMap::new(), &|| false)
+            .unwrap_or_default();
+        hits.into_iter()
+            .filter_map(|hit| self.candidates.get(hit.index).cloned())
             .collect()
     }
 }
@@ -135,6 +106,14 @@ mod tests {
         ObjectInfo::new(Some(schema.to_owned()), name, kind)
     }
 
+    fn names(index: &SearchIndex, text: &str) -> Vec<String> {
+        index
+            .search(text)
+            .into_iter()
+            .map(|candidate| candidate.name().to_owned())
+            .collect()
+    }
+
     #[test]
     fn browsable_objects_share_ranking_and_qualified_names() {
         let index = SearchIndex::new(
@@ -146,16 +125,10 @@ mod tests {
             ],
             vec![],
         );
-        let names = |text| {
-            index
-                .search(text)
-                .into_iter()
-                .map(|c| c.name().to_owned())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(names("ord"), ["order_items", "orders", "orders"]);
-        assert_eq!(names("sales.orders"), ["orders"]);
-        assert!(names("zzz").is_empty());
+        assert_eq!(names(&index, "ord"), ["orders", "orders", "order_items"]);
+        assert_eq!(names(&index, "sales.orders"), ["orders", "order_items"]);
+        assert_eq!(names(&index, "sales.").len(), 2, "a trailing dot lists the schema");
+        assert!(names(&index, "zzz").is_empty());
     }
 
     #[test]
@@ -164,37 +137,12 @@ mod tests {
             .map(|i| object("main", &format!("table_{i:05}"), ObjectKind::Table))
             .collect();
         let index = SearchIndex::new(&objects, vec![]);
-        assert_eq!(index.search("").len(), LISTED);
+        assert_eq!(index.search("").len(), quick_open::MAX_RESULTS);
         assert_eq!(index.search("table_49999")[0].name(), "table_49999");
     }
 
     #[test]
-    fn saved_queries_share_ranking_with_tables_and_have_stable_ties() {
-        let index = SearchIndex::new(
-            &[object("main", "orders", ObjectKind::Table)],
-            vec![
-                Candidate::SavedQuery {
-                    id: Uuid::from_u128(2),
-                    name: "orders".into(),
-                },
-                Candidate::SavedQuery {
-                    id: Uuid::from_u128(1),
-                    name: "orders".into(),
-                },
-                Candidate::SavedQuery {
-                    id: Uuid::from_u128(3),
-                    name: "other".into(),
-                },
-            ],
-        );
-        let found = index.search("ord");
-        assert_eq!(found.len(), 3);
-        assert!(matches!(found[0], Candidate::Table(_)));
-        assert_eq!(found[1].identity(), Identity::Query(QueryId::Saved(Uuid::from_u128(1))));
-        assert_eq!(found[2].identity(), Identity::Query(QueryId::Saved(Uuid::from_u128(2))));
-    }
-    #[test]
-    fn table_saved_and_past_queries_share_the_same_rank_and_source_ties() {
+    fn a_table_outranks_a_saved_query_of_its_name_and_a_past_query_comes_last() {
         let index = SearchIndex::new(
             &[object("main", "orders", ObjectKind::Table)],
             vec![
@@ -213,5 +161,40 @@ mod tests {
         assert!(matches!(found[0], Candidate::Table(_)));
         assert!(matches!(found[1], Candidate::SavedQuery { .. }));
         assert!(matches!(found[2], Candidate::PastQuery { .. }));
+    }
+
+    #[test]
+    fn equal_saved_queries_keep_a_stable_order() {
+        let index = SearchIndex::new(
+            &[],
+            vec![
+                Candidate::SavedQuery {
+                    id: Uuid::from_u128(2),
+                    name: "orders".into(),
+                },
+                Candidate::SavedQuery {
+                    id: Uuid::from_u128(1),
+                    name: "orders".into(),
+                },
+            ],
+        );
+        let first = index.search("ord");
+        let again = index.search("ord");
+        let ids: Vec<Identity> = first.iter().map(Candidate::identity).collect();
+        assert_eq!(ids, again.iter().map(Candidate::identity).collect::<Vec<_>>());
+        assert_eq!(ids.len(), 2);
+    }
+
+    #[test]
+    fn a_past_query_is_found_by_a_word_past_its_name() {
+        let index = SearchIndex::new(
+            &[],
+            vec![Candidate::PastQuery {
+                id: 1,
+                name: "SELECT id".into(),
+                sql: Arc::from("SELECT id\nFROM invoices"),
+            }],
+        );
+        assert_eq!(names(&index, "invoices"), ["SELECT id"]);
     }
 }
