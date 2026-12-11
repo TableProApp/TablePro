@@ -30,13 +30,15 @@ public sealed partial class ShellTests
 
     [Theory]
     [MemberData(nameof(Themes))]
-    public void EveryResultSetOfARunCanBePicked(string theme)
+    public void EveryResultSetOfASelectionCanBePicked(string theme)
     {
         using var app = AppSession.Launch(theme);
 
         app.OpenSampleFromHelp();
         app.FindByName("Track", app.Find("ObjectTree"));
         app.TypeInto("Query 1", TwoSelects);
+        // A selection runs as one run; Run with nothing selected sends a script (ScriptRunTests).
+        app.Chord(() => true, VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_A);
         app.Chord(
             () => app.TryFind("ResultPicker") is { IsOffscreen: false },
             VirtualKeyShort.CONTROL,
@@ -54,7 +56,7 @@ public sealed partial class ShellTests
     // Settings keeps two results per run, so the first two go, the status line says so and the grid shows the newest.
     [Theory]
     [MemberData(nameof(Themes))]
-    public void ARunPastTheResultLimitKeepsTheNewestAndSaysHowManyWent(string theme)
+    public void ASelectionPastTheResultLimitKeepsTheNewestAndSaysHowManyWent(string theme)
     {
         var folder = AppSession.NewDataFolder(theme);
         File.WriteAllText(
@@ -65,6 +67,7 @@ public sealed partial class ShellTests
         app.OpenSampleFromHelp();
         app.FindByName("Track", app.Find("ObjectTree"));
         app.TypeInto("Query 1", "SELECT 1 AS a; SELECT 2 AS b; SELECT 3 AS c; SELECT 4 AS d");
+        app.Chord(() => true, VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_A);
         app.Chord(
             () => AppSession.TextOf(app.Find("QueryStatus"))
                 .EndsWith("2 earlier results were dropped.", StringComparison.Ordinal),

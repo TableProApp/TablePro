@@ -57,6 +57,9 @@ public interface ITabSession
 
     RunGate GateRun(string sql);
 
+    // The batches Run All sends, each read by Safe Mode on its own; offsets count in sql.
+    ScriptPlan PlanScript(string sql);
+
     Range? StatementAt(string sql, int caret);
 
     string? SortedQuery(string sql, IReadOnlyList<string> columns, int column, bool ascending);
@@ -71,6 +74,12 @@ public interface ITabSession
 
     // One column's values of rows a result holds as an IN list in the engine's spelling, for rows no editor holds.
     GridCopy CopyInClause(ResultSet rows, IReadOnlyList<long> places, int column);
+
+    // The table as the server defines it now; null opens a new table in schema, the connection's default when null.
+    Task<ITableDesigner> OpenTableDesignerAsync(TableName? table, string? schema, CancellationToken cancellationToken);
+
+    // The catalog's objects in scope as the object tree reads them, for a foreign key's table to pick from.
+    Task<IReadOnlyList<ObjectEntry>> GetObjectsAsync(ObjectScope scope, CancellationToken cancellationToken);
 
     ValueTask ReleaseAsync();
 }
@@ -176,11 +185,30 @@ public interface ITabEditor : IAsyncDisposable
 
     ITabRun Run(string sql, QueryOptions options, CancellationToken cancellationToken);
 
+    ITabScriptRun RunScript(
+        IReadOnlyList<ScriptBatch> batches,
+        BatchErrorPolicy policy,
+        QueryOptions options,
+        CancellationToken cancellationToken);
+
     // Where an unqualified name resolves now, as the server last said, a typed USE included; null where not followed.
     string? Database { get; }
 
     // Keeps the transaction; an engine that binds the database at connect refuses with driver.unsupported.
     Task UseDatabaseAsync(string database, CancellationToken cancellationToken);
+}
+
+// One Batch event per batch the run reached, then Finished; a ResultSet entry's set is read by its index.
+public interface ITabScriptRun : IDisposable
+{
+    IAsyncEnumerable<ScriptEvent> ReadEventsAsync(CancellationToken cancellationToken);
+
+    ResultSet? GetResultSet(int setIndex);
+
+    // The tab keeps the set no more, so the core lets go of its rows.
+    void ReleaseSet(int setIndex);
+
+    void Cancel();
 }
 
 public interface ITabRun : IDisposable
@@ -269,6 +297,8 @@ public sealed class CoreTabSession : ITabSession
 
     public RunGate GateRun(string sql) => _share.Session.GateRun(sql);
 
+    public ScriptPlan PlanScript(string sql) => _share.Session.PlanScript(sql);
+
     public Range? StatementAt(string sql, int caret) => _share.Session.StatementAt(sql, caret);
 
     public string? SortedQuery(string sql, IReadOnlyList<string> columns, int column, bool ascending) =>
@@ -302,7 +332,36 @@ public sealed class CoreTabSession : ITabSession
     public GridCopy CopyInClause(ResultSet rows, IReadOnlyList<long> places, int column) =>
         _share.Session.CopyResultInClause(rows, places, column);
 
+    public async Task<ITableDesigner> OpenTableDesignerAsync(
+        TableName? table,
+        string? schema,
+        CancellationToken cancellationToken) =>
+        new CoreTableDesigner(
+            await _share.Session.OpenTableDesignerAsync(table, schema, cancellationToken).ConfigureAwait(true));
+
+    public Task<IReadOnlyList<ObjectEntry>> GetObjectsAsync(ObjectScope scope, CancellationToken cancellationToken) =>
+        _share.Session.GetObjectsAsync(scope, cancellationToken);
+
     public ValueTask ReleaseAsync() => _share.ReleaseAsync();
+}
+
+internal sealed class CoreTableDesigner(TableDesigner designer) : ITableDesigner
+{
+    public TableDraft StartingDraft() => designer.StartingDraft();
+
+    public DesignerAbilities Abilities(TableDraft draft) => designer.Abilities(draft);
+
+    public DesignerPlan Plan(TableDraft draft) => designer.Plan(draft);
+
+    public Task<TableSaveOutcome> RunAsync(DesignerPlan plan, bool confirmed, CancellationToken cancellationToken) =>
+        designer.RunAsync(plan, confirmed, cancellationToken);
+
+    public Task<IReadOnlyList<CharacterSet>> CharacterSetsAsync(CancellationToken cancellationToken) =>
+        designer.CharacterSetsAsync(cancellationToken);
+
+    public SyntaxProblem? ExpressionProblem(string text) => designer.ExpressionProblem(text);
+
+    public void Dispose() => designer.Dispose();
 }
 
 internal sealed class CoreTableKeys(TableKeys keys) : ITableKeys
@@ -450,6 +509,13 @@ internal sealed class CoreTabEditor(QueryEditor editor) : ITabEditor
     public ITabRun Run(string sql, QueryOptions options, CancellationToken cancellationToken) =>
         new CoreTabRun(editor.Run(sql, options, cancellationToken));
 
+    public ITabScriptRun RunScript(
+        IReadOnlyList<ScriptBatch> batches,
+        BatchErrorPolicy policy,
+        QueryOptions options,
+        CancellationToken cancellationToken) =>
+        new CoreTabScriptRun(editor.RunScript(batches, policy, options, cancellationToken));
+
     public Task UseDatabaseAsync(string database, CancellationToken cancellationToken) =>
         editor.UseDatabaseAsync(database, cancellationToken);
 
@@ -473,4 +539,18 @@ internal sealed class CoreTabRun(QueryRun run, IDisposable? page = null) : ITabR
         run.Dispose();
         page?.Dispose();
     }
+}
+
+internal sealed class CoreTabScriptRun(ScriptRun run) : ITabScriptRun
+{
+    public IAsyncEnumerable<ScriptEvent> ReadEventsAsync(CancellationToken cancellationToken) =>
+        run.ReadEventsAsync(cancellationToken);
+
+    public ResultSet? GetResultSet(int setIndex) => run.GetResultSet(setIndex);
+
+    public void ReleaseSet(int setIndex) => run.ReleaseSet(setIndex);
+
+    public void Cancel() => run.Cancel();
+
+    public void Dispose() => run.Dispose();
 }

@@ -127,6 +127,14 @@ nonisolated struct PostgreSQLMobileExportCatalog: MobileExportCatalog {
         try await catalog.fetchTableDDL(table: table, schema: schema(databaseName))
     }
 
+    func fetchAllTableInheritance(databaseName: String) async throws -> [String: PluginTableInheritance] {
+        try await catalog.fetchAllTableInheritance(schema: schema(databaseName))
+    }
+
+    func rowSource(of qualifiedName: String, excludingDescendants descendants: [String]?) -> PluginRowSource? {
+        PostgreSQLCatalogExport.rowSource(of: qualifiedName, excludingDescendants: descendants)
+    }
+
     func fetchApproximateRowCount(table: String, databaseName: String) async throws -> Int? {
         try await catalog.fetchApproximateRowCount(table: table, schema: schema(databaseName))
     }

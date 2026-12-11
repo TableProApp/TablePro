@@ -19,11 +19,12 @@ public sealed record CatalogAbilities(
     bool DropDatabaseForce,
     DatabaseFields DatabaseFields,
     bool Keyspaces,
-    bool OnCluster)
+    bool OnCluster,
+    bool CreateTable)
 {
     public static CatalogAbilities None { get; } = new(
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        DatabaseFields.None, false, false);
+        DatabaseFields.None, false, false, false);
 }
 
 // The options a new database takes beside its name.
@@ -251,7 +252,8 @@ internal static class Catalog
                 fields.Tablets,
                 fields.FirstCollection),
             abilities.Keyspaces,
-            abilities.OnCluster);
+            abilities.OnCluster,
+            abilities.CreateTable);
     }
 
     public static NewDatabaseChoices Choices(Native.DatabaseChoicesInfo choices) => new(

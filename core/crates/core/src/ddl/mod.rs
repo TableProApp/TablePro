@@ -47,6 +47,7 @@ mod referential_action;
 mod refusal_reason;
 mod schema_draft;
 mod schema_object_source;
+mod structure_abilities;
 mod table_changes;
 mod table_definition;
 mod table_draft;
@@ -110,6 +111,9 @@ pub use referential_action::ReferentialAction;
 pub use refusal_reason::RefusalReason;
 pub use schema_draft::{DropSchemaOptions, SchemaDraft};
 pub use schema_object_source::{SchemaObjectKind, SchemaObjectSource};
+pub use structure_abilities::{
+    DefaultRefusal, InvalidNextAutoIncrement, StructureAbilities, parse_next_auto_increment,
+};
 pub use table_changes::TableChanges;
 pub use table_definition::TableDefinition;
 pub use table_draft::TableDraft;

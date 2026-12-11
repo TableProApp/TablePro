@@ -162,6 +162,7 @@ final class StubExportCatalog: MobileExportCatalog, @unchecked Sendable {
     let databaseTypeId: String
     var objects: [PluginExportTable] = []
     var customRowsQuery: String?
+    var excludesDescendants = false
     var dropStatements: [String: String] = [:]
     var columns: [String: [PluginColumnInfo]] = [:]
 
@@ -171,6 +172,11 @@ final class StubExportCatalog: MobileExportCatalog, @unchecked Sendable {
 
     func exportObjects(database: String, schema: String?) async throws -> [PluginExportTable] { objects }
     func rowsQuery(for object: PluginExportTable) -> String? { customRowsQuery }
+    func rowSource(of qualifiedName: String, excludingDescendants descendants: [String]?) -> PluginRowSource? {
+        guard excludesDescendants else { return nil }
+        guard let descendants else { return PluginRowSource(from: "ONLY \(qualifiedName)") }
+        return PluginRowSource(from: qualifiedName, condition: "tableoid NOT IN (\(descendants.joined(separator: ", ")))")
+    }
     func quoteIdentifier(_ identifier: String) -> String { SQLQuoting.identifier(identifier) }
     func escapeStringLiteral(_ value: String) -> String { SQLEscaping.ansiStringLiteral(value) }
     func fetchTableDDL(table: String, databaseName: String) async throws -> String { "CREATE TABLE \(table) ()" }

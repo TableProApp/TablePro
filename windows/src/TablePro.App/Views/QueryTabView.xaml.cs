@@ -1032,6 +1032,7 @@ public sealed partial class QueryTabView
         ResultEditBlock.UnknownTransaction => "ResultEditUnknownTransaction",
         ResultEditBlock.OtherDatabase => "ResultEditOtherDatabase",
         ResultEditBlock.ColumnsUnread => "ResultEditColumnsUnread",
+        ResultEditBlock.Script => "ResultEditScript",
         _ => "ResultEditRunAgain",
     });
 

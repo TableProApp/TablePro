@@ -10,8 +10,8 @@ use tablepro_core::filter::FilterSet;
 use tablepro_core::meta::{ObjectInfo, ObjectScope, PagePosition, RowCountEstimate, RowIdentity, TableRef};
 use tablepro_core::sql_syntax::{SortReference, sort_reference, with_order_by};
 use tablepro_core::{
-    ByteLimit, ByteLimitSink, CallOptions, ColumnInfo, DriverError, EditorSessionOptions, LossPhase, ResultEvent,
-    ResultSink, ServerInfo, SinkFlow,
+    ByteLimit, ByteLimitSink, CallOptions, ColumnInfo, DriverError, EditorSession, EditorSessionOptions, LossPhase,
+    ResultEvent, ResultSink, ServerInfo, SinkFlow,
 };
 use tablepro_session::completion::read_catalog;
 use tablepro_session::runtime::{Tasks, catch_panic};
@@ -32,6 +32,7 @@ use crate::row_edits::TableEditor;
 use crate::run::{QueryRun, RunListener, RunOutcome, RunSink, RunState, TransactionStateTag};
 use crate::runtime::on_runtime;
 use crate::safe_mode_gate::{self, RunGate};
+use crate::script::{self, ScriptPlanInfo};
 use crate::statement_at::{self, StatementSpan};
 use crate::structure::{self, TableStructure};
 
@@ -567,6 +568,11 @@ impl DatabaseSession {
         safe_mode_gate::gate(&sql, self.session.grammar(), self.session.safe_mode())
     }
 
+    // The batches Run All sends with `QueryEditor::run_script`, each judged by Safe Mode at the session's level now.
+    pub fn plan_script(&self, sql: String) -> ScriptPlanInfo {
+        script::plan(&sql, self.session.grammar(), self.session.safe_mode())
+    }
+
     // `caret` and the span count UTF-16 units. Split by the grammar `gate_run` and the driver read the text with.
     pub fn statement_at(&self, sql: String, caret: u32) -> Option<StatementSpan> {
         statement_at::statement_at(&sql, caret, self.session.grammar())
@@ -681,23 +687,8 @@ impl DatabaseSession {
         let session = self.session.clone();
         let tasks = self.tasks.clone();
         let cancel = token(cancel);
-        let database = database.filter(|name| !name.is_empty());
         on_runtime(&self.tasks, async move {
-            let options = EditorSessionOptions {
-                database: database.clone(),
-                ..EditorSessionOptions::default()
-            };
-            let editor = session.open_editor_session(options, &cancel).await?;
-            if let Some(database) = database
-                && editor.database().as_deref() != Some(database.as_str())
-                && let Err(error) = editor
-                    .use_database(&database, CallOptions::new(None, cancel.clone()))
-                    .await
-            {
-                // Run elsewhere, the tab's text would make its objects in the wrong database.
-                editor.close().await;
-                return Err(error.into());
-            }
+            let editor = editor_in(&session, database, &cancel).await?;
             Ok(Arc::new(QueryEditor::new(editor, tasks)))
         })
         .await
@@ -1010,6 +1001,31 @@ impl std::fmt::Debug for DatabaseSession {
             .field("session", &self.session)
             .finish_non_exhaustive()
     }
+}
+
+// An editor session in `database`: an engine that binds it at connect opens there, another moves there. Run
+// elsewhere, its statements would make their objects in the wrong database, so a failed move closes it.
+pub(crate) async fn editor_in(
+    session: &Session,
+    database: Option<String>,
+    cancel: &CancellationToken,
+) -> Result<Arc<dyn EditorSession>, CoreError> {
+    let database = database.filter(|name| !name.is_empty());
+    let options = EditorSessionOptions {
+        database: database.clone(),
+        ..EditorSessionOptions::default()
+    };
+    let editor = session.open_editor_session(options, cancel).await?;
+    if let Some(database) = database
+        && editor.database().as_deref() != Some(database.as_str())
+        && let Err(error) = editor
+            .use_database(&database, CallOptions::new(None, cancel.clone()))
+            .await
+    {
+        editor.close().await;
+        return Err(error.into());
+    }
+    Ok(editor)
 }
 
 #[cfg(test)]

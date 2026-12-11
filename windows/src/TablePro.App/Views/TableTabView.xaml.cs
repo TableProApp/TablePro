@@ -20,6 +20,7 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
     private readonly GridRowsClipboard _rows;
     private bool _messagesIsTarget;
     private bool _showsStructure;
+    private bool _structureOnLoad;
     private FilterBar? _filters;
     private StructureView? _structure;
     private DetailsPane? _details;
@@ -159,7 +160,7 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
         {
             if (_showsStructure)
             {
-                return _structure?.TextTarget;
+                return _structure?.TextTarget ?? _structure?.Designer?.TextTarget;
             }
 
             if (_detailsTarget is { IsLoaded: true } detailsField && DetailsHost.Visibility == Visibility.Visible)
@@ -180,11 +181,14 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
 
     internal ResultsPane ResultsView => Results;
 
-    public bool CanSave => _model.CanSave;
+    // While Structure shows a designer, Save, Discard and Preview act on its draft, as macOS routes them.
+    private TableDesign? ShownDesign => _showsStructure ? _structure?.Designer?.Design : null;
 
-    public bool CanDiscard => _model.CanDiscard;
+    public bool CanSave => ShownDesign is { } design ? design.CanSave : _model.CanSave;
 
-    public bool CanPreview => _model.CanPreview;
+    public bool CanDiscard => ShownDesign is { } design ? design.CanDiscard : _model.CanDiscard;
+
+    public bool CanPreview => ShownDesign is { } design ? design.CanPreview : _model.CanPreview;
 
     public bool CanAddRow => _model.CanEdit;
 
@@ -223,8 +227,19 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
         Results.GridView.Focus(FocusState.Programmatic);
     }
 
-    // The workspace's Show structure opens a table here.
-    public void ShowStructure() => ShowView(structure: true);
+    // The workspace's Show structure opens a table here. A tab not shown yet takes it as it loads, since its view bar
+    // starts on Data when it does.
+    public void ShowStructure()
+    {
+        if (IsLoaded)
+        {
+            ShowView(structure: true);
+        }
+        else
+        {
+            _structureOnLoad = true;
+        }
+    }
 
     public void ShowData() => ShowView(structure: false);
 
@@ -250,11 +265,17 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
 
     public Task CloseAsync() => _model.CloseAsync();
 
-    public Task SaveAsync() => _model.SaveAsync();
+    public Task SaveAsync() => ShownDesign is not null && _structure?.Designer is { } designer
+        ? designer.SaveAsync()
+        : _model.SaveAsync();
 
-    public Task DiscardAsync() => _model.DiscardAsync();
+    public Task DiscardAsync() => ShownDesign is not null && _structure?.Designer is { } designer
+        ? designer.DiscardAsync()
+        : _model.DiscardAsync();
 
-    public Task PreviewAsync() => _model.PreviewAsync();
+    public Task PreviewAsync() => ShownDesign is not null && _structure?.Designer is { } designer
+        ? designer.PreviewAsync()
+        : _model.PreviewAsync();
 
     // The open edit is kept first, and the new row's editor opens on the first column the server does not fill.
     public void AddRow()
@@ -392,6 +413,11 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
     Task<SaveBeforeClose> ITableTabView.AskSaveBeforeCloseAsync(string tab, bool offerSave) =>
         RowEditDialogs.AskSaveBeforeCloseAsync(Owner, tab, offerSave);
 
+    Task<SaveBeforeClose> ITableTabView.AskSaveRowsBeforeStructureAsync(string tab) =>
+        DesignDialogs.AskSaveRowsFirstAsync(Owner, tab);
+
+    void ITableTabView.ShowFilterFollowed() => _filters?.ShowApplied();
+
     Task<bool> ITableTabView.ConfirmDeleteAsync(string table, int rows) =>
         RowEditDialogs.ConfirmDeleteAsync(Owner, table, rows);
 
@@ -512,7 +538,13 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
 
     private StructureView CreateStructure()
     {
-        var structure = new StructureView(_model);
+        var structure = new StructureView(_model, () => Owner);
+        // A structure save holds the rows too, so their controls follow its state as the window's commands do.
+        structure.DesignChanged += (_, _) =>
+        {
+            UpdateEditing();
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        };
         StructureHost.Child = structure;
         return structure;
     }
@@ -601,6 +633,12 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
         }
 
         Loaded -= OnFirstLoaded;
+        if (_structureOnLoad)
+        {
+            _structureOnLoad = false;
+            ShowView(structure: true);
+        }
+
         // A restored filter shows in its bar, as one applied here does.
         if (_model.Filter is not null && !ShowsFilter)
         {
@@ -636,9 +674,9 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
         AddRowButton.IsEnabled = CanAddRow;
         DuplicateRowButton.IsEnabled = CanChangeRows;
         DeleteRowsButton.IsEnabled = CanChangeRows;
-        SaveChangesButton.IsEnabled = CanSave;
-        DiscardChangesButton.IsEnabled = CanDiscard;
-        PreviewSqlButton.IsEnabled = CanPreview;
+        SaveChangesButton.IsEnabled = _model.CanSave;
+        DiscardChangesButton.IsEnabled = _model.CanDiscard;
+        PreviewSqlButton.IsEnabled = _model.CanPreview;
     }
 
     private void OnCellEditStarting(object? sender, GridEditStartingEventArgs e)

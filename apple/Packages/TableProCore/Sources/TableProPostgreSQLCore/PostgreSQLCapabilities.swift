@@ -33,6 +33,10 @@ nonisolated public struct PostgreSQLCapabilities: Sendable, Equatable {
     // `pg_extension` and CREATE EXTENSION landed in 9.1.
     public var hasExtensionsCatalog: Bool { serverVersion >= 90_100 }
     public var hasSequencesCatalog: Bool { serverVersion >= 100_000 }
+    // Unlogged sequences landed in 15; before it an identity sequence is logged whatever its table is.
+    public var hasUnloggedSequences: Bool { serverVersion >= 150_000 }
+    // Not-null constraints became pg_constraint rows in 18, each local or inherited.
+    public var hasNotNullConstraints: Bool { serverVersion >= 180_000 }
     public var hasBypassRLS: Bool { serverVersion >= 90_500 }
     public var hasReplicaIdentity: Bool { serverVersion >= 90_400 }
     // Row-level security and pg_policy landed in 9.5, AS RESTRICTIVE in 10.

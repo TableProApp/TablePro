@@ -17,9 +17,77 @@ public abstract record DumpScope
     public sealed record Schema(string Name) : DumpScope;
 }
 
-// What a dump wrote. Omitted counts values with no SQL literal on the engine, written as NULL. Skipped counts objects
-// the catalog could not carry. Unordered counts tables whose foreign keys point at each other.
-public sealed record DumpReport(long Tables, long Rows, long Objects, long Omitted, long Skipped, long Unordered);
+// What a dump wrote. Omitted lists the columns whose values have no SQL literal on the engine, written as NULL. Skipped
+// lists the objects the file leaves out or carries without part of them. Unordered lists the tables whose foreign keys
+// point at each other, written in the order they were listed.
+public sealed record DumpReport(
+    long Tables,
+    long Rows,
+    long Objects,
+    IReadOnlyList<DumpOmitted> Omitted,
+    IReadOnlyList<DumpSkip> Skipped,
+    IReadOnlyList<TableName> Unordered);
+
+public sealed record DumpOmitted(TableName Table, string Column, long Count);
+
+public sealed record DumpSkip(DumpObjectKind Kind, string? Schema, string Name, DumpSkipReason Reason);
+
+public enum DumpObjectKind
+{
+    Schema,
+    Extension,
+    Collation,
+    Type,
+    Sequence,
+    Function,
+    Procedure,
+    Table,
+    Index,
+    Constraint,
+    ForeignKey,
+    SequenceValue,
+    Comment,
+    View,
+    MaterializedView,
+    Trigger,
+    Dictionary,
+
+    // A kind this build does not name.
+    Other,
+}
+
+public enum DumpSkipReason
+{
+    // The server gave no SQL for it.
+    NoDefinition,
+    Encrypted,
+
+    // Its code is a .NET assembly.
+    ClrRoutine,
+
+    // Its code holds a line that is only GO.
+    SplitsApart,
+    HiddenSecret,
+
+    // The dump writes no object of its kind, or a reason this build does not name.
+    NotSupported,
+
+    // In the file without the rows it stores, as a materialized view or a table of no columns.
+    RowsNotCarried,
+
+    // Its rows live on another server, which a load would write to.
+    RemoteRows,
+
+    // Row-level security shows the login only some of its rows, so none are in the file.
+    RowsFiltered,
+    NotReadable,
+
+    // A partition loads with its parent's expression for a generated column whose own differs.
+    ExpressionNotCarried,
+
+    // A system-versioned table loads as an ordinary one with its period times.
+    VersioningNotCarried,
+}
 
 // What a dump has written so far, reported a few times a second while it runs.
 public readonly record struct DumpProgress(long Rows, long TablesDone, long TablesTotal);
@@ -53,10 +121,50 @@ public sealed partial class DatabaseSession
             Mapping.Count(report.Tables),
             Mapping.Count(report.Rows),
             Mapping.Count(report.Objects),
-            Mapping.Count(report.Omitted),
-            Mapping.Count(report.Skipped),
-            Mapping.Count(report.Unordered));
+            [.. report.Omitted.Select(omitted => new DumpOmitted(
+                new TableName(omitted.Table.Schema, omitted.Table.Name), omitted.Column, Mapping.Count(omitted.Count)))],
+            [.. report.Skipped.Select(skipped => new DumpSkip(
+                Kind(skipped.Kind), skipped.Schema, skipped.Name, Reason(skipped.Reason)))],
+            [.. report.Unordered.Select(table => new TableName(table.Schema, table.Name))]);
     }
+
+    private static DumpObjectKind Kind(Native.DumpObjectKindTag kind) => kind switch
+    {
+        Native.DumpObjectKindTag.Schema => DumpObjectKind.Schema,
+        Native.DumpObjectKindTag.Extension => DumpObjectKind.Extension,
+        Native.DumpObjectKindTag.Collation => DumpObjectKind.Collation,
+        Native.DumpObjectKindTag.Type => DumpObjectKind.Type,
+        Native.DumpObjectKindTag.Sequence => DumpObjectKind.Sequence,
+        Native.DumpObjectKindTag.Function => DumpObjectKind.Function,
+        Native.DumpObjectKindTag.Procedure => DumpObjectKind.Procedure,
+        Native.DumpObjectKindTag.Table => DumpObjectKind.Table,
+        Native.DumpObjectKindTag.Index => DumpObjectKind.Index,
+        Native.DumpObjectKindTag.Constraint => DumpObjectKind.Constraint,
+        Native.DumpObjectKindTag.ForeignKey => DumpObjectKind.ForeignKey,
+        Native.DumpObjectKindTag.SequenceValue => DumpObjectKind.SequenceValue,
+        Native.DumpObjectKindTag.Comment => DumpObjectKind.Comment,
+        Native.DumpObjectKindTag.View => DumpObjectKind.View,
+        Native.DumpObjectKindTag.MaterializedView => DumpObjectKind.MaterializedView,
+        Native.DumpObjectKindTag.Trigger => DumpObjectKind.Trigger,
+        Native.DumpObjectKindTag.Dictionary => DumpObjectKind.Dictionary,
+        _ => DumpObjectKind.Other,
+    };
+
+    private static DumpSkipReason Reason(Native.DumpSkipReasonTag reason) => reason switch
+    {
+        Native.DumpSkipReasonTag.NoDefinition => DumpSkipReason.NoDefinition,
+        Native.DumpSkipReasonTag.Encrypted => DumpSkipReason.Encrypted,
+        Native.DumpSkipReasonTag.ClrRoutine => DumpSkipReason.ClrRoutine,
+        Native.DumpSkipReasonTag.SplitsApart => DumpSkipReason.SplitsApart,
+        Native.DumpSkipReasonTag.HiddenSecret => DumpSkipReason.HiddenSecret,
+        Native.DumpSkipReasonTag.RowsNotCarried => DumpSkipReason.RowsNotCarried,
+        Native.DumpSkipReasonTag.RemoteRows => DumpSkipReason.RemoteRows,
+        Native.DumpSkipReasonTag.RowsFiltered => DumpSkipReason.RowsFiltered,
+        Native.DumpSkipReasonTag.NotReadable => DumpSkipReason.NotReadable,
+        Native.DumpSkipReasonTag.ExpressionNotCarried => DumpSkipReason.ExpressionNotCarried,
+        Native.DumpSkipReasonTag.VersioningNotCarried => DumpSkipReason.VersioningNotCarried,
+        _ => DumpSkipReason.NotSupported,
+    };
 
     private static async Task<Native.DumpReportRecord> Reporting(
         Native.DumpProgress counter,

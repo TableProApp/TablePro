@@ -44,6 +44,344 @@ public sealed class TableTabEditingTests
     }
 
     [Fact]
+    public async Task AStructureSaveHasThePendingRowEditsSavedOrDroppedFirst()
+    {
+        var designer = new FakeTableDesigner(new TableDraft(
+            null,
+            "Artist",
+            [
+                new DraftColumn("id", "id", "INTEGER", false, true, false, string.Empty, null, null, null),
+                new DraftColumn("name", "name", "TEXT", true, false, false, string.Empty, null, null, null),
+            ],
+            [],
+            [],
+            null));
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        Assert.Null(_tab.CommitEdit(1, 1, "Accept II"));
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+
+        _view.RowsAnswer = SaveBeforeClose.Cancel;
+        Assert.False(await design.SaveAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(0, designer.Runs);
+        Assert.True(_tab.HasUnsavedChanges);
+
+        _view.RowsAnswer = SaveBeforeClose.DontSave;
+        Assert.True(await design.SaveAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(2, _view.RowsAsked);
+        Assert.Equal(1, designer.Runs);
+        Assert.False(_tab.Edits!.HasChanges);
+    }
+
+    [Fact]
+    public async Task SaveOnCloseSavesTheRowsThenTheStructureWithoutAskingAgain()
+    {
+        var designer = new FakeTableDesigner(new TableDraft(
+            null,
+            "Artist",
+            [
+                new DraftColumn("id", "id", "INTEGER", false, true, false, string.Empty, null, null, null),
+                new DraftColumn("name", "name", "TEXT", true, false, false, string.Empty, null, null, null),
+            ],
+            [],
+            [],
+            null));
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        Assert.Null(_tab.CommitEdit(1, 1, "Accept II"));
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+        _view.CloseAnswer = SaveBeforeClose.Save;
+        Editor.Outcome = () => new RowSaveOutcome.Saved(1);
+        var saving = new Gate();
+        Editor.Saving = saving;
+
+        var closing = _tab.ConfirmCloseAsync(offerSave: true);
+        await saving.Reached;
+        saving.Open();
+        var closed = await closing.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.True(closed);
+        Assert.Single(Editor.Saves);
+        Assert.Equal(1, designer.Runs);
+        Assert.Equal(0, _view.RowsAsked);
+        Assert.Equal(2, _session.Queries.Count);
+    }
+
+    [Fact]
+    public async Task ARefreshOfTheRowsReadsACleanDesignAgainAndLeavesADraftToDiscard()
+    {
+        var designer = new FakeTableDesigner(ArtistDraft());
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+
+        await _tab.RefreshAsync();
+        await _tab.RefreshStaleDesignAsync();
+        Assert.Equal(2, designer.Opens);
+        Assert.False(design.IsStale);
+
+        design.SetColumnName(design.Columns[1], "title");
+        await _tab.RefreshAsync();
+        await _tab.RefreshStaleDesignAsync();
+        Assert.Equal(2, designer.Opens);
+        Assert.Equal("title", design.Columns[1].Current.Name);
+
+        await design.DiscardAsync();
+        Assert.Equal(3, designer.Opens);
+        Assert.Equal("name", design.Columns[1].Current.Name);
+    }
+
+    [Fact]
+    public async Task NothingIsEditedWhileTheTabReadsItsRowsAfterAStructureSave()
+    {
+        var designer = new FakeTableDesigner(ArtistDraft());
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+        var reading = new Gate();
+        _session.PageReading = reading;
+
+        var saving = design.SaveAsync(TestContext.Current.CancellationToken);
+        await reading.Reached;
+        design.SetColumnName(design.Columns[1], "label");
+
+        Assert.False(design.CanEdit);
+        Assert.Equal("title", design.Columns[1].Current.Name);
+        reading.Open();
+        Assert.True(await saving);
+        Assert.True(design.CanEdit);
+    }
+
+    [Fact]
+    public async Task RowsSavedBeforeAStructureChangeAreReadAgainWhenItStops()
+    {
+        var designer = new FakeTableDesigner(ArtistDraft()) { Gate = SaveGate.Confirm };
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        Assert.Null(_tab.CommitEdit(1, 1, "Accept II"));
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView { Confirms = false }));
+        design.SetColumnName(design.Columns[1], "title");
+        _view.RowsAnswer = SaveBeforeClose.Save;
+        Editor.Outcome = () => new RowSaveOutcome.Saved(1);
+
+        Assert.False(await design.SaveAsync(TestContext.Current.CancellationToken));
+
+        Assert.Single(Editor.Saves);
+        Assert.Equal(0, designer.Runs);
+        Assert.Equal(2, _session.Queries.Count);
+    }
+
+    [Fact]
+    public async Task RowsSavedOnCloseAreReadAgainWhenTheStructureSaveFails()
+    {
+        var designer = new FakeTableDesigner(ArtistDraft())
+        {
+            Outcome = new TableSaveOutcome.Failed(new CoreError("driver.server", ["driver.server"], "driver.server", null, null)),
+        };
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        Assert.Null(_tab.CommitEdit(1, 1, "Accept II"));
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+        _view.CloseAnswer = SaveBeforeClose.Save;
+        Editor.Outcome = () => new RowSaveOutcome.Saved(1);
+
+        Assert.False(await _tab.ConfirmCloseAsync(offerSave: true));
+
+        Assert.Single(Editor.Saves);
+        Assert.Equal(1, designer.Runs);
+        Assert.Equal(2, _session.Queries.Count);
+    }
+
+    [Fact]
+    public async Task TheRowsTakeNoEditWhileAStructureSaveRuns()
+    {
+        var running = new TaskCompletionSource<TableSaveOutcome>();
+        var designer = new FakeTableDesigner(ArtistDraft()) { Running = running.Task };
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+
+        var saving = design.SaveAsync(TestContext.Current.CancellationToken);
+
+        Assert.False(_tab.CanEdit);
+        Assert.IsType<EditRefusal.Busy>(_tab.CommitEdit(1, 1, "Accept II"));
+        running.SetResult(TableSaveOutcome.Done.Instance);
+        Assert.True(await saving);
+        Assert.True(_tab.CanEdit);
+    }
+
+    [Fact]
+    public async Task AStructureSaveReadsTheRowsWithoutTheSortItsColumnsMayHaveMoved()
+    {
+        var designer = new FakeTableDesigner(ArtistDraft());
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        await _tab.SortAsync(new GridSort(1, SortDirection.Descending));
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+
+        Assert.True(await design.SaveAsync(TestContext.Current.CancellationToken));
+
+        Assert.NotNull(_session.Queries[^2].Sort);
+        Assert.Null(_session.Queries[^1].Sort);
+    }
+
+    [Fact]
+    public async Task AStructureSaveThatMayHaveLandedInPartReadsTheRowsAgain()
+    {
+        var designer = new FakeTableDesigner(ArtistDraft())
+        {
+            Outcome = new TableSaveOutcome.Unknown(new CoreError("driver.connection_lost", ["driver.connection_lost"], "lost", null, null)),
+        };
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        var filter = new TableFilter(FilterCombinator.And, [new FilterRule("name", FilterOperator.IsNotNull, null)], null);
+        await _tab.ApplyFilterAsync(filter);
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+
+        Assert.False(await design.SaveAsync(TestContext.Current.CancellationToken));
+
+        Assert.True(design.SaveWaits);
+        Assert.Equal(3, _session.Queries.Count);
+        Assert.Same(filter, _tab.Filter);
+        Assert.Equal(0, _view.FiltersFollowed);
+    }
+
+    [Fact]
+    public async Task AFilterFollowsARenamedColumnAndDropsARuleOnADroppedOne()
+    {
+        var people = ArtistDraft() with
+        {
+            Columns =
+            [
+                .. ArtistDraft().Columns,
+                new DraftColumn("note", "note", "TEXT", true, false, false, string.Empty, null, null, null),
+            ],
+        };
+        var designer = new FakeTableDesigner(people);
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        await _tab.ApplyFilterAsync(new TableFilter(
+            FilterCombinator.And,
+            [
+                new FilterRule("name", FilterOperator.IsNotNull, null),
+                new FilterRule("note", FilterOperator.IsNull, null),
+            ],
+            null));
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+        design.RemoveColumn(design.Columns[2]);
+
+        Assert.True(await design.SaveAsync(TestContext.Current.CancellationToken));
+
+        var rule = Assert.Single(_tab.Filter!.Rules);
+        Assert.Equal("title", rule.Column);
+        Assert.Equal(1, _view.FiltersFollowed);
+    }
+
+    [Fact]
+    public async Task DiscardAfterAnUnsureSaveHasTheRowsFollowWhatLanded()
+    {
+        var designer = new FakeTableDesigner(ArtistDraft())
+        {
+            Outcome = new TableSaveOutcome.Unknown(new CoreError("driver.connection_lost", ["driver.connection_lost"], "lost", null, null)),
+        };
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        await _tab.ApplyFilterAsync(new TableFilter(FilterCombinator.And, [new FilterRule("name", FilterOperator.IsNotNull, null)], null));
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+        Assert.False(await design.SaveAsync(TestContext.Current.CancellationToken));
+        designer.Lands(design.Draft());
+
+        await design.DiscardAsync();
+
+        Assert.False(design.SaveWaits);
+        Assert.Equal("title", Assert.Single(_tab.Filter!.Rules).Column);
+        Assert.Equal(4, _session.Queries.Count);
+    }
+
+    [Fact]
+    public async Task DiscardAfterAnUnsureRenameThatDidNotLandKeepsTheFilter()
+    {
+        var designer = new FakeTableDesigner(ArtistDraft())
+        {
+            Outcome = new TableSaveOutcome.Unknown(new CoreError("driver.connection_lost", ["driver.connection_lost"], "lost", null, null)),
+        };
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        var filter = new TableFilter(FilterCombinator.And, [new FilterRule("name", FilterOperator.IsNotNull, null)], null);
+        await _tab.ApplyFilterAsync(filter);
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+        Assert.False(await design.SaveAsync(TestContext.Current.CancellationToken));
+
+        await design.DiscardAsync();
+
+        Assert.Same(filter, _tab.Filter);
+    }
+
+    [Fact]
+    public async Task TheDraftHoldsWhileTheRowsAreSavedBeforeTheStructure()
+    {
+        var designer = new FakeTableDesigner(ArtistDraft());
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        Assert.Null(_tab.CommitEdit(1, 1, "Accept II"));
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+        _view.RowsAnswer = SaveBeforeClose.Save;
+        Editor.Outcome = () => new RowSaveOutcome.Saved(1);
+        var rows = new Gate();
+        Editor.Saving = rows;
+
+        var saving = design.SaveAsync(TestContext.Current.CancellationToken);
+        await rows.Reached;
+        design.SetColumnName(design.Columns[1], "label");
+        var heldEdit = design.Columns[1].Current.Name;
+        rows.Open();
+
+        Assert.True(await saving);
+        Assert.Equal("title", heldEdit);
+        Assert.Equal(1, designer.Runs);
+        Assert.True(design.CanEdit);
+    }
+
+    [Fact]
+    public async Task AFilterFollowsALandedRenameEvenWhenANewColumnTakesTheOldName()
+    {
+        var designer = new FakeTableDesigner(ArtistDraft());
+        _session.Designer = designer;
+        await _tab.RunAsync();
+        await _tab.ApplyFilterAsync(new TableFilter(FilterCombinator.And, [new FilterRule("name", FilterOperator.IsNotNull, null)], null));
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+        var added = Assert.IsType<DesignColumn>(design.AddColumn());
+        design.SetColumnName(added, "name");
+
+        Assert.True(await design.SaveAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal("title", Assert.Single(_tab.Filter!.Rules).Column);
+    }
+
+    private static TableDraft ArtistDraft() => new(
+        null,
+        "Artist",
+        [
+            new DraftColumn("id", "id", "INTEGER", false, true, false, string.Empty, null, null, null),
+            new DraftColumn("name", "name", "TEXT", true, false, false, string.Empty, null, null, null),
+        ],
+        [],
+        [],
+        null);
+
+    [Fact]
     public async Task TheDetailsShowEachColumnOfARowWithItsEditAndWhatMayBeEdited()
     {
         await _tab.RunAsync();
