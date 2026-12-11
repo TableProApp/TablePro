@@ -26,7 +26,7 @@
 
 ### Connect timeout
 
-- The form's Options have Connect timeout beside Query timeout: seconds, 1 to 600, empty for each step's own bound, refused out of range under the field. It saves to `SavedConnection.ConnectTimeoutSeconds`, where the Mac keeps it, so sync, Duplicate and the connections file carry it, and Test and Connect read it as the core does.
+- The form's Options have Connect timeout beside Query timeout: seconds, 1 to 600, empty for each step's own bound, refused out of range under the field. It saves to `SavedConnection.ConnectTimeoutSeconds`, where the Mac keeps it, so sync, Duplicate and the connections file carry it, and Test and Connect read it as the core does. A Team Library copy's edit carries it in the copy's details.
 - A file engine keeps both timeouts the form shows. It dropped the query timeout before.
 
 ## Rationale

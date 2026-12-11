@@ -36,7 +36,7 @@ mod write_guard;
 mod written;
 
 pub use additions::ImportedConnection;
-pub use connect_timeout::{CONNECT_TIMEOUT_FIELD, CONNECT_TIMEOUT_SECS};
+pub use connect_timeout::{CONNECT_TIMEOUT_FIELD, CONNECT_TIMEOUT_SECS, connect_timeout_in, set_connect_timeout_in};
 pub use details::{
     AwsTargetKind, CloudSqlAuth, CloudSqlProxy, CloudflareAuth, CloudflareTunnel, ConnectionDetails, ConnectionOrigin,
     CredentialReference, DeviceOnly, KnownOrigin, LocalPasswordSource, SocksProxy, SshRoute, SshRouteHop,

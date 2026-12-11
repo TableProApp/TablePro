@@ -2215,6 +2215,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -8209,6 +8211,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_connection_details_with_connect_timeout(RustBuffer @details,RustBuffer @seconds,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_func_scan_sql_for_personal_data(RustBuffer @sql,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -9354,6 +9367,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_library_icon_symbol(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_connection_details_with_connect_timeout(
     );
 
     #if NET8_0_OR_GREATER
@@ -14795,6 +14819,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_library_icon_symbol();
             if (checksum != 25727) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_library_icon_symbol` checksum `25727`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_connection_details_with_connect_timeout();
+            if (checksum != 33547) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_connection_details_with_connect_timeout` checksum `33547`, library returned `{checksum}`");
             }
         }
         {
@@ -67149,6 +67179,14 @@ internal static class CoreMethods {
         return FfiConverterOptionalString.INSTANCE.Lift(
     _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_library_icon_symbol(FfiConverterTypeLibraryIconRecord.INSTANCE.Lower(@icon), ref _status)
+));
+    }
+
+
+    public static ConnectionDetailsRecord ConnectionDetailsWithConnectTimeout(ConnectionDetailsRecord @details, uint? @seconds) {
+        return FfiConverterTypeConnectionDetailsRecord.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_connection_details_with_connect_timeout(FfiConverterTypeConnectionDetailsRecord.INSTANCE.Lower(@details), FfiConverterOptionalUInt32.INSTANCE.Lower(@seconds), ref _status)
 ));
     }
 

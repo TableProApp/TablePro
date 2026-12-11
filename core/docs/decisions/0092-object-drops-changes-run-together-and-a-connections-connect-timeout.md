@@ -27,7 +27,7 @@ The Mac keeps a connection's connect timeout in `additional_fields["connectTimeo
 
 ### A connection's connect timeout
 
-- `SavedConnection::connect_timeout_secs` reads the Mac's field, a value out of 1 to 600 reading as none; `set_connect_timeout_secs` writes it and clears it out of range, as the Mac's setter does. The FFI's `ConnectionRecord::connect_timeout_secs` carries it both ways.
+- `SavedConnection::connect_timeout_secs` reads the Mac's field, a value out of 1 to 600 reading as none; `set_connect_timeout_secs` writes it and clears it out of range, as the Mac's setter does. The FFI's `ConnectionRecord::connect_timeout_secs` carries it both ways on a form save; a library or team write takes the details whole, so `connection_details_with_connect_timeout` puts the form's value in them by the same rule.
 - `ConnectRequest::connect_timeout` is the saved value. With one, the connect works within `LivenessPolicy::within_connect_budget`: the TCP connect, the login, the SSH handshake and the channel open each wait at most the budget, and the whole of opening the connection, the transport and the driver's connect, ends at the budget with `transport.timeout` (phase Connect). The stages are cancelled and run to their end, as a cancel lets them, so whatever they built is closed. The first catalog read stays under the metadata deadline. A person's cancel stays a cancel.
 - Without one, the liveness bounds hold as before. A test connection reads the record as a connect does.
 

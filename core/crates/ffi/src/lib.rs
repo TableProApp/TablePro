@@ -169,6 +169,7 @@ pub use library_details::{
     ConnectionDetailsRecord, CredentialPasswordRecord, CredentialProfileRecord, CredentialReferenceRecord,
     DeviceSettingsRecord, LocalPasswordSourceRecord, SocksProxyRecord, SshProfileRecord, SshRouteHopRecord,
     SshRouteRecord, SshRouteTargetRecord, TunnelCommandMethodTag, TunnelCommandRecord, VaultAuthRecord,
+    connection_details_with_connect_timeout,
 };
 pub use library_writes::LibraryWriteReport;
 pub use masking::{

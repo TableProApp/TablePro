@@ -59,7 +59,7 @@ internal static partial class Mapping
     }
 
     // The form's fields over the team's copy, which keeps its id and what the form does not show: its icon, its order,
-    // the tunnel's options and a tunnel switched off.
+    // the tunnel's options and a tunnel switched off; the connect timeout goes in the details, which a team write takes.
     public static Native.LibraryConnectionRecord Edited(Native.LibraryConnectionRecord copy, SavedConnection edited)
     {
         var record = Record(edited);
@@ -75,6 +75,7 @@ internal static partial class Mapping
                 Order = copy.Connection.Order,
                 Ssh = ssh,
             },
+            Details = Native.CoreMethods.ConnectionDetailsWithConnectTimeout(copy.Details, record.ConnectTimeoutSecs),
         };
     }
 

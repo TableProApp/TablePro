@@ -51,7 +51,7 @@ pub use connections::{
     PulledProfileDeletion, Rebuilt, RemoteFileAccess, RemoveOutcome, SavedConnection, SavedSshAuth, SavedSshConfig,
     SecretOwner, SecretOwnerKind, SocksProxy, SshJumpAuth, SshJumpHost, SshProfile, SshRemoteFile, SshRoute,
     SshRouteHop, SshRouteTarget, SshTotp, SshTotpAlgorithm, SshTotpMode, SyncedLibrary, TunnelCommand,
-    TunnelCommandMethod, VaultAuth, VaultDatabaseRole,
+    TunnelCommandMethod, VaultAuth, VaultDatabaseRole, connect_timeout_in, set_connect_timeout_in,
 };
 pub use credentials::{
     CredentialDemand, CredentialError, KeyringCredentials, KeyringError, ResolvedSecret, SecretItemLabeler,

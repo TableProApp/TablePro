@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
@@ -10,14 +11,9 @@ pub const CONNECT_TIMEOUT_FIELD: &str = "connectTimeoutSeconds";
 pub const CONNECT_TIMEOUT_SECS: RangeInclusive<u32> = 1..=600;
 
 impl SavedConnection {
-    /// How long connecting may take here, `None` for the core's own limits. A value out of range counts as none,
-    /// as the Mac reads it.
+    /// How long connecting may take here, `None` for the core's own limits.
     pub fn connect_timeout_secs(&self) -> Option<u32> {
-        self.details
-            .additional_fields
-            .get(CONNECT_TIMEOUT_FIELD)
-            .and_then(|text| text.trim().parse::<u32>().ok())
-            .filter(|seconds| CONNECT_TIMEOUT_SECS.contains(seconds))
+        connect_timeout_in(&self.details.additional_fields)
     }
 
     pub fn connect_timeout(&self) -> Option<Duration> {
@@ -25,17 +21,27 @@ impl SavedConnection {
             .map(|seconds| Duration::from_secs(u64::from(seconds)))
     }
 
-    /// A value out of range clears it, as the Mac's setter does.
     pub fn set_connect_timeout_secs(&mut self, seconds: Option<u32>) {
-        match seconds.filter(|seconds| CONNECT_TIMEOUT_SECS.contains(seconds)) {
-            Some(seconds) => {
-                self.details
-                    .additional_fields
-                    .insert(CONNECT_TIMEOUT_FIELD.to_owned(), seconds.to_string());
-            }
-            None => {
-                self.details.additional_fields.remove(CONNECT_TIMEOUT_FIELD);
-            }
+        set_connect_timeout_in(&mut self.details.additional_fields, seconds);
+    }
+}
+
+/// A value out of range counts as none, as the Mac reads it.
+pub fn connect_timeout_in(fields: &BTreeMap<String, String>) -> Option<u32> {
+    fields
+        .get(CONNECT_TIMEOUT_FIELD)
+        .and_then(|text| text.trim().parse::<u32>().ok())
+        .filter(|seconds| CONNECT_TIMEOUT_SECS.contains(seconds))
+}
+
+/// A value out of range clears it, as the Mac's setter does.
+pub fn set_connect_timeout_in(fields: &mut BTreeMap<String, String>, seconds: Option<u32>) {
+    match seconds.filter(|seconds| CONNECT_TIMEOUT_SECS.contains(seconds)) {
+        Some(seconds) => {
+            fields.insert(CONNECT_TIMEOUT_FIELD.to_owned(), seconds.to_string());
+        }
+        None => {
+            fields.remove(CONNECT_TIMEOUT_FIELD);
         }
     }
 }
