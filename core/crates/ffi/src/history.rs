@@ -8,7 +8,7 @@ use tablepro_session::Session;
 use tablepro_session::runtime::Tasks;
 use tablepro_storage::query_history::{
     Entry, HistoryCursor, HistoryPageRequest, HistoryQuery, MAX_PAGE_SIZE, MAX_QUERY_BYTES, NewEntry, Outcome,
-    RunDetails, RunSource, StatementType, StatusFilter,
+    PastQuery, RunDetails, RunSource, StatementType, StatusFilter,
 };
 use tablepro_storage::{ConnectionStore, QueryHistory, StoragePaths};
 use uuid::Uuid;
@@ -147,6 +147,20 @@ pub enum HistoryExportFormat {
     Csv,
 }
 
+// A statement Open Quickly offers again: the newest run of it on its connection. `key` is the same for every run of
+// the statement, for the person's recent picks; `name` its first line with text.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PastQueryInfo {
+    pub id: i64,
+    pub key: String,
+    pub connection_id: String,
+    pub connection_name: String,
+    pub database: Option<String>,
+    pub executed_at_ms: i64,
+    pub name: String,
+    pub sql: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct HistoryCursorArg {
     pub pinned: bool,
@@ -228,6 +242,36 @@ impl QueryHistoryStore {
                 entries: page.entries.into_iter().map(HistoryEntryInfo::from).collect(),
                 next,
             })
+        })
+        .await
+    }
+
+    // What succeeded of the statements typed into the editor or Explain, on `connection_id` and on every connection
+    // `project_id` holds now (the whole library for None and an id no project holds), each connection read apart.
+    // At most `limit`, newest first.
+    pub async fn past_queries(
+        &self,
+        connection_id: Option<String>,
+        project_id: Option<String>,
+        limit: u32,
+    ) -> Result<Vec<PastQueryInfo>, CoreError> {
+        let own = optional_id(connection_id.as_deref())?;
+        let project = optional_id(project_id.as_deref())?;
+        let limit = usize::try_from(limit).unwrap_or(MAX_PAGE_SIZE).min(MAX_PAGE_SIZE);
+        let history = self.history.clone();
+        let connections = self.connections.clone();
+        let tasks = self.tasks.clone();
+        on_runtime(&self.tasks, async move {
+            let mut ids: Vec<Uuid> = own.into_iter().collect();
+            if let Some(store) = connections {
+                let listed = tasks
+                    .spawn_blocking_task(move || shown_connections(&store, project))
+                    .await
+                    .map_err(|failure| CoreError::failed("ffi.panicked", failure.to_string()))??;
+                ids.extend(listed);
+            }
+            let found = history.past_queries(&ids, limit).await?;
+            Ok(found.into_iter().map(PastQueryInfo::from).collect())
         })
         .await
     }
@@ -355,6 +399,31 @@ async fn within_project(
         });
     }
     Ok(query)
+}
+
+fn shown_connections(store: &ConnectionStore, project: Option<Uuid>) -> Result<Vec<Uuid>, CoreError> {
+    let list = store.list_blocking()?;
+    Ok(list
+        .scoped(project)
+        .connections
+        .iter()
+        .map(|connection| connection.id)
+        .collect())
+}
+
+impl From<PastQuery> for PastQueryInfo {
+    fn from(past: PastQuery) -> Self {
+        Self {
+            id: past.id,
+            key: past.key,
+            connection_id: past.connection_id.to_string(),
+            connection_name: past.connection_name,
+            database: past.database,
+            executed_at_ms: millis(past.executed_at),
+            name: past.name,
+            sql: past.query,
+        }
+    }
 }
 
 // None when no project holds the id, which is every connection.

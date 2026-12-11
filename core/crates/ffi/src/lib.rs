@@ -48,6 +48,7 @@ mod plan;
 #[cfg(any(windows, test))]
 mod profile_secrets;
 mod prompter;
+mod quick_open;
 mod references;
 mod results;
 mod row_edits;
@@ -136,7 +137,7 @@ pub use highlight::{
 pub use history::{
     HistoryCursorArg, HistoryEntryInfo, HistoryExportFormat, HistoryFilterArg, HistoryFingerprintArg,
     HistoryOutcomeTag, HistoryPageInfo, HistoryRun, HistoryRunDetails, HistorySourceTag, HistoryStatusTag,
-    QueryHistoryStore, StatementTypeTag,
+    PastQueryInfo, QueryHistoryStore, StatementTypeTag,
 };
 pub use history_filter::{
     HistoryPaneFilter, HistoryRangeTag, history_pane_filter_default, history_pane_filter_is_default,

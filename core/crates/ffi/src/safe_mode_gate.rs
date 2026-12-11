@@ -1,5 +1,6 @@
+use tablepro_core::plan::{ExplainStep, ExplainVariant};
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
-use tablepro_core::sql_syntax::{SqlGrammar, StatementAccess, statement_access};
+use tablepro_core::sql_syntax::{SqlGrammar, StatementAccess, runs_while_planned, statement_access};
 use tablepro_core::{SafeModeLevel, WriteGate};
 
 // What Safe Mode lets an editor run do before it is sent. The editor sends its text whole, so one refused statement
@@ -61,6 +62,29 @@ pub(crate) fn gate(sql: &str, grammar: SqlGrammar, level: SafeModeLevel) -> RunG
     gate
 }
 
+// A prefix variant is judged as the text it sends, a driver variant that runs the statement as the statement, and one
+// that only plans it reads, unless the server runs part of it while planning. An unknown variant is the statement.
+pub(crate) fn gate_explain(
+    statement: &str,
+    variant: Option<&ExplainVariant>,
+    grammar: SqlGrammar,
+    level: SafeModeLevel,
+) -> RunGate {
+    match variant.map(|variant| (variant.step, variant.sql_prefix)) {
+        Some((ExplainStep::SqlPrefix, prefix)) => gate(&format!("{prefix} {statement}"), grammar, level),
+        Some((ExplainStep::Driver { runs_statement: false }, _)) if !runs_while_planned(statement, grammar) => {
+            let mut gate = RunGate::default();
+            match level.gate(StatementAccess::Read) {
+                WriteGate::Run => {}
+                WriteGate::Refuse => gate.refused = true,
+                WriteGate::Confirm => gate.confirm.push(statement.trim().to_owned()),
+            }
+            gate
+        }
+        _ => gate(statement, grammar, level),
+    }
+}
+
 // The MySQL driver sends a script with a DELIMITER line and nothing left open as these batches, one at a time, so
 // no server reads the text whole, DELIMITER lines and all.
 fn sent_in_batches(sql: &str, grammar: SqlGrammar, plan: &ScriptPlan) -> bool {
@@ -73,7 +97,33 @@ fn sent_in_batches(sql: &str, grammar: SqlGrammar, plan: &ScriptPlan) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use tablepro_core::plan::ExplainPlanFormat;
+
     use super::*;
+
+    #[test]
+    fn an_explain_is_judged_by_what_it_runs() {
+        let format = ExplainPlanFormat::PLAIN_TEXT;
+        let explain = ExplainVariant::prefix("e", "EXPLAIN", "EXPLAIN", format);
+        let analyze = ExplainVariant::prefix("a", "EXPLAIN ANALYZE", "EXPLAIN ANALYZE", format);
+        let estimated = ExplainVariant::driver("p", "Estimated", format, false);
+        let actual = ExplainVariant::driver("r", "Actual", format, true);
+        let delete = "DELETE FROM t WHERE id = 1";
+        let asks = |variant: Option<&ExplainVariant>, statement: &str, grammar| {
+            !gate_explain(statement, variant, grammar, SafeModeLevel::Alert).confirm.is_empty()
+        };
+
+        assert!(!asks(Some(&explain), delete, SqlGrammar::PostgreSql));
+        assert!(asks(Some(&analyze), delete, SqlGrammar::PostgreSql));
+        assert!(!asks(Some(&estimated), delete, SqlGrammar::MsSql));
+        assert!(asks(Some(&estimated), "SET IMPLICIT_TRANSACTIONS ON", SqlGrammar::MsSql));
+        assert!(asks(Some(&actual), delete, SqlGrammar::MsSql));
+        assert!(asks(None, delete, SqlGrammar::MsSql));
+        assert!(
+            gate_explain(delete, Some(&analyze), SqlGrammar::PostgreSql, SafeModeLevel::ReadOnly).refused,
+            "read only refuses a plan that runs a write"
+        );
+    }
 
     #[test]
     fn confirm_writes_asks_about_an_update_and_runs_a_select_at_once() {
