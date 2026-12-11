@@ -348,10 +348,11 @@ fn arrows_before_search_finishes_apply_before_enter() {
     dialog.step(1);
     dialog.activate(false);
     wait_until(WAIT, || !chosen.borrow().is_empty()).expect("pending navigation and activation");
+    // Two names that match alike list the shorter first, so the second row is order_items.
     assert_eq!(
         chosen.borrow()[0],
         Pick::Table {
-            table: tablepro_core::meta::TableRef::new(Some("public".to_owned()), "orders"),
+            table: tablepro_core::meta::TableRef::new(Some("public".to_owned()), "order_items"),
             structure: false
         }
     );

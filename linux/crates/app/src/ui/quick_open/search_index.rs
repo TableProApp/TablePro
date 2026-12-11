@@ -100,7 +100,6 @@ impl SearchIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tablepro_core::meta::ObjectKind;
 
     fn object(schema: &str, name: &str, kind: ObjectKind) -> ObjectInfo {
         ObjectInfo::new(Some(schema.to_owned()), name, kind)
