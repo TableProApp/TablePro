@@ -48,12 +48,24 @@ public sealed partial class ShellTests
             text => text.StartsWith("3 statements run", StringComparison.Ordinal));
         Assert.StartsWith("3 statements run", summary, StringComparison.Ordinal);
         app.Screenshot("332-import-sql-file-done");
-        app.CloseDialog();
+        // By its name too: a tab's own close button carries the same automation id.
+        var close = Retry.WhileNull(
+                () => app.Window.FindFirstDescendant(condition =>
+                    condition.ByAutomationId("CloseButton").And(condition.ByName("Close"))),
+                AppSession.Wait,
+                throwOnTimeout: false).Result
+            ?? throw new InvalidOperationException("The import dialog has no Close button.");
+        close.AsButton().Invoke();
+        Assert.True(
+            Retry.WhileFalse(() => app.TryFind("SqlImportSummary") is null, AppSession.Wait, throwOnTimeout: false).Success,
+            "The import dialog stayed open.");
 
-        Assert.True(Retry.WhileNull(
+        var made = Retry.WhileNull(
             () => tree.FindFirstDescendant(condition => condition.ByName("TableProWidgets")),
             AppSession.Wait,
-            throwOnTimeout: false).Result is not null);
+            throwOnTimeout: false).Result;
+        app.Screenshot("333-import-sql-file-tree");
+        Assert.NotNull(made);
     }
 
     // Database is a menu bar item; its items are enabled once the window's session says what it can do.
