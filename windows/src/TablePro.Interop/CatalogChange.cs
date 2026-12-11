@@ -185,7 +185,7 @@ public sealed class CatalogChange : IDisposable
     internal CatalogChange(Native.CatalogChange change, IReadOnlyList<CatalogOperation> given)
     {
         _change = change;
-        Operations = Catalog.InRunOrder(given, change.Operations());
+        Operations = [.. change.Order().Select(place => given[checked((int)place)])];
         Statements = change.Statements();
         Gate = Mapping.Gate(change.Gate());
         IsDestructive = change.Destructive();
@@ -309,28 +309,6 @@ internal static class Catalog
             abilities.Keyspaces,
             abilities.OnCluster,
             abilities.CreateTable);
-    }
-
-    // The core's order, read back onto the operations as given, each taken once.
-    public static IReadOnlyList<CatalogOperation> InRunOrder(
-        IReadOnlyList<CatalogOperation> given,
-        IReadOnlyList<Native.CatalogOperation> planned)
-    {
-        var left = given.Select(operation => (Operation: operation, Native: Operation(operation))).ToList();
-        List<CatalogOperation> ordered = [];
-        foreach (var native in planned)
-        {
-            var index = left.FindIndex(pair => Equals(pair.Native, native));
-            if (index < 0)
-            {
-                throw new InvalidOperationException("The core planned an operation it was not given.");
-            }
-
-            ordered.Add(left[index].Operation);
-            left.RemoveAt(index);
-        }
-
-        return ordered;
     }
 
     public static NewDatabaseChoices Choices(Native.DatabaseChoicesInfo choices) => new(

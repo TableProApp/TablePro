@@ -2251,6 +2251,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -2867,6 +2869,17 @@ static class _UniFFILib {
     public static extern
 #endif
      RustBuffer uniffi_tablepro_ffi_fn_method_catalogchange_operations(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_catalogchange_order(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -10258,6 +10271,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_catalogchange_order(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_catalogchange_run(
     );
 
@@ -15584,6 +15608,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_catalogchange_order();
+            if (checksum != 25031) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_catalogchange_order` checksum `25031`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_catalogchange_run();
             if (checksum != 10012) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_catalogchange_run` checksum `10012`, library returned `{checksum}`");
@@ -19630,6 +19660,7 @@ internal interface ICatalogChange {
     bool Destructive();
     SaveGate Gate();
     CatalogOperation[] Operations();
+    uint[] Order();
     /// <exception cref="CoreException"></exception>
     Task<CatalogChangeOutcome> Run(bool @confirmed, CancelToken? @cancel);
     string[] Statements();
@@ -19743,6 +19774,14 @@ internal class CatalogChange : ICatalogChange, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterSequenceTypeCatalogOperation.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_catalogchange_operations(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public uint[] Order() {
+        return CallWithPointer(thisPtr => FfiConverterSequenceUInt32.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_catalogchange_order(thisPtr,  ref _status)
 )));
     }
     

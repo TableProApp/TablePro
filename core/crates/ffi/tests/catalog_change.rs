@@ -303,6 +303,7 @@ async fn changes_held_until_save_run_as_one_write_empties_first_then_views_then_
 
     assert!(abilities.drop_view && !abilities.drop_sequence && !abilities.drop_materialized_view);
     assert_eq!(change.operations(), [empty_items, drop_view, drop_notes]);
+    assert_eq!(change.order(), [2, 1, 0]);
     assert_eq!(
         change.statements(),
         [

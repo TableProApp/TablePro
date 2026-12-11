@@ -219,7 +219,7 @@ impl DatabaseSession {
     // The statements the operation runs, at the session's Safe Mode level now. An option the engine has no syntax
     // for, or a name it cannot take, is refused here, before anything is shown.
     pub fn plan_catalog_change(&self, operation: CatalogOperation) -> Result<Arc<CatalogChange>, CoreError> {
-        self.plan_changes(vec![operation])
+        self.plan_changes(vec![operation], vec![0])
     }
 
     // Emptying and dropping tables and other objects held until Save, run as one write: every empty first, then the
@@ -231,11 +231,16 @@ impl DatabaseSession {
         }
         let mut ordered = operations
             .into_iter()
-            .map(|operation| operation.batch_rank().map(|rank| (rank, operation)))
+            .zip(0_u32..)
+            .map(|(operation, given)| operation.batch_rank().map(|rank| (rank, given, operation)))
             .collect::<Option<Vec<_>>>()
             .ok_or_else(not_batchable)?;
-        ordered.sort_by_key(|(rank, _)| *rank);
-        self.plan_changes(ordered.into_iter().map(|(_, operation)| operation).collect())
+        ordered.sort_by_key(|(rank, _, _)| *rank);
+        let (order, operations) = ordered
+            .into_iter()
+            .map(|(_, given, operation)| (given, operation))
+            .unzip();
+        self.plan_changes(operations, order)
     }
 
     // Read the schemas again, as after one was created or dropped.
@@ -258,7 +263,11 @@ impl DatabaseSession {
 }
 
 impl DatabaseSession {
-    fn plan_changes(&self, operations: Vec<CatalogOperation>) -> Result<Arc<CatalogChange>, CoreError> {
+    fn plan_changes(
+        &self,
+        operations: Vec<CatalogOperation>,
+        order: Vec<u32>,
+    ) -> Result<Arc<CatalogChange>, CoreError> {
         let session = self.session().clone();
         let dialect = session
             .current_dialect()
@@ -285,6 +294,7 @@ impl DatabaseSession {
             target,
             access,
             operations,
+            order,
             plans,
             level,
             started: AtomicBool::new(false),
@@ -299,6 +309,8 @@ pub struct CatalogChange {
     tasks: Tasks,
     // In the order they run.
     operations: Vec<CatalogOperation>,
+    // Where each of them was in the list given.
+    order: Vec<u32>,
     target: TableRef,
     access: StatementAccess,
     plans: Vec<DdlPlan>,
@@ -315,6 +327,11 @@ impl CatalogChange {
     // What runs, in the order it runs.
     pub fn operations(&self) -> Vec<CatalogOperation> {
         self.operations.clone()
+    }
+
+    // The place in the list given of each operation, in the order they run, so an app maps them back by position.
+    pub fn order(&self) -> Vec<u32> {
+        self.order.clone()
     }
 
     // Emptying or dropping asks at every level but Read-only, which refuses; creating asks only where Safe Mode asks
