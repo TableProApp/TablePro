@@ -208,7 +208,7 @@ impl Shared {
         }
         let end = match end? {
             RunEnd::Completed => match showplan.documents(&collector.sets) {
-                Ok(documents) => match showplan::send(sink.as_mut(), documents).await {
+                Ok(documents) => match showplan::send(sink.as_mut(), documents, collector.dropped).await {
                     SinkFlow::Continue => RunEnd::Completed,
                     SinkFlow::ConsumerGone => RunEnd::Cancelled,
                 },

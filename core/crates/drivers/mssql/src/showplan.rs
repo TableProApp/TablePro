@@ -107,6 +107,7 @@ pub(crate) struct PlanCollector {
     pub(crate) sets: Vec<PlanSet>,
     budget: u64,
     kept: u64,
+    pub(crate) dropped: u64,
 }
 
 impl PlanCollector {
@@ -115,6 +116,7 @@ impl PlanCollector {
             sets: Vec::new(),
             budget: limit.get(),
             kept: 0,
+            dropped: 0,
         }
     }
 }
@@ -133,13 +135,18 @@ impl ResultSink for PlanCollector {
                     return SinkFlow::Continue;
                 };
                 for row in batch.rows() {
-                    if let Some(Value::Text(text)) = row.first()
-                        && text.starts_with(DOCUMENT_START)
-                        && self.kept < self.budget
-                    {
-                        self.kept = self.kept.saturating_add(u64::try_from(text.len()).unwrap_or(u64::MAX));
-                        set.rows.push(text.clone());
+                    let Some(Value::Text(text)) = row.first() else {
+                        continue;
+                    };
+                    if !text.starts_with(DOCUMENT_START) {
+                        continue;
                     }
+                    if self.kept >= self.budget {
+                        self.dropped += 1;
+                        continue;
+                    }
+                    self.kept = self.kept.saturating_add(u64::try_from(text.len()).unwrap_or(u64::MAX));
+                    set.rows.push(text.clone());
                 }
             }
             _ => {}
@@ -148,8 +155,9 @@ impl ResultSink for PlanCollector {
     }
 }
 
-// The plan as one result set of documents, one per row, which the showplan parser reads joined.
-pub(crate) async fn send(sink: &mut dyn ResultSink, documents: Vec<String>) -> SinkFlow {
+// The plan as one result set of documents, one per row, which the showplan parser reads joined. Documents the byte
+// limit left out end the set as the limit ends any other.
+pub(crate) async fn send(sink: &mut dyn ResultSink, documents: Vec<String>, dropped: u64) -> SinkFlow {
     let column = ResultColumn::new(
         PLAN_COLUMN,
         ColumnType {
@@ -174,10 +182,19 @@ pub(crate) async fn send(sink: &mut dyn ResultSink, documents: Vec<String>) -> S
     if sink.accept(ResultEvent::Rows(ResultBatch::with_rows(1, rows))).await == SinkFlow::ConsumerGone {
         return SinkFlow::ConsumerGone;
     }
+    let truncation = match dropped {
+        0 => Truncation::Complete,
+        _ => {
+            if sink.accept(ResultEvent::ByteLimitReached { retained: count }).await == SinkFlow::ConsumerGone {
+                return SinkFlow::ConsumerGone;
+            }
+            Truncation::ByteLimit
+        }
+    };
     sink.accept(ResultEvent::ResultSetFinished {
         retained: count,
-        total_rows: Some(count),
-        truncation: Truncation::Complete,
+        total_rows: Some(count.saturating_add(dropped)),
+        truncation,
     })
     .await
 }
@@ -255,6 +272,44 @@ mod tests {
 
         let kept: Vec<usize> = collector.sets.iter().map(|set| set.rows.len()).collect();
         assert_eq!(kept, [0, 2, 0], "the document that crosses the limit is kept whole");
+        assert_eq!(collector.dropped, 1);
         assert!(discard.sets.iter().all(|set| set.rows.is_empty()));
+    }
+
+    #[derive(Default)]
+    struct Seen(Vec<ResultEvent>);
+
+    #[async_trait]
+    impl ResultSink for Seen {
+        async fn accept(&mut self, event: ResultEvent) -> SinkFlow {
+            self.0.push(event);
+            SinkFlow::Continue
+        }
+    }
+
+    #[tokio::test]
+    async fn a_plan_the_byte_limit_cut_says_so() {
+        let mut whole = Seen::default();
+        let mut cut = Seen::default();
+
+        send(&mut whole, vec!["<ShowPlanXML/>".to_owned()], 0).await;
+        send(&mut cut, vec!["<ShowPlanXML/>".to_owned()], 2).await;
+
+        assert!(matches!(
+            whole.0.last(),
+            Some(ResultEvent::ResultSetFinished {
+                truncation: Truncation::Complete,
+                ..
+            })
+        ));
+        assert_eq!(cut.0[2], ResultEvent::ByteLimitReached { retained: 1 });
+        assert_eq!(
+            cut.0[3],
+            ResultEvent::ResultSetFinished {
+                retained: 1,
+                total_rows: Some(3),
+                truncation: Truncation::ByteLimit
+            }
+        );
     }
 }
