@@ -988,7 +988,10 @@ fn a_project_with_no_history_shows_the_empty_page_and_a_switch_lists_every_query
 
     harness.saved.set_active_project(None);
     wait_until(WAIT, || entries(&dialog).len() == 2).expect("every connection's queries");
-    assert_eq!(filter_labels(&dialog), ["All Connections", "Acme db", "Side db"]);
+    wait_until(WAIT, || {
+        filter_labels(&dialog) == ["All Connections", "Acme db", "Side db"]
+    })
+    .expect("every connection");
 }
 
 // Acme db in Acme and Side db in Side, a query on each, and a dialog on Acme.
