@@ -48409,34 +48409,14 @@ class FfiConverterTypeGridCopyFormat: FfiConverterRustBuffer<GridCopyFormat> {
 
 
 /// <summary>
-/// How a grid lays out a date, a timestamp or a clock: the core's
-/// `grid::DateFormat`. `tablepro_cursor_set_date_format` takes the
-/// number, so never renumber one.
+/// The core's `grid::DateFormat` by the number `tablepro_cursor_set_date_format` takes, so never renumber one.
 /// </summary>
 internal enum GridDateFormat: byte {
-    /// <summary>
-    /// `2024-12-31 23:59:59`, the core's own text.
-    /// </summary>
     Iso = 0,
-    /// <summary>
-    /// `2024-12-31`.
-    /// </summary>
     IsoDate = 1,
-    /// <summary>
-    /// `12/31/2024 11:59:59 PM`.
-    /// </summary>
     UsLong = 2,
-    /// <summary>
-    /// `12/31/2024`.
-    /// </summary>
     UsShort = 3,
-    /// <summary>
-    /// `31/12/2024 23:59:59`.
-    /// </summary>
     EuLong = 4,
-    /// <summary>
-    /// `31/12/2024`.
-    /// </summary>
     EuShort = 5
 }
 
