@@ -73,15 +73,18 @@ public sealed partial class ShellTests
             condition.ByControlType(ControlType.TabItem).And(condition.ByName("Gadget")));
         Assert.NotNull(createdItem);
         var created = createdItem.AsTabItem();
-        Assert.True(Retry.WhileFalse(() => created.IsSelected, AppSession.Wait, throwOnTimeout: false).Success);
-        Assert.True(Retry.WhileFalse(
-            () => app.TryFind("DesignColumns") is { IsOffscreen: false } list
-                && NameBoxes(list).Select(box => box.Text).SequenceEqual(["column_1"]),
+        var selected = Retry.WhileFalse(() => created.IsSelected, AppSession.Wait, throwOnTimeout: false).Success;
+        var designed = Retry.WhileFalse(
+            () => app.Window.FindAllDescendants(condition => condition.ByAutomationId("DesignColumns"))
+                .Any(list => !list.IsOffscreen && NameBoxes(list).Select(box => box.Text).SequenceEqual(["column_1"])),
             AppSession.Wait,
-            throwOnTimeout: false).Success);
+            throwOnTimeout: false).Success;
+        // Taken before the checks, so the artifact shows what the tab held when one fails.
+        app.Screenshot("255-new-table-created");
+        Assert.True(selected);
+        Assert.True(designed);
         Assert.Null(tabs.FindFirstDescendant(condition =>
             condition.ByControlType(ControlType.TabItem).And(condition.ByName("New Table"))));
-        app.Screenshot("255-new-table-created");
     }
 
     private static AutomationElement[] RowItems(AutomationElement list) =>

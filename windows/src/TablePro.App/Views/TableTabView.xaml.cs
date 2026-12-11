@@ -19,6 +19,7 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
     private readonly TableTab _model;
     private bool _messagesIsTarget;
     private bool _showsStructure;
+    private bool _structureOnLoad;
     private FilterBar? _filters;
     private StructureView? _structure;
     private DetailsPane? _details;
@@ -220,8 +221,19 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
         Results.GridView.Focus(FocusState.Programmatic);
     }
 
-    // The workspace's Show structure opens a table here.
-    public void ShowStructure() => ShowView(structure: true);
+    // The workspace's Show structure opens a table here. A tab not shown yet takes it as it loads, since its view bar
+    // starts on Data when it does.
+    public void ShowStructure()
+    {
+        if (IsLoaded)
+        {
+            ShowView(structure: true);
+        }
+        else
+        {
+            _structureOnLoad = true;
+        }
+    }
 
     public void ShowData() => ShowView(structure: false);
 
@@ -613,6 +625,12 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
         }
 
         Loaded -= OnFirstLoaded;
+        if (_structureOnLoad)
+        {
+            _structureOnLoad = false;
+            ShowView(structure: true);
+        }
+
         // A restored filter shows in its bar, as one applied here does.
         if (_model.Filter is not null && !ShowsFilter)
         {
