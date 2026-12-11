@@ -10,8 +10,8 @@ use tokio_util::sync::CancellationToken;
 
 use tablepro_core::column::{ColumnType, ResultColumn};
 use tablepro_core::script_run::{
-    BatchReporter, RUN_ROW_LIMIT, ReportFlow, RunBatch, ScriptBatchReport, ScriptEntry, ScriptResultStore, ScriptRun,
-    run_batches,
+    AfterRun, BatchReporter, RUN_ROW_LIMIT, ReportFlow, RunBatch, ScriptBatchReport, ScriptEntry, ScriptResultStore,
+    ScriptRun, run_batches,
 };
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::script::text_offsets::CharCounter;
@@ -354,4 +354,114 @@ async fn a_run_keeps_rows_up_to_its_limit_across_all_results() {
         })
         .collect();
     assert_eq!(kept, [(60, None), (40, Some(100)), (0, Some(100))]);
+}
+
+async fn after_run(editor: &Arc<FakeEditorSession>, spec: &ScriptRun) -> (Vec<ScriptBatchReport>, AfterRun) {
+    let store: Arc<dyn ScriptResultStore> = Arc::new(TestStore::default());
+    let editor_dyn: Arc<dyn EditorSession> = editor.clone();
+    let mut reporter = Collect::default();
+    let after = run_batches(
+        &editor_dyn,
+        spec,
+        &CancellationToken::new(),
+        &store,
+        &mut reporter,
+        Some(TransactionState::Idle),
+    )
+    .await;
+    (reporter.reports, after)
+}
+
+// ROW_COUNT() and the warnings belong to the statement before, so nothing of the driver's may run between two.
+#[tokio::test]
+async fn only_the_last_statement_lets_the_driver_ask_where_the_session_stands() {
+    let mut runs = Replies::default();
+    runs.always(FakeRun::completed(Vec::new()).leaving(TransactionState::InTransaction));
+    let editor = Arc::new(FakeEditorSession::new(runs));
+    editor.hold_back_inside_scripts();
+
+    let (reports, after) = after_run(
+        &editor,
+        &script("BEGIN; UPDATE t SET a = 1; SELECT ROW_COUNT()", SqlGrammar::MySql),
+    )
+    .await;
+
+    assert_eq!(editor.script_continues(), [true, true, false]);
+    let said: Vec<Option<TransactionState>> = reports.iter().map(|report| report.transaction).collect();
+    assert_eq!(
+        said,
+        [
+            Some(TransactionState::Unknown),
+            Some(TransactionState::Unknown),
+            Some(TransactionState::InTransaction)
+        ]
+    );
+    assert_eq!(after.transaction, Some(TransactionState::InTransaction));
+    assert_eq!(editor.transaction_asks(), 0);
+}
+
+#[tokio::test]
+async fn a_script_stopped_early_asks_once_where_it_left_the_session() {
+    let mut runs = Replies::default();
+    runs.when_sql_contains(
+        "boom",
+        FakeRun::failed(DriverError::server("no such table: boom")).leaving(TransactionState::Failed),
+    );
+    runs.always(FakeRun::completed(Vec::new()).leaving(TransactionState::InTransaction));
+    let editor = Arc::new(FakeEditorSession::new(runs));
+    editor.hold_back_inside_scripts();
+
+    let (_, after) = after_run(
+        &editor,
+        &script("BEGIN; SELECT * FROM boom; SELECT 3", SqlGrammar::PostgreSql),
+    )
+    .await;
+
+    assert_eq!(editor.script_continues(), [true, true]);
+    assert_eq!(editor.transaction_asks(), 1);
+    assert_eq!(after.transaction, Some(TransactionState::Failed));
+}
+
+struct StopAfterFirst {
+    reports: Vec<ScriptBatchReport>,
+    cancel: CancellationToken,
+}
+
+impl BatchReporter for StopAfterFirst {
+    fn report<'a>(&'a mut self, report: ScriptBatchReport) -> Pin<Box<dyn Future<Output = ReportFlow> + Send + 'a>> {
+        self.reports.push(report);
+        self.cancel.cancel();
+        Box::pin(ready(ReportFlow::Continue))
+    }
+}
+
+// Each run of a GO n batch is listed, so a stop before the rest has to be too, or the script reads as done.
+#[tokio::test]
+async fn a_stop_between_two_runs_of_a_go_batch_says_the_batch_stopped() {
+    let editor = Arc::new(FakeEditorSession::new(answering()));
+    let editor_dyn: Arc<dyn EditorSession> = editor.clone();
+    let store: Arc<dyn ScriptResultStore> = Arc::new(TestStore::default());
+    let cancel = CancellationToken::new();
+    let mut reporter = StopAfterFirst {
+        reports: Vec::new(),
+        cancel: cancel.clone(),
+    };
+
+    run_batches(
+        &editor_dyn,
+        &script("INSERT INTO t VALUES (1)\nGO 3\n", SqlGrammar::MsSql),
+        &cancel,
+        &store,
+        &mut reporter,
+        None,
+    )
+    .await;
+
+    assert_eq!(texts(&editor).len(), 1);
+    let batches: Vec<usize> = reporter.reports.iter().map(|report| report.batch).collect();
+    assert_eq!(batches, [0, 0]);
+    assert!(matches!(
+        reporter.reports[1].entries.as_slice(),
+        [ScriptEntry::Cancelled]
+    ));
 }

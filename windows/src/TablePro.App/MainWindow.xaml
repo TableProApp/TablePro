@@ -88,6 +88,16 @@
                 <MenuFlyoutItem x:Uid="MenuCopy" x:Name="MenuCopy" Click="OnCopy">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Copy" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
+                <MenuFlyoutItem x:Uid="MenuCopyWithHeaders" x:Name="MenuCopyWithHeaders" Click="OnCopyWithHeaders" />
+                <MenuFlyoutSubItem x:Uid="MenuCopyAs" x:Name="MenuCopyAs">
+                    <MenuFlyoutItem x:Uid="MenuCopyAsCsv" x:Name="MenuCopyAsCsv" Click="OnCopyAsCsv" />
+                    <MenuFlyoutItem x:Uid="MenuCopyAsCsvWithHeaders" x:Name="MenuCopyAsCsvWithHeaders" Click="OnCopyAsCsvWithHeaders" />
+                    <MenuFlyoutItem x:Uid="MenuCopyAsJson" x:Name="MenuCopyAsJson" Click="OnCopyAsJson" />
+                    <MenuFlyoutItem x:Uid="MenuCopyAsMarkdown" x:Name="MenuCopyAsMarkdown" Click="OnCopyAsMarkdown" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem x:Uid="MenuCopyAsInsert" x:Name="MenuCopyAsInsert" Click="OnCopyAsInsert" />
+                    <MenuFlyoutItem x:Uid="MenuCopyAsInClause" x:Name="MenuCopyAsInClause" Click="OnCopyAsInClause" />
+                </MenuFlyoutSubItem>
                 <MenuFlyoutItem x:Uid="MenuPaste" x:Name="MenuPaste" Click="OnPaste">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Paste" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
@@ -133,6 +143,7 @@
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Add" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
                 <MenuFlyoutItem x:Uid="MenuNewSchema" x:Name="MenuNewSchema" Click="OnNewSchema" IsEnabled="False" />
+                <MenuFlyoutItem x:Uid="MenuNewTable" x:Name="MenuNewTable" AutomationProperties.AutomationId="MenuNewTable" Click="OnNewTable" IsEnabled="False" />
                 <MenuFlyoutItem x:Uid="MenuEditConnection" x:Name="MenuEditConnection" Click="OnEditConnection" IsEnabled="False">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Edit" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>

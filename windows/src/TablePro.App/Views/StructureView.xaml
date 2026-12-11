@@ -38,6 +38,11 @@
                     x:Uid="StructureForeignKeysItem"
                     AutomationProperties.AutomationId="StructureForeignKeysItem" />
                 <SelectorBarItem
+                    x:Name="OptionsItem"
+                    x:Uid="StructureOptionsItem"
+                    AutomationProperties.AutomationId="StructureOptionsItem"
+                    Visibility="Collapsed" />
+                <SelectorBarItem
                     x:Name="DdlItem"
                     x:Uid="StructureDdlItem"
                     AutomationProperties.AutomationId="StructureDdlItem" />
@@ -88,6 +93,8 @@
                 AutomationProperties.AutomationId="StructureLoadingRing"
                 IsActive="False"
                 Visibility="Collapsed" />
+
+            <Border x:Name="DesignerHost" Visibility="Collapsed" />
 
             <grid:DataGridView
                 x:Name="StructureGrid"

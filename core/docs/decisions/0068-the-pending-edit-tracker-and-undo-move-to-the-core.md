@@ -1,6 +1,6 @@
 # 0068: The pending-edit tracker and undo move to the core, keyed by primary key
 
-- **Status**: Accepted; implemented in #4647. Supersedes [0019](0019-row-edits-through-the-ffi.md) and the result-editing part of [0033](0033-foreign-import-and-result-editing-through-the-ffi.md) for where the tracker, undo and key identity live.
+- **Status**: Accepted; implemented in #4647. Supersedes [0019](0019-row-edits-through-the-ffi.md) and the result-editing part of [0033](0033-foreign-import-and-result-editing-through-the-ffi.md) for where the tracker, undo and key identity live. Copies, pastes and where the FFI places new rows amended by [0093](0093-copy-as-and-pasted-rows-cross-the-ffi-through-the-table-editor.md).
 - **Date**: 2026-11-27
 
 ## Context

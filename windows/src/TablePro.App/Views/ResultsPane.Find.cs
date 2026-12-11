@@ -56,6 +56,7 @@ public sealed partial class ResultsPane
     private void InitializeFind()
     {
         Grid.SetRow(_findBar, 1);
+        Grid.SetColumn(_findBar, 1);
         ResultsArea.Children.Add(_findBar);
         _findBar.QueryChanged += (_, _) => QueueSearch(moving: true);
         _findBar.NextRequested += (_, back) => StepFind(!back);

@@ -25,8 +25,8 @@ public sealed partial class ShellTests
         app.Screenshot("240-keyboard-shortcuts");
 
         // Record a free chord onto New query tab.
-        RecordShortcut(app, settings, "newTab", "ctrl+shift+j",
-            VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT, VirtualKeyShort.KEY_J);
+        RecordShortcut(app, settings, "newTab", "ctrl+shift+u",
+            VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT, VirtualKeyShort.KEY_U);
         app.Screenshot("241-keyboard-recorded");
 
         // Delete removes the binding: the stored value becomes the cleared sentinel.

@@ -67,6 +67,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     private bool _launchGateAsked;
     private bool _choosingRail;
     private EffectiveKeymap? _keysShown;
+    private readonly List<KeyboardAccelerator> _submenuKeys = [];
 
     // The command palette while it is open, its per-connection frecency, and the commands and connections a committed
     // row routes to, filled each time it opens.
@@ -1081,18 +1082,52 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         foreach (var (item, action) in AcceleratedItems())
         {
             item.KeyboardAccelerators.Clear();
-            foreach (var chord in keymap.KeysOf(action))
+            foreach (var accelerator in Accelerators(keymap, action))
             {
-                if (EditorKey.VirtualKeyOf(chord.Key) is { } code)
+                item.KeyboardAccelerators.Add(accelerator);
+            }
+        }
+
+        // A submenu's items are not in the tree until it opens, so the window's content holds their keys and runs them.
+        foreach (var accelerator in _submenuKeys)
+        {
+            Root.KeyboardAccelerators.Remove(accelerator);
+        }
+
+        _submenuKeys.Clear();
+        Root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
+        foreach (var (item, action) in SubmenuAcceleratedItems())
+        {
+            foreach (var accelerator in Accelerators(keymap, action))
+            {
+                var target = item;
+                accelerator.Invoked += (_, args) =>
                 {
-                    item.KeyboardAccelerators.Add(new KeyboardAccelerator
+                    if (target.IsEnabled)
                     {
-                        Key = (VirtualKey)code,
-                        Modifiers = (chord.Control ? VirtualKeyModifiers.Control : VirtualKeyModifiers.None)
-                            | (chord.Alt ? VirtualKeyModifiers.Menu : VirtualKeyModifiers.None)
-                            | (chord.Shift ? VirtualKeyModifiers.Shift : VirtualKeyModifiers.None),
-                    });
-                }
+                        args.Handled = true;
+                        PaletteCommands.Run(target);
+                    }
+                };
+                Root.KeyboardAccelerators.Add(accelerator);
+                _submenuKeys.Add(accelerator);
+            }
+        }
+    }
+
+    private static IEnumerable<KeyboardAccelerator> Accelerators(EffectiveKeymap keymap, string action)
+    {
+        foreach (var chord in keymap.KeysOf(action))
+        {
+            if (EditorKey.VirtualKeyOf(chord.Key) is { } code)
+            {
+                yield return new KeyboardAccelerator
+                {
+                    Key = (VirtualKey)code,
+                    Modifiers = (chord.Control ? VirtualKeyModifiers.Control : VirtualKeyModifiers.None)
+                        | (chord.Alt ? VirtualKeyModifiers.Menu : VirtualKeyModifiers.None)
+                        | (chord.Shift ? VirtualKeyModifiers.Shift : VirtualKeyModifiers.None),
+                };
             }
         }
     }
@@ -1124,12 +1159,20 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         (MenuRunStatement, "executeQuery"),
         (MenuStop, "cancelQuery"),
         (MenuFilterRows, "toggleFilters"),
+        (MenuCopyWithHeaders, "copyWithHeaders"),
+    ];
+
+    // Keyed items in a submenu, which the palette leaves out: their text names a format, not the command.
+    private (MenuFlyoutItem Item, string Action)[] SubmenuAcceleratedItems() =>
+    [
+        (MenuCopyAsJson, "copyAsJson"),
     ];
 
     // The editor, the grid and Windows answer these keys themselves, so their items only name them.
     private (MenuFlyoutItem Item, string Action)[] KeyedItems() =>
     [
         .. AcceleratedItems(),
+        .. SubmenuAcceleratedItems(),
         (MenuUndo, "undo"),
         (MenuRedo, "redo"),
         (MenuCut, "cut"),
@@ -2186,9 +2229,10 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         MenuSwitchDatabase.IsEnabled = workspace?.CanSwitchDatabase ?? false;
         MenuNewDatabase.IsEnabled = workspace?.CanCreateDatabase ?? false;
         MenuNewSchema.IsEnabled = workspace?.CanCreateSchema ?? false;
+        MenuNewTable.IsEnabled = workspace?.CanCreateTable ?? false;
         MenuExportDatabase.IsEnabled = workspace?.CanExportDatabase ?? false;
         MenuImportSqlFile.IsEnabled = workspace?.CanImportSqlFile ?? false;
-        foreach (var item in new[] { MenuUndo, MenuRedo, MenuCut, MenuPaste, MenuFind, MenuReplace })
+        foreach (var item in new[] { MenuCut, MenuFind, MenuReplace })
         {
             item.IsEnabled = editor;
         }
@@ -2197,16 +2241,32 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         MenuFind.IsEnabled = editor || (findable && tab is { GridIsTarget: true });
         MenuHighlightRules.IsEnabled = findable;
 
+        // A table tab has no editor, so its grid's row edits are all Undo and Redo reach there.
+        MenuUndo.IsEnabled = editor || tab is { GridIsTarget: true, CanUndoEdit: true };
+        MenuRedo.IsEnabled = editor || tab is { GridIsTarget: true, CanRedoEdit: true };
+        var rows = tab?.GridRows;
+        MenuPaste.IsEnabled = editor || rows is { CanPaste: true };
         MenuCopy.IsEnabled = tab is not null;
+        MenuCopyWithHeaders.IsEnabled = tab?.Grid is not null;
+        MenuCopyAsCsv.IsEnabled = rows?.CanCopyAs(CopyAs.Csv) == true;
+        MenuCopyAsCsvWithHeaders.IsEnabled = rows?.CanCopyAs(CopyAs.CsvWithHeaders) == true;
+        MenuCopyAsJson.IsEnabled = rows?.CanCopyAs(CopyAs.Json) == true;
+        MenuCopyAsMarkdown.IsEnabled = rows?.CanCopyAs(CopyAs.Markdown) == true;
+        MenuCopyAsInsert.IsEnabled = rows?.CanCopyAs(CopyAs.Insert) == true;
+        MenuCopyAsInClause.IsEnabled = rows?.CanCopyAs(CopyAs.InClause) == true;
+        MenuCopyAs.IsEnabled = rows is not null;
         MenuSelectAll.IsEnabled = tab is not null;
         // A table tab says what its page can do now, a query tab what its result can.
         var table = tab as TableTabView;
         var query = tab as QueryTabView;
+        var newTable = tab as NewTableTabView;
         MenuFilterRows.IsEnabled = table is not null;
-        MenuSaveChanges.IsEnabled = table is { CanSave: true } || query is not null;
+        MenuSaveChanges.IsEnabled = table is { CanSave: true } || query is not null || newTable is { CanSave: true };
         MenuSaveAs.IsEnabled = query is not null;
-        MenuDiscardChanges.IsEnabled = table is { CanDiscard: true } || query is { CanDiscardRows: true };
-        MenuPreviewSql.IsEnabled = table is { CanPreview: true } || query is { CanPreviewRows: true };
+        MenuDiscardChanges.IsEnabled = table is { CanDiscard: true } || query is { CanDiscardRows: true }
+            || newTable is { CanDiscard: true };
+        MenuPreviewSql.IsEnabled = table is { CanPreview: true } || query is { CanPreviewRows: true }
+            || newTable is { CanPreview: true };
         MenuAddRow.IsEnabled = table is { CanAddRow: true } || query is { CanAddRow: true };
         MenuDuplicateRow.IsEnabled = table is { CanChangeRows: true } || query is { CanChangeRows: true };
         MenuDeleteRows.IsEnabled = table is { CanChangeRows: true } || query is { CanChangeRows: true };
@@ -2358,11 +2418,48 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
     }
 
+    // A grid that takes rows gets them when it had focus last, or when the tab has no editor to paste text into.
     private async void OnPaste(object sender, RoutedEventArgs e)
     {
-        if (Workspace?.ActiveTab?.Editor is { } editor)
+        var tab = Workspace?.ActiveTab;
+        if (tab is { GridRows: { CanPaste: true } rows } && (tab.GridIsTarget || tab.Editor is null))
+        {
+            await rows.PasteAsync();
+            return;
+        }
+
+        if (tab?.Editor is { } editor)
         {
             await editor.PasteAsync();
+        }
+    }
+
+    // Copy with headers and Copy as are the grid's own, so they reach it wherever the keyboard is.
+    private async void OnCopyWithHeaders(object sender, RoutedEventArgs e)
+    {
+        if (Workspace?.ActiveTab?.Grid is { } grid)
+        {
+            await grid.CopySelectionAsync(withHeaders: true);
+        }
+    }
+
+    private async void OnCopyAsCsv(object sender, RoutedEventArgs e) => await CopyRowsAsAsync(CopyAs.Csv);
+
+    private async void OnCopyAsCsvWithHeaders(object sender, RoutedEventArgs e) => await CopyRowsAsAsync(CopyAs.CsvWithHeaders);
+
+    private async void OnCopyAsJson(object sender, RoutedEventArgs e) => await CopyRowsAsAsync(CopyAs.Json);
+
+    private async void OnCopyAsMarkdown(object sender, RoutedEventArgs e) => await CopyRowsAsAsync(CopyAs.Markdown);
+
+    private async void OnCopyAsInsert(object sender, RoutedEventArgs e) => await CopyRowsAsAsync(CopyAs.Insert);
+
+    private async void OnCopyAsInClause(object sender, RoutedEventArgs e) => await CopyRowsAsAsync(CopyAs.InClause);
+
+    private async Task CopyRowsAsAsync(CopyAs format)
+    {
+        if (Workspace?.ActiveTab?.GridRows is { } rows && rows.CanCopyAs(format))
+        {
+            await rows.CopyAsAsync(format);
         }
     }
 
@@ -2416,6 +2513,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             await workspace.NewSchemaAsync().ConfigureAwait(true);
         }
     }
+
+    private void OnNewTable(object sender, RoutedEventArgs e) => Workspace?.NewTable();
 
     private async void OnExportDatabase(object sender, RoutedEventArgs e)
     {
@@ -2606,6 +2705,9 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             case QueryTabView query:
                 await query.SaveAsync();
                 break;
+            case NewTableTabView newTable:
+                await newTable.SaveAsync();
+                break;
             default:
                 break;
         }
@@ -2629,6 +2731,9 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             case QueryTabView query:
                 await query.DiscardRowsAsync();
                 break;
+            case NewTableTabView newTable:
+                await newTable.DiscardAsync();
+                break;
             default:
                 break;
         }
@@ -2643,6 +2748,9 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
                 break;
             case QueryTabView query:
                 await query.PreviewRowsAsync();
+                break;
+            case NewTableTabView newTable:
+                await newTable.PreviewAsync();
                 break;
             default:
                 break;

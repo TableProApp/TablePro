@@ -4,11 +4,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tablepro_core::script_run::{
-    BatchReporter, ReportFlow, ScriptBatchReport, ScriptResultStore, run_batches as drive_batches,
+    BatchReporter, ReportFlow, ScriptBatchReport, ScriptResultStore, plan_script, run_batches as drive_batches,
 };
 use tablepro_core::sql_syntax::SqlGrammar;
-use tablepro_core::sql_syntax::script::text_offsets::CharCounter;
-use tablepro_core::sql_syntax::script::{BatchErrorPolicy, LexicalSettings, ScriptDiagnostic, ScriptPlan};
+use tablepro_core::sql_syntax::script::{BatchErrorPolicy, ScriptDiagnostic};
 use tablepro_core::{DriverError, EditorSession, EditorSessionState, ReadOnlyRefusal, TransactionState, UserSql};
 use tablepro_session::{MonitorSignal, Session};
 use tokio::sync::mpsc;
@@ -18,43 +17,23 @@ use super::editor_session_slot::{AcquireError, EditorSessionSlot, close_quietly,
 use super::run_log::{BatchReport, EntryKind, ResultViews, RunEvent, Verdict, continues, entry_kind};
 use super::run_scope::ScopedText;
 
-// The batch loop, the error policy, the run-wide budget and the
-// structured log live in the core (`tablepro_core::script_run`). This
-// file plans the batches, drives the core loop on the tab's session and
-// words the core's reports for the GTK results pane.
+// The planner, the batch loop, the error policy, the run-wide budget and
+// the structured log live in the core (`tablepro_core::script_run`). This
+// file drives the core loop on the tab's session and words the core's
+// reports for the GTK results pane.
 pub use tablepro_core::script_run::{AfterRun, RUN_ROW_LIMIT, RunBatch, ScriptRun};
 
-/// The batches of the scoped text and what the plan warns about.
-///
-/// Each statement goes on its own, as psql, mysql and sqlite3 send it,
-/// so no implicit transaction can roll back statements that already
-/// reported success. On SQL Server the unit is the `GO` batch, sent
-/// whole as sqlcmd sends it.
+/// The batches of the scoped text and what the plan warns about. The
+/// core plans them (`tablepro_core::script_run::plan_script`); this words
+/// its diagnostics with the buffer's line numbers.
 pub fn plan_batches(
     scoped: &ScopedText,
     grammar: SqlGrammar,
     base_line: usize,
 ) -> (Vec<RunBatch>, BatchErrorPolicy, Vec<String>) {
-    let plan = ScriptPlan::build(&scoped.text, grammar, LexicalSettings::default_for(grammar));
-    let mut chars = CharCounter::new(&scoped.text);
-    let batches = plan
-        .batches()
-        .iter()
-        .filter_map(|batch| {
-            let text = scoped.text.get(batch.range.clone())?;
-            // A Redis command's range is exact, and a blank Rust trims but
-            // Redis does not, such as U+00A0, is part of an argument.
-            let text = if grammar.is_sql() { text.trim() } else { text };
-            (!text.is_empty()).then(|| RunBatch {
-                text: text.to_owned(),
-                repeat: batch.repeat.get(),
-                error_base: scoped.base_char + chars.char_at(batch.range.start),
-                refused: false,
-            })
-        })
-        .collect();
-    let warnings = plan
-        .diagnostics()
+    let planned = plan_script(&scoped.text, grammar, scoped.base_char);
+    let warnings = planned
+        .diagnostics
         .iter()
         .map(|diagnostic| match diagnostic {
             ScriptDiagnostic::Unterminated { start, .. } => {
@@ -63,7 +42,8 @@ pub fn plan_batches(
             }
         })
         .collect();
-    (batches, plan.batch_error_policy(), warnings)
+    let batches = planned.batches.into_iter().map(|planned| planned.batch).collect();
+    (batches, planned.policy, warnings)
 }
 
 /// The first ~60 characters of a statement on one line, to tell the
@@ -196,6 +176,9 @@ pub async fn run_in_tab(
     slot.follow(&editor);
     if editor.state() != EditorSessionState::Lost {
         slot.note_transaction(&editor, after.transaction);
+        if let Some(state) = after.transaction {
+            let _ = events.send(RunEvent::Settled(state)).await;
+        }
         let _ = events.send(RunEvent::Finished).await;
         return;
     }

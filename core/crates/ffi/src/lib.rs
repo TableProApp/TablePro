@@ -104,8 +104,9 @@ pub use core_handle::{Core, FileOpenRequest};
 pub use core_log::{CoreLogField, CoreLogLevel, CoreLogLine, CoreLogSink, set_core_log_sink};
 pub use definition::ObjectSource;
 pub use designer::{
-    DestructiveChangeTag, DraftColumnInput, ForeignKeyInput, IndexInput, IndexKeyInput, ReferentialActionTag,
-    SaveBlockerTag, TableDesigner, TableDesignerPlan, TableDraftInput, TableOptionsInput, TableSaveOutcome,
+    CharacterSetRecord, ColumnAbilities, DesignerAbilities, DestructiveChangeTag, DraftColumnInput, ForeignKeyInput,
+    IndexInput, IndexKeyInput, ReferentialActionTag, RefusalTag, SaveBlockerTag, SyntaxProblemTag, TableDesigner,
+    TableDesignerPlan, TableDraftInput, TableOptionsInput, TableSaveOutcome,
 };
 pub use drivers::{DataModelTag, DriverInfo, EndpointInfo, EngineCategoryTag, ServerNameOverrideTag};
 pub use dump::{
@@ -189,18 +190,20 @@ pub use references::{FollowedReference, ReferenceRefusal, RowReferenceChoice, Ro
 pub use results::bench;
 pub use results::{
     CellBytes, CellTextHead, CellTint, FoundCell, GridCopy, GridCopyFormat, GridFind, GridHighlighter,
-    ResultColumnInfo, ResultSet, RowTint, ValueKind,
+    ResultColumnInfo, ResultSet, RowTint, ValueKind, grid_cells_format,
 };
 pub use row_edits::{
-    CellEdit, EditColumnInfo, EditLock, EditStart, GridOverlay, OverlayCell, OverlayRow, PendingCell, PendingKind,
-    PendingSummary, PlannedStatement, RowSaveOutcome, SaveGate, SavePreview, TableEditor,
+    CellEdit, EditColumnInfo, EditLock, EditStart, GridOverlay, OverlayCell, OverlayRow, PasteRead, PasteSource,
+    PastedRows, PendingCell, PendingKind, PendingSummary, PlannedStatement, RowSaveOutcome, SaveGate, SavePreview,
+    TableEditor, paste_byte_limit,
 };
 pub use run::{QueryRun, RunEvent, RunListener, RunOutcome, TransactionStateTag, TruncationTag};
 pub use safe_mode_gate::RunGate;
 pub use saved_queries::{SavedQueriesInfo, SavedQueryDraft, SavedQueryFolderInfo, SavedQueryInfo, SavedQueryStore};
 pub use saved_query_database::{SavedQueryDatabaseStore, StoreFilesInfo};
 pub use script::{
-    BatchErrorPolicyTag, ScriptBatch, ScriptEntryInfo, ScriptRun, ScriptRunEvent, ScriptRunSummary, VerdictTag,
+    BatchErrorPolicyTag, OpenConstructTag, PlannedScriptBatch, ScriptBatch, ScriptEntryInfo, ScriptPlanInfo, ScriptRun,
+    ScriptRunEvent, ScriptRunSummary, ScriptWarning, VerdictTag,
 };
 pub use session::{
     ColumnSort, DatabaseLayoutTag, DatabaseSession, FailureCauseTag, PageResume, RowEstimate, ServerIdentity,

@@ -27,6 +27,7 @@ public sealed partial class QueryTabView
     private static readonly AiAction[] EditorActions = [AiAction.Review, AiAction.Explain, AiAction.Optimize];
 
     private readonly QueryTab _model;
+    private readonly GridRowsClipboard _rows;
     private readonly SessionShare<DatabaseSession> _share;
     private readonly IReadOnlyList<ExplainVariant> _explainVariants;
     private CancellationTokenSource? _explainCancel;
@@ -115,6 +116,9 @@ public sealed partial class QueryTabView
         grid.CellEditStarting += OnCellEditStarting;
         grid.CellEditCommitting += OnCellEditCommitting;
         grid.DeleteRequested += (_, _) => DeleteRows();
+        grid.UndoRequested += (_, _) => _model.UndoRows();
+        grid.RedoRequested += (_, _) => _model.RedoRows();
+        _rows = new GridRowsClipboard(Results, _model, text => StatusText.Text = text, grid.CommitEdit, RefusalText);
         SqlText.ContextMenuOpening += OnEditorMenuOpening;
         SqlText.TextChanged += OnTextChanged;
         SqlText.FilesDropped += (_, paths) => OpenFilesRequested?.Invoke(this, paths);
@@ -224,6 +228,8 @@ public sealed partial class QueryTabView
 
     // The rows Find and the highlight rules reach; a query tab's rules last as long as the tab.
     internal ResultsPane FindableResults => Results;
+
+    GridRowsClipboard? ITabContent.GridRows => Results.ShowsGrid ? _rows : null;
 
     public bool CanUndoEdit => _model.CanUndoRows;
 
@@ -608,6 +614,8 @@ public sealed partial class QueryTabView
     Task<bool> IResultEditView.ConfirmDeleteAsync(string table, int rows) =>
         RowEditDialogs.ConfirmDeleteAsync(Owner, table, rows);
 
+    Task<bool> IResultEditView.ConfirmPasteAsync(long rows) => RowEditDialogs.ConfirmPasteAsync(Owner, rows);
+
     Task<bool> IResultEditView.ConfirmSaveAsync(string connection, IReadOnlyList<PlannedStatement> statements) =>
         RowEditDialogs.ConfirmSaveAsync(Owner, connection, statements);
 
@@ -790,7 +798,12 @@ public sealed partial class QueryTabView
             AddEditItems(menu, grid.FocusedRow, grid.FocusedColumn);
         }
 
-        menu.Items.Add(GridMenus.Copy(grid));
+        GridMenus.AddCopies(menu, grid, _rows);
+        if (_model.EditsResult)
+        {
+            menu.Items.Add(GridMenus.Paste(_rows));
+        }
+
         menu.Items.Add(GridMenus.ViewValue(Results));
         menu.Items.Add(Results.HighlightMenu());
         menu.Items.Add(new MenuFlyoutSeparator());
@@ -1023,6 +1036,7 @@ public sealed partial class QueryTabView
         ResultEditBlock.UnknownTransaction => "ResultEditUnknownTransaction",
         ResultEditBlock.OtherDatabase => "ResultEditOtherDatabase",
         ResultEditBlock.ColumnsUnread => "ResultEditColumnsUnread",
+        ResultEditBlock.Script => "ResultEditScript",
         _ => "ResultEditRunAgain",
     });
 

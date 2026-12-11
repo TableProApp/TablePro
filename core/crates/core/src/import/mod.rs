@@ -4,6 +4,7 @@
 mod csv_import;
 mod import_column;
 mod import_plan;
+mod paste;
 mod pasted_rows;
 mod pasted_table;
 mod sql_file;
@@ -15,6 +16,7 @@ pub use csv_import::{
 };
 pub use import_column::ImportColumn;
 pub use import_plan::{ImportPlan, plan_import};
+pub use paste::{PASTE_CONFIRM_ROWS, PasteRead, PasteSource, read_paste};
 pub use pasted_rows::PastedRows;
 pub use pasted_table::{MAX_PASTED_CELLS, MAX_PASTED_ROWS, PastedTable};
 pub use sql_file::{SqlFileError, SqlFileReader};

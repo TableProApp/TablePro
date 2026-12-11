@@ -1,16 +1,17 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
 
+use crate::call_options::CallOptions;
 use crate::editor_session::{EditorSession, EditorSessionState};
 use crate::error::DriverError;
 use crate::read_only_refusal::ReadOnlyRefusal;
 use crate::result_event::ResultEvent;
 use crate::result_sink::{ResultSink, SinkFlow};
-use crate::run_options::RunOptions;
+use crate::run_options::{RunOptions, ScriptPart};
 use crate::transaction_state::TransactionState;
 use crate::user_sql::UserSql;
 
@@ -51,6 +52,17 @@ pub async fn run_batches(
         rollback_told: false,
     };
     let mut kept = Kept::default();
+    let last_sent = run.batches.iter().rposition(|batch| !batch.refused);
+    let texts: Arc<[String]> = run
+        .batches
+        .iter()
+        .filter(|batch| !batch.refused)
+        .map(|batch| batch.text.clone())
+        .collect();
+    let mut started = false;
+    // The script stopped before its last statement, so the driver has not
+    // yet asked where it left the session.
+    let mut unsettled = false;
     'batches: for (index, batch) in run.batches.iter().enumerate() {
         if batch.refused {
             if reporter.report(refusal(index)).await == ReportFlow::ConsumerGone {
@@ -61,17 +73,31 @@ pub async fn run_batches(
             }
             continue;
         }
-        for _ in 0..batch.repeat.max(1) {
+        let repeat = batch.repeat.max(1);
+        for time in 0..repeat {
             if cancel.is_cancelled() {
+                // The runs of the batch before the stop are listed, so the stop is too.
+                if time > 0 {
+                    reporter.report(stopped(index)).await;
+                }
                 break 'batches;
             }
+            let last = last_sent == Some(index) && time + 1 == repeat;
+            let part = match (std::mem::replace(&mut started, true), last) {
+                (false, true) => ScriptPart::Whole,
+                (false, false) => ScriptPart::First(texts.clone()),
+                (true, false) => ScriptPart::Middle,
+                (true, true) => ScriptPart::Last,
+            };
+            let script_continues = part.continues();
             let sql = UserSql::new(batch.text.as_str());
             let (room, row_limit, byte_limit) = room_after(run, kept.rows, kept.bytes);
             let collector = Arc::new(Mutex::new(BatchCollector::new(store.clone()).within(room)));
             let options = RunOptions::new(cancel.child_token())
                 .with_deadline(run.statement_timeout)
                 .with_row_limit(row_limit)
-                .with_byte_limit(byte_limit);
+                .with_byte_limit(byte_limit)
+                .with_script_part(part);
             let sink = Box::new(CollectingSink {
                 collector: collector.clone(),
             });
@@ -83,9 +109,12 @@ pub async fn run_batches(
             let lost = state == EditorSessionState::Lost;
             let in_transaction = transaction_open(after.transaction);
             let outcome = collected.finish(ran, state, in_transaction, batch.error_base);
+            let unsaid = outcome.transaction == Some(TransactionState::Unknown);
+            unsettled = script_continues && !lost;
             // A lost session's last word describes a connection that is
-            // gone, not the transaction the user had.
-            if !lost && outcome.transaction.is_some() {
+            // gone, not the transaction the user had; a driver that held
+            // its question back says nothing new.
+            if !lost && outcome.transaction.is_some() && !(script_continues && unsaid) {
                 after.transaction = outcome.transaction;
             }
             after.rollback_told |= lost
@@ -114,7 +143,39 @@ pub async fn run_batches(
             }
         }
     }
+    if unsettled {
+        settle(editor, &mut after).await;
+    }
     after
+}
+
+// A fresh token: a stopped script still has to know where it left the session.
+async fn settle(editor: &Arc<dyn EditorSession>, after: &mut AfterRun) {
+    if editor.state() == EditorSessionState::Lost {
+        return;
+    }
+    let asked = CallOptions::new(
+        Some(tokio::time::Instant::now() + SETTLE_WAIT),
+        CancellationToken::new(),
+    );
+    if let Ok(state) = editor.transaction_state(asked).await {
+        after.transaction = Some(state);
+    }
+}
+
+// How long a script waits to hear where it left the session.
+const SETTLE_WAIT: Duration = Duration::from_secs(5);
+
+/// A batch stopped before its next run, as `GO n` repeats it.
+fn stopped(batch: usize) -> ScriptBatchReport {
+    ScriptBatchReport {
+        batch,
+        entries: vec![ScriptEntry::Cancelled],
+        verdict: Verdict::Stopped,
+        transaction: None,
+        lost: false,
+        elapsed_ms: 0,
+    }
 }
 
 /// A batch Safe Mode kept from the server, which fails the way a write

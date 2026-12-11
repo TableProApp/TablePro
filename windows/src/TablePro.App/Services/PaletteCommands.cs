@@ -41,7 +41,7 @@ internal static class PaletteCommands
     }
 
     // Runs the item through its automation peer, which raises the same Click the menu does, so one path serves both.
-    private static void Run(MenuFlyoutItem item)
+    public static void Run(MenuFlyoutItem item)
     {
         if (FrameworkElementAutomationPeer.CreatePeerForElement(item)?.GetPattern(PatternInterface.Invoke) is IInvokeProvider provider)
         {

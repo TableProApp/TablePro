@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use tablepro_core::column::{ColumnDefault, ColumnInfo, ResultColumn};
 use tablepro_core::dialect::SqlDialect;
-use tablepro_core::grid::clipboard::ClipboardPayload;
+use tablepro_core::grid::clipboard::{CELLS_MIME_TYPE, ClipboardPayload};
 use tablepro_core::grid::copy::{self, CopyError, CopyKind, CopyRequest, InClauseRows, InsertCopy, InsertRow};
 use tablepro_core::meta::TableRef;
 use tablepro_core::value::Value;
@@ -53,21 +53,30 @@ impl ResultSet {
     /// grid shows them) in a dialect-free format.
     pub fn copy(&self, rows: Vec<u64>, columns: Vec<u32>, format: GridCopyFormat) -> Result<GridCopy, CoreError> {
         let (picked, data) = selection(self, &rows, &columns)?;
-        let kind = match format {
-            GridCopyFormat::Tsv => CopyKind::Rows,
-            GridCopyFormat::TsvWithHeaders => CopyKind::RowsWithHeaders,
-            GridCopyFormat::Csv => CopyKind::Csv,
-            GridCopyFormat::CsvWithHeaders => CopyKind::CsvWithHeaders,
-            GridCopyFormat::Json => CopyKind::Json,
-            GridCopyFormat::JsonLines => CopyKind::JsonLines,
-            GridCopyFormat::Markdown => CopyKind::Markdown,
-            GridCopyFormat::TextTable => CopyKind::TextTable,
-        };
         render(CopyRequest::Rows {
             columns: picked,
             rows: data,
-            kind,
+            kind: copy_kind(format),
         })
+    }
+}
+
+// The clipboard format a grid copy offers its cells in beside the text, which a paste prefers.
+#[uniffi::export]
+pub fn grid_cells_format() -> String {
+    CELLS_MIME_TYPE.to_owned()
+}
+
+pub(crate) fn copy_kind(format: GridCopyFormat) -> CopyKind {
+    match format {
+        GridCopyFormat::Tsv => CopyKind::Rows,
+        GridCopyFormat::TsvWithHeaders => CopyKind::RowsWithHeaders,
+        GridCopyFormat::Csv => CopyKind::Csv,
+        GridCopyFormat::CsvWithHeaders => CopyKind::CsvWithHeaders,
+        GridCopyFormat::Json => CopyKind::Json,
+        GridCopyFormat::JsonLines => CopyKind::JsonLines,
+        GridCopyFormat::Markdown => CopyKind::Markdown,
+        GridCopyFormat::TextTable => CopyKind::TextTable,
     }
 }
 
@@ -125,7 +134,7 @@ pub(crate) fn copy_as_values(
     })
 }
 
-fn render(request: CopyRequest<Vec<Value>>) -> Result<GridCopy, CoreError> {
+pub(crate) fn render(request: CopyRequest<Vec<Value>>) -> Result<GridCopy, CoreError> {
     copy::render(request).map(GridCopy::from).map_err(copy_error)
 }
 
@@ -133,6 +142,16 @@ fn render(request: CopyRequest<Vec<Value>>) -> Result<GridCopy, CoreError> {
 type Selection = (Arc<[ResultColumn]>, Vec<Vec<Value>>);
 
 fn selection(result: &ResultSet, rows: &[u64], columns: &[u32]) -> Result<Selection, CoreError> {
+    let (indices, picked) = picked(result, columns)?;
+    let data = rows
+        .iter()
+        .map(|&row| indices.iter().map(|&column| result.copy_value(row, column)).collect())
+        .collect();
+    Ok((picked, data))
+}
+
+// The result columns at `columns`, in that order, with their indices.
+pub(crate) fn picked(result: &ResultSet, columns: &[u32]) -> Result<(Vec<usize>, Arc<[ResultColumn]>), CoreError> {
     let all = result.result_columns();
     let indices: Vec<usize> = columns
         .iter()
@@ -143,12 +162,8 @@ fn selection(result: &ResultSet, rows: &[u64], columns: &[u32]) -> Result<Select
                 .ok_or_else(|| CoreError::failed("ffi.out_of_range", format!("no column {column}")))
         })
         .collect::<Result<_, _>>()?;
-    let picked: Arc<[ResultColumn]> = indices.iter().map(|&index| all[index].clone()).collect();
-    let data = rows
-        .iter()
-        .map(|&row| indices.iter().map(|&column| result.copy_value(row, column)).collect())
-        .collect();
-    Ok((picked, data))
+    let picked = indices.iter().map(|&index| all[index].clone()).collect();
+    Ok((indices, picked))
 }
 
 fn plain_column(column: &ResultColumn) -> ColumnInfo {

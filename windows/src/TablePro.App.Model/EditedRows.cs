@@ -113,6 +113,11 @@ internal sealed class EditedRows(ITableEditor editor, TableEdits edits, ResultSe
         return CellRefusal(edits, row, column) ?? Apply(row, column, new CellEdit.Text(text));
     }
 
+    // One value pasted into a cell is an edit as if typed there; a NULL is one as Set value puts it.
+    public EditRefusal? PasteValue(int row, int column, string? text) =>
+        CellRefusal(edits, row, column)
+        ?? Apply(row, column, text is null ? CellEdit.Null.Instance : new CellEdit.Text(text));
+
     public EditRefusal? SetValue(int row, int column, CellValueKind kind)
     {
         if (!CanSetValue(edits, row, column, kind))

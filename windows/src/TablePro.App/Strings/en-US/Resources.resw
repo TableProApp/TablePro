@@ -111,6 +111,36 @@
   <data name="MenuCopy.AccessKey" xml:space="preserve">
     <value>C</value>
   </data>
+  <data name="MenuCopyWithHeaders.Text" xml:space="preserve">
+    <value>Copy with headers</value>
+  </data>
+  <data name="MenuCopyWithHeaders.AccessKey" xml:space="preserve">
+    <value>H</value>
+  </data>
+  <data name="MenuCopyAs.Text" xml:space="preserve">
+    <value>Copy as</value>
+  </data>
+  <data name="MenuCopyAs.AccessKey" xml:space="preserve">
+    <value>S</value>
+  </data>
+  <data name="MenuCopyAsCsv.Text" xml:space="preserve">
+    <value>CSV</value>
+  </data>
+  <data name="MenuCopyAsCsvWithHeaders.Text" xml:space="preserve">
+    <value>CSV with headers</value>
+  </data>
+  <data name="MenuCopyAsJson.Text" xml:space="preserve">
+    <value>JSON</value>
+  </data>
+  <data name="MenuCopyAsMarkdown.Text" xml:space="preserve">
+    <value>Markdown</value>
+  </data>
+  <data name="MenuCopyAsInsert.Text" xml:space="preserve">
+    <value>INSERT statements</value>
+  </data>
+  <data name="MenuCopyAsInClause.Text" xml:space="preserve">
+    <value>IN clause</value>
+  </data>
   <data name="MenuPaste.Text" xml:space="preserve">
     <value>Paste</value>
   </data>
@@ -436,6 +466,105 @@
   <data name="ResultsDropped_other" xml:space="preserve">
     <value>{0} · {1:N0} earlier results were dropped.</value>
     <comment>{0} is the status of the result shown, {1} the number of earlier results the limit dropped.</comment>
+  </data>
+  <data name="ScriptErrorCard.Header" xml:space="preserve">
+    <value>When a statement fails</value>
+  </data>
+  <data name="ScriptErrorCard.Description" xml:space="preserve">
+    <value>What Run does with the rest of a script after one of its statements fails.</value>
+  </data>
+  <data name="ScriptErrorBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>When a statement fails</value>
+  </data>
+  <data name="ScriptErrorEngine.Content" xml:space="preserve">
+    <value>As the database does</value>
+  </data>
+  <data name="ScriptErrorEngine.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.HelpText" xml:space="preserve">
+    <value>SQL Server goes on with the next batch; other databases stop.</value>
+  </data>
+  <data name="ScriptErrorStop.Content" xml:space="preserve">
+    <value>Stop the script</value>
+  </data>
+  <data name="ScriptErrorContinue.Content" xml:space="preserve">
+    <value>Go on with the next statement</value>
+  </data>
+  <data name="ScriptResults.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Script results</value>
+  </data>
+  <data name="ScriptLineTitle" xml:space="preserve">
+    <value>{0:N0}. {1}</value>
+    <comment>{0} is the statement's place in the script, {1} its first characters.</comment>
+  </data>
+  <data name="ScriptLineWarningTitle" xml:space="preserve">
+    <value>Before the run</value>
+  </data>
+  <data name="ScriptLineRows_one" xml:space="preserve">
+    <value>{0:N0} row · {1:N0} ms</value>
+  </data>
+  <data name="ScriptLineRows_other" xml:space="preserve">
+    <value>{0:N0} rows · {1:N0} ms</value>
+  </data>
+  <data name="ScriptLineRowsMore_one" xml:space="preserve">
+    <value>{0:N0}+ row · {1:N0} ms</value>
+    <comment>The limit cut the result short after {0} rows, so it had more.</comment>
+  </data>
+  <data name="ScriptLineRowsMore_other" xml:space="preserve">
+    <value>{0:N0}+ rows · {1:N0} ms</value>
+    <comment>The limit cut the result short after {0} rows, so it had more.</comment>
+  </data>
+  <data name="ScriptLineAffected_one" xml:space="preserve">
+    <value>{0:N0} row affected · {1:N0} ms</value>
+  </data>
+  <data name="ScriptLineAffected_other" xml:space="preserve">
+    <value>{0:N0} rows affected · {1:N0} ms</value>
+  </data>
+  <data name="ScriptLineReleased" xml:space="preserve">
+    <value>Not kept. Results kept per run holds only the newest results.</value>
+  </data>
+  <data name="ScriptLineGone" xml:space="preserve">
+    <value>These rows are no longer held. Run the script again to see them.</value>
+  </data>
+  <data name="ScriptLineNotice" xml:space="preserve">
+    <value>{0}: {1}</value>
+    <comment>{0} is the severity the server gave, {1} its message.</comment>
+  </data>
+  <data name="ScriptLineNoticesCut_one" xml:space="preserve">
+    <value>Only the first {0:N0} notice is shown. The server sent more.</value>
+  </data>
+  <data name="ScriptLineNoticesCut_other" xml:space="preserve">
+    <value>Only the first {0:N0} notices are shown. The server sent more.</value>
+  </data>
+  <data name="ScriptLineCancelled" xml:space="preserve">
+    <value>Stopped before it finished.</value>
+  </data>
+  <data name="ScriptLineNotRun" xml:space="preserve">
+    <value>Not run.</value>
+  </data>
+  <data name="ScriptLineLostInTransaction" xml:space="preserve">
+    <value>{0} This tab's connection was lost, so the server rolled back its open transaction.</value>
+    <comment>{0} is the error.</comment>
+  </data>
+  <data name="ScriptLineLost" xml:space="preserve">
+    <value>{0} This tab's connection was lost; the next run opens a new one.</value>
+    <comment>{0} is the error.</comment>
+  </data>
+  <data name="ScriptWarningString" xml:space="preserve">
+    <value>The string starting on line {0:N0} is never closed. It is sent as written.</value>
+  </data>
+  <data name="ScriptWarningQuotedName" xml:space="preserve">
+    <value>The quoted name starting on line {0:N0} is never closed. It is sent as written.</value>
+  </data>
+  <data name="ScriptWarningComment" xml:space="preserve">
+    <value>The comment starting on line {0:N0} is never closed. It is sent as written.</value>
+  </data>
+  <data name="ScriptWarningDollarQuoted" xml:space="preserve">
+    <value>The dollar-quoted string starting on line {0:N0} is never closed. It is sent as written.</value>
+  </data>
+  <data name="StatusScriptDone_one" xml:space="preserve">
+    <value>{0:N0} statement ran · {1:N0} ms</value>
+  </data>
+  <data name="StatusScriptDone_other" xml:space="preserve">
+    <value>{0:N0} statements ran · {1:N0} ms</value>
   </data>
   <data name="TimeoutCard.Header" xml:space="preserve">
     <value>Query timeout</value>
@@ -1919,6 +2048,96 @@ New fingerprint: {2}</value>
   <data name="GridMenuViewValue" xml:space="preserve">
     <value>View value...</value>
   </data>
+  <data name="GridMenuCopyWithHeaders" xml:space="preserve">
+    <value>Copy with headers</value>
+  </data>
+  <data name="GridMenuCopyAs" xml:space="preserve">
+    <value>Copy as</value>
+  </data>
+  <data name="GridMenuCopyAsCsv" xml:space="preserve">
+    <value>CSV</value>
+  </data>
+  <data name="GridMenuCopyAsCsvWithHeaders" xml:space="preserve">
+    <value>CSV with headers</value>
+  </data>
+  <data name="GridMenuCopyAsJson" xml:space="preserve">
+    <value>JSON</value>
+  </data>
+  <data name="GridMenuCopyAsMarkdown" xml:space="preserve">
+    <value>Markdown</value>
+  </data>
+  <data name="GridMenuCopyAsInsert" xml:space="preserve">
+    <value>INSERT statements</value>
+  </data>
+  <data name="GridMenuCopyAsInClause" xml:space="preserve">
+    <value>IN clause</value>
+  </data>
+  <data name="GridMenuPaste" xml:space="preserve">
+    <value>Paste</value>
+  </data>
+  <data name="GridCopyFailed" xml:space="preserve">
+    <value>Another app is holding the clipboard. Copy again.</value>
+  </data>
+  <data name="GridCopyChanged" xml:space="preserve">
+    <value>The rows changed while copying. Copy again.</value>
+  </data>
+  <data name="GridCopyLeftOut_one" xml:space="preserve">
+    <value>Left out {0:N0} NULL or binary value, which an IN list can't hold.</value>
+    <comment>{0} is the number of values left out of the copied IN list.</comment>
+  </data>
+  <data name="GridCopyLeftOut_other" xml:space="preserve">
+    <value>Left out {0:N0} NULL or binary values, which an IN list can't hold.</value>
+    <comment>{0} is the number of values left out of the copied IN list.</comment>
+  </data>
+  <data name="PastedRows_one" xml:space="preserve">
+    <value>Pasted {0:N0} row.</value>
+    <comment>{0} is the number of rows pasted as new rows.</comment>
+  </data>
+  <data name="PastedRows_other" xml:space="preserve">
+    <value>Pasted {0:N0} rows.</value>
+    <comment>{0} is the number of rows pasted as new rows.</comment>
+  </data>
+  <data name="PasteLeftOut_one" xml:space="preserve">
+    <value>Left out {0:N0} value no column could take.</value>
+    <comment>{0} is the number of pasted values that had no column to go in.</comment>
+  </data>
+  <data name="PasteLeftOut_other" xml:space="preserve">
+    <value>Left out {0:N0} values no column could take.</value>
+    <comment>{0} is the number of pasted values that had no column to go in.</comment>
+  </data>
+  <data name="PasteNoRows" xml:space="preserve">
+    <value>The clipboard has no rows to paste.</value>
+  </data>
+  <data name="PasteFailed" xml:space="preserve">
+    <value>Couldn't read the clipboard. Paste again.</value>
+  </data>
+  <data name="PasteTooLarge" xml:space="preserve">
+    <value>The clipboard holds too much to paste. Import CSV takes large amounts of data.</value>
+  </data>
+  <data name="PasteTooWide" xml:space="preserve">
+    <value>Line {0:N0} of the pasted text has more than {1:N0} values, more than any table holds.</value>
+    <comment>{0} is the line of the pasted text, {1} the most values a row can have.</comment>
+  </data>
+  <data name="PasteUnreadable" xml:space="preserve">
+    <value>The pasted text couldn't be read as rows.</value>
+  </data>
+  <data name="PasteChanged" xml:space="preserve">
+    <value>The table changed while pasting. Paste again.</value>
+  </data>
+  <data name="PasteRowsTitle_one" xml:space="preserve">
+    <value>Paste {0:N0} row?</value>
+    <comment>{0} is the number of rows on the clipboard.</comment>
+  </data>
+  <data name="PasteRowsTitle_other" xml:space="preserve">
+    <value>Paste {0:N0} rows?</value>
+    <comment>{0} is the number of rows on the clipboard.</comment>
+  </data>
+  <data name="PasteRowsMessage" xml:space="preserve">
+    <value>Each one is added as a new row that waits until you save. Import CSV, on the table's menu in the object tree, writes large amounts of data straight to the table.</value>
+  </data>
+  <data name="PasteRowsAction" xml:space="preserve">
+    <value>Paste</value>
+  </data>
   <data name="GridMenuExport" xml:space="preserve">
     <value>Export results...</value>
   </data>
@@ -2200,6 +2419,30 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_edit_out_of_range" xml:space="preserve">
     <value>The rows changed since they were read. Refresh the table and edit again.</value>
+  </data>
+  <data name="Error_edit_paste_changed" xml:space="preserve">
+    <value>The table changed while pasting. Paste again.</value>
+  </data>
+  <data name="Error_grid_copy_unreadable_value" xml:space="preserve">
+    <value>A value in the selection couldn't be read, so it can't be copied in this format.</value>
+  </data>
+  <data name="Error_grid_copy_not_sql" xml:space="preserve">
+    <value>A value in the selection can't be written as SQL.</value>
+  </data>
+  <data name="Error_grid_copy_empty_in_clause" xml:space="preserve">
+    <value>Nothing to copy: an IN list can't hold NULL or binary values.</value>
+  </data>
+  <data name="Error_grid_copy_text_table_too_large" xml:space="preserve">
+    <value>Too much to copy as a text table. Copy fewer rows or use CSV.</value>
+  </data>
+  <data name="Error_grid_copy_contains_nul" xml:space="preserve">
+    <value>Values with a NUL character can't be copied.</value>
+  </data>
+  <data name="Error_grid_copy_no_table" xml:space="preserve">
+    <value>These rows aren't one table's, so they can't be copied as INSERT statements.</value>
+  </data>
+  <data name="Error_ffi_out_of_range" xml:space="preserve">
+    <value>The rows changed since they were selected. Select them again.</value>
   </data>
   <data name="Error_build_no_row_identity" xml:space="preserve">
     <value>This table has no way to name a single row.</value>
@@ -5094,6 +5337,9 @@ New fingerprint: {2}</value>
   <data name="ResultEditRunAgain" xml:space="preserve">
     <value>Run the query again to edit its rows.</value>
   </data>
+  <data name="ResultEditScript" xml:space="preserve">
+    <value>Rows from a script are read only. Run the statement on its own to edit its rows.</value>
+  </data>
   <data name="NewFromUrlButton.Label" xml:space="preserve">
     <value>New from URL</value>
   </data>
@@ -6647,6 +6893,12 @@ New fingerprint: {2}</value>
   </data>
   <data name="ShortcutName_formatQuery" xml:space="preserve">
     <value>Format query</value>
+  </data>
+  <data name="ShortcutName_copyWithHeaders" xml:space="preserve">
+    <value>Copy with headers</value>
+  </data>
+  <data name="ShortcutName_copyAsJson" xml:space="preserve">
+    <value>Copy as JSON</value>
   </data>
   <data name="SetupSourcesName" xml:space="preserve">
     <value>Apps to import from</value>
@@ -9165,6 +9417,717 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamNotice_Conflict" xml:space="preserve">
     <value>The server offered a team key that differs from one this computer already checked. This computer stopped using this team's keys.</value>
+  </data>
+  <data name="MenuNewTable.Text" xml:space="preserve">
+    <value>New Table...</value>
+  </data>
+  <data name="ObjectMenuNewTable" xml:space="preserve">
+    <value>New Table...</value>
+  </data>
+  <data name="NewTableTabTitle" xml:space="preserve">
+    <value>New Table</value>
+  </data>
+  <data name="NewTableSections.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Table sections</value>
+  </data>
+  <data name="NewTableSqlItem.Text" xml:space="preserve">
+    <value>SQL</value>
+  </data>
+  <data name="StructureOptionsItem.Text" xml:space="preserve">
+    <value>Options</value>
+  </data>
+  <data name="StructureNoIndexesText.Text" xml:space="preserve">
+    <value>No indexes</value>
+  </data>
+  <data name="StructureNoForeignKeysText.Text" xml:space="preserve">
+    <value>No foreign keys</value>
+  </data>
+  <data name="DesignTableName.Header" xml:space="preserve">
+    <value>Table name</value>
+  </data>
+  <data name="DesignColumns.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Columns</value>
+  </data>
+  <data name="DesignAddColumnText.Text" xml:space="preserve">
+    <value>Add Column</value>
+  </data>
+  <data name="DesignIndexes.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Indexes</value>
+  </data>
+  <data name="DesignAddIndexText.Text" xml:space="preserve">
+    <value>Add Index</value>
+  </data>
+  <data name="DesignForeignKeys.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Foreign keys</value>
+  </data>
+  <data name="DesignAddForeignKeyText.Text" xml:space="preserve">
+    <value>Add Foreign Key</value>
+  </data>
+  <data name="DesignTableCharacterSet.Header" xml:space="preserve">
+    <value>Character set</value>
+  </data>
+  <data name="DesignTableCollation.Header" xml:space="preserve">
+    <value>Collation</value>
+  </data>
+  <data name="DesignConvertColumns.Content" xml:space="preserve">
+    <value>Convert every text column to this character set</value>
+  </data>
+  <data name="DesignNextAutoIncrement.Header" xml:space="preserve">
+    <value>Next auto increment</value>
+  </data>
+  <data name="DesignSql.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>SQL the save runs</value>
+  </data>
+  <data name="DesignSavingRing.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Saving</value>
+  </data>
+  <data name="DesignPreviewButton.Content" xml:space="preserve">
+    <value>Preview SQL</value>
+  </data>
+  <data name="DesignDiscardButton.Content" xml:space="preserve">
+    <value>Discard</value>
+  </data>
+  <data name="DesignSaveButton.Content" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="DesignHeaderCharacterSet" xml:space="preserve">
+    <value>Character set</value>
+  </data>
+  <data name="DesignHeaderCollation" xml:space="preserve">
+    <value>Collation</value>
+  </data>
+  <data name="DesignFieldOf" xml:space="preserve">
+    <value>{0}, {1}</value>
+  </data>
+  <data name="DesignUnnamedColumn" xml:space="preserve">
+    <value>Unnamed column</value>
+  </data>
+  <data name="DesignKeyRefusesNull" xml:space="preserve">
+    <value>A primary key column can't take NULL.</value>
+  </data>
+  <data name="DesignNumbersKeyOnly" xml:space="preserve">
+    <value>Only a primary key column can number itself on this database.</value>
+  </data>
+  <data name="DesignTableDefault" xml:space="preserve">
+    <value>Table default</value>
+  </data>
+  <data name="DesignRemoveColumn" xml:space="preserve">
+    <value>Remove column</value>
+  </data>
+  <data name="DesignRestoreColumn" xml:space="preserve">
+    <value>Restore column</value>
+  </data>
+  <data name="DesignRestoreColumnNamed" xml:space="preserve">
+    <value>Restore column {0}</value>
+  </data>
+  <data name="DesignMoveColumnUp" xml:space="preserve">
+    <value>Move up</value>
+  </data>
+  <data name="DesignMoveColumnDown" xml:space="preserve">
+    <value>Move down</value>
+  </data>
+  <data name="DesignMoveColumnUpNamed" xml:space="preserve">
+    <value>Move column {0} up</value>
+  </data>
+  <data name="DesignMoveColumnDownNamed" xml:space="preserve">
+    <value>Move column {0} down</value>
+  </data>
+  <data name="DesignPendingCount_one" xml:space="preserve">
+    <value>{0:N0} unsaved change</value>
+  </data>
+  <data name="DesignPendingCount_other" xml:space="preserve">
+    <value>{0:N0} unsaved changes</value>
+  </data>
+  <data name="DesignSaveWaitsShort" xml:space="preserve">
+    <value>The last save may have been applied. Discard to read the table again.</value>
+  </data>
+  <data name="DesignSaveWaits" xml:space="preserve">
+    <value>The last save may have changed the table. Discard the draft to read the table again, then make the changes again.</value>
+  </data>
+  <data name="DesignSaveUnknown" xml:space="preserve">
+    <value>It may have been applied in part or in full. Discard the draft to read the table again.</value>
+  </data>
+  <data name="Error_cancelled" xml:space="preserve">
+    <value>The save was stopped before it finished.</value>
+  </data>
+  <data name="DesignRowsFirstTitle" xml:space="preserve">
+    <value>Save the row changes to {0} first?</value>
+  </data>
+  <data name="DesignRowsFirstMessage" xml:space="preserve">
+    <value>Changing the table's structure reads its rows again, so the row changes are saved or discarded first.</value>
+  </data>
+  <data name="DesignForeignKeyReading" xml:space="preserve">
+    <value>Reading the columns of the referenced table.</value>
+  </data>
+  <data name="DesignTableChanged" xml:space="preserve">
+    <value>The table changed after it was read, so nothing was saved. Discard the draft to read the table again, then make the changes again.</value>
+  </data>
+  <data name="DesignCannotSaveTitle" xml:space="preserve">
+    <value>Cannot save</value>
+  </data>
+  <data name="DesignRefreshDiscards" xml:space="preserve">
+    <value>Refreshing reads the table structure again and discards its unsaved changes.</value>
+  </data>
+  <data name="DesignMarkAdded" xml:space="preserve">
+    <value>Added</value>
+  </data>
+  <data name="DesignMarkChanged" xml:space="preserve">
+    <value>Changed</value>
+  </data>
+  <data name="DesignMarkRemoved" xml:space="preserve">
+    <value>Removed</value>
+  </data>
+  <data name="DesignPrimaryIndex" xml:space="preserve">
+    <value>Primary key</value>
+  </data>
+  <data name="DesignUniqueIndex" xml:space="preserve">
+    <value>Unique</value>
+  </data>
+  <data name="DesignPlainIndex" xml:space="preserve">
+    <value>Not unique</value>
+  </data>
+  <data name="DesignKeyDescending" xml:space="preserve">
+    <value>{0} descending</value>
+  </data>
+  <data name="DesignForeignKeyReferences" xml:space="preserve">
+    <value>{0} references {1} ({2})</value>
+  </data>
+  <data name="DesignForeignKeyActions" xml:space="preserve">
+    <value>On delete: {0}. On update: {1}.</value>
+  </data>
+  <data name="DesignEditIndex" xml:space="preserve">
+    <value>Edit index</value>
+  </data>
+  <data name="DesignEditIndexNamed" xml:space="preserve">
+    <value>Edit index {0}</value>
+  </data>
+  <data name="DesignRemoveIndex" xml:space="preserve">
+    <value>Remove index</value>
+  </data>
+  <data name="DesignRemoveIndexNamed" xml:space="preserve">
+    <value>Remove index {0}</value>
+  </data>
+  <data name="DesignRestoreIndex" xml:space="preserve">
+    <value>Restore index</value>
+  </data>
+  <data name="DesignRestoreIndexNamed" xml:space="preserve">
+    <value>Restore index {0}</value>
+  </data>
+  <data name="DesignEditForeignKey" xml:space="preserve">
+    <value>Edit foreign key</value>
+  </data>
+  <data name="DesignEditForeignKeyNamed" xml:space="preserve">
+    <value>Edit foreign key {0}</value>
+  </data>
+  <data name="DesignRemoveForeignKey" xml:space="preserve">
+    <value>Remove foreign key</value>
+  </data>
+  <data name="DesignRemoveForeignKeyNamed" xml:space="preserve">
+    <value>Remove foreign key {0}</value>
+  </data>
+  <data name="DesignRestoreForeignKey" xml:space="preserve">
+    <value>Restore foreign key</value>
+  </data>
+  <data name="DesignRestoreForeignKeyNamed" xml:space="preserve">
+    <value>Restore foreign key {0}</value>
+  </data>
+  <data name="DesignActionDatabase" xml:space="preserve">
+    <value>Database default</value>
+  </data>
+  <data name="DesignActionNoAction" xml:space="preserve">
+    <value>No action</value>
+  </data>
+  <data name="DesignActionRestrict" xml:space="preserve">
+    <value>Restrict</value>
+  </data>
+  <data name="DesignActionCascade" xml:space="preserve">
+    <value>Cascade</value>
+  </data>
+  <data name="DesignActionSetNull" xml:space="preserve">
+    <value>Set NULL</value>
+  </data>
+  <data name="DesignActionSetDefault" xml:space="preserve">
+    <value>Set default</value>
+  </data>
+  <data name="DesignReviewTitle_one" xml:space="preserve">
+    <value>Apply {0:N0} change to “{1}”?</value>
+  </data>
+  <data name="DesignReviewTitle_other" xml:space="preserve">
+    <value>Apply {0:N0} changes to “{1}”?</value>
+  </data>
+  <data name="DesignReviewApply" xml:space="preserve">
+    <value>Apply</value>
+  </data>
+  <data name="DesignReviewStatementByStatement" xml:space="preserve">
+    <value>This database applies each statement separately. If one fails, the statements before it stay applied.</value>
+  </data>
+  <data name="DesignAddIndexTitle" xml:space="preserve">
+    <value>Add index</value>
+  </data>
+  <data name="DesignEditIndexTitle" xml:space="preserve">
+    <value>Edit index</value>
+  </data>
+  <data name="DesignAddForeignKeyTitle" xml:space="preserve">
+    <value>Add foreign key</value>
+  </data>
+  <data name="DesignEditForeignKeyTitle" xml:space="preserve">
+    <value>Edit foreign key</value>
+  </data>
+  <data name="DesignAddAction" xml:space="preserve">
+    <value>Add</value>
+  </data>
+  <data name="DesignApplyAction" xml:space="preserve">
+    <value>Apply</value>
+  </data>
+  <data name="DesignIndexName" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="DesignIndexUnique" xml:space="preserve">
+    <value>Unique</value>
+  </data>
+  <data name="DesignIndexKeys" xml:space="preserve">
+    <value>Keys</value>
+  </data>
+  <data name="DesignIndexAddColumnKey" xml:space="preserve">
+    <value>Add column</value>
+  </data>
+  <data name="DesignIndexAddExpressionKey" xml:space="preserve">
+    <value>Add expression</value>
+  </data>
+  <data name="DesignIndexPredicate" xml:space="preserve">
+    <value>Only rows where</value>
+  </data>
+  <data name="DesignIndexDescending" xml:space="preserve">
+    <value>Descending</value>
+  </data>
+  <data name="DesignIndexKeyNumber" xml:space="preserve">
+    <value>Key {0}</value>
+  </data>
+  <data name="DesignIndexNameMissing" xml:space="preserve">
+    <value>Enter a name for the index.</value>
+  </data>
+  <data name="DesignIndexNameTaken" xml:space="preserve">
+    <value>The table already has an index with this name.</value>
+  </data>
+  <data name="DesignIndexNoKeys" xml:space="preserve">
+    <value>Add at least one key.</value>
+  </data>
+  <data name="DesignIndexKeyInvalid" xml:space="preserve">
+    <value>Key {0:N0} isn't valid. {1}</value>
+  </data>
+  <data name="DesignIndexConditionInvalid" xml:space="preserve">
+    <value>The condition for rows isn't valid. {0}</value>
+  </data>
+  <data name="DesignIndexEmptyExpression" xml:space="preserve">
+    <value>Enter the expression for each expression key.</value>
+  </data>
+  <data name="DesignKeyUp" xml:space="preserve">
+    <value>Move key up</value>
+  </data>
+  <data name="DesignKeyDown" xml:space="preserve">
+    <value>Move key down</value>
+  </data>
+  <data name="DesignKeyRemove" xml:space="preserve">
+    <value>Remove key</value>
+  </data>
+  <data name="DesignForeignKeyName" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="DesignForeignKeySchema" xml:space="preserve">
+    <value>Referenced schema</value>
+  </data>
+  <data name="DesignForeignKeyTable" xml:space="preserve">
+    <value>Referenced table</value>
+  </data>
+  <data name="DesignForeignKeyColumns" xml:space="preserve">
+    <value>Columns</value>
+  </data>
+  <data name="DesignForeignKeyPartner" xml:space="preserve">
+    <value>Column {0} references</value>
+  </data>
+  <data name="DesignForeignKeyOnDelete" xml:space="preserve">
+    <value>On delete</value>
+  </data>
+  <data name="DesignForeignKeyOnUpdate" xml:space="preserve">
+    <value>On update</value>
+  </data>
+  <data name="DesignForeignKeyNameMissing" xml:space="preserve">
+    <value>Enter a name for the foreign key.</value>
+  </data>
+  <data name="DesignForeignKeyNameTaken" xml:space="preserve">
+    <value>The table already has a foreign key with this name.</value>
+  </data>
+  <data name="DesignForeignKeyNoTable" xml:space="preserve">
+    <value>Choose the table the key references.</value>
+  </data>
+  <data name="DesignForeignKeyNoColumns" xml:space="preserve">
+    <value>Choose at least one column.</value>
+  </data>
+  <data name="DesignForeignKeyUnpaired" xml:space="preserve">
+    <value>Choose the column {0} references.</value>
+  </data>
+  <data name="DesignRefusalEngine" xml:space="preserve">
+    <value>This database can't make this change.</value>
+  </data>
+  <data name="DesignRefusalKeyColumn" xml:space="preserve">
+    <value>The column is part of the table's sorting or partition key, which only a rebuild can change.</value>
+  </data>
+  <data name="DesignRefusalGeneratedColumn" xml:space="preserve">
+    <value>The server computes this column, and restating it would drop its expression.</value>
+  </data>
+  <data name="DesignRefusalIdentityColumn" xml:space="preserve">
+    <value>The server numbers this column, so it takes no default.</value>
+  </data>
+  <data name="DesignRefusalNotAnInteger" xml:space="preserve">
+    <value>Only an integer column can number itself.</value>
+  </data>
+  <data name="DesignRefusalAlwaysNumbered" xml:space="preserve">
+    <value>The database numbers this column while it is the table's integer key.</value>
+  </data>
+  <data name="DesignRefusalUnmodeledAttribute" xml:space="preserve">
+    <value>The column has an attribute this app can't restate: {0}.</value>
+  </data>
+  <data name="DesignRefusalColumnInUse" xml:space="preserve">
+    <value>Still used by {0}.</value>
+  </data>
+  <data name="DesignRefusalReferenced" xml:space="preserve">
+    <value>Referenced by the foreign keys {0}.</value>
+  </data>
+  <data name="DesignRefusalUnreadableDefinition" xml:space="preserve">
+    <value>The server gave no definition of the column to restate.</value>
+  </data>
+  <data name="DesignRefusalConflictingAttribute" xml:space="preserve">
+    <value>The column's {0} doesn't allow it.</value>
+  </data>
+  <data name="DesignRefusalNamesRenamedColumn" xml:space="preserve">
+    <value>Its definition names {0}, which the same change renames. Save the rename first.</value>
+  </data>
+  <data name="DesignRefusalInsertedByPosition" xml:space="preserve">
+    <value>The triggers {0} insert into the table by position.</value>
+  </data>
+  <data name="DesignRefusalColumnsConverted" xml:space="preserve">
+    <value>The same change converts every column's character set. Save that first.</value>
+  </data>
+  <data name="DesignTypeEmpty" xml:space="preserve">
+    <value>Enter a type.</value>
+  </data>
+  <data name="DesignTypeTooLong" xml:space="preserve">
+    <value>The type is longer than {0:N0} characters.</value>
+  </data>
+  <data name="DesignTypeComment" xml:space="preserve">
+    <value>A type can't contain a comment.</value>
+  </data>
+  <data name="DesignTypeInvalid" xml:space="preserve">
+    <value>This database doesn't read this as a type.</value>
+  </data>
+  <data name="DesignDefaultEmpty" xml:space="preserve">
+    <value>Enter a default, or leave the field empty for none.</value>
+  </data>
+  <data name="DesignDefaultTooLong" xml:space="preserve">
+    <value>The default is longer than {0:N0} characters.</value>
+  </data>
+  <data name="DesignDefaultComment" xml:space="preserve">
+    <value>A default can't contain a comment.</value>
+  </data>
+  <data name="DesignDefaultInvalid" xml:space="preserve">
+    <value>This database doesn't read this as a value or an expression. Quote text, as in 'text'.</value>
+  </data>
+  <data name="DesignBackslash" xml:space="preserve">
+    <value>This database reads a backslash differently per session, so the text can't be checked. Leave the backslash out.</value>
+  </data>
+  <data name="DesignBlockedDefault" xml:space="preserve">
+    <value>The default of {0} isn't a value the column takes.</value>
+  </data>
+  <data name="DesignNextAutoIncrementRange" xml:space="preserve">
+    <value>Enter a whole number from 1 to {0:N0}.</value>
+  </data>
+  <data name="DesignNextAutoIncrementInvalid" xml:space="preserve">
+    <value>The next auto increment isn't a whole number the column takes.</value>
+  </data>
+  <data name="DesignBlockedUnsupported" xml:space="preserve">
+    <value>This database can't do this: {0}.</value>
+  </data>
+  <data name="DesignBlockedRefused" xml:space="preserve">
+    <value>Column {0}: {1} is refused. {2}</value>
+  </data>
+  <data name="DesignBlockedIndexExpression" xml:space="preserve">
+    <value>An expression of index {0} isn't valid. {1}</value>
+  </data>
+  <data name="DesignExpressionEmpty" xml:space="preserve">
+    <value>Enter an expression.</value>
+  </data>
+  <data name="DesignExpressionTooLong" xml:space="preserve">
+    <value>The expression is longer than {0:N0} characters.</value>
+  </data>
+  <data name="DesignExpressionComment" xml:space="preserve">
+    <value>An expression can't contain a comment.</value>
+  </data>
+  <data name="DesignExpressionInvalid" xml:space="preserve">
+    <value>This database doesn't read this as one expression.</value>
+  </data>
+  <data name="DesignBlockedType" xml:space="preserve">
+    <value>The type of {0} isn't valid. {1}</value>
+  </data>
+  <data name="DesignBlockedUnwritableDefault" xml:space="preserve">
+    <value>The default of {0} has no SQL form on this database.</value>
+  </data>
+  <data name="DesignBlockedNoDeclaration" xml:space="preserve">
+    <value>The server gave no type for column {0}, so it can't be restated.</value>
+  </data>
+  <data name="DesignBlockedAction" xml:space="preserve">
+    <value>This database doesn't take the referential action {0}.</value>
+  </data>
+  <data name="DesignBlockedNoSource" xml:space="preserve">
+    <value>The server keeps no CREATE statement for this table, which the change needs.</value>
+  </data>
+  <data name="DesignBlockedDependent" xml:space="preserve">
+    <value>The stored statement of {0}, which the change makes again, can't run as it is.</value>
+  </data>
+  <data name="DesignBlockedOther" xml:space="preserve">
+    <value>The draft can't be saved as it stands.</value>
+  </data>
+  <data name="DesignDraftEmptyTableName" xml:space="preserve">
+    <value>Enter a name for the table.</value>
+  </data>
+  <data name="DesignDraftNoColumns" xml:space="preserve">
+    <value>Add at least one column.</value>
+  </data>
+  <data name="DesignDraftEmptyColumnName" xml:space="preserve">
+    <value>Every column needs a name.</value>
+  </data>
+  <data name="DesignDraftDuplicateColumn" xml:space="preserve">
+    <value>Two columns are named {0}.</value>
+  </data>
+  <data name="DesignDraftEmptyType" xml:space="preserve">
+    <value>Column {0} has no type.</value>
+  </data>
+  <data name="DesignDraftNullableKey" xml:space="preserve">
+    <value>Primary key column {0} takes NULL.</value>
+  </data>
+  <data name="DesignDraftNoPrimaryKey" xml:space="preserve">
+    <value>The table needs a primary key on this database.</value>
+  </data>
+  <data name="DesignDraftColumnInUse" xml:space="preserve">
+    <value>Column {0} is removed, but {1} still use it.</value>
+  </data>
+  <data name="DesignDraftEmptyIndexName" xml:space="preserve">
+    <value>Every index needs a name.</value>
+  </data>
+  <data name="DesignDraftIndexWithoutKeys" xml:space="preserve">
+    <value>Index {0} has no keys.</value>
+  </data>
+  <data name="DesignDraftEmptyForeignKeyName" xml:space="preserve">
+    <value>Every foreign key needs a name.</value>
+  </data>
+  <data name="DesignDraftForeignKeyMismatch" xml:space="preserve">
+    <value>Foreign key {0} pairs a different number of columns on each side.</value>
+  </data>
+  <data name="DesignLosesColumn" xml:space="preserve">
+    <value>Drops column “{0}” and the data in it.</value>
+  </data>
+  <data name="DesignLosesType" xml:space="preserve">
+    <value>Changes column “{0}” from {1} to {2}. A value the new type can't hold is converted or refused.</value>
+  </data>
+  <data name="DesignLosesNull" xml:space="preserve">
+    <value>Makes column “{0}” NOT NULL. A NULL already in it is converted or refused.</value>
+  </data>
+  <data name="DesignLosesConvert" xml:space="preserve">
+    <value>Converts the text in every column to the new character set. A character it lacks is changed or refused, and a column's type can grow to hold longer characters.</value>
+  </data>
+  <data name="DesignLosesColumnSet" xml:space="preserve">
+    <value>Converts the text in column “{0}” to its new character set. A character that set lacks is changed or refused.</value>
+  </data>
+  <data name="DesignLosesIndex" xml:space="preserve">
+    <value>Drops index “{0}”.</value>
+  </data>
+  <data name="DesignLosesForeignKey" xml:space="preserve">
+    <value>Drops foreign key “{0}”.</value>
+  </data>
+  <data name="DesignLosesRebuild" xml:space="preserve">
+    <value>Rebuilds the table: copies its rows into a new table and drops the old one.</value>
+  </data>
+  <data name="DesignLosesRebuildRecreates" xml:space="preserve">
+    <value>Makes {0} again.</value>
+  </data>
+  <data name="DesignLosesRebuildRowids" xml:space="preserve">
+    <value>Rows without a primary key get new row numbers.</value>
+  </data>
+  <data name="Error_designer_not_planned" xml:space="preserve">
+    <value>The change isn't planned any more. Save again.</value>
+  </data>
+  <data name="Error_designer_blocked" xml:space="preserve">
+    <value>The draft can't be saved as it stands.</value>
+  </data>
+  <data name="Error_designer_nothing_to_save" xml:space="preserve">
+    <value>The draft changes nothing.</value>
+  </data>
+  <data name="Error_designer_not_confirmed" xml:space="preserve">
+    <value>Safe Mode asks before this change, and it wasn't answered.</value>
+  </data>
+  <data name="Error_designer_already_run" xml:space="preserve">
+    <value>This change already ran.</value>
+  </data>
+  <data name="Error_designer_not_as_planned" xml:space="preserve">
+    <value>The connection would run other statements than the ones shown, so nothing was saved. Save again to review them.</value>
+  </data>
+  <data name="Error_designer_safe_mode_changed" xml:space="preserve">
+    <value>The connection's Safe Mode changed after the change was planned, so nothing was saved. Save again.</value>
+  </data>
+  <data name="Error_designer_unparsed_default" xml:space="preserve">
+    <value>A default isn't a value its column takes.</value>
+  </data>
+  <data name="Error_designer_unsupported" xml:space="preserve">
+    <value>This database doesn't edit table structure.</value>
+  </data>
+  <data name="Error_draft_empty_table_name" xml:space="preserve">
+    <value>Enter a name for the table.</value>
+  </data>
+  <data name="Error_draft_no_columns" xml:space="preserve">
+    <value>Add at least one column.</value>
+  </data>
+  <data name="Error_draft_empty_column_name" xml:space="preserve">
+    <value>Every column needs a name.</value>
+  </data>
+  <data name="Error_draft_duplicate_column_name" xml:space="preserve">
+    <value>Two columns have the same name.</value>
+  </data>
+  <data name="Error_draft_empty_column_type" xml:space="preserve">
+    <value>A column has no type.</value>
+  </data>
+  <data name="Error_draft_nullable_primary_key" xml:space="preserve">
+    <value>A primary key column takes NULL.</value>
+  </data>
+  <data name="Error_draft_no_primary_key" xml:space="preserve">
+    <value>The table needs a primary key on this database.</value>
+  </data>
+  <data name="Error_draft_column_in_use" xml:space="preserve">
+    <value>A removed column is still used by an index or a foreign key.</value>
+  </data>
+  <data name="Error_draft_empty_index_name" xml:space="preserve">
+    <value>Every index needs a name.</value>
+  </data>
+  <data name="Error_draft_index_without_keys" xml:space="preserve">
+    <value>An index has no keys.</value>
+  </data>
+  <data name="Error_draft_empty_foreign_key_name" xml:space="preserve">
+    <value>Every foreign key needs a name.</value>
+  </data>
+  <data name="Error_draft_foreign_key_column_mismatch" xml:space="preserve">
+    <value>A foreign key pairs a different number of columns on each side.</value>
+  </data>
+  <data name="Error_ddl_invalid_auto_increment" xml:space="preserve">
+    <value>The next auto increment isn't a whole number the column takes.</value>
+  </data>
+  <data name="DesignOperation_create_table" xml:space="preserve">
+    <value>create a table</value>
+  </data>
+  <data name="DesignOperation_alter_table" xml:space="preserve">
+    <value>change a table</value>
+  </data>
+  <data name="DesignOperation_drop_table" xml:space="preserve">
+    <value>drop a table</value>
+  </data>
+  <data name="DesignOperation_drop_table_cascade" xml:space="preserve">
+    <value>drop a table with what depends on it</value>
+  </data>
+  <data name="DesignOperation_rename_table" xml:space="preserve">
+    <value>rename a table</value>
+  </data>
+  <data name="DesignOperation_add_column" xml:space="preserve">
+    <value>add a column</value>
+  </data>
+  <data name="DesignOperation_add_required_column_without_default" xml:space="preserve">
+    <value>add a NOT NULL column without a default</value>
+  </data>
+  <data name="DesignOperation_drop_column" xml:space="preserve">
+    <value>drop a column</value>
+  </data>
+  <data name="DesignOperation_rename_column" xml:space="preserve">
+    <value>rename a column</value>
+  </data>
+  <data name="DesignOperation_alter_column_type" xml:space="preserve">
+    <value>change a column's type</value>
+  </data>
+  <data name="DesignOperation_alter_column_nullability" xml:space="preserve">
+    <value>change whether a column takes NULL</value>
+  </data>
+  <data name="DesignOperation_alter_column_default" xml:space="preserve">
+    <value>change a column's default</value>
+  </data>
+  <data name="DesignOperation_alter_primary_key" xml:space="preserve">
+    <value>change the primary key</value>
+  </data>
+  <data name="DesignOperation_alter_auto_increment" xml:space="preserve">
+    <value>change whether a column numbers itself</value>
+  </data>
+  <data name="DesignOperation_set_column_comment" xml:space="preserve">
+    <value>set a column's comment</value>
+  </data>
+  <data name="DesignOperation_alter_column_collation" xml:space="preserve">
+    <value>change a column's character set or collation</value>
+  </data>
+  <data name="DesignOperation_alter_table_options" xml:space="preserve">
+    <value>change the table's character set or next auto increment</value>
+  </data>
+  <data name="DesignOperation_create_index" xml:space="preserve">
+    <value>create an index</value>
+  </data>
+  <data name="DesignOperation_index_expression_key" xml:space="preserve">
+    <value>index an expression</value>
+  </data>
+  <data name="DesignOperation_descending_index_key" xml:space="preserve">
+    <value>keep an index key in descending order</value>
+  </data>
+  <data name="DesignOperation_partial_index" xml:space="preserve">
+    <value>index only some rows</value>
+  </data>
+  <data name="DesignOperation_drop_index" xml:space="preserve">
+    <value>drop an index</value>
+  </data>
+  <data name="DesignOperation_add_foreign_key" xml:space="preserve">
+    <value>add a foreign key</value>
+  </data>
+  <data name="DesignOperation_drop_foreign_key" xml:space="preserve">
+    <value>drop a foreign key</value>
+  </data>
+  <data name="DesignOperation_column_default" xml:space="preserve">
+    <value>give a column a default</value>
+  </data>
+  <data name="DesignOperation_required_column" xml:space="preserve">
+    <value>make a column outside the primary key refuse NULL</value>
+  </data>
+  <data name="DesignOperation_truncate_table" xml:space="preserve">
+    <value>empty a table</value>
+  </data>
+  <data name="DesignOperation_truncate_table_cascade" xml:space="preserve">
+    <value>empty a table with the tables that reference it</value>
+  </data>
+  <data name="DesignOperation_truncate_restart_identity" xml:space="preserve">
+    <value>restart a table's numbering</value>
+  </data>
+  <data name="DesignOperation_create_schema" xml:space="preserve">
+    <value>create a schema</value>
+  </data>
+  <data name="DesignOperation_drop_schema" xml:space="preserve">
+    <value>drop a schema</value>
+  </data>
+  <data name="DesignOperation_drop_schema_cascade" xml:space="preserve">
+    <value>drop a schema with everything in it</value>
+  </data>
+  <data name="DesignOperation_catalog_owner" xml:space="preserve">
+    <value>name an owner</value>
+  </data>
+  <data name="DesignOperation_create_database" xml:space="preserve">
+    <value>create a database</value>
+  </data>
+  <data name="DesignOperation_drop_database" xml:space="preserve">
+    <value>drop a database</value>
+  </data>
+  <data name="DesignOperation_drop_database_force" xml:space="preserve">
+    <value>close other sessions on a database</value>
+  </data>
+  <data name="DesignOperation_on_cluster" xml:space="preserve">
+    <value>run on a cluster</value>
   </data>
   <data name="SectionTeamLibrary" xml:space="preserve">
     <value>Team Library</value>

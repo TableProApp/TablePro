@@ -14,7 +14,7 @@ use super::character_set_choices::{
 };
 use super::columns::mark_invalid;
 use super::draft_column_object::DraftColumnObject;
-use super::{StructureEffects, StructureMode, StructureModel, StructureTab, TableInput, items};
+use super::{StructureEffects, StructureModel, StructureTab, TableInput, items};
 
 pub(super) struct TableOptionsWidgets {
     pub(super) page: adw::ViewStackPage,
@@ -95,18 +95,12 @@ pub(super) fn build(tab: &StructureTab) -> TableOptionsWidgets {
 
 /// `None` for an empty field, which leaves the value as it is.
 fn parse_next_auto_increment(text: &str, maximum: u64, original: Option<u64>) -> Result<Option<u64>, String> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Ok(None);
-    }
-    match text.parse::<u64>() {
-        // An exhausted counter sits one past the column's type; the server's own value is never the user's error.
-        Ok(value) if Some(value) == original || (1..=maximum).contains(&value) => Ok(Some(value)),
-        _ => Err(crate::i18n::gettext_f(
+    tablepro_core::ddl::parse_next_auto_increment(text, maximum, original).map_err(|invalid| {
+        crate::i18n::gettext_f(
             "Enter a whole number from 1 to {maximum}.",
-            &[("maximum", &maximum.to_string())],
-        )),
-    }
+            &[("maximum", &invalid.maximum.to_string())],
+        )
+    })
 }
 
 impl StructureModel {
@@ -138,7 +132,7 @@ impl StructureModel {
     pub(super) fn show_table_options(&self) {
         let widgets = &self.widgets.options;
         let context = self.context.borrow();
-        let offered = context.mode == StructureMode::Edit && context.capabilities().table_options;
+        let offered = context.abilities().offers_table_options();
         widgets.page.set_visible(offered && self.options.is_some());
         let Some(options) = &self.options else {
             return;

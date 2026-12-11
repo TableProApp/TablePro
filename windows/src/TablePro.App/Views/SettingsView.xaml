@@ -234,6 +234,14 @@
                 <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="ViewAll" /></toolkit:SettingsCard.HeaderIcon>
                 <ComboBox x:Name="ResultsKeptBox" x:Uid="ResultsKeptBox" AutomationProperties.AutomationId="ResultsKeptBox" MinWidth="200" SelectionChanged="OnResultsKeptChanged" />
             </toolkit:SettingsCard>
+            <toolkit:SettingsCard x:Uid="ScriptErrorCard" x:Name="ScriptErrorCard">
+                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7BA;" /></toolkit:SettingsCard.HeaderIcon>
+                <ComboBox x:Name="ScriptErrorBox" x:Uid="ScriptErrorBox" AutomationProperties.AutomationId="ScriptErrorBox" MinWidth="200" SelectionChanged="OnScriptErrorChanged">
+                    <ComboBoxItem x:Uid="ScriptErrorEngine" Tag="EngineDefault" />
+                    <ComboBoxItem x:Uid="ScriptErrorStop" Tag="Stop" />
+                    <ComboBoxItem x:Uid="ScriptErrorContinue" Tag="Continue" />
+                </ComboBox>
+            </toolkit:SettingsCard>
             <toolkit:SettingsCard x:Uid="TimeoutCard" x:Name="TimeoutCard">
                 <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Clock" /></toolkit:SettingsCard.HeaderIcon>
                 <NumberBox

@@ -5,6 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use sqlx::mysql::MySqlConnection;
 use sqlx::{AssertSqlSafe, Connection as _, Executor as _};
+use tablepro_core::sql_syntax::script::{TransactionControl, transaction_control};
 use tablepro_core::sql_syntax::{SqlGrammar, may_change_database};
 use tablepro_core::{
     CallOptions, DriverError, EditorSession, EditorSessionId, EditorSessionOptions, EditorSessionState, LivenessPolicy,
@@ -130,14 +131,31 @@ impl Shared {
         let supervised = self.supervise(held, &sql, &options, sink.as_mut(), &mut traced).await;
         // A session in a database nothing knows would run the next script
         // in the wrong one, so it ends instead.
+        // Inside a script the question waits for its last statement, since it would take FOUND_ROWS() from the next.
+        let continues = options.script_part.continues();
+        let moved = may_change_database(sql.as_str(), SqlGrammar::MySql);
         let placed = match &supervised {
-            Ok((_, true)) if may_change_database(sql.as_str(), SqlGrammar::MySql) => {
+            Ok((_, true)) if continues => {
+                held.follow_pending |= moved;
+                true
+            }
+            Ok((_, true)) if moved || held.follow_pending => {
+                held.follow_pending = false;
                 self.follow_database(&mut held.connection).await
             }
             _ => true,
         };
+        // The probe is a statement of its own, which would take ROW_COUNT() and the warnings from the next one, so
+        // inside a script only a statement that begins or ends a transaction says where it left it.
         let transaction_state = match &supervised {
-            Ok((_, true)) if placed => {
+            Ok((RunEnd::Completed, true)) if placed && continues => {
+                match transaction_control(sql.as_str(), SqlGrammar::MySql) {
+                    Some(TransactionControl::Begin) => TransactionState::InTransaction,
+                    Some(TransactionControl::Commit | TransactionControl::Rollback) => TransactionState::Idle,
+                    None => TransactionState::Unknown,
+                }
+            }
+            Ok((_, true)) if placed && !continues => {
                 let asking = self.probe.state(&mut held.connection);
                 tokio::time::timeout(self.liveness.cancel_grace, asking)
                     .await
@@ -173,6 +191,36 @@ impl Shared {
         })
     }
 
+    /// End what a script that stopped before its last statement set up,
+    /// each step within the cancel grace and never dropped halfway, since
+    /// a question left on the wire leaves the session in a state nothing
+    /// knows: it ends instead.
+    async fn finish_script(&self) -> Result<(), DriverError> {
+        // A run on the session now finishes what was left itself.
+        let Ok(mut guard) = self.held.try_lock() else {
+            return Ok(());
+        };
+        let Some(held) = guard.as_mut() else {
+            return Err(DriverError::ConnectionLost {
+                during: LossPhase::Idle,
+            });
+        };
+        let ended = matches!(
+            tokio::time::timeout(self.liveness.cancel_grace, held.end_read_only(self.flavour)).await,
+            Ok(Ok(()))
+        );
+        let followed =
+            ended && (!std::mem::take(&mut held.follow_pending) || self.follow_database(&mut held.connection).await);
+        if followed {
+            return Ok(());
+        }
+        self.lost.store(true, Ordering::SeqCst);
+        *guard = None;
+        Err(DriverError::ConnectionLost {
+            during: LossPhase::Idle,
+        })
+    }
+
     /// Ask where a `USE` left the session. False when the answer did not
     /// come.
     async fn follow_database(&self, connection: &mut MySqlConnection) -> bool {
@@ -197,13 +245,12 @@ impl Shared {
         sink: &mut dyn ResultSink,
         traced: &mut Option<TracedSet>,
     ) -> Result<(RunEnd, bool), DriverError> {
-        let limit = options.row_limit;
         let deadline = options.deadline.map(|limit| Instant::now() + limit);
         let stopped = CancellationToken::new();
         // Read synchronously before each statement goes out, since the
         // select below sees a stop only once the run waits.
         let halt = || self.stop_due(options, deadline).is_some();
-        let running = run_script(held, self.flavour, sql.as_str(), limit, sink, &stopped, halt);
+        let running = run_script(held, self.flavour, sql.as_str(), options, sink, &stopped, halt);
         let mut running = std::pin::pin!(running);
         let stop = tokio::select! {
             outcome = &mut running => {
@@ -418,6 +465,7 @@ impl EditorSession for MysqlEditorSession {
 
     async fn transaction_state(&self, options: CallOptions) -> Result<TransactionState, DriverError> {
         let shared = &self.shared;
+        shared.finish_script().await?;
         let asking = async {
             let mut guard = shared.held.lock().await;
             match guard.as_mut() {
