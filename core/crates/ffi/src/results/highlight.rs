@@ -1,7 +1,8 @@
 use std::borrow::Cow;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use tablepro_core::grid::highlight::{HighlightRules, HighlightValue};
+use tablepro_core::column::ResultColumn;
+use tablepro_core::grid::highlight::{HighlightRule, HighlightRules, HighlightValue};
 use uuid::Uuid;
 
 use super::ResultSet;
@@ -27,13 +28,31 @@ pub struct RowTint {
     pub cells: Vec<CellTint>,
 }
 
-// A set's highlight rules, compiled once against its columns and matched against the whole values it holds, the
-// pending edits laid over them, never the text a cell cut.
+// A set's highlight rules, compiled against its columns and matched against the whole values it holds, the pending
+// edits laid over them, never the text a cell cut.
 #[derive(uniffi::Object)]
 pub struct GridHighlighter {
     set: Arc<ResultSet>,
+    rules: Vec<HighlightRule>,
+    compiled: Mutex<Arc<Compiled>>,
+    // Held only to swap, so a read under way never keeps the UI thread's next overlay waiting.
+    pending: Mutex<Arc<Pending>>,
+}
+
+// Rules compiled against the columns as the set named them then.
+struct Compiled {
+    columns: Arc<[ResultColumn]>,
     rules: HighlightRules,
-    pending: Mutex<Pending>,
+}
+
+impl Compiled {
+    fn new(rules: &[HighlightRule], columns: Arc<[ResultColumn]>) -> Arc<Self> {
+        let compiled = HighlightRules::compile(rules, &columns[..]);
+        Arc::new(Self {
+            columns,
+            rules: compiled,
+        })
+    }
 }
 
 #[uniffi::export]
@@ -41,12 +60,12 @@ impl ResultSet {
     // A rule names its column by name and occurrence; one naming a column the set lacks waits and colours nothing.
     pub fn highlighter(self: Arc<Self>, rules: Vec<HighlightRuleRecord>) -> Arc<GridHighlighter> {
         let rules: Vec<_> = rules.into_iter().map(|rule| rule_of(rule, Uuid::nil())).collect();
-        let columns = self.result_columns();
-        let compiled = HighlightRules::compile(&rules, &columns[..]);
+        let compiled = Compiled::new(&rules, self.result_columns());
         Arc::new(GridHighlighter {
             set: self,
-            rules: compiled,
-            pending: Mutex::new(Pending::default()),
+            rules,
+            compiled: Mutex::new(compiled),
+            pending: Mutex::new(Arc::default()),
         })
     }
 }
@@ -55,21 +74,22 @@ impl ResultSet {
 impl GridHighlighter {
     // No rule of the set's can colour a row.
     pub fn is_empty(&self) -> bool {
-        self.rules.is_empty()
+        self.compiled().rules.is_empty()
     }
 
     // The edits the grid draws now, which the rules read in place of the stored values.
     pub fn set_overlay(&self, overlay: GridOverlay) {
-        *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = overlay.into();
+        *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(overlay.into());
     }
 
     // The rows from `first` that a rule colours, for the rows a grid draws; new rows follow the data rows.
     pub fn rows(&self, first: u64, count: u64) -> Vec<RowTint> {
-        if self.rules.is_empty() {
+        let compiled = self.compiled();
+        if compiled.rules.is_empty() {
             return Vec::new();
         }
         let held = HeldRows::of(&self.set);
-        let pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        let pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let end = first
             .saturating_add(count)
             .min(held.len().saturating_add(pending.draft_count()));
@@ -77,7 +97,7 @@ impl GridHighlighter {
         let mut scratch = Vec::new();
         for row in first..end {
             let mut values = vec![HighlightValue::Unavailable; held.width()];
-            for column in self.rules.columns() {
+            for column in compiled.rules.columns() {
                 let value = match (row < held.len(), pending.cell(row, column)) {
                     (true, Some(edited)) => edited_value(edited),
                     (true, None) => held
@@ -91,7 +111,7 @@ impl GridHighlighter {
                     *slot = value;
                 }
             }
-            let found = self.rules.highlight(&values);
+            let found = compiled.rules.highlight(&values);
             if found.is_none() {
                 continue;
             }
@@ -109,6 +129,18 @@ impl GridHighlighter {
             });
         }
         tints
+    }
+}
+
+impl GridHighlighter {
+    // A streamed result can name its column types after its first rows; a numeric rule then compares as numbers.
+    fn compiled(&self) -> Arc<Compiled> {
+        let columns = self.set.result_columns();
+        let mut compiled = self.compiled.lock().unwrap_or_else(PoisonError::into_inner);
+        if !Arc::ptr_eq(&compiled.columns, &columns) {
+            *compiled = Compiled::new(&self.rules, columns);
+        }
+        compiled.clone()
     }
 }
 
@@ -272,6 +304,29 @@ mod tests {
         assert_eq!(rows, [0, 3]);
         assert_eq!(highlighter.rows(3, 1).len(), 1);
         assert!(highlighter.rows(4, 5).is_empty());
+    }
+
+    #[test]
+    fn columns_resolved_after_the_first_rows_compile_the_rules_again() {
+        let columns: Arc<[ResultColumn]> = vec![ResultColumn::new("n", ColumnType::untyped_text(""))].into();
+        let store = Arc::new(ResultStore::new(columns));
+        store.append_rows(vec![vec![Value::Int(1)]]);
+        let set = Arc::new(ResultSet::new(0, store.clone()));
+        let highlighter = set.highlighter(vec![rule("n", FilterOpTag::Eq, Some("1.0"))]);
+        assert!(highlighter.rows(0, 1).is_empty(), "text compares as text");
+
+        store.resolve_columns(
+            vec![ResultColumn::new(
+                "n",
+                ColumnType {
+                    kind: classify_type_name("numeric"),
+                    ..ColumnType::untyped_text("numeric")
+                },
+            )]
+            .into(),
+        );
+
+        assert_eq!(highlighter.rows(0, 1).len(), 1, "a numeric column compares as numbers");
     }
 
     #[test]

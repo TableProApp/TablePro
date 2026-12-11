@@ -19,4 +19,7 @@ public readonly record struct GridTint(HighlightColor? Highlight, FindMark Find)
 public interface IGridTints
 {
     GridTint TintOf(int row, int column);
+
+    // As TintOf, without asking for what is not known yet: a screen reader's status of a cell off screen.
+    GridTint KnownTintOf(int row, int column);
 }

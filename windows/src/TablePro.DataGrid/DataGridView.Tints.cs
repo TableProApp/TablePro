@@ -44,14 +44,16 @@ public sealed partial class DataGridView
     // The words a screen reader says for a cell's tint, as Linux says "Highlighted red".
     private string TintStatus(int row, int column)
     {
-        var tint = TintOf(row, column);
+        var tint = _tints is null || !Contains(row, column) ? default : _tints.KnownTintOf(row, column);
         var find = tint.Find switch
         {
             FindMark.Current => CurrentMatchStatus,
             FindMark.Match => MatchStatus,
             _ => string.Empty,
         };
-        var highlight = tint.Highlight is { } color ? HostStrings.Get("GridHighlighted_" + Enum.GetName(color)) : string.Empty;
+        var highlight = tint.Highlight is { } color
+            ? HostStrings.Get("GridHighlighted_" + Enum.GetName(color))
+            : string.Empty;
         return Join(find, highlight);
     }
 

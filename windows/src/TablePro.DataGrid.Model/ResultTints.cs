@@ -67,7 +67,11 @@ public sealed class ResultTints : IGridTints, IDisposable
     }
 
     // A block not read yet draws no tint, and one read before the last change draws as it was, until its read lands.
-    public GridTint TintOf(int row, int column)
+    public GridTint TintOf(int row, int column) => Tint(row, column, read: true);
+
+    public GridTint KnownTintOf(int row, int column) => Tint(row, column, read: false);
+
+    private GridTint Tint(int row, int column, bool read)
     {
         if ((_highlighter is null && _find is null) || row < 0 || column < 0 || column >= _data.ColumnCount)
         {
@@ -76,7 +80,8 @@ public sealed class ResultTints : IGridTints, IDisposable
         var dataColumn = _data is EditedGridData edited ? edited.DataColumn(column) : column;
         var start = row / BlockRows * (long)BlockRows;
         var current = _current is { } at && at.Row == row && at.Column == dataColumn;
-        if (!_blocks.TryGetValue(start, out var block) || block.Generation != _generation)
+        _blocks.TryGetValue(start, out var block);
+        if (read && (block is null || block.Generation != _generation))
         {
             ReadLater(start);
         }
