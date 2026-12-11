@@ -696,6 +696,53 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
             <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.91.0-beta.1/TablePro-0.91.0-beta.1-x86_64.tar.xz" length="50498248" type="application/octet-stream" sparkle:edSignature="amTOAOcLb+/BkVs9Q5y6cx0zxns+Wts+dUQDxr1jy9cHtO64/ryVv05BxJGV7AjysWqC7czVqEtPUPxM38REBw=="/>
         </item>
         <item>
+            <title>0.90.0</title>
+            <pubDate>Fri, 11 Dec 2026 13:29:37 +0000</pubDate>
+            <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
+            <sparkle:phasedRolloutInterval>21600</sparkle:phasedRolloutInterval>
+            <sparkle:criticalUpdate sparkle:version="860099"/>
+            <sparkle:version>900099</sparkle:version>
+            <sparkle:shortVersionString>0.90.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# What's New in TablePro 0.90.0
+
+Large query results take much less memory, and results you are not viewing move to disk past a set budget and come back without a re-run.
+
+Opening and switching table tabs is faster, and a window with many tabs stays responsive.
+
+The connections rail lists each connection once with its open databases under it, and a + button under it opens another connection.
+
+Connection windows no longer join window tabs.
+
+[View full changelog](https://docs.tablepro.app/changelog)
+]]></description>
+            <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.90.0/TablePro-0.90.0-arm64.tar.xz" length="42025652" type="application/octet-stream" sparkle:edSignature="j9HincqZK+phas4RMvviA9rtAu+tDqLMW984oj5RgZRcWXsmIqzqp52ygC88WTFory8l2jiqsvAfzjZe4BlUBg=="/>
+        </item>
+        <item>
+            <title>0.90.0</title>
+            <pubDate>Fri, 11 Dec 2026 13:29:37 +0000</pubDate>
+            <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
+            <sparkle:phasedRolloutInterval>21600</sparkle:phasedRolloutInterval>
+            <sparkle:criticalUpdate sparkle:version="860099"/>
+            <sparkle:version>900099</sparkle:version>
+            <sparkle:shortVersionString>0.90.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[# What's New in TablePro 0.90.0
+
+Large query results take much less memory, and results you are not viewing move to disk past a set budget and come back without a re-run.
+
+Opening and switching table tabs is faster, and a window with many tabs stays responsive.
+
+The connections rail lists each connection once with its open databases under it, and a + button under it opens another connection.
+
+Connection windows no longer join window tabs.
+
+[View full changelog](https://docs.tablepro.app/changelog)
+]]></description>
+            <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.90.0/TablePro-0.90.0-x86_64.tar.xz" length="50223612" type="application/octet-stream" sparkle:edSignature="3akdoJ9YgAG9GrxBDItXCeuQX9JPpzAblObCg6z/F1ZHOjX+htuS85m6d0Vf6S1obFFOaL/WwTS5gu2Bph2SDw=="/>
+        </item>
+        <item>
             <title>0.90.0-beta.2</title>
             <pubDate>Thu, 10 Dec 2026 07:55:54 +0000</pubDate>
             <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
@@ -886,33 +933,8 @@ The setting that wrapped editor tabs onto more rows is gone.
 ]]></description>
             <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.88.0/TablePro-0.88.0.tar.xz" length="55924092" type="application/octet-stream" sparkle:edSignature="uuckN6XmAKQpKX8eLxIoSl1wiFn7EcJnVApjHRt7KbYBrHfY3/KB+qIwUU0FCk0fWNFW13lt5gCkeE6wRuzGDA=="/>
         </item>
-        <item>
-            <title>0.87.0</title>
-            <pubDate>Tue, 17 Nov 2026 15:54:09 +0000</pubDate>
-            <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
-            <sparkle:phasedRolloutInterval>21600</sparkle:phasedRolloutInterval>
-            <sparkle:criticalUpdate sparkle:version="860099"/>
-            <sparkle:version>870099</sparkle:version>
-            <sparkle:shortVersionString>0.87.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# What's New in TablePro 0.87.0
-
-Read-Only and Safe Mode hold on more engines, and the AI assistant and MCP clients see only what a connection allows. A Local only connection keeps its passwords off iCloud Keychain.
-
-The tablepro command line was rebuilt, and 21 AI clients can be set up in one click from Connect a Client.
-
-Table Health exports its findings, remembers resolved ones and runs more checks.
-
-Query tabs keep earlier versions of their text under File > Revert To, and Manual Commit holds a connection's changes until you commit.
-
-The grid colors values by type, and large results, queries and startup use less time and memory on macOS and iOS.
-
-[View full changelog](https://docs.tablepro.app/changelog)
-]]></description>
-            <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.87.0/TablePro-0.87.0.tar.xz" length="54849352" type="application/octet-stream" sparkle:edSignature="Cu+seQDS49fnFtVBVWGXZo3UczN3hDe9Hhcy3wE3jtv/8vixu8ze4HTbiW9/gffkoFZGieQgnXm7KWR6hXrVDw=="/>
-        </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: ewF2uSRFxFF5kVTGweEZ6HuD9STShPyOhSYAuy/vWD+EmlFihZrcf4iQrXaO+itiTZu488ZbYRsdPrHxvdNSAQ==
-length: 116414
+edSignature: kLxSi+w+Qn+71empnsQTCLA6DI9RsDabBwFZhMdZhOEQLP396ZrmJSE69Jp0qJ9LGbcYi+KC9l0xGmyXCeFxCQ==
+length: 117742
 -->
