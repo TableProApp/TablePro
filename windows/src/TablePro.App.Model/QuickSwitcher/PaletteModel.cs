@@ -17,6 +17,7 @@ public sealed class PaletteModel : IDisposable
     private Task _filterTask = Task.CompletedTask;
     private string _selectionQuery = string.Empty;
     private PaletteScope _selectionScope = PaletteScope.All;
+    private bool _disposed;
 
     public PaletteModel(Guid connectionId, PaletteFrecencyStore frecency)
     {
@@ -49,6 +50,12 @@ public sealed class PaletteModel : IDisposable
     public void SetItems(IReadOnlyList<PaletteItem> items)
     {
         ArgumentNullException.ThrowIfNull(items);
+        // The rows load after the palette opens, so they can arrive after it closed.
+        if (_disposed)
+        {
+            return;
+        }
+
         _items = items;
         ReplaceIndex(Task.Run(() => PaletteRanker.Index(items, _connectionId)));
         Refilter(debounced: false);
@@ -130,6 +137,12 @@ public sealed class PaletteModel : IDisposable
 
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
         _filter?.Cancel();
         ReplaceIndex(null);
     }

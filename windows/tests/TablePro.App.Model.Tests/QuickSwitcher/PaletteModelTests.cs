@@ -41,6 +41,17 @@ public sealed class PaletteModelTests : IDisposable
     }
 
     [Fact]
+    public async Task RowsThatArriveAfterThePaletteClosedAreDropped()
+    {
+        using var model = NewModel(out _);
+        model.Dispose();
+        model.SetItems([Item("people", PaletteItemKind.Table)]);
+        await model.FlushAsync();
+
+        Assert.Empty(model.FlatItems);
+    }
+
+    [Fact]
     public async Task AQueryRanksAndSelectsTheFirstRow()
     {
         using var model = NewModel(out _);
