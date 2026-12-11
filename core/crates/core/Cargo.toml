@@ -21,6 +21,7 @@ indexmap = "2.14"
 num-bigint.workspace = true
 percent-encoding.workspace = true
 regex.workspace = true
+roxmltree.workspace = true
 rust_xlsxwriter.workspace = true
 rustls-pki-types.workspace = true
 secrecy.workspace = true

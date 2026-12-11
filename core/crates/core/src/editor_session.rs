@@ -3,6 +3,7 @@ use async_trait::async_trait;
 use crate::call_options::CallOptions;
 use crate::copy_in::{CopyInRows, CopyInSummary};
 use crate::error::DriverError;
+use crate::plan::{ExplainStep, ExplainVariant};
 use crate::result_event::RunSummary;
 use crate::result_sink::ResultSink;
 use crate::run_options::RunOptions;
@@ -75,6 +76,26 @@ pub trait EditorSession: Send + Sync {
     ) -> Result<RunSummary, DriverError>;
 
     async fn transaction_state(&self, options: CallOptions) -> Result<TransactionState, DriverError>;
+
+    // The plan's text goes to `sink` as the result sets the variant's format reads. A driver variant the session does
+    // not fetch is `Unsupported`, which fails only this plan, as with `copy_in`.
+    async fn explain_plan(
+        &self,
+        variant: &ExplainVariant,
+        statement: UserSql,
+        options: RunOptions,
+        sink: Box<dyn ResultSink>,
+    ) -> Result<RunSummary, DriverError> {
+        match variant.step {
+            ExplainStep::SqlPrefix => {
+                let sql = UserSql::new(format!("{} {}", variant.sql_prefix, statement.as_str()));
+                self.run(sql, options, sink).await
+            }
+            ExplainStep::Driver { .. } => Err(DriverError::Unsupported {
+                feature: crate::UnsupportedFeature::QueryPlan,
+            }),
+        }
+    }
 
     /// Run `statement`, a `COPY ... FROM STDIN`, with the pieces `rows`
     /// gives as its data, sent on as they come. A cancel, or a source that

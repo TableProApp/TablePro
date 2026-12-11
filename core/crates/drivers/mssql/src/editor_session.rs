@@ -3,11 +3,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use tablepro_core::plan::ExplainVariant;
 use tablepro_core::sql_syntax::{SqlGrammar, may_change_database};
 use tablepro_core::{
     CallOptions, DriverError, EditorSession, EditorSessionId, EditorSessionOptions, EditorSessionState, LossPhase,
-    ResultSink, RunEnd, RunOptions, RunSummary, StopReason, StopRequest, TimeoutPhase, TransactionState, UserSql,
-    deadline_elapsed,
+    ResultSink, RowLimit, RunEnd, RunOptions, RunSummary, SinkFlow, StopReason, StopRequest, TimeoutPhase,
+    TransactionState, UnsupportedFeature, UserSql, deadline_elapsed,
 };
 use tokio::sync::OwnedMutexGuard;
 use tokio::time::Instant;
@@ -18,6 +19,14 @@ use crate::endpoint::MssqlEndpoint;
 use crate::errors::ends_connection;
 use crate::in_band_request::StopPolicy;
 use crate::physical::MssqlLink;
+use crate::showplan::{self, PlanCollector, Showplan};
+
+// What one editor run sends: the user's script, or a plan setting and the script under it.
+#[derive(Clone, Copy)]
+enum Work<'a> {
+    Script(&'a str),
+    Plan { on: &'a str, sql: &'a str },
+}
 
 /// One editor tab's own connection to the server.
 ///
@@ -105,7 +114,9 @@ impl Shared {
         let request = StopRequest::new();
         self.set_current(Some(request.clone()));
 
-        let supervised = self.supervise(link, &request, &sql, &options, sink.as_mut()).await;
+        let supervised = self
+            .supervise(link, &request, Work::Script(sql.as_str()), &options, sink.as_mut())
+            .await;
         let (end, transaction_state, keep) = match supervised {
             Some(Ok(outcome)) if outcome.reusable => {
                 let follow = may_change_database(sql.as_str(), SqlGrammar::MsSql);
@@ -140,6 +151,95 @@ impl Shared {
         })
     }
 
+    // The setting stays on the session until turned off, so it goes off however the plan ended; a session left
+    // planning would plan every later run instead of running it, so one that cannot turn it off ends.
+    async fn explain_held(
+        &self,
+        mut held: OwnedMutexGuard<Option<MssqlLink>>,
+        showplan: Showplan,
+        sql: UserSql,
+        options: RunOptions,
+        mut sink: Box<dyn ResultSink>,
+    ) -> Result<RunSummary, DriverError> {
+        let Some(link) = held.as_mut().filter(|_| !self.lost.load(Ordering::SeqCst)) else {
+            return Err(DriverError::ConnectionLost {
+                during: LossPhase::Idle,
+            });
+        };
+        let started = Instant::now();
+        self.running.store(true, Ordering::SeqCst);
+        let request = StopRequest::new();
+        self.set_current(Some(request.clone()));
+
+        let mut collector = PlanCollector::default();
+        let work = Work::Plan {
+            on: showplan.on(),
+            sql: sql.as_str(),
+        };
+        let supervised = self.supervise(link, &request, work, &options, &mut collector).await;
+        let settled = match supervised {
+            Some(Ok(outcome)) if outcome.reusable => match self.turn_off(link, showplan).await {
+                true => Some(outcome.end),
+                false => None,
+            },
+            _ => None,
+        };
+        let (end, transaction_state, keep) = match settled {
+            Some(end) => {
+                let follow = may_change_database(sql.as_str(), SqlGrammar::MsSql);
+                let (state, keep) = self.state_after_run(link, follow).await;
+                (Ok(end), state, keep)
+            }
+            None => (
+                Err(DriverError::ConnectionLost {
+                    during: LossPhase::Statement,
+                }),
+                TransactionState::Unknown,
+                false,
+            ),
+        };
+        self.set_current(None);
+        self.running.store(false, Ordering::SeqCst);
+        if !keep {
+            self.lost.store(true, Ordering::SeqCst);
+            *held = None;
+        }
+        let end = match end? {
+            RunEnd::Completed => match showplan.documents(&collector.sets) {
+                Ok(documents) => match showplan::send(sink.as_mut(), documents).await {
+                    SinkFlow::Continue => RunEnd::Completed,
+                    SinkFlow::ConsumerGone => RunEnd::Cancelled,
+                },
+                Err(error) => RunEnd::Failed(error),
+            },
+            other => other,
+        };
+        Ok(RunSummary {
+            elapsed: started.elapsed(),
+            end,
+            transaction_state,
+        })
+    }
+
+    // Within the cancel grace and past the user's cancel, which already had its say over the plan.
+    async fn turn_off(&self, link: &mut MssqlLink, showplan: Showplan) -> bool {
+        let mut discard = PlanCollector::default();
+        let tally = link.tally();
+        let mut run = EditorRun {
+            client: &mut link.client,
+            tally,
+            request: StopRequest::new(),
+            policy: self.policy,
+            limit: RowLimit::EDITOR_DEFAULT,
+            sink: &mut discard,
+            describe: false,
+        };
+        matches!(
+            tokio::time::timeout(self.cancel_grace, run.script(showplan.off())).await,
+            Ok(Ok(outcome)) if outcome.end == RunEnd::Completed && outcome.reusable
+        )
+    }
+
     fn set_current(&self, request: Option<StopRequest>) {
         *self.current.lock().unwrap_or_else(PoisonError::into_inner) = request;
     }
@@ -151,7 +251,7 @@ impl Shared {
         &self,
         link: &mut MssqlLink,
         request: &StopRequest,
-        sql: &UserSql,
+        work: Work<'_>,
         options: &RunOptions,
         sink: &mut dyn ResultSink,
     ) -> Option<Result<ScriptOutcome, DriverError>> {
@@ -160,15 +260,26 @@ impl Shared {
             .or(self.statement_timeout)
             .map(|limit| Instant::now() + limit);
         let tally = link.tally();
+        let planning = matches!(work, Work::Plan { .. });
         let mut run = EditorRun {
             client: &mut link.client,
             tally,
             request: request.clone(),
             policy: self.policy,
-            limit: options.row_limit,
+            // One document per set carries the plan, so the planned statement's own rows are counted, not kept.
+            limit: match planning {
+                true => RowLimit::new(1).unwrap_or(options.row_limit),
+                false => options.row_limit,
+            },
             sink,
+            describe: !planning,
         };
-        let running = run.script(sql.as_str());
+        let running = async {
+            match work {
+                Work::Script(sql) => run.script(sql).await,
+                Work::Plan { on, sql } => run.planned(on, sql).await,
+            }
+        };
         tokio::pin!(running);
         tokio::select! {
             biased;
@@ -231,6 +342,36 @@ impl EditorSession for MssqlEditorSession {
         let cancel_on_drop = options.cancel.clone().drop_guard();
         let shared = self.shared.clone();
         let running = tokio::spawn(async move { shared.run_held(held, sql, options, sink).await });
+        let outcome = running.await.unwrap_or_else(|_| {
+            self.shared.running.store(false, Ordering::SeqCst);
+            self.shared.lost.store(true, Ordering::SeqCst);
+            Err(DriverError::ConnectionLost {
+                during: LossPhase::Statement,
+            })
+        });
+        drop(cancel_on_drop.disarm());
+        outcome
+    }
+
+    async fn explain_plan(
+        &self,
+        variant: &ExplainVariant,
+        statement: UserSql,
+        options: RunOptions,
+        sink: Box<dyn ResultSink>,
+    ) -> Result<RunSummary, DriverError> {
+        let Some(showplan) = Showplan::of(variant) else {
+            return Err(DriverError::Unsupported {
+                feature: UnsupportedFeature::QueryPlan,
+            });
+        };
+        let Ok(held) = self.shared.link.clone().try_lock_owned() else {
+            return Err(DriverError::EditorSessionBusy);
+        };
+        let cancel_on_drop = options.cancel.clone().drop_guard();
+        let shared = self.shared.clone();
+        let running =
+            tokio::spawn(async move { shared.explain_held(held, showplan, statement, options, sink).await });
         let outcome = running.await.unwrap_or_else(|_| {
             self.shared.running.store(false, Ordering::SeqCst);
             self.shared.lost.store(true, Ordering::SeqCst);
