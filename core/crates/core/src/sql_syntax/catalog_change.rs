@@ -39,16 +39,6 @@ pub fn may_change_database(text: &str, grammar: SqlGrammar) -> bool {
         .any(|token| token.is_word("USE"))
 }
 
-// SQL Server runs a SET or a USE even while SHOWPLAN only plans what it is sent, so a statement that opens with one
-// is not only planned. A T-SQL batch is one lexed statement, whose `;` stays in it and opens the next.
-pub fn runs_while_planned(text: &str, grammar: SqlGrammar) -> bool {
-    lex_statements(text, grammar).statements.iter().any(|statement| {
-        statement.iter().enumerate().any(|(at, token)| {
-            (at == 0 || statement[at - 1].is_punct(';')) && (token.is_word("SET") || token.is_word("USE"))
-        })
-    })
-}
-
 /// The database the last `USE <name>` in `text` names, for an engine
 /// whose client, not its server, keeps the database a request runs in. A
 /// name that would need unescaping is left out.
@@ -85,15 +75,6 @@ fn plan_changes(text: &str, plan: &ScriptPlan) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_set_or_use_statement_runs_while_planned_and_an_update_set_does_not() {
-        let grammar = SqlGrammar::MsSql;
-        assert!(runs_while_planned("SET NOCOUNT ON", grammar));
-        assert!(runs_while_planned("SELECT 1; use tempdb", grammar));
-        assert!(!runs_while_planned("UPDATE t SET a = 1 WHERE id = 2", grammar));
-        assert!(!runs_while_planned("SELECT 'SET' AS word -- USE x", grammar));
-    }
 
     #[test]
     fn a_use_names_its_database() {

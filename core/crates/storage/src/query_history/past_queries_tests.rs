@@ -184,3 +184,42 @@ async fn app_made_runs_past_the_first_page_do_not_hide_older_typed_ones() {
 
     assert_eq!(names(&found), ["SELECT typed"]);
 }
+
+#[tokio::test]
+async fn a_pinned_older_run_does_not_stand_for_the_statement_run_since() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let history = store(&root).await;
+    let connection = Uuid::new_v4();
+    let pinned = history.record(typed("SELECT 42", connection, 1)).await.expect("record");
+    history.set_pinned(pinned, true).await.expect("pin");
+    let mut elsewhere = typed("SELECT 42", connection, 2);
+    elsewhere.details.database = Some("archive".to_owned());
+    let newest = history.record(elsewhere).await.expect("record");
+
+    let found = history.past_queries(&[connection], 100).await.expect("past");
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].id, newest);
+    assert_eq!(found[0].database.as_deref(), Some("archive"));
+}
+
+#[tokio::test]
+async fn repeats_filling_a_page_do_not_hide_the_statements_before_them() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let history = store(&root).await;
+    let connection = Uuid::new_v4();
+    history
+        .record(typed("SELECT older", connection, 1))
+        .await
+        .expect("record");
+    for at in 0..5 {
+        history
+            .record(typed("SELECT again", connection, 10 + at))
+            .await
+            .expect("record");
+    }
+
+    let found = history.past_queries(&[connection], 2).await.expect("past");
+
+    assert_eq!(names(&found), ["SELECT again", "SELECT older"]);
+}

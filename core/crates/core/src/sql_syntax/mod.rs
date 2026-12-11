@@ -20,6 +20,7 @@ mod parse_type;
 mod read_write_mode;
 pub mod redis;
 mod reserved_words;
+mod runs_while_planned;
 pub mod script;
 mod sort_reference;
 mod source_table;
@@ -28,7 +29,7 @@ mod statement_access;
 mod statement_tokens;
 
 pub use builtin_snippet::{BuiltinSnippet, builtin_snippets};
-pub use catalog_change::{changes_catalog, may_change_database, runs_while_planned, used_database};
+pub use catalog_change::{changes_catalog, may_change_database, used_database};
 pub use created_object::{holds_client_directive, mysql_program_script, qualify_created_name, terminated};
 pub use credential_rules::CredentialRules;
 pub use errors::{ExpressionSyntaxError, TypeSyntaxError};
@@ -41,6 +42,7 @@ pub use outside_reach::reaches_outside_database;
 pub use parse_expression::{MAX_EXPRESSION_LEN, ValidatedExpression, parse_expression};
 pub use parse_type::{MAX_TYPE_LEN, TypeShape, ValidatedType, parse_type};
 pub use read_write_mode::turns_read_write;
+pub use runs_while_planned::runs_while_planned;
 pub use sort_reference::{SortReference, sort_reference};
 pub use source_table::{
     SourceItem, SourceName, SourceRefusal, SourceTable, same_name, source_columns_for_result, source_table,

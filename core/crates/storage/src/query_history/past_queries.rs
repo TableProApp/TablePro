@@ -2,12 +2,20 @@ use std::collections::HashSet;
 use std::time::SystemTime;
 
 use sha2::{Digest, Sha256};
+use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
-use super::{Entry, HistoryFilter, HistoryPageRequest, HistoryQuery, QueryHistory, StatusFilter};
+use super::{
+    Bind, ENTRY_COLUMNS, Entry, HistoryFilter, HistoryQuery, MAX_PAGE_SIZE, QueryHistory, StatusFilter, bound,
+    filter_clauses,
+};
 use crate::error::StorageError;
+use crate::unix_time::to_unix;
 
 pub const PAST_QUERY_NAME_CHARS: usize = 120;
+
+// One statement run thousands of times in a row would otherwise read a connection's whole history for one row.
+const MOST_RUNS_READ: usize = 5_000;
 
 // A statement the person ran, as Open Quickly lists it: the newest run of it on its connection. The key is the same
 // for every run of the statement, whitespace around it aside, so the person's recent picks find it again.
@@ -40,18 +48,57 @@ impl QueryHistory {
         Ok(merged)
     }
 
+    // Newest first whatever is pinned, so a statement's row is its newest run.
     async fn past_queries_of(&self, connection: Uuid, limit: usize) -> Result<Vec<PastQuery>, StorageError> {
         let mut query = HistoryQuery::from_input("");
         query.connection = Some(connection);
         query.status = StatusFilter::Succeeded;
         query.sources = Some(HistoryFilter::DEFAULT_SOURCES.to_vec());
-        let page = self.search_page(&query, HistoryPageRequest::first(limit)).await?;
+        let page = limit.clamp(1, MAX_PAGE_SIZE);
         let mut seen = HashSet::new();
-        Ok(page
-            .entries
-            .into_iter()
-            .filter_map(|entry| past_query(entry, &mut seen))
-            .collect())
+        let mut found = Vec::new();
+        let mut after = None;
+        let mut read = 0;
+        while found.len() < limit && read < MOST_RUNS_READ {
+            let runs = self.newest_runs(&query, after, page).await?;
+            let Some(last) = runs.last() else {
+                break;
+            };
+            after = Some((to_unix(last.executed_at), last.id));
+            read += runs.len();
+            let more = runs.len() == page;
+            found.extend(runs.into_iter().filter_map(|entry| past_query(entry, &mut seen)));
+            if !more {
+                break;
+            }
+        }
+        found.truncate(limit);
+        Ok(found)
+    }
+
+    async fn newest_runs(
+        &self,
+        query: &HistoryQuery,
+        after: Option<(i64, i64)>,
+        limit: usize,
+    ) -> Result<Vec<Entry>, StorageError> {
+        let (mut clauses, mut binds) = filter_clauses(query);
+        if let Some((executed_at, id)) = after {
+            clauses.push("(h.executed_at, h.id) < (?, ?)".to_owned());
+            binds.push(Bind::Integer(executed_at));
+            binds.push(Bind::Integer(id));
+        }
+        let mut sql = format!("SELECT {ENTRY_COLUMNS} FROM history h");
+        if !clauses.is_empty() {
+            sql.push_str(" WHERE ");
+            sql.push_str(&clauses.join(" AND "));
+        }
+        sql.push_str(" ORDER BY h.executed_at DESC, h.id DESC LIMIT ?");
+        binds.push(Bind::Integer(i64::try_from(limit).unwrap_or(i64::MAX)));
+        let rows = bound(sqlx::query(AssertSqlSafe(sql)), binds)
+            .fetch_all(&self.pool)
+            .await?;
+        rows.into_iter().map(Self::row_to_entry).collect()
     }
 }
 

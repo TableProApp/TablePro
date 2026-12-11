@@ -123,6 +123,12 @@ mod tests {
             "SET IMPLICIT_TRANSACTIONS ON",
             SqlGrammar::MsSql
         ));
+        assert!(asks(
+            Some(&estimated),
+            "SELECT 1\nSET IMPLICIT_TRANSACTIONS ON",
+            SqlGrammar::MsSql
+        ));
+        assert!(!asks(Some(&estimated), "UPDATE t SET a = 1", SqlGrammar::MsSql));
         assert!(asks(Some(&actual), delete, SqlGrammar::MsSql));
         assert!(asks(None, delete, SqlGrammar::MsSql));
         assert!(

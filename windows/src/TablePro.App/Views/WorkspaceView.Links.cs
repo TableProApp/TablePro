@@ -47,9 +47,13 @@ public sealed partial class WorkspaceView
     internal void OpenLinkedQuery(string sql, string? database = null)
     {
         ArgumentNullException.ThrowIfNull(sql);
+        // A past query runs where it ran, so a tab holding its text in another database is not it.
+        var place = _session is { Layout: not DatabaseLayout.OneDatabase } ? database : null;
         foreach (var item in Tabs.TabItems.OfType<TabViewItem>())
         {
-            if (item.Content is IQueryTabView query && string.Equals(query.WholeText, sql, StringComparison.Ordinal))
+            if (item.Content is QueryTabView tab
+                && string.Equals(((IQueryTabView)tab).WholeText, sql, StringComparison.Ordinal)
+                && (place is null || string.Equals(tab.ShownDatabase, place, StringComparison.Ordinal)))
             {
                 Tabs.SelectedItem = item;
                 return;
