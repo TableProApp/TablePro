@@ -40,8 +40,7 @@ public sealed partial class ShellTests
         app.WaitForCell(grid, 0, 2, value => value == "2024-12-31 23:59:58");
         var normal = CellOf(grid, 0, 2).BoundingRectangle.Height;
 
-        app.Find("SettingsButton").AsButton().Invoke();
-        app.Find("SettingsPage");
+        OpenSettings();
         Assert.Equal(ToggleState.On, app.Find("GridAlternateRowsSwitch").AsToggleButton().ToggleState);
         app.Find("GridDateFormatBox").AsComboBox().Select("US long (12/31/2024 11:59:59 PM)");
         app.Find("GridRowHeightBox").AsComboBox().Select("Spacious");
@@ -66,12 +65,20 @@ public sealed partial class ShellTests
             $"A Spacious row stayed {CellOf(grid, 0, 2).BoundingRectangle.Height} high, as a Normal one at {normal}.");
         app.Screenshot("371-grid-us-dates-spacious-rows");
 
-        app.Find("SettingsButton").AsButton().Invoke();
+        OpenSettings();
         app.Find("GridAlternateRowsSwitch").AsToggleButton().Toggle();
         app.Find("GridDateFormatBox").AsComboBox().Select("EU short (31/12/2024)");
         app.Find("Rail_Dates").AsListBoxItem().Select();
         grid = app.Find("ResultsGrid");
         Assert.Equal("31/12/2024", app.WaitForCell(grid, 0, 2, value => !value.EndsWith(" PM", StringComparison.Ordinal)));
         app.Screenshot("372-grid-eu-dates-no-stripes");
+
+        // With a connection open Home hides its Settings button; the File menu reaches Settings from anywhere.
+        void OpenSettings()
+        {
+            app.Click(app.Find("FileMenu"), () => app.TryFindMenuItem("Settings") is not null);
+            app.FindMenuItem("Settings").Patterns.Invoke.Pattern.Invoke();
+            app.Find("SettingsPage");
+        }
     }
 }
