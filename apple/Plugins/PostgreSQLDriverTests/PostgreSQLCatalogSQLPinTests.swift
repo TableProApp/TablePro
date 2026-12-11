@@ -86,23 +86,27 @@ struct PostgreSQLCatalogSQLPinTests {
     }
 
     @Test(
-        "The table DDL and the column reorder rebuild write one column definition",
+        "The column reorder rebuild declares identity inline, the table DDL leaves it to the statement naming its sequence",
         arguments: [Int32(90_600), 100_000, 120_000, 180_000]
     )
-    func tableDDLAndRebuildShareTheColumnDefinition(serverVersion: Int32) {
+    func tableDDLAndRebuildColumnDefinitions(serverVersion: Int32) {
         let capabilities = PostgreSQLCapabilities(serverVersion: serverVersion)
-        let definition = PostgreSQLSchemaQueries.columnDefinition(capabilities: capabilities)
         let ddl = PostgreSQLSchemaQueries.tableDDLColumnsQuery(
             schema: "public", table: "orders", capabilities: capabilities
         )
         let rebuild = PostgreSQLSchemaQueries.rebuildColumnsQuery(
             schema: "public", table: "orders", capabilities: capabilities
         )
-        #expect(ddl.contains(definition))
-        #expect(rebuild.contains(definition))
-        #expect(definition.contains(Self.virtualGenerationArm) == capabilities.hasGeneratedColumns)
+        #expect(ddl.contains(PostgreSQLSchemaQueries.columnDefinition(
+            capabilities: capabilities, identity: false, inheritance: true
+        )))
+        #expect(rebuild.contains(PostgreSQLSchemaQueries.columnDefinition(capabilities: capabilities)))
+        #expect(!ddl.contains("AS IDENTITY"))
+        #expect(rebuild.contains("AS IDENTITY") == capabilities.hasIdentityColumns)
         #expect(ddl.contains("attgenerated") == capabilities.hasGeneratedColumns)
         #expect(ddl.contains("attidentity") == capabilities.hasIdentityColumns)
+        #expect(ddl.contains("ni.connoinherit") == capabilities.hasNotNullConstraints)
+        #expect(ddl.contains(PostgreSQLSchemaQueries.notNullConstraintName) == capabilities.hasNotNullConstraints)
     }
 
     private static let storedGenerationArm =

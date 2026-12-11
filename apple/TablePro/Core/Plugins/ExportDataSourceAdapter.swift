@@ -143,11 +143,31 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
     }
 
     func streamExportRows(for object: PluginExportTable) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
+        streamExportRows(for: object, from: nil)
+    }
+
+    func streamRows(
+        for object: PluginExportTable,
+        excludingDescendants descendants: [PluginExportTable]?
+    ) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        let source = pluginDriver?.rowSource(
+            of: qualifiedTableRef(table: object.name, databaseName: object.databaseName),
+            excludingDescendants: descendants?.map { qualifiedTableRef(table: $0.name, databaseName: $0.databaseName) }
+        )
+        guard let source else { return streamRows(for: object) }
+        return PluginExportStreamElement.cells(streamExportRows(for: object, from: source))
+    }
+
+    // `source` replaces the table's name after FROM, and with it the driver's own export query.
+    private func streamExportRows(
+        for object: PluginExportTable,
+        from source: PluginRowSource?
+    ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         let scope = object.rowScope
-        guard !scope.isUnrestricted else {
+        if scope.isUnrestricted, source == nil {
             return streamExportRows(table: object.name, databaseName: object.databaseName)
         }
-        guard appliesRowScope else {
+        guard scope.isUnrestricted || appliesRowScope else {
             let reason = String(
                 format: String(localized: "%@ cannot be narrowed to some rows or columns, because this database has no SQL."),
                 object.name
@@ -160,10 +180,11 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
         let projection = scope.columns.isEmpty
             ? "*"
             : scope.columns.map { driver.quoteIdentifier($0) }.joined(separator: ", ")
+        let conditions = [source?.condition, scope.sanitizedFilter.nilIfEmpty].compactMap { $0 }
         let query = leadingRowsQuery(
             columns: projection,
-            from: qualifiedTableRef(table: object.name, databaseName: object.databaseName),
-            where: scope.sanitizedFilter.nilIfEmpty,
+            from: source?.from ?? qualifiedTableRef(table: object.name, databaseName: object.databaseName),
+            where: conditions.count > 1 ? conditions.map { "(\($0))" }.joined(separator: " AND ") : conditions.first,
             limit: scope.rowLimit,
             driver: pluginDriver
         )
@@ -277,6 +298,11 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
     func fetchAllTableDDL(databaseName: String) async throws -> [String: String] {
         guard let pluginDriver else { return [:] }
         return try await pluginDriver.fetchAllTableDDL(schema: exportSchema(for: databaseName))
+    }
+
+    func fetchAllTableInheritance(databaseName: String) async throws -> [String: PluginTableInheritance] {
+        guard let pluginDriver else { return [:] }
+        return try await pluginDriver.fetchAllTableInheritance(schema: exportSchema(for: databaseName))
     }
 
     func fetchAllCommentDDL(databaseName: String) async throws -> [String: [String]] {

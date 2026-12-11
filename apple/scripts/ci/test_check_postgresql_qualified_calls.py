@@ -36,6 +36,7 @@ QUALIFIED = '''enum Queries {
         WHERE con.contype IN ('f', 'p') AND COALESCE(con.conname, '') OPERATOR(pg_catalog.<>) ''
           AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_index i WHERE i.indrelid = con.conrelid)
         """
+    static let child = "CREATE TABLE public.child (note text) INHERITS (public.parent)"
     static func call(_ routine: String, _ arguments: String) -> String {
         "SELECT \\(routine)(\\(arguments)), \\"ext\\".pldbg_get_source(1)"
     }

@@ -9236,6 +9236,9 @@
     "Could not read which rows are already in the table" : {
 
     },
+    "Could not read which tables inherit from others, so a child table may be created before its parent." : {
+
+    },
     "Could not run the credential_process command for profile “%@”: %@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
