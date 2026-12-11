@@ -205,6 +205,8 @@ async fn a_dump_reloads_into_an_empty_database() {
                 one_transaction: false,
             },
             None,
+            false,
+            None,
             None,
         )
         .await
@@ -213,4 +215,17 @@ async fn a_dump_reloads_into_an_empty_database() {
     assert_eq!(report.end, SqlImportEndTag::Completed);
     assert_eq!(report.failed, 0);
     assert_eq!(count(&target, "people").await.as_deref(), Some("2"));
+}
+
+#[tokio::test]
+async fn a_path_that_is_not_whole_is_refused_with_a_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = seeded(dir.path(), "app.sqlite").await;
+
+    let error = session
+        .dump_database(DumpScopeArg::Database, true, "dump.sql".to_owned(), false, None, None)
+        .await
+        .unwrap_err();
+
+    assert_eq!(error.code(), "ffi.export_bad_path");
 }

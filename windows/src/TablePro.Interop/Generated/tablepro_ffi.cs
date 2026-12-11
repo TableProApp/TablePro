@@ -2213,6 +2213,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -6161,7 +6163,18 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_tablepro_ffi_fn_method_databasesession_import_sql_file(ulong @ptr,RustBuffer @path,RustBuffer @options,RustBuffer @progress,RustBuffer @cancel
+     ulong uniffi_tablepro_ffi_fn_method_databasesession_import_sql_file(ulong @ptr,RustBuffer @path,RustBuffer @options,RustBuffer @database,sbyte @confirmed,RustBuffer @progress,RustBuffer @cancel
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_databasesession_sql_transfer(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -12761,6 +12774,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_sql_transfer(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_tablepageread_can_seek(
     );
 
@@ -16629,8 +16653,14 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_import_sql_file();
-            if (checksum != 48752) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_import_sql_file` checksum `48752`, library returned `{checksum}`");
+            if (checksum != 33949) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_import_sql_file` checksum `33949`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_sql_transfer();
+            if (checksum != 56300) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_sql_transfer` checksum `56300`, library returned `{checksum}`");
             }
         }
         {
@@ -21970,7 +22000,8 @@ internal interface IDatabaseSession {
     /// <exception cref="CoreException"></exception>
     Task<TableStructure> TableStructure(TableName @table, ObjectKindTag @kind, CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
-    Task<SqlImportReportRecord> ImportSqlFile(string @path, SqlImportOptionsArg @options, SqlImportProgress? @progress, CancelToken? @cancel);
+    Task<SqlImportReportRecord> ImportSqlFile(string @path, SqlImportOptionsArg @options, string? @database, bool @confirmed, SqlImportProgress? @progress, CancelToken? @cancel);
+    SqlTransferInfo SqlTransfer();
 }
 internal class DatabaseSession : IDatabaseSession, IDisposable {
     protected ulong pointer;
@@ -22813,11 +22844,11 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task<SqlImportReportRecord> ImportSqlFile(string @path, SqlImportOptionsArg @options, SqlImportProgress? @progress, CancelToken? @cancel) {
+    public async Task<SqlImportReportRecord> ImportSqlFile(string @path, SqlImportOptionsArg @options, string? @database, bool @confirmed, SqlImportProgress? @progress, CancelToken? @cancel) {
     return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
-            return _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_import_sql_file(thisPtr, FfiConverterString.INSTANCE.Lower(@path), FfiConverterTypeSqlImportOptionsArg.INSTANCE.Lower(@options), FfiConverterOptionalTypeSqlImportProgress.INSTANCE.Lower(@progress), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_import_sql_file(thisPtr, FfiConverterString.INSTANCE.Lower(@path), FfiConverterTypeSqlImportOptionsArg.INSTANCE.Lower(@options), FfiConverterOptionalString.INSTANCE.Lower(@database), FfiConverterBoolean.INSTANCE.Lower(@confirmed), FfiConverterOptionalTypeSqlImportProgress.INSTANCE.Lower(@progress), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
@@ -22833,6 +22864,14 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
         FfiConverterTypeCoreError.INSTANCE
     );
     }
+    
+    public SqlTransferInfo SqlTransfer() {
+        return CallWithPointer(thisPtr => FfiConverterTypeSqlTransferInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_sql_transfer(thisPtr,  ref _status)
+)));
+    }
+    
     
 
     
@@ -32729,13 +32768,47 @@ class FfiConverterTypeDriverInfo: FfiConverterRustBuffer<DriverInfo> {
 
 
 
+internal record DumpOmittedRecord (
+    TableName Table, 
+    string Column, 
+    ulong Count
+) {
+}
+
+class FfiConverterTypeDumpOmittedRecord: FfiConverterRustBuffer<DumpOmittedRecord> {
+    public static FfiConverterTypeDumpOmittedRecord INSTANCE = new FfiConverterTypeDumpOmittedRecord();
+
+    public override DumpOmittedRecord Read(BigEndianStream stream) {
+        return new DumpOmittedRecord(
+            Table: FfiConverterTypeTableName.INSTANCE.Read(stream),
+            Column: FfiConverterString.INSTANCE.Read(stream),
+            Count: FfiConverterUInt64.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DumpOmittedRecord value) {
+        return 0
+            + FfiConverterTypeTableName.INSTANCE.AllocationSize(value.Table)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Column)
+            + FfiConverterUInt64.INSTANCE.AllocationSize(value.Count);
+    }
+
+    public override void Write(DumpOmittedRecord value, BigEndianStream stream) {
+            FfiConverterTypeTableName.INSTANCE.Write(value.Table, stream);
+            FfiConverterString.INSTANCE.Write(value.Column, stream);
+            FfiConverterUInt64.INSTANCE.Write(value.Count, stream);
+    }
+}
+
+
+
 internal record DumpReportRecord (
     ulong Tables, 
     ulong Rows, 
     ulong Objects, 
-    ulong Omitted, 
-    ulong Skipped, 
-    ulong Unordered
+    DumpOmittedRecord[] Omitted, 
+    DumpSkipRecord[] Skipped, 
+    TableName[] Unordered
 ) {
 }
 
@@ -32747,9 +32820,9 @@ class FfiConverterTypeDumpReportRecord: FfiConverterRustBuffer<DumpReportRecord>
             Tables: FfiConverterUInt64.INSTANCE.Read(stream),
             Rows: FfiConverterUInt64.INSTANCE.Read(stream),
             Objects: FfiConverterUInt64.INSTANCE.Read(stream),
-            Omitted: FfiConverterUInt64.INSTANCE.Read(stream),
-            Skipped: FfiConverterUInt64.INSTANCE.Read(stream),
-            Unordered: FfiConverterUInt64.INSTANCE.Read(stream)
+            Omitted: FfiConverterSequenceTypeDumpOmittedRecord.INSTANCE.Read(stream),
+            Skipped: FfiConverterSequenceTypeDumpSkipRecord.INSTANCE.Read(stream),
+            Unordered: FfiConverterSequenceTypeTableName.INSTANCE.Read(stream)
         );
     }
 
@@ -32758,18 +32831,56 @@ class FfiConverterTypeDumpReportRecord: FfiConverterRustBuffer<DumpReportRecord>
             + FfiConverterUInt64.INSTANCE.AllocationSize(value.Tables)
             + FfiConverterUInt64.INSTANCE.AllocationSize(value.Rows)
             + FfiConverterUInt64.INSTANCE.AllocationSize(value.Objects)
-            + FfiConverterUInt64.INSTANCE.AllocationSize(value.Omitted)
-            + FfiConverterUInt64.INSTANCE.AllocationSize(value.Skipped)
-            + FfiConverterUInt64.INSTANCE.AllocationSize(value.Unordered);
+            + FfiConverterSequenceTypeDumpOmittedRecord.INSTANCE.AllocationSize(value.Omitted)
+            + FfiConverterSequenceTypeDumpSkipRecord.INSTANCE.AllocationSize(value.Skipped)
+            + FfiConverterSequenceTypeTableName.INSTANCE.AllocationSize(value.Unordered);
     }
 
     public override void Write(DumpReportRecord value, BigEndianStream stream) {
             FfiConverterUInt64.INSTANCE.Write(value.Tables, stream);
             FfiConverterUInt64.INSTANCE.Write(value.Rows, stream);
             FfiConverterUInt64.INSTANCE.Write(value.Objects, stream);
-            FfiConverterUInt64.INSTANCE.Write(value.Omitted, stream);
-            FfiConverterUInt64.INSTANCE.Write(value.Skipped, stream);
-            FfiConverterUInt64.INSTANCE.Write(value.Unordered, stream);
+            FfiConverterSequenceTypeDumpOmittedRecord.INSTANCE.Write(value.Omitted, stream);
+            FfiConverterSequenceTypeDumpSkipRecord.INSTANCE.Write(value.Skipped, stream);
+            FfiConverterSequenceTypeTableName.INSTANCE.Write(value.Unordered, stream);
+    }
+}
+
+
+
+internal record DumpSkipRecord (
+    DumpObjectKindTag Kind, 
+    string? Schema, 
+    string Name, 
+    DumpSkipReasonTag Reason
+) {
+}
+
+class FfiConverterTypeDumpSkipRecord: FfiConverterRustBuffer<DumpSkipRecord> {
+    public static FfiConverterTypeDumpSkipRecord INSTANCE = new FfiConverterTypeDumpSkipRecord();
+
+    public override DumpSkipRecord Read(BigEndianStream stream) {
+        return new DumpSkipRecord(
+            Kind: FfiConverterTypeDumpObjectKindTag.INSTANCE.Read(stream),
+            Schema: FfiConverterOptionalString.INSTANCE.Read(stream),
+            Name: FfiConverterString.INSTANCE.Read(stream),
+            Reason: FfiConverterTypeDumpSkipReasonTag.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DumpSkipRecord value) {
+        return 0
+            + FfiConverterTypeDumpObjectKindTag.INSTANCE.AllocationSize(value.Kind)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Schema)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Name)
+            + FfiConverterTypeDumpSkipReasonTag.INSTANCE.AllocationSize(value.Reason);
+    }
+
+    public override void Write(DumpSkipRecord value, BigEndianStream stream) {
+            FfiConverterTypeDumpObjectKindTag.INSTANCE.Write(value.Kind, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Schema, stream);
+            FfiConverterString.INSTANCE.Write(value.Name, stream);
+            FfiConverterTypeDumpSkipReasonTag.INSTANCE.Write(value.Reason, stream);
     }
 }
 
@@ -38887,6 +38998,40 @@ class FfiConverterTypeSqlImportReportRecord: FfiConverterRustBuffer<SqlImportRep
 
 
 
+internal record SqlTransferInfo (
+    bool Dumps, 
+    SaveGate? Import, 
+    bool OneTransaction
+) {
+}
+
+class FfiConverterTypeSqlTransferInfo: FfiConverterRustBuffer<SqlTransferInfo> {
+    public static FfiConverterTypeSqlTransferInfo INSTANCE = new FfiConverterTypeSqlTransferInfo();
+
+    public override SqlTransferInfo Read(BigEndianStream stream) {
+        return new SqlTransferInfo(
+            Dumps: FfiConverterBoolean.INSTANCE.Read(stream),
+            Import: FfiConverterOptionalTypeSaveGate.INSTANCE.Read(stream),
+            OneTransaction: FfiConverterBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(SqlTransferInfo value) {
+        return 0
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Dumps)
+            + FfiConverterOptionalTypeSaveGate.INSTANCE.AllocationSize(value.Import)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.OneTransaction);
+    }
+
+    public override void Write(SqlTransferInfo value, BigEndianStream stream) {
+            FfiConverterBoolean.INSTANCE.Write(value.Dumps, stream);
+            FfiConverterOptionalTypeSaveGate.INSTANCE.Write(value.Import, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.OneTransaction, stream);
+    }
+}
+
+
+
 internal record SshJumpHostRecord (
     string? Id, 
     string Host, 
@@ -44177,6 +44322,90 @@ class FfiConverterTypeDroppableObjectTag: FfiConverterRustBuffer<DroppableObject
 
 
 
+internal enum DumpObjectKindTag: int {
+    Schema,
+    Extension,
+    Collation,
+    Type,
+    Sequence,
+    Function,
+    Procedure,
+    Table,
+    Index,
+    Constraint,
+    ForeignKey,
+    SequenceValue,
+    Comment,
+    View,
+    MaterializedView,
+    Trigger,
+    Dictionary,
+    Other
+}
+
+class FfiConverterTypeDumpObjectKindTag: FfiConverterRustBuffer<DumpObjectKindTag> {
+    public static FfiConverterTypeDumpObjectKindTag INSTANCE = new FfiConverterTypeDumpObjectKindTag();
+
+    public override DumpObjectKindTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return DumpObjectKindTag.Schema;
+            case 2: return DumpObjectKindTag.Extension;
+            case 3: return DumpObjectKindTag.Collation;
+            case 4: return DumpObjectKindTag.Type;
+            case 5: return DumpObjectKindTag.Sequence;
+            case 6: return DumpObjectKindTag.Function;
+            case 7: return DumpObjectKindTag.Procedure;
+            case 8: return DumpObjectKindTag.Table;
+            case 9: return DumpObjectKindTag.Index;
+            case 10: return DumpObjectKindTag.Constraint;
+            case 11: return DumpObjectKindTag.ForeignKey;
+            case 12: return DumpObjectKindTag.SequenceValue;
+            case 13: return DumpObjectKindTag.Comment;
+            case 14: return DumpObjectKindTag.View;
+            case 15: return DumpObjectKindTag.MaterializedView;
+            case 16: return DumpObjectKindTag.Trigger;
+            case 17: return DumpObjectKindTag.Dictionary;
+            case 18: return DumpObjectKindTag.Other;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeDumpObjectKindTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(DumpObjectKindTag value) {
+        return 4;
+    }
+
+    public override void Write(DumpObjectKindTag value, BigEndianStream stream) {
+        switch (value) {
+            case DumpObjectKindTag.Schema: stream.WriteInt(1); break;
+            case DumpObjectKindTag.Extension: stream.WriteInt(2); break;
+            case DumpObjectKindTag.Collation: stream.WriteInt(3); break;
+            case DumpObjectKindTag.Type: stream.WriteInt(4); break;
+            case DumpObjectKindTag.Sequence: stream.WriteInt(5); break;
+            case DumpObjectKindTag.Function: stream.WriteInt(6); break;
+            case DumpObjectKindTag.Procedure: stream.WriteInt(7); break;
+            case DumpObjectKindTag.Table: stream.WriteInt(8); break;
+            case DumpObjectKindTag.Index: stream.WriteInt(9); break;
+            case DumpObjectKindTag.Constraint: stream.WriteInt(10); break;
+            case DumpObjectKindTag.ForeignKey: stream.WriteInt(11); break;
+            case DumpObjectKindTag.SequenceValue: stream.WriteInt(12); break;
+            case DumpObjectKindTag.Comment: stream.WriteInt(13); break;
+            case DumpObjectKindTag.View: stream.WriteInt(14); break;
+            case DumpObjectKindTag.MaterializedView: stream.WriteInt(15); break;
+            case DumpObjectKindTag.Trigger: stream.WriteInt(16); break;
+            case DumpObjectKindTag.Dictionary: stream.WriteInt(17); break;
+            case DumpObjectKindTag.Other: stream.WriteInt(18); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeDumpObjectKindTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
 internal record DumpScopeArg {
     
     public record Database: DumpScopeArg {}
@@ -44231,6 +44460,72 @@ class FfiConverterTypeDumpScopeArg : FfiConverterRustBuffer<DumpScopeArg>{
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeDumpScopeArg.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum DumpSkipReasonTag: int {
+    NoDefinition,
+    Encrypted,
+    ClrRoutine,
+    SplitsApart,
+    HiddenSecret,
+    NotSupported,
+    RowsNotCarried,
+    RemoteRows,
+    RowsFiltered,
+    NotReadable,
+    ExpressionNotCarried,
+    VersioningNotCarried
+}
+
+class FfiConverterTypeDumpSkipReasonTag: FfiConverterRustBuffer<DumpSkipReasonTag> {
+    public static FfiConverterTypeDumpSkipReasonTag INSTANCE = new FfiConverterTypeDumpSkipReasonTag();
+
+    public override DumpSkipReasonTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return DumpSkipReasonTag.NoDefinition;
+            case 2: return DumpSkipReasonTag.Encrypted;
+            case 3: return DumpSkipReasonTag.ClrRoutine;
+            case 4: return DumpSkipReasonTag.SplitsApart;
+            case 5: return DumpSkipReasonTag.HiddenSecret;
+            case 6: return DumpSkipReasonTag.NotSupported;
+            case 7: return DumpSkipReasonTag.RowsNotCarried;
+            case 8: return DumpSkipReasonTag.RemoteRows;
+            case 9: return DumpSkipReasonTag.RowsFiltered;
+            case 10: return DumpSkipReasonTag.NotReadable;
+            case 11: return DumpSkipReasonTag.ExpressionNotCarried;
+            case 12: return DumpSkipReasonTag.VersioningNotCarried;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeDumpSkipReasonTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(DumpSkipReasonTag value) {
+        return 4;
+    }
+
+    public override void Write(DumpSkipReasonTag value, BigEndianStream stream) {
+        switch (value) {
+            case DumpSkipReasonTag.NoDefinition: stream.WriteInt(1); break;
+            case DumpSkipReasonTag.Encrypted: stream.WriteInt(2); break;
+            case DumpSkipReasonTag.ClrRoutine: stream.WriteInt(3); break;
+            case DumpSkipReasonTag.SplitsApart: stream.WriteInt(4); break;
+            case DumpSkipReasonTag.HiddenSecret: stream.WriteInt(5); break;
+            case DumpSkipReasonTag.NotSupported: stream.WriteInt(6); break;
+            case DumpSkipReasonTag.RowsNotCarried: stream.WriteInt(7); break;
+            case DumpSkipReasonTag.RemoteRows: stream.WriteInt(8); break;
+            case DumpSkipReasonTag.RowsFiltered: stream.WriteInt(9); break;
+            case DumpSkipReasonTag.NotReadable: stream.WriteInt(10); break;
+            case DumpSkipReasonTag.ExpressionNotCarried: stream.WriteInt(11); break;
+            case DumpSkipReasonTag.VersioningNotCarried: stream.WriteInt(12); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeDumpSkipReasonTag.Write()", value));
         }
     }
 }
@@ -51709,7 +52004,8 @@ internal record SqlImportEndTag {
     
     public record FileError (
         string Code,
-        string Message
+        string Message,
+        ulong? Line
     ) : SqlImportEndTag {}
     
     public record SessionError (
@@ -51738,7 +52034,8 @@ class FfiConverterTypeSqlImportEndTag : FfiConverterRustBuffer<SqlImportEndTag>{
             case 4:
                 return new SqlImportEndTag.FileError(
                     FfiConverterString.INSTANCE.Read(stream),
-                    FfiConverterString.INSTANCE.Read(stream)
+                    FfiConverterString.INSTANCE.Read(stream),
+                    FfiConverterOptionalUInt64.INSTANCE.Read(stream)
                 );
             case 5:
                 return new SqlImportEndTag.SessionError(
@@ -51760,7 +52057,8 @@ class FfiConverterTypeSqlImportEndTag : FfiConverterRustBuffer<SqlImportEndTag>{
             case SqlImportEndTag.FileError variant_value:
                 return 4
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Code)
-                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Message);
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Message)
+                    + FfiConverterOptionalUInt64.INSTANCE.AllocationSize(variant_value.Line);
             case SqlImportEndTag.SessionError variant_value:
                 return 4
                     + FfiConverterTypeBoxedErrorInfo.INSTANCE.AllocationSize(variant_value.Error);
@@ -51784,6 +52082,7 @@ class FfiConverterTypeSqlImportEndTag : FfiConverterRustBuffer<SqlImportEndTag>{
                 stream.WriteInt(4);
                 FfiConverterString.INSTANCE.Write(variant_value.Code, stream);
                 FfiConverterString.INSTANCE.Write(variant_value.Message, stream);
+                FfiConverterOptionalUInt64.INSTANCE.Write(variant_value.Line, stream);
                 break;
             case SqlImportEndTag.SessionError variant_value:
                 stream.WriteInt(5);
@@ -58606,6 +58905,37 @@ class FfiConverterOptionalTypeSaveBlockerTag: FfiConverterRustBuffer<SaveBlocker
 
 
 
+class FfiConverterOptionalTypeSaveGate: FfiConverterRustBuffer<SaveGate?> {
+    public static FfiConverterOptionalTypeSaveGate INSTANCE = new FfiConverterOptionalTypeSaveGate();
+
+    public override SaveGate? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeSaveGate.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(SaveGate? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeSaveGate.INSTANCE.AllocationSize((SaveGate)value);
+        }
+    }
+
+    public override void Write(SaveGate? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeSaveGate.INSTANCE.Write((SaveGate)value, stream);
+        }
+    }
+}
+
+
+
+
 class FfiConverterOptionalTypeSecretKindTag: FfiConverterRustBuffer<SecretKindTag?> {
     public static FfiConverterOptionalTypeSecretKindTag INSTANCE = new FfiConverterOptionalTypeSecretKindTag();
 
@@ -60538,6 +60868,98 @@ class FfiConverterSequenceTypeDriverInfo: FfiConverterRustBuffer<DriverInfo[]> {
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeDriverInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeDumpOmittedRecord: FfiConverterRustBuffer<DumpOmittedRecord[]> {
+    public static FfiConverterSequenceTypeDumpOmittedRecord INSTANCE = new FfiConverterSequenceTypeDumpOmittedRecord();
+
+    public override DumpOmittedRecord[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new DumpOmittedRecord[length];
+        var readFn = FfiConverterTypeDumpOmittedRecord.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(DumpOmittedRecord[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeDumpOmittedRecord.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(DumpOmittedRecord[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeDumpOmittedRecord.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeDumpSkipRecord: FfiConverterRustBuffer<DumpSkipRecord[]> {
+    public static FfiConverterSequenceTypeDumpSkipRecord INSTANCE = new FfiConverterSequenceTypeDumpSkipRecord();
+
+    public override DumpSkipRecord[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new DumpSkipRecord[length];
+        var readFn = FfiConverterTypeDumpSkipRecord.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(DumpSkipRecord[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeDumpSkipRecord.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(DumpSkipRecord[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeDumpSkipRecord.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }

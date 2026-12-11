@@ -43,8 +43,8 @@ public abstract record SqlImportEnd
         public static Cancelled Instance { get; } = new();
     }
 
-    // The file could not be read; Code is the read error's.
-    public sealed record FileError(string Code, string Message) : SqlImportEnd;
+    // The file could not be read; Code is the read error's, Line the line it stopped at where the error names one.
+    public sealed record FileError(string Code, string Message, long? Line) : SqlImportEnd;
 
     // The editor session itself failed, as on a lost connection.
     public sealed record SessionError(CoreError Error) : SqlImportEnd;
@@ -115,13 +115,38 @@ public sealed record SqlImportReport(
     TransactionOutcome Transaction,
     TimeSpan Elapsed);
 
+// What Export Database and Import SQL File may do on the connection now. Import is null where the engine has no dump, so
+// no SQL file to run, and Refuse where the connection or its Safe Mode is read-only.
+public sealed record SqlTransfer(bool Dumps, SaveGate? Import, bool OneTransaction)
+{
+    public static SqlTransfer None { get; } = new(false, null, false);
+
+    public bool Imports => Import is SaveGate.Run or SaveGate.Confirm;
+}
+
 public sealed partial class DatabaseSession
 {
-    // Run a SQL file on an editor session of the import's own, a statement at a time, as the engine's own client would.
-    // The file is read a piece at a time and never held whole.
+    // At the session's Safe Mode level now, so read it again before each import.
+    public SqlTransfer Transfer
+    {
+        get
+        {
+            var transfer = Handle.SqlTransfer();
+            return new SqlTransfer(
+                transfer.Dumps,
+                transfer.Import is { } gate ? Mapping.Gate(gate) : null,
+                transfer.OneTransaction);
+        }
+    }
+
+    // Run a SQL file on an editor session of the import's own in database (the session's own when null), a statement
+    // at a time, as the engine's own client would. The file is read a piece at a time and never held whole. confirmed
+    // says the user answered the question Safe Mode asks before a write; without it such a level refuses the file.
     public async Task<SqlImportReport> ImportSqlFileAsync(
         string path,
         SqlImportOptions options,
+        string? database,
+        bool confirmed,
         IProgress<SqlImportProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
@@ -136,7 +161,9 @@ public sealed partial class DatabaseSession
         var report = await Reporting(
                 counter,
                 progress,
-                CoreCall.RunAsync(token => Handle.ImportSqlFile(path, native, counter, token), cancellationToken))
+                CoreCall.RunAsync(
+                    token => Handle.ImportSqlFile(path, native, database, confirmed, counter, token),
+                    cancellationToken))
             .ConfigureAwait(false);
         return new SqlImportReport(
             End(report.End),
@@ -183,7 +210,8 @@ public sealed partial class DatabaseSession
         Native.SqlImportEndTag.Completed => SqlImportEnd.Completed.Instance,
         Native.SqlImportEndTag.Stopped => SqlImportEnd.Stopped.Instance,
         Native.SqlImportEndTag.Cancelled => SqlImportEnd.Cancelled.Instance,
-        Native.SqlImportEndTag.FileError file => new SqlImportEnd.FileError(file.Code, file.Message),
+        Native.SqlImportEndTag.FileError file => new SqlImportEnd.FileError(
+            file.Code, file.Message, file.Line is { } line ? Mapping.Count(line) : null),
         Native.SqlImportEndTag.SessionError session => new SqlImportEnd.SessionError(Mapping.Error(session.Error)),
         _ => throw new InvalidOperationException("The core reported an import end this build does not know."),
     };

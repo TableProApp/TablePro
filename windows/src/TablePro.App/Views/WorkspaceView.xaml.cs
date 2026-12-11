@@ -2555,6 +2555,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             }
         }
 
+        AddTransferItems(menu, schema, schemaRow: copyName);
         if (copyName)
         {
             if (menu.Items.Count > 0)
