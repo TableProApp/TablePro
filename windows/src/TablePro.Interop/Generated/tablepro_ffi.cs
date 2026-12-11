@@ -2293,6 +2293,14 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -2898,6 +2906,28 @@ static class _UniFFILib {
     public static extern
 #endif
      RustBuffer uniffi_tablepro_ffi_fn_method_catalogchange_gate(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_catalogchange_operations(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_catalogchange_order(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -6164,6 +6194,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_method_databasesession_plan_catalog_changes(ulong @ptr,RustBuffer @operations,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      sbyte uniffi_tablepro_ffi_fn_method_databasesession_protects_database(ulong @ptr,RustBuffer @name,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -8738,6 +8779,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_connection_details_with_connect_timeout(RustBuffer @details,RustBuffer @seconds,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_func_scan_sql_for_personal_data(RustBuffer @sql,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -9937,6 +9989,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_func_connection_details_with_connect_timeout(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_func_scan_sql_for_personal_data(
     );
 
@@ -10554,6 +10617,28 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_catalogchange_gate(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_catalogchange_operations(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_catalogchange_order(
     );
 
     #if NET8_0_OR_GREATER
@@ -13182,6 +13267,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_plan_catalog_changes(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_databasesession_protects_database(
     );
 
@@ -15746,6 +15842,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_connection_details_with_connect_timeout();
+            if (checksum != 33547) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_connection_details_with_connect_timeout` checksum `33547`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_scan_sql_for_personal_data();
             if (checksum != 17541) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_scan_sql_for_personal_data` checksum `17541`, library returned `{checksum}`");
@@ -16085,6 +16187,18 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_catalogchange_gate();
             if (checksum != 8992) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_catalogchange_gate` checksum `8992`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_catalogchange_operations();
+            if (checksum != 4689) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_catalogchange_operations` checksum `4689`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_catalogchange_order();
+            if (checksum != 25031) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_catalogchange_order` checksum `25031`, library returned `{checksum}`");
             }
         }
         {
@@ -17513,6 +17627,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_plan_catalog_change();
             if (checksum != 9315) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_plan_catalog_change` checksum `9315`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_plan_catalog_changes();
+            if (checksum != 24283) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_plan_catalog_changes` checksum `24283`, library returned `{checksum}`");
             }
         }
         {
@@ -20241,6 +20361,8 @@ class FfiConverterTypeCancelToken: FfiConverter<CancelToken, ulong> {
 internal interface ICatalogChange {
     bool Destructive();
     SaveGate Gate();
+    CatalogOperation[] Operations();
+    uint[] Order();
     /// <exception cref="CoreException"></exception>
     Task<CatalogChangeOutcome> Run(bool @confirmed, CancelToken? @cancel);
     string[] Statements();
@@ -20346,6 +20468,22 @@ internal class CatalogChange : ICatalogChange, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterTypeSaveGate.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_catalogchange_gate(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public CatalogOperation[] Operations() {
+        return CallWithPointer(thisPtr => FfiConverterSequenceTypeCatalogOperation.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_catalogchange_operations(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public uint[] Order() {
+        return CallWithPointer(thisPtr => FfiConverterSequenceUInt32.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_catalogchange_order(thisPtr,  ref _status)
 )));
     }
     
@@ -23061,6 +23199,8 @@ internal interface IDatabaseSession {
     Task<DatabaseChoicesInfo> DatabaseChoices(CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
     CatalogChange PlanCatalogChange(CatalogOperation @operation);
+    /// <exception cref="CoreException"></exception>
+    CatalogChange PlanCatalogChanges(CatalogOperation[] @operations);
     bool ProtectsDatabase(string @name);
     bool ProtectsSchema(string @name);
     /// <exception cref="CoreException"></exception>
@@ -23264,6 +23404,15 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterTypeCatalogChange.INSTANCE.Lift(
     _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_plan_catalog_change(thisPtr, FfiConverterTypeCatalogOperation.INSTANCE.Lower(@operation), ref _status)
+)));
+    }
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public CatalogChange PlanCatalogChanges(CatalogOperation[] @operations) {
+        return CallWithPointer(thisPtr => FfiConverterTypeCatalogChange.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_plan_catalog_changes(thisPtr, FfiConverterSequenceTypeCatalogOperation.INSTANCE.Lower(@operations), ref _status)
 )));
     }
     
@@ -32913,6 +33062,11 @@ internal record CatalogAbilities (
     bool TruncateRefusedWhenReferenced, 
     bool DropTable, 
     bool DropTableCascade, 
+    bool DropView, 
+    bool DropMaterializedView, 
+    bool DropForeignTable, 
+    bool DropSequence, 
+    bool DropObjectCascade, 
     bool CreateSchema, 
     bool DropSchema, 
     bool DropSchemaCascade, 
@@ -32938,6 +33092,11 @@ class FfiConverterTypeCatalogAbilities: FfiConverterRustBuffer<CatalogAbilities>
             TruncateRefusedWhenReferenced: FfiConverterBoolean.INSTANCE.Read(stream),
             DropTable: FfiConverterBoolean.INSTANCE.Read(stream),
             DropTableCascade: FfiConverterBoolean.INSTANCE.Read(stream),
+            DropView: FfiConverterBoolean.INSTANCE.Read(stream),
+            DropMaterializedView: FfiConverterBoolean.INSTANCE.Read(stream),
+            DropForeignTable: FfiConverterBoolean.INSTANCE.Read(stream),
+            DropSequence: FfiConverterBoolean.INSTANCE.Read(stream),
+            DropObjectCascade: FfiConverterBoolean.INSTANCE.Read(stream),
             CreateSchema: FfiConverterBoolean.INSTANCE.Read(stream),
             DropSchema: FfiConverterBoolean.INSTANCE.Read(stream),
             DropSchemaCascade: FfiConverterBoolean.INSTANCE.Read(stream),
@@ -32960,6 +33119,11 @@ class FfiConverterTypeCatalogAbilities: FfiConverterRustBuffer<CatalogAbilities>
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.TruncateRefusedWhenReferenced)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.DropTable)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.DropTableCascade)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.DropView)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.DropMaterializedView)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.DropForeignTable)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.DropSequence)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.DropObjectCascade)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.CreateSchema)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.DropSchema)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.DropSchemaCascade)
@@ -32980,6 +33144,11 @@ class FfiConverterTypeCatalogAbilities: FfiConverterRustBuffer<CatalogAbilities>
             FfiConverterBoolean.INSTANCE.Write(value.TruncateRefusedWhenReferenced, stream);
             FfiConverterBoolean.INSTANCE.Write(value.DropTable, stream);
             FfiConverterBoolean.INSTANCE.Write(value.DropTableCascade, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.DropView, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.DropMaterializedView, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.DropForeignTable, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.DropSequence, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.DropObjectCascade, stream);
             FfiConverterBoolean.INSTANCE.Write(value.CreateSchema, stream);
             FfiConverterBoolean.INSTANCE.Write(value.DropSchema, stream);
             FfiConverterBoolean.INSTANCE.Write(value.DropSchemaCascade, stream);
@@ -33930,7 +34099,8 @@ internal record ConnectionRecord (
     string? ProjectId = null, 
     LibraryIconRecord? Icon = null, 
     uint Order = 0u, 
-    bool? LocalOnly = null
+    bool? LocalOnly = null, 
+    uint? ConnectTimeoutSecs = null
 ) {
 }
 
@@ -33960,7 +34130,8 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             ProjectId: FfiConverterOptionalString.INSTANCE.Read(stream),
             Icon: FfiConverterOptionalTypeLibraryIconRecord.INSTANCE.Read(stream),
             Order: FfiConverterUInt32.INSTANCE.Read(stream),
-            LocalOnly: FfiConverterOptionalBoolean.INSTANCE.Read(stream)
+            LocalOnly: FfiConverterOptionalBoolean.INSTANCE.Read(stream),
+            ConnectTimeoutSecs: FfiConverterOptionalUInt32.INSTANCE.Read(stream)
         );
     }
 
@@ -33987,7 +34158,8 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.ProjectId)
             + FfiConverterOptionalTypeLibraryIconRecord.INSTANCE.AllocationSize(value.Icon)
             + FfiConverterUInt32.INSTANCE.AllocationSize(value.Order)
-            + FfiConverterOptionalBoolean.INSTANCE.AllocationSize(value.LocalOnly);
+            + FfiConverterOptionalBoolean.INSTANCE.AllocationSize(value.LocalOnly)
+            + FfiConverterOptionalUInt32.INSTANCE.AllocationSize(value.ConnectTimeoutSecs);
     }
 
     public override void Write(ConnectionRecord value, BigEndianStream stream) {
@@ -34013,6 +34185,7 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             FfiConverterOptionalTypeLibraryIconRecord.INSTANCE.Write(value.Icon, stream);
             FfiConverterUInt32.INSTANCE.Write(value.Order, stream);
             FfiConverterOptionalBoolean.INSTANCE.Write(value.LocalOnly, stream);
+            FfiConverterOptionalUInt32.INSTANCE.Write(value.ConnectTimeoutSecs, stream);
     }
 }
 
@@ -44593,7 +44766,8 @@ internal record CatalogChangeOutcome {
     ) : CatalogChangeOutcome {}
     
     public record Unknown (
-        BoxedErrorInfo Error
+        BoxedErrorInfo Error,
+        uint Landed
     ) : CatalogChangeOutcome {}
     
 
@@ -44615,7 +44789,8 @@ class FfiConverterTypeCatalogChangeOutcome : FfiConverterRustBuffer<CatalogChang
                 );
             case 3:
                 return new CatalogChangeOutcome.Unknown(
-                    FfiConverterTypeBoxedErrorInfo.INSTANCE.Read(stream)
+                    FfiConverterTypeBoxedErrorInfo.INSTANCE.Read(stream),
+                    FfiConverterUInt32.INSTANCE.Read(stream)
                 );
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCatalogChangeOutcome.Read()", value));
@@ -44631,7 +44806,8 @@ class FfiConverterTypeCatalogChangeOutcome : FfiConverterRustBuffer<CatalogChang
                     + FfiConverterTypeBoxedErrorInfo.INSTANCE.AllocationSize(variant_value.Error);
             case CatalogChangeOutcome.Unknown variant_value:
                 return 4
-                    + FfiConverterTypeBoxedErrorInfo.INSTANCE.AllocationSize(variant_value.Error);
+                    + FfiConverterTypeBoxedErrorInfo.INSTANCE.AllocationSize(variant_value.Error)
+                    + FfiConverterUInt32.INSTANCE.AllocationSize(variant_value.Landed);
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCatalogChangeOutcome.AllocationSize()", value));
         }
@@ -44649,6 +44825,7 @@ class FfiConverterTypeCatalogChangeOutcome : FfiConverterRustBuffer<CatalogChang
             case CatalogChangeOutcome.Unknown variant_value:
                 stream.WriteInt(3);
                 FfiConverterTypeBoxedErrorInfo.INSTANCE.Write(variant_value.Error, stream);
+                FfiConverterUInt32.INSTANCE.Write(variant_value.Landed, stream);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCatalogChangeOutcome.Write()", value));
@@ -44672,6 +44849,12 @@ internal record CatalogOperation {
     ) : CatalogOperation {}
     
     public record DropTable (
+        TableName Table,
+        bool Cascade
+    ) : CatalogOperation {}
+    
+    public record DropObject (
+        DroppableObjectTag Object,
         TableName Table,
         bool Cascade
     ) : CatalogOperation {}
@@ -44719,20 +44902,26 @@ class FfiConverterTypeCatalogOperation : FfiConverterRustBuffer<CatalogOperation
                     FfiConverterBoolean.INSTANCE.Read(stream)
                 );
             case 3:
+                return new CatalogOperation.DropObject(
+                    FfiConverterTypeDroppableObjectTag.INSTANCE.Read(stream),
+                    FfiConverterTypeTableName.INSTANCE.Read(stream),
+                    FfiConverterBoolean.INSTANCE.Read(stream)
+                );
+            case 4:
                 return new CatalogOperation.CreateSchema(
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterOptionalString.INSTANCE.Read(stream)
                 );
-            case 4:
+            case 5:
                 return new CatalogOperation.DropSchema(
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterBoolean.INSTANCE.Read(stream)
                 );
-            case 5:
+            case 6:
                 return new CatalogOperation.CreateDatabase(
                     FfiConverterTypeDatabaseDraftArg.INSTANCE.Read(stream)
                 );
-            case 6:
+            case 7:
                 return new CatalogOperation.DropDatabase(
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterBoolean.INSTANCE.Read(stream),
@@ -44753,6 +44942,11 @@ class FfiConverterTypeCatalogOperation : FfiConverterRustBuffer<CatalogOperation
                     + FfiConverterOptionalString.INSTANCE.AllocationSize(variant_value.Cluster);
             case CatalogOperation.DropTable variant_value:
                 return 4
+                    + FfiConverterTypeTableName.INSTANCE.AllocationSize(variant_value.Table)
+                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.Cascade);
+            case CatalogOperation.DropObject variant_value:
+                return 4
+                    + FfiConverterTypeDroppableObjectTag.INSTANCE.AllocationSize(variant_value.Object)
                     + FfiConverterTypeTableName.INSTANCE.AllocationSize(variant_value.Table)
                     + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.Cascade);
             case CatalogOperation.CreateSchema variant_value:
@@ -44790,22 +44984,28 @@ class FfiConverterTypeCatalogOperation : FfiConverterRustBuffer<CatalogOperation
                 FfiConverterTypeTableName.INSTANCE.Write(variant_value.Table, stream);
                 FfiConverterBoolean.INSTANCE.Write(variant_value.Cascade, stream);
                 break;
-            case CatalogOperation.CreateSchema variant_value:
+            case CatalogOperation.DropObject variant_value:
                 stream.WriteInt(3);
+                FfiConverterTypeDroppableObjectTag.INSTANCE.Write(variant_value.Object, stream);
+                FfiConverterTypeTableName.INSTANCE.Write(variant_value.Table, stream);
+                FfiConverterBoolean.INSTANCE.Write(variant_value.Cascade, stream);
+                break;
+            case CatalogOperation.CreateSchema variant_value:
+                stream.WriteInt(4);
                 FfiConverterString.INSTANCE.Write(variant_value.Name, stream);
                 FfiConverterOptionalString.INSTANCE.Write(variant_value.Owner, stream);
                 break;
             case CatalogOperation.DropSchema variant_value:
-                stream.WriteInt(4);
+                stream.WriteInt(5);
                 FfiConverterString.INSTANCE.Write(variant_value.Name, stream);
                 FfiConverterBoolean.INSTANCE.Write(variant_value.Cascade, stream);
                 break;
             case CatalogOperation.CreateDatabase variant_value:
-                stream.WriteInt(5);
+                stream.WriteInt(6);
                 FfiConverterTypeDatabaseDraftArg.INSTANCE.Write(variant_value.Draft, stream);
                 break;
             case CatalogOperation.DropDatabase variant_value:
-                stream.WriteInt(6);
+                stream.WriteInt(7);
                 FfiConverterString.INSTANCE.Write(variant_value.Name, stream);
                 FfiConverterBoolean.INSTANCE.Write(variant_value.Force, stream);
                 FfiConverterOptionalString.INSTANCE.Write(variant_value.Cluster, stream);
@@ -46717,6 +46917,48 @@ class FfiConverterTypeDeviceItemTag : FfiConverterRustBuffer<DeviceItemTag>{
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeDeviceItemTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum DroppableObjectTag: int {
+    View,
+    MaterializedView,
+    ForeignTable,
+    Sequence
+}
+
+class FfiConverterTypeDroppableObjectTag: FfiConverterRustBuffer<DroppableObjectTag> {
+    public static FfiConverterTypeDroppableObjectTag INSTANCE = new FfiConverterTypeDroppableObjectTag();
+
+    public override DroppableObjectTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return DroppableObjectTag.View;
+            case 2: return DroppableObjectTag.MaterializedView;
+            case 3: return DroppableObjectTag.ForeignTable;
+            case 4: return DroppableObjectTag.Sequence;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeDroppableObjectTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(DroppableObjectTag value) {
+        return 4;
+    }
+
+    public override void Write(DroppableObjectTag value, BigEndianStream stream) {
+        switch (value) {
+            case DroppableObjectTag.View: stream.WriteInt(1); break;
+            case DroppableObjectTag.MaterializedView: stream.WriteInt(2); break;
+            case DroppableObjectTag.ForeignTable: stream.WriteInt(3); break;
+            case DroppableObjectTag.Sequence: stream.WriteInt(4); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeDroppableObjectTag.Write()", value));
         }
     }
 }
@@ -69171,6 +69413,52 @@ class FfiConverterSequenceTypeAiReplyEvent: FfiConverterRustBuffer<AiReplyEvent[
 
 
 
+class FfiConverterSequenceTypeCatalogOperation: FfiConverterRustBuffer<CatalogOperation[]> {
+    public static FfiConverterSequenceTypeCatalogOperation INSTANCE = new FfiConverterSequenceTypeCatalogOperation();
+
+    public override CatalogOperation[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new CatalogOperation[length];
+        var readFn = FfiConverterTypeCatalogOperation.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(CatalogOperation[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeCatalogOperation.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(CatalogOperation[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeCatalogOperation.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
 class FfiConverterSequenceTypeCloudKitFetched: FfiConverterRustBuffer<CloudKitFetched[]> {
     public static FfiConverterSequenceTypeCloudKitFetched INSTANCE = new FfiConverterSequenceTypeCloudKitFetched();
 
@@ -70999,6 +71287,14 @@ internal static class CoreMethods {
         return FfiConverterOptionalString.INSTANCE.Lift(
     _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_library_icon_symbol(FfiConverterTypeLibraryIconRecord.INSTANCE.Lower(@icon), ref _status)
+));
+    }
+
+
+    public static ConnectionDetailsRecord ConnectionDetailsWithConnectTimeout(ConnectionDetailsRecord @details, uint? @seconds) {
+        return FfiConverterTypeConnectionDetailsRecord.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_connection_details_with_connect_timeout(FfiConverterTypeConnectionDetailsRecord.INSTANCE.Lower(@details), FfiConverterOptionalUInt32.INSTANCE.Lower(@seconds), ref _status)
 ));
     }
 

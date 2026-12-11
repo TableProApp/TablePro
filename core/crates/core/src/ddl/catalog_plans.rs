@@ -3,7 +3,8 @@
 
 use super::{
     BuildDdlError, CatalogCapabilities, CatalogOption, DatabaseDraft, DatabaseFields, DatabaseNoun, DdlOperation,
-    DdlPlan, DropDatabaseOptions, DropSchemaOptions, SchemaDraft, TruncateTableOptions,
+    DdlPlan, DropDatabaseOptions, DropSchemaOptions, DropTableOptions, DroppableObject, SchemaDraft,
+    TruncateTableOptions,
 };
 use crate::dialect::SqlDialect;
 use crate::document;
@@ -55,6 +56,15 @@ pub fn plan_truncate_table(
         return Ok(DdlPlan::from_statements(vec![document::delete_all_documents(table)]));
     }
     ddl(dialect, DdlOperation::TruncateTable)?.plan_truncate_table(table, options)
+}
+
+pub fn plan_drop_object(
+    dialect: &dyn SqlDialect,
+    object: DroppableObject,
+    name: &TableRef,
+    options: DropTableOptions,
+) -> Result<DdlPlan, BuildDdlError> {
+    ddl(dialect, object.operation())?.plan_drop_object(object, name, options)
 }
 
 pub fn plan_create_schema(dialect: &dyn SqlDialect, draft: &SchemaDraft) -> Result<DdlPlan, BuildDdlError> {

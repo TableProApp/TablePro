@@ -284,6 +284,7 @@ public sealed partial class ConnectionFormWindow : Window
         AiPolicyBox.SelectedIndex = (int)draft.AiPolicy;
         ExternalAccessBox.SelectedIndex = (int)draft.ExternalAccess;
         TimeoutBox.Text = draft.Timeout;
+        ConnectTimeoutBox.Text = draft.ConnectTimeout;
         LocalOnlyCard.Visibility = ConnectionDraft.OffersLocalOnly(_workbench.Settings.Sync.Provider, _teamCopy is not null)
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -336,6 +337,7 @@ public sealed partial class ConnectionFormWindow : Window
             ? ExternalAccess.ReadOnly
             : (ExternalAccess)ExternalAccessBox.SelectedIndex;
         draft.Timeout = TimeoutBox.Text;
+        draft.ConnectTimeout = ConnectTimeoutBox.Text;
         draft.LocalOnly = LocalOnlySwitch.IsOn;
         draft.Color = ColorBox.SelectedItem is ComboBoxItem { Tag: string color } && color.Length > 0 ? color : null;
         draft.GroupId = GroupBox.SelectedItem is ComboBoxItem { Tag: Guid group } ? group : null;
@@ -378,7 +380,7 @@ public sealed partial class ConnectionFormWindow : Window
             {
                 TlsExpander.IsExpanded = true;
             }
-            else if (error.Field is FormField.Timeout)
+            else if (error.Field is FormField.Timeout or FormField.ConnectTimeout)
             {
                 OptionsExpander.IsExpanded = true;
             }
@@ -399,6 +401,7 @@ public sealed partial class ConnectionFormWindow : Window
         FormField.SshKey => SshKeyBox,
         FormField.JumpHosts => SshJumpHostsBox,
         FormField.ClientKey => ClientKeyBox,
+        FormField.ConnectTimeout => ConnectTimeoutBox,
         _ => TimeoutBox,
     };
 
@@ -410,6 +413,7 @@ public sealed partial class ConnectionFormWindow : Window
         (_, FieldProblem.NotANumber) => Strings.Get("FieldNotANumber"),
         (_, FieldProblem.NotAbsolute) => Strings.Get("FieldNotAbsolute"),
         (FormField.Timeout, FieldProblem.OutOfRange) => Strings.Get("FieldTimeoutRange"),
+        (FormField.ConnectTimeout, FieldProblem.OutOfRange) => Strings.Get("FieldConnectTimeoutRange"),
         _ => Strings.Get("FieldPortRange"),
     };
 
@@ -439,7 +443,8 @@ public sealed partial class ConnectionFormWindow : Window
 
     private void ClearErrors()
     {
-        TextBox[] boxes = [HostBox, PortBox, FileBox, SshHostBox, SshPortBox, SshKeyBox, SshJumpHostsBox, ClientKeyBox, TimeoutBox];
+        TextBox[] boxes =
+            [HostBox, PortBox, FileBox, SshHostBox, SshPortBox, SshKeyBox, SshJumpHostsBox, ClientKeyBox, TimeoutBox, ConnectTimeoutBox];
         foreach (var box in boxes)
         {
             box.Description = null;
@@ -604,9 +609,18 @@ public sealed partial class ConnectionFormWindow : Window
             : Strings.Get(SshSwitch.IsOn ? "SshOnSummary" : "SshOffSummary");
         TlsExpander.Description = (TlsModeBox.SelectedItem as ComboBoxItem)?.Content as string ?? string.Empty;
         var safeMode = (SafeModeBox.SelectedItem as ComboBoxItem)?.Content as string ?? string.Empty;
-        OptionsExpander.Description = string.IsNullOrWhiteSpace(TimeoutBox.Text)
-            ? Strings.Format("OptionsSummary", safeMode)
-            : Strings.Format("OptionsSummaryTimeout", safeMode, TimeoutBox.Text.Trim());
+        List<string> options = [Strings.Format("OptionsSummary", safeMode)];
+        if (!string.IsNullOrWhiteSpace(ConnectTimeoutBox.Text))
+        {
+            options.Add(Strings.Format("OptionsSummaryConnectTimeout", ConnectTimeoutBox.Text.Trim()));
+        }
+
+        if (!string.IsNullOrWhiteSpace(TimeoutBox.Text))
+        {
+            options.Add(Strings.Format("OptionsSummaryTimeout", TimeoutBox.Text.Trim()));
+        }
+
+        OptionsExpander.Description = Strings.List(options);
         var color = (ColorBox.SelectedItem as ComboBoxItem)?.Content as string ?? string.Empty;
         var group = (GroupBox.SelectedItem as ComboBoxItem)?.Content as string ?? string.Empty;
         AppearanceExpander.Description = Strings.Format("AppearanceSummary", color, group);
@@ -648,6 +662,14 @@ public sealed partial class ConnectionFormWindow : Window
     }
 
     private void OnSshAuthChanged(object sender, SelectionChangedEventArgs e) => UpdateSsh();
+
+    private void OnTimeoutChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_draft is not null)
+        {
+            UpdateSummaries();
+        }
+    }
 
     private void OnSshSummaryChanged(object sender, TextChangedEventArgs e)
     {

@@ -1,11 +1,11 @@
 using Microsoft.UI.Xaml.Controls;
+using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
-// Emptying and dropping a table, and making and dropping a schema or database: asked, planned by the core, run at once
-// through Safe Mode, then the tree and the tabs follow (core/docs/decisions/0013-catalog-operations.md).
+// A schema or database change runs once answered (core 0013); a truncate or object drop waits for Save (windows 0040).
 public sealed partial class WorkspaceView
 {
     // Read-only, by the connection or its Safe Mode, offers none of them, nor does a window whose bar is busy with an
@@ -31,7 +31,9 @@ public sealed partial class WorkspaceView
 
     public bool CanTruncate(ObjectEntry entry) => IsTable(entry) && Abilities.TruncateTable;
 
-    public bool CanDrop(ObjectEntry entry) => IsTable(entry) && Abilities.DropTable;
+    public bool CanDrop(ObjectEntry entry) => IsTable(entry)
+        ? Abilities.DropTable
+        : DroppableObjects.Of(entry.Kind) is { } droppable && Abilities.Drops(droppable);
 
     public async Task NewSchemaAsync()
     {
@@ -103,6 +105,43 @@ public sealed partial class WorkspaceView
         _ => null,
     };
 
+    // What the menu offers to change on the object, and to take back once it waits for Save.
+    private void AddChangeItems(MenuFlyout menu, ObjectEntry entry)
+    {
+        if (_savingPending)
+        {
+            return;
+        }
+
+        var target = PendingObject.Of(entry);
+        var state = _pending.StateOf(target);
+        var truncate = CanTruncate(entry);
+        var drop = CanDrop(entry);
+        if (!truncate && !drop && state == PendingObjectChange.None)
+        {
+            return;
+        }
+
+        menu.Items.Add(new MenuFlyoutSeparator());
+        if (state == PendingObjectChange.Truncate)
+        {
+            menu.Items.Add(ObjectMenuItem("ObjectMenuCancelTruncate", Symbol.Undo, () => _pending.Unstage(target)));
+        }
+        else if (truncate)
+        {
+            menu.Items.Add(ObjectMenuItem("ObjectMenuTruncate", Symbol.Clear, async () => await TruncateAsync(entry).ConfigureAwait(true)));
+        }
+
+        if (state == PendingObjectChange.Drop)
+        {
+            menu.Items.Add(ObjectMenuItem("ObjectMenuCancelDrop", Symbol.Undo, () => _pending.Unstage(target)));
+        }
+        else if (drop)
+        {
+            menu.Items.Add(ObjectMenuItem("ObjectMenuDrop", Symbol.Delete, async () => await DropAsync(entry).ConfigureAwait(true)));
+        }
+    }
+
     private async Task TruncateAsync(ObjectEntry entry)
     {
         if (_session is not { } session || !CanTruncate(entry))
@@ -135,29 +174,13 @@ public sealed partial class WorkspaceView
         }
 
         using var change = await CatalogDialogs.AskTruncateAsync(this, session, table, abilities, clusters).ConfigureAwait(true);
-        if (change is null || !await RunCatalogChangeAsync(session, change, "TruncateFailed").ConfigureAwait(true))
+        if (change is not null && Holds(session))
         {
-            return;
-        }
-
-        // A cascade empties the tables pointing at this one, and a partitioned table its partitions, so every table tab
-        // reads again; one holding edits comes forward first, since the question names no table.
-        var items = Tabs.TabItems.OfType<TabViewItem>().Where(item => item.Content is TableTabView).ToList();
-        foreach (var item in items)
-        {
-            if (item.Content is TableTabView view && Tabs.TabItems.Contains(item))
-            {
-                if (view.Model.HasUnsavedChanges)
-                {
-                    Tabs.SelectedItem = item;
-                }
-
-                await view.RefreshRowsAsync().ConfigureAwait(true);
-            }
+            _pending.Stage(PendingObject.Of(entry), change.Operation);
         }
     }
 
-    private async Task DropTableAsync(ObjectEntry entry)
+    private async Task DropAsync(ObjectEntry entry)
     {
         if (_session is not { } session || !CanDrop(entry))
         {
@@ -166,7 +189,21 @@ public sealed partial class WorkspaceView
 
         var table = new TableName(entry.Schema, entry.Name);
         var abilities = Abilities;
-        var referencing = await ReferencingAsync(session, table).ConfigureAwait(true);
+        if (DroppableObjects.Of(entry.Kind) is { } droppable)
+        {
+            using var dropped = await CatalogDialogs.AskDropObjectAsync(this, session, droppable, table, abilities)
+                .ConfigureAwait(true);
+            if (dropped is not null && Holds(session))
+            {
+                _pending.Stage(PendingObject.Of(entry), dropped.Operation);
+            }
+
+            return;
+        }
+
+        // A table pointing at this one that already waits for its drop runs first in the same write, in the order held.
+        IReadOnlyList<TableName> referencing =
+            [.. (await ReferencingAsync(session, table).ConfigureAwait(true)).Where(source => !WaitsForDrop(source))];
         if (!Holds(session))
         {
             return;
@@ -184,22 +221,9 @@ public sealed partial class WorkspaceView
 
         using var change = await CatalogDialogs.AskDropTableAsync(this, session, table, abilities, referencing)
             .ConfigureAwait(true);
-        if (change is null || !await RunCatalogChangeAsync(session, change, "DropTableFailed").ConfigureAwait(true))
+        if (change is not null && Holds(session))
         {
-            return;
-        }
-
-        await DiscardTabsAsync(view => view.Shows(entry.Schema, entry.Name)).ConfigureAwait(true);
-        _workbench.TableFilters.ForgetTable(FilterConnection, session.Database, table);
-        _workbench.ColumnLayouts.ForgetTable(FilterConnection, session.Database, table);
-        _workbench.HighlightRules.ForgetTable(FilterConnection, session.Database, table);
-        // A partitioned table takes its partitions with it, and Cascade the views on it, so every tab whose object the
-        // catalog no longer lists goes too.
-        await DiscardGoneTabsAsync(session, entry.Schema).ConfigureAwait(true);
-        await RefreshAsync().ConfigureAwait(true);
-        if (entry.Schema is { } schema && !_singleSchema)
-        {
-            RevealSchema(schema);
+            _pending.Stage(PendingObject.Of(entry), change.Operation);
         }
     }
 
@@ -275,20 +299,27 @@ public sealed partial class WorkspaceView
         }
     }
 
-    // A creation that Safe Mode asks before is asked once more with the statements, as a save is; emptying or dropping
-    // was asked in its own question, which showed them. True only once the change landed on this window's session.
-    private async Task<bool> RunCatalogChangeAsync(DatabaseSession session, CatalogChange change, string failedTitle)
+    // A creation that Safe Mode asks before is asked once more with the statements, as a save is; a drop was asked in its
+    // own question, which showed them. True only once the change landed on this window's session.
+    private async Task<bool> RunCatalogChangeAsync(DatabaseSession session, CatalogChange change, string failedTitle) =>
+        (await RunCatalogChangeOnceAsync(session, change, failedTitle).ConfigureAwait(true)).Run == CatalogRun.Landed;
+
+    // Landed counts the operations known to have landed, in the order they ran.
+    private async Task<(CatalogRun Run, int Landed)> RunCatalogChangeOnceAsync(
+        DatabaseSession session,
+        CatalogChange change,
+        string failedTitle)
     {
         if (!Holds(session))
         {
-            return false;
+            return (CatalogRun.NotRun, 0);
         }
 
         if (change.Gate == SaveGate.Refuse)
         {
             await CatalogDialogs.ShowRefusedAsync(this, Strings.Get(failedTitle), Strings.Get("EditLockReadOnly"))
                 .ConfigureAwait(true);
-            return false;
+            return (CatalogRun.NotRun, 0);
         }
 
         if (change.Gate == SaveGate.Confirm && !change.IsDestructive)
@@ -296,13 +327,13 @@ public sealed partial class WorkspaceView
             var statements = change.Statements.Select(statement => new PlannedStatement(statement, [])).ToList();
             if (!await RowEditDialogs.ConfirmSaveAsync(this, session.Name, statements).ConfigureAwait(true))
             {
-                return false;
+                return (CatalogRun.NotRun, 0);
             }
         }
 
         if (_exporting is not null)
         {
-            return false;
+            return (CatalogRun.NotRun, 0);
         }
 
         // The bar's Cancel stops a change waiting on a lock, and leaving the window stops it too.
@@ -319,7 +350,7 @@ public sealed partial class WorkspaceView
         {
             await CatalogDialogs.ShowRefusedAsync(this, Strings.Get(failedTitle), Strings.Error(exception.Error))
                 .ConfigureAwait(true);
-            return false;
+            return (CatalogRun.NotRun, 0);
         }
         catch (OperationCanceledException)
         {
@@ -330,12 +361,12 @@ public sealed partial class WorkspaceView
                 await RefreshAsync().ConfigureAwait(true);
             }
 
-            return false;
+            return (CatalogRun.Unknown, 0);
         }
         catch (ObjectDisposedException)
         {
             // The window let go of its session while the change waited.
-            return false;
+            return (CatalogRun.NotRun, 0);
         }
         finally
         {
@@ -353,7 +384,7 @@ public sealed partial class WorkspaceView
             case CatalogChangeOutcome.Failed failed:
                 await CatalogDialogs.ShowRefusedAsync(this, Strings.Get(failedTitle), Strings.Error(failed.Error))
                     .ConfigureAwait(true);
-                return false;
+                return (CatalogRun.NotRun, 0);
             case CatalogChangeOutcome.Unknown unknown:
                 // It may not have landed, so the tree is read again but no tab or kept filter goes with it.
                 await CatalogDialogs.ShowRefusedAsync(
@@ -366,11 +397,25 @@ public sealed partial class WorkspaceView
                     await RefreshAsync().ConfigureAwait(true);
                 }
 
-                return false;
+                return (CatalogRun.Unknown, unknown.Landed);
             default:
-                return Holds(session);
+                return Holds(session) ? (CatalogRun.Landed, change.Operations.Count) : (CatalogRun.NotRun, 0);
         }
     }
+
+    private enum CatalogRun
+    {
+        NotRun,
+        Landed,
+
+        // It may have landed in part or in full.
+        Unknown,
+    }
+
+    private bool WaitsForDrop(TableName table) => _pending.Dropped.Any(dropped =>
+        ObjectFolders.HasRows(dropped.Kind)
+        && string.Equals(dropped.Name, table.Name, StringComparison.Ordinal)
+        && (dropped.Schema is null || table.Schema is null || string.Equals(dropped.Schema, table.Schema, StringComparison.Ordinal)));
 
     // The keys that cannot be read leave the refusal to the server.
     private static async Task<IReadOnlyList<TableName>> ReferencingAsync(DatabaseSession session, TableName table)

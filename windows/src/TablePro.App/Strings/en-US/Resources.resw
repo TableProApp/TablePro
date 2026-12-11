@@ -770,6 +770,15 @@
   <data name="SafeModeReadOnly.Content" xml:space="preserve">
     <value>Read only</value>
   </data>
+  <data name="ConnectTimeoutCard.Header" xml:space="preserve">
+    <value>Connect timeout</value>
+  </data>
+  <data name="ConnectTimeoutCard.Description" xml:space="preserve">
+    <value>Seconds, 1 to 600, for the whole connect: network, TLS, sign-in and SSH tunnel. Empty keeps each step's own limit.</value>
+  </data>
+  <data name="ConnectTimeoutBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Connect timeout in seconds</value>
+  </data>
   <data name="ConnectionTimeoutCard.Header" xml:space="preserve">
     <value>Query timeout</value>
   </data>
@@ -1157,6 +1166,9 @@
   <data name="FieldTimeoutRange" xml:space="preserve">
     <value>Enter at most 86,400 seconds</value>
   </data>
+  <data name="FieldConnectTimeoutRange" xml:space="preserve">
+    <value>Enter 1 to 600 seconds</value>
+  </data>
   <data name="FieldPortRange" xml:space="preserve">
     <value>Enter a port from 1 to 65535</value>
   </data>
@@ -1173,7 +1185,10 @@
     <value>Safe Mode: {0}</value>
   </data>
   <data name="OptionsSummaryTimeout" xml:space="preserve">
-    <value>Safe Mode: {0}, timeout {1} s</value>
+    <value>query timeout {0} s</value>
+  </data>
+  <data name="OptionsSummaryConnectTimeout" xml:space="preserve">
+    <value>connect timeout {0} s</value>
   </data>
   <data name="AppearanceSummary" xml:space="preserve">
     <value>Color: {0}, group: {1}</value>
@@ -4718,6 +4733,90 @@ New fingerprint: {2}</value>
   <data name="ObjectMenuTruncate" xml:space="preserve">
     <value>Truncate...</value>
   </data>
+  <data name="ObjectMenuCancelTruncate" xml:space="preserve">
+    <value>Cancel truncate</value>
+  </data>
+  <data name="ObjectMenuCancelDrop" xml:space="preserve">
+    <value>Cancel drop</value>
+  </data>
+  <data name="DropViewTitle" xml:space="preserve">
+    <value>Drop view '{0}'</value>
+  </data>
+  <data name="DropMaterializedViewTitle" xml:space="preserve">
+    <value>Drop materialized view '{0}'</value>
+  </data>
+  <data name="DropForeignTableTitle" xml:space="preserve">
+    <value>Drop foreign table '{0}'</value>
+  </data>
+  <data name="DropSequenceTitle" xml:space="preserve">
+    <value>Drop sequence '{0}'</value>
+  </data>
+  <data name="DropObjectMessage" xml:space="preserve">
+    <value>It is removed when you save. This can't be undone.</value>
+  </data>
+  <data name="DropObjectCascadeDetail" xml:space="preserve">
+    <value>Also drop the objects that depend on it</value>
+  </data>
+  <data name="PendingBarTitle_one" xml:space="preserve">
+    <value>{0:N0} change waits for Save</value>
+  </data>
+  <data name="PendingBarTitle_other" xml:space="preserve">
+    <value>{0:N0} changes wait for Save</value>
+  </data>
+  <data name="PendingTruncateList" xml:space="preserve">
+    <value>Truncate {0}.</value>
+  </data>
+  <data name="PendingDropList" xml:space="preserve">
+    <value>Drop {0}.</value>
+  </data>
+  <data name="PendingSaveButton.Content" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="PendingPreviewButton.Content" xml:space="preserve">
+    <value>Preview SQL</value>
+  </data>
+  <data name="PendingDiscardButton.Content" xml:space="preserve">
+    <value>Discard</value>
+  </data>
+  <data name="PendingSaveFailed" xml:space="preserve">
+    <value>Could not save the changes</value>
+  </data>
+  <data name="PendingTruncateName" xml:space="preserve">
+    <value>truncated on save</value>
+  </data>
+  <data name="PendingDropName" xml:space="preserve">
+    <value>dropped on save</value>
+  </data>
+  <data name="PendingTruncateTip" xml:space="preserve">
+    <value>Truncated when you save</value>
+  </data>
+  <data name="PendingDropTip" xml:space="preserve">
+    <value>Dropped when you save</value>
+  </data>
+  <data name="StructureColumns" xml:space="preserve">
+    <value>Columns</value>
+  </data>
+  <data name="StructureIndexes" xml:space="preserve">
+    <value>Indexes</value>
+  </data>
+  <data name="StructureForeignKeys" xml:space="preserve">
+    <value>Foreign keys</value>
+  </data>
+  <data name="StructureColumnPrimaryKey" xml:space="preserve">
+    <value>{0}, primary key</value>
+  </data>
+  <data name="StructureIndexPrimary" xml:space="preserve">
+    <value>primary key on {0}</value>
+  </data>
+  <data name="StructureIndexUnique" xml:space="preserve">
+    <value>unique on {0}</value>
+  </data>
+  <data name="StructureIndexOn" xml:space="preserve">
+    <value>on {0}</value>
+  </data>
+  <data name="StructureForeignKeyDetail" xml:space="preserve">
+    <value>{0} references {1} ({2})</value>
+  </data>
   <data name="ObjectMenuDrop" xml:space="preserve">
     <value>Drop...</value>
   </data>
@@ -4749,7 +4848,7 @@ New fingerprint: {2}</value>
     <value>Truncate table '{0}'</value>
   </data>
   <data name="TruncateMessage" xml:space="preserve">
-    <value>Every row of the table will be deleted. This can't be undone.</value>
+    <value>Every row of the table is deleted when you save. This can't be undone.</value>
   </data>
   <data name="TruncateAction" xml:space="preserve">
     <value>Truncate</value>
@@ -4779,7 +4878,7 @@ New fingerprint: {2}</value>
     <value>Drop table '{0}'</value>
   </data>
   <data name="DropTableMessage" xml:space="preserve">
-    <value>All rows and the table definition will be removed. This can't be undone.</value>
+    <value>All rows and the table definition are removed when you save. This can't be undone.</value>
   </data>
   <data name="DropAction" xml:space="preserve">
     <value>Drop</value>
@@ -10029,6 +10128,21 @@ New fingerprint: {2}</value>
   </data>
   <data name="DesignOperation_drop_table_cascade" xml:space="preserve">
     <value>drop a table with what depends on it</value>
+  </data>
+  <data name="DesignOperation_drop_view" xml:space="preserve">
+    <value>drop a view</value>
+  </data>
+  <data name="DesignOperation_drop_materialized_view" xml:space="preserve">
+    <value>drop a materialized view</value>
+  </data>
+  <data name="DesignOperation_drop_foreign_table" xml:space="preserve">
+    <value>drop a foreign table</value>
+  </data>
+  <data name="DesignOperation_drop_sequence" xml:space="preserve">
+    <value>drop a sequence</value>
+  </data>
+  <data name="DesignOperation_drop_object_cascade" xml:space="preserve">
+    <value>drop an object with what depends on it</value>
   </data>
   <data name="DesignOperation_rename_table" xml:space="preserve">
     <value>rename a table</value>

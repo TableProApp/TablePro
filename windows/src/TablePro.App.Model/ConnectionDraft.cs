@@ -14,6 +14,7 @@ public enum FormField
     JumpHosts,
     ClientKey,
     Timeout,
+    ConnectTimeout,
 }
 
 public enum FieldProblem
@@ -32,6 +33,12 @@ public sealed record FieldError(FormField Field, FieldProblem Problem);
 // Numbers stay text as typed, so Validate can name the field that does not parse.
 public sealed class ConnectionDraft
 {
+    public const int MaxQueryTimeoutSeconds = 86_400;
+
+    // The Mac's range for a connect timeout, which the core keeps too.
+    public const int MinConnectTimeoutSeconds = 1;
+    public const int MaxConnectTimeoutSeconds = 600;
+
     private SshSettings? _savedSsh;
 
     // The record's own, which a save leaves as it was unless the form changed it.
@@ -105,6 +112,9 @@ public sealed class ConnectionDraft
     // Kept on this computer and off TablePro Sync, as the Mac's Local Only.
     public bool LocalOnly { get; set; }
     public string Timeout { get; set; } = string.Empty;
+
+    // Seconds for the whole connect, as the Mac's Connect Timeout; empty leaves the core's own bounds.
+    public string ConnectTimeout { get; set; } = string.Empty;
 
     public string? Color { get; set; }
 
@@ -191,6 +201,7 @@ public sealed class ConnectionDraft
             LocalOnly = connection.LocalOnly ?? false,
             _savedLocalOnly = connection.LocalOnly,
             Timeout = connection.QueryTimeoutSeconds?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+            ConnectTimeout = connection.ConnectTimeoutSeconds?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
             Color = connection.Color,
             GroupId = connection.GroupId,
             LastOpened = connection.LastOpened,
@@ -259,6 +270,7 @@ public sealed class ConnectionDraft
                 errors.Add(new FieldError(FormField.File, FieldProblem.NotAbsolute));
             }
 
+            CheckTimeouts(errors);
             return errors;
         }
 
@@ -287,18 +299,7 @@ public sealed class ConnectionDraft
             errors.Add(new FieldError(FormField.ClientKey, FieldProblem.Required));
         }
 
-        if (!string.IsNullOrWhiteSpace(Timeout))
-        {
-            if (!int.TryParse(Timeout.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds))
-            {
-                errors.Add(new FieldError(FormField.Timeout, FieldProblem.NotANumber));
-            }
-            else if (seconds > 86_400)
-            {
-                errors.Add(new FieldError(FormField.Timeout, FieldProblem.OutOfRange));
-            }
-        }
-
+        CheckTimeouts(errors);
         return errors;
     }
 
@@ -323,12 +324,13 @@ public sealed class ConnectionDraft
         {
             return new SavedConnection(
                 Id, name, EngineId, string.Empty, 0, Database.Trim(), string.Empty, TlsSettings.Disabled,
-                SafeMode, Color: Color, GroupId: GroupId, LastOpened: LastOpened)
+                SafeMode, QueryTimeoutSeconds: Seconds(Timeout), Color: Color, GroupId: GroupId, LastOpened: LastOpened)
             {
                 AiPolicy = ChosenAiPolicy(),
                 ExternalAccess = ChosenExternalAccess(),
                 ProjectId = ProjectId,
                 LocalOnly = ChosenLocalOnly(),
+                ConnectTimeoutSeconds = Seconds(ConnectTimeout),
             };
         }
 
@@ -359,9 +361,7 @@ public sealed class ConnectionDraft
                     SshAuth == SshAuthMethod.PrivateKey && _savedSsh is { KeyHasPassphrase: true }
                         && string.Equals(_savedSsh.KeyPath, Blank(SshKeyPath), StringComparison.Ordinal))
                 : null,
-            QueryTimeoutSeconds: string.IsNullOrWhiteSpace(Timeout)
-                ? null
-                : int.Parse(Timeout.Trim(), NumberStyles.None, CultureInfo.InvariantCulture),
+            QueryTimeoutSeconds: Seconds(Timeout),
             Color: Color,
             GroupId: GroupId,
             LastOpened: LastOpened)
@@ -370,6 +370,7 @@ public sealed class ConnectionDraft
             ExternalAccess = ChosenExternalAccess(),
             ProjectId = ProjectId,
             LocalOnly = ChosenLocalOnly(),
+            ConnectTimeoutSeconds = Seconds(ConnectTimeout),
         };
     }
 
@@ -456,6 +457,32 @@ public sealed class ConnectionDraft
             errors.Add(new FieldError(field, FieldProblem.OutOfRange));
         }
     }
+
+    private void CheckTimeouts(List<FieldError> errors)
+    {
+        CheckSeconds(errors, FormField.Timeout, Timeout, 0, MaxQueryTimeoutSeconds);
+        CheckSeconds(errors, FormField.ConnectTimeout, ConnectTimeout, MinConnectTimeoutSeconds, MaxConnectTimeoutSeconds);
+    }
+
+    private static void CheckSeconds(List<FieldError> errors, FormField field, string text, int min, int max)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        if (!int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds))
+        {
+            errors.Add(new FieldError(field, FieldProblem.NotANumber));
+        }
+        else if (seconds < min || seconds > max)
+        {
+            errors.Add(new FieldError(field, FieldProblem.OutOfRange));
+        }
+    }
+
+    private static int? Seconds(string text) =>
+        int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) ? seconds : null;
 
     private static int? ParsePort(string text) =>
         int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var port) ? port : null;

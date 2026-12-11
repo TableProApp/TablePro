@@ -7,7 +7,7 @@ using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
-// The questions before a table is emptied or dropped and a schema or database is made or dropped. Each shows the
+// The questions before a table is emptied, an object dropped and a schema or database made or dropped. Each shows the
 // statements its options plan, planned again as they change, and answers with the plan shown.
 internal static class CatalogDialogs
 {
@@ -45,6 +45,28 @@ internal static class CatalogDialogs
             : null;
         return form.AskAsync(owner, () => session.PlanCatalogChange(
             new CatalogOperation.DropTable(table, cascade?.IsChecked == true)));
+    }
+
+    public static Task<CatalogChange?> AskDropObjectAsync(
+        FrameworkElement owner,
+        DatabaseSession session,
+        DroppableObject droppable,
+        TableName name,
+        CatalogAbilities abilities)
+    {
+        var title = droppable switch
+        {
+            DroppableObject.View => "DropViewTitle",
+            DroppableObject.MaterializedView => "DropMaterializedViewTitle",
+            DroppableObject.ForeignTable => "DropForeignTableTitle",
+            _ => "DropSequenceTitle",
+        };
+        var form = new Form(Strings.Format(title, name.Name), Strings.Get("DropObjectMessage"), "DropAction");
+        var cascade = abilities.DropObjectCascade
+            ? form.Check("DropCascade", "DropObjectCascadeDetail", "DropCascade")
+            : null;
+        return form.AskAsync(owner, () => session.PlanCatalogChange(
+            new CatalogOperation.DropObject(droppable, name, cascade?.IsChecked == true)));
     }
 
     public static Task<CatalogChange?> AskDropSchemaAsync(

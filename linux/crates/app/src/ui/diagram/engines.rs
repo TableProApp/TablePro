@@ -162,6 +162,7 @@ impl NetworkServer {
 
     fn request(&self) -> ConnectRequest {
         ConnectRequest {
+            connect_timeout: None,
             metadata: metadata(self.driver.as_ref()),
             driver: self.driver.clone(),
             target: RequestTarget::Network {
@@ -300,6 +301,7 @@ impl Server {
         admin.close().await.expect("the file closes");
         Self {
             request: ConnectRequest {
+                connect_timeout: None,
                 metadata: metadata(driver.as_ref()),
                 driver,
                 target: RequestTarget::File(FileEndpoint::open_existing(path).expect("an absolute path")),

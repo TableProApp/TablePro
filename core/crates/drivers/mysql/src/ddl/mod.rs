@@ -13,6 +13,7 @@ use tablepro_core::meta::TableRef;
 
 use crate::catalog::printed_names;
 use crate::dialect::MySqlDialect;
+use crate::flavour::MySqlFlavour;
 use crate::metadata::SYSTEM_DATABASES;
 use mysql_column_definition::{nullability_permission, render, restatement};
 
@@ -282,6 +283,9 @@ impl DdlDialect for MySqlDialect {
             // InnoDB refuses any table another table's foreign key names,
             // even with no row pointing at it.
             truncate_refused_when_referenced: true,
+            drop_view: true,
+            // Only MariaDB has sequences.
+            drop_sequence: self.flavour() == MySqlFlavour::MariaDb,
             create_database: true,
             drop_database: true,
             database_fields: DatabaseFields {
@@ -477,7 +481,6 @@ mod tests {
     use tablepro_core::{ForeignKeyInfo, ServerInfo, WriteKind};
 
     use super::*;
-    use crate::flavour::MySqlFlavour;
 
     fn dialect() -> MySqlDialect {
         MySqlDialect::new(MySqlFlavour::MySql, &ServerInfo::new("MySQL", "8.4.3", 8, 4, 3))
@@ -1637,5 +1640,37 @@ mod tests {
             assert!(offered.truncate_table && offered.create_database && offered.drop_database);
             assert!(offered.truncate_refused_when_referenced);
         }
+    }
+
+    #[test]
+    fn a_view_drops_everywhere_and_a_sequence_only_on_mariadb() {
+        use tablepro_core::ddl::{DroppableObject, plan_drop_object};
+        let name = TableRef::new(Some("shop".to_owned()), "recent");
+        let plain = DropTableOptions::default();
+
+        assert_eq!(
+            plan_drop_object(&dialect(), DroppableObject::View, &name, plain).map(|plan| plan.sql().concat()),
+            Ok("DROP VIEW `shop`.`recent`".to_owned())
+        );
+        assert_eq!(
+            plan_drop_object(&mariadb(), DroppableObject::Sequence, &name, plain).map(|plan| plan.sql().concat()),
+            Ok("DROP SEQUENCE `shop`.`recent`".to_owned())
+        );
+        assert_eq!(
+            plan_drop_object(&dialect(), DroppableObject::Sequence, &name, plain),
+            Err(BuildDdlError::Unsupported(DdlOperation::DropSequence))
+        );
+        assert_eq!(
+            plan_drop_object(&dialect(), DroppableObject::MaterializedView, &name, plain),
+            Err(BuildDdlError::Unsupported(DdlOperation::DropMaterializedView))
+        );
+        let cascade = DropTableOptions {
+            if_exists: false,
+            cascade: true,
+        };
+        assert_eq!(
+            plan_drop_object(&dialect(), DroppableObject::View, &name, cascade),
+            Err(BuildDdlError::Unsupported(DdlOperation::DropObjectCascade))
+        );
     }
 }

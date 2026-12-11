@@ -63,6 +63,26 @@ public sealed class ConnectionCopyTests : IDisposable
     }
 
     [Fact]
+    public async Task AConnectTimeoutIsSavedReadBackCopiedAndKeptByTheConnectionsFile()
+    {
+        var library = _core.Library;
+        var shop = await library.SaveAsync(Network("Shop") with { ConnectTimeoutSeconds = 45 }, ConnectionSecrets.None);
+        var file = Path.Combine(_directory, "connections.json");
+
+        var copy = await library.DuplicateAsync(shop.Id!.Value, "Shop (Copy)");
+        await library.ExportAsync(file);
+        using var elsewhere = TableProCore.Create(new HostConfiguration("test", Path.Combine(_directory, "two")), new MemorySecretStore());
+        await elsewhere.Library.ImportAsync(file);
+        var imported = await elsewhere.Library.GetSnapshotAsync();
+        var cleared = await library.SaveAsync(shop with { ConnectTimeoutSeconds = null }, ConnectionSecrets.None);
+
+        Assert.Equal(45, shop.ConnectTimeoutSeconds);
+        Assert.Equal(45, copy.ConnectTimeoutSeconds);
+        Assert.All(imported.Connections, connection => Assert.Equal(45, connection.ConnectTimeoutSeconds));
+        Assert.Null(cleared.ConnectTimeoutSeconds);
+    }
+
+    [Fact]
     public async Task AnImportedFileGivesTheIdsItWroteInFileOrder()
     {
         var library = _core.Library;

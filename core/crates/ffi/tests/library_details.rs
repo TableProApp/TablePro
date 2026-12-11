@@ -18,7 +18,8 @@ use tablepro_ffi::{
     RemoteFileAccessTag, SafeModeTag, SecretDeletionTag, SecretItemTag, SecretKindTag, SshAuthTag, SshJumpAuthTag,
     SshJumpHostRecord, SshOptionsRecord, SshProfileRecord, SshSettings, SshTotpAlgorithmTag, SshTotpModeTag,
     SshTotpRecord, TableFolderItemRecord, TableRefRecord, TagRecord, TlsModeTag, TlsSettings, TunnelCommandMethodTag,
-    TunnelCommandRecord, VaultAuthRecord, library_icon_for_symbol, library_icon_symbol, parse_jump_hosts,
+    TunnelCommandRecord, VaultAuthRecord, connection_details_with_connect_timeout, library_icon_for_symbol,
+    library_icon_symbol, parse_jump_hosts,
 };
 
 struct NoSecrets;
@@ -170,6 +171,7 @@ fn record(name: &str) -> ConnectionRecord {
         icon: None,
         order: 0,
         local_only: None,
+        connect_timeout_secs: None,
     }
 }
 
@@ -261,6 +263,27 @@ async fn details_and_device_settings_round_trip_and_a_form_save_keeps_them() {
 
     assert_eq!(library.connection_details(saved.id.clone()).await.unwrap(), details());
     assert_eq!(library.device_settings(saved.id.clone()).await.unwrap(), device);
+}
+
+#[test]
+fn a_team_copy_s_details_take_the_form_s_connect_timeout_and_keep_every_other_field() {
+    let timed = connection_details_with_connect_timeout(details(), Some(45));
+    let cleared = connection_details_with_connect_timeout(timed.clone(), None);
+    let refused = connection_details_with_connect_timeout(timed.clone(), Some(601));
+
+    assert_eq!(
+        timed.additional_fields.get("connectTimeoutSeconds").map(String::as_str),
+        Some("45")
+    );
+    assert_eq!(cleared, details());
+    assert_eq!(refused, details());
+    assert_eq!(
+        ConnectionDetailsRecord {
+            additional_fields: details().additional_fields,
+            ..timed
+        },
+        details()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

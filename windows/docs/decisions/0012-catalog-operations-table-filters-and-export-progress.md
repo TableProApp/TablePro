@@ -1,6 +1,6 @@
 # 0012: Catalog operations, filters kept per table, filter by a cell and export progress
 
-- **Status**: Accepted
+- **Status**: Accepted; running a truncate or drop once answered superseded by 0040
 - **Date**: 2026-11-16
 
 ## Context

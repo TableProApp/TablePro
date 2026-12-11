@@ -44,6 +44,21 @@ public sealed class TeamConnectionTests : IDisposable
         Assert.Equal([new LocalUse.File(database.Path)], _core.SharedRowLocalUses(copy));
     }
 
+    // A team write takes the details whole, so the form's connect timeout goes there.
+    [Fact]
+    public void AnEditedCopyCarriesTheFormsConnectTimeoutInItsDetails()
+    {
+        var connection = new SavedConnection(Guid.NewGuid(), "shop", "postgres", "db", 5432, "shop", "app", TlsSettings.Disabled);
+        var copy = Copy(connection);
+
+        var timed = Mapping.Edited(copy.Record, connection with { ConnectTimeoutSeconds = 45 });
+        var cleared = Mapping.Edited(timed, connection);
+
+        Assert.Equal("45", timed.Details.AdditionalFields["connectTimeoutSeconds"]);
+        Assert.Equal(45u, timed.Connection.ConnectTimeoutSecs);
+        Assert.Empty(cleared.Details.AdditionalFields);
+    }
+
     // This computer published the connection, so the team's copy carries its id; the saved password stays here.
     [Fact]
     public async Task ACopyWithTheIdOfASavedConnectionNeverSignsInWithItsPassword()

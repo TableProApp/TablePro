@@ -87,6 +87,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         _connection = connection;
         _tabs = new WorkspaceTabs<TabViewItem>(this);
         _tabs.Emptied += (_, _) => Emptied?.Invoke(this, EventArgs.Empty);
+        _pending.Changed += OnPendingChanged;
         InitializeComponent();
         DisplaySettings.FollowKeys(
             this,
@@ -389,9 +390,14 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
     }
 
     // A held transaction or unsaved changes the close has not been answered about.
-    internal bool HasUnconfirmed(ISet<IWorkspaceTab> confirmed) => _tabs.HasUnconfirmed(confirmed);
+    internal bool HasUnconfirmed(ISet<IWorkspaceTab> confirmed) => _tabs.HasUnconfirmed(confirmed) || HasPendingChanges;
 
-    internal PendingWork Pending() => _tabs.Pending();
+    // Truncate and Drop waiting for Save are unsaved too, so sign-out and restart ask about them.
+    internal PendingWork Pending()
+    {
+        var tabs = _tabs.Pending();
+        return HasPendingChanges ? tabs with { UnsavedChanges = true } : tabs;
+    }
 
     internal IReadOnlyList<IWorkspaceTab> RunningQueries() => _tabs.RunningQueries();
 
@@ -404,8 +410,10 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
     }
 
     // Without Save when the connection is being made read only.
-    internal Task<bool> ConfirmCloseAsync(ISet<IWorkspaceTab> confirmed, bool offerSave = true) =>
-        _tabs.ConfirmCloseAsync(confirmed, offerSave);
+    // The tabs first, then Truncate and Drop waiting for Save, which Don't save drops so a second ask finds none.
+    internal async Task<bool> ConfirmCloseAsync(ISet<IWorkspaceTab> confirmed, bool offerSave = true) =>
+        await _tabs.ConfirmCloseAsync(confirmed, offerSave).ConfigureAwait(true)
+        && await ConfirmPendingAsync(offerSave).ConfigureAwait(true);
 
     public async Task CloseTabsAsync(bool keepClosed = false)
     {
@@ -414,6 +422,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         // A pending individual close must not create a replacement while disconnect is awaiting it.
         _share = null;
         _session = null;
+        _pending.Clear();
         EndAssistant();
         _exporting?.Cancel();
         FinishRename(commit: false, focus: false);
@@ -2444,7 +2453,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
     }
 
     // TreeView realizes a container per item, so a folder holds its first page; the rest is a list away.
-    private static void RealizeFolder(ObjectNode node)
+    private void RealizeFolder(ObjectNode node)
     {
         if (node.Folder is not { } folder || !node.HasUnrealizedChildren)
         {
@@ -2454,7 +2463,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         node.HasUnrealizedChildren = false;
         foreach (var entry in folder.Objects.Take(ObjectFolders.PageSize))
         {
-            node.Children.Add(EntryNode(entry, showSchema: false));
+            node.Children.Add(MarkPending(EntryNode(entry, showSchema: false)));
         }
 
         if (folder.Objects.Count > ObjectFolders.PageSize)
@@ -2474,6 +2483,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         }
     }
 
+    // A row that has columns opens into its columns, indexes and foreign keys (WorkspaceView.Structure).
     private static ObjectNode EntryNode(ObjectEntry entry, bool showSchema) =>
         new(ObjectNodeKind.Item, entry.Name)
         {
@@ -2481,6 +2491,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             Schema = entry.Schema,
             Detail = showSchema ? entry.Schema ?? string.Empty : string.Empty,
             Icon = IconOf(entry.Kind),
+            HasUnrealizedChildren = HasStructure(entry),
         };
 
     // The tree's row and the object's tab show the same symbol.
@@ -2523,6 +2534,10 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
                 ShowListMessage(Strings.Error(exception.Error));
             }
         }
+        else if (node.Kind == ObjectNodeKind.Item)
+        {
+            await RealizeStructureAsync(node).ConfigureAwait(true);
+        }
         else
         {
             RealizeFolder(node);
@@ -2538,13 +2553,19 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
 
         switch (node.Kind)
         {
+            // A table's row opens it; only its chevron opens the columns under it.
             case ObjectNodeKind.Item:
+                args.Handled = true;
                 Open(node);
                 break;
             case ObjectNodeKind.ShowAll when node.Folder is { } folder:
                 ShowList(
                     [.. folder.Objects.Select(entry => EntryNode(entry, showSchema: false))],
                     Strings.Format("FolderListHeader", Strings.Get("Folder_" + folder.Kind), folder.Objects.Count));
+                break;
+            case ObjectNodeKind.Column or ObjectNodeKind.Index or ObjectNodeKind.ForeignKey when node.Owner is { } owner:
+                args.Handled = true;
+                OpenTable(owner)?.ShowStructure();
                 break;
             case ObjectNodeKind.FilterHint:
                 FocusFilter();
@@ -2609,6 +2630,10 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             case ObjectNode { Kind: ObjectNodeKind.Schema, Schema: { } schema }:
                 args.Handled = true;
                 ShowSchemaMenu(row, schema, args, copyName: true);
+                break;
+            case ObjectNode { Kind: ObjectNodeKind.Column or ObjectNodeKind.Index or ObjectNodeKind.ForeignKey, Owner: { } owner } part:
+                args.Handled = true;
+                ShowStructureMenu(row, owner, part, args);
                 break;
 
             // With one schema the tree shows its folders with no row of its own, so they carry its commands.
@@ -2678,20 +2703,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         }
 
         menu.Items.Add(ObjectMenuItem("ObjectMenuCopyName", Symbol.Copy, () => CopyText(entry.Name)));
-        if (CanTruncate(entry) || CanDrop(entry))
-        {
-            menu.Items.Add(new MenuFlyoutSeparator());
-            if (CanTruncate(entry))
-            {
-                menu.Items.Add(ObjectMenuItem("ObjectMenuTruncate", Symbol.Clear, async () => await TruncateAsync(entry).ConfigureAwait(true)));
-            }
-
-            if (CanDrop(entry))
-            {
-                menu.Items.Add(ObjectMenuItem("ObjectMenuDrop", Symbol.Delete, async () => await DropTableAsync(entry).ConfigureAwait(true)));
-            }
-        }
-
+        AddChangeItems(menu, entry);
         ShowMenu(menu, row, args);
     }
 
@@ -2906,6 +2918,11 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
 
     private void ShowList(List<ObjectNode> nodes, string header)
     {
+        foreach (var node in nodes)
+        {
+            MarkPending(node);
+        }
+
         ObjectTree.Visibility = Visibility.Collapsed;
         ObjectList.ItemsSource = nodes;
         ObjectList.Visibility = nodes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;

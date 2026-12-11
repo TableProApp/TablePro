@@ -170,6 +170,7 @@ async fn open_session(dir: &Path, file: &Path, id: Uuid, read_only: bool, create
     }
     .expect("a file endpoint");
     let request = ConnectRequest {
+        connect_timeout: None,
         metadata: ConnectionMetadata {
             id,
             name: "shop".to_owned(),

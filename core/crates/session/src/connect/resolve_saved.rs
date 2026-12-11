@@ -77,6 +77,7 @@ fn saved_request(saved: &SavedConnection, drivers: &DriverRegistry) -> Result<Co
         workspace_settings: WorkspaceSettings::workspace(safe_mode.blocks_writes())
             .with_editor_timeout(QueryTimeout::from_seconds(saved.query_timeout_secs)),
         safe_mode,
+        connect_timeout: saved.connect_timeout(),
     })
 }
 
@@ -189,6 +190,18 @@ mod tests {
             CredentialDemand::default(),
         )
         .await
+    }
+
+    #[tokio::test]
+    async fn the_saved_connect_timeout_bounds_the_connect_and_none_leaves_the_policy_alone() {
+        let mut timed = saved(None);
+        timed.set_connect_timeout_secs(Some(45));
+
+        let request = resolve_unattended(&timed).await.unwrap().request;
+        let plain = resolve_unattended(&saved(None)).await.unwrap().request;
+
+        assert_eq!(request.connect_timeout, Some(std::time::Duration::from_secs(45)));
+        assert_eq!(plain.connect_timeout, None);
     }
 
     #[tokio::test]

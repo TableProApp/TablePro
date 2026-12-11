@@ -431,6 +431,7 @@ impl Fixture {
     fn request(&self) -> ConnectRequest {
         let driver = self.driver();
         ConnectRequest {
+            connect_timeout: None,
             metadata: ConnectionMetadata {
                 id: uuid::Uuid::new_v4(),
                 name: "Large catalog".to_owned(),

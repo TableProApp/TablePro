@@ -111,6 +111,7 @@ impl FakeConnector {
     /// a request and do not care where it goes.
     pub fn request() -> Result<ConnectRequest, ConfigError> {
         Ok(ConnectRequest {
+            connect_timeout: None,
             metadata: ConnectionMetadata {
                 id: Uuid::new_v4(),
                 name: "Fake".to_owned(),

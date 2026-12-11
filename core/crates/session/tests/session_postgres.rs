@@ -120,6 +120,7 @@ fn connector(ssh: SshServices) -> Arc<DriverConnector> {
 
 fn request(target: RequestTarget) -> ConnectRequest {
     ConnectRequest {
+        connect_timeout: None,
         metadata: ConnectionMetadata {
             id: Uuid::new_v4(),
             name: "PostgreSQL".to_owned(),

@@ -20,6 +20,7 @@ use crate::{ConnectionGroup, ConnectionProject, ConnectionTag, ConnectionTagName
 
 mod additions;
 mod cloud;
+mod connect_timeout;
 mod details;
 pub mod field_trust;
 mod handover;
@@ -35,6 +36,7 @@ mod write_guard;
 mod written;
 
 pub use additions::ImportedConnection;
+pub use connect_timeout::{CONNECT_TIMEOUT_FIELD, CONNECT_TIMEOUT_SECS, connect_timeout_in, set_connect_timeout_in};
 pub use details::{
     AwsTargetKind, CloudSqlAuth, CloudSqlProxy, CloudflareAuth, CloudflareTunnel, ConnectionDetails, ConnectionOrigin,
     CredentialReference, DeviceOnly, KnownOrigin, LocalPasswordSource, SocksProxy, SshRoute, SshRouteHop,

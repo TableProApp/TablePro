@@ -486,7 +486,8 @@ internal static partial class Mapping
         connection.AiPolicy is { } policy ? Policy(policy) : null,
         connection.ExternalAccess is { } access ? Access(access) : null,
         connection.ProjectId?.ToString(),
-        LocalOnly: connection.LocalOnly);
+        LocalOnly: connection.LocalOnly,
+        ConnectTimeoutSecs: connection.ConnectTimeoutSeconds is { } connect ? checked((uint)connect) : null);
 
     public static SavedConnection Connection(Native.ConnectionRecord record) => new(
         Guid.Parse(record.Id),
@@ -530,6 +531,7 @@ internal static partial class Mapping
         AiPolicy = Policy(record.AiPolicy ?? Native.AiPolicyTag.Ask),
         ExternalAccess = Access(record.ExternalAccess ?? Native.ExternalAccessTag.ReadOnly),
         ProjectId = record.ProjectId is { } project ? Guid.Parse(project) : null,
+        ConnectTimeoutSeconds = record.ConnectTimeoutSecs is { } connect ? checked((int)connect) : null,
     };
 
     public static ConnectionGroup Group(Native.GroupRecord group) => new(

@@ -5,7 +5,7 @@ use tablepro_storage::{
     AwsTargetKind, CloudSqlAuth, CloudSqlProxy, CloudflareAuth, CloudflareTunnel, ConnectionDetails, ConnectionOrigin,
     CredentialPassword, CredentialProfile, CredentialReference, DeviceOnly, KnownOrigin, LocalPasswordSource,
     SocksProxy, SshProfile, SshRoute, SshRouteHop, SshRouteTarget, StorageError, TunnelCommand, TunnelCommandMethod,
-    VaultAuth, VaultDatabaseRole,
+    VaultAuth, VaultDatabaseRole, set_connect_timeout_in,
 };
 use uuid::Uuid;
 
@@ -281,6 +281,21 @@ fn stored(store: &tablepro_storage::ConnectionStore, id: Uuid) -> Result<tablepr
 
 fn optional_uuid(id: Option<&str>) -> Result<Option<Uuid>, CoreError> {
     id.map(str::trim).filter(|id| !id.is_empty()).map(parse_id).transpose()
+}
+
+// A write that takes the details whole, as a team copy's edit does, carries the form's connect timeout in them, by
+// the rule a save applies to `ConnectionRecord::connect_timeout_secs`.
+#[uniffi::export]
+pub fn connection_details_with_connect_timeout(
+    details: ConnectionDetailsRecord,
+    seconds: Option<u32>,
+) -> ConnectionDetailsRecord {
+    let mut fields = details.additional_fields.into_iter().collect::<BTreeMap<_, _>>();
+    set_connect_timeout_in(&mut fields, seconds);
+    ConnectionDetailsRecord {
+        additional_fields: fields.into_iter().collect(),
+        ..details
+    }
 }
 
 impl From<&ConnectionDetails> for ConnectionDetailsRecord {

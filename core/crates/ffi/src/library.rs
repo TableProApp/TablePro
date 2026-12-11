@@ -306,6 +306,9 @@ pub struct ConnectionRecord {
     // as None, so a record saved again never undoes a change made since, and `LibrarySnapshot::local_only` lists them.
     #[uniffi(default = None)]
     pub local_only: Option<bool>,
+    // How long the whole connect may take, 1 to 600 seconds; None for the core's own bounds. A save writes it as given.
+    #[uniffi(default = None)]
+    pub connect_timeout_secs: Option<u32>,
 }
 
 // Each secret as the form holds it: None keeps what is stored, an empty string is stored as one.
@@ -1309,6 +1312,7 @@ pub(crate) fn apply(
     };
     saved.safe_mode = SafeModeLevel::edited(saved.safe_mode, record.safe_mode.into());
     saved.query_timeout_secs = record.query_timeout_secs;
+    saved.set_connect_timeout_secs(record.connect_timeout_secs);
     saved.color = record.color.as_deref().and_then(ConnectionColor::from_id);
     saved.group_id = group_id;
     if let Some(access) = record.external_access {
@@ -1651,6 +1655,7 @@ impl From<&SavedConnection> for ConnectionRecord {
             icon: saved.icon.as_ref().map(LibraryIconRecord::from),
             order: saved.order,
             local_only: None,
+            connect_timeout_secs: saved.connect_timeout_secs(),
         }
     }
 }

@@ -10,6 +10,11 @@ public sealed record CatalogAbilities(
     bool TruncateRefusedWhenReferenced,
     bool DropTable,
     bool DropTableCascade,
+    bool DropView,
+    bool DropMaterializedView,
+    bool DropForeignTable,
+    bool DropSequence,
+    bool DropObjectCascade,
     bool CreateSchema,
     bool DropSchema,
     bool DropSchemaCascade,
@@ -23,8 +28,38 @@ public sealed record CatalogAbilities(
     bool CreateTable)
 {
     public static CatalogAbilities None { get; } = new(
-        false, false, false, false, false, false, false, false, false, false, false, false, false,
-        DatabaseFields.None, false, false, false);
+        false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+        false, false, DatabaseFields.None, false, false, false);
+
+    public bool Drops(DroppableObject droppable) => droppable switch
+    {
+        DroppableObject.View => DropView,
+        DroppableObject.MaterializedView => DropMaterializedView,
+        DroppableObject.ForeignTable => DropForeignTable,
+        DroppableObject.Sequence => DropSequence,
+        _ => false,
+    };
+}
+
+// An object a drop names by a keyword of its own.
+public enum DroppableObject
+{
+    View,
+    MaterializedView,
+    ForeignTable,
+    Sequence,
+}
+
+public static class DroppableObjects
+{
+    public static DroppableObject? Of(ObjectKind kind) => kind switch
+    {
+        ObjectKind.View => DroppableObject.View,
+        ObjectKind.MaterializedView => DroppableObject.MaterializedView,
+        ObjectKind.ForeignTable => DroppableObject.ForeignTable,
+        ObjectKind.Sequence => DroppableObject.Sequence,
+        _ => null,
+    };
 }
 
 // The options a new database takes beside its name.
@@ -113,6 +148,8 @@ public abstract record CatalogOperation
 
     public sealed record DropTable(TableName Table, bool Cascade) : CatalogOperation;
 
+    public sealed record DropObject(DroppableObject Kind, TableName Table, bool Cascade) : CatalogOperation;
+
     public sealed record CreateSchema(string Name, string? Owner) : CatalogOperation;
 
     public sealed record DropSchema(string Name, bool Cascade) : CatalogOperation;
@@ -136,8 +173,8 @@ public abstract record CatalogChangeOutcome
     // Nothing changed.
     public sealed record Failed(CoreError Error) : CatalogChangeOutcome;
 
-    // The change may have landed in part or in full.
-    public sealed record Unknown(CoreError Error) : CatalogChangeOutcome;
+    // The change may have landed in part or in full; the first Landed of Operations did land.
+    public sealed record Unknown(CoreError Error, int Landed) : CatalogChangeOutcome;
 }
 
 // One catalog change, which runs only the statements it was planned with, once.
@@ -145,17 +182,20 @@ public sealed class CatalogChange : IDisposable
 {
     private readonly Native.CatalogChange _change;
 
-    internal CatalogChange(Native.CatalogChange change, CatalogOperation operation)
+    internal CatalogChange(Native.CatalogChange change, IReadOnlyList<CatalogOperation> given)
     {
         _change = change;
-        Operation = operation;
+        Operations = [.. change.Order().Select(place => given[checked((int)place)])];
         Statements = change.Statements();
         Gate = Mapping.Gate(change.Gate());
         IsDestructive = change.Destructive();
     }
 
-    // What was planned, with the options it was planned with.
-    public CatalogOperation Operation { get; }
+    // What was planned, with the options it was planned with: the first of several.
+    public CatalogOperation Operation => Operations[0];
+
+    // In the order they run.
+    public IReadOnlyList<CatalogOperation> Operations { get; }
 
     public IReadOnlyList<string> Statements { get; }
 
@@ -173,7 +213,8 @@ public sealed class CatalogChange : IDisposable
         {
             Native.CatalogChangeOutcome.Done => CatalogChangeOutcome.Done.Instance,
             Native.CatalogChangeOutcome.Failed failed => new CatalogChangeOutcome.Failed(Mapping.Error(failed.Error)),
-            Native.CatalogChangeOutcome.Unknown unknown => new CatalogChangeOutcome.Unknown(Mapping.Error(unknown.Error)),
+            Native.CatalogChangeOutcome.Unknown unknown => new CatalogChangeOutcome.Unknown(
+                Mapping.Error(unknown.Error), checked((int)unknown.Landed)),
             _ => throw new InvalidOperationException("The core reported a catalog outcome this build does not know."),
         };
     }
@@ -210,7 +251,16 @@ public sealed partial class DatabaseSession
     {
         ArgumentNullException.ThrowIfNull(operation);
         var native = Catalog.Operation(operation);
-        return new CatalogChange(CoreCall.Run(() => _session.PlanCatalogChange(native)), operation);
+        return new CatalogChange(CoreCall.Run(() => _session.PlanCatalogChange(native)), [operation]);
+    }
+
+    // Emptying and dropping held until Save, as one write in the core's order: empties, then views and foreign tables,
+    // then tables, then sequences. Another kind of change throws catalog.not_batchable.
+    public CatalogChange PlanCatalogChanges(IReadOnlyList<CatalogOperation> operations)
+    {
+        ArgumentNullException.ThrowIfNull(operations);
+        var native = operations.Select(Catalog.Operation).ToArray();
+        return new CatalogChange(CoreCall.Run(() => _session.PlanCatalogChanges(native)), operations);
     }
 
     // Read again from the server, as after a schema was created or dropped.
@@ -234,6 +284,11 @@ internal static class Catalog
             abilities.TruncateRefusedWhenReferenced,
             abilities.DropTable,
             abilities.DropTableCascade,
+            abilities.DropView,
+            abilities.DropMaterializedView,
+            abilities.DropForeignTable,
+            abilities.DropSequence,
+            abilities.DropObjectCascade,
             abilities.CreateSchema,
             abilities.DropSchema,
             abilities.DropSchemaCascade,
@@ -276,11 +331,22 @@ internal static class Catalog
         CatalogOperation.TruncateTable truncate => new Native.CatalogOperation.TruncateTable(
             Mapping.Table(truncate.Table), truncate.Cascade, truncate.RestartIdentity, truncate.Cluster),
         CatalogOperation.DropTable drop => new Native.CatalogOperation.DropTable(Mapping.Table(drop.Table), drop.Cascade),
+        CatalogOperation.DropObject drop => new Native.CatalogOperation.DropObject(
+            Droppable(drop.Kind), Mapping.Table(drop.Table), drop.Cascade),
         CatalogOperation.CreateSchema create => new Native.CatalogOperation.CreateSchema(create.Name, create.Owner),
         CatalogOperation.DropSchema drop => new Native.CatalogOperation.DropSchema(drop.Name, drop.Cascade),
         CatalogOperation.CreateDatabase create => new Native.CatalogOperation.CreateDatabase(Draft(create.Draft)),
         CatalogOperation.DropDatabase drop => new Native.CatalogOperation.DropDatabase(drop.Name, drop.Force, drop.Cluster),
         _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, "A catalog operation the core does not know."),
+    };
+
+    private static Native.DroppableObjectTag Droppable(DroppableObject droppable) => droppable switch
+    {
+        DroppableObject.View => Native.DroppableObjectTag.View,
+        DroppableObject.MaterializedView => Native.DroppableObjectTag.MaterializedView,
+        DroppableObject.ForeignTable => Native.DroppableObjectTag.ForeignTable,
+        DroppableObject.Sequence => Native.DroppableObjectTag.Sequence,
+        _ => throw new ArgumentOutOfRangeException(nameof(droppable), droppable, "An object the core does not drop."),
     };
 
     private static Native.DatabaseDraftArg Draft(DatabaseDraft draft) => new(

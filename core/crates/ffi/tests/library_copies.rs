@@ -140,6 +140,7 @@ fn record(name: &str) -> ConnectionRecord {
         icon: None,
         order: 0,
         local_only: None,
+        connect_timeout_secs: None,
     }
 }
 
@@ -219,6 +220,50 @@ async fn a_copy_whose_secrets_are_refused_is_not_saved_and_leaves_none_behind() 
     assert_eq!(unknown.code(), "storage.connection_not_found");
     assert_eq!(library.snapshot().await.unwrap().connections.len(), 1);
     assert_eq!(vault.ids(), [shop.id]);
+}
+
+#[tokio::test]
+async fn a_connect_timeout_is_saved_read_back_cleared_and_kept_by_the_connections_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = core(&dir.path().join("one"), MemorySecrets::default())
+        .library()
+        .unwrap();
+    let mut shop = record("Shop");
+    shop.connect_timeout_secs = Some(45);
+
+    let saved = library.save(shop, ConnectionSecrets::default()).await.unwrap();
+    let file = dir.path().join("connections.json");
+    library.export_file(file.display().to_string(), None).await.unwrap();
+    let elsewhere = core(&dir.path().join("two"), MemorySecrets::default())
+        .library()
+        .unwrap();
+    elsewhere.import_file(file.display().to_string(), None).await.unwrap();
+    let imported = elsewhere.snapshot().await.unwrap().connections[0].connect_timeout_secs;
+    let cleared = library
+        .save(
+            ConnectionRecord {
+                connect_timeout_secs: None,
+                ..saved.clone()
+            },
+            ConnectionSecrets::default(),
+        )
+        .await
+        .unwrap();
+    let refused = library
+        .save(
+            ConnectionRecord {
+                connect_timeout_secs: Some(601),
+                ..saved.clone()
+            },
+            ConnectionSecrets::default(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(saved.connect_timeout_secs, Some(45));
+    assert_eq!(imported, Some(45));
+    assert_eq!(cleared.connect_timeout_secs, None);
+    assert_eq!(refused.connect_timeout_secs, None);
 }
 
 #[tokio::test]
