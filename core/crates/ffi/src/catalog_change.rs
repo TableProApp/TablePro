@@ -11,7 +11,8 @@ use tablepro_core::meta::TableRef;
 use tablepro_core::sql_syntax::StatementAccess;
 use tablepro_core::statement::SqlBuildError;
 use tablepro_core::{
-    CommitResolution, DriverError, ErrorCategory, SafeModeLevel, WriteBatch, WriteGate, WriteKind, WriteReport,
+    CommitResolution, CommitToken, DriverError, ErrorCategory, SafeModeLevel, WriteBatch, WriteGate, WriteKind,
+    WriteReport,
 };
 use tablepro_session::runtime::Tasks;
 use tablepro_session::{OperationError, OperationKind, Session};
@@ -682,11 +683,20 @@ fn outcome(
     let info = || CoreError::from(&error).into_info();
     let unknown = |landed| CatalogChangeOutcome::Unknown { error: info(), landed };
     match &error {
-        OperationError::Driver(DriverError::CommitOutcomeUnknown { .. }) => match resolution {
-            Some(Ok(CommitResolution::Applied)) => CatalogChangeOutcome::Done,
-            Some(Ok(CommitResolution::NotApplied)) => CatalogChangeOutcome::Failed { error: info() },
-            _ => unknown(0),
-        },
+        OperationError::Driver(DriverError::CommitOutcomeUnknown { token, .. }) => {
+            // ClickHouse has no transaction: what it confirmed before the loss landed, whatever the rest did.
+            let confirmed = match token {
+                Some(CommitToken::ClickHouseQuery { first_unconfirmed, .. }) => *first_unconfirmed,
+                _ => 0,
+            };
+            match resolution {
+                Some(Ok(CommitResolution::Applied)) => CatalogChangeOutcome::Done,
+                Some(Ok(CommitResolution::NotApplied)) if confirmed == 0 => {
+                    CatalogChangeOutcome::Failed { error: info() }
+                }
+                _ => unknown(landed(sizes, confirmed)),
+            }
+        }
         OperationError::Driver(DriverError::PartiallyApplied { applied, .. }) => unknown(landed(sizes, *applied)),
         OperationError::Driver(driver)
             if matches!(
@@ -789,6 +799,28 @@ mod tests {
             outcome(Err(OperationError::Cancelled), None, &[1]),
             CatalogChangeOutcome::Unknown { landed: 0, .. }
         ));
+    }
+
+    #[test]
+    fn a_clickhouse_write_lost_part_way_keeps_the_statements_it_confirmed() {
+        let lost = || {
+            Err(OperationError::Driver(DriverError::CommitOutcomeUnknown {
+                token: Some(CommitToken::ClickHouseQuery {
+                    query_ids: vec![uuid::Uuid::nil(); 3],
+                    first_unconfirmed: 1,
+                    table: TableRef::new(Some("shop".to_owned()), "orders"),
+                }),
+                source: Box::new(DriverError::Cancelled),
+            }))
+        };
+        let landed_when = |resolution| match outcome(lost(), Some(Ok(resolution)), &[1, 1, 1]) {
+            CatalogChangeOutcome::Unknown { landed, .. } => Some(landed),
+            _ => None,
+        };
+
+        assert_eq!(landed_when(CommitResolution::NotApplied), Some(1));
+        assert_eq!(landed_when(CommitResolution::PartiallyApplied), Some(1));
+        assert_eq!(landed_when(CommitResolution::Applied), None);
     }
 
     #[test]
