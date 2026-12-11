@@ -135,5 +135,29 @@ public sealed class ResultSet : IDisposable
         return new ResultSet(sorted, Index);
     }
 
+    // Every row held, not only those on screen, with the overlay's pending values in place of the stored ones and its
+    // new rows after the data rows. columns are the set's columns in the order the grid shows them, hidden ones left
+    // out. A value with no text of its own (NULL, a blob, an unreadable value) never matches.
+    public async Task<GridFind> FindAsync(
+        string query, IReadOnlyList<int> columns, PendingOverlay overlay, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(columns);
+        ArgumentNullException.ThrowIfNull(overlay);
+        uint[] shown = [.. columns.Select(column => checked((uint)column))];
+        var native = Mapping.Overlay(overlay);
+        var found = await CoreCall.RunAsync(token => _set.Find(query, shown, native, token), cancellationToken)
+            .ConfigureAwait(false);
+        return new GridFind(found);
+    }
+
+    // The rules compiled against the set's columns; a rule naming a column the set lacks colours nothing.
+    public GridHighlighter Highlighter(IReadOnlyList<HighlightRule> rules)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        Native.HighlightRuleRecord[] records = [.. rules.Select(Mapping.Rule)];
+        return new GridHighlighter(CoreCall.Run(() => _set.Highlighter(records)));
+    }
+
     public void Dispose() => _set.Dispose();
 }

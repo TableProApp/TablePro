@@ -48,6 +48,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     public ResultsPane()
     {
         InitializeComponent();
+        InitializeFind();
         Grid.SetRow(_jsonView, 1);
         ResultsArea.Children.Add(_jsonView);
         Grid.SetRow(_planView, 1);
@@ -163,6 +164,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         ResultGrid.Sort = ToDisplay(_sort);
         QueueSummary();
         QueueJson();
+        TintedRowsChanged();
     }
 
     private GridSort ToData(GridSort sort) =>
@@ -357,6 +359,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     internal void ShowPlan(QueryPlan? plan, string rawText)
     {
         ArgumentNullException.ThrowIfNull(rawText);
+        CloseFind(refocus: false);
         ClearErrorActions();
         ErrorBar.IsOpen = false;
         Release();
@@ -513,6 +516,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             if (ReferenceEquals(held, _picked))
             {
                 ResultGrid.RowsChanged();
+                TintedRowsChanged();
                 QueueJson(rowsArrived: true);
                 if (ended)
                 {
@@ -620,6 +624,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     private void Release()
     {
         var (held, sorted) = (_held, _sorted);
+        DropTints();
         ResultGrid.SetData(null);
         _sort = GridSort.None;
         QueueSummary();
@@ -673,6 +678,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
 
         ResultGrid.FrozenColumnCount = frozen;
         Sort = sort;
+        ShowTints(set);
         QueueSummary();
     }
 
@@ -869,6 +875,11 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         }
 
         _showsJson = json;
+        if (json)
+        {
+            CloseFind(refocus: false);
+        }
+
         ShowResultViews();
         QueueSummary();
         QueueJson();
@@ -879,11 +890,12 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         }
     }
 
-    // A table tab's edits change what the selected cells and the JSON hold.
+    // A tab's edits change what the selected cells, the JSON, the highlight rules and a find read.
     internal void RefreshSummary()
     {
         QueueSummary();
         QueueJson();
+        TintedRowsChanged();
     }
 
     // A change stops the write before it, but arriving rows wait for the one under way, so a stream still gets written.

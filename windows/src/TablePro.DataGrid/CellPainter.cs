@@ -1,6 +1,7 @@
 using System.Globalization;
 using TablePro.DataGrid.Model;
 using TablePro.Graphics;
+using TablePro.Interop;
 using TerraFX.Interop.DirectX;
 using TerraFX.Interop.Windows;
 using Windows.UI;
@@ -68,6 +69,9 @@ internal sealed unsafe class CellPainter : IDisposable
     private ID2D1SolidColorBrush* _insertedFill;
     private ID2D1SolidColorBrush* _deletedFill;
     private ID2D1SolidColorBrush* _selectionBrush;
+    private readonly ID2D1SolidColorBrush*[] _highlightFills = new ID2D1SolidColorBrush*[7];
+    private ID2D1SolidColorBrush* _findMatchBrush;
+    private ID2D1SolidColorBrush* _findCurrentBrush;
     private int _brushGeneration = -1;
     private GridColors _colors;
     private string _defaultText = string.Empty;
@@ -185,6 +189,12 @@ internal sealed unsafe class CellPainter : IDisposable
         _insertedFill = Brush(context, _colors.InsertedFill);
         _deletedFill = Brush(context, _colors.DeletedFill);
         _selectionBrush = Brush(context, _colors.Selection);
+        for (var index = 0; index < _highlightFills.Length && index < _colors.Highlights.Count; index++)
+        {
+            _highlightFills[index] = Brush(context, _colors.Highlights[index]);
+        }
+        _findMatchBrush = Brush(context, _colors.FindMatch);
+        _findCurrentBrush = Brush(context, _colors.FindCurrent);
         _brushGeneration = _device.Generation;
         Version++;
     }
@@ -215,6 +225,23 @@ internal sealed unsafe class CellPainter : IDisposable
         }
         return (marks & CellState.Modified) != 0 ? (ID2D1Brush*)_modifiedFill : null;
     }
+
+    // A highlight rule's wash, or null in high contrast, where the system's colors stand alone.
+    public ID2D1Brush* HighlightBrush(HighlightColor color)
+    {
+        var index = (int)color;
+        return _colors.HighContrast || index < 0 || index >= _highlightFills.Length
+            ? null
+            : (ID2D1Brush*)_highlightFills[index];
+    }
+
+    // A wash, or in high contrast the outline's color.
+    public ID2D1Brush* FindBrush(FindMark mark) => mark switch
+    {
+        FindMark.Current => (ID2D1Brush*)_findCurrentBrush,
+        FindMark.Match => (ID2D1Brush*)_findMatchBrush,
+        _ => null,
+    };
 
     public ID2D1Brush* DividerBrush => (ID2D1Brush*)_dividerBrush;
 
@@ -760,6 +787,12 @@ internal sealed unsafe class CellPainter : IDisposable
         NativeCom.Release(ref _insertedFill);
         NativeCom.Release(ref _deletedFill);
         NativeCom.Release(ref _selectionBrush);
+        for (var index = 0; index < _highlightFills.Length; index++)
+        {
+            NativeCom.Release(ref _highlightFills[index]);
+        }
+        NativeCom.Release(ref _findMatchBrush);
+        NativeCom.Release(ref _findCurrentBrush);
     }
 
     private void ReleaseFormats()
