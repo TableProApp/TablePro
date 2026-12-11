@@ -57,6 +57,43 @@ public sealed class CatalogChangeTests
         Assert.Equal("catalog.unsupported", error.Code);
     }
 
+    [Fact]
+    public async Task ChangesHeldUntilSaveRunAsOneChangeInTheCoresOrder()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await SqliteDatabase.CreateAsync();
+        await database.ExecuteAsync("CREATE TABLE notes (id INTEGER PRIMARY KEY)");
+        await database.ExecuteAsync("CREATE VIEW named AS SELECT * FROM people");
+        var abilities = database.Session.CatalogAbilities;
+        CatalogOperation dropNotes = new CatalogOperation.DropTable(new(null, "notes"), Cascade: false);
+        CatalogOperation dropView = new CatalogOperation.DropObject(DroppableObject.View, new(null, "named"), Cascade: false);
+        CatalogOperation empty = new CatalogOperation.TruncateTable(People, Cascade: false, RestartIdentity: false, Cluster: null);
+
+        using var change = database.Session.PlanCatalogChanges([dropNotes, dropView, empty]);
+        var outcome = await change.RunAsync(confirmed: true, cancellationToken);
+        var objects = await database.Session.RefreshObjectsAsync(ObjectScope.DefaultSchema, cancellationToken);
+
+        Assert.True(abilities.Drops(DroppableObject.View));
+        Assert.False(abilities.Drops(DroppableObject.Sequence));
+        Assert.Equal([empty, dropView, dropNotes], change.Operations);
+        Assert.Equal(["DELETE FROM \"people\"", "DROP VIEW \"named\"", "DROP TABLE \"notes\""], change.Statements);
+        Assert.Equal(SaveGate.Confirm, change.Gate);
+        Assert.IsType<CatalogChangeOutcome.Done>(outcome);
+        Assert.Equal("0", await CountAsync(database, "people"));
+        Assert.Equal(["people"], objects.Select(entry => entry.Name));
+    }
+
+    [Fact]
+    public async Task OnlyEmptyingAndDroppingRunTogether()
+    {
+        await using var database = await SqliteDatabase.CreateAsync();
+
+        var error = Assert.Throws<TableProException>(
+            () => database.Session.PlanCatalogChanges([new CatalogOperation.DropSchema("main", Cascade: false)]));
+
+        Assert.Equal("catalog.not_batchable", error.Code);
+    }
+
     private static async Task<string?> CountAsync(SqliteDatabase database, string table)
     {
         using var run = database.Editor.Run($"SELECT count(*) FROM {table}");

@@ -2197,10 +2197,12 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         var table = tab as TableTabView;
         var query = tab as QueryTabView;
         MenuFilterRows.IsEnabled = table is not null;
-        MenuSaveChanges.IsEnabled = table is { CanSave: true } || query is not null;
+        // Truncate and Drop waiting for Save take the commands when the tab in front has nothing of its own.
+        var pending = workspace is { HasPendingChanges: true };
+        MenuSaveChanges.IsEnabled = table is { CanSave: true } || query is not null || pending;
         MenuSaveAs.IsEnabled = query is not null;
-        MenuDiscardChanges.IsEnabled = table is { CanDiscard: true } || query is { CanDiscardRows: true };
-        MenuPreviewSql.IsEnabled = table is { CanPreview: true } || query is { CanPreviewRows: true };
+        MenuDiscardChanges.IsEnabled = table is { CanDiscard: true } || query is { CanDiscardRows: true } || pending;
+        MenuPreviewSql.IsEnabled = table is { CanPreview: true } || query is { CanPreviewRows: true } || pending;
         MenuAddRow.IsEnabled = table is { CanAddRow: true } || query is { CanAddRow: true };
         MenuDuplicateRow.IsEnabled = table is { CanChangeRows: true } || query is { CanChangeRows: true };
         MenuDeleteRows.IsEnabled = table is { CanChangeRows: true } || query is { CanChangeRows: true };
@@ -2547,18 +2549,24 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
     }
 
-    // A table tab saves its pending changes, a query tab its .sql file, through Save As when it has none.
+    // A table tab saves its pending changes, a query tab its .sql file, through Save As when it has none; otherwise the
+    // window's Truncate and Drop that wait for Save.
     private async void OnSaveChanges(object sender, RoutedEventArgs e)
     {
         switch (Workspace?.ActiveTab)
         {
-            case TableTabView table:
+            case TableTabView { CanSave: true } table:
                 await table.SaveAsync();
                 break;
             case QueryTabView query:
                 await query.SaveAsync();
                 break;
             default:
+                if (Workspace is { HasPendingChanges: true } workspace)
+                {
+                    await workspace.SavePendingAsync();
+                }
+
                 break;
         }
     }
@@ -2575,13 +2583,18 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     {
         switch (Workspace?.ActiveTab)
         {
-            case TableTabView table:
+            case TableTabView { CanDiscard: true } table:
                 await table.DiscardAsync();
                 break;
-            case QueryTabView query:
+            case QueryTabView { CanDiscardRows: true } query:
                 await query.DiscardRowsAsync();
                 break;
             default:
+                if (Workspace is { HasPendingChanges: true } workspace)
+                {
+                    await workspace.DiscardPendingAsync();
+                }
+
                 break;
         }
     }
@@ -2590,13 +2603,18 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     {
         switch (Workspace?.ActiveTab)
         {
-            case TableTabView table:
+            case TableTabView { CanPreview: true } table:
                 await table.PreviewAsync();
                 break;
-            case QueryTabView query:
+            case QueryTabView { CanPreviewRows: true } query:
                 await query.PreviewRowsAsync();
                 break;
             default:
+                if (Workspace is { HasPendingChanges: true } workspace)
+                {
+                    await workspace.PreviewPendingAsync();
+                }
+
                 break;
         }
     }

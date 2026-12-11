@@ -205,6 +205,47 @@ public sealed class ConnectionDraftTests
     }
 
     [Fact]
+    public void AConnectTimeoutTakesOneToSixHundredSecondsAndEmptyLeavesTheCoresBounds()
+    {
+        var draft = ConnectionDraft.New(Postgres);
+        draft.Host = "db";
+        draft.Port = "5432";
+
+        var empty = draft.ToConnection().ConnectTimeoutSeconds;
+        draft.ConnectTimeout = "0";
+        var zero = draft.Validate();
+        draft.ConnectTimeout = "601";
+        var over = draft.Validate();
+        draft.ConnectTimeout = "soon";
+        var text = draft.Validate();
+        draft.ConnectTimeout = " 600 ";
+        var most = draft.Validate();
+
+        Assert.Null(empty);
+        Assert.Equal([new FieldError(FormField.ConnectTimeout, FieldProblem.OutOfRange)], zero);
+        Assert.Equal([new FieldError(FormField.ConnectTimeout, FieldProblem.OutOfRange)], over);
+        Assert.Equal([new FieldError(FormField.ConnectTimeout, FieldProblem.NotANumber)], text);
+        Assert.Empty(most);
+        Assert.Equal(600, draft.ToConnection().ConnectTimeoutSeconds);
+    }
+
+    [Fact]
+    public void AFileEngineKeepsItsTimeoutsAndChecksThem()
+    {
+        var draft = ConnectionDraft.New(Sqlite);
+        draft.Database = AbsolutePath("app.sqlite");
+        draft.Timeout = "30";
+        draft.ConnectTimeout = "5";
+
+        var saved = draft.ToConnection();
+        draft.ConnectTimeout = "900";
+
+        Assert.Equal((30, 5), (saved.QueryTimeoutSeconds, saved.ConnectTimeoutSeconds));
+        Assert.Equal([new FieldError(FormField.ConnectTimeout, FieldProblem.OutOfRange)], draft.Validate());
+        Assert.True(ConnectionDraft.ChangesConnect(saved, saved with { ConnectTimeoutSeconds = 10 }));
+    }
+
+    [Fact]
     public void TheFormRoundTripsASavedConnection()
     {
         var saved = new SavedConnection(
@@ -214,7 +255,10 @@ public sealed class ConnectionDraftTests
             Ssh: new SshSettings("bastion", 2222, "ops", [], SshAuthMethod.PrivateKey, @"C:\id_ed25519"),
             QueryTimeoutSeconds: 30,
             Color: "red",
-            GroupId: Guid.NewGuid());
+            GroupId: Guid.NewGuid())
+        {
+            ConnectTimeoutSeconds = 45,
+        };
 
         var draft = ConnectionDraft.From(saved, Postgres);
         var back = draft.ToConnection();

@@ -103,6 +103,9 @@ public sealed record SavedConnection(
 
     // Off TablePro Sync; set in a snapshot, null from a save, and null on a save keeps the stored flag.
     public bool? LocalOnly { get; init; }
+
+    // How long the whole connect may take, 1 to 600 seconds; null for the core's own bounds. A save writes it as given.
+    public int? ConnectTimeoutSeconds { get; init; }
 }
 
 // A null secret keeps what is stored; an empty one is stored as empty, for a server that takes none.

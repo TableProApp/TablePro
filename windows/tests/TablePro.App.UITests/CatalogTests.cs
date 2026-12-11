@@ -44,7 +44,7 @@ public sealed partial class ShellTests
 
     [Theory]
     [MemberData(nameof(Themes))]
-    public void ATableIsEmptiedAndDroppedAfterAQuestionShowingItsStatement(string theme)
+    public void TruncateAndDropWaitForSaveAndRunAsOneReviewedChange(string theme)
     {
         using var app = AppSession.Launch(theme);
         app.OpenSampleFromHelp();
@@ -63,22 +63,113 @@ public sealed partial class ShellTests
         Assert.Equal("DELETE FROM \"PlaylistTrack\";", app.Find("CatalogStatements").Name);
         app.Screenshot("102-truncate-question");
         app.PressDialogButton("Truncate");
-        Assert.True(Retry.WhileTrue(() => app.TryFind("CatalogStatements") is not null, AppSession.Wait, throwOnTimeout: false).Success);
-        app.Click(app.FindByName("PlaylistTrack", tree), () => app.TryFind("TableStatus") is not null);
-        Assert.True(ShowsRows(app.Find("TableStatus"), 0));
 
-        app.RightClick(app.FindByName("PlaylistTrack", tree), () => app.TryFindMenuItem("Drop...") is not null);
+        // Nothing ran yet: the row says it waits, and the bar offers Save.
+        app.FindByName("PlaylistTrack, truncated on save", tree);
+        app.Find("PendingSaveButton");
+        app.Screenshot("262-truncate-waits-for-save");
+
+        // A drop takes the place of the truncate waiting on the same table.
+        app.RightClick(app.FindByName("PlaylistTrack", tree), () => app.TryFindMenuItem("Cancel truncate") is not null);
         app.Click(app.FindMenuItem("Drop..."), () => app.TryFind("CatalogStatements") is not null);
         Assert.Equal("DROP TABLE \"PlaylistTrack\";", app.Find("CatalogStatements").Name);
         app.Screenshot("103-drop-question");
         app.PressDialogButton("Drop");
+        app.FindByName("PlaylistTrack, dropped on save", tree);
+
+        app.Click(app.Find("PendingSaveButton"), () => app.TryFind("SaveReviewStatements") is not null);
+        Assert.Equal("DROP TABLE \"PlaylistTrack\";", app.Find("SaveReviewStatements").Name);
+        app.Screenshot("263-pending-save-review");
+        app.PressDialogButton("Execute");
 
         Assert.True(Retry.WhileFalse(
             () => tree.FindFirstDescendant(condition => condition.ByName("PlaylistTrack")) is null
-                && app.TryFind("TableStatus") is null,
+                && app.TryFind("PendingSaveButton") is not { IsOffscreen: false },
             AppSession.Wait,
             throwOnTimeout: false).Success);
         app.Screenshot("104-table-dropped");
+
+        // A dropped view waits the same way, and Discard takes every waiting change back.
+        app.TypeInto("Query 1", "CREATE VIEW RockTracks AS SELECT Name FROM Track WHERE GenreId = 1");
+        app.Chord(
+            () => AppSession.TextOf(app.Find("QueryStatus")).StartsWith("Done", StringComparison.Ordinal),
+            VirtualKeyShort.CONTROL,
+            VirtualKeyShort.ENTER);
+        app.Chord(
+            () => tree.FindFirstDescendant(condition => condition.ByName("Views, 1")) is not null,
+            VirtualKeyShort.F5);
+        app.FindByName("Views, 1", tree).Patterns.ExpandCollapse.Pattern.Expand();
+        app.RightClick(app.FindByName("RockTracks", tree), () => app.TryFindMenuItem("Drop...") is not null);
+        app.Click(app.FindMenuItem("Drop..."), () => app.TryFind("CatalogStatements") is not null);
+        Assert.Equal("DROP VIEW \"RockTracks\";", app.Find("CatalogStatements").Name);
+        app.Screenshot("264-drop-view-question");
+        app.PressDialogButton("Drop");
+        app.FindByName("RockTracks, dropped on save", tree);
+        app.Click(
+            app.Find("PendingDiscardButton"),
+            () => app.Window.FindFirstDescendant(condition => condition.ByAutomationId("PrimaryButton")) is not null);
+        app.PressDialogButton("Discard changes");
+        Assert.True(Retry.WhileFalse(
+            () => tree.FindFirstDescendant(condition => condition.ByName("RockTracks, dropped on save")) is null
+                && tree.FindFirstDescendant(condition => condition.ByName("RockTracks")) is not null,
+            AppSession.Wait,
+            throwOnTimeout: false).Success);
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void ATableRowOpensIntoItsColumnsIndexesAndForeignKeys(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.OpenSampleFromHelp();
+        var tree = app.Find("ObjectTree");
+
+        app.FindByName("Track", tree).Patterns.ExpandCollapse.Pattern.Expand();
+        var columns = app.FindByNamePrefix("Columns,", tree);
+        columns.Patterns.ExpandCollapse.Pattern.Expand();
+        app.FindByName("TrackId", tree);
+        app.FindByNamePrefix("Indexes,", tree).Patterns.ExpandCollapse.Pattern.Expand();
+        app.FindByNamePrefix("Foreign keys,", tree).Patterns.ExpandCollapse.Pattern.Expand();
+        Assert.NotNull(app.FindByNamePrefix("TrackId, INTEGER", tree));
+        app.Screenshot("265-table-structure-in-tree");
+
+        // A column opens its table on Structure.
+        app.Click(app.FindByName("TrackId", tree), () => app.TryFind("StructureSections") is { IsOffscreen: false });
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void AConnectTimeoutIsCheckedSavedAndShownAgain(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.Click(app.Find("NewConnectionCard"), () => app.HasWindow("New connection"));
+        var form = app.WaitForWindow("New connection");
+        app.Click(app.Find("Engine_postgres", form), () => app.TryFind("HostBox", form) is not null, form);
+        app.Find("NameBox", form).AsTextBox().Text = "Slow link";
+        app.Find("HostBox", form).AsTextBox().Text = "db.example.com";
+        app.Click(app.Find("OptionsExpander", form), () => app.TryFind("ConnectTimeoutBox", form) is { IsOffscreen: false }, form);
+        var timeout = app.Find("ConnectTimeoutBox", form).AsTextBox();
+
+        timeout.Text = "0";
+        app.Find("SaveButton", form).AsButton().Invoke();
+        Assert.True(Retry.WhileFalse(
+            () => app.Find("ConnectTimeoutBox", form).Properties.FullDescription.ValueOrDefault == "Enter 1 to 600 seconds",
+            AppSession.Wait,
+            throwOnTimeout: false).Success);
+        app.Screenshot("266-connect-timeout-refused", form);
+
+        timeout.Text = "45";
+        app.Find("SaveButton", form).AsButton().Invoke();
+        app.WaitForClose("New connection");
+
+        app.RightClick(app.FindByNamePrefix("Slow link,", app.Find("ConnectionTree")));
+        app.FindMenuItem("Edit...").Patterns.Invoke.Pattern.Invoke();
+        var edit = app.WaitForWindow("Edit connection");
+        app.Click(app.Find("OptionsExpander", edit), () => app.TryFind("ConnectTimeoutBox", edit) is { IsOffscreen: false }, edit);
+        Assert.Equal("45", app.Find("ConnectTimeoutBox", edit).AsTextBox().Text);
+        app.Screenshot("267-connect-timeout", edit);
+        app.Find("CancelButton", edit).AsButton().Invoke();
+        app.WaitForClose("Edit connection");
     }
 
     [Theory]

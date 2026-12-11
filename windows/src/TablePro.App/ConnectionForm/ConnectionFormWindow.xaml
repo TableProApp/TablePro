@@ -237,8 +237,11 @@
                                     <ComboBoxItem x:Uid="ExternalAccessReadWrite" />
                                 </ComboBox>
                             </toolkit:SettingsCard>
+                            <toolkit:SettingsCard x:Uid="ConnectTimeoutCard">
+                                <TextBox x:Name="ConnectTimeoutBox" x:Uid="ConnectTimeoutBox" MinWidth="120" InputScope="Number" AutomationProperties.AutomationId="ConnectTimeoutBox" TextChanged="OnTimeoutChanged" />
+                            </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="ConnectionTimeoutCard">
-                                <TextBox x:Name="TimeoutBox" x:Uid="ConnectionTimeoutBox" MinWidth="120" InputScope="Number" />
+                                <TextBox x:Name="TimeoutBox" x:Uid="ConnectionTimeoutBox" MinWidth="120" InputScope="Number" TextChanged="OnTimeoutChanged" />
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="LocalOnlyCard" x:Name="LocalOnlyCard" Visibility="Collapsed">
                                 <ToggleSwitch x:Uid="LocalOnlySwitch" x:Name="LocalOnlySwitch" AutomationProperties.AutomationId="LocalOnlySwitch" />

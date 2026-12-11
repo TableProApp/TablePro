@@ -125,7 +125,7 @@
                     <TreeView.ItemTemplate>
                         <DataTemplate x:DataType="local:ObjectNode">
                             <TreeViewItem
-                                AutomationProperties.Name="{x:Bind AccessibleName}"
+                                AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}"
                                 ContextRequested="OnObjectRowContextRequested"
                                 Loaded="OnObjectRowLoaded"
                                 HasUnrealizedChildren="{x:Bind HasUnrealizedChildren, Mode=OneWay}"
@@ -134,11 +134,19 @@
                                     <Viewbox Width="16" Height="16">
                                         <SymbolIcon Symbol="{x:Bind Icon}" />
                                     </Viewbox>
-                                    <TextBlock Text="{x:Bind Title}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{x:Bind Title}" TextDecorations="{x:Bind TitleDecorations, Mode=OneWay}" VerticalAlignment="Center" />
                                     <TextBlock
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                         Text="{x:Bind Detail}"
                                         VerticalAlignment="Center" />
+                                    <!-- A change held until Save, as the Mac's sidebar marks one. -->
+                                    <FontIcon
+                                        FontSize="12"
+                                        Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                        Glyph="{x:Bind PendingGlyph, Mode=OneWay}"
+                                        ToolTipService.ToolTip="{x:Bind PendingTip, Mode=OneWay}"
+                                        VerticalAlignment="Center"
+                                        Visibility="{x:Bind PendingVisibility, Mode=OneWay}" />
                                 </StackPanel>
                             </TreeViewItem>
                         </DataTemplate>
@@ -157,15 +165,22 @@
                     Visibility="Collapsed">
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:ObjectNode">
-                            <StackPanel Orientation="Horizontal" Spacing="8" AutomationProperties.Name="{x:Bind AccessibleName}">
+                            <StackPanel Orientation="Horizontal" Spacing="8" AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}">
                                 <Viewbox Width="16" Height="16">
                                     <SymbolIcon Symbol="{x:Bind Icon}" />
                                 </Viewbox>
-                                <TextBlock Text="{x:Bind Title}" VerticalAlignment="Center" />
+                                <TextBlock Text="{x:Bind Title}" TextDecorations="{x:Bind TitleDecorations, Mode=OneWay}" VerticalAlignment="Center" />
                                 <TextBlock
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                     Text="{x:Bind Detail}"
                                     VerticalAlignment="Center" />
+                                <FontIcon
+                                    FontSize="12"
+                                    Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                    Glyph="{x:Bind PendingGlyph, Mode=OneWay}"
+                                    ToolTipService.ToolTip="{x:Bind PendingTip, Mode=OneWay}"
+                                    VerticalAlignment="Center"
+                                    Visibility="{x:Bind PendingVisibility, Mode=OneWay}" />
                             </StackPanel>
                         </DataTemplate>
                     </ListView.ItemTemplate>
@@ -182,6 +197,7 @@
 
             <Grid Grid.Column="1">
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
@@ -239,12 +255,31 @@
                     </InfoBar.Content>
                 </InfoBar>
 
+                <!-- Truncate and Drop wait here for Save, as the Mac holds them until Save. -->
+                <InfoBar
+                    x:Name="PendingBar"
+                    Grid.Row="4"
+                    Margin="8,8,8,0"
+                    AutomationProperties.AutomationId="PendingBar"
+                    IsClosable="False"
+                    IsOpen="False"
+                    Severity="Warning"
+                    Visibility="Collapsed">
+                    <InfoBar.Content>
+                        <StackPanel Margin="0,0,0,16" Orientation="Horizontal" Spacing="8">
+                            <Button x:Uid="PendingSaveButton" x:Name="PendingSaveButton" AutomationProperties.AutomationId="PendingSaveButton" Click="OnSavePending" Style="{StaticResource AccentButtonStyle}" />
+                            <Button x:Uid="PendingPreviewButton" x:Name="PendingPreviewButton" AutomationProperties.AutomationId="PendingPreviewButton" Click="OnPreviewPending" />
+                            <Button x:Uid="PendingDiscardButton" x:Name="PendingDiscardButton" AutomationProperties.AutomationId="PendingDiscardButton" Click="OnDiscardPending" />
+                        </StackPanel>
+                    </InfoBar.Content>
+                </InfoBar>
+
                 <!-- TabView's style sets VerticalAlignment to Top, which sizes a tab's content to its smallest. -->
                 <!-- CanTearOutTabs is set once the strip is on screen and cleared before it leaves (WorkspaceView.Leave). -->
                 <TabView
                     x:Name="Tabs"
                     x:Uid="Tabs"
-                    Grid.Row="4"
+                    Grid.Row="5"
                     AddTabButtonClick="OnAddTab"
                     AutomationProperties.AutomationId="Tabs"
                     CanDragTabs="False"
