@@ -38,5 +38,9 @@ const TpWindow *tablepro_cursor_fetch(TpCursor *cursor, uint64_t first_row, uint
 const TpWindow *tablepro_cursor_fetch_lines(TpCursor *cursor, uint64_t first_row, uint32_t row_count,
                                             uint32_t first_column, uint32_t column_count, uint32_t max_chars);
 
+// Lays out the dates, timestamps and clocks of every later window as format says: 0 ISO, 1 ISO date, 2 US long,
+// 3 US short, 4 EU long, 5 EU short; any other is ISO. A cursor starts at ISO.
+void tablepro_cursor_set_date_format(TpCursor *cursor, uint32_t format);
+
 // Frees a cursor ResultSet.openCursor() returned, once.
 void tablepro_cursor_free(TpCursor *cursor);

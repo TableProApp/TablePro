@@ -32,10 +32,12 @@ public sealed class ResultSetData : IGridData
 
         public bool KeepsLineBreaks { get; set; }
 
+        public GridDateFormat DateFormat { get; set; }
+
         public void Read(int firstRow, int rowCount, int firstColumn, int columnCount, int maxCharacters, CellBlock block)
         {
             var keeps = KeepsLineBreaks;
-            var window = _cursor.Fetch(firstRow, rowCount, firstColumn, columnCount, maxCharacters, keeps);
+            var window = _cursor.Fetch(firstRow, rowCount, firstColumn, columnCount, maxCharacters, keeps, DateFormat);
             block.Reset(firstRow, window.RowCount, firstColumn, window.ColumnCount, maxCharacters, keeps);
             var characters = 0;
             for (var column = 0; column < window.ColumnCount; column++)

@@ -4592,6 +4592,63 @@ New fingerprint: {2}</value>
   <data name="GridFontSizeBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Grid font size</value>
   </data>
+  <data name="GridRowHeightCard.Header" xml:space="preserve">
+    <value>Row height</value>
+  </data>
+  <data name="GridRowHeightCard.Description" xml:space="preserve">
+    <value>How tall each row of every grid is, at the grid's font size</value>
+  </data>
+  <data name="GridRowHeightBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Row height</value>
+  </data>
+  <data name="GridRowHeightCompact.Content" xml:space="preserve">
+    <value>Compact</value>
+  </data>
+  <data name="GridRowHeightNormal.Content" xml:space="preserve">
+    <value>Normal</value>
+  </data>
+  <data name="GridRowHeightComfortable.Content" xml:space="preserve">
+    <value>Comfortable</value>
+  </data>
+  <data name="GridRowHeightSpacious.Content" xml:space="preserve">
+    <value>Spacious</value>
+  </data>
+  <data name="GridAlternateRowsCard.Header" xml:space="preserve">
+    <value>Alternate row backgrounds</value>
+  </data>
+  <data name="GridAlternateRowsCard.Description" xml:space="preserve">
+    <value>Every other row of a grid takes a light shade</value>
+  </data>
+  <data name="GridAlternateRowsSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Alternate row backgrounds</value>
+  </data>
+  <data name="GridDateFormatCard.Header" xml:space="preserve">
+    <value>Date format</value>
+  </data>
+  <data name="GridDateFormatCard.Description" xml:space="preserve">
+    <value>How grids show dates and times. Copying and editing use ISO 8601.</value>
+  </data>
+  <data name="GridDateFormatBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Date format</value>
+  </data>
+  <data name="GridDateFormatIso.Content" xml:space="preserve">
+    <value>ISO 8601 (2024-12-31 23:59:59)</value>
+  </data>
+  <data name="GridDateFormatIsoDate.Content" xml:space="preserve">
+    <value>ISO date (2024-12-31)</value>
+  </data>
+  <data name="GridDateFormatUsLong.Content" xml:space="preserve">
+    <value>US long (12/31/2024 11:59:59 PM)</value>
+  </data>
+  <data name="GridDateFormatUsShort.Content" xml:space="preserve">
+    <value>US short (12/31/2024)</value>
+  </data>
+  <data name="GridDateFormatEuLong.Content" xml:space="preserve">
+    <value>EU long (31/12/2024 23:59:59)</value>
+  </data>
+  <data name="GridDateFormatEuShort.Content" xml:space="preserve">
+    <value>EU short (31/12/2024)</value>
+  </data>
   <data name="NullDisplayCard.Header" xml:space="preserve">
     <value>NULL display</value>
   </data>

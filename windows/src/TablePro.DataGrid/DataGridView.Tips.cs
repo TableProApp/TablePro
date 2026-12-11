@@ -109,8 +109,9 @@ public sealed partial class DataGridView
             return ShownText(cell);
         }
         using var reader = _data!.OpenReader();
-        // A wrapped cell's tip breaks its lines where the cell does.
+        // A wrapped cell's tip breaks its lines where the cell does, and a date reads as the cell shows it.
         reader.KeepsLineBreaks = _wrapsText;
+        reader.DateFormat = _dateFormat;
         var block = new CellBlock();
         reader.Read(row, 1, column, 1, TipCharacters, block);
         // A cut value's text ends in the block's own ellipsis already.

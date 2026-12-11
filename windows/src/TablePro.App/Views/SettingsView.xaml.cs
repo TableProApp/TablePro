@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using TablePro.App.Model;
 using TablePro.App.Services;
+using TablePro.DataGrid.Model;
 using TablePro.Editor;
 using TablePro.Editor.Model;
 using TablePro.Interop;
@@ -146,6 +147,9 @@ public sealed partial class SettingsView : UserControl
         GridFontSizeBox.Value = settings.GridFontSize;
         NullDisplayBox.Text = settings.NullDisplay;
         GridWrapSwitch.IsOn = settings.GridWrapText;
+        SelectTag(GridRowHeightBox, settings.GridRowHeight.ToString());
+        GridAlternateRowsSwitch.IsOn = settings.GridAlternateRows;
+        SelectTag(GridDateFormatBox, settings.GridDateFormat.ToString());
         FillChoices(HistoryRetentionBox, AppSettings.HistoryRetentionChoices, settings.HistoryRetentionDays, RetentionLabel);
         FillChoices(HistoryMaxBox, AppSettings.HistoryMaxEntriesChoices, settings.HistoryMaxEntries, MaxEntriesLabel);
         NotifySwitch.IsOn = settings.NotifyLongWork;
@@ -445,6 +449,36 @@ public sealed partial class SettingsView : UserControl
             _workbench.UpdateSettings(settings => settings with { GridWrapText = wrap });
         }
     }
+
+    private void OnGridRowHeightChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loading && GridRowHeightBox.SelectedItem is ComboBoxItem { Tag: string tag })
+        {
+            var height = Enum.Parse<GridRowHeight>(tag);
+            _workbench.UpdateSettings(settings => settings with { GridRowHeight = height });
+        }
+    }
+
+    private void OnGridAlternateRowsToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_loading)
+        {
+            var stripes = GridAlternateRowsSwitch.IsOn;
+            _workbench.UpdateSettings(settings => settings with { GridAlternateRows = stripes });
+        }
+    }
+
+    private void OnGridDateFormatChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loading && GridDateFormatBox.SelectedItem is ComboBoxItem { Tag: string tag })
+        {
+            var format = Enum.Parse<GridDateFormat>(tag);
+            _workbench.UpdateSettings(settings => settings with { GridDateFormat = format });
+        }
+    }
+
+    private static void SelectTag(ComboBox box, string tag) =>
+        box.SelectedItem = box.Items.OfType<ComboBoxItem>().First(item => item.Tag is string held && held == tag);
 
     private void OnHistoryRetentionChanged(object sender, SelectionChangedEventArgs e)
     {

@@ -4,7 +4,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::null;
 use std::slice;
 
-use crate::results::Cursor;
+use crate::results::{Cursor, GridDateFormat};
 use crate::syntax;
 
 /// One window of a result set, valid until the cursor's next fetch or
@@ -108,6 +108,25 @@ pub unsafe extern "C" fn tablepro_cursor_fetch_lines(
             .map_or(null(), |window| window as *const TpWindow)
     }));
     fetched.unwrap_or(null())
+}
+
+/// Lays out the dates, timestamps and clocks of every later window from
+/// `cursor` as `format` says, a `GridDateFormat` number: 0 ISO, 1 ISO
+/// date, 2 US long, 3 US short, 4 EU long, 5 EU short; any other is ISO.
+/// A cell's kind and `raw` stay as they were. A cursor starts at ISO.
+///
+/// # Safety
+///
+/// `cursor` is null or a cursor `ResultSet::open_cursor` returned and no
+/// one freed, used by one thread at a time.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tablepro_cursor_set_date_format(cursor: *mut TpCursor, format: u32) {
+    // SAFETY: the caller passes null or a live cursor no other thread uses.
+    if let Some(cursor) = unsafe { cursor.as_mut() } {
+        cursor
+            .cursor
+            .set_date_format(GridDateFormat::from_number(format).into());
+    }
 }
 
 /// # Safety
@@ -241,9 +260,12 @@ pub unsafe extern "C" fn tablepro_script_statements(
 mod tests {
     use std::mem::{align_of, offset_of, size_of};
 
-    use super::{TpCursor, TpWindow, tablepro_cursor_fetch, tablepro_cursor_fetch_lines, tablepro_cursor_free};
+    use super::{
+        TpCursor, TpWindow, tablepro_cursor_fetch, tablepro_cursor_fetch_lines, tablepro_cursor_free,
+        tablepro_cursor_set_date_format,
+    };
 
-    // Pins the three cursor signatures the hand-written header declares. A changed argument or return type stops this
+    // Pins the four cursor signatures the hand-written header declares. A changed argument or return type stops this
     // compiling, which is the cue to update apple/Packages/TableProFFI/CHeaders/window_abi.h in step.
     #[test]
     fn the_cursor_functions_keep_the_signatures_the_hand_written_header_declares() {
@@ -251,8 +273,9 @@ mod tests {
             tablepro_cursor_fetch;
         let lines: unsafe extern "C" fn(*mut TpCursor, u64, u32, u32, u32, u32) -> *const TpWindow =
             tablepro_cursor_fetch_lines;
+        let dates: unsafe extern "C" fn(*mut TpCursor, u32) = tablepro_cursor_set_date_format;
         let free: unsafe extern "C" fn(*mut TpCursor) = tablepro_cursor_free;
-        let _ = (fetch, lines, free);
+        let _ = (fetch, lines, dates, free);
     }
 
     // Pins the C layout that apple/Packages/TableProFFI/CHeaders/window_abi.h declares by hand. A field reordered,

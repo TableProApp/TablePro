@@ -1,3 +1,5 @@
+using TablePro.Interop;
+
 namespace TablePro.DataGrid.Model;
 
 // What the grid shows. RowCount may grow while rows arrive; the owner calls the grid's RowsChanged when it does.
@@ -19,6 +21,13 @@ public interface IGridReader : IDisposable
     bool KeepsLineBreaks
     {
         get => false;
+        set { }
+    }
+
+    // How dates, timestamps and clocks read; a reader of text that holds no typed date ignores it.
+    GridDateFormat DateFormat
+    {
+        get => GridDateFormat.Iso;
         set { }
     }
 

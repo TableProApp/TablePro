@@ -67,6 +67,14 @@ public sealed partial class ResultsPane
         _findBar.NextRequested += (_, back) => StepFind(!back);
         _findBar.CloseRequested += (_, _) => CloseFind(refocus: true);
         ResultGrid.KeyDown += OnGridFindKeyDown;
+        // A match is the text the grid shows, so dates laid out another way are searched again.
+        ResultGrid.DateFormatChanged += (_, _) =>
+        {
+            if (_findBar.IsOpen && _findBar.Query.Length > 0)
+            {
+                QueueSearch(moving: false, invalidates: true);
+            }
+        };
     }
 
     // Ctrl+F, or the keys a preset gave Find, with the grid focused; Edit > Find while the grid had focus last.
@@ -326,7 +334,8 @@ public sealed partial class ResultsPane
         GridFind found;
         try
         {
-            found = await set.FindAsync(query, tints.ShownColumns(), tints.Overlay(), searching.Token)
+            found = await set.FindAsync(
+                    query, tints.ShownColumns(), tints.Overlay(), ResultGrid.DateFormat, searching.Token)
                 .ConfigureAwait(true);
         }
         catch (OperationCanceledException)

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using TablePro.Interop;
 
 namespace TablePro.DataGrid.Model;
 
@@ -153,6 +154,13 @@ public sealed class EditedGridData : IGridData
         {
             get => inner.KeepsLineBreaks;
             set => inner.KeepsLineBreaks = value;
+        }
+
+        // A pending value shows as typed; only the data's own dates take the layout.
+        public GridDateFormat DateFormat
+        {
+            get => inner.DateFormat;
+            set => inner.DateFormat = value;
         }
 
         // The data's rows come from its own reader into scratch blocks; new rows are never asked of the data.

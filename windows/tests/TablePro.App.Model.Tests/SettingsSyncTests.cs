@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using TablePro.DataGrid.Model;
 using TablePro.Interop;
 
 namespace TablePro.App.Model.Tests;
@@ -259,6 +260,33 @@ public sealed class SettingsSyncTests : IDisposable
         Assert.Equal(
             ["general"],
             SettingsCatalog.Changed(new AppSettings(), new AppSettings { ScriptErrorPolicy = ScriptErrorPolicy.Continue }));
+    }
+
+    // As the Mac's dataGrid holds rowHeight, dateFormat and showAlternateRows (core ADR 0091).
+    [Fact]
+    public async Task TheGridsRowHeightDateFormatAndStripesSyncWithTheDataGridByName()
+    {
+        _app.Settings = new AppSettings { GridRowHeight = GridRowHeight.Compact, GridDateFormat = GridDateFormat.UsLong };
+        var host = Host();
+
+        var sent = Doc(await host.CategoriesAsync(), "dataGrid");
+        await host.ApplyAsync(
+            "dataGrid", """{"gridRowHeight":"Spacious","gridDateFormat":"EuShort","gridAlternateRows":false}""");
+        var pulled = _app.Settings;
+        await host.ApplyAsync("dataGrid", """{"gridRowHeight":"Huge","gridDateFormat":"Julian"}""");
+
+        Assert.Equal("Compact", (string?)sent["gridRowHeight"]);
+        Assert.Equal("UsLong", (string?)sent["gridDateFormat"]);
+        Assert.Equal(true, (bool?)sent["gridAlternateRows"]);
+        Assert.Equal(
+            (GridRowHeight.Spacious, GridDateFormat.EuShort, false),
+            (pulled.GridRowHeight, pulled.GridDateFormat, pulled.GridAlternateRows));
+        Assert.Equal(GridRowHeight.Spacious, _app.Settings.GridRowHeight);
+        Assert.Equal(GridDateFormat.EuShort, _app.Settings.GridDateFormat);
+        Assert.True(_app.Settings.GridAlternateRows);
+        Assert.Equal(
+            ["dataGrid"],
+            SettingsCatalog.Changed(new AppSettings(), new AppSettings { GridAlternateRows = false }));
     }
 
     [Fact]

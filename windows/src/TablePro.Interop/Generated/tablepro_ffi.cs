@@ -5204,7 +5204,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_tablepro_ffi_fn_method_resultset_find(ulong @ptr,RustBuffer @query,RustBuffer @columns,RustBuffer @overlay,RustBuffer @cancel
+     ulong uniffi_tablepro_ffi_fn_method_resultset_find(ulong @ptr,RustBuffer @query,RustBuffer @columns,RustBuffer @overlay,RustBuffer @dateFormat,RustBuffer @cancel
     );
 
     #if NET8_0_OR_GREATER
@@ -17175,8 +17175,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_resultset_find();
-            if (checksum != 46866) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_resultset_find` checksum `46866`, library returned `{checksum}`");
+            if (checksum != 48891) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_resultset_find` checksum `48891`, library returned `{checksum}`");
             }
         }
         {
@@ -27784,7 +27784,7 @@ internal interface IResultSet {
     /// <exception cref="CoreException"></exception>
     Task<ShareSummary> ShareSummary(uint @visibleColumns, uint @maxRows, ShareColumnChoice[] @columns);
     /// <exception cref="CoreException"></exception>
-    Task<GridFind> Find(string @query, uint[] @columns, GridOverlay @overlay, CancelToken? @cancel);
+    Task<GridFind> Find(string @query, uint[] @columns, GridOverlay @overlay, GridDateFormat @dateFormat, CancelToken? @cancel);
     /// <summary>
     /// Copy `rows` under `columns` (result-column indices, in the order the
     /// grid shows them) in a dialect-free format.
@@ -27984,11 +27984,11 @@ internal class ResultSet : IResultSet, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task<GridFind> Find(string @query, uint[] @columns, GridOverlay @overlay, CancelToken? @cancel) {
+    public async Task<GridFind> Find(string @query, uint[] @columns, GridOverlay @overlay, GridDateFormat @dateFormat, CancelToken? @cancel) {
     return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
-            return _UniFFILib.uniffi_tablepro_ffi_fn_method_resultset_find(thisPtr, FfiConverterString.INSTANCE.Lower(@query), FfiConverterSequenceUInt32.INSTANCE.Lower(@columns), FfiConverterTypeGridOverlay.INSTANCE.Lower(@overlay), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_resultset_find(thisPtr, FfiConverterString.INSTANCE.Lower(@query), FfiConverterSequenceUInt32.INSTANCE.Lower(@columns), FfiConverterTypeGridOverlay.INSTANCE.Lower(@overlay), FfiConverterTypeGridDateFormat.INSTANCE.Lower(@dateFormat), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_u64(future, continuation, data),
@@ -48398,6 +48398,77 @@ class FfiConverterTypeGridCopyFormat: FfiConverterRustBuffer<GridCopyFormat> {
             case GridCopyFormat.Markdown: stream.WriteInt(7); break;
             case GridCopyFormat.TextTable: stream.WriteInt(8); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeGridCopyFormat.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+/// <summary>
+/// How a grid lays out a date, a timestamp or a clock: the core's
+/// `grid::DateFormat`. `tablepro_cursor_set_date_format` takes the
+/// number, so never renumber one.
+/// </summary>
+internal enum GridDateFormat: byte {
+    /// <summary>
+    /// `2024-12-31 23:59:59`, the core's own text.
+    /// </summary>
+    Iso = 0,
+    /// <summary>
+    /// `2024-12-31`.
+    /// </summary>
+    IsoDate = 1,
+    /// <summary>
+    /// `12/31/2024 11:59:59 PM`.
+    /// </summary>
+    UsLong = 2,
+    /// <summary>
+    /// `12/31/2024`.
+    /// </summary>
+    UsShort = 3,
+    /// <summary>
+    /// `31/12/2024 23:59:59`.
+    /// </summary>
+    EuLong = 4,
+    /// <summary>
+    /// `31/12/2024`.
+    /// </summary>
+    EuShort = 5
+}
+
+class FfiConverterTypeGridDateFormat: FfiConverterRustBuffer<GridDateFormat> {
+    public static FfiConverterTypeGridDateFormat INSTANCE = new FfiConverterTypeGridDateFormat();
+
+    public override GridDateFormat Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return GridDateFormat.Iso;
+            case 2: return GridDateFormat.IsoDate;
+            case 3: return GridDateFormat.UsLong;
+            case 4: return GridDateFormat.UsShort;
+            case 5: return GridDateFormat.EuLong;
+            case 6: return GridDateFormat.EuShort;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeGridDateFormat.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(GridDateFormat value) {
+        return 4;
+    }
+
+    public override void Write(GridDateFormat value, BigEndianStream stream) {
+        switch (value) {
+            case GridDateFormat.Iso: stream.WriteInt(1); break;
+            case GridDateFormat.IsoDate: stream.WriteInt(2); break;
+            case GridDateFormat.UsLong: stream.WriteInt(3); break;
+            case GridDateFormat.UsShort: stream.WriteInt(4); break;
+            case GridDateFormat.EuLong: stream.WriteInt(5); break;
+            case GridDateFormat.EuShort: stream.WriteInt(6); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeGridDateFormat.Write()", value));
         }
     }
 }

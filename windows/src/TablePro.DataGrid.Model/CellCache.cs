@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using TablePro.Interop;
 
 namespace TablePro.DataGrid.Model;
 
@@ -39,6 +40,21 @@ public sealed class CellCache : IDisposable
                 return;
             }
             _reader.KeepsLineBreaks = value;
+            Clear();
+        }
+    }
+
+    // A block read in one layout of dates cannot serve another, so a change drops every block.
+    public GridDateFormat DateFormat
+    {
+        get => _reader.DateFormat;
+        set
+        {
+            if (_reader.DateFormat == value)
+            {
+                return;
+            }
+            _reader.DateFormat = value;
             Clear();
         }
     }

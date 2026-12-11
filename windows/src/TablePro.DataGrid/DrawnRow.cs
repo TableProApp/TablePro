@@ -72,6 +72,8 @@ internal sealed unsafe partial class DrawnRow : Microsoft.UI.Xaml.Controls.Grid
     // A wash covers the selection box beneath the row, so the row draws the selection's tint and follows it.
     public bool IsWashed => _washed;
 
+    public bool IsStriped { get; private set; }
+
     public void SetRow(int row)
     {
         if (row != Row)
@@ -216,6 +218,14 @@ internal sealed unsafe partial class DrawnRow : Microsoft.UI.Xaml.Controls.Grid
         var selection = _grid.SelectionRange;
         var rowSelected = Row >= selection.FirstRow && Row <= selection.LastRow;
         var tinted = _washed && _grid.SelectionBoxShown;
+        // The second row and every other after it, as macOS stripes them.
+        var stripe = _grid.AlternatesRows && Row % 2 == 1 ? painter.StripeBrush : null;
+        if (stripe != null)
+        {
+            var band = new D2D_RECT_F(0, 0, (float)width, rowHeight);
+            context->FillRectangle(&band, stripe);
+        }
+        IsStriped = stripe != null;
         if (_frozen)
         {
             DrawRowNumber(context, painter, rowHeight, lineBox, mark,

@@ -47,6 +47,20 @@ namespace TablePro.Interop.Native
         internal static extern TpWindow* tablepro_cursor_fetch_lines(TpCursor* cursor, ulong first_row, uint row_count, uint first_column, uint column_count, uint max_chars);
 
         /// <summary>
+        ///  Lays out the dates, timestamps and clocks of every later window from
+        ///  `cursor` as `format` says, a `GridDateFormat` number: 0 ISO, 1 ISO
+        ///  date, 2 US long, 3 US short, 4 EU long, 5 EU short; any other is ISO.
+        ///  A cell's kind and `raw` stay as they were. A cursor starts at ISO.
+        ///
+        ///  # Safety
+        ///
+        ///  `cursor` is null or a cursor `ResultSet::open_cursor` returned and no
+        ///  one freed, used by one thread at a time.
+        /// </summary>
+        [DllImport(__DllName, EntryPoint = "tablepro_cursor_set_date_format", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern void tablepro_cursor_set_date_format(TpCursor* cursor, uint format);
+
+        /// <summary>
         ///  # Safety
         ///
         ///  `cursor` is null or a cursor `ResultSet::open_cursor` returned, freed

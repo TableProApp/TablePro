@@ -49,9 +49,13 @@ const EDITOR: &[Field] = &[
     option("vimMode", BOOL),
 ];
 
+// The row height, date format and stripes the Mac's dataGrid holds as rowHeight, dateFormat and showAlternateRows.
 const DATA_GRID: &[Field] = &[
     option("nullDisplay", TEXT),
     option("gridWrapText", BOOL),
+    option("gridRowHeight", TEXT),
+    option("gridDateFormat", TEXT),
+    option("gridAlternateRows", BOOL),
     option("pageSize", INTEGER),
     option("rowLimit", INTEGER),
     option("countRowsIfEstimateLessThan", INTEGER),

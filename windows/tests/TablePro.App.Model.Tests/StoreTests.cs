@@ -1,3 +1,6 @@
+using TablePro.DataGrid.Model;
+using TablePro.Interop;
+
 namespace TablePro.App.Model.Tests;
 
 public sealed class StoreTests : IDisposable
@@ -206,6 +209,37 @@ public sealed class StoreTests : IDisposable
         Assert.False(older.GridWrapText);
         Assert.True(store.Load().GridWrapText);
         Assert.False(store.Load().WordWrap);
+    }
+
+    [Fact]
+    public void TheGridsRowHeightDateFormatAndStripesStartAsMacOSStartsThemAndComeBackAsSaved()
+    {
+        var path = File("settings.json");
+        var store = new SettingsStore(path);
+        var fresh = new AppSettings();
+
+        store.Save(fresh with
+        {
+            GridRowHeight = GridRowHeight.Spacious,
+            GridDateFormat = GridDateFormat.EuShort,
+            GridAlternateRows = false,
+        });
+        var saved = store.Load();
+        var written = System.IO.File.ReadAllText(path);
+        System.IO.File.WriteAllText(path, """{ "gridRowHeight": 9, "gridDateFormat": 42 }""");
+        var unknown = store.Load();
+
+        Assert.Equal(
+            (GridRowHeight.Normal, GridDateFormat.Iso, true),
+            (fresh.GridRowHeight, fresh.GridDateFormat, fresh.GridAlternateRows));
+        Assert.Equal(
+            (GridRowHeight.Spacious, GridDateFormat.EuShort, false),
+            (saved.GridRowHeight, saved.GridDateFormat, saved.GridAlternateRows));
+        Assert.Contains("\"gridRowHeight\": \"Spacious\"", written, StringComparison.Ordinal);
+        Assert.Contains("\"gridDateFormat\": \"EuShort\"", written, StringComparison.Ordinal);
+        Assert.Equal(
+            (GridRowHeight.Normal, GridDateFormat.Iso, true),
+            (unknown.GridRowHeight, unknown.GridDateFormat, unknown.GridAlternateRows));
     }
 
     [Fact]

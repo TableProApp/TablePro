@@ -141,7 +141,7 @@ public sealed partial class DataGridView
             }
         }
         _cache?.Dispose();
-        _cache = new CellCache(_data.OpenReader()) { KeepsLineBreaks = _wrapsText };
+        _cache = NewCache(_data);
         var count = _data.RowCount;
         // An edit may change any row's lines, so every wrapped row measures again around the first row in view.
         (int Row, double Part)? anchor = _heights is null ? null : FirstRowAnchor();
@@ -397,6 +397,12 @@ public sealed partial class DataGridView
         Canvas.SetTop(_editor, RowTop(edit.Row) - _originY);
         _editor.Width = _columns.Width(edit.Column);
         _editor.TextWrapping = _heights is null ? TextWrapping.NoWrap : TextWrapping.Wrap;
+        // A TextBox is as tall as a Normal row; a shorter or taller one moves its text by half the difference.
+        var theme = Application.Current.Resources.TryGetValue("TextControlThemePadding", out var padding)
+            && padding is Thickness thickness ? thickness : new Thickness(10, 5, 6, 6);
+        var shift = (_rowHeight - _headerHeight) / 2;
+        _editor.Padding = new Thickness(
+            theme.Left, Math.Max(0, theme.Top + shift), theme.Right, Math.Max(0, theme.Bottom + shift));
         if (_heights is not null)
         {
             // Over a wrapped cell the box wraps too and covers the row, however many lines the row shows.

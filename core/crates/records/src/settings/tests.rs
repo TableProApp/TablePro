@@ -131,6 +131,29 @@ fn the_windows_keyboard_goes_whole_and_its_ai_destination_waits_for_approval() {
     }
 }
 
+// 0091: the grid's row height, date format and stripes sync with its data grid, as the Mac's do.
+#[test]
+fn the_windows_data_grid_syncs_its_row_height_date_format_and_stripes() {
+    use crate::schema::{Class, Type};
+
+    let registry = registry(Kind::WindowsSettings).expect("the Windows registry");
+    let grid = registry.category("dataGrid").expect("dataGrid");
+    let ty = |key: &str| {
+        grid.document
+            .options()
+            .iter()
+            .find(|option| option.key == key)
+            .map(|option| (option.ty, option.class))
+            .expect("an option")
+    };
+
+    assert_eq!(grid.merge, Merge::ByOption);
+    for key in ["gridRowHeight", "gridDateFormat"] {
+        assert_eq!(ty(key), (Type::Text, Class::Inert), "{key}");
+    }
+    assert_eq!(ty("gridAlternateRows"), (Type::Boolean, Class::Inert));
+}
+
 #[test]
 fn the_other_platforms_name_no_category_yet() {
     for kind in [Kind::IosSettings, Kind::LinuxSettings] {

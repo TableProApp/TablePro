@@ -72,6 +72,7 @@ internal sealed unsafe class CellPainter : IDisposable
     private readonly ID2D1SolidColorBrush*[] _highlightFills = new ID2D1SolidColorBrush*[7];
     private ID2D1SolidColorBrush* _findMatchBrush;
     private ID2D1SolidColorBrush* _findCurrentBrush;
+    private ID2D1SolidColorBrush* _stripeBrush;
     private int _brushGeneration = -1;
     private GridColors _colors;
     private string _defaultText = string.Empty;
@@ -195,6 +196,7 @@ internal sealed unsafe class CellPainter : IDisposable
         }
         _findMatchBrush = Brush(context, _colors.FindMatch);
         _findCurrentBrush = Brush(context, _colors.FindCurrent);
+        _stripeBrush = Brush(context, _colors.Stripe);
         _brushGeneration = _device.Generation;
         Version++;
     }
@@ -244,6 +246,9 @@ internal sealed unsafe class CellPainter : IDisposable
     };
 
     public ID2D1Brush* DividerBrush => (ID2D1Brush*)_dividerBrush;
+
+    // The wash of every other row, or null in high contrast, where the system's colors stand alone.
+    public ID2D1Brush* StripeBrush => _colors.HighContrast ? null : (ID2D1Brush*)_stripeBrush;
 
     public ID2D1Brush* FrozenEdgeBrush => (ID2D1Brush*)_frozenEdgeBrush;
 
@@ -793,6 +798,7 @@ internal sealed unsafe class CellPainter : IDisposable
         }
         NativeCom.Release(ref _findMatchBrush);
         NativeCom.Release(ref _findCurrentBrush);
+        NativeCom.Release(ref _stripeBrush);
     }
 
     private void ReleaseFormats()
