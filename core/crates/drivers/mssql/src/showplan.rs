@@ -63,19 +63,15 @@ impl Showplan {
 
     // An actual plan also carries the statement's own results, which can be plan XML read from the plan cache, so
     // the server's plan column wins; a set named otherwise counts only when none carries that name.
-    pub(crate) fn documents(self, sets: &[PlanSet]) -> Result<Vec<String>, DriverError> {
+    pub(crate) fn documents(sets: &[PlanSet]) -> Result<Vec<String>, DriverError> {
         let candidates: Vec<&PlanSet> = sets
             .iter()
             .filter(|set| set.single_column && set.rows.iter().any(|row| row.starts_with(DOCUMENT_START)))
             .collect();
-        let named: Vec<&PlanSet> = candidates
-            .iter()
-            .copied()
-            .filter(|set| set.column.eq_ignore_ascii_case(PLAN_COLUMN))
-            .collect();
-        let chosen = match self {
-            Self::Actual if !named.is_empty() => named,
-            _ => candidates,
+        let named: Vec<&PlanSet> = candidates.iter().copied().filter(|set| set.named()).collect();
+        let chosen = match named.is_empty() {
+            true => candidates,
+            false => named,
         };
         let documents: Vec<String> = chosen
             .into_iter()
@@ -100,6 +96,12 @@ pub(crate) struct PlanSet {
     pub(crate) rows: Vec<String>,
 }
 
+impl PlanSet {
+    fn named(&self) -> bool {
+        self.single_column && self.column.eq_ignore_ascii_case(PLAN_COLUMN)
+    }
+}
+
 // What the planned batch sends, kept for the plan rather than shown. Only plan documents are kept, up to the run's
 // byte limit, the one that crosses it whole; the default keeps nothing. The rest is read and dropped, so the batch ends.
 #[derive(Debug, Default)]
@@ -108,16 +110,28 @@ pub(crate) struct PlanCollector {
     budget: u64,
     kept: u64,
     pub(crate) dropped: u64,
+    named_seen: bool,
 }
 
 impl PlanCollector {
     pub(crate) fn new(limit: ByteLimit) -> Self {
         Self {
-            sets: Vec::new(),
             budget: limit.get(),
-            kept: 0,
-            dropped: 0,
+            ..Self::default()
         }
+    }
+
+    // Once the server's own plan column shows, XML the statement read is no plan of it, so it gives its bytes back.
+    fn start_set(&mut self, set: PlanSet) {
+        if set.named() && !self.named_seen {
+            self.named_seen = true;
+            self.kept = 0;
+            self.dropped = 0;
+            for other in &mut self.sets {
+                other.rows = Vec::new();
+            }
+        }
+        self.sets.push(set);
     }
 }
 
@@ -125,13 +139,18 @@ impl PlanCollector {
 impl ResultSink for PlanCollector {
     async fn accept(&mut self, event: ResultEvent) -> SinkFlow {
         match event {
-            ResultEvent::ResultSetStarted { columns } => self.sets.push(PlanSet {
+            ResultEvent::ResultSetStarted { columns } => self.start_set(PlanSet {
                 column: columns.first().map(|column| column.name.clone()).unwrap_or_default(),
                 single_column: columns.len() == 1,
                 rows: Vec::new(),
             }),
             ResultEvent::Rows(batch) => {
-                let Some(set) = self.sets.last_mut() else {
+                let named_seen = self.named_seen;
+                let Some(set) = self
+                    .sets
+                    .last_mut()
+                    .filter(|set| set.single_column && (set.named() || !named_seen))
+                else {
                     return SinkFlow::Continue;
                 };
                 for row in batch.rows() {
@@ -226,11 +245,12 @@ mod tests {
             set(PLAN_COLUMN, &["<ShowPlanXML ran/>"]),
         ];
 
+        assert_eq!(Showplan::documents(&sets), Ok(vec!["<ShowPlanXML ran/>".to_owned()]));
         assert_eq!(
-            Showplan::Actual.documents(&sets),
-            Ok(vec!["<ShowPlanXML ran/>".to_owned()])
+            Showplan::documents(&sets[..1]),
+            Ok(vec!["<ShowPlanXML cached/>".to_owned()]),
+            "a set named otherwise stands in when the server names none"
         );
-        assert_eq!(Showplan::Estimated.documents(&sets).map(|found| found.len()), Ok(2));
     }
 
     #[test]
@@ -242,7 +262,7 @@ mod tests {
         let sets = [wide, set("x", &["SELECT 1"])];
 
         assert_eq!(
-            Showplan::Estimated.documents(&sets),
+            Showplan::documents(&sets),
             Err(DriverError::Unsupported {
                 feature: UnsupportedFeature::QueryPlan
             })
@@ -250,7 +270,11 @@ mod tests {
     }
 
     async fn collect(collector: &mut PlanCollector, texts: &[&str]) {
-        let column = ResultColumn::new(PLAN_COLUMN, ColumnType::untyped_text("ntext"));
+        collect_under(collector, PLAN_COLUMN, texts).await;
+    }
+
+    async fn collect_under(collector: &mut PlanCollector, name: &str, texts: &[&str]) {
+        let column = ResultColumn::new(name, ColumnType::untyped_text("ntext"));
         let started = ResultEvent::ResultSetStarted {
             columns: Arc::from([column]),
         };
@@ -274,6 +298,22 @@ mod tests {
         assert_eq!(kept, [0, 2, 0], "the document that crosses the limit is kept whole");
         assert_eq!(collector.dropped, 1);
         assert!(discard.sets.iter().all(|set| set.rows.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn plan_xml_the_statement_read_gives_its_bytes_back_to_the_servers_plan() {
+        let mut collector = PlanCollector::new(ByteLimit::new(30).expect("a limit"));
+        collect_under(&mut collector, "query_plan", &["<ShowPlanXML cached and long/>"]).await;
+        collect_under(&mut collector, "query_plan", &["<ShowPlanXML cached again/>"]).await;
+        collect(&mut collector, &["<ShowPlanXML ran/>"]).await;
+        collect_under(&mut collector, "query_plan", &["<ShowPlanXML cached later/>"]).await;
+
+        assert_eq!(collector.dropped, 0);
+        assert_eq!(
+            Showplan::documents(&collector.sets),
+            Ok(vec!["<ShowPlanXML ran/>".to_owned()])
+        );
+        assert!(collector.sets[3].rows.is_empty());
     }
 
     #[derive(Default)]

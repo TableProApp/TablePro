@@ -95,6 +95,9 @@ public sealed record PaletteItem
     // SQL for a query, the connection id for a connection row, else null.
     public string? Payload { get; init; }
 
+    // A History row holds only its statement's head, so it opens by reading this run whole.
+    public long? HistoryId { get; init; }
+
     public IReadOnlyList<int> MatchedIndices { get; init; } = [];
 
     // Boosts a row whose tab is already open, as QuickSwitcherRanking.openTabBoost.

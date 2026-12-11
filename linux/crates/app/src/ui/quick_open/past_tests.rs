@@ -180,7 +180,7 @@ fn an_empty_list_stays_loading_until_the_history_reply_arrives() {
         vec![Candidate::PastQuery {
             id: 1,
             name: "SELECT 42".into(),
-            sql: Arc::from("SELECT 42"),
+            head: Arc::from("SELECT 42"),
         }],
     );
     assert_eq!(widgets.stack.visible_child_name().as_deref(), Some("list"));

@@ -17,7 +17,7 @@ The command palette ranked its rows with a C# port of the macOS quick switcher a
 
 - The palette lists what the core's `PastQueriesAsync` gives for the front connection and every connection of the shown project, the whole library with none: statements typed into an editor or Explain that ran without an error, one row per statement and connection, newest first, at most 200. They rank as History, under Recent queries, and the Queries scope shows them.
 - A row shows the statement's first line. Its subtitle is the database it ran in for the front connection, and the connection and database ("Shop / sales") for another. A word past the first line still finds it.
-- Committing a row of the front connection opens a new query tab with the statement, in the database it ran in where the engine has several. Another connection's row opens there, connecting it first; the person picked it, so the link's question is not asked. A second window hands it to the main window, as a link does.
+- A row holds the statement's first 4,096 characters, which the search reads; committing it reads the whole statement (`QueryHistory.GetStatementAsync`), and one that left the history since says so. Committing a row of the front connection opens a new query tab with the statement, in the database it ran in where the engine has several. Another connection's row opens there, connecting it first; the person picked it, so the link's question is not asked. A second window hands it to the main window, as a link does.
 
 ### SQL Server's plans
 

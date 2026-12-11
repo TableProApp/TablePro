@@ -2321,6 +2321,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -4125,6 +4127,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_queryhistorystore_set_pinned(ulong @ptr,long @id,sbyte @pinned
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_queryhistorystore_statement(ulong @ptr,long @id
     );
 
     #if NET8_0_OR_GREATER
@@ -11703,6 +11716,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_queryhistorystore_statement(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_queryhistorystore_delete_entries(
     );
 
@@ -16937,6 +16961,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_queryhistorystore_set_pinned();
             if (checksum != 35139) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_queryhistorystore_set_pinned` checksum `35139`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_queryhistorystore_statement();
+            if (checksum != 56086) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_queryhistorystore_statement` checksum `56086`, library returned `{checksum}`");
             }
         }
         {
@@ -27363,6 +27393,8 @@ internal interface IQueryHistoryStore {
     /// <exception cref="CoreException"></exception>
     Task SetPinned(long @id, bool @pinned);
     /// <exception cref="CoreException"></exception>
+    Task<string?> Statement(long @id);
+    /// <exception cref="CoreException"></exception>
     Task<ulong> DeleteEntries(string[] @recordIds);
     /// <exception cref="CoreException"></exception>
     Task<ulong> DeleteForConnection(string @connectionId);
@@ -27685,6 +27717,28 @@ internal class QueryHistoryStore : IQueryHistoryStore, IDisposable {
         },
         // Free
         (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<string?> Statement(long @id) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_queryhistorystore_statement(thisPtr, FfiConverterInt64.INSTANCE.Lower(@id));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterOptionalString.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -39341,7 +39395,7 @@ internal record PastQueryInfo (
     string? Database, 
     long ExecutedAtMs, 
     string Name, 
-    string Sql
+    string Head
 ) {
 }
 
@@ -39357,7 +39411,7 @@ class FfiConverterTypePastQueryInfo: FfiConverterRustBuffer<PastQueryInfo> {
             Database: FfiConverterOptionalString.INSTANCE.Read(stream),
             ExecutedAtMs: FfiConverterInt64.INSTANCE.Read(stream),
             Name: FfiConverterString.INSTANCE.Read(stream),
-            Sql: FfiConverterString.INSTANCE.Read(stream)
+            Head: FfiConverterString.INSTANCE.Read(stream)
         );
     }
 
@@ -39370,7 +39424,7 @@ class FfiConverterTypePastQueryInfo: FfiConverterRustBuffer<PastQueryInfo> {
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Database)
             + FfiConverterInt64.INSTANCE.AllocationSize(value.ExecutedAtMs)
             + FfiConverterString.INSTANCE.AllocationSize(value.Name)
-            + FfiConverterString.INSTANCE.AllocationSize(value.Sql);
+            + FfiConverterString.INSTANCE.AllocationSize(value.Head);
     }
 
     public override void Write(PastQueryInfo value, BigEndianStream stream) {
@@ -39381,7 +39435,7 @@ class FfiConverterTypePastQueryInfo: FfiConverterRustBuffer<PastQueryInfo> {
             FfiConverterOptionalString.INSTANCE.Write(value.Database, stream);
             FfiConverterInt64.INSTANCE.Write(value.ExecutedAtMs, stream);
             FfiConverterString.INSTANCE.Write(value.Name, stream);
-            FfiConverterString.INSTANCE.Write(value.Sql, stream);
+            FfiConverterString.INSTANCE.Write(value.Head, stream);
     }
 }
 

@@ -108,9 +108,6 @@ public sealed partial class WorkspaceView
             case PaletteItemKind.SavedQuery:
                 NewQueryTab(item.Payload);
                 break;
-            case PaletteItemKind.History when item.Payload is { } sql:
-                OpenQueryIn(sql, item.DatabaseName);
-                break;
             case PaletteItemKind.Database when item.Payload is { } database:
                 PickDatabase(session, database);
                 break;

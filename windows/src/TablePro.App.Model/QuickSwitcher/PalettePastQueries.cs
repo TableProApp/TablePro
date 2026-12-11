@@ -27,8 +27,8 @@ public static class PalettePastQueries
                 Name = past.Name,
                 Kind = PaletteItemKind.History,
                 Subtitle = own ? past.Database ?? string.Empty : place(past.ConnectionName, past.Database),
-                Body = past.Sql,
-                Payload = past.Sql,
+                Body = past.Head,
+                HistoryId = past.Id,
                 DatabaseName = past.Database,
                 Target = own ? null : new PaletteTarget(connection, past.ConnectionName, past.Database, null),
             });

@@ -7288,6 +7288,12 @@ New fingerprint: {2}</value>
   <data name="PaletteSection_History" xml:space="preserve">
     <value>Recent queries</value>
   </data>
+  <data name="PastQueryGoneTitle" xml:space="preserve">
+    <value>Query not found</value>
+  </data>
+  <data name="PastQueryGone" xml:space="preserve">
+    <value>This query is no longer in the query history.</value>
+  </data>
   <data name="PaletteQueryPlace" xml:space="preserve">
     <value>{0} / {1}</value>
     <comment>Where a past query ran: {0} is the connection's name, {1} the database.</comment>

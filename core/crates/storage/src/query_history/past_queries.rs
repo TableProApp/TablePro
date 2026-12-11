@@ -6,16 +6,20 @@ use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use super::{
-    Bind, ENTRY_COLUMNS, Entry, HistoryFilter, HistoryQuery, MAX_PAGE_SIZE, QueryHistory, StatusFilter, bound,
-    filter_clauses,
+    Bind, ENTRY_COLUMNS, Entry, HistoryFilter, HistoryQuery, QueryHistory, StatusFilter, bound, filter_clauses,
 };
 use crate::error::StorageError;
 use crate::unix_time::to_unix;
 
 pub const PAST_QUERY_NAME_CHARS: usize = 120;
+/// What a search reads of a statement, which may be a megabyte of
+/// script; `statement` reads it whole when the person opens it.
+pub const PAST_QUERY_HEAD_CHARS: usize = 4_096;
 
 // One statement run thousands of times in a row would otherwise read a connection's whole history for one row.
 const MOST_RUNS_READ: usize = 5_000;
+// Each run read holds its whole statement until it is cut to its head.
+const RUNS_PER_READ: usize = 50;
 
 // A statement the person ran, as Open Quickly lists it: the newest run of it on its connection. The key is the same
 // for every run of the statement, whitespace around it aside, so the person's recent picks find it again.
@@ -28,7 +32,7 @@ pub struct PastQuery {
     pub database: Option<String>,
     pub executed_at: SystemTime,
     pub name: String,
-    pub query: String,
+    pub head: String,
 }
 
 impl QueryHistory {
@@ -48,13 +52,23 @@ impl QueryHistory {
         Ok(merged)
     }
 
+    /// A past query's whole statement, `None` once it left the history.
+    pub async fn statement(&self, id: i64) -> Result<Option<String>, StorageError> {
+        Ok(self
+            .fetch_by_ids(&[id])
+            .await?
+            .into_iter()
+            .next()
+            .map(|entry| entry.query))
+    }
+
     // Newest first whatever is pinned, so a statement's row is its newest run.
     async fn past_queries_of(&self, connection: Uuid, limit: usize) -> Result<Vec<PastQuery>, StorageError> {
         let mut query = HistoryQuery::from_input("");
         query.connection = Some(connection);
         query.status = StatusFilter::Succeeded;
         query.sources = Some(HistoryFilter::DEFAULT_SOURCES.to_vec());
-        let page = limit.clamp(1, MAX_PAGE_SIZE);
+        let page = RUNS_PER_READ;
         let mut seen = HashSet::new();
         let mut found = Vec::new();
         let mut after = None;
@@ -111,10 +125,10 @@ fn past_query(entry: Entry, seen: &mut HashSet<String>) -> Option<PastQuery> {
         .chars()
         .take(PAST_QUERY_NAME_CHARS)
         .collect();
-    if !seen.insert(statement.to_owned()) {
+    let key = format!("history:{}", hex::encode(Sha256::digest(statement.as_bytes())));
+    if !seen.insert(key.clone()) {
         return None;
     }
-    let key = format!("history:{}", hex::encode(Sha256::digest(statement.as_bytes())));
     Some(PastQuery {
         id: entry.id,
         key,
@@ -123,7 +137,7 @@ fn past_query(entry: Entry, seen: &mut HashSet<String>) -> Option<PastQuery> {
         database: entry.details.database.filter(|database| !database.is_empty()),
         executed_at: entry.executed_at,
         name,
-        query: entry.query,
+        head: statement.chars().take(PAST_QUERY_HEAD_CHARS).collect(),
     })
 }
 

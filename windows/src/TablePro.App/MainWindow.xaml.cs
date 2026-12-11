@@ -2399,8 +2399,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             case PaletteItemKind.Command when e.Item.Action is { } action && _paletteCommands.TryGetValue(action, out var run):
                 run();
                 break;
-            case PaletteItemKind.History when e.Item is { Target: { } target, Payload: { } sql }:
-                _ = OpenPastQueryAsync(target, sql);
+            case PaletteItemKind.History when e.Item.HistoryId is { } id:
+                _ = OpenPastQueryAsync(e.Item, id);
                 break;
             default:
                 Workspace?.CommitPalette(e.Item, e.Intent);
@@ -2408,13 +2408,41 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
     }
 
+    private async Task OpenPastQueryAsync(PaletteItem item, long id)
+    {
+        var shown = item.Target is null ? Workspace : null;
+        string? sql;
+        try
+        {
+            sql = await _workbench.GetHistoryAsync() is { } history ? await history.GetStatementAsync(id) : null;
+        }
+        catch (TableProException exception)
+        {
+            await AppLinkDialogs.TellAsync(Root, Strings.Get("PastQueryGoneTitle"), Strings.Error(exception.Error));
+            return;
+        }
+
+        if (sql is null)
+        {
+            await AppLinkDialogs.TellAsync(Root, Strings.Get("PastQueryGoneTitle"), Strings.Get("PastQueryGone"));
+        }
+        else if (item.Target is { } target)
+        {
+            await OpenQueryOnAsync(target, sql);
+        }
+        else
+        {
+            shown?.OpenQueryIn(sql, item.DatabaseName);
+        }
+    }
+
     // The person picked the query, so unlike a link's it opens without asking.
-    private async Task OpenPastQueryAsync(PaletteTarget target, string sql)
+    private async Task OpenQueryOnAsync(PaletteTarget target, string sql)
     {
         if (!IsPrimary)
         {
             _primary.Activate();
-            await _primary.OpenPastQueryAsync(target, sql);
+            await _primary.OpenQueryOnAsync(target, sql);
             return;
         }
 

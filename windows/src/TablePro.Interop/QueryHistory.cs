@@ -45,7 +45,8 @@ public sealed record HistoryEntry(
     bool Pinned,
     string? Database);
 
-// Key is the same for every run of the statement, so the palette's recent picks find it again.
+// Key is the same for every run of the statement, so the palette's recent picks find it again. Head is what a search
+// reads of a statement that may be a megabyte of script; GetStatementAsync reads it whole when it opens.
 public sealed record PastQuery(
     long Id,
     string Key,
@@ -54,7 +55,7 @@ public sealed record PastQuery(
     string? Database,
     DateTimeOffset ExecutedAt,
     string Name,
-    string Sql);
+    string Head);
 
 public enum HistoryExportFormat
 {
@@ -147,6 +148,13 @@ public sealed class QueryHistory : IDisposable
         return [.. found.Select(Past)];
     }
 
+    // Null once the run left the history.
+    public Task<string?> GetStatementAsync(long id, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return CoreCall.RunAsync(() => _store.Statement(id)).WaitAsync(cancellationToken);
+    }
+
     public Task DeleteAsync(IReadOnlyList<long> ids, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(ids);
@@ -226,7 +234,7 @@ public sealed class QueryHistory : IDisposable
         past.Database,
         DateTimeOffset.FromUnixTimeMilliseconds(past.ExecutedAtMs),
         past.Name,
-        past.Sql);
+        past.Head);
 
     private static Native.HistoryOutcomeTag Outcome(HistoryOutcome outcome) => outcome switch
     {

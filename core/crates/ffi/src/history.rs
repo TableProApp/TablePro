@@ -147,8 +147,7 @@ pub enum HistoryExportFormat {
     Csv,
 }
 
-// A statement Open Quickly offers again: the newest run of it on its connection. `key` is the same for every run of
-// the statement, for the person's recent picks; `name` its first line with text.
+// `head` is what a search reads of the statement; `QueryHistoryStore::statement` reads it whole when it opens.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PastQueryInfo {
     pub id: i64,
@@ -158,7 +157,7 @@ pub struct PastQueryInfo {
     pub database: Option<String>,
     pub executed_at_ms: i64,
     pub name: String,
-    pub sql: String,
+    pub head: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
@@ -274,6 +273,12 @@ impl QueryHistoryStore {
             Ok(found.into_iter().map(PastQueryInfo::from).collect())
         })
         .await
+    }
+
+    // A past query's whole statement, None once it left the history.
+    pub async fn statement(&self, id: i64) -> Result<Option<String>, CoreError> {
+        let history = self.history.clone();
+        on_runtime(&self.tasks, async move { Ok(history.statement(id).await?) }).await
     }
 
     // The person's deletion: each entry leaves a tombstone until sync has pushed it.
@@ -421,7 +426,7 @@ impl From<PastQuery> for PastQueryInfo {
             database: past.database,
             executed_at_ms: millis(past.executed_at),
             name: past.name,
-            sql: past.query,
+            head: past.head,
         }
     }
 }

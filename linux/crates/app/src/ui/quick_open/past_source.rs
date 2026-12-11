@@ -69,7 +69,7 @@ pub(super) async fn read_past_queries(store: &QueryHistory, connection: Uuid) ->
         .map(|past| Candidate::PastQuery {
             id: past.id,
             name: past.name,
-            sql: Arc::from(past.query),
+            head: Arc::from(past.head),
         })
         .collect())
 }

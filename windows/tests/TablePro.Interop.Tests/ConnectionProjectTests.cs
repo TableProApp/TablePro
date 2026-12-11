@@ -260,7 +260,8 @@ public sealed class ConnectionProjectTests : IDisposable
         Assert.Equal(inside.Id, repeated.ConnectionId);
         Assert.Equal("inside", repeated.ConnectionName);
         Assert.StartsWith("history:", repeated.Key, StringComparison.Ordinal);
-        Assert.Equal("\nSELECT name\nFROM people", scoped[0].Sql);
+        Assert.Equal("SELECT name\nFROM people", scoped[0].Head);
+        Assert.Equal("\nSELECT name\nFROM people", await history.GetStatementAsync(scoped[0].Id, cancellationToken));
         Assert.Equal(["SELECT 2", "SELECT name", "SELECT 1"], withOwn.Select(past => past.Name));
         Assert.Equal(withOwn.Select(past => past.Key), every.Select(past => past.Key));
     }

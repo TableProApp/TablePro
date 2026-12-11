@@ -21,7 +21,7 @@ pub(super) enum QueryId {
 pub(super) enum Candidate {
     Table(ObjectInfo),
     SavedQuery { id: Uuid, name: String },
-    PastQuery { id: i64, name: String, sql: Arc<str> },
+    PastQuery { id: i64, name: String, head: Arc<str> },
 }
 
 impl Candidate {
@@ -57,8 +57,8 @@ impl Candidate {
             Self::SavedQuery { id, name } => {
                 QuickOpenItem::new(format!("savedQuery:{id}"), name, QuickOpenKind::SavedQuery)
             }
-            Self::PastQuery { id, name, sql } => QuickOpenItem {
-                body: Some(sql.to_string()),
+            Self::PastQuery { id, name, head } => QuickOpenItem {
+                body: Some(head.to_string()),
                 ..QuickOpenItem::new(format!("history:{id}"), name, QuickOpenKind::History)
             },
         }
@@ -148,7 +148,7 @@ mod tests {
                 Candidate::PastQuery {
                     id: 3,
                     name: "orders".into(),
-                    sql: Arc::from("orders"),
+                    head: Arc::from("orders"),
                 },
                 Candidate::SavedQuery {
                     id: Uuid::from_u128(2),
@@ -191,7 +191,7 @@ mod tests {
             vec![Candidate::PastQuery {
                 id: 1,
                 name: "SELECT id".into(),
-                sql: Arc::from("SELECT id\nFROM invoices"),
+                head: Arc::from("SELECT id\nFROM invoices"),
             }],
         );
         assert_eq!(names(&index, "invoices"), ["SELECT id"]);

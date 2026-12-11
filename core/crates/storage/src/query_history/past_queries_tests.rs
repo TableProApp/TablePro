@@ -119,7 +119,23 @@ async fn the_name_is_the_first_line_with_text_cut_short() {
 
     assert_eq!(found[0].name.chars().count(), PAST_QUERY_NAME_CHARS);
     assert!(found[0].name.starts_with("SELECT xx"));
-    assert_eq!(found[0].query, sql);
+    assert!(found[0].head.ends_with("FROM orders;"));
+    assert_eq!(history.statement(found[0].id).await.expect("statement"), Some(sql));
+}
+
+#[tokio::test]
+async fn a_long_script_lists_its_head_and_opens_whole() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let history = store(&root).await;
+    let connection = Uuid::new_v4();
+    let script = format!("SELECT 1;\n{}", "-- filler\n".repeat(1_000));
+    let id = history.record(typed(&script, connection, 1)).await.expect("record");
+
+    let found = history.past_queries(&[connection], 100).await.expect("past");
+    history.delete_returning(&[id]).await.expect("delete");
+
+    assert_eq!(found[0].head.chars().count(), PAST_QUERY_HEAD_CHARS);
+    assert_eq!(history.statement(id).await.expect("statement"), None);
 }
 
 #[tokio::test]
@@ -212,7 +228,7 @@ async fn repeats_filling_a_page_do_not_hide_the_statements_before_them() {
         .record(typed("SELECT older", connection, 1))
         .await
         .expect("record");
-    for at in 0..5 {
+    for at in 0..60 {
         history
             .record(typed("SELECT again", connection, 10 + at))
             .await

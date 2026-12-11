@@ -363,7 +363,9 @@ async fn past_queries_are_the_editors_successes_one_row_per_statement_newest_fir
     let names: Vec<&str> = found.iter().map(|past| past.name.as_str()).collect();
     assert_eq!(names, ["SELECT name", "SELECT 1"]);
     assert_eq!(found[1].executed_at_ms, 1_700_000_001_000);
-    assert_eq!(found[0].sql, "\n\nSELECT name\nFROM people");
+    assert_eq!(found[0].head, "SELECT name\nFROM people");
+    let whole = history.statement(found[0].id).await.unwrap();
+    assert_eq!(whole.as_deref(), Some("\n\nSELECT name\nFROM people"));
     assert!(found.iter().all(|past| past.connection_id == session.id()));
     assert!(history.past_queries(None, None, 50).await.unwrap().is_empty());
 }
