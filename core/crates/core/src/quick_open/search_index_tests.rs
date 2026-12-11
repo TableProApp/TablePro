@@ -179,6 +179,17 @@ fn a_word_past_a_past_querys_first_line_finds_it_below_a_name_match() {
 }
 
 #[test]
+fn only_the_head_of_a_long_body_is_searched() {
+    let script = format!("SELECT 1\n{}\nzebra_marker", "x".repeat(10_000));
+    let index = SearchIndex::new(vec![QuickOpenItem {
+        body: Some(script),
+        ..keyed("h", "SELECT 1", QuickOpenKind::History)
+    }]);
+    assert!(search(&index, "zebra_marker", &HashMap::new()).is_empty());
+    assert_eq!(search(&index, "xxxx", &HashMap::new()).len(), 1);
+}
+
+#[test]
 fn only_the_name_match_carries_positions() {
     let index = SearchIndex::new(vec![item("users", QuickOpenKind::Table)]);
     assert_eq!(search(&index, "us", &HashMap::new())[0].matched, [0, 1]);

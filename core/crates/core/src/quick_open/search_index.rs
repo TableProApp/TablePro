@@ -9,6 +9,8 @@ use super::{
 };
 
 const CANCEL_STRIDE: usize = 1_024;
+// A past query may be a megabyte of script; indexing it whole for 200 rows would take gigabytes.
+const BODY_GRAPHEMES: usize = 4_096;
 
 /// One row an app offers. `key` names it across openings, for the
 /// person's recent picks; `location` is where it lives, outermost first,
@@ -24,8 +26,8 @@ pub struct QuickOpenItem {
     pub subtitle: String,
     /// Matched at the name's weight, as a saved query's keyword is.
     pub keyword: Option<String>,
-    // The rest of what the row stands for, such as a past query's whole statement: matched at the subtitle's weight
-    // and never shown, so a word past the first line still finds it.
+    // A past query's statement, so a word past its first line still finds it: its head is matched at the subtitle's
+    // weight and never shown.
     pub body: Option<String>,
     pub location: Vec<String>,
     pub open_in_tab: bool,
@@ -113,7 +115,7 @@ impl SearchIndex {
     pub fn new(items: Vec<QuickOpenItem>) -> Self {
         let mut entries: Vec<Entry> = items
             .into_iter()
-            .map(|item| Entry {
+            .map(|mut item| Entry {
                 name: Graphemes::new(&item.name),
                 subtitle: Graphemes::new(&item.subtitle),
                 keyword: item
@@ -121,7 +123,12 @@ impl SearchIndex {
                     .as_deref()
                     .filter(|text| !text.is_empty())
                     .map(Graphemes::new),
-                body: item.body.as_deref().filter(|text| !text.is_empty()).map(Graphemes::new),
+                // Only its head is kept, as the index matches it.
+                body: item
+                    .body
+                    .take()
+                    .filter(|text| !text.is_empty())
+                    .map(|text| Graphemes::head(&text, BODY_GRAPHEMES)),
                 location: item.location.iter().map(|part| Graphemes::new(part)).collect(),
                 listed: 0,
                 item,

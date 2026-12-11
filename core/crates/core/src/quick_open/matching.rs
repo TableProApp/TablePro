@@ -40,13 +40,20 @@ pub struct Graphemes {
 
 impl Graphemes {
     pub fn new(text: &str) -> Self {
+        Self::head(text, usize::MAX)
+    }
+
+    /// The first `limit` clusters of `text`, for text of no bounded
+    /// length that a row is found by, such as a past query's whole script.
+    pub fn head(text: &str, limit: usize) -> Self {
+        let capacity = text.len().min(limit);
         let mut graphemes = Self {
-            raw: String::with_capacity(text.len()),
+            raw: String::with_capacity(capacity),
             raw_bounds: vec![0],
-            folded: String::with_capacity(text.len()),
+            folded: String::with_capacity(capacity),
             folded_bounds: vec![0],
         };
-        for cluster in text.graphemes(true) {
+        for cluster in text.graphemes(true).take(limit) {
             graphemes.raw.push_str(cluster);
             graphemes.raw_bounds.push(graphemes.raw.len());
             graphemes.folded.extend(cluster.chars().flat_map(char::to_lowercase));

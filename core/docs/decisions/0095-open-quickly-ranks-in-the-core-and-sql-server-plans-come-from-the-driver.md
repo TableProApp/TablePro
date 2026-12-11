@@ -14,7 +14,7 @@ The core's `ExplainVariant` already had a driver step, a plan the driver fetches
 ### Open Quickly
 
 - `tablepro_core::quick_open` is the macOS quick switcher's ranking: `FuzzyMatcher`'s scorer over grapheme clusters (greedy past 1,024 characters or a 64-character query), `QualifiedSearchQuery`'s lenient `db.schema.name` reading, `QuickSwitcherRanking`'s weights (a kind's weight, the person's frecency, an open tab, a schema other than the one browsed) and its Recent group and kind sections. At most 200 rows per search or section, 10 recent rows.
-- An app builds a `SearchIndex` once per set of rows (`QuickOpenItem`: key, name, kind, subtitle, keyword, location and flags) and ranks it per keystroke with `search` or `browse`, cancellable. `QuickOpenItem::body` is text a row is found by but never shows, at the subtitle's weight, so a word on a past query's second line still finds it.
+- An app builds a `SearchIndex` once per set of rows (`QuickOpenItem`: key, name, kind, subtitle, keyword, location and flags) and ranks it per keystroke with `search` or `browse`, cancellable. `QuickOpenItem::body` is text a row is found by but never shows, at the subtitle's weight, so a word on a past query's second line still finds it; only its first 4,096 grapheme clusters are indexed, since a script can run to a megabyte.
 - The FFI gives `QuickOpenIndex`. The Windows palette ranks every row through it and keeps only its own items, scopes and frecency store; Linux's Open Quickly ranks through the core directly and keeps its sources, rows and what each row opens.
 
 ### Past queries
