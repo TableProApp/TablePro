@@ -154,6 +154,66 @@ public sealed class TableEditor : IDisposable
         };
     }
 
+    // places are grid rows, the set's data rows then the new rows; columns are result columns in the order the grid
+    // shows them. Pending edits copy as the grid shows them. A copy of every row can stall a window, so the host calls
+    // these off the UI thread.
+    public GridCopy Copy(ResultSet rows, IReadOnlyList<long> places, IReadOnlyList<int> columns, GridCopyFormat format)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(columns);
+        var native = Places(places);
+        var picked = Mapping.ColumnIndices(columns);
+        return Mapping.GridCopy(CoreCall.Run(() => _editor.Copy(rows.Handle, native, picked, Mapping.CopyFormat(format))));
+    }
+
+    // A table tab's table, or the one a query result traced to, which Copy as INSERT writes into.
+    public bool CopiesInserts => _editor.CopiesInserts();
+
+    // A new row's statement leaves out what the server fills.
+    public GridCopy CopyAsInsert(ResultSet rows, IReadOnlyList<long> places, IReadOnlyList<int> columns)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(columns);
+        var native = Places(places);
+        var picked = Mapping.ColumnIndices(columns);
+        return Mapping.GridCopy(CoreCall.Run(() => _editor.CopyAsInsert(rows.Handle, native, picked)));
+    }
+
+    public GridCopy CopyInClause(ResultSet rows, IReadOnlyList<long> places, int column)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentOutOfRangeException.ThrowIfNegative(column);
+        var native = Places(places);
+        return Mapping.GridCopy(CoreCall.Run(() => _editor.CopyInClause(rows.Handle, native, checked((uint)column))));
+    }
+
+    // inOrder are result columns as the grid shows them, from the one the paste starts at; with atCell one value alone
+    // is that cell's. A large paste takes a while to read, so the host calls this off the UI thread.
+    public PasteRead ReadPaste(PasteSource source, IReadOnlyList<int> inOrder, bool atCell)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(inOrder);
+        Native.PasteSource native = source switch
+        {
+            PasteSource.Cells cells => new Native.PasteSource.Cells(cells.Json),
+            PasteSource.Text text => new Native.PasteSource.Text(text.Value),
+            _ => throw new ArgumentOutOfRangeException(nameof(source)),
+        };
+        var order = Mapping.ColumnIndices(inOrder);
+        return Mapping.PasteRead(CoreCall.Run(() => _editor.ReadPaste(native, order, atCell)));
+    }
+
+    // The rows as new rows after the data, one undo step. Rows another editor read are refused with edit.paste_changed.
+    public EditSummary InsertPasted(IPastedRows rows)
+    {
+        if (rows is not PastedRows pasted)
+        {
+            throw new ArgumentException("Only rows ReadPaste gave can be pasted.", nameof(rows));
+        }
+
+        return Summary(CoreCall.Run(() => _editor.InsertPasted(pasted.Handle)));
+    }
+
     public void Dispose() => _editor.Dispose();
 
     private static ulong[] Places(IReadOnlyList<long> places)

@@ -1,13 +1,13 @@
 use gtk4::prelude::*;
 use gtk4::{self as gtk, gdk, glib};
 use tablepro_core::edit::CellInput;
+use tablepro_core::import::PASTE_CONFIRM_ROWS;
 use tablepro_core::{ColumnInfo, Value};
 
 use super::{pending, press, toasts};
 use crate::services::grid::{RowSnapshot, edit_policy};
 use crate::test_support::{drain_main_context, respond, wait_until};
 use crate::ui::clipboard::{CopyKind, CopyRequest, copy_rows};
-use crate::ui::data_grid::edit::paste::PASTE_CONFIRM_ROWS;
 use crate::ui::data_grid::test_grid::{Grid, GridSpec, WAIT, named, persisted};
 
 /// An `id` key, a name and an age, with Ada and Grace saved.

@@ -342,10 +342,33 @@ public sealed class KeymapTests
     [Fact]
     public void ClassifyCapturesAFreeChord()
     {
-        var decision = Keymap.Classify("newTab", KeyChord.Parse("ctrl+shift+j"), EffectiveKeymap.TablePro);
+        var decision = Keymap.Classify("newTab", KeyChord.Parse("ctrl+shift+u"), EffectiveKeymap.TablePro);
 
         Assert.Equal(ShortcutCapture.Capture, decision.Kind);
         Assert.Empty(decision.Holders);
+    }
+
+    [Fact]
+    public void TheGridsCopyKeysAreMacOsKeysWithShiftForOption()
+    {
+        var keymap = EffectiveKeymap.TablePro;
+
+        Assert.Equal("ctrl+shift+c", Keys(keymap, "copyWithHeaders"));
+        Assert.Equal("ctrl+shift+j", Keys(keymap, "copyAsJson"));
+        Assert.Contains(Keymap.Rebindable, command => command.Action == "copyAsJson" && command.Scope == CommandScope.Grid);
+        Assert.Equal(["copyAsJson"], Keymap.Classify("newTab", KeyChord.Parse("ctrl+shift+j"), keymap).Holders);
+    }
+
+    [Fact]
+    public void TheGridsRedoKeysAreKeptFromTheGridsCommands()
+    {
+        foreach (var key in new[] { "ctrl+shift+z", "ctrl+shift+y" })
+        {
+            var decision = Keymap.Classify("copyAsJson", KeyChord.Parse(key), EffectiveKeymap.TablePro);
+
+            Assert.Equal(ShortcutCapture.Refuse, decision.Kind);
+            Assert.Equal(ShortcutRefusal.Reserved, decision.Reason);
+        }
     }
 
     [Fact]

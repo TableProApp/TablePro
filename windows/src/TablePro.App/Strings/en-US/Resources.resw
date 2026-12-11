@@ -111,6 +111,36 @@
   <data name="MenuCopy.AccessKey" xml:space="preserve">
     <value>C</value>
   </data>
+  <data name="MenuCopyWithHeaders.Text" xml:space="preserve">
+    <value>Copy with headers</value>
+  </data>
+  <data name="MenuCopyWithHeaders.AccessKey" xml:space="preserve">
+    <value>H</value>
+  </data>
+  <data name="MenuCopyAs.Text" xml:space="preserve">
+    <value>Copy as</value>
+  </data>
+  <data name="MenuCopyAs.AccessKey" xml:space="preserve">
+    <value>S</value>
+  </data>
+  <data name="MenuCopyAsCsv.Text" xml:space="preserve">
+    <value>CSV</value>
+  </data>
+  <data name="MenuCopyAsCsvWithHeaders.Text" xml:space="preserve">
+    <value>CSV with headers</value>
+  </data>
+  <data name="MenuCopyAsJson.Text" xml:space="preserve">
+    <value>JSON</value>
+  </data>
+  <data name="MenuCopyAsMarkdown.Text" xml:space="preserve">
+    <value>Markdown</value>
+  </data>
+  <data name="MenuCopyAsInsert.Text" xml:space="preserve">
+    <value>INSERT statements</value>
+  </data>
+  <data name="MenuCopyAsInClause.Text" xml:space="preserve">
+    <value>IN clause</value>
+  </data>
   <data name="MenuPaste.Text" xml:space="preserve">
     <value>Paste</value>
   </data>
@@ -2018,6 +2048,96 @@ New fingerprint: {2}</value>
   <data name="GridMenuViewValue" xml:space="preserve">
     <value>View value...</value>
   </data>
+  <data name="GridMenuCopyWithHeaders" xml:space="preserve">
+    <value>Copy with headers</value>
+  </data>
+  <data name="GridMenuCopyAs" xml:space="preserve">
+    <value>Copy as</value>
+  </data>
+  <data name="GridMenuCopyAsCsv" xml:space="preserve">
+    <value>CSV</value>
+  </data>
+  <data name="GridMenuCopyAsCsvWithHeaders" xml:space="preserve">
+    <value>CSV with headers</value>
+  </data>
+  <data name="GridMenuCopyAsJson" xml:space="preserve">
+    <value>JSON</value>
+  </data>
+  <data name="GridMenuCopyAsMarkdown" xml:space="preserve">
+    <value>Markdown</value>
+  </data>
+  <data name="GridMenuCopyAsInsert" xml:space="preserve">
+    <value>INSERT statements</value>
+  </data>
+  <data name="GridMenuCopyAsInClause" xml:space="preserve">
+    <value>IN clause</value>
+  </data>
+  <data name="GridMenuPaste" xml:space="preserve">
+    <value>Paste</value>
+  </data>
+  <data name="GridCopyFailed" xml:space="preserve">
+    <value>Another app is holding the clipboard. Copy again.</value>
+  </data>
+  <data name="GridCopyChanged" xml:space="preserve">
+    <value>The rows changed while copying. Copy again.</value>
+  </data>
+  <data name="GridCopyLeftOut_one" xml:space="preserve">
+    <value>Left out {0:N0} NULL or binary value, which an IN list can't hold.</value>
+    <comment>{0} is the number of values left out of the copied IN list.</comment>
+  </data>
+  <data name="GridCopyLeftOut_other" xml:space="preserve">
+    <value>Left out {0:N0} NULL or binary values, which an IN list can't hold.</value>
+    <comment>{0} is the number of values left out of the copied IN list.</comment>
+  </data>
+  <data name="PastedRows_one" xml:space="preserve">
+    <value>Pasted {0:N0} row.</value>
+    <comment>{0} is the number of rows pasted as new rows.</comment>
+  </data>
+  <data name="PastedRows_other" xml:space="preserve">
+    <value>Pasted {0:N0} rows.</value>
+    <comment>{0} is the number of rows pasted as new rows.</comment>
+  </data>
+  <data name="PasteLeftOut_one" xml:space="preserve">
+    <value>Left out {0:N0} value no column could take.</value>
+    <comment>{0} is the number of pasted values that had no column to go in.</comment>
+  </data>
+  <data name="PasteLeftOut_other" xml:space="preserve">
+    <value>Left out {0:N0} values no column could take.</value>
+    <comment>{0} is the number of pasted values that had no column to go in.</comment>
+  </data>
+  <data name="PasteNoRows" xml:space="preserve">
+    <value>The clipboard has no rows to paste.</value>
+  </data>
+  <data name="PasteFailed" xml:space="preserve">
+    <value>Couldn't read the clipboard. Paste again.</value>
+  </data>
+  <data name="PasteTooLarge" xml:space="preserve">
+    <value>The clipboard holds too much to paste. Import CSV takes large amounts of data.</value>
+  </data>
+  <data name="PasteTooWide" xml:space="preserve">
+    <value>Line {0:N0} of the pasted text has more than {1:N0} values, more than any table holds.</value>
+    <comment>{0} is the line of the pasted text, {1} the most values a row can have.</comment>
+  </data>
+  <data name="PasteUnreadable" xml:space="preserve">
+    <value>The pasted text couldn't be read as rows.</value>
+  </data>
+  <data name="PasteChanged" xml:space="preserve">
+    <value>The table changed while pasting. Paste again.</value>
+  </data>
+  <data name="PasteRowsTitle_one" xml:space="preserve">
+    <value>Paste {0:N0} row?</value>
+    <comment>{0} is the number of rows on the clipboard.</comment>
+  </data>
+  <data name="PasteRowsTitle_other" xml:space="preserve">
+    <value>Paste {0:N0} rows?</value>
+    <comment>{0} is the number of rows on the clipboard.</comment>
+  </data>
+  <data name="PasteRowsMessage" xml:space="preserve">
+    <value>Each one is added as a new row that waits until you save. Import CSV, on the table's menu in the object tree, writes large amounts of data straight to the table.</value>
+  </data>
+  <data name="PasteRowsAction" xml:space="preserve">
+    <value>Paste</value>
+  </data>
   <data name="GridMenuExport" xml:space="preserve">
     <value>Export results...</value>
   </data>
@@ -2299,6 +2419,30 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_edit_out_of_range" xml:space="preserve">
     <value>The rows changed since they were read. Refresh the table and edit again.</value>
+  </data>
+  <data name="Error_edit_paste_changed" xml:space="preserve">
+    <value>The table changed while pasting. Paste again.</value>
+  </data>
+  <data name="Error_grid_copy_unreadable_value" xml:space="preserve">
+    <value>A value in the selection couldn't be read, so it can't be copied in this format.</value>
+  </data>
+  <data name="Error_grid_copy_not_sql" xml:space="preserve">
+    <value>A value in the selection can't be written as SQL.</value>
+  </data>
+  <data name="Error_grid_copy_empty_in_clause" xml:space="preserve">
+    <value>Nothing to copy: an IN list can't hold NULL or binary values.</value>
+  </data>
+  <data name="Error_grid_copy_text_table_too_large" xml:space="preserve">
+    <value>Too much to copy as a text table. Copy fewer rows or use CSV.</value>
+  </data>
+  <data name="Error_grid_copy_contains_nul" xml:space="preserve">
+    <value>Values with a NUL character can't be copied.</value>
+  </data>
+  <data name="Error_grid_copy_no_table" xml:space="preserve">
+    <value>These rows aren't one table's, so they can't be copied as INSERT statements.</value>
+  </data>
+  <data name="Error_ffi_out_of_range" xml:space="preserve">
+    <value>The rows changed since they were selected. Select them again.</value>
   </data>
   <data name="Error_build_no_row_identity" xml:space="preserve">
     <value>This table has no way to name a single row.</value>
@@ -6749,6 +6893,12 @@ New fingerprint: {2}</value>
   </data>
   <data name="ShortcutName_formatQuery" xml:space="preserve">
     <value>Format query</value>
+  </data>
+  <data name="ShortcutName_copyWithHeaders" xml:space="preserve">
+    <value>Copy with headers</value>
+  </data>
+  <data name="ShortcutName_copyAsJson" xml:space="preserve">
+    <value>Copy as JSON</value>
   </data>
   <data name="SetupSourcesName" xml:space="preserve">
     <value>Apps to import from</value>

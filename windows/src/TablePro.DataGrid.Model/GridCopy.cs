@@ -11,10 +11,27 @@ public static class GridCopy
     // A summary reads in blocks of the same size.
     internal const int CellsPerRead = 16_384;
 
-    public static string Tsv(IGridReader reader, CellRange range, CancellationToken cancellationToken = default)
+    public static string Tsv(IGridReader reader, CellRange range, CancellationToken cancellationToken = default) =>
+        Tsv(reader, range, null, cancellationToken);
+
+    // Headers, one per column of the range, make the first line, as Copy with Headers writes it.
+    public static string Tsv(
+        IGridReader reader, CellRange range, IReadOnlyList<string>? headers, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(reader);
         var builder = new StringBuilder();
+        if (headers is not null && !range.IsEmpty)
+        {
+            for (var column = 0; column < headers.Count; column++)
+            {
+                if (column > 0)
+                {
+                    builder.Append('\t');
+                }
+                AppendValue(builder, headers[column]);
+            }
+            builder.Append("\r\n");
+        }
         Write(reader, range, builder, cancellationToken);
         return builder.ToString();
     }

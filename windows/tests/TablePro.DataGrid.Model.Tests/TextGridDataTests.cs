@@ -11,6 +11,18 @@ public sealed class TextGridDataTests
         ]);
 
     [Fact]
+    public void ACopyWithHeadersPutsTheColumnNamesFirstAsItsCellsAreQuoted()
+    {
+        using var reader = Columns.OpenReader();
+
+        var tsv = GridCopy.Tsv(reader, new CellRange(1, 1, 2, 2), ["Type", "De\tfault"], TestContext.Current.CancellationToken);
+        var none = GridCopy.Tsv(reader, new CellRange(1, 1, 0, 2), ["Type", "Default"], TestContext.Current.CancellationToken);
+
+        Assert.Equal("Type\t\"De\tfault\"\r\nNVARCHAR(120)\t'unknown'\r\nTEXT\t\"one\ntwo\"\r\n", tsv);
+        Assert.Empty(none);
+    }
+
+    [Fact]
     public void TheListHasItsColumnsAndRows()
     {
         Assert.Equal(3, Columns.RowCount);

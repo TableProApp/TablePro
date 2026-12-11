@@ -25,6 +25,9 @@ public sealed partial class DatabaseSession : IAsyncDisposable
 
     public bool IsReadOnly => _session.ReadOnly();
 
+    // Whether the engine reads SQL, so an IN list copied from its rows is something it runs.
+    public bool SpeaksSql => _session.SpeaksSql();
+
     // OneDatabase while the session has no connection to ask.
     public DatabaseLayout Layout => Mapping.Layout(_session.DatabaseLayout());
 

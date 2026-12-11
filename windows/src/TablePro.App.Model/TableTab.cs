@@ -1,5 +1,6 @@
 using TablePro.DataGrid.Model;
 using TablePro.Interop;
+using GridCopy = TablePro.Interop.GridCopy;
 
 namespace TablePro.App.Model;
 
@@ -150,6 +151,9 @@ public interface ITableTabView
 
     Task ShowSaveFailedAsync(CoreError failure, bool incomplete);
 
+    // Each pasted row becomes a pending row, so a large paste asks first.
+    Task<bool> ConfirmPasteAsync(long rows);
+
     // The rows and their edits stay as they are.
     void ShowStructureFailed(CoreError failure);
 
@@ -164,7 +168,7 @@ public interface ITableTabView
 }
 
 // A sort and a filter are the page's ORDER BY and WHERE, so they order and pick from the whole table.
-public sealed class TableTab : IWorkspaceTab
+public sealed class TableTab : IWorkspaceTab, IRowsClipboard
 {
     private readonly ITabSession _session;
     private readonly ITableTabView _view;
@@ -1016,6 +1020,36 @@ public sealed class TableTab : IWorkspaceTab
 
         Edits!.RestoreRows(rows);
         return null;
+    }
+
+    public bool CanCopyAs(CopyAs format) => RowsClipboard.CanCopy(format, Edits, ShownRows, _session);
+
+    // rows are grid rows and columns the set's in the order the grid shows them; the work runs off the UI thread.
+    public PendingCopy? CopyAs(CopyAs format, IReadOnlyList<int> rows, IReadOnlyList<int> columns, int inClauseColumn) =>
+        RowsClipboard.Copy(format, Edits, ShownRows, _session, rows, columns, inClauseColumn, () => (Edits, ShownRows));
+
+    public Func<string?>? CopyCells(IReadOnlyList<int> rows, IReadOnlyList<int> columns, bool withHeaders) =>
+        RowsClipboard.Cells(Edits, ShownRows, rows, columns, withHeaders);
+
+    public bool CanPaste => CanEdit;
+
+    public async Task<PasteOutcome> PasteAsync(
+        Func<Task<(PasteSource? Source, PasteOutcome? Ended)>> clipboard, PasteTarget target)
+    {
+        if (Refusal() is { } refused)
+        {
+            return new PasteOutcome.Rejected(refused);
+        }
+
+        var edits = Edits!;
+        return await RowsClipboard.PasteAsync(
+                Rows(edits),
+                clipboard,
+                target,
+                _view.ConfirmPasteAsync,
+                () => ReferenceEquals(Edits, edits) && !_work.IsClosed,
+                Refusal)
+            .ConfigureAwait(true);
     }
 
     public async Task DiscardAsync()

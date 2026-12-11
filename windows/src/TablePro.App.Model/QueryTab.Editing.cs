@@ -1,5 +1,6 @@
 using TablePro.DataGrid.Model;
 using TablePro.Interop;
+using GridCopy = TablePro.Interop.GridCopy;
 
 namespace TablePro.App.Model;
 
@@ -68,10 +69,13 @@ public interface IResultEditView
     Task ShowPreviewAsync(IReadOnlyList<PlannedStatement> statements, CoreError? failure);
 
     Task ShowSaveFailedAsync(CoreError failure, bool incomplete);
+
+    // Each pasted row becomes a pending row, so a large paste asks first.
+    Task<bool> ConfirmPasteAsync(long rows);
 }
 
 // A result that is one keyed table's rows edits as a table tab's page does, and a save reads it again (core ADR 0033).
-public sealed partial class QueryTab
+public sealed partial class QueryTab : IRowsClipboard
 {
     private EditedRows? _editing;
 
@@ -212,6 +216,49 @@ public sealed partial class QueryTab
 
         _editing!.Edits.RestoreRows(rows);
         return null;
+    }
+
+    public bool CanCopyAs(CopyAs format) =>
+        RowsClipboard.CanCopy(format, _editing?.Edits, _results.ShownSet, _session);
+
+    // rows are grid rows and columns the set's in the order the grid shows them; the work runs off the UI thread.
+    public PendingCopy? CopyAs(CopyAs format, IReadOnlyList<int> rows, IReadOnlyList<int> columns, int inClauseColumn) =>
+        RowsClipboard.Copy(
+            format,
+            _editing?.Edits,
+            _results.ShownSet,
+            _session,
+            rows,
+            columns,
+            inClauseColumn,
+            () => (_editing?.Edits, _results.ShownSet));
+
+    public Func<string?>? CopyCells(IReadOnlyList<int> rows, IReadOnlyList<int> columns, bool withHeaders) =>
+        RowsClipboard.Cells(_editing?.Edits, _results.ShownSet, rows, columns, withHeaders);
+
+    public bool CanPaste => CanEditResult;
+
+    public async Task<PasteOutcome> PasteAsync(
+        Func<Task<(PasteSource? Source, PasteOutcome? Ended)>> clipboard, PasteTarget target)
+    {
+        if (ResultRefusal() is { } refused)
+        {
+            return new PasteOutcome.Rejected(refused);
+        }
+
+        if (_editing is not { } editing || _resultView is not { } view)
+        {
+            return PasteOutcome.Changed.Instance;
+        }
+
+        return await RowsClipboard.PasteAsync(
+                editing,
+                clipboard,
+                target,
+                view.ConfirmPasteAsync,
+                () => ReferenceEquals(_editing, editing),
+                ResultRefusal)
+            .ConfigureAwait(true);
     }
 
     // After a save whose outcome is unknown, the statement runs again so the rows show what the server holds.

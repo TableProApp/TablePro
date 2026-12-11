@@ -309,6 +309,9 @@ public static class Keymap
         Menu("executeQuery", "ctrl+shift+enter", CommandScope.QueryTab);
         Menu("cancelQuery", "shift+f5", CommandScope.Workspace);
         Menu("toggleFilters", "ctrl+shift+f", CommandScope.TableTab);
+        // macOS's Option-Command-C and -J, with Shift for Option: Ctrl+Alt is AltGr in some languages.
+        Menu("copyWithHeaders", "ctrl+shift+c", CommandScope.Grid);
+        Menu("copyAsJson", "ctrl+shift+j", CommandScope.Grid);
 
         // The editor's own keys a preset may move, windows/docs/decisions/0002-sql-editor-control.md, Input.
         foreach (var (action, command) in EditorActions)
@@ -338,6 +341,8 @@ public static class Keymap
         Fixed("selectTab", CommandScope.Workspace, [.. Enumerable.Range(1, 9).Select(number => "ctrl+" + number)]);
         Fixed("renameTab", CommandScope.Workspace, "f2");
 
+        // The grid's redo takes the editor's other redo keys too, so no grid command can sit on them; Edit shows Ctrl+Y.
+        Fixed("gridRedo", CommandScope.Grid, "ctrl+shift+z", "ctrl+shift+y");
         Fixed("moveColumn", CommandScope.Grid, "alt+left", "alt+right");
         Fixed("editCell", CommandScope.Grid, "f2");
         return rows;

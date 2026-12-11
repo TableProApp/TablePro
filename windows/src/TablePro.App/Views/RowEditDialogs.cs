@@ -64,6 +64,17 @@ internal static class RowEditDialogs
             DefaultButton = ContentDialogButton.Close,
         }) == ContentDialogResult.Primary;
 
+    // Each pasted row waits as a new row until a save, and Import CSV writes a large amount straight to the table.
+    public static async Task<bool> ConfirmPasteAsync(FrameworkElement owner, long rows) =>
+        await ShowAsync(owner, new ContentDialog
+        {
+            Title = Strings.Plural("PasteRowsTitle", rows, rows),
+            Content = Strings.Get("PasteRowsMessage"),
+            PrimaryButtonText = Strings.Get("PasteRowsAction"),
+            CloseButtonText = Strings.Get("Cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+        }) == ContentDialogResult.Primary;
+
     // Safe Mode's question before a save: every statement in full with the values it binds.
     public static async Task<bool> ConfirmSaveAsync(FrameworkElement owner, string connection, IReadOnlyList<PlannedStatement> statements)
     {

@@ -1,6 +1,6 @@
 # 0030: Saved queries, favourites, history pins, CSV import and connection copies cross the FFI
 
-- **Status**: Accepted; the saved queries' and favourites' stores amended by 0069
+- **Status**: Accepted; the saved queries' and favourites' stores amended by 0069; pasted rows through the FFI amended by [0093](0093-copy-as-and-pasted-rows-cross-the-ffi-through-the-table-editor.md)
 - **Date**: 2026-11-15
 
 ## Context

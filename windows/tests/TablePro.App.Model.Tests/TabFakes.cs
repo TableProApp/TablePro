@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using TablePro.DataGrid.Model;
 using TablePro.Interop;
+using GridCopy = TablePro.Interop.GridCopy;
 
 namespace TablePro.App.Model.Tests;
 
@@ -168,6 +169,12 @@ internal sealed class FakeSession : ITabSession
     public string EngineId => "sqlite";
 
     public bool IsReadOnly { get; set; }
+
+    public bool SpeaksSql { get; set; } = true;
+
+    // A result no editor holds is a real set a fake cannot read, so a test of that copy goes through the interop tests.
+    public GridCopy CopyInClause(ResultSet rows, IReadOnlyList<long> places, int column) =>
+        throw new NotSupportedException();
 
     public DatabaseLayout Layout { get; set; } = DatabaseLayout.OneDatabase;
 
@@ -842,6 +849,16 @@ internal sealed class FakeTableView : ITableTabView
 
     public bool ConfirmsSave { get; set; } = true;
 
+    public bool ConfirmsPaste { get; set; } = true;
+
+    public List<long> PastesAsked { get; } = [];
+
+    public Task<bool> ConfirmPasteAsync(long rows)
+    {
+        PastesAsked.Add(rows);
+        return Task.FromResult(ConfirmsPaste);
+    }
+
     public int EditsShown { get; private set; }
 
     public int ClosesAsked { get; private set; }
@@ -1190,6 +1207,59 @@ internal sealed class FakeTableEditor : ITableEditor
         return outcome;
     }
 
+    public bool CopiesInserts { get; set; } = true;
+
+    // Each copy asked of the core: the format (null for INSERT and IN), the places and the columns.
+    public List<(GridCopyFormat? Format, long[] Places, int[] Columns)> CopiesAsked { get; } = [];
+
+    public GridCopy Copy(ResultSet? rows, IReadOnlyList<long> places, IReadOnlyList<int> columns, GridCopyFormat format)
+    {
+        CopiesAsked.Add((format, [.. places], [.. columns]));
+        return new GridCopy(format.ToString(), "{\"rows\":[]}", null, places.Count, 0);
+    }
+
+    public GridCopy CopyAsInsert(ResultSet? rows, IReadOnlyList<long> places, IReadOnlyList<int> columns)
+    {
+        CopiesAsked.Add((null, [.. places], [.. columns]));
+        return new GridCopy("INSERT", null, "application/sql", places.Count, 0);
+    }
+
+    public GridCopy CopyInClause(ResultSet? rows, IReadOnlyList<long> places, int column)
+    {
+        CopiesAsked.Add((null, [.. places], [column]));
+        return new GridCopy("IN", null, "application/sql", places.Count, 0);
+    }
+
+    // What the next paste reads, whatever the clipboard held.
+    public Func<PasteSource, IReadOnlyList<int>, bool, PasteRead> Pastes { get; set; } = (_, _, _) => PasteRead.Empty.Instance;
+
+    public List<(PasteSource Source, int[] InOrder, bool AtCell)> PasteReads { get; } = [];
+
+    public PasteRead ReadPaste(PasteSource source, IReadOnlyList<int> inOrder, bool atCell)
+    {
+        PasteReads.Add((source, [.. inOrder], atCell));
+        return Pastes(source, inOrder, atCell);
+    }
+
+    // Each pasted row a new row holding its name in the name column, as the core inserts them.
+    public EditSummary InsertPasted(IPastedRows rows)
+    {
+        if (rows is not FakePastedRows pasted || pasted.Inserted)
+        {
+            throw new TableProException(new CoreError("edit.paste_changed", ["edit.paste_changed"], "changed", null, null));
+        }
+
+        pasted.Inserted = true;
+        foreach (var name in pasted.Names)
+        {
+            var draft = NewDraft();
+            draft[1] = new CellEdit.Text(name);
+            _drafts.Add(draft);
+        }
+
+        return Summary();
+    }
+
     public void Dispose() => Disposals++;
 
     private EditSummary Summary()
@@ -1204,6 +1274,24 @@ internal sealed class FakeTableEditor : ITableEditor
         CellEdit.Null => new TablePro.Interop.PendingCell(TablePro.Interop.PendingKind.Null, string.Empty),
         _ => new TablePro.Interop.PendingCell(TablePro.Interop.PendingKind.Default, string.Empty),
     };
+}
+
+// Rows a paste read, each one name; the core's reading is tested in core::import and the ffi tests.
+internal sealed class FakePastedRows(params string[] names) : IPastedRows
+{
+    public IReadOnlyList<string> Names => names;
+
+    public long Count => names.Length;
+
+    public long Skipped { get; init; }
+
+    public bool AsksFirst { get; init; }
+
+    public bool Inserted { get; set; }
+
+    public bool Disposed { get; private set; }
+
+    public void Dispose() => Disposed = true;
 }
 
 // One save asked of the core editor, with whether Safe Mode's question was answered.
@@ -1254,6 +1342,16 @@ internal sealed class FakeResultEditView : IResultEditView
     public bool ConfirmsDelete { get; set; } = true;
 
     public bool ConfirmsSave { get; set; } = true;
+
+    public bool ConfirmsPaste { get; set; } = true;
+
+    public List<long> PastesAsked { get; } = [];
+
+    public Task<bool> ConfirmPasteAsync(long rows)
+    {
+        PastesAsked.Add(rows);
+        return Task.FromResult(ConfirmsPaste);
+    }
 
     public int EditsShown { get; private set; }
 
