@@ -172,8 +172,8 @@ public abstract record CatalogChangeOutcome
     // Nothing changed.
     public sealed record Failed(CoreError Error) : CatalogChangeOutcome;
 
-    // The change may have landed in part or in full.
-    public sealed record Unknown(CoreError Error) : CatalogChangeOutcome;
+    // The change may have landed in part or in full; the first Landed of Operations did land.
+    public sealed record Unknown(CoreError Error, int Landed) : CatalogChangeOutcome;
 }
 
 // One catalog change, which runs only the statements it was planned with, once.
@@ -212,7 +212,8 @@ public sealed class CatalogChange : IDisposable
         {
             Native.CatalogChangeOutcome.Done => CatalogChangeOutcome.Done.Instance,
             Native.CatalogChangeOutcome.Failed failed => new CatalogChangeOutcome.Failed(Mapping.Error(failed.Error)),
-            Native.CatalogChangeOutcome.Unknown unknown => new CatalogChangeOutcome.Unknown(Mapping.Error(unknown.Error)),
+            Native.CatalogChangeOutcome.Unknown unknown => new CatalogChangeOutcome.Unknown(
+                Mapping.Error(unknown.Error), checked((int)unknown.Landed)),
             _ => throw new InvalidOperationException("The core reported a catalog outcome this build does not know."),
         };
     }

@@ -63,6 +63,27 @@ public sealed class PendingCatalogChangesTests
     }
 
     [Fact]
+    public void WhatASaveRanIsTakenOutOnceAndTheRestWaits()
+    {
+        var pending = new PendingCatalogChanges();
+        pending.Stage(Orders, Truncate(Orders));
+        pending.Stage(Recent, Drop(Recent));
+        pending.Stage(OrdersView, Drop(OrdersView));
+        var changes = 0;
+        pending.Changed += (_, _) => changes++;
+
+        var landed = pending.ForgetLanded([Truncate(Orders), Drop(Recent), Drop(Recent)]);
+        var none = pending.ForgetLanded([]);
+
+        Assert.Equal(
+            [new PendingLanded(Orders, PendingObjectChange.Truncate), new PendingLanded(Recent, PendingObjectChange.Drop)],
+            landed);
+        Assert.Empty(none);
+        Assert.Equal(1, changes);
+        Assert.Equal([OrdersView], pending.Objects);
+    }
+
+    [Fact]
     public void ASaveThatMayHaveRunInPartForgetsOnlyTheDropsOfObjectsThatWent()
     {
         var pending = new PendingCatalogChanges();

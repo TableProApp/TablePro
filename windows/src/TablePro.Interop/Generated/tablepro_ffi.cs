@@ -42153,7 +42153,8 @@ internal record CatalogChangeOutcome {
     ) : CatalogChangeOutcome {}
     
     public record Unknown (
-        BoxedErrorInfo Error
+        BoxedErrorInfo Error,
+        uint Landed
     ) : CatalogChangeOutcome {}
     
 
@@ -42175,7 +42176,8 @@ class FfiConverterTypeCatalogChangeOutcome : FfiConverterRustBuffer<CatalogChang
                 );
             case 3:
                 return new CatalogChangeOutcome.Unknown(
-                    FfiConverterTypeBoxedErrorInfo.INSTANCE.Read(stream)
+                    FfiConverterTypeBoxedErrorInfo.INSTANCE.Read(stream),
+                    FfiConverterUInt32.INSTANCE.Read(stream)
                 );
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCatalogChangeOutcome.Read()", value));
@@ -42191,7 +42193,8 @@ class FfiConverterTypeCatalogChangeOutcome : FfiConverterRustBuffer<CatalogChang
                     + FfiConverterTypeBoxedErrorInfo.INSTANCE.AllocationSize(variant_value.Error);
             case CatalogChangeOutcome.Unknown variant_value:
                 return 4
-                    + FfiConverterTypeBoxedErrorInfo.INSTANCE.AllocationSize(variant_value.Error);
+                    + FfiConverterTypeBoxedErrorInfo.INSTANCE.AllocationSize(variant_value.Error)
+                    + FfiConverterUInt32.INSTANCE.AllocationSize(variant_value.Landed);
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCatalogChangeOutcome.AllocationSize()", value));
         }
@@ -42209,6 +42212,7 @@ class FfiConverterTypeCatalogChangeOutcome : FfiConverterRustBuffer<CatalogChang
             case CatalogChangeOutcome.Unknown variant_value:
                 stream.WriteInt(3);
                 FfiConverterTypeBoxedErrorInfo.INSTANCE.Write(variant_value.Error, stream);
+                FfiConverterUInt32.INSTANCE.Write(variant_value.Landed, stream);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCatalogChangeOutcome.Write()", value));

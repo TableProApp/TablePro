@@ -21,6 +21,9 @@ public readonly record struct PendingObject(string? Schema, string Name, ObjectK
     public TableName Table => new(Schema, Name);
 }
 
+// A held change a save ran.
+public readonly record struct PendingLanded(PendingObject Target, PendingObjectChange Change);
+
 // Emptying and dropping held until Save, one change per object, as the Mac holds them in its sidebar. The core
 // orders and runs them as one write (PlanCatalogChanges).
 public sealed class PendingCatalogChanges
@@ -86,6 +89,29 @@ public sealed class PendingCatalogChanges
 
         Changed?.Invoke(this, EventArgs.Empty);
         return true;
+    }
+
+    // The changes a save ran, each taken out once, so a second Save never runs one again.
+    public IReadOnlyList<PendingLanded> ForgetLanded(IEnumerable<CatalogOperation> landed)
+    {
+        ArgumentNullException.ThrowIfNull(landed);
+        List<PendingLanded> forgotten = [];
+        foreach (var operation in landed)
+        {
+            var index = _staged.FindIndex(staged => staged.Operation == operation);
+            if (index >= 0)
+            {
+                forgotten.Add(new PendingLanded(_staged[index].Object, Change(operation)));
+                _staged.RemoveAt(index);
+            }
+        }
+
+        if (forgotten.Count > 0)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
+        return forgotten;
     }
 
     // What a save that may have run in part leaves: the drops of objects the catalog no longer lists are done.

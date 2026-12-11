@@ -2200,11 +2200,12 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         var query = tab as QueryTabView;
         MenuFilterRows.IsEnabled = table is not null;
         // Truncate and Drop waiting for Save take the commands when the tab in front has nothing of its own.
-        var pending = workspace is { HasPendingChanges: true };
+        var pending = workspace is { CanChangePending: true };
         MenuSaveChanges.IsEnabled = table is { CanSave: true } || query is not null || pending;
         MenuSaveAs.IsEnabled = query is not null;
         MenuDiscardChanges.IsEnabled = table is { CanDiscard: true } || query is { CanDiscardRows: true } || pending;
-        MenuPreviewSql.IsEnabled = table is { CanPreview: true } || query is { CanPreviewRows: true } || pending;
+        MenuPreviewSql.IsEnabled = table is { CanPreview: true } || query is { CanPreviewRows: true }
+            || workspace is { HasPendingChanges: true };
         MenuAddRow.IsEnabled = table is { CanAddRow: true } || query is { CanAddRow: true };
         MenuDuplicateRow.IsEnabled = table is { CanChangeRows: true } || query is { CanChangeRows: true };
         MenuDeleteRows.IsEnabled = table is { CanChangeRows: true } || query is { CanChangeRows: true };

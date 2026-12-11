@@ -12,7 +12,12 @@ public sealed partial class WorkspaceView
 {
     private readonly PendingCatalogChanges _pending = new();
 
+    // Set from Save's question until its outcome is read, so nothing takes back a change the run may still make.
+    private bool _savingPending;
+
     public bool HasPendingChanges => !_pending.IsEmpty;
+
+    public bool CanChangePending => !_pending.IsEmpty && !_savingPending;
 
     private void OnPendingChanged(object? sender, EventArgs e)
     {
@@ -70,6 +75,8 @@ public sealed partial class WorkspaceView
         PendingBar.Message = Strings.Sentences(
             truncated.Count > 0 ? Strings.Format("PendingTruncateList", Strings.List(truncated)) : null,
             dropped.Count > 0 ? Strings.Format("PendingDropList", Strings.List(dropped)) : null);
+        PendingSaveButton.IsEnabled = !_savingPending;
+        PendingDiscardButton.IsEnabled = !_savingPending;
         PendingBar.Visibility = Visibility.Visible;
         // Narrator reads an InfoBar when it opens, not when its text changes, so it opens again.
         PendingBar.IsOpen = false;
@@ -108,6 +115,11 @@ public sealed partial class WorkspaceView
             return true;
         }
 
+        if (_savingPending)
+        {
+            return false;
+        }
+
         if (!await RowEditDialogs.ConfirmDiscardAsync(this).ConfigureAwait(true))
         {
             return false;
@@ -125,13 +137,26 @@ public sealed partial class WorkspaceView
             return true;
         }
 
-        if (_session is not { } session || _exporting is not null)
+        if (_session is not { } session || _exporting is not null || _savingPending)
         {
             return false;
         }
 
-        var truncated = _pending.Truncated;
-        var dropped = _pending.Dropped;
+        _savingPending = true;
+        OnPendingChanged(this, EventArgs.Empty);
+        try
+        {
+            return await SavePendingAsync(session).ConfigureAwait(true);
+        }
+        finally
+        {
+            _savingPending = false;
+            OnPendingChanged(this, EventArgs.Empty);
+        }
+    }
+
+    private async Task<bool> SavePendingAsync(DatabaseSession session)
+    {
         CatalogChange change;
         try
         {
@@ -153,14 +178,17 @@ public sealed partial class WorkspaceView
                 return false;
             }
 
-            switch (await RunCatalogChangeOnceAsync(session, change, "PendingSaveFailed").ConfigureAwait(true))
+            var (run, landed) = await RunCatalogChangeOnceAsync(session, change, "PendingSaveFailed").ConfigureAwait(true);
+            switch (run)
             {
                 case CatalogRun.Landed:
-                    _pending.Clear();
-                    await FollowSavedAsync(session, truncated, dropped).ConfigureAwait(true);
+                    await FollowSavedAsync(session, _pending.ForgetLanded(change.Operations)).ConfigureAwait(true);
                     return true;
                 case CatalogRun.Unknown when Holds(session):
-                    await ForgetGoneDropsAsync(session, dropped).ConfigureAwait(true);
+                    // What landed before the run stopped is done, so a second Save never runs it again.
+                    await FollowSavedAsync(session, _pending.ForgetLanded(change.Operations.Take(landed)))
+                        .ConfigureAwait(true);
+                    await ForgetGoneDropsAsync(session, _pending.Dropped).ConfigureAwait(true);
                     return false;
                 default:
                     return false;
@@ -171,7 +199,8 @@ public sealed partial class WorkspaceView
     // Before a window closes or disconnects: Save closes once they landed, Don't save drops them, Cancel keeps all.
     private async Task<bool> ConfirmPendingAsync(bool offerSave)
     {
-        if (_pending.IsEmpty)
+        // A save that runs now stops with the window, as any catalog change does.
+        if (_pending.IsEmpty || _savingPending)
         {
             return true;
         }
@@ -195,11 +224,10 @@ public sealed partial class WorkspaceView
 
     // As each change did when it ran at once: emptied tables read again, a dropped object's tabs, filter and layout
     // go, and the tree is read again.
-    private async Task FollowSavedAsync(
-        DatabaseSession session,
-        IReadOnlyList<PendingObject> truncated,
-        IReadOnlyList<PendingObject> dropped)
+    private async Task FollowSavedAsync(DatabaseSession session, IReadOnlyList<PendingLanded> landed)
     {
+        var truncated = landed.Where(each => each.Change == PendingObjectChange.Truncate).Select(each => each.Target).ToList();
+        var dropped = landed.Where(each => each.Change == PendingObjectChange.Drop).Select(each => each.Target).ToList();
         foreach (var target in dropped)
         {
             if (ObjectFolders.HasRows(target.Kind))

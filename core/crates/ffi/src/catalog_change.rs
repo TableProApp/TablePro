@@ -171,8 +171,9 @@ pub enum CatalogChangeOutcome {
     Done,
     // Nothing changed.
     Failed { error: BoxedErrorInfo },
-    // The change may have landed in part or in full.
-    Unknown { error: BoxedErrorInfo },
+    // The change may have landed in part or in full. The first `landed` operations, in the order they run, did land:
+    // an engine without transactional DDL reports how far it got.
+    Unknown { error: BoxedErrorInfo, landed: u32 },
 }
 
 #[uniffi::export]
@@ -358,6 +359,7 @@ impl CatalogChange {
         let operations = self.operations.clone();
         let target = self.target.clone();
         let shown = self.plans.clone();
+        let sizes = self.plans.iter().map(|plan| plan.statements.len()).collect::<Vec<_>>();
         let (access, level) = (self.access, planned_gate);
         on_runtime(&self.tasks, async move {
             let gated = session.clone();
@@ -389,7 +391,7 @@ impl CatalogChange {
                 Err(error) => Err(error),
             };
             let resolution = resolve_commit(&session, &written).await;
-            let outcome = outcome(written, resolution);
+            let outcome = outcome(written, resolution, &sizes);
             if !matches!(outcome, CatalogChangeOutcome::Failed { .. }) {
                 session.invalidate_columns();
             }
@@ -649,35 +651,49 @@ impl From<DatabaseChoices> for DatabaseChoicesInfo {
 }
 
 // What the server holds now decides, as a row save reads it.
+// `sizes` is how many statements each operation's plan sent, in the order they ran.
 fn outcome(
     written: Result<WriteReport, OperationError>,
     resolution: Option<Result<CommitResolution, OperationError>>,
+    sizes: &[usize],
 ) -> CatalogChangeOutcome {
     let error = match written {
         Ok(_) => return CatalogChangeOutcome::Done,
         Err(error) => error,
     };
     let info = || CoreError::from(&error).into_info();
+    let unknown = |landed| CatalogChangeOutcome::Unknown { error: info(), landed };
     match &error {
         OperationError::Driver(DriverError::CommitOutcomeUnknown { .. }) => match resolution {
             Some(Ok(CommitResolution::Applied)) => CatalogChangeOutcome::Done,
             Some(Ok(CommitResolution::NotApplied)) => CatalogChangeOutcome::Failed { error: info() },
-            _ => CatalogChangeOutcome::Unknown { error: info() },
+            _ => unknown(0),
         },
-        OperationError::Driver(DriverError::PartiallyApplied { .. }) => CatalogChangeOutcome::Unknown { error: info() },
+        OperationError::Driver(DriverError::PartiallyApplied { applied, .. }) => unknown(landed(sizes, *applied)),
         OperationError::Driver(driver)
             if matches!(
                 driver.category(),
                 ErrorCategory::Interrupted | ErrorCategory::Timeout | ErrorCategory::ConnectionLost
             ) =>
         {
-            CatalogChangeOutcome::Unknown { error: info() }
+            unknown(0)
         }
-        OperationError::Cancelled | OperationError::Panicked(_) | OperationError::Closed => {
-            CatalogChangeOutcome::Unknown { error: info() }
-        }
+        OperationError::Cancelled | OperationError::Panicked(_) | OperationError::Closed => unknown(0),
         _ => CatalogChangeOutcome::Failed { error: info() },
     }
+}
+
+// The operations whose every statement is among the first `applied`.
+fn landed(sizes: &[usize], applied: usize) -> u32 {
+    let mut sent = 0;
+    let count = sizes
+        .iter()
+        .take_while(|size| {
+            sent += **size;
+            sent <= applied
+        })
+        .count();
+    u32::try_from(count).unwrap_or(u32::MAX)
 }
 
 fn safe_mode_changed() -> CoreError {
@@ -733,6 +749,28 @@ mod tests {
             catalog_gate(SafeModeLevel::Silent, create.access(), true),
             SaveGate::Refuse
         );
+    }
+
+    #[test]
+    fn a_write_that_stopped_part_way_names_the_operations_that_landed_whole() {
+        let stopped = |applied| {
+            Err(OperationError::Driver(DriverError::PartiallyApplied {
+                applied,
+                statement_index: applied,
+                failed_outcome: tablepro_core::StatementOutcome::Failed,
+                source: Box::new(DriverError::Cancelled),
+            }))
+        };
+        let landed_after = |applied| match outcome(stopped(applied), None, &[1, 2, 1]) {
+            CatalogChangeOutcome::Unknown { landed, .. } => Some(landed),
+            _ => None,
+        };
+
+        assert_eq!([0, 1, 2, 3, 4].map(landed_after), [0, 1, 1, 2, 3].map(Some));
+        assert!(matches!(
+            outcome(Err(OperationError::Cancelled), None, &[1]),
+            CatalogChangeOutcome::Unknown { landed: 0, .. }
+        ));
     }
 
     #[test]

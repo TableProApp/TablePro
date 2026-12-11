@@ -95,6 +95,11 @@ public sealed partial class WorkspaceView
     // What the menu offers to change on the object, and to take back once it waits for Save.
     private void AddChangeItems(MenuFlyout menu, ObjectEntry entry)
     {
+        if (_savingPending)
+        {
+            return;
+        }
+
         var target = PendingObject.Of(entry);
         var state = _pending.StateOf(target);
         var truncate = CanTruncate(entry);
@@ -279,20 +284,24 @@ public sealed partial class WorkspaceView
     // A creation that Safe Mode asks before is asked once more with the statements, as a save is; a drop was asked in its
     // own question, which showed them. True only once the change landed on this window's session.
     private async Task<bool> RunCatalogChangeAsync(DatabaseSession session, CatalogChange change, string failedTitle) =>
-        await RunCatalogChangeOnceAsync(session, change, failedTitle).ConfigureAwait(true) == CatalogRun.Landed;
+        (await RunCatalogChangeOnceAsync(session, change, failedTitle).ConfigureAwait(true)).Run == CatalogRun.Landed;
 
-    private async Task<CatalogRun> RunCatalogChangeOnceAsync(DatabaseSession session, CatalogChange change, string failedTitle)
+    // Landed counts the operations known to have landed, in the order they ran.
+    private async Task<(CatalogRun Run, int Landed)> RunCatalogChangeOnceAsync(
+        DatabaseSession session,
+        CatalogChange change,
+        string failedTitle)
     {
         if (!Holds(session))
         {
-            return CatalogRun.NotRun;
+            return (CatalogRun.NotRun, 0);
         }
 
         if (change.Gate == SaveGate.Refuse)
         {
             await CatalogDialogs.ShowRefusedAsync(this, Strings.Get(failedTitle), Strings.Get("EditLockReadOnly"))
                 .ConfigureAwait(true);
-            return CatalogRun.NotRun;
+            return (CatalogRun.NotRun, 0);
         }
 
         if (change.Gate == SaveGate.Confirm && !change.IsDestructive)
@@ -300,13 +309,13 @@ public sealed partial class WorkspaceView
             var statements = change.Statements.Select(statement => new PlannedStatement(statement, [])).ToList();
             if (!await RowEditDialogs.ConfirmSaveAsync(this, session.Name, statements).ConfigureAwait(true))
             {
-                return CatalogRun.NotRun;
+                return (CatalogRun.NotRun, 0);
             }
         }
 
         if (_exporting is not null)
         {
-            return CatalogRun.NotRun;
+            return (CatalogRun.NotRun, 0);
         }
 
         // The bar's Cancel stops a change waiting on a lock, and leaving the window stops it too.
@@ -323,7 +332,7 @@ public sealed partial class WorkspaceView
         {
             await CatalogDialogs.ShowRefusedAsync(this, Strings.Get(failedTitle), Strings.Error(exception.Error))
                 .ConfigureAwait(true);
-            return CatalogRun.NotRun;
+            return (CatalogRun.NotRun, 0);
         }
         catch (OperationCanceledException)
         {
@@ -334,12 +343,12 @@ public sealed partial class WorkspaceView
                 await RefreshAsync().ConfigureAwait(true);
             }
 
-            return CatalogRun.Unknown;
+            return (CatalogRun.Unknown, 0);
         }
         catch (ObjectDisposedException)
         {
             // The window let go of its session while the change waited.
-            return CatalogRun.NotRun;
+            return (CatalogRun.NotRun, 0);
         }
         finally
         {
@@ -357,7 +366,7 @@ public sealed partial class WorkspaceView
             case CatalogChangeOutcome.Failed failed:
                 await CatalogDialogs.ShowRefusedAsync(this, Strings.Get(failedTitle), Strings.Error(failed.Error))
                     .ConfigureAwait(true);
-                return CatalogRun.NotRun;
+                return (CatalogRun.NotRun, 0);
             case CatalogChangeOutcome.Unknown unknown:
                 // It may not have landed, so the tree is read again but no tab or kept filter goes with it.
                 await CatalogDialogs.ShowRefusedAsync(
@@ -370,9 +379,9 @@ public sealed partial class WorkspaceView
                     await RefreshAsync().ConfigureAwait(true);
                 }
 
-                return CatalogRun.Unknown;
+                return (CatalogRun.Unknown, unknown.Landed);
             default:
-                return Holds(session) ? CatalogRun.Landed : CatalogRun.NotRun;
+                return Holds(session) ? (CatalogRun.Landed, change.Operations.Count) : (CatalogRun.NotRun, 0);
         }
     }
 
