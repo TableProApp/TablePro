@@ -314,7 +314,7 @@ struct DataGridControllerTests {
 
     // MARK: - Accessibility
 
-    @Test("A cell's label names the row number on screen and the column's display position")
+    @Test("A cell's label names the gutter's row number, which a value filter keeps, and the column's display position")
     func accessibilityLabelsUseScreenPositions() throws {
         let wasActive = DataGridAccessibility.isActive
         DataGridAccessibility.isActive = true
@@ -334,7 +334,7 @@ struct DataGridControllerTests {
         let index = try #require(grid.tableIndex(ofDisplayPosition: 2))
         let cell = try #require(grid.main.view(atColumn: index, row: 1, makeIfNecessary: true) as? DataGridAccessibilityCellView)
 
-        #expect(cell.accessibilityLabel() == "Row 102, column 3: dee")
+        #expect(cell.accessibilityLabel() == "Row 104, column 3: dee")
         #expect(cell.accessibilityIdentifier() == "data-grid-cell")
         #expect(cell.accessibilityRowIndexRange() == NSRange(location: 1, length: 1))
         #expect(!grid.frozen.isAccessibilityElement())

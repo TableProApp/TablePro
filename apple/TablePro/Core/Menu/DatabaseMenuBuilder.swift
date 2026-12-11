@@ -283,6 +283,11 @@ enum DatabaseMenuBuilder {
                 String(localized: "Users & Roles"),
                 action: #selector(MainSplitViewController.showUsersAndRoles(_:))
             ),
+            // The role selected in a table's Structure Privileges, which is read-only there.
+            MenuItemFactory.item(
+                String(localized: "Show in Users & Roles"),
+                action: #selector(MainSplitViewController.showPrivilegeGranteeInUsersAndRoles(_:))
+            ),
             MenuItemFactory.item(
                 .showQueryInsights,
                 action: #selector(MainSplitViewController.showQueryInsights(_:)),

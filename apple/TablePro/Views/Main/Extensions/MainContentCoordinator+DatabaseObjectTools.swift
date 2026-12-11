@@ -36,10 +36,13 @@ extension MainContentCoordinator {
         guard let target = objectTarget(for: ref) else { return }
         let name = target.name
         let schema = target.schema
+        let includesAccess = TableDDLAccessPreference.isIncluded
         Task {
             do {
                 let ddl = try await services.databaseManager.withMetadataDriver(scope: target.scope) { driver in
-                    try await TableDDLComposer.fetchDDL(for: name, using: driver, includesDependencies: true, schema: schema)
+                    try await TableDDLComposer.fetchDDL(
+                        for: name, using: driver, includesDependencies: true, includesAccess: includesAccess, schema: schema
+                    )
                 }
                 ClipboardService.shared.writeText(ddl)
             } catch {

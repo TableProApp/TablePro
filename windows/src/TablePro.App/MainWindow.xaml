@@ -133,8 +133,16 @@
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Add" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
                 <MenuFlyoutItem x:Uid="MenuNewSchema" x:Name="MenuNewSchema" Click="OnNewSchema" IsEnabled="False" />
+                <MenuFlyoutItem x:Uid="MenuNewTable" x:Name="MenuNewTable" AutomationProperties.AutomationId="MenuNewTable" Click="OnNewTable" IsEnabled="False" />
                 <MenuFlyoutItem x:Uid="MenuEditConnection" x:Name="MenuEditConnection" Click="OnEditConnection" IsEnabled="False">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Edit" /></MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+                <MenuFlyoutSeparator />
+                <MenuFlyoutItem x:Uid="MenuExportDatabase" x:Name="MenuExportDatabase" AutomationProperties.AutomationId="MenuExportDatabase" Click="OnExportDatabase" IsEnabled="False">
+                    <MenuFlyoutItem.Icon><SymbolIcon Symbol="Download" /></MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+                <MenuFlyoutItem x:Uid="MenuImportSqlFile" x:Name="MenuImportSqlFile" AutomationProperties.AutomationId="MenuImportSqlFile" Click="OnImportSqlFile" IsEnabled="False">
+                    <MenuFlyoutItem.Icon><SymbolIcon Symbol="Import" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem x:Uid="MenuReconnect" x:Name="MenuReconnect" Click="OnReconnect" IsEnabled="False" />

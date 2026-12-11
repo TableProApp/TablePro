@@ -59,8 +59,11 @@ internal struct TableInfoSections: View {
                 }
             }
 
-            if metadata.engine != nil || metadata.collation != nil {
+            if metadata.owner != nil || metadata.engine != nil || metadata.collation != nil {
                 section(String(localized: "Metadata")) {
+                    if let owner = metadata.owner {
+                        row(String(localized: "Owner"), owner)
+                    }
                     if let engine = metadata.engine {
                         row(String(localized: "Engine"), engine)
                     }

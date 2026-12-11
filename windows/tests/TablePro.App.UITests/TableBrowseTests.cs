@@ -43,13 +43,18 @@ public sealed partial class ShellTests
             AppSession.WaitForText(status, text => text.Contains(" of 3,503", StringComparison.Ordinal)),
             StringComparison.Ordinal);
 
-        app.Click(app.Find("TableStructureItem"), () => app.TryFind("StructureGrid") is { IsOffscreen: false });
-        var grid = app.Find("StructureGrid");
-        Assert.Equal("TrackId", app.WaitForCell(grid, 0, 0, value => value == "TrackId"));
+        // A table the sample's connection may change shows its structure in the designer (docs/decisions/0034).
+        app.Click(app.Find("TableStructureItem"), () => app.TryFind("DesignColumns") is { IsOffscreen: false });
+        var columns = app.Find("DesignColumns");
+        var first = app.Find("DesignColumnName").AsTextBox();
+        Assert.True(Retry.WhileFalse(() => first.Text == "TrackId", AppSession.Wait, throwOnTimeout: false).Success);
 
         // SQLite lists a table's indexes in name order, so the album's comes first.
-        app.Click(app.Find("StructureIndexesItem"), () => AppSession.Cell(grid, 0, 0) == "IFK_TrackAlbumId");
-        Assert.Equal("AlbumId", app.WaitForCell(grid, 0, 1, value => value == "AlbumId"));
+        app.Click(app.Find("StructureIndexesItem"), () => app.TryFind("DesignIndexes") is { IsOffscreen: false });
+        var indexes = app.Find("DesignIndexes");
+        Assert.NotNull(app.FindByName("IFK_TrackAlbumId", indexes));
+        Assert.NotNull(app.FindByName("AlbumId", indexes));
+        Assert.NotNull(columns);
         app.Screenshot("51-table-structure");
 
         app.Click(app.Find("StructureDdlItem"), () => app.TryFind("StructureDdl") is { IsOffscreen: false });

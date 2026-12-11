@@ -144,7 +144,7 @@ internal static class RowEditDialogs
     private static string Title(string name, int statements) =>
         Strings.Format("JoinParenthetical", Strings.Get(name), Strings.Plural("StatementCount", statements, statements));
 
-    private static TextBlock StatementsBlock(IReadOnlyList<PlannedStatement> statements, string automationId)
+    public static TextBlock StatementsBlock(IReadOnlyList<PlannedStatement> statements, string automationId)
     {
         var block = new TextBlock
         {
@@ -157,7 +157,7 @@ internal static class RowEditDialogs
         return block;
     }
 
-    private static Button CopyAllButton(IReadOnlyList<PlannedStatement> statements)
+    public static Button CopyAllButton(IReadOnlyList<PlannedStatement> statements)
     {
         var button = new Button { Content = Strings.Get("CopyAllButton") };
         AutomationProperties.SetAutomationId(button, "CopyAllStatements");
@@ -178,7 +178,7 @@ internal static class RowEditDialogs
         return button;
     }
 
-    private static Task<ContentDialogResult> ShowAsync(FrameworkElement owner, ContentDialog dialog)
+    public static Task<ContentDialogResult> ShowAsync(FrameworkElement owner, ContentDialog dialog)
     {
         dialog.RequestedTheme = owner.ActualTheme;
         return WindowDialogs.ShowAsync(dialog, owner);

@@ -8,7 +8,7 @@ use gtk4::{gio, glib};
 use libadwaita::prelude::*;
 use tablepro_core::dialect::DatabaseLayout;
 use tablepro_core::import::{SqlImportOptions, SqlImportProgress, SqlImportReport, run_sql_import};
-use tablepro_core::{EditorSessionOptions, SafeModeLevel};
+use tablepro_core::{EditorSessionOptions, WriteGate};
 use tablepro_session::Session;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -24,15 +24,13 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(100);
 
 /// Whether the session's engine writes a SQL dump and runs one back.
 pub(crate) fn dumps(session: &Session) -> bool {
-    session
-        .current_dialect()
-        .is_some_and(|dialect| dialect.dump().is_some())
+    session.sql_transfer().dumps
 }
 
 /// Whether a SQL file may run on the session: its engine has a dump, and
 /// neither the connection nor its Safe Mode is read-only.
 pub(crate) fn imports_sql(session: &Session) -> bool {
-    dumps(session) && !session.read_only() && session.safe_mode() != SafeModeLevel::ReadOnly
+    session.sql_transfer().imports()
 }
 
 /// The main menu's database transfers, and the steps they come back
@@ -198,16 +196,13 @@ impl WorkspaceModel {
             || file.parse_name().to_string(),
             |name| name.to_string_lossy().into_owned(),
         );
-        let transactional = session
-            .current_dialect()
-            .and_then(|dialect| dialect.dump().map(|dump| dump.transactional_ddl()))
-            .unwrap_or(false);
+        let transfer = session.sql_transfer();
         let init = SqlImportDialogInit {
             file_name,
             file_size: size,
             connection: session.metadata().name.clone(),
-            transactional,
-            confirms_writes: session.safe_mode() == SafeModeLevel::Alert,
+            transactional: transfer.one_transaction,
+            confirms_writes: transfer.import == Some(WriteGate::Confirm),
         };
         let running: Rc<RefCell<Option<CancellationToken>>> = Rc::default();
         let stopping = running.clone();

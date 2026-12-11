@@ -2,7 +2,7 @@ use thiserror::Error;
 
 use super::{CatalogOption, DdlOperation, DraftProblem, ReferentialAction, RefusalReason};
 use crate::dialect::LiteralError;
-use crate::sql_syntax::TypeSyntaxError;
+use crate::sql_syntax::{ExpressionSyntaxError, TypeSyntaxError};
 
 /// Why a structure change could not be written as SQL.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -19,6 +19,13 @@ pub enum BuildDdlError {
     },
     #[error("column {column} has an invalid type: {error}")]
     InvalidType { column: String, error: TypeSyntaxError },
+    /// An expression key or a predicate of a new index that is not one
+    /// expression the engine's parser reads.
+    #[error("index {index} has an invalid expression: {error}")]
+    InvalidIndexExpression {
+        index: String,
+        error: ExpressionSyntaxError,
+    },
     #[error("column {column} has a default with no SQL form: {error}")]
     Literal { column: String, error: LiteralError },
     /// An existing column whose type the catalogue did not spell, so no

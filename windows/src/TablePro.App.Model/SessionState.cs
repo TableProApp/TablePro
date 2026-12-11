@@ -13,6 +13,9 @@ public enum TabKind
 
     // A key-value engine's key, named in Table.
     Key,
+
+    // The table designer on a new table in Schema, which is never written to the session file.
+    NewTable,
 }
 
 public sealed record SessionTab

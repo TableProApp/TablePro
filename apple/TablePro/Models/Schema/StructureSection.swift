@@ -30,6 +30,7 @@ enum StructurePane: String, CaseIterable, Hashable {
     case foreignKeys
     case checkConstraints
     case triggers
+    case privileges
     case ddl
     case parts
 
@@ -49,7 +50,7 @@ enum StructurePane: String, CaseIterable, Hashable {
         case .indexes: .indexes
         case .foreignKeys: .foreignKeys
         case .checkConstraints: .checkConstraints
-        case .triggers, .ddl, .parts: nil
+        case .triggers, .privileges, .ddl, .parts: nil
         }
     }
 
@@ -60,6 +61,7 @@ enum StructurePane: String, CaseIterable, Hashable {
         case .foreignKeys: String(localized: "Foreign Keys")
         case .checkConstraints: String(localized: "Checks")
         case .triggers: String(localized: "Triggers")
+        case .privileges: String(localized: "Privileges")
         case .ddl: "DDL"
         case .parts: "Parts"
         }

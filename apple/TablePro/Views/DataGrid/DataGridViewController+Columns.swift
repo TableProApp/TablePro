@@ -190,7 +190,7 @@ extension DataGridViewController {
 
     @discardableResult
     private func sizeRowNumberColumns() -> Bool {
-        let maxNumber = max((model.dataSource?.gridRowNumberOffset ?? 0) + model.rowCount, 1)
+        let maxNumber = max(model.rowNumberCeiling, 1)
         let font = ThemeEngine.shared.dataGridFonts.rowNumber
         let textWidth = (String(maxNumber) as NSString).size(withAttributes: [.font: font]).width
         let measured = ceil(textWidth) + 2 * DataGridMetrics.cellHorizontalInset + DataGridMetrics.rowNumberHeaderPadding

@@ -1,4 +1,5 @@
 import Foundation
+import TableProPluginKit
 
 extension MainContentCoordinator {
     // Focuses the connection's open tab of this type, else adds it here when this window is empty,
@@ -20,5 +21,11 @@ extension MainContentCoordinator {
             tabType: tabType,
             databaseName: browseDatabaseName
         ))
+    }
+
+    // Show in Users & Roles: the tab comes forward with the role selected and the object it came from shown.
+    func showInUsersAndRoles(_ principal: PluginPrincipalRef, scope: PluginPrivilegeScope?) {
+        UsersRolesRevealRequests.shared.post(.init(principal: principal, scope: scope), connectionId: connectionId)
+        showSingletonTab(.usersRoles)
     }
 }

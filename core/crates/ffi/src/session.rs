@@ -10,8 +10,8 @@ use tablepro_core::filter::FilterSet;
 use tablepro_core::meta::{ObjectInfo, ObjectScope, PagePosition, RowCountEstimate, RowIdentity, TableRef};
 use tablepro_core::sql_syntax::{SortReference, sort_reference, with_order_by};
 use tablepro_core::{
-    ByteLimit, ByteLimitSink, CallOptions, ColumnInfo, DriverError, EditorSessionOptions, LossPhase, ResultEvent,
-    ResultSink, ServerInfo, SinkFlow,
+    ByteLimit, ByteLimitSink, CallOptions, ColumnInfo, DriverError, EditorSession, EditorSessionOptions, LossPhase,
+    ResultEvent, ResultSink, ServerInfo, SinkFlow,
 };
 use tablepro_session::completion::read_catalog;
 use tablepro_session::runtime::{Tasks, catch_panic};
@@ -680,23 +680,8 @@ impl DatabaseSession {
         let session = self.session.clone();
         let tasks = self.tasks.clone();
         let cancel = token(cancel);
-        let database = database.filter(|name| !name.is_empty());
         on_runtime(&self.tasks, async move {
-            let options = EditorSessionOptions {
-                database: database.clone(),
-                ..EditorSessionOptions::default()
-            };
-            let editor = session.open_editor_session(options, &cancel).await?;
-            if let Some(database) = database
-                && editor.database().as_deref() != Some(database.as_str())
-                && let Err(error) = editor
-                    .use_database(&database, CallOptions::new(None, cancel.clone()))
-                    .await
-            {
-                // Run elsewhere, the tab's text would make its objects in the wrong database.
-                editor.close().await;
-                return Err(error.into());
-            }
+            let editor = editor_in(&session, database, &cancel).await?;
             Ok(Arc::new(QueryEditor::new(editor, tasks)))
         })
         .await
@@ -1009,6 +994,31 @@ impl std::fmt::Debug for DatabaseSession {
             .field("session", &self.session)
             .finish_non_exhaustive()
     }
+}
+
+// An editor session in `database`: an engine that binds it at connect opens there, another moves there. Run
+// elsewhere, its statements would make their objects in the wrong database, so a failed move closes it.
+pub(crate) async fn editor_in(
+    session: &Session,
+    database: Option<String>,
+    cancel: &CancellationToken,
+) -> Result<Arc<dyn EditorSession>, CoreError> {
+    let database = database.filter(|name| !name.is_empty());
+    let options = EditorSessionOptions {
+        database: database.clone(),
+        ..EditorSessionOptions::default()
+    };
+    let editor = session.open_editor_session(options, cancel).await?;
+    if let Some(database) = database
+        && editor.database().as_deref() != Some(database.as_str())
+        && let Err(error) = editor
+            .use_database(&database, CallOptions::new(None, cancel.clone()))
+            .await
+    {
+        editor.close().await;
+        return Err(error.into());
+    }
+    Ok(editor)
 }
 
 #[cfg(test)]

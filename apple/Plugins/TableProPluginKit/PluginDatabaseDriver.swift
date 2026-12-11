@@ -203,9 +203,10 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     func fetchIndexes(table: String, schema: String?) async throws -> [PluginIndexInfo]
 
     /// The `CREATE INDEX` statements this table needs that `fetchTableDDL` does not already
-    /// declare, ready to run. A dump replays them after the data, which is where every engine's
-    /// own tool puts them, so a bulk load is not paying to maintain an index it is about to have
-    /// rebuilt anyway.
+    /// declare, ready to run, followed by whatever else the engine's own dump tool writes after the
+    /// rows (PostgreSQL: a `NOT VALID` check, row-level security, rules). A dump replays them after
+    /// the data, so a bulk load is not paying to maintain an index it is about to have rebuilt
+    /// anyway, and a check is not run against the rows it was added to skip.
     ///
     /// This is DDL text rather than `PluginIndexInfo` because that struct cannot carry an
     /// expression key, an operator class, an `INCLUDE` list, a storage parameter or a per-column
@@ -230,6 +231,11 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     /// inline. A driver that answers here must not also declare the same comments in
     /// `fetchTableDDL`, or the dump sets each one twice.
     func fetchCommentDDL(table: String, schema: String?) async throws -> [String]
+
+    // What one table's DDL shown on its own needs beyond its CREATE, comments and indexes: the sequences and types it
+    // reads, created before it, and what a dump adds after every table's rows (foreign keys, a sequence's OWNED BY).
+    // Nil keeps the host's own preamble of `fetchDependentSequences` and `fetchDependentTypes`. A dump never reads it.
+    func fetchStandaloneTableDDL(table: String, schema: String?) async throws -> PluginStandaloneTableDDL?
 
     // A driver whose fetchTableMetadata reads rows answers this from the catalog alone.
     func fetchObjectComment(table: String, schema: String?) async throws -> String?
@@ -395,6 +401,11 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     // `fetchTableDDL` for the tables of the schema it can answer from one snapshot, keyed by table name, each the text
     // the per-table read gives. A table it leaves out is read alone.
     func fetchAllTableDDL(schema: String?) async throws -> [String: String]
+    // Each table of the schema that table inheritance ties to another, by name. Empty where the engine has none.
+    func fetchAllTableInheritance(schema: String?) async throws -> [String: PluginTableInheritance]
+    // A read of `qualifiedName` without the rows these descendants hold, which a dump writes into their own tables;
+    // nil leaves out every descendant. Names are qualified and quoted. Nil where the engine has no table inheritance.
+    func rowSource(of qualifiedName: String, excludingDescendants descendants: [String]?) -> PluginRowSource?
     func fetchAllTableMetadata(schema: String?) async throws -> [String: PluginTableMetadata]
     var providesBulkTableMetadataFetch: Bool { get }
     func fetchAllDatabaseMetadata() async throws -> [PluginDatabaseMetadata]
@@ -1210,6 +1221,8 @@ public extension PluginDatabaseDriver {
     /// statements from `fetchTableDDL` in the same change.
     func fetchCommentDDL(table: String, schema: String?) async throws -> [String] { [] }
 
+    func fetchStandaloneTableDDL(table: String, schema: String?) async throws -> PluginStandaloneTableDDL? { nil }
+
     func fetchObjectComment(table: String, schema: String?) async throws -> String? {
         try await fetchTableMetadata(table: table, schema: schema).comment
     }
@@ -1236,6 +1249,8 @@ public extension PluginDatabaseDriver {
     func fetchAllDependentSequences(schema: String?) async throws -> [String: [PluginSequenceInfo]] { [:] }
     func fetchAllDependentTypes(schema: String?) async throws -> [String: [PluginEnumTypeInfo]] { [:] }
     func fetchAllTableDDL(schema: String?) async throws -> [String: String] { [:] }
+    func fetchAllTableInheritance(schema: String?) async throws -> [String: PluginTableInheritance] { [:] }
+    func rowSource(of qualifiedName: String, excludingDescendants descendants: [String]?) -> PluginRowSource? { nil }
 
     // One read per table. A driver with a schema-wide query overrides it.
     func fetchAllIndexes(schema: String?) async throws -> [String: [PluginIndexInfo]] {

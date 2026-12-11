@@ -108,6 +108,10 @@ extension MainSplitViewController {
         commandActions?.toggleWrapText()
     }
 
+    @objc func toggleTableDDLAccess(_ sender: Any?) {
+        TableDDLAccessPreference.toggle()
+    }
+
     @objc func setChangesLayout(_ sender: Any?) {
         guard let raw = (sender as? NSMenuItem)?.representedObject as? String,
               let layout = TextDiffLayout(rawValue: raw) else { return }

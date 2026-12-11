@@ -833,6 +833,13 @@ final class MainContentCommandActions: ObservableObject {
         coordinator?.tabManager.selectedTab?.tabType == .versionHistory
     }
 
+    // View > Include Owner and Privileges reaches every table DDL this connection shows or copies.
+    var offersTableDDLAccess: Bool {
+        guard let connectionId = coordinator?.connectionId,
+              let plugin = DatabaseManager.shared.driver(for: connectionId)?.plugin else { return false }
+        return plugin is any PluginTableAccess
+    }
+
     func toggleWrapText() {
         guard canToggleWrapText, let coordinator else { return }
         coordinator.toggleWrapText()

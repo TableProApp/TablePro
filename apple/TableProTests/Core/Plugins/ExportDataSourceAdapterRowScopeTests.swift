@@ -6,6 +6,13 @@ import Testing
 private final class RowScopeRecordingDriver: PluginDriverStub, @unchecked Sendable {
     private let lock = NSLock()
     private var statements: [String] = []
+    var excludesDescendants = false
+
+    func rowSource(of qualifiedName: String, excludingDescendants descendants: [String]?) -> PluginRowSource? {
+        guard excludesDescendants else { return nil }
+        guard let descendants else { return PluginRowSource(from: "ONLY \(qualifiedName)") }
+        return PluginRowSource(from: qualifiedName, condition: "tableoid NOT IN (\(descendants.joined(separator: ", ")))")
+    }
 
     var sentStatements: [String] {
         lock.withLock { statements }
@@ -48,6 +55,37 @@ struct ExportDataSourceAdapterRowScopeTests {
             for try await _ in stream {}
         }
         #expect(recorder.sentStatements.isEmpty)
+    }
+
+    @Test("A parent read without its descendants takes the driver's source and condition, its row scope kept")
+    func descendantsLeftOutThroughTheDriverSource() async throws {
+        let recorder = RowScopeRecordingDriver()
+        recorder.excludesDescendants = true
+        let whole = PluginExportTable(name: "users", databaseName: "", tableType: "table", schema: nil, kind: .table)
+        let leaf = PluginExportTable(name: "leaf", databaseName: "", tableType: "table", schema: nil, kind: .table)
+        let scoped = PluginExportTable(
+            name: "users", databaseName: "", tableType: "table", schema: nil, kind: .table,
+            rowScope: PluginExportRowScope(filter: "id > 3", rowLimit: 1)
+        )
+        let source = adapter(for: .postgresql, over: recorder)
+        for try await _ in source.streamRows(for: whole, excludingDescendants: nil) {}
+        for try await _ in source.streamRows(for: scoped, excludingDescendants: [leaf]) {}
+
+        let sent = recorder.sentStatements
+        #expect(sent.count == 2)
+        #expect(sent.first?.hasPrefix("SELECT * FROM ONLY ") == true)
+        #expect(sent.last?.contains("WHERE (tableoid NOT IN (") == true)
+        #expect(sent.last?.contains(") AND (id > 3)") == true)
+        #expect(sent.last?.hasSuffix("LIMIT 1") == true)
+    }
+
+    @Test("Without a source from the driver a parent's rows are read as every table's are")
+    func noSourceReadsTheTable() async throws {
+        let recorder = RowScopeRecordingDriver()
+        let stream = adapter(for: .postgresql, over: recorder).streamRows(for: firstRowOnly, excludingDescendants: nil)
+        for try await _ in stream {}
+        #expect(recorder.sentStatements.count == 1)
+        #expect(recorder.sentStatements.first?.contains("ONLY") == false)
     }
 
     @Test("A row scope on a SQL engine is sent as one limited statement")

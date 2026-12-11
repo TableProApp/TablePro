@@ -15,6 +15,7 @@ struct StructureLoadState: Equatable {
         case checkConstraints
         case triggers
         case ddl
+        case privileges
 
         init(_ section: StructureSection) {
             switch section {
@@ -44,6 +45,10 @@ struct StructureLoadState: Equatable {
 
     mutating func markAllStale() {
         stale = loaded
+    }
+
+    mutating func markStale(_ item: Item) {
+        if loaded.contains(item) { stale.insert(item) }
     }
 
     mutating func markFetched(_ item: Item) {

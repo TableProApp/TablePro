@@ -25,6 +25,7 @@ final class ObjectSourceLoader: ObservableObject {
     }
 
     @Published private(set) var state: State = .loading
+    private var generation = 0
 
     private let connectionId: UUID
     private let objectRef: DatabaseObjectRef
@@ -53,12 +54,17 @@ final class ObjectSourceLoader: ObservableObject {
     /// A refresh fetches before it commits, so a failed reload leaves the definition the reader is
     /// looking at on screen rather than replacing it with an error.
     func load(isRefresh: Bool = false) async {
+        generation += 1
+        let current = generation
         if !isRefresh { state = .loading }
         do {
             let fetched = try await fetch()
+            // A later load started while this one ran, as View > Include Owner and Privileges starts one: it wins.
+            guard current == generation else { return }
             state = .loaded(source: fetched.source, attributes: fetched.attributes)
         } catch is CancellationError {
         } catch {
+            guard current == generation else { return }
             guard case .loaded = state, isRefresh else {
                 state = .failed(error.localizedDescription)
                 return
@@ -81,6 +87,7 @@ final class ObjectSourceLoader: ObservableObject {
             database: objectRef.database,
             schema: objectRef.isDatabaseScoped ? nil : objectRef.schema
         )
+        let includesAccess = TableDDLAccessPreference.isIncluded
         return try await metadata.withMetadataDriver(scope: scope) { [objectRef] driver in
             switch objectRef.kind {
             case .procedure, .function:
@@ -118,6 +125,7 @@ final class ObjectSourceLoader: ObservableObject {
                     for: objectRef.name,
                     using: driver,
                     includesDependencies: true,
+                    includesAccess: includesAccess,
                     schema: objectRef.schema
                 )
                 return Fetched(source: source, attributes: objectRef.attributes)
@@ -155,6 +163,10 @@ struct ObjectSourceTabView: View {
             .task { await loader.loadIfNeeded() }
             .onReceive(AppEvents.shared.tabRefreshRequested) { requestedTabId in
                 guard requestedTabId == tabId else { return }
+                Task { await loader.load(isRefresh: true) }
+            }
+            .onReceive(TableDDLAccessPreference.changed) { _ in
+                guard objectRef.kind == .view || objectRef.kind == .materializedView else { return }
                 Task { await loader.load(isRefresh: true) }
             }
             .onChange(of: loader.attributes) { attributes in
