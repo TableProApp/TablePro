@@ -370,8 +370,7 @@ impl EditorSession for MssqlEditorSession {
         };
         let cancel_on_drop = options.cancel.clone().drop_guard();
         let shared = self.shared.clone();
-        let running =
-            tokio::spawn(async move { shared.explain_held(held, showplan, statement, options, sink).await });
+        let running = tokio::spawn(async move { shared.explain_held(held, showplan, statement, options, sink).await });
         let outcome = running.await.unwrap_or_else(|_| {
             self.shared.running.store(false, Ordering::SeqCst);
             self.shared.lost.store(true, Ordering::SeqCst);

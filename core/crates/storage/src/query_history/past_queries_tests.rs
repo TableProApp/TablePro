@@ -50,7 +50,11 @@ async fn only_succeeded_runs_typed_into_the_editor_or_explain_are_listed_newest_
             .await
             .expect("record");
     }
-    for (at, source) in [(4, RunSource::TableBrowse), (5, RunSource::RowEdit), (6, RunSource::Mcp)] {
+    for (at, source) in [
+        (4, RunSource::TableBrowse),
+        (5, RunSource::RowEdit),
+        (6, RunSource::Mcp),
+    ] {
         history
             .record(run("SELECT 3", connection, at, Outcome::Success, Some(source)))
             .await
@@ -61,10 +65,19 @@ async fn only_succeeded_runs_typed_into_the_editor_or_explain_are_listed_newest_
         .await
         .expect("record");
     history
-        .record(run("SELECT 5", connection, 8, Outcome::Success, Some(RunSource::Explain)))
+        .record(run(
+            "SELECT 5",
+            connection,
+            8,
+            Outcome::Success,
+            Some(RunSource::Explain),
+        ))
         .await
         .expect("record");
-    history.record(typed("SELECT 6", Uuid::new_v4(), 9)).await.expect("record");
+    history
+        .record(typed("SELECT 6", Uuid::new_v4(), 9))
+        .await
+        .expect("record");
 
     let found = history.past_queries(&[connection], 100).await.expect("past");
 
@@ -79,7 +92,10 @@ async fn a_statement_run_again_is_one_row_with_its_newest_run_and_one_key() {
     let history = store(&root).await;
     let connection = Uuid::new_v4();
     let first = history.record(typed("SELECT 42", connection, 1)).await.expect("record");
-    let second = history.record(typed("  SELECT 42\n", connection, 2)).await.expect("record");
+    let second = history
+        .record(typed("  SELECT 42\n", connection, 2))
+        .await
+        .expect("record");
 
     let found = history.past_queries(&[connection], 100).await.expect("past");
 
@@ -147,7 +163,10 @@ async fn app_made_runs_past_the_first_page_do_not_hide_older_typed_ones() {
     let root = tempfile::tempdir().expect("tempdir");
     let history = store(&root).await;
     let connection = Uuid::new_v4();
-    history.record(typed("SELECT typed", connection, 1)).await.expect("record");
+    history
+        .record(typed("SELECT typed", connection, 1))
+        .await
+        .expect("record");
     for at in 0..5 {
         history
             .record(run(

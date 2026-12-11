@@ -26,7 +26,9 @@ fn search(index: &SearchIndex, typed: &str, frecency: &HashMap<String, f64>) -> 
 }
 
 fn keys(index: &SearchIndex, hits: &[Hit]) -> Vec<String> {
-    hits.iter().map(|hit| index.item(hit.index).unwrap().key.clone()).collect()
+    hits.iter()
+        .map(|hit| index.item(hit.index).unwrap().key.clone())
+        .collect()
 }
 
 fn names(index: &SearchIndex, typed: &str) -> Vec<String> {

@@ -107,7 +107,10 @@ mod tests {
     #[test]
     fn a_dot_splits_containers_from_the_name() {
         assert_eq!(parsed("shop.orders"), Some((vec!["shop".to_owned()], "orders".into())));
-        assert_eq!(parsed("db.shop.orders"), Some((vec!["db".to_owned(), "shop".to_owned()], "orders".into())));
+        assert_eq!(
+            parsed("db.shop.orders"),
+            Some((vec!["db".to_owned(), "shop".to_owned()], "orders".into()))
+        );
         assert_eq!(parsed("shop."), Some((vec!["shop".to_owned()], String::new())));
         assert_eq!(parsed(" shop . ord "), Some((vec!["shop".to_owned()], "ord".into())));
     }
@@ -122,7 +125,10 @@ mod tests {
 
     #[test]
     fn quotes_keep_a_dot_and_escape_by_doubling() {
-        assert_eq!(parsed("\"my.schema\".orders"), Some((vec!["my.schema".to_owned()], "orders".into())));
+        assert_eq!(
+            parsed("\"my.schema\".orders"),
+            Some((vec!["my.schema".to_owned()], "orders".into()))
+        );
         assert_eq!(parsed("[a]]b].x"), Some((vec!["a]b".to_owned()], "x".into())));
         assert_eq!(parsed("`s`.`t``u`"), Some((vec!["s".to_owned()], "t`u".into())));
         assert_eq!(parsed("\"open.ended"), None);

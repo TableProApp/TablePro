@@ -102,7 +102,11 @@ impl QueryEditor {
         let variant = explain_variant(&self.engine, &variant_id);
         self.start(settings, listener, move |editor, options, sink| async move {
             match variant {
-                Some(variant) => editor.explain_plan(variant, UserSql::new(statement), options, sink).await,
+                Some(variant) => {
+                    editor
+                        .explain_plan(variant, UserSql::new(statement), options, sink)
+                        .await
+                }
                 None => Err(DriverError::Unsupported {
                     feature: UnsupportedFeature::QueryPlan,
                 }),

@@ -4,7 +4,8 @@
 use super::*;
 use crate::plan::ExplainPlanFormat;
 
-const NS: &str = r#"xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.564" Build="16.0.4135.4""#;
+const NS: &str =
+    r#"xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.564" Build="16.0.4135.4""#;
 
 fn actual() -> String {
     [
@@ -69,7 +70,12 @@ fn a_rel_op_nested_in_its_parents_operator_element_is_that_parents_child() {
 
     assert_eq!(plan.root.operation, "Hash Match");
     assert_eq!(property(&plan.root, "Logical Operation"), Some("Inner Join"));
-    let children: Vec<&str> = plan.root.children.iter().map(|child| child.operation.as_str()).collect();
+    let children: Vec<&str> = plan
+        .root
+        .children
+        .iter()
+        .map(|child| child.operation.as_str())
+        .collect();
     assert_eq!(children, ["Clustered Index Scan", "Sort"]);
     assert_eq!(plan.root.children[1].children[0].operation, "Table Scan");
 }
@@ -146,7 +152,12 @@ fn one_document_per_planned_statement_under_one_root() {
     let plan = parsed(&format!("{}\n{}", actual(), missing_index()));
 
     assert_eq!(plan.root.operation, "Query Plan");
-    let children: Vec<&str> = plan.root.children.iter().map(|child| child.operation.as_str()).collect();
+    let children: Vec<&str> = plan
+        .root
+        .children
+        .iter()
+        .map(|child| child.operation.as_str())
+        .collect();
     assert_eq!(children, ["Hash Match", "Clustered Index Scan"]);
     assert_eq!(plan.planning_time, Some(251.0));
 }
@@ -205,5 +216,8 @@ fn estimated_executions_read_as_c_prints_them() {
 fn the_registry_reads_the_sql_server_format() {
     let plan = super::super::parse(ExplainPlanFormat::SQL_SERVER_SHOWPLAN_XML.as_str(), &missing_index());
 
-    assert_eq!(plan.map(|plan| plan.root.operation), Some("Clustered Index Scan".to_owned()));
+    assert_eq!(
+        plan.map(|plan| plan.root.operation),
+        Some("Clustered Index Scan".to_owned())
+    );
 }

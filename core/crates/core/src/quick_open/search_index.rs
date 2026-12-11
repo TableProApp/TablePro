@@ -116,7 +116,11 @@ impl SearchIndex {
             .map(|item| Entry {
                 name: Graphemes::new(&item.name),
                 subtitle: Graphemes::new(&item.subtitle),
-                keyword: item.keyword.as_deref().filter(|text| !text.is_empty()).map(Graphemes::new),
+                keyword: item
+                    .keyword
+                    .as_deref()
+                    .filter(|text| !text.is_empty())
+                    .map(Graphemes::new),
                 body: item.body.as_deref().filter(|text| !text.is_empty()).map(Graphemes::new),
                 location: item.location.iter().map(|part| Graphemes::new(part)).collect(),
                 listed: 0,
@@ -175,7 +179,13 @@ impl SearchIndex {
             plain: Graphemes::new(typed),
             containers: qualified
                 .as_ref()
-                .map(|query| query.containers.iter().map(|container| Graphemes::new(container)).collect())
+                .map(|query| {
+                    query
+                        .containers
+                        .iter()
+                        .map(|container| Graphemes::new(container))
+                        .collect()
+                })
                 .unwrap_or_default(),
             name: qualified.as_ref().map(|query| Graphemes::new(&query.name)),
         };

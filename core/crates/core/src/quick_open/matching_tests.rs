@@ -95,17 +95,72 @@ fn the_score_only_pass_gives_the_full_match_score_over_a_corpus() {
     let long_candidate = format!("{}cd", "ab_".repeat(341));
     let long_query = "a".repeat(65);
     let queries = [
-        "u", "us", "USR", "ut", "uT", "a_b", "user", "users", "o", "ord", "ab", "cd", "b.c", "a b", "-", "$", "/",
-        "é", "e\u{301}", "caf", "café", "\u{1F642}", "\r\n", "\r", "\n", "K", "\u{212A}", "i", "İ", "ß", "SS",
-        &long_query, "xyz", " ",
+        "u",
+        "us",
+        "USR",
+        "ut",
+        "uT",
+        "a_b",
+        "user",
+        "users",
+        "o",
+        "ord",
+        "ab",
+        "cd",
+        "b.c",
+        "a b",
+        "-",
+        "$",
+        "/",
+        "é",
+        "e\u{301}",
+        "caf",
+        "café",
+        "\u{1F642}",
+        "\r\n",
+        "\r",
+        "\n",
+        "K",
+        "\u{212A}",
+        "i",
+        "İ",
+        "ß",
+        "SS",
+        &long_query,
+        "xyz",
+        " ",
     ];
     let a70 = "a".repeat(70);
     let a1024 = "a".repeat(1_024);
     let candidates = [
-        "users", "user_table", "UserTable", "all_users", "butter", "u_s_e_r", "orders", "order_items",
-        "a b-c.d/e$f_g", "camelCaseName", "ABC", "aBc", "x", "", "café", "cafe\u{301}", "emoji\u{1F642}name",
-        "line\r\nbreak", "line\nbreak", "cr\ronly", "Kelvin", "\u{212A}elvin", "İstanbul", "straße", "STRASSE",
-        &long_candidate, &a70, &a1024,
+        "users",
+        "user_table",
+        "UserTable",
+        "all_users",
+        "butter",
+        "u_s_e_r",
+        "orders",
+        "order_items",
+        "a b-c.d/e$f_g",
+        "camelCaseName",
+        "ABC",
+        "aBc",
+        "x",
+        "",
+        "café",
+        "cafe\u{301}",
+        "emoji\u{1F642}name",
+        "line\r\nbreak",
+        "line\nbreak",
+        "cr\ronly",
+        "Kelvin",
+        "\u{212A}elvin",
+        "İstanbul",
+        "straße",
+        "STRASSE",
+        &long_candidate,
+        &a70,
+        &a1024,
     ];
     let mut scratch = FuzzyScratch::default();
     for query in queries {
@@ -113,7 +168,11 @@ fn the_score_only_pass_gives_the_full_match_score_over_a_corpus() {
         for candidate in candidates {
             let text = Graphemes::new(candidate);
             let expected = fuzzy_match(&folded, &text).map(|found| found.score);
-            assert_eq!(fuzzy_score(&folded, &text, &mut scratch), expected, "{query:?} in {candidate:?}");
+            assert_eq!(
+                fuzzy_score(&folded, &text, &mut scratch),
+                expected,
+                "{query:?} in {candidate:?}"
+            );
         }
     }
 }

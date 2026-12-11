@@ -110,13 +110,19 @@ mod tests {
         let actual = ExplainVariant::driver("r", "Actual", format, true);
         let delete = "DELETE FROM t WHERE id = 1";
         let asks = |variant: Option<&ExplainVariant>, statement: &str, grammar| {
-            !gate_explain(statement, variant, grammar, SafeModeLevel::Alert).confirm.is_empty()
+            !gate_explain(statement, variant, grammar, SafeModeLevel::Alert)
+                .confirm
+                .is_empty()
         };
 
         assert!(!asks(Some(&explain), delete, SqlGrammar::PostgreSql));
         assert!(asks(Some(&analyze), delete, SqlGrammar::PostgreSql));
         assert!(!asks(Some(&estimated), delete, SqlGrammar::MsSql));
-        assert!(asks(Some(&estimated), "SET IMPLICIT_TRANSACTIONS ON", SqlGrammar::MsSql));
+        assert!(asks(
+            Some(&estimated),
+            "SET IMPLICIT_TRANSACTIONS ON",
+            SqlGrammar::MsSql
+        ));
         assert!(asks(Some(&actual), delete, SqlGrammar::MsSql));
         assert!(asks(None, delete, SqlGrammar::MsSql));
         assert!(

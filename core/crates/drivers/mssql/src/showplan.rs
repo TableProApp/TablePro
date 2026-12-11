@@ -148,7 +148,10 @@ pub(crate) async fn send(sink: &mut dyn ResultSink, documents: Vec<String>) -> S
         return SinkFlow::ConsumerGone;
     }
     let count = u64::try_from(documents.len()).unwrap_or(u64::MAX);
-    let rows = documents.into_iter().map(|document| vec![Value::Text(document)]).collect();
+    let rows = documents
+        .into_iter()
+        .map(|document| vec![Value::Text(document)])
+        .collect();
     if sink.accept(ResultEvent::Rows(ResultBatch::with_rows(1, rows))).await == SinkFlow::ConsumerGone {
         return SinkFlow::ConsumerGone;
     }
@@ -187,7 +190,10 @@ mod tests {
             set(PLAN_COLUMN, &["<ShowPlanXML ran/>"]),
         ];
 
-        assert_eq!(Showplan::Actual.documents(&sets), Ok(vec!["<ShowPlanXML ran/>".to_owned()]));
+        assert_eq!(
+            Showplan::Actual.documents(&sets),
+            Ok(vec!["<ShowPlanXML ran/>".to_owned()])
+        );
         assert_eq!(Showplan::Estimated.documents(&sets).map(|found| found.len()), Ok(2));
     }
 

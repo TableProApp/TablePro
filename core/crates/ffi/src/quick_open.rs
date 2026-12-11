@@ -252,10 +252,13 @@ mod tests {
             .search("users".to_owned(), None, HashMap::new(), None)
             .expect("a search");
 
-        assert_eq!(hits[0], QuickOpenHit {
-            index: 2,
-            matched: vec![0, 1, 2, 3, 4]
-        });
+        assert_eq!(
+            hits[0],
+            QuickOpenHit {
+                index: 2,
+                matched: vec![0, 1, 2, 3, 4]
+            }
+        );
         assert_eq!(hits[1].index, 1);
         assert_eq!(index.len(), 3);
     }

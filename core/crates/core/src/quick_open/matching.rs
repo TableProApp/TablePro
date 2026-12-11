@@ -224,20 +224,22 @@ fn character_match(query: &Graphemes, candidate: &Graphemes, with_positions: boo
 fn optimal_match(query: &Graphemes, candidate: &Graphemes, with_positions: bool) -> Option<FuzzyMatch> {
     let query_length = query.len();
     let candidate_length = candidate.len();
-    let bonuses: Vec<i32> = (0..candidate_length).map(|index| candidate.boundary_bonus(index)).collect();
+    let bonuses: Vec<i32> = (0..candidate_length)
+        .map(|index| candidate.boundary_bonus(index))
+        .collect();
     let mut match_scores = vec![INVALID; query_length * candidate_length];
     let mut best_scores = vec![INVALID; query_length * candidate_length];
     for query_index in 0..query_length {
         let mut running_gap = INVALID;
-        for candidate_index in 0..candidate_length {
+        for (candidate_index, &bonus) in bonuses.iter().enumerate() {
             let cell = query_index * candidate_length + candidate_index;
             let mut match_score = INVALID;
             if query.folded(query_index) == candidate.folded(candidate_index) {
                 let base = if query_index == 0 {
-                    leading_gap_penalty(candidate_index) + bonuses[candidate_index]
+                    leading_gap_penalty(candidate_index) + bonus
                 } else if candidate_index > 0 {
                     let diagonal = cell - candidate_length - 1;
-                    let via_boundary = best_scores[diagonal] + bonuses[candidate_index];
+                    let via_boundary = best_scores[diagonal] + bonus;
                     let via_consecutive = match_scores[diagonal] + WEIGHT_CONSECUTIVE;
                     via_boundary.max(via_consecutive)
                 } else {
@@ -298,8 +300,7 @@ fn traceback(query: &Graphemes, candidate: &Graphemes, match_scores: &[i32], bes
         if query_index > 1 && candidate_index > 1 {
             let bonus = query.exact_case(query_index - 1, candidate, candidate_index - 1);
             let diagonal = cell - candidate_length - 1;
-            match_required =
-                match_scores[cell] == match_scores[diagonal] + WEIGHT_CONSECUTIVE + WEIGHT_MATCH + bonus;
+            match_required = match_scores[cell] == match_scores[diagonal] + WEIGHT_CONSECUTIVE + WEIGHT_MATCH + bonus;
         }
         query_index -= 1;
         candidate_index -= 1;

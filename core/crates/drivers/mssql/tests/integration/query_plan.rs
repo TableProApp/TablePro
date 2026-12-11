@@ -2,7 +2,9 @@
 //! running what it is sent next.
 
 use tablepro_core::plan::{self, ExplainVariant};
-use tablepro_core::{DatabaseDriver, DriverError, EditorSession, RunEnd, RunOptions, UnsupportedFeature, UserSql, Value};
+use tablepro_core::{
+    DatabaseDriver, DriverError, EditorSession, RunEnd, RunOptions, UnsupportedFeature, UserSql, Value,
+};
 use tablepro_driver_mssql::MssqlDriver;
 use tokio_util::sync::CancellationToken;
 
@@ -61,7 +63,11 @@ async fn an_estimated_plan_plans_an_insert_without_running_it() {
         Value::Int(0)
     );
     let after = run_ok(session.as_ref(), "SELECT 41 + 1").await.rows();
-    assert_eq!(after, vec![vec![Value::Int(42)]], "the session runs again once the plan is done");
+    assert_eq!(
+        after,
+        vec![vec![Value::Int(42)]],
+        "the session runs again once the plan is done"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

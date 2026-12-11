@@ -30,8 +30,14 @@ pub(super) fn parse(raw_text: &str) -> Option<QueryPlan> {
             statements.append(&mut reader.statements);
         }
     }
-    let compile: Vec<f64> = statements.iter().filter_map(|statement| statement.compile_time).collect();
-    let elapsed: Vec<f64> = statements.iter().filter_map(|statement| statement.elapsed_time).collect();
+    let compile: Vec<f64> = statements
+        .iter()
+        .filter_map(|statement| statement.compile_time)
+        .collect();
+    let elapsed: Vec<f64> = statements
+        .iter()
+        .filter_map(|statement| statement.elapsed_time)
+        .collect();
     let root = tree::root(statements.into_iter().map(|statement| statement.root).collect())?;
     let mut plan = QueryPlan {
         root,
@@ -321,7 +327,10 @@ fn node(source: Operator) -> QueryPlanNode {
     let attributes = &source.attributes;
     let object = source.object.as_ref();
     let mut properties = BTreeMap::new();
-    let physical = attributes.get("PhysicalOp").cloned().unwrap_or_else(|| "Unknown".to_owned());
+    let physical = attributes
+        .get("PhysicalOp")
+        .cloned()
+        .unwrap_or_else(|| "Unknown".to_owned());
     if let Some(logical) = attributes.get("LogicalOp").filter(|logical| **logical != physical) {
         properties.insert("Logical Operation".to_owned(), logical.clone());
     }
@@ -330,7 +339,12 @@ fn node(source: Operator) -> QueryPlanNode {
             properties.insert(key.to_owned(), value);
         }
     };
-    put("Index Name", object.and_then(|object| object.get("Index")).map(|index| unbracketed(index)));
+    put(
+        "Index Name",
+        object
+            .and_then(|object| object.get("Index"))
+            .map(|index| unbracketed(index)),
+    );
     put("Index Kind", object.and_then(|object| object.get("IndexKind")).cloned());
     put("Predicate", source.predicate.clone());
     put("Execution Mode", attributes.get("EstimatedExecutionMode").cloned());
@@ -339,7 +353,8 @@ fn node(source: Operator) -> QueryPlanNode {
     }
     put("Estimated I/O", attributes.get("EstimateIO").cloned());
     put("Estimated CPU", attributes.get("EstimateCPU").cloned());
-    let repeats = number(attributes, "EstimateRebinds").unwrap_or(0.0) + number(attributes, "EstimateRewinds").unwrap_or(0.0);
+    let repeats =
+        number(attributes, "EstimateRebinds").unwrap_or(0.0) + number(attributes, "EstimateRewinds").unwrap_or(0.0);
     if repeats > 0.0 {
         put("Estimated Executions", Some(general(1.0 + repeats)));
     }
@@ -353,13 +368,22 @@ fn node(source: Operator) -> QueryPlanNode {
         } else {
             put("Execution", Some("Never executed".to_owned()));
         }
-        put("Logical Reads", counters.logical_reads.and_then(bounded).map(|reads| reads.to_string()));
+        put(
+            "Logical Reads",
+            counters.logical_reads.and_then(bounded).map(|reads| reads.to_string()),
+        );
     }
     QueryPlanNode {
         operation: physical,
-        relation: object.and_then(|object| object.get("Table")).map(|name| unbracketed(name)),
-        schema: object.and_then(|object| object.get("Schema")).map(|name| unbracketed(name)),
-        alias: object.and_then(|object| object.get("Alias")).map(|name| unbracketed(name)),
+        relation: object
+            .and_then(|object| object.get("Table"))
+            .map(|name| unbracketed(name)),
+        schema: object
+            .and_then(|object| object.get("Schema"))
+            .map(|name| unbracketed(name)),
+        alias: object
+            .and_then(|object| object.get("Alias"))
+            .map(|name| unbracketed(name)),
         estimated_total_cost: number(attributes, "EstimatedTotalSubtreeCost"),
         estimated_rows: number(attributes, "EstimateRows").and_then(bounded),
         estimated_width: attributes.get("AvgRowSize").and_then(|width| width.trim().parse().ok()),
@@ -416,7 +440,7 @@ fn bounded(value: f64) -> Option<i64> {
     let rounded = value.round();
     // The casts are exact at these bounds, and the range check makes the conversion below lossless.
     let fits = rounded.is_finite() && rounded >= i64::MIN as f64 && rounded < i64::MAX as f64;
-    fits.then(|| rounded as i64)
+    fits.then_some(rounded as i64)
 }
 
 // As C's %g: six significant digits, no trailing zeros.

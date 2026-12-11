@@ -43,12 +43,9 @@ pub fn may_change_database(text: &str, grammar: SqlGrammar) -> bool {
 // is not only planned. A T-SQL batch is one lexed statement, whose `;` stays in it and opens the next.
 pub fn runs_while_planned(text: &str, grammar: SqlGrammar) -> bool {
     lex_statements(text, grammar).statements.iter().any(|statement| {
-        statement
-            .iter()
-            .enumerate()
-            .any(|(at, token)| {
-                (at == 0 || statement[at - 1].is_punct(';')) && (token.is_word("SET") || token.is_word("USE"))
-            })
+        statement.iter().enumerate().any(|(at, token)| {
+            (at == 0 || statement[at - 1].is_punct(';')) && (token.is_word("SET") || token.is_word("USE"))
+        })
     })
 }
 
