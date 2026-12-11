@@ -62,6 +62,8 @@ public sealed partial class CommandPalette : UserControl
     public void Show()
     {
         _popup.XamlRoot = _owner.XamlRoot;
+        // A popup is outside the window's tree, so it takes the app's theme unless given the window's.
+        RequestedTheme = _owner.ActualTheme;
         Place();
         _owner.XamlRoot.Changed += (_, _) => Place();
         _popup.IsOpen = true;
