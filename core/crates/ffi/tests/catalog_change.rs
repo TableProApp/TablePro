@@ -9,9 +9,9 @@ use std::sync::Arc;
 
 use secrecy::SecretString;
 use tablepro_ffi::{
-    CatalogChangeOutcome, CatalogOperation, Core, DatabaseSession, FileOpenRequest, HostConfig, HostSecretError,
-    HostSecrets, ObjectScopeArg, ProfileKindTag, ResultSet, RunListener, RunOutcome, RunSettings, SafeModeTag,
-    SaveGate, SecretDeletionTag, SecretItemTag, SecretKindTag, TableName,
+    CatalogChangeOutcome, CatalogOperation, Core, DatabaseSession, DroppableObjectTag, FileOpenRequest, HostConfig,
+    HostSecretError, HostSecrets, ObjectScopeArg, ProfileKindTag, ResultSet, RunListener, RunOutcome, RunSettings,
+    SafeModeTag, SaveGate, SecretDeletionTag, SecretItemTag, SecretKindTag, TableName,
 };
 
 struct NoSecrets;
@@ -265,6 +265,113 @@ async fn a_level_saved_after_the_plan_refuses_it_before_anything_is_sent() {
         !names_of(&session.refresh_schemas(None).await.unwrap()).contains(&"sales".to_owned()),
         "nothing ran"
     );
+}
+
+#[tokio::test]
+async fn changes_held_until_save_run_as_one_write_empties_first_then_views_then_tables() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path(), "app.sqlite", None).await;
+    run(
+        &session,
+        "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT); \
+         CREATE TABLE notes (id INTEGER PRIMARY KEY); \
+         INSERT INTO items (name) VALUES ('pen'), ('ink'); \
+         CREATE VIEW named AS SELECT name FROM items",
+    )
+    .await;
+    let abilities = session.catalog_abilities();
+    let drop_view = CatalogOperation::DropObject {
+        object: DroppableObjectTag::View,
+        table: table("named"),
+        cascade: false,
+    };
+    let drop_notes = CatalogOperation::DropTable {
+        table: table("notes"),
+        cascade: false,
+    };
+    let empty_items = CatalogOperation::TruncateTable {
+        table: table("items"),
+        cascade: false,
+        restart_identity: false,
+        cluster: None,
+    };
+
+    let change = session
+        .plan_catalog_changes(vec![drop_notes.clone(), drop_view.clone(), empty_items.clone()])
+        .unwrap();
+    let outcome = change.run(true, None).await.unwrap();
+
+    assert!(abilities.drop_view && !abilities.drop_sequence && !abilities.drop_materialized_view);
+    assert_eq!(change.operations(), [empty_items, drop_view, drop_notes]);
+    assert_eq!(
+        change.statements(),
+        ["DELETE FROM \"items\"", "DROP VIEW \"named\"", "DROP TABLE \"notes\""]
+    );
+    assert_eq!(change.gate(), SaveGate::Confirm);
+    assert!(change.destructive());
+    assert_eq!(outcome, CatalogChangeOutcome::Done);
+    assert_eq!(count(&session, "items").await.as_deref(), Some("0"));
+    assert_eq!(tables(&session).await, ["items"]);
+}
+
+#[tokio::test]
+async fn one_refused_change_held_until_save_leaves_every_other_one_undone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path(), "app.sqlite", None).await;
+    run(
+        &session,
+        "CREATE TABLE authors (id INTEGER PRIMARY KEY); \
+         CREATE TABLE books (id INTEGER PRIMARY KEY, author INTEGER REFERENCES authors(id)); \
+         INSERT INTO authors (id) VALUES (1); INSERT INTO books (author) VALUES (1)",
+    )
+    .await;
+
+    let change = session
+        .plan_catalog_changes(vec![
+            CatalogOperation::TruncateTable {
+                table: table("books"),
+                cascade: false,
+                restart_identity: false,
+                cluster: None,
+            },
+            CatalogOperation::DropTable {
+                table: table("authors"),
+                cascade: false,
+            },
+        ])
+        .unwrap();
+    let outcome = change.run(true, None).await.unwrap();
+
+    assert!(matches!(outcome, CatalogChangeOutcome::Failed { .. }), "{outcome:?}");
+    assert_eq!(count(&session, "books").await.as_deref(), Some("1"));
+    assert_eq!(tables(&session).await, ["authors", "books"]);
+}
+
+#[tokio::test]
+async fn only_emptying_and_dropping_objects_wait_for_save_together() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path(), "app.duckdb", Some("duckdb")).await;
+
+    let empty = session.plan_catalog_changes(Vec::new()).err().unwrap();
+    let schema = session
+        .plan_catalog_changes(vec![CatalogOperation::DropSchema {
+            name: "sales".to_owned(),
+            cascade: false,
+        }])
+        .err()
+        .unwrap();
+    let sequence = session
+        .plan_catalog_changes(vec![CatalogOperation::DropObject {
+            object: DroppableObjectTag::MaterializedView,
+            table: table("by_day"),
+            cascade: false,
+        }])
+        .err()
+        .unwrap();
+
+    assert_eq!(empty.code(), "catalog.nothing_to_run");
+    assert_eq!(schema.code(), "catalog.not_batchable");
+    assert_eq!(sequence.code(), "catalog.unsupported");
 }
 
 fn names_of(schemas: &[tablepro_ffi::SchemaEntry]) -> Vec<String> {

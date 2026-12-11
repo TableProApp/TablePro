@@ -170,6 +170,7 @@ fn record(name: &str) -> ConnectionRecord {
         icon: None,
         order: 0,
         local_only: None,
+        connect_timeout_secs: None,
     }
 }
 

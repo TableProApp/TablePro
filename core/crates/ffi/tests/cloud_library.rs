@@ -108,6 +108,7 @@ async fn saved(library: &ConnectionLibrary, name: &str) -> String {
         icon: None,
         order: 0,
         local_only: None,
+        connect_timeout_secs: None,
     };
     library.save(record, ConnectionSecrets::default()).await.unwrap().id
 }

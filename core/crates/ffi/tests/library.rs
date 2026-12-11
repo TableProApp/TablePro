@@ -203,6 +203,7 @@ fn record(name: &str, driver_id: &str, database: &str) -> ConnectionRecord {
         icon: None,
         order: 0,
         local_only: None,
+        connect_timeout_secs: None,
     }
 }
 

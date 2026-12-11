@@ -3,13 +3,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tablepro_core::ddl::{
     self, BuildDdlError, CatalogCapabilities, DatabaseChoices, DatabaseDraft, DatabaseNoun, DdlPlan,
-    DropDatabaseOptions, DropSchemaOptions, DropTableOptions, KeyspaceReplication, SchemaDraft, TruncateTableOptions,
+    DropDatabaseOptions, DropSchemaOptions, DropTableOptions, DroppableObject, KeyspaceReplication, SchemaDraft,
+    TruncateTableOptions,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::TableRef;
 use tablepro_core::sql_syntax::StatementAccess;
 use tablepro_core::statement::SqlBuildError;
-use tablepro_core::{CommitResolution, DriverError, ErrorCategory, SafeModeLevel, WriteGate, WriteReport};
+use tablepro_core::{
+    CommitResolution, DriverError, ErrorCategory, SafeModeLevel, WriteBatch, WriteGate, WriteKind, WriteReport,
+};
 use tablepro_session::runtime::Tasks;
 use tablepro_session::{OperationError, OperationKind, Session};
 
@@ -30,6 +33,12 @@ pub struct CatalogAbilities {
     pub truncate_refused_when_referenced: bool,
     pub drop_table: bool,
     pub drop_table_cascade: bool,
+    pub drop_view: bool,
+    pub drop_materialized_view: bool,
+    pub drop_foreign_table: bool,
+    pub drop_sequence: bool,
+    // A view, foreign table or sequence can be dropped with what depends on it.
+    pub drop_object_cascade: bool,
     pub create_schema: bool,
     pub drop_schema: bool,
     pub drop_schema_cascade: bool,
@@ -113,6 +122,15 @@ pub struct DatabaseDraftArg {
     pub first_collection: Option<String>,
 }
 
+// An object a drop names by a keyword of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum DroppableObjectTag {
+    View,
+    MaterializedView,
+    ForeignTable,
+    Sequence,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum CatalogOperation {
     TruncateTable {
@@ -122,6 +140,11 @@ pub enum CatalogOperation {
         cluster: Option<String>,
     },
     DropTable {
+        table: TableName,
+        cascade: bool,
+    },
+    DropObject {
+        object: DroppableObjectTag,
         table: TableName,
         cascade: bool,
     },
@@ -192,22 +215,23 @@ impl DatabaseSession {
     // The statements the operation runs, at the session's Safe Mode level now. An option the engine has no syntax
     // for, or a name it cannot take, is refused here, before anything is shown.
     pub fn plan_catalog_change(&self, operation: CatalogOperation) -> Result<Arc<CatalogChange>, CoreError> {
-        let session = self.session().clone();
-        let dialect = session
-            .current_dialect()
-            .ok_or_else(|| CoreError::failed("ffi.not_connected", "the session has no connection"))?;
-        let plan = operation.plan(&*dialect).map_err(build_error)?;
-        let level = session.safe_mode();
-        Ok(Arc::new(CatalogChange {
-            session,
-            tasks: self.tasks().clone(),
-            target: operation.target(),
-            access: operation.access(),
-            operation,
-            plan,
-            level,
-            started: AtomicBool::new(false),
-        }))
+        self.plan_changes(vec![operation])
+    }
+
+    // Emptying and dropping tables and other objects held until Save, run as one write: every empty first, then the
+    // views and foreign tables that can read a table, then the tables, then the sequences a table's default can use.
+    // An engine with transactional DDL runs them all or none.
+    pub fn plan_catalog_changes(&self, operations: Vec<CatalogOperation>) -> Result<Arc<CatalogChange>, CoreError> {
+        if operations.is_empty() {
+            return Err(CoreError::failed("catalog.nothing_to_run", "no change was given"));
+        }
+        let mut ordered = operations
+            .into_iter()
+            .map(|operation| operation.batch_rank().map(|rank| (rank, operation)))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(not_batchable)?;
+        ordered.sort_by_key(|(rank, _)| *rank);
+        self.plan_changes(ordered.into_iter().map(|(_, operation)| operation).collect())
     }
 
     // Read the schemas again, as after one was created or dropped.
@@ -229,15 +253,51 @@ impl DatabaseSession {
     }
 }
 
+impl DatabaseSession {
+    fn plan_changes(&self, operations: Vec<CatalogOperation>) -> Result<Arc<CatalogChange>, CoreError> {
+        let session = self.session().clone();
+        let dialect = session
+            .current_dialect()
+            .ok_or_else(|| CoreError::failed("ffi.not_connected", "the session has no connection"))?;
+        let plans = plan_all(&operations, &*dialect).map_err(build_error)?;
+        if !one_write_holds(&plans) {
+            return Err(not_batchable());
+        }
+        let access = match operations
+            .iter()
+            .any(|operation| operation.access() == StatementAccess::Destructive)
+        {
+            true => StatementAccess::Destructive,
+            false => StatementAccess::Write,
+        };
+        let target = operations
+            .first()
+            .map(CatalogOperation::target)
+            .ok_or_else(|| CoreError::failed("catalog.nothing_to_run", "no change was given"))?;
+        let level = session.safe_mode();
+        Ok(Arc::new(CatalogChange {
+            session,
+            tasks: self.tasks().clone(),
+            target,
+            access,
+            operations,
+            plans,
+            level,
+            started: AtomicBool::new(false),
+        }))
+    }
+}
+
 // One catalog change, which runs only the statements it was planned with.
 #[derive(uniffi::Object)]
 pub struct CatalogChange {
     session: Arc<Session>,
     tasks: Tasks,
-    operation: CatalogOperation,
+    // In the order they run.
+    operations: Vec<CatalogOperation>,
     target: TableRef,
     access: StatementAccess,
-    plan: DdlPlan,
+    plans: Vec<DdlPlan>,
     level: SafeModeLevel,
     started: AtomicBool,
 }
@@ -245,7 +305,12 @@ pub struct CatalogChange {
 #[uniffi::export]
 impl CatalogChange {
     pub fn statements(&self) -> Vec<String> {
-        self.plan.sql().into_iter().map(str::to_owned).collect()
+        self.plans.iter().flat_map(DdlPlan::sql).map(str::to_owned).collect()
+    }
+
+    // What runs, in the order it runs.
+    pub fn operations(&self) -> Vec<CatalogOperation> {
+        self.operations.clone()
     }
 
     // Emptying or dropping asks at every level but Read-only, which refuses; creating asks only where Safe Mode asks
@@ -290,31 +355,31 @@ impl CatalogChange {
         }
         let session = self.session.clone();
         let cancel = token(cancel);
-        let operation = self.operation.clone();
+        let operations = self.operations.clone();
         let target = self.target.clone();
-        let shown = self.plan.clone();
+        let shown = self.plans.clone();
         let (access, level) = (self.access, planned_gate);
         on_runtime(&self.tasks, async move {
             let gated = session.clone();
-            let kind = shown.kind;
+            let kind = shown.first().map_or(WriteKind::SchemaChanges, |plan| plan.kind);
             let written = session
                 .run_cancellable(OperationKind::Save(kind), &cancel, move |lease, options| {
-                    let (operation, target, shown, gated) =
-                        (operation.clone(), target.clone(), shown.clone(), gated.clone());
+                    let (operations, target, shown, gated) =
+                        (operations.clone(), target.clone(), shown.clone(), gated.clone());
                     async move {
                         // Checked again on the lease, so a level saved while the change waited for it holds.
                         if catalog_gate(gated.safe_mode(), access, gated.read_only()) != level {
                             return Ok(Err(safe_mode_changed()));
                         }
-                        let plan = operation.plan(&*lease.dialect()).map_err(SqlBuildError::from)?;
+                        let plans = plan_all(&operations, &*lease.dialect()).map_err(SqlBuildError::from)?;
                         // A connection replaced since the plan can write other SQL than the user was shown.
-                        if plan != shown {
+                        if plans != shown {
                             return Ok(Err(CoreError::failed(
                                 "catalog.not_as_planned",
                                 "the connection would run other statements than the ones planned",
                             )));
                         }
-                        Ok(Ok(lease.write_batch(&plan.into_write_batch(target), options).await?))
+                        Ok(Ok(lease.write_batch(&one_write(plans, target), options).await?))
                     }
                 })
                 .await;
@@ -366,6 +431,13 @@ impl CatalogOperation {
                     .ok_or(BuildDdlError::Unsupported(ddl::DdlOperation::DropTable))?
                     .plan_drop_table(&table.clone().into(), options)
             }
+            Self::DropObject { object, table, cascade } => {
+                let options = DropTableOptions {
+                    if_exists: false,
+                    cascade: *cascade,
+                };
+                ddl::plan_drop_object(dialect, (*object).into(), &table.clone().into(), options)
+            }
             Self::CreateSchema { name, owner } => ddl::plan_create_schema(
                 dialect,
                 &SchemaDraft {
@@ -391,7 +463,9 @@ impl CatalogOperation {
     // What the write batch names: the table, or a schema or database as a schema with no table.
     fn target(&self) -> TableRef {
         match self {
-            Self::TruncateTable { table, .. } | Self::DropTable { table, .. } => table.clone().into(),
+            Self::TruncateTable { table, .. } | Self::DropTable { table, .. } | Self::DropObject { table, .. } => {
+                table.clone().into()
+            }
             Self::CreateSchema { name, .. } | Self::DropSchema { name, .. } | Self::DropDatabase { name, .. } => {
                 TableRef::new(Some(name.clone()), "")
             }
@@ -404,10 +478,69 @@ impl CatalogOperation {
             Self::CreateSchema { .. } | Self::CreateDatabase { .. } => StatementAccess::Write,
             Self::TruncateTable { .. }
             | Self::DropTable { .. }
+            | Self::DropObject { .. }
             | Self::DropSchema { .. }
             | Self::DropDatabase { .. } => StatementAccess::Destructive,
         }
     }
+
+    // Where it runs among changes held until Save; None for a change that runs on its own.
+    fn batch_rank(&self) -> Option<u8> {
+        match self {
+            Self::TruncateTable { .. } => Some(0),
+            Self::DropObject {
+                object:
+                    DroppableObjectTag::View | DroppableObjectTag::MaterializedView | DroppableObjectTag::ForeignTable,
+                ..
+            } => Some(1),
+            Self::DropTable { .. } => Some(2),
+            Self::DropObject {
+                object: DroppableObjectTag::Sequence,
+                ..
+            } => Some(3),
+            Self::CreateSchema { .. }
+            | Self::DropSchema { .. }
+            | Self::CreateDatabase { .. }
+            | Self::DropDatabase { .. } => None,
+        }
+    }
+}
+
+impl From<DroppableObjectTag> for DroppableObject {
+    fn from(tag: DroppableObjectTag) -> Self {
+        match tag {
+            DroppableObjectTag::View => Self::View,
+            DroppableObjectTag::MaterializedView => Self::MaterializedView,
+            DroppableObjectTag::ForeignTable => Self::ForeignTable,
+            DroppableObjectTag::Sequence => Self::Sequence,
+        }
+    }
+}
+
+fn plan_all(operations: &[CatalogOperation], dialect: &dyn SqlDialect) -> Result<Vec<DdlPlan>, BuildDdlError> {
+    operations.iter().map(|operation| operation.plan(dialect)).collect()
+}
+
+// One write wraps the plans only when they share how it is wrapped and what it does to foreign keys.
+fn one_write_holds(plans: &[DdlPlan]) -> bool {
+    plans
+        .windows(2)
+        .all(|pair| pair[0].kind == pair[1].kind && pair[0].foreign_keys == pair[1].foreign_keys)
+}
+
+// Each plan keeps its own precondition on its own first statement.
+fn one_write(plans: Vec<DdlPlan>, target: TableRef) -> WriteBatch {
+    let kind = plans.first().map_or(WriteKind::SchemaChanges, |plan| plan.kind);
+    let foreign_keys = plans.first().map(|plan| plan.foreign_keys.clone()).unwrap_or_default();
+    let steps = plans.into_iter().flat_map(DdlPlan::into_steps).collect();
+    WriteBatch::new(kind, target, steps, foreign_keys)
+}
+
+fn not_batchable() -> CoreError {
+    CoreError::failed(
+        "catalog.not_batchable",
+        "only emptying and dropping tables and objects run together, in one write",
+    )
 }
 
 fn catalog_gate(level: SafeModeLevel, access: StatementAccess, read_only: bool) -> SaveGate {
@@ -432,6 +565,11 @@ fn abilities(dialect: &dyn SqlDialect) -> CatalogAbilities {
         truncate_refused_when_referenced: catalog.truncate_refused_when_referenced,
         drop_table: ddl.is_some(),
         drop_table_cascade: ddl.is_some_and(|ddl| ddl.capabilities().drop_table_cascade),
+        drop_view: catalog.drop_view,
+        drop_materialized_view: catalog.drop_materialized_view,
+        drop_foreign_table: catalog.drop_foreign_table,
+        drop_sequence: catalog.drop_sequence,
+        drop_object_cascade: catalog.drop_object_cascade,
         create_schema: catalog.create_schema,
         drop_schema: catalog.drop_schema,
         drop_schema_cascade: catalog.drop_schema_cascade,
