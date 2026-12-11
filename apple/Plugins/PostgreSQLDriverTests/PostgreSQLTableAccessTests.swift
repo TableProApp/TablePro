@@ -71,6 +71,33 @@ struct PostgreSQLTableAccessTests {
         #expect(PostgreSQLTableAccess.query(schema: "sales", table: "orders").contains("seq.relkind = 'S'"))
     }
 
+    // pg_dump 18.7 for app.items: no owner statement for either identity sequence, then each sequence's grants.
+    @Test("An identity column's sequence gets its grants under the name the DDL gives it, and no owner of its own")
+    func identitySequenceGrants() {
+        let relations = PostgreSQLTableAccess.relations(from: [
+            ["0", "app.items", "r", "app_owner", "{app_owner=arwdDxtm/app_owner,writer=ar/app_owner}", nil, "0", "f"],
+            ["1000000", #"app."Custom Big Seq""#, "S", "app_owner", "{app_owner=rwU/app_owner,reader=rw/app_owner}", nil, "0", "t"],
+            ["1000000", "app.items_id_seq", "S", "app_owner", "{app_owner=rwU/app_owner,writer=U/app_owner}", nil, "0", "t"]
+        ])
+        #expect(relations.map(\.isIdentitySequence) == [false, true, true])
+        let ddl = PostgreSQLTableAccess.statements(for: relations, capabilities: Self.v18)
+        #expect(ddl.ownership == ["ALTER TABLE app.items OWNER TO \"app_owner\";"])
+        #expect(ddl.privileges == [
+            "GRANT SELECT,INSERT ON TABLE app.items TO \"writer\";",
+            #"GRANT SELECT,UPDATE ON SEQUENCE app."Custom Big Seq" TO "reader";"#,
+            "GRANT USAGE ON SEQUENCE app.items_id_seq TO \"writer\";"
+        ])
+    }
+
+    @Test("The access read follows an identity column's own sequence as well as a default's")
+    func accessQueryReadsIdentitySequences() {
+        let sql = PostgreSQLTableAccess.query(schema: "app", table: "items")
+        #expect(sql.contains("dep.deptype = 'i'"))
+        #expect(sql.contains("own.refobjid = c.oid"))
+        #expect(sql.contains("rels.is_identity"))
+        #expect(PostgreSQLCatalogQualificationTests.unqualifiedCalls(in: sql).isEmpty)
+    }
+
     @Test("A NULL ACL is the default and writes only the owner")
     func defaultACLWritesOnlyTheOwner() {
         let relations = PostgreSQLTableAccess.relations(from: [["0", #""sales"."plain""#, "r", "app_owner", nil, nil, "0"]])
@@ -181,7 +208,7 @@ struct PostgreSQLStandaloneTableDDLTests {
 
     @Test("A NOT VALID check and the post-data statements follow the indexes")
     func notValidChecksFollowIndexes() async throws {
-        let checks = PostgreSQLSchemaQueries.notValidChecksQuery(schema: "app", table: "orders", capabilities: Self.v18)
+        let checks = PostgreSQLSchemaQueries.notValidChecksQuery(schema: "app", table: "orders")
         let postData = PostgreSQLTableDDL.postDataQuery(schema: "app", table: "orders", capabilities: Self.v18)
         let recorder = CatalogReadRecorder { statement in
             switch statement {
@@ -217,14 +244,11 @@ struct PostgreSQLStandaloneTableDDLTests {
         #expect(PostgreSQLTableDDL.postDataQuery(schema: "app", table: "t", capabilities: Self.v18).contains("polpermissive"))
     }
 
-    @Test("An inherited NOT VALID check stays with an inheritance child and is left to a partition's parent")
+    @Test("An inherited NOT VALID check is left to the parent's, for a partition and an inheritance child alike")
     func inheritedNotValidChecks() {
-        let modern = PostgreSQLSchemaQueries.notValidChecksQuery(schema: "app", table: "t", capabilities: Self.v18)
-        #expect(modern.contains("(con.conislocal OR NOT c.relispartition)"))
-        let old = PostgreSQLSchemaQueries.notValidChecksQuery(
-            schema: "app", table: "t", capabilities: PostgreSQLCapabilities(serverVersion: 90_600)
-        )
-        #expect(!old.contains("relispartition"))
+        let sql = PostgreSQLSchemaQueries.notValidChecksQuery(schema: "app", table: "t")
+        #expect(sql.contains("AND con.conislocal"))
+        #expect(!sql.contains("relispartition"))
     }
 
     @Test("A rule keeps its firing mode, and comments go only to constraints and indexes the script creates")

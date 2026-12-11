@@ -271,8 +271,8 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         return grouped
     }
 
-    // Two statements for the schema in place of three per table. Each table is rendered by the same `script` the
-    // per-table read uses, from the same column and constraint text, so the two give the same `CREATE TABLE`.
+    // Three statements for the schema in place of four per table. Each table is rendered by the same `script` the
+    // per-table read uses, from the same column, constraint and identity text, so the two give the same `CREATE TABLE`.
     func fetchAllTableDDL(schema: String?) async throws -> [String: String] {
         let resolvedSchema = schema ?? currentSchema
         async let columnRows = rowsByRelation(PostgreSQLSchemaQueries.allTablesDDLColumnsQuery(
@@ -281,7 +281,10 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         async let constraintRows = rowsByRelation(PostgreSQLSchemaQueries.allTablesDDLConstraintsQuery(
             schema: resolvedSchema, capabilities: capabilities
         ))
-        let (columns, constraints) = try await (columnRows, constraintRows)
+        async let identityRows = capabilities.hasIdentityColumns
+            ? rowsByRelation(PostgreSQLTableDDL.identityQuery(schema: resolvedSchema, table: nil))
+            : [:]
+        let (columns, constraints, identity) = try await (columnRows, constraintRows, identityRows)
         var scripts: [String: String] = [:]
         for (table, rows) in columns {
             let definitions = rows.compactMap { $0.first?.asText }
@@ -290,23 +293,68 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
                 isUnlogged: rows.first?[safe: 1]?.asText == "u",
                 storageParameters: rows.first?[safe: 2]?.asText?.nilIfEmpty
             )
+            let name = PostgreSQLObjectQueries.qualifiedName(schema: resolvedSchema, name: table)
+            let deferred = rows.compactMap { row in
+                row.first?.asText.map {
+                    PostgreSQLTableDDL.Column(definition: $0, name: row[safe: 3]?.asText, identityDefault: row[safe: 4]?.asText)
+                }
+            }
             scripts[table] = PostgreSQLTableDDL.script(
-                name: PostgreSQLObjectQueries.qualifiedName(schema: resolvedSchema, name: table),
+                name: name,
                 definitions: definitions + (constraints[table] ?? []).compactMap { $0.first?.asText },
                 shape: shape,
                 partitions: [],
-                partitionIndexes: [],
-                partitionComments: []
+                afterCreate: PostgreSQLTableDDL.identityStatements(
+                    (identity[table] ?? []).map { $0.map(\.asText) }, table: name, capabilities: capabilities
+                ) + PostgreSQLTableDDL.identityDefaults(deferred, table: name)
             )
         }
         return scripts
     }
 
+    // Each parent with its schema in INHERITS order, and every table below, keyed by the table's name.
+    func fetchAllTableInheritance(schema: String?) async throws -> [String: PluginTableInheritance] {
+        let resolvedSchema = schema ?? currentSchema
+        async let parentRows = rowsByRelation(PostgreSQLTableDDL.parentsQuery(schema: resolvedSchema, capabilities: capabilities))
+        async let descendantRows = rowsByRelation(
+            PostgreSQLTableDDL.descendantsQuery(schema: resolvedSchema, capabilities: capabilities)
+        )
+        let (parents, descendants) = try await (parentRows, descendantRows)
+        // Each read checks its own names; a child in one spelling and a parent in another meet only here.
+        try PluginNameSpellings.requireDistinctSpellings(Array(parents.keys) + Array(descendants.keys))
+        func tables(_ rows: [[PluginCellValue]]) -> [ForeignKeyTopologicalSort.Table] {
+            rows.compactMap { row in
+                guard let tableSchema = row[safe: 0]?.asText, let name = row[safe: 1]?.asText else { return nil }
+                return ForeignKeyTopologicalSort.Table(name: name, schema: tableSchema)
+            }
+        }
+        var answer: [String: PluginTableInheritance] = [:]
+        for table in Set(parents.keys).union(descendants.keys) {
+            answer[table] = PluginTableInheritance(
+                parents: tables(parents[table] ?? []),
+                descendants: tables(descendants[table] ?? [])
+            )
+        }
+        return answer
+    }
+
+    // `ONLY` leaves out every descendant's rows, as pg_dump's COPY ONLY does; a descendant the dump does not write keeps
+    // its rows in the parent's, read by `tableoid`.
+    static func rowSource(of qualifiedName: String, excludingDescendants descendants: [String]?) -> PluginRowSource? {
+        guard let descendants else { return PluginRowSource(from: "ONLY \(qualifiedName)") }
+        guard !descendants.isEmpty else { return nil }
+        let oids = descendants.map { "\(PostgreSQLObjectQueries.quoteLiteral($0))::pg_catalog.regclass" }
+        return PluginRowSource(
+            from: qualifiedName,
+            condition: "tableoid OPERATOR(pg_catalog.<>) ALL (ARRAY[\(oids.joined(separator: ", "))]::pg_catalog.oid[])"
+        )
+    }
+
     func fetchAllIndexDDL(schema: String?) async throws -> [String: [String]] {
         let resolvedSchema = schema ?? currentSchema
-        async let checkRows = rowsByRelation(PostgreSQLSchemaQueries.notValidChecksQuery(
-            schema: resolvedSchema, table: nil, capabilities: capabilities
-        ))
+        async let checkRows = rowsByRelation(
+            PostgreSQLSchemaQueries.notValidChecksQuery(schema: resolvedSchema, table: nil)
+        )
         async let postDataRows = rowsByRelation(PostgreSQLTableDDL.postDataQuery(
             schema: resolvedSchema, table: nil, capabilities: capabilities
         ))
@@ -350,22 +398,35 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         let grouped = try await rowsByRelation(
             PostgreSQLSequenceQueries.schemaDependentSequenceList(schema: schema ?? currentSchema)
         )
-        return grouped.mapValues { rows in
-            PostgreSQLSequenceQueries.definitions(from: rows).map { PluginSequenceInfo(name: $0.name, ddl: $0.ddl) }
+        var sequences: [String: [PluginSequenceInfo]] = [:]
+        for (relation, rows) in grouped {
+            sequences[relation] = PostgreSQLSequenceQueries.definitions(from: rows)
+                .filter { !$0.isIdentitySequence(of: relation) }
+                .map { PluginSequenceInfo(name: $0.name, ddl: $0.ddl) }
         }
+        return sequences
     }
 
     // MARK: - Sequences
 
     func fetchDependentSequences(table: String, schema: String?) async throws -> [(name: String, ddl: String)] {
         let definitions = try await sequenceDefinitions(schema: schema ?? currentSchema, dependentOnTable: table)
-        return definitions.map { (name: $0.name, ddl: $0.ddl) }
+        return definitions.filter { !$0.isIdentitySequence(of: table) }.map { (name: $0.name, ddl: $0.ddl) }
     }
 
+    // The sequences an export lists as objects of their own. An identity column's sequence is its table's, as pg_dump
+    // treats it: the table's DDL creates it under its name, and a CREATE SEQUENCE ahead of that would take the name,
+    // so its object says so instead.
     func fetchSequences(schema: String?) async throws -> [PluginSequenceInfo] {
         let schemaName = schema ?? currentSchema
         let definitions = try await sequenceDefinitions(schema: schemaName, dependentOnTable: nil)
-        return definitions.map { PluginSequenceInfo(name: $0.name, ddl: $0.ddl, schema: schemaName) }
+        return definitions.map { definition in
+            PluginSequenceInfo(
+                name: definition.name,
+                ddl: definition.identityNote(schema: schemaName) ?? definition.ddl,
+                schema: schemaName
+            )
+        }
     }
 
     func fetchSequenceDetails(sequence: String, schema: String?) async throws -> PluginSequenceDetails? {
@@ -696,8 +757,11 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         async let columnsResult = rows(columnsQuery)
         async let constraintsResult = rows(constraintsQuery)
         async let shapeResult = try? rows(shapeQuery)
+        async let identityResult = capabilities.hasIdentityColumns
+            ? rows(PostgreSQLTableDDL.identityQuery(schema: resolvedSchema, table: table))
+            : []
 
-        let (cols, cons) = try await (columnsResult, constraintsResult)
+        let (cols, cons, identity) = try await (columnsResult, constraintsResult, identityResult)
         let shapeRows = await shapeResult
 
         // pg_attribute covers views too, which would otherwise come back as a `CREATE TABLE` of their columns.
@@ -711,15 +775,18 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
             return ddl
         }
 
-        let columnDefs = cols.compactMap { $0[0].asText }
-        guard !columnDefs.isEmpty else {
+        let columns = cols.compactMap { PostgreSQLTableDDL.Column(row: $0.map(\.asText)) }
+        guard !columns.isEmpty else {
             throw PostgreSQLCatalogReadError(message: "Failed to fetch DDL for table '\(table)'")
         }
 
-        var parts = columnDefs
-        parts.append(contentsOf: cons.compactMap { $0[0].asText })
-
         var shape = PostgreSQLTableDDL.shape(fromRows: shapeRows?.map { $0.map(\.asText) })
+        let name = PostgreSQLObjectQueries.qualifiedName(schema: resolvedSchema, name: table)
+        let written = PostgreSQLTableDDL.columnDefinitions(columns, table: name, shape: shape, capabilities: capabilities)
+        let parts = written.definitions + cons.compactMap { $0[0].asText }
+        let afterCreate = written.afterCreate
+            + PostgreSQLTableDDL.identityStatements(identity.map { $0.map(\.asText) }, table: name, capabilities: capabilities)
+            + PostgreSQLTableDDL.identityDefaults(columns, table: name)
         var partitions: [PostgreSQLTableDDL.Partition] = []
         var partitionIndexes: [String] = []
         var partitionComments: [String] = []
@@ -750,14 +817,16 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         }
 
         return PostgreSQLTableDDL.script(
-            name: PostgreSQLObjectQueries.qualifiedName(schema: resolvedSchema, name: table),
+            name: name,
             definitions: parts,
             shape: shape,
             partitions: partitions,
+            afterCreate: afterCreate,
             partitionIndexes: partitionIndexes,
             partitionComments: partitionComments
         )
     }
+
 
     // Rebuilt from the catalog with every name qualified: pg_views lost the options and the check option.
     func fetchViewDefinition(view: String, schema: String?) async throws -> String {
@@ -775,9 +844,7 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
     // row-level security, rules and the rest of pg_dump's post-data follow: a dump runs these after the rows.
     func fetchIndexDDL(table: String, schema: String?) async throws -> [String] {
         let resolvedSchema = schema ?? currentSchema
-        async let checks = rows(PostgreSQLSchemaQueries.notValidChecksQuery(
-            schema: resolvedSchema, table: table, capabilities: capabilities
-        ))
+        async let checks = rows(PostgreSQLSchemaQueries.notValidChecksQuery(schema: resolvedSchema, table: table))
         async let postData = rows(PostgreSQLTableDDL.postDataQuery(
             schema: resolvedSchema, table: table, capabilities: capabilities
         ))
@@ -794,6 +861,7 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         async let foreignKeyRows = rows(PostgreSQLTableDDL.foreignKeyStatementsQuery(schema: resolvedSchema, table: table))
         async let foreignKeyCommentRows = rows(PostgreSQLTableDDL.foreignKeyCommentsQuery(schema: resolvedSchema, table: table))
         let sequences = try await sequenceDefinitions(schema: resolvedSchema, dependentOnTable: table)
+            .filter { !$0.isIdentitySequence(of: table) }
         let types = try await enumRows.compactMap { row -> String? in
             guard let name = row[safe: 0]?.asText, let labels = row[safe: 1]?.asText else { return nil }
             let quoted = PostgreSQLTextArray.values(labels).map(PostgreSQLObjectQueries.quoteLiteral)

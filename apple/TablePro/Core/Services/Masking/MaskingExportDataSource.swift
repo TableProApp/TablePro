@@ -42,6 +42,15 @@ final class MaskingExportDataSource: PluginExportDataSource, @unchecked Sendable
         Self.masking(base.streamRows(for: object), table: sourceTable(object.name), policy: policy)
     }
 
+    func streamRows(
+        for object: PluginExportTable,
+        excludingDescendants descendants: [PluginExportTable]?
+    ) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        Self.masking(
+            base.streamRows(for: object, excludingDescendants: descendants), table: sourceTable(object.name), policy: policy
+        )
+    }
+
     func streamExportRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         maskingDocuments(base.streamExportRows(table: table, databaseName: databaseName), table: sourceTable(table))
     }
@@ -208,6 +217,10 @@ final class MaskingExportDataSource: PluginExportDataSource, @unchecked Sendable
 
     func fetchAllTableDDL(databaseName: String) async throws -> [String: String] {
         try await base.fetchAllTableDDL(databaseName: databaseName)
+    }
+
+    func fetchAllTableInheritance(databaseName: String) async throws -> [String: PluginTableInheritance] {
+        try await base.fetchAllTableInheritance(databaseName: databaseName)
     }
 
     func fetchAllCommentDDL(databaseName: String) async throws -> [String: [String]] {

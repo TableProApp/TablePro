@@ -23,6 +23,25 @@ nonisolated struct PostgreSQLSequenceDefinition: Equatable, Sendable {
     // 'a' for OWNED BY, 'i' for an identity column's own sequence.
     var ownerDependency: String?
 
+    // Its table's DDL creates it under its name (ADD GENERATED ... SEQUENCE NAME), so nothing creates it ahead.
+    var isIdentitySequence: Bool { ownerDependency == "i" }
+
+    // `table`'s own identity sequence, which a default of that table may read too.
+    func isIdentitySequence(of table: String) -> Bool {
+        isIdentitySequence && ownedByTable == table
+    }
+
+    // What an export writes for an identity sequence chosen on its own. Every line is a comment, a name's own line
+    // breaks included, so nothing in it runs.
+    func identityNote(schema: String) -> String? {
+        guard isIdentitySequence, let ownedByTable, let ownedByColumn else { return nil }
+        let sequence = PostgreSQLObjectQueries.qualifiedName(schema: schema, name: name)
+        let column = PostgreSQLObjectQueries.qualifiedName(schema: schema, name: ownedByTable)
+            + "." + PostgreSQLObjectQueries.quoteIdentifier(ownedByColumn)
+        let note = "\(sequence) is the identity sequence of \(column); that table's DDL creates it."
+        return note.components(separatedBy: .newlines).map { "-- " + $0 }.joined(separator: "\n")
+    }
+
     func withLastValue(_ value: String?) -> PostgreSQLSequenceDefinition {
         var read = PostgreSQLSequenceDefinition(
             name: name,

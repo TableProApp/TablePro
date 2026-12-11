@@ -77,6 +77,36 @@ struct MobileExportDataSourceTests {
         #expect(source.rowCountQuery(for: table("t")) == nil)
     }
 
+    @Test("A parent read without its descendants takes the catalog's source and condition, the engine's statement aside")
+    func descendantsLeftOutThroughTheCatalogSource() async throws {
+        let catalog = StubExportCatalog()
+        catalog.customRowsQuery = "SELECT * FROM custom"
+        catalog.excludesDescendants = true
+        let driver = RecordingTransferDriver()
+        let source = MobileExportDataSource(catalog: catalog, driver: driver, databaseType: .postgresql, readOnly: false)
+        let scoped = table("t", scope: PluginExportRowScope(filter: "id > 3", rowLimit: 5, columns: ["id"]))
+
+        #expect(try source.rowsQuery(for: scoped, from: PluginRowSource(from: "s.t", condition: "tableoid <> 1"))
+            == "SELECT \"id\" FROM s.t WHERE (tableoid <> 1) AND (id > 3) LIMIT 5 OFFSET 0")
+
+        _ = try await collect(source.streamRows(for: table("t"), excludingDescendants: nil))
+        _ = try await collect(source.streamRows(for: table("t"), excludingDescendants: [table("leaf")]))
+        #expect(driver.executed == [
+            "SELECT * FROM ONLY \"public\".\"t\"",
+            "SELECT * FROM \"public\".\"t\" WHERE tableoid NOT IN (\"public\".\"leaf\")"
+        ])
+    }
+
+    @Test("Without a source from the catalog a parent is read as every other table is")
+    func noSourceReadsTheTable() async throws {
+        let driver = RecordingTransferDriver()
+        let source = MobileExportDataSource(
+            catalog: StubExportCatalog(), driver: driver, databaseType: .postgresql, readOnly: false
+        )
+        _ = try await collect(source.streamRows(for: table("t"), excludingDescendants: nil))
+        #expect(driver.executed == ["SELECT * FROM \"public\".\"t\""])
+    }
+
     @Test("An engine with no schema layer qualifies by the database the catalog named")
     func databaseQualifiesWithoutSchema() {
         let source = MobileExportDataSource(

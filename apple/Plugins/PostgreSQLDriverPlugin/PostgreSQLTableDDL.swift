@@ -18,6 +18,8 @@ nonisolated enum PostgreSQLTableDDL {
         var partitionElements: [String] = []
         // `fillfactor='70'`, as pg_dump writes a table's WITH list.
         var storageParameters: String?
+        // `app.parent, app.other`, the parents of an inheritance child in the order its INHERITS names them.
+        var inheritsFrom: String?
     }
 
     // The table's own storage parameters, each value quoted as pg_dump quotes it.
@@ -55,10 +57,18 @@ nonisolated enum PostgreSQLTableDDL {
                        WHERE i.inhrelid = c.oid
                        LIMIT 1) END
             """ : "NULL::text, NULL::text, NULL::text"
+        let notPartition = capabilities.hasDeclarativePartitioning ? " AND NOT c.relispartition" : ""
         return """
             SELECT c.relpersistence::text,
                    \(partitionColumns),
-                   \(storageParametersColumn)
+                   \(storageParametersColumn),
+                   (SELECT pg_catalog.string_agg(
+                               pg_catalog.quote_ident(pn.nspname) || '.' || pg_catalog.quote_ident(p.relname),
+                               ', ' ORDER BY i.inhseqno)
+                    FROM pg_catalog.pg_inherits i
+                    JOIN pg_catalog.pg_class p ON p.oid = i.inhparent
+                    JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace
+                    WHERE i.inhrelid = c.oid\(notPartition))
             FROM pg_catalog.pg_class c
             JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
             WHERE c.relname = \(PostgreSQLObjectQueries.quoteLiteral(table))
@@ -423,7 +433,8 @@ nonisolated enum PostgreSQLTableDDL {
             partitionKey: text(1),
             partitionOf: text(3),
             partitionBound: text(2),
-            storageParameters: text(4)
+            storageParameters: text(4),
+            inheritsFrom: text(5)
         )
     }
 
@@ -459,9 +470,9 @@ nonisolated enum PostgreSQLTableDDL {
         }
         // PostgreSQL 18 refuses an unlogged partitioned table, and before it the flag did nothing on the parent.
         let isUnlogged = shape.isUnlogged && shape.partitionKey == nil
-        return "\(keyword(isUnlogged: isUnlogged)) \(name) (\n  "
-            + definitions.joined(separator: ",\n  ")
-            + "\n)\(partitionBy)\(with);"
+        let inherits = shape.inheritsFrom.map { " INHERITS (\($0))" } ?? ""
+        let columns = definitions.isEmpty ? "" : "\n  " + definitions.joined(separator: ",\n  ")
+        return "\(keyword(isUnlogged: isUnlogged)) \(name) (\(columns)\n)\(inherits)\(partitionBy)\(with);"
     }
 
     // A foreign table partition is written as a comment. The export reads its rows through the parent, and replayed
@@ -489,20 +500,284 @@ nonisolated enum PostgreSQLTableDDL {
         )
     }
 
-    // A partition's own indexes and comments follow every partition, since one may name a partition created later.
+    // `afterCreate` runs before the partitions are created, so they take what it sets on the parent. A partition's own
+    // indexes and comments follow every partition, since one may name a partition created later.
     static func script(
         name: String,
         definitions: [String],
         shape: Shape,
         partitions: [Partition],
+        afterCreate: [String] = [],
         partitionIndexes: [String] = [],
         partitionComments: [String] = []
     ) -> String {
         let indexes = partitionIndexes.map { indexCoveringPartitions($0) + ";" }
         let comments = partitionComments.map { $0 + ";" }
-        return ([createTable(name: name, definitions: definitions, shape: shape)] + partitions.map(createPartition)
-            + indexes + comments)
+        return ([createTable(name: name, definitions: definitions, shape: shape)] + afterCreate
+            + partitions.map(createPartition) + indexes + comments)
             .joined(separator: "\n\n")
+    }
+
+    // An inheritance child of the schema with one parent per row, in INHERITS order, the child's name last. A partition
+    // is created by its parent's script, so it is not listed.
+    static func parentsQuery(schema: String, capabilities: PostgreSQLCapabilities) -> String {
+        let notPartition = capabilities.hasDeclarativePartitioning ? "\n              AND NOT c.relispartition" : ""
+        return """
+            SELECT pn.nspname, p.relname, c.relname
+            FROM pg_catalog.pg_inherits i
+            JOIN pg_catalog.pg_class c ON c.oid = i.inhrelid
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            JOIN pg_catalog.pg_class p ON p.oid = i.inhparent
+            JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace
+            WHERE n.nspname = \(PostgreSQLObjectQueries.quoteLiteral(schema))\(notPartition)
+            ORDER BY c.relname, i.inhseqno
+            """
+    }
+
+    // Every table below each table of the schema, at any depth and in any schema, one per row, the table's name last.
+    // A partitioned table's partitions are created by its own script, so it is not a root here.
+    static func descendantsQuery(schema: String, capabilities: PostgreSQLCapabilities) -> String {
+        let notPartition = capabilities.hasDeclarativePartitioning ? " AND p.relkind <> 'p'" : ""
+        return """
+            WITH RECURSIVE below AS (
+                SELECT p.oid AS root, i.inhrelid AS relid
+                FROM pg_catalog.pg_class p
+                JOIN pg_catalog.pg_namespace n ON n.oid = p.relnamespace
+                JOIN pg_catalog.pg_inherits i ON i.inhparent = p.oid
+                WHERE n.nspname = \(PostgreSQLObjectQueries.quoteLiteral(schema))\(notPartition)
+                UNION
+                SELECT below.root, i.inhrelid
+                FROM below
+                JOIN pg_catalog.pg_inherits i ON i.inhparent = below.relid
+            )
+            SELECT cn.nspname, c.relname, p.relname
+            FROM below
+            JOIN pg_catalog.pg_class c ON c.oid = below.relid
+            JOIN pg_catalog.pg_namespace cn ON cn.oid = c.relnamespace
+            JOIN pg_catalog.pg_class p ON p.oid = below.root
+            ORDER BY p.relname, cn.nspname, c.relname
+            """
+    }
+
+    // MARK: - Columns
+
+    // A row of `PostgreSQLSchemaQueries.tableDDLColumnsQuery`.
+    struct Column: Equatable {
+        let definition: String
+        let name: String?
+        let isLocal: Bool
+        // What `SET DEFAULT` takes, `NULL` included.
+        let separateDefault: String?
+        let hasOwnNotNull: Bool
+        // What `SET EXPRESSION AS` takes, where the child's generation expression is not its parent's.
+        let changedGeneration: String?
+        // A default the definition leaves out because it reads the table's own identity sequence.
+        let identityDefault: String?
+        let isNotNullNoInherit: Bool
+        // `CONSTRAINT name ` where the not-null constraint's name is not the default one.
+        let notNullName: String?
+
+        init(definition: String, name: String? = nil, isLocal: Bool = true, separateDefault: String? = nil,
+             hasOwnNotNull: Bool = false, changedGeneration: String? = nil, identityDefault: String? = nil,
+             isNotNullNoInherit: Bool = false, notNullName: String? = nil) {
+            self.definition = definition
+            self.name = name
+            self.isLocal = isLocal
+            self.separateDefault = separateDefault
+            self.hasOwnNotNull = hasOwnNotNull
+            self.changedGeneration = changedGeneration
+            self.identityDefault = identityDefault
+            self.isNotNullNoInherit = isNotNullNoInherit
+            self.notNullName = notNullName
+        }
+
+        init?(row: [String?]) {
+            guard let definition = row.first ?? nil, !definition.isEmpty else { return nil }
+            func text(_ index: Int) -> String? {
+                guard row.indices.contains(index), let value = row[index], !value.isEmpty else { return nil }
+                return value
+            }
+            // A row without the inheritance columns reads as a column of the table's own.
+            self.init(
+                definition: definition,
+                name: text(2),
+                isLocal: text(3).map(PostgreSQLCatalogBoolean.isTrue) ?? true,
+                separateDefault: text(4),
+                hasOwnNotNull: PostgreSQLCatalogBoolean.isTrue(text(5)),
+                changedGeneration: text(6),
+                identityDefault: text(7),
+                isNotNullNoInherit: PostgreSQLCatalogBoolean.isTrue(text(8)),
+                notNullName: text(9)
+            )
+        }
+    }
+
+    // An inheritance child lists only the columns it declares, as pg_dump's dumpTableSchema does: one it only inherits
+    // would turn local on replay. What such a column has of its own follows the CREATE: NOT NULL (a table constraint
+    // inside it from 18, as pg_dump 18 writes it), its default (dumpAttrDef) and a generation expression it changed,
+    // which the rows a dump loads are computed by. A table with no parents lists every column.
+    static func columnDefinitions(
+        _ columns: [Column],
+        table: String,
+        shape: Shape,
+        capabilities: PostgreSQLCapabilities
+    ) -> (definitions: [String], afterCreate: [String]) {
+        guard shape.inheritsFrom != nil else { return (columns.map(\.definition), []) }
+        var definitions: [String] = []
+        var notNull: [String] = []
+        var defaults: [String] = []
+        var expressions: [String] = []
+        for column in columns {
+            guard !column.isLocal, let name = column.name else {
+                definitions.append(column.definition)
+                continue
+            }
+            let quoted = PostgreSQLObjectQueries.quoteIdentifier(name)
+            if column.hasOwnNotNull {
+                if capabilities.hasNotNullConstraints {
+                    definitions.append(
+                        (column.notNullName ?? "") + "NOT NULL \(quoted)" + (column.isNotNullNoInherit ? " NO INHERIT" : "")
+                    )
+                } else {
+                    notNull.append("ALTER TABLE ONLY \(table) ALTER COLUMN \(quoted) SET NOT NULL;")
+                }
+            }
+            if let value = column.separateDefault {
+                defaults.append("ALTER TABLE ONLY \(table) ALTER COLUMN \(quoted) SET DEFAULT \(value);")
+            }
+            if let expression = column.changedGeneration {
+                expressions.append("ALTER TABLE \(table) ALTER COLUMN \(quoted) SET EXPRESSION AS (\(expression));")
+            }
+        }
+        return (definitions, notNull + defaults + expressions)
+    }
+
+    // A default that reads the table's own identity sequence, set once the identity statement created it and before
+    // any row or partition, as pg_dump breaks that loop with a separate default.
+    static func identityDefaults(_ columns: [Column], table: String) -> [String] {
+        columns.compactMap { column in
+            guard let name = column.name, let value = column.identityDefault else { return nil }
+            return "ALTER TABLE \(table) ALTER COLUMN \(PostgreSQLObjectQueries.quoteIdentifier(name)) SET DEFAULT \(value);"
+        }
+    }
+
+    // MARK: - Identity
+
+    // An identity column's own sequence, as pg_dump's dumpSequence writes it after the table: the CREATE names no
+    // sequence, so a replay would choose the name, which the sequence's grants then miss, and reset its options.
+    // `table` nil reads the whole schema, relname last.
+    static func identityQuery(schema: String, table: String?) -> String {
+        let filter = "n.nspname = \(PostgreSQLObjectQueries.quoteLiteral(schema))"
+            + (table.map { " AND c.relname = \(PostgreSQLObjectQueries.quoteLiteral($0))" } ?? "")
+        return """
+            SELECT a.attname::text,
+                   a.attidentity::text,
+                   pg_catalog.quote_ident(sn.nspname) || '.' || pg_catalog.quote_ident(s.relname),
+                   pg_catalog.format_type(ps.seqtypid, NULL),
+                   ps.seqstart, ps.seqincrement, ps.seqmax, ps.seqmin, ps.seqcache, ps.seqcycle,
+                   s.relpersistence::text,
+                   c.relpersistence::text,
+                   c.relname
+            FROM pg_catalog.pg_class c
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+            JOIN pg_catalog.pg_depend dep
+                ON dep.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                AND dep.refobjid = c.oid
+                AND dep.refobjsubid = a.attnum
+                AND dep.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                AND dep.deptype = 'i'
+            JOIN pg_catalog.pg_class s ON s.oid = dep.objid AND s.relkind = 'S'
+            JOIN pg_catalog.pg_namespace sn ON sn.oid = s.relnamespace
+            JOIN pg_catalog.pg_sequence ps ON ps.seqrelid = s.oid
+            WHERE \(filter)
+              AND a.attidentity IN ('a', 'd')
+            ORDER BY c.relname, a.attnum
+            """
+    }
+
+    struct IdentitySequence: Equatable {
+        let column: String
+        let isAlways: Bool
+        // Qualified and quoted.
+        let sequence: String
+        let type: String
+        let start: Int64
+        let increment: Int64
+        let maxValue: Int64
+        let minValue: Int64
+        let cache: Int64
+        let cycles: Bool
+        // LOGGED or UNLOGGED, written only where the sequence's persistence is not its table's.
+        let persistence: String?
+
+        // Every number is parsed, so nothing but an integer reaches the statement.
+        init?(row: [String?], capabilities: PostgreSQLCapabilities) {
+            func text(_ index: Int) -> String? {
+                guard row.indices.contains(index), let value = row[index], !value.isEmpty else { return nil }
+                return value
+            }
+            guard let column = text(0),
+                  let kind = text(1), kind == "a" || kind == "d",
+                  let sequence = text(2),
+                  let start = text(4).flatMap({ Int64($0) }),
+                  let increment = text(5).flatMap({ Int64($0) }),
+                  let maxValue = text(6).flatMap({ Int64($0) }),
+                  let minValue = text(7).flatMap({ Int64($0) }),
+                  let cache = text(8).flatMap({ Int64($0) })
+            else { return nil }
+            self.column = column
+            self.isAlways = kind == "a"
+            self.sequence = sequence
+            self.type = text(3) ?? "bigint"
+            self.start = start
+            self.increment = increment
+            self.maxValue = maxValue
+            self.minValue = minValue
+            self.cache = cache
+            self.cycles = PostgreSQLCatalogBoolean.isTrue(text(9))
+            // Before 15 every sequence is logged, an unlogged table's included, and the syntax does not exist.
+            let own = text(10)
+            if capabilities.hasUnloggedSequences, let own, own != text(11), own == "u" || own == "p" {
+                self.persistence = own == "u" ? "UNLOGGED" : "LOGGED"
+            } else {
+                self.persistence = nil
+            }
+        }
+
+        // The type's own bounds in the sequence's direction, which pg_dump writes as NO MINVALUE and NO MAXVALUE.
+        private var defaultBounds: (min: Int64, max: Int64)? {
+            let ascending = increment >= 0
+            switch type {
+            case "smallint": return ascending ? (1, Int64(Int16.max)) : (Int64(Int16.min), -1)
+            case "integer": return ascending ? (1, Int64(Int32.max)) : (Int64(Int32.min), -1)
+            case "bigint": return ascending ? (1, Int64.max) : (Int64.min, -1)
+            default: return nil
+            }
+        }
+
+        func statement(table: String) -> String {
+            let bounds = defaultBounds
+            var options = ["SEQUENCE NAME \(sequence)"]
+            if let persistence { options.append(persistence) }
+            options.append("START WITH \(start)")
+            options.append("INCREMENT BY \(increment)")
+            options.append(minValue == bounds?.min ? "NO MINVALUE" : "MINVALUE \(minValue)")
+            options.append(maxValue == bounds?.max ? "NO MAXVALUE" : "MAXVALUE \(maxValue)")
+            options.append("CACHE \(cache)")
+            if cycles { options.append("CYCLE") }
+            let generated = isAlways ? "ALWAYS" : "BY DEFAULT"
+            return "ALTER TABLE \(table) ALTER COLUMN \(PostgreSQLObjectQueries.quoteIdentifier(column))"
+                + " ADD GENERATED \(generated) AS IDENTITY (\n  " + options.joined(separator: "\n  ") + "\n);"
+        }
+    }
+
+    static func identityStatements(
+        _ rows: [[String?]],
+        table: String,
+        capabilities: PostgreSQLCapabilities
+    ) -> [String] {
+        rows.compactMap { IdentitySequence(row: $0, capabilities: capabilities)?.statement(table: table) }
     }
 
     private static func elementList(_ elements: [String]) -> String {

@@ -75753,6 +75753,10 @@
     "Could not read which rows are already in the table" : {
 
     },
+    "Could not read which tables inherit from others, so a child table may be created before its parent." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Could Not Refresh the Diagram" : {
       "extractionState" : "stale"
     },
