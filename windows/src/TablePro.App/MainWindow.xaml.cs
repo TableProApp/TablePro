@@ -2371,10 +2371,11 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             return [];
         }
 
-        var own = _front?.ConnectionId;
+        // A row opens in the workspace only while it shows; from Connections or Settings it opens its connection first.
+        var own = _front is { } front && ReferenceEquals(Workspace, front.View) ? front.ConnectionId : null;
         try
         {
-            var found = await history.PastQueriesAsync(own, _workbench.ActiveProject, QuickOpenIndex.MaxResults);
+            var found = await history.PastQueriesAsync(own ?? _front?.ConnectionId, _workbench.ActiveProject, QuickOpenIndex.MaxResults);
             return PalettePastQueries.Items(
                 found,
                 own,
