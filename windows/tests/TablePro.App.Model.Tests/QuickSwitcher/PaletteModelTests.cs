@@ -31,7 +31,7 @@ public sealed class PaletteModelTests : IDisposable
     [Fact]
     public async Task ScopeNarrowsTheRowsToItsKinds()
     {
-        var model = NewModel(out _);
+        using var model = NewModel(out _);
         model.SetItems([Item("people", PaletteItemKind.Table), Item("Run", PaletteItemKind.Command, "run")]);
         model.SetScope(PaletteScope.Commands);
         await model.FlushAsync();
@@ -43,7 +43,7 @@ public sealed class PaletteModelTests : IDisposable
     [Fact]
     public async Task AQueryRanksAndSelectsTheFirstRow()
     {
-        var model = NewModel(out _);
+        using var model = NewModel(out _);
         model.SetItems([Item("users", PaletteItemKind.Table), Item("user_roles", PaletteItemKind.Table)]);
         model.SetSearchText("users");
         await model.FlushAsync();
@@ -56,7 +56,7 @@ public sealed class PaletteModelTests : IDisposable
     [Fact]
     public async Task MovingSelectionWalksTheRows()
     {
-        var model = NewModel(out _);
+        using var model = NewModel(out _);
         model.SetItems([Item("alpha", PaletteItemKind.Table), Item("alnum", PaletteItemKind.Table)]);
         model.SetSearchText("al");
         await model.FlushAsync();
@@ -74,7 +74,7 @@ public sealed class PaletteModelTests : IDisposable
     [Fact]
     public async Task ARefilterTheUserDidNotAskForKeepsTheSelection()
     {
-        var model = NewModel(out _);
+        using var model = NewModel(out _);
         var items = new[] { Item("alpha", PaletteItemKind.Table), Item("alnum", PaletteItemKind.Table) };
         model.SetItems(items);
         model.SetSearchText("al");
@@ -91,7 +91,7 @@ public sealed class PaletteModelTests : IDisposable
     [Fact]
     public async Task ANewQueryMovesTheSelectionToTheBestMatch()
     {
-        var model = NewModel(out _);
+        using var model = NewModel(out _);
         model.SetItems([Item("alpha", PaletteItemKind.Table), Item("beta", PaletteItemKind.Table)]);
         model.SetSearchText("al");
         await model.FlushAsync();
@@ -104,7 +104,7 @@ public sealed class PaletteModelTests : IDisposable
     [Fact]
     public async Task RecordingASelectionFeedsTheRecentGroup()
     {
-        var model = NewModel(out _);
+        using var model = NewModel(out _);
         var orders = Item("orders", PaletteItemKind.Table);
         model.SetItems([Item("users", PaletteItemKind.Table), orders]);
         model.RecordSelection(orders);

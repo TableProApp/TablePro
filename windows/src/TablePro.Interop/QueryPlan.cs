@@ -82,8 +82,9 @@ public static class QueryPlans
         return Native.CoreMethods.ParseQueryPlan(format, rawText) is { } plan ? Plan(plan) : null;
     }
 
-    // Run the variant on the editor's connection and parse its output. The variant's RunsStatement says a variant
-    // executes the user's statement (ANALYZE), which the caller gates before it calls this.
+    // Run the variant on the editor's connection and parse its output, a prefix variant as its EXPLAIN statement and a
+    // driver variant as the engine fetches it. RunsStatement says a variant executes the statement, which the caller
+    // gates with DatabaseSession.GateExplain before it calls this.
     public static async Task<ExplainOutcome> ExplainAsync(
         QueryEditor editor,
         ExplainVariant variant,
@@ -94,13 +95,7 @@ public static class QueryPlans
         ArgumentNullException.ThrowIfNull(editor);
         ArgumentNullException.ThrowIfNull(variant);
         ArgumentNullException.ThrowIfNull(statement);
-        if (!variant.IsSqlPrefix)
-        {
-            throw new NotSupportedException("A driver-fetched plan variant is not supported on Windows yet.");
-        }
-
-        var sql = variant.SqlPrefix.Length > 0 ? $"{variant.SqlPrefix} {statement}" : statement;
-        using var run = editor.Run(sql, options, cancellationToken);
+        using var run = editor.Explain(variant.Id, statement, options, cancellationToken);
         var outcome = await run.Completion.ConfigureAwait(false);
         switch (outcome)
         {
@@ -119,7 +114,7 @@ public static class QueryPlans
     }
 
     // The set's rows as text, cells tab-joined and rows newline-joined: the shape every parser reads (one JSON cell for
-    // Postgres and MySQL, id/parent/notused/detail columns for SQLite).
+    // Postgres and MySQL, id/parent/notused/detail columns for SQLite, one showplan document per row for SQL Server).
     private static string CollectText(QueryRun run)
     {
         using var set = run.GetResultSet(0);

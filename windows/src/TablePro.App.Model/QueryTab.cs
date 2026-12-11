@@ -742,6 +742,13 @@ public sealed partial class QueryTab : IWorkspaceTab
         await RunSqlAsync(sql, record: true, origin).ConfigureAwait(true);
     }
 
+    // An explain plan asks as a run does, by what the plan would run (DatabaseSession.GateExplain).
+    public Task<bool> MayExplainAsync(RunGate gate)
+    {
+        ArgumentNullException.ThrowIfNull(gate);
+        return SafeModeAllowsAsync(gate);
+    }
+
     // Typed SQL only: Commit and Roll back end a transaction at every level, and a sort runs again only a read.
     private async Task<bool> SafeModeAllowsAsync(RunGate gate)
     {

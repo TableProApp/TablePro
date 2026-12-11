@@ -44,7 +44,7 @@ public sealed partial class WorkspaceView
     }
 
     // A tab that already holds exactly this SQL comes forward rather than a second one opening, as on macOS.
-    internal void OpenLinkedQuery(string sql)
+    internal void OpenLinkedQuery(string sql, string? database = null)
     {
         ArgumentNullException.ThrowIfNull(sql);
         foreach (var item in Tabs.TabItems.OfType<TabViewItem>())
@@ -56,6 +56,6 @@ public sealed partial class WorkspaceView
             }
         }
 
-        NewQueryTab(sql);
+        OpenQueryIn(sql, database);
     }
 }

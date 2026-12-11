@@ -227,6 +227,44 @@ public sealed class ConnectionProjectTests : IDisposable
         Assert.Equal(["SELECT 2"], after);
     }
 
+    [Fact]
+    public async Task PastQueriesAreTheShownProjectsAndTheOwnConnectionsOnePerStatementNewestFirst()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var library = _core.Library;
+        var acme = await library.CreateProjectAsync("Acme");
+        await using var first = await SqliteDatabase.CreateAsync();
+        await using var second = await SqliteDatabase.CreateAsync();
+        var inside = await library.SaveAsync(Sqlite("inside", first.Path) with { ProjectId = acme.Id }, ConnectionSecrets.None);
+        var outside = await library.SaveAsync(Sqlite("outside", second.Path), ConnectionSecrets.None);
+        await using var insideSession = await _core.ConnectAsync(inside.Id!.Value, cancellationToken: cancellationToken);
+        await using var outsideSession = await _core.ConnectAsync(outside.Id!.Value, cancellationToken: cancellationToken);
+        using var history = await _core.OpenHistoryAsync(cancellationToken);
+        await history.RecordAsync(insideSession, Ran("SELECT 1", At), cancellationToken);
+        await history.RecordAsync(insideSession, Ran("  SELECT 1\n", At.AddSeconds(1)) with { Database = "main" }, cancellationToken);
+        await history.RecordAsync(insideSession, Ran("\nSELECT name\nFROM people", At.AddSeconds(2)), cancellationToken);
+        await history.RecordAsync(
+            insideSession,
+            Ran("SELECT nope", At.AddSeconds(3)) with { Outcome = new HistoryOutcome.Failed("no such column") },
+            cancellationToken);
+        await history.RecordAsync(outsideSession, Ran("SELECT 2", At.AddSeconds(4)), cancellationToken);
+
+        var scoped = await history.PastQueriesAsync(null, acme.Id, 50, cancellationToken);
+        var withOwn = await history.PastQueriesAsync(outside.Id, acme.Id, 50, cancellationToken);
+        var every = await history.PastQueriesAsync(null, null, 50, cancellationToken);
+
+        Assert.Equal(["SELECT name", "SELECT 1"], scoped.Select(past => past.Name));
+        var repeated = scoped[1];
+        Assert.Equal(At.AddSeconds(1), repeated.ExecutedAt);
+        Assert.Equal("main", repeated.Database);
+        Assert.Equal(inside.Id, repeated.ConnectionId);
+        Assert.Equal("inside", repeated.ConnectionName);
+        Assert.StartsWith("history:", repeated.Key, StringComparison.Ordinal);
+        Assert.Equal("\nSELECT name\nFROM people", scoped[0].Sql);
+        Assert.Equal(["SELECT 2", "SELECT name", "SELECT 1"], withOwn.Select(past => past.Name));
+        Assert.Equal(withOwn.Select(past => past.Key), every.Select(past => past.Key));
+    }
+
     private static SavedConnection Sqlite(string name, string path) =>
         new(null, name, "sqlite", string.Empty, 0, path, string.Empty, TlsSettings.Disabled);
 

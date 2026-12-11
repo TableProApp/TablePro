@@ -221,6 +221,16 @@ public sealed partial class DatabaseSession : IAsyncDisposable
         return new RunGate(gate.Refused, [.. gate.Confirm], gate.Destructive);
     }
 
+    // What Safe Mode does to the plan QueryEditor.Explain makes: a prefix variant is judged as the EXPLAIN it sends, a
+    // variant that runs the statement as the statement, and one that only plans it as a read.
+    public RunGate GateExplain(string statement, ExplainVariant variant)
+    {
+        ArgumentNullException.ThrowIfNull(statement);
+        ArgumentNullException.ThrowIfNull(variant);
+        var gate = _session.GateExplain(statement, variant.Id);
+        return new RunGate(gate.Refused, [.. gate.Confirm], gate.Destructive);
+    }
+
     // The batches Run All sends through QueryEditor.RunScript, each read by Safe Mode at the session's level now.
     public ScriptPlan PlanScript(string sql)
     {

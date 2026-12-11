@@ -6,7 +6,8 @@ using TablePro.Interop;
 namespace TablePro.App.Views;
 
 // The palette's source and commit for one connected workspace: the catalog, databases, schemas and saved queries it
-// can reach, and the open that each committed row runs. Mirrors the macOS MainContentCoordinator+QuickSwitcher.
+// can reach, and the open that each committed row runs, past queries of this connection included. Mirrors the macOS
+// MainContentCoordinator+QuickSwitcher.
 public sealed partial class WorkspaceView
 {
     public async Task<IReadOnlyList<PaletteItem>> BuildPaletteItemsAsync(CancellationToken cancellationToken)
@@ -107,6 +108,9 @@ public sealed partial class WorkspaceView
             case PaletteItemKind.SavedQuery:
                 NewQueryTab(item.Payload);
                 break;
+            case PaletteItemKind.History when item.Payload is { } sql:
+                OpenQueryIn(sql, item.DatabaseName);
+                break;
             case PaletteItemKind.Database when item.Payload is { } database:
                 PickDatabase(session, database);
                 break;
@@ -117,6 +121,17 @@ public sealed partial class WorkspaceView
                 CommitObject(item, intent);
                 break;
         }
+    }
+
+    // A past query opens in the database it ran in, where the engine has more than one; a tab in the connection's own
+    // database names none.
+    internal void OpenQueryIn(string sql, string? database)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        var tabDatabase = database is null || _session is not { Layout: not DatabaseLayout.OneDatabase } session
+            ? _defaultDatabase
+            : string.Equals(database, session.Database ?? _listedOwnDatabase, StringComparison.Ordinal) ? null : database;
+        AddQuery(sql, NextQueryTitle(), null, tabDatabase);
     }
 
     private void CommitObject(PaletteItem item, PaletteCommitIntent intent)

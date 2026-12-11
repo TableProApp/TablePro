@@ -74,8 +74,8 @@ public static class PaletteScopes
 // Where a result in another connection lives, so a committed row reaches that connection and database.
 public sealed record PaletteTarget(Guid ConnectionId, string ConnectionName, string? DatabaseName, string? SchemaName);
 
-// A single row in the palette. Built once per load and ranked per keystroke; MatchedIndices are filled only on the rows
-// kept for display.
+// A single row in the palette. Built once per load and ranked per keystroke by the core; MatchedIndices are filled only
+// on the rows kept for display, as grapheme clusters of Name.
 public sealed record PaletteItem
 {
     public required string FrecencyKey { get; init; }
@@ -89,6 +89,9 @@ public sealed record PaletteItem
     // Ranked at full weight, unlike the subtitle. A saved query's subtitle names its connection; the author's keyword
     // should score as its name does.
     public string? Keyword { get; init; }
+
+    // Found by but never shown, at the subtitle's weight: a past query's whole statement past its first line.
+    public string? Body { get; init; }
 
     // SQL for a query, the connection id for a connection row, else null.
     public string? Payload { get; init; }
@@ -115,10 +118,14 @@ public sealed record PaletteItem
 
     public string Id => Target is { } target ? $"{target.ConnectionId}/{FrecencyKey}" : FrecencyKey;
 
-    // Outermost first, for a qualified a.b.c query to line up against.
+    // Outermost first, for a qualified a.b.c query to line up against. Both levels stay when they share a name, so a
+    // database shop with a schema shop is reached by shop.shop.orders.
     public IReadOnlyList<string> SearchLocation => Target is { } target
-        ? QualifiedSearchQuery.Location(target.DatabaseName, target.SchemaName)
-        : QualifiedSearchQuery.Location(DatabaseName, SchemaName);
+        ? Location(target.DatabaseName, target.SchemaName)
+        : Location(DatabaseName, SchemaName);
 
     public bool Belongs(Guid connectionId) => Target is not { } target || target.ConnectionId == connectionId;
+
+    private static string[] Location(string? database, string? schema) =>
+        [.. new[] { database, schema }.Where(part => !string.IsNullOrEmpty(part)).Select(part => part!)];
 }

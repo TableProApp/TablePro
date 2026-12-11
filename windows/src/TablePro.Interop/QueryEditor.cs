@@ -21,6 +21,22 @@ public sealed class QueryEditor : IAsyncDisposable
         return new QueryRun(_editor.Run(sql, settings, wake), wake, cancellationToken);
     }
 
+    // The plan the engine's EXPLAIN variant variantId makes of statement, which may run it (ExplainVariant.RunsStatement).
+    // Returns at once, as Run does; the plan's text comes as the run's result sets. A variant the engine does not offer
+    // ends the run failed with unsupported.query_plan.
+    public QueryRun Explain(
+        string variantId,
+        string statement,
+        QueryOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(variantId);
+        ArgumentNullException.ThrowIfNull(statement);
+        var settings = Mapping.Settings(options ?? new QueryOptions());
+        var wake = new RunWake();
+        return new QueryRun(_editor.Explain(variantId, statement, settings, wake), wake, cancellationToken);
+    }
+
     // Sends each batch in turn and returns at once; the run's row limit and its byte limit hold across every batch.
     // The token stops the batch on the engine, and the batches after it are not sent.
     public ScriptRun RunScript(

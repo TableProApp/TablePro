@@ -38,5 +38,6 @@ public abstract record LinkTarget
 
     public sealed record Table(string? Database, string? Schema, string Name) : LinkTarget;
 
-    public sealed record Query(string Sql) : LinkTarget;
+    // Database is where a past query ran, null for a link's, which opens where the connection does.
+    public sealed record Query(string Sql, string? Database = null) : LinkTarget;
 }

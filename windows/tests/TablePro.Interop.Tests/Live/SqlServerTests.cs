@@ -25,6 +25,50 @@ public sealed class SqlServerTests : SqlEngineTests
         Assert.Equal($@"{Environment.UserDomainName}\{Environment.UserName}", set.GetCellText(0, 0), ignoreCase: true);
     }
 
+    [Fact]
+    public async Task TheEstimatedPlanOnlyPlansAndTheActualPlanRunsAndCountsRows()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var (session, editor) = await StartAsync(cancellationToken);
+        var table = await PeopleAsync(session, editor, cancellationToken);
+        var qualified = Qualified(table.Name);
+        var variants = QueryPlans.VariantsFor(session.EngineId);
+        var estimated = Assert.Single(variants, variant => variant.Id == "estimated");
+        var actual = Assert.Single(variants, variant => variant.Id == "actual");
+        var insert = $"INSERT INTO {qualified} (id, name) VALUES (99, N'Planned')";
+
+        var planned = await QueryPlans.ExplainAsync(editor, estimated, insert, cancellationToken: cancellationToken);
+        var ran = await QueryPlans.ExplainAsync(editor, actual, $"SELECT id FROM {qualified}", cancellationToken: cancellationToken);
+        using var count = editor.Run($"SELECT COUNT(*) FROM {qualified} WHERE id = 99", cancellationToken: cancellationToken);
+        Assert.IsType<QueryOutcome.Completed>(await count.Completion);
+        using var counted = count.GetResultSet(0);
+
+        var estimatedPlan = Assert.IsType<ExplainOutcome.Parsed>(planned).Plan;
+        Assert.NotNull(estimatedPlan.Root.EstimatedTotalCost);
+        Assert.Equal("0", counted!.GetCellText(0, 0));
+        var actualPlan = Assert.IsType<ExplainOutcome.Parsed>(ran).Plan;
+        Assert.Equal(3, actualPlan.Root.ReportedTotalActualRows);
+        Assert.Empty(session.GateExplain(insert, estimated).Confirm);
+    }
+
+    [Fact]
+    public async Task ARefusedStatementFailsThePlanAndTheEditorRunsAgain()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var (session, editor) = await StartAsync(cancellationToken);
+        var actual = Assert.Single(QueryPlans.VariantsFor(session.EngineId), variant => variant.Id == "actual");
+
+        var outcome = await QueryPlans.ExplainAsync(
+            editor, actual, "SELECT * FROM dbo.no_such_table", cancellationToken: cancellationToken);
+        using var after = editor.Run("SELECT 41 + 1", cancellationToken: cancellationToken);
+        Assert.IsType<QueryOutcome.Completed>(await after.Completion);
+        using var set = after.GetResultSet(0);
+
+        Assert.IsType<ExplainOutcome.Failed>(outcome);
+        Assert.Equal("42", set!.GetCellText(0, 0));
+        Assert.False(editor.IsLost);
+    }
+
     protected override async Task<DatabaseSession> OpenAsync(TableProCore core, string directory, CancellationToken cancellationToken)
     {
         var server = LiveServer.Require("MSSQL");
