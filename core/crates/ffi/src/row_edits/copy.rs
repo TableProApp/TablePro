@@ -5,7 +5,7 @@ use tablepro_core::edit::CellInput;
 use tablepro_core::grid::copy::{CopyRequest, InClauseRows, InsertCopy, InsertRow};
 use tablepro_core::value::Value;
 
-use super::{TableEditor, draft_at};
+use super::{TableEditor, draft_at, draft_ids};
 use crate::error::CoreError;
 use crate::results::{GridCopy, GridCopyFormat, ResultSet, copy_kind, picked, render};
 
@@ -16,12 +16,13 @@ enum Place {
 }
 
 impl TableEditor {
-    fn place(&self, rows: &ResultSet, place: u64) -> Result<Place, CoreError> {
+    // `order` is the new rows' order, taken once for a copy of many rows.
+    fn place(rows: &ResultSet, order: &[u64], place: u64) -> Result<Place, CoreError> {
         let data_rows = rows.row_count();
         if place < data_rows {
             return Ok(Place::Data(place));
         }
-        draft_at(&self.tracker(), place - data_rows)
+        draft_at(order, place - data_rows)
             .map(Place::Draft)
             .ok_or_else(|| CoreError::failed("ffi.out_of_range", format!("no row {place}")))
     }
@@ -35,9 +36,10 @@ impl TableEditor {
             tracker.pending_count() > tracker.drafts().len()
         } && self.check_layout(rows, &read).is_ok();
         let width = indices.iter().max().map_or(0, |last| last + 1);
+        let order = draft_ids(&self.tracker());
         places
             .iter()
-            .map(|&place| match self.place(rows, place)? {
+            .map(|&place| match Self::place(rows, &order, place)? {
                 Place::Data(row) => {
                     let pending = match laid {
                         true => self
@@ -104,6 +106,8 @@ impl TableEditor {
             .session
             .current_dialect()
             .ok_or_else(|| CoreError::failed("ffi.not_connected", "the session has no connection"))?;
+        // Rows read with other columns than the catalog's would write each value under another column's name.
+        self.check_layout(&rows, &rows.result_columns())?;
         let (indices, _) = picked(&rows, &columns)?;
         // A column past the table's own, as a row id read after them, has no place in the statement.
         let indices: Vec<usize> = indices
@@ -112,9 +116,10 @@ impl TableEditor {
             .collect();
         let infos: Arc<[ColumnInfo]> = indices.iter().map(|&index| self.columns[index].clone()).collect();
         let shown = self.shown_rows(&rows, &places, &indices)?;
+        let order = draft_ids(&self.tracker());
         let mut inserts = Vec::with_capacity(places.len());
         for (&place, values) in places.iter().zip(shown) {
-            inserts.push(match self.place(&rows, place)? {
+            inserts.push(match Self::place(&rows, &order, place)? {
                 Place::Draft(id) => {
                     let cells = self.tracker().draft_cells(id, &self.columns).unwrap_or_default();
                     InsertRow::Draft(

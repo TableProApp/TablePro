@@ -820,7 +820,7 @@ impl TableEditor {
                 value,
             }
         } else {
-            let draft_id = draft_at(&self.tracker(), row - data_rows)
+            let draft_id = draft_at(&draft_ids(&self.tracker()), row - data_rows)
                 .ok_or_else(|| CoreError::failed("edit.out_of_range", format!("no new row at {row}")))?;
             let input = self.check_cell(dialect.as_deref(), info, &edit, true, None)?;
             TrackerEdit::DraftCell {
@@ -848,13 +848,14 @@ impl TableEditor {
         self.require_unlocked()?;
         let read = rows.result_columns();
         let data_rows = rows.row_count();
+        let order = draft_ids(&self.tracker());
         let mut drafts = Vec::new();
         for place in places {
             let key = if place < data_rows {
                 self.check_layout(&rows, &read)?;
                 self.row_key(&rows, &read, place)?
             } else {
-                match draft_at(&self.tracker(), place - data_rows) {
+                match draft_at(&order, place - data_rows) {
                     Some(id) => RowKey::Draft(id),
                     None => continue,
                 }
@@ -871,6 +872,7 @@ impl TableEditor {
         self.require_unlocked()?;
         let read = rows.result_columns();
         let data_rows = rows.row_count();
+        let order = draft_ids(&self.tracker());
         let mut persisted = Vec::new();
         let mut drafts = Vec::new();
         let mut checked = false;
@@ -885,7 +887,7 @@ impl TableEditor {
                     .map(|index| rows.stored_value(place, index).unwrap_or(Value::Null))
                     .collect::<Vec<_>>();
                 persisted.push((key, Arc::from(original)));
-            } else if let Some(id) = draft_at(&self.tracker(), place - data_rows) {
+            } else if let Some(id) = draft_at(&order, place - data_rows) {
                 drafts.push(id);
             }
         }
@@ -1146,8 +1148,9 @@ fn draft_ids(tracker: &TabChangeTracker) -> Vec<u64> {
     ids
 }
 
-fn draft_at(tracker: &TabChangeTracker, index: u64) -> Option<u64> {
-    draft_ids(tracker).get(usize::try_from(index).ok()?).copied()
+// The new row at `index` after the data rows, in the order `draft_ids` gives.
+fn draft_at(order: &[u64], index: u64) -> Option<u64> {
+    order.get(usize::try_from(index).ok()?).copied()
 }
 
 fn pending_cell(input: &CellInput) -> PendingCell {

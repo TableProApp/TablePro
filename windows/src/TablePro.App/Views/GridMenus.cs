@@ -11,6 +11,16 @@ namespace TablePro.App.Views;
 // What a results grid's menu holds in every tab, and where it opens.
 internal static class GridMenus
 {
+    private static readonly (CopyAs Format, string Text)[] CopyFormats =
+    [
+        (CopyAs.Csv, "GridMenuCopyAsCsv"),
+        (CopyAs.CsvWithHeaders, "GridMenuCopyAsCsvWithHeaders"),
+        (CopyAs.Json, "GridMenuCopyAsJson"),
+        (CopyAs.Markdown, "GridMenuCopyAsMarkdown"),
+        (CopyAs.Insert, "GridMenuCopyAsInsert"),
+        (CopyAs.InClause, "GridMenuCopyAsInClause"),
+    ];
+
     public static MenuFlyoutItem Item(string text, bool enabled, Action invoke, Symbol? icon = null)
     {
         var item = new MenuFlyoutItem { Text = Strings.Get(text), IsEnabled = enabled };
@@ -37,16 +47,6 @@ internal static class GridMenus
         item.Click += (_, _) => tab.SetWrapsText(!wraps);
         return item;
     }
-
-    private static readonly (CopyAs Format, string Text)[] CopyFormats =
-    [
-        (CopyAs.Csv, "GridMenuCopyAsCsv"),
-        (CopyAs.CsvWithHeaders, "GridMenuCopyAsCsvWithHeaders"),
-        (CopyAs.Json, "GridMenuCopyAsJson"),
-        (CopyAs.Markdown, "GridMenuCopyAsMarkdown"),
-        (CopyAs.Insert, "GridMenuCopyAsInsert"),
-        (CopyAs.InClause, "GridMenuCopyAsInClause"),
-    ];
 
     public static MenuFlyoutItem Copy(DataGridView grid) =>
         Item("GridMenuCopy", grid.RowCount > 0, async () => await grid.CopySelectionAsync().ConfigureAwait(true), Symbol.Copy);
