@@ -147,8 +147,7 @@ public sealed partial class ShellTests
         app.Click(app.Find("Engine_postgres", form), () => app.TryFind("HostBox", form) is not null, form);
         app.Find("NameBox", form).AsTextBox().Text = "Slow link";
         app.Find("HostBox", form).AsTextBox().Text = "db.example.com";
-        app.Click(app.Find("OptionsExpander", form), () => app.TryFind("ConnectTimeoutBox", form) is { IsOffscreen: false }, form);
-        var timeout = app.Find("ConnectTimeoutBox", form).AsTextBox();
+        var timeout = OpenConnectTimeout(app, form);
 
         timeout.Text = "0";
         app.Find("SaveButton", form).AsButton().Invoke();
@@ -165,8 +164,7 @@ public sealed partial class ShellTests
         app.RightClick(app.FindByNamePrefix("Slow link,", app.Find("ConnectionTree")));
         app.FindMenuItem("Edit...").Patterns.Invoke.Pattern.Invoke();
         var edit = app.WaitForWindow("Edit connection");
-        app.Click(app.Find("OptionsExpander", edit), () => app.TryFind("ConnectTimeoutBox", edit) is { IsOffscreen: false }, edit);
-        Assert.Equal("45", app.Find("ConnectTimeoutBox", edit).AsTextBox().Text);
+        Assert.Equal("45", OpenConnectTimeout(app, edit).Text);
         app.Screenshot("267-connect-timeout", edit);
         app.Find("CancelButton", edit).AsButton().Invoke();
         app.WaitForClose("Edit connection");
@@ -252,5 +250,21 @@ public sealed partial class ShellTests
             () => tree.FindFirstDescendant(condition => condition.ByName("tablepro_sales")) is null,
             AppSession.Wait,
             throwOnTimeout: false).Success);
+    }
+
+    // On a server's form the Options cards sit below the SSH and TLS sections, past the fold, and a second click on the
+    // expander folds it again; focus scrolls the box into view.
+    private static TextBox OpenConnectTimeout(AppSession app, Window form)
+    {
+        app.Click(
+            app.Find("OptionsExpander", form),
+            () => app.TryFind("ConnectTimeoutBox", form) is { BoundingRectangle.IsEmpty: false },
+            form);
+        var box = app.Find("ConnectTimeoutBox", form).AsTextBox();
+        box.Focus();
+        Assert.True(
+            Retry.WhileFalse(() => !box.IsOffscreen, AppSession.Wait, throwOnTimeout: false).Success,
+            "The connect timeout box stayed out of view.");
+        return box;
     }
 }
