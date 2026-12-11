@@ -118,6 +118,7 @@
                     AutomationProperties.AutomationId="ObjectTree"
                     CanDragItems="False"
                     CanReorderItems="False"
+                    Collapsed="OnTreeCollapsed"
                     Expanding="OnTreeExpanding"
                     ItemInvoked="OnTreeItemInvoked"
                     ItemsSource="{x:Bind Objects}"
