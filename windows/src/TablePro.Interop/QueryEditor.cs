@@ -12,9 +12,6 @@ public sealed class QueryEditor : IAsyncDisposable
         _editor = editor;
     }
 
-    // The raw editor, for the interop tests that drive run_script before a high-level wrapper exists.
-    internal Native.QueryEditor NativeEditor => _editor;
-
     // Returns at once. The token stops the statement on the engine, and the run then ends Cancelled.
     public QueryRun Run(string sql, QueryOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -22,6 +19,21 @@ public sealed class QueryEditor : IAsyncDisposable
         var settings = Mapping.Settings(options ?? new QueryOptions());
         var wake = new RunWake();
         return new QueryRun(_editor.Run(sql, settings, wake), wake, cancellationToken);
+    }
+
+    // Sends each batch in turn and returns at once; the run's row limit and its byte limit hold across every batch.
+    // The token stops the batch on the engine, and the batches after it are not sent.
+    public ScriptRun RunScript(
+        IReadOnlyList<ScriptBatch> batches,
+        BatchErrorPolicy policy,
+        QueryOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(batches);
+        var settings = Mapping.Settings(options ?? new QueryOptions());
+        var wake = new RunWake();
+        var natives = batches.Select(Mapping.ScriptBatch).ToArray();
+        return new ScriptRun(_editor.RunScript(natives, Mapping.Policy(policy), settings, wake), wake, cancellationToken);
     }
 
     // An engine that binds a connection's database when it connects refuses it.

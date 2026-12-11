@@ -32,6 +32,7 @@ use crate::row_edits::TableEditor;
 use crate::run::{QueryRun, RunListener, RunOutcome, RunSink, RunState, TransactionStateTag};
 use crate::runtime::on_runtime;
 use crate::safe_mode_gate::{self, RunGate};
+use crate::script::{self, ScriptPlanInfo};
 use crate::statement_at::{self, StatementSpan};
 use crate::structure::{self, TableStructure};
 
@@ -567,6 +568,11 @@ impl DatabaseSession {
         safe_mode_gate::gate(&sql, self.session.grammar(), self.session.safe_mode())
     }
 
+    // The batches Run All sends with `QueryEditor::run_script`, each judged by Safe Mode at the session's level now.
+    pub fn plan_script(&self, sql: String) -> ScriptPlanInfo {
+        script::plan(&sql, self.session.grammar(), self.session.safe_mode())
+    }
+
     // `caret` and the span count UTF-16 units. Split by the grammar `gate_run` and the driver read the text with.
     pub fn statement_at(&self, sql: String, caret: u32) -> Option<StatementSpan> {
         statement_at::statement_at(&sql, caret, self.session.grammar())
@@ -583,6 +589,13 @@ impl DatabaseSession {
     ) -> Result<GridCopy, CoreError> {
         let dialect = self.session.current_dialect().ok_or_else(not_connected)?;
         copy_as_insert(&result, &rows, &columns, dialect, schema, &table)
+    }
+
+    // Whether the engine reads SQL, so an IN list is something it runs.
+    pub fn speaks_sql(&self) -> bool {
+        self.session
+            .current_dialect()
+            .is_some_and(|dialect| dialect.grammar().is_sql())
     }
 
     // One column's values of `rows` as an IN list in the connected engine's spelling.

@@ -25,6 +25,9 @@ public sealed partial class DatabaseSession : IAsyncDisposable
 
     public bool IsReadOnly => _session.ReadOnly();
 
+    // Whether the engine reads SQL, so an IN list copied from its rows is something it runs.
+    public bool SpeaksSql => _session.SpeaksSql();
+
     // OneDatabase while the session has no connection to ask.
     public DatabaseLayout Layout => Mapping.Layout(_session.DatabaseLayout());
 
@@ -216,6 +219,13 @@ public sealed partial class DatabaseSession : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(sql);
         var gate = _session.GateRun(sql);
         return new RunGate(gate.Refused, [.. gate.Confirm], gate.Destructive);
+    }
+
+    // The batches Run All sends through QueryEditor.RunScript, each read by Safe Mode at the session's level now.
+    public ScriptPlan PlanScript(string sql)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        return Mapping.ScriptPlan(_session.PlanScript(sql));
     }
 
     // The statement the caret is in, or the last one before it, split as GateRun and the driver split the text.

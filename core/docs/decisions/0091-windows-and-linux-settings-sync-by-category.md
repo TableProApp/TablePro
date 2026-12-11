@@ -20,7 +20,7 @@ Options by `settings.json`'s camelCase names, in `settings/windows.rs`.
 
 | Category | Merge | Options |
 | --- | --- | --- |
-| `general` | ByOption | `reopenSession`, `queryTimeoutSeconds` |
+| `general` | ByOption | `reopenSession`, `queryTimeoutSeconds`, `scriptErrorPolicy` |
 | `appearance` | ByOption | `editorLightScheme`, `editorDarkScheme` (colour scheme ids) |
 | `editor` | ByOption | `wordWrap`, `highlightCurrentStatement`, `codeFolding`, `vimMode` |
 | `dataGrid` | ByOption | `nullDisplay`, `gridWrapText`, `pageSize`, `rowLimit`, `countRowsIfEstimateLessThan`, `resultSetsKeptPerRun` |

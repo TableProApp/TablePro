@@ -612,3 +612,29 @@ async fn a_timestamp_with_a_time_zone_needs_its_offset_typed() {
     assert_eq!(needs, [false, true, false]);
     assert_eq!(columns[1].kind, ValueKind::TimestampWithOffset);
 }
+
+#[tokio::test]
+async fn duplicated_rows_follow_the_data_in_the_order_they_were_picked() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("people.sqlite");
+    let core = core(dir.path());
+    seeded(&core, &path).await;
+    let session = core.open_file(file(&path, false), None).await.unwrap();
+    let editor = session.table_editor(people(), false, None).await.unwrap();
+    let shown = page(&session).await;
+
+    editor.insert_row().unwrap();
+    editor.duplicate_rows(shown.clone(), vec![0, 1]).unwrap();
+    // The third new row, the copy of Grace, takes an edit by its place.
+    set(&editor, &shown, 5, 2, text("46"));
+    let overlay = editor.overlay(shown);
+    session.close().await.unwrap();
+
+    let names: Vec<&str> = overlay
+        .drafts
+        .iter()
+        .map(|draft| draft.cells[1].text.as_str())
+        .collect();
+    assert_eq!(names, ["", "Ada", "Grace"]);
+    assert_eq!(overlay.drafts[2].cells[2].text, "46");
+}

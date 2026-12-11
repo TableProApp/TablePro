@@ -21,6 +21,7 @@ mod non_transactional;
 mod read_only;
 mod round_trip;
 mod row_limit;
+mod script_run;
 mod server_time_zone;
 mod support;
 mod tls;

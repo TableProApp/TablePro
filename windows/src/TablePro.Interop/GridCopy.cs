@@ -4,7 +4,13 @@ namespace TablePro.Interop;
 
 // A rendered grid copy: the text for the clipboard, the cells a paste reads back as they were, the type to offer
 // beside plain text, and the row and skipped-value counts.
-public sealed record GridCopy(string Text, string? Cells, string? MimeType, long Rows, long Skipped);
+public sealed record GridCopy(string Text, string? Cells, string? MimeType, long Rows, long Skipped)
+{
+    private static string? _cellsFormat;
+
+    // The clipboard format a copy offers Cells in, which a paste prefers to the text.
+    public static string CellsFormat => _cellsFormat ??= Native.CoreMethods.GridCellsFormat();
+}
 
 // A copy format that needs no SQL dialect; the dialect-bound formats are DatabaseSession's CopyResult methods.
 public enum GridCopyFormat

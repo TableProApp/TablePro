@@ -36,7 +36,7 @@ public sealed partial class ShellTests
         // Rows open on the grid, and Messages holds what the script printed before them.
         app.TypeInto("Query 1", "DO $$ BEGIN RAISE NOTICE 'before the rows'; END $$; SELECT answer FROM ssh_proof");
         app.Chord(
-            () => app.Find("QueryStatus").Properties.Name.ValueOrDefault?.StartsWith("Rows: 1", StringComparison.Ordinal) == true,
+            () => app.Find("QueryStatus").Properties.Name.ValueOrDefault?.StartsWith("2 statements ran", StringComparison.Ordinal) == true,
             VirtualKeyShort.CONTROL,
             VirtualKeyShort.ENTER);
         Assert.Equal("42", app.WaitForCell(app.Find("ResultsGrid"), 0, 0, value => value == "42"));

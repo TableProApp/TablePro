@@ -64,6 +64,17 @@ internal static class RowEditDialogs
             DefaultButton = ContentDialogButton.Close,
         }) == ContentDialogResult.Primary;
 
+    // Each pasted row waits as a new row until a save, and Import CSV writes a large amount straight to the table.
+    public static async Task<bool> ConfirmPasteAsync(FrameworkElement owner, long rows) =>
+        await ShowAsync(owner, new ContentDialog
+        {
+            Title = Strings.Plural("PasteRowsTitle", rows, rows),
+            Content = Strings.Get("PasteRowsMessage"),
+            PrimaryButtonText = Strings.Get("PasteRowsAction"),
+            CloseButtonText = Strings.Get("Cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+        }) == ContentDialogResult.Primary;
+
     // Safe Mode's question before a save: every statement in full with the values it binds.
     public static async Task<bool> ConfirmSaveAsync(FrameworkElement owner, string connection, IReadOnlyList<PlannedStatement> statements)
     {
@@ -144,7 +155,7 @@ internal static class RowEditDialogs
     private static string Title(string name, int statements) =>
         Strings.Format("JoinParenthetical", Strings.Get(name), Strings.Plural("StatementCount", statements, statements));
 
-    private static TextBlock StatementsBlock(IReadOnlyList<PlannedStatement> statements, string automationId)
+    public static TextBlock StatementsBlock(IReadOnlyList<PlannedStatement> statements, string automationId)
     {
         var block = new TextBlock
         {
@@ -157,7 +168,7 @@ internal static class RowEditDialogs
         return block;
     }
 
-    private static Button CopyAllButton(IReadOnlyList<PlannedStatement> statements)
+    public static Button CopyAllButton(IReadOnlyList<PlannedStatement> statements)
     {
         var button = new Button { Content = Strings.Get("CopyAllButton") };
         AutomationProperties.SetAutomationId(button, "CopyAllStatements");
@@ -178,7 +189,7 @@ internal static class RowEditDialogs
         return button;
     }
 
-    private static Task<ContentDialogResult> ShowAsync(FrameworkElement owner, ContentDialog dialog)
+    public static Task<ContentDialogResult> ShowAsync(FrameworkElement owner, ContentDialog dialog)
     {
         dialog.RequestedTheme = owner.ActualTheme;
         return WindowDialogs.ShowAsync(dialog, owner);

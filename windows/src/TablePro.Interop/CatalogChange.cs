@@ -24,11 +24,12 @@ public sealed record CatalogAbilities(
     bool DropDatabaseForce,
     DatabaseFields DatabaseFields,
     bool Keyspaces,
-    bool OnCluster)
+    bool OnCluster,
+    bool CreateTable)
 {
     public static CatalogAbilities None { get; } = new(
         false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, DatabaseFields.None, false, false);
+        false, false, DatabaseFields.None, false, false, false);
 
     public bool Drops(DroppableObject droppable) => droppable switch
     {
@@ -306,7 +307,8 @@ internal static class Catalog
                 fields.Tablets,
                 fields.FirstCollection),
             abilities.Keyspaces,
-            abilities.OnCluster);
+            abilities.OnCluster,
+            abilities.CreateTable);
     }
 
     // The core's order, read back onto the operations as given, each taken once.

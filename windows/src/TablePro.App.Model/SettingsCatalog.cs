@@ -24,7 +24,8 @@ public static class SettingsCatalog
         {
             "general" => Options(
                 ("reopenSession", settings.ReopenSession),
-                ("queryTimeoutSeconds", settings.QueryTimeoutSeconds)),
+                ("queryTimeoutSeconds", settings.QueryTimeoutSeconds),
+                ("scriptErrorPolicy", settings.ScriptErrorPolicy.ToString())),
             "appearance" => Options(
                 ("editorLightScheme", settings.EditorLightScheme),
                 ("editorDarkScheme", settings.EditorDarkScheme)),
@@ -72,6 +73,8 @@ public static class SettingsCatalog
                 ReopenSession = read.Bool("reopenSession", now.ReopenSession, fresh.ReopenSession),
                 QueryTimeoutSeconds =
                     read.Int("queryTimeoutSeconds", now.QueryTimeoutSeconds, fresh.QueryTimeoutSeconds),
+                ScriptErrorPolicy =
+                    read.Choice("scriptErrorPolicy", now.ScriptErrorPolicy, fresh.ScriptErrorPolicy),
             },
             "appearance" => now with
             {
@@ -215,6 +218,22 @@ public static class SettingsCatalog
             (_, JsonValue value) when value.GetValueKind() == JsonValueKind.String => value.GetValue<string>(),
             _ => held,
         };
+
+        public T Choice<T>(string key, T held, T fallback)
+            where T : struct, Enum
+        {
+            var (found, _) = Find(key);
+            if (!found)
+            {
+                return fallback;
+            }
+
+            return Text(key, null, null) is { } text
+                && Enum.TryParse<T>(text, ignoreCase: false, out var choice)
+                && Enum.IsDefined(choice)
+                ? choice
+                : held;
+        }
 
         public AiProvider? Provider(string key, AiProvider? held)
         {

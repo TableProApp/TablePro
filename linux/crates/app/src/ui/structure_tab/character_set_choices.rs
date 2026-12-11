@@ -10,8 +10,7 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use tablepro_core::column::ColumnKind;
-use tablepro_core::ddl::{CharacterSet, DraftColumn};
+use tablepro_core::ddl::{CharacterSet, DraftColumn, StructureAbilities};
 use tablepro_core::dialect::SqlDialect;
 
 use super::context::CharacterSets;
@@ -183,13 +182,7 @@ pub(super) fn default_collation(catalog: &[CharacterSet], character_set: &str) -
 /// Whether the column's type holds text, the only kind a character set
 /// applies to.
 pub(super) fn takes_character_set(dialect: Option<&dyn SqlDialect>, column: &DraftColumn) -> bool {
-    let Some(dialect) = dialect else {
-        return false;
-    };
-    column
-        .column_type
-        .column_type(dialect, &column.name)
-        .is_ok_and(|column_type| matches!(column_type.kind, ColumnKind::Text { .. } | ColumnKind::Enum { .. }))
+    StructureAbilities::new(dialect, None, false).takes_character_set(column)
 }
 
 #[cfg(test)]

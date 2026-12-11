@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use tablepro_core::column::{ColumnDefault, ColumnInfo, ColumnKind, ResultColumn, TemporalZone};
@@ -28,6 +29,14 @@ use crate::error::{BoxedErrorInfo, CoreError};
 use crate::results::{ResultSet, ResultStore, ValueKind};
 use crate::runtime::on_runtime;
 use crate::ui_model::ChangeSummaryInfo;
+
+mod copy;
+mod paste;
+
+pub use paste::{PasteRead, PasteSource, PastedRows, paste_byte_limit};
+
+// Tells one editor's pasted rows from another's.
+static NEXT_EDITOR: AtomicU64 = AtomicU64::new(1);
 
 // What the user put in a cell. An empty text means what `parse_edit_text` says it means for the column.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -210,6 +219,7 @@ fn rejection_error(rejection: TrackerRejection) -> CoreError {
 // the pending edits and undo; the app records edits by place, reads the overlay by place, and saves through here.
 #[derive(uniffi::Object)]
 pub struct TableEditor {
+    id: u64,
     session: Arc<Session>,
     tasks: Tasks,
     table: TableRef,
@@ -350,6 +360,7 @@ impl TableEditor {
             });
         }
         Arc::new(Self {
+            id: NEXT_EDITOR.fetch_add(1, Ordering::Relaxed),
             session,
             tasks,
             table,
@@ -611,8 +622,7 @@ impl TableEditor {
         let change = plan.origin(statement_index?)?;
         match changes.source(change)? {
             StatementSource::Insert { draft_id } => {
-                let tracker = self.tracker();
-                let index = tracker.drafts().keys().position(|id| *id == draft_id)?;
+                let index = draft_ids(&self.tracker()).iter().position(|id| *id == draft_id)?;
                 Some(rows.row_count() + index as u64)
             }
             StatementSource::Update { row_key } | StatementSource::Delete { row_key } => {
@@ -740,11 +750,11 @@ impl TableEditor {
     // The pending edits laid over `rows`, by place: the grid draws them without a key of its own.
     pub fn overlay(&self, rows: Arc<ResultSet>) -> GridOverlay {
         let tracker = self.tracker();
-        let drafts = tracker
-            .drafts()
-            .values()
-            .map(|draft| OverlayRow {
-                cells: draft.cells.iter().map(pending_cell).collect(),
+        let drafts = draft_ids(&tracker)
+            .into_iter()
+            .filter_map(|id| tracker.draft_inputs(id))
+            .map(|cells| OverlayRow {
+                cells: cells.iter().map(pending_cell).collect(),
             })
             .collect();
         let read = rows.result_columns();
@@ -810,11 +820,7 @@ impl TableEditor {
                 value,
             }
         } else {
-            let draft_id = self
-                .tracker()
-                .drafts()
-                .get_index((row - data_rows) as usize)
-                .map(|(id, _)| *id)
+            let draft_id = draft_at(&draft_ids(&self.tracker()), row - data_rows)
                 .ok_or_else(|| CoreError::failed("edit.out_of_range", format!("no new row at {row}")))?;
             let input = self.check_cell(dialect.as_deref(), info, &edit, true, None)?;
             TrackerEdit::DraftCell {
@@ -842,14 +848,15 @@ impl TableEditor {
         self.require_unlocked()?;
         let read = rows.result_columns();
         let data_rows = rows.row_count();
+        let order = draft_ids(&self.tracker());
         let mut drafts = Vec::new();
         for place in places {
             let key = if place < data_rows {
                 self.check_layout(&rows, &read)?;
                 self.row_key(&rows, &read, place)?
             } else {
-                match self.tracker().drafts().get_index((place - data_rows) as usize) {
-                    Some((id, _)) => RowKey::Draft(*id),
+                match draft_at(&order, place - data_rows) {
+                    Some(id) => RowKey::Draft(id),
                     None => continue,
                 }
             };
@@ -865,6 +872,7 @@ impl TableEditor {
         self.require_unlocked()?;
         let read = rows.result_columns();
         let data_rows = rows.row_count();
+        let order = draft_ids(&self.tracker());
         let mut persisted = Vec::new();
         let mut drafts = Vec::new();
         let mut checked = false;
@@ -879,8 +887,8 @@ impl TableEditor {
                     .map(|index| rows.stored_value(place, index).unwrap_or(Value::Null))
                     .collect::<Vec<_>>();
                 persisted.push((key, Arc::from(original)));
-            } else if let Some((id, _)) = self.tracker().drafts().get_index((place - data_rows) as usize) {
-                drafts.push(*id);
+            } else if let Some(id) = draft_at(&order, place - data_rows) {
+                drafts.push(id);
             }
         }
         let mut tracker = self.tracker();
@@ -1130,6 +1138,19 @@ pub(crate) fn save_gate(level: SafeModeLevel) -> SaveGate {
         WriteGate::Confirm => SaveGate::Confirm,
         WriteGate::Refuse => SaveGate::Refuse,
     }
+}
+
+// New rows in the order they were made, a batch in its own: the tracker keeps them bottom up for a grid that shows the
+// newest on top, and this one shows them after the data rows, the oldest first (core ADR 0093).
+fn draft_ids(tracker: &TabChangeTracker) -> Vec<u64> {
+    let mut ids: Vec<u64> = tracker.drafts().keys().copied().collect();
+    ids.sort_unstable();
+    ids
+}
+
+// The new row at `index` after the data rows, in the order `draft_ids` gives.
+fn draft_at(order: &[u64], index: u64) -> Option<u64> {
+    order.get(usize::try_from(index).ok()?).copied()
 }
 
 fn pending_cell(input: &CellInput) -> PendingCell {

@@ -51,6 +51,8 @@ pub struct CatalogAbilities {
     pub keyspaces: bool,
     // A statement can run on every server of a cluster.
     pub on_cluster: bool,
+    // The engine writes CREATE TABLE, so the designer opens on a new table.
+    pub create_table: bool,
 }
 
 // The options a new database takes beside its name.
@@ -607,6 +609,7 @@ fn abilities(dialect: &dyn SqlDialect) -> CatalogAbilities {
         },
         keyspaces: catalog.database_noun == DatabaseNoun::Keyspace,
         on_cluster: catalog.on_cluster,
+        create_table: ddl.is_some_and(|ddl| ddl.capabilities().create_table),
     }
 }
 

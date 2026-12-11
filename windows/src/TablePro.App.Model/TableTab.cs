@@ -1,5 +1,6 @@
 using TablePro.DataGrid.Model;
 using TablePro.Interop;
+using GridCopy = TablePro.Interop.GridCopy;
 
 namespace TablePro.App.Model;
 
@@ -135,6 +136,12 @@ public interface ITableTabView
     // Without Save when offerSave is off, as when the connection is being made read only.
     Task<SaveBeforeClose> AskSaveBeforeCloseAsync(string tab, bool offerSave);
 
+    // A structure change reads the rows again, so the rows' pending edits are saved or dropped before it runs.
+    Task<SaveBeforeClose> AskSaveRowsBeforeStructureAsync(string tab);
+
+    // The filter followed a structure change: a renamed column's rules took its new name and a dropped one's went.
+    void ShowFilterFollowed();
+
     Task<bool> ConfirmDeleteAsync(string table, int rows);
 
     Task<bool> ConfirmSaveAsync(string connection, IReadOnlyList<PlannedStatement> statements);
@@ -143,6 +150,9 @@ public interface ITableTabView
     Task ShowPreviewAsync(IReadOnlyList<PlannedStatement> statements, CoreError? failure);
 
     Task ShowSaveFailedAsync(CoreError failure, bool incomplete);
+
+    // Each pasted row becomes a pending row, so a large paste asks first.
+    Task<bool> ConfirmPasteAsync(long rows);
 
     // The rows and their edits stay as they are.
     void ShowStructureFailed(CoreError failure);
@@ -158,7 +168,7 @@ public interface ITableTabView
 }
 
 // A sort and a filter are the page's ORDER BY and WHERE, so they order and pick from the whole table.
-public sealed class TableTab : IWorkspaceTab
+public sealed class TableTab : IWorkspaceTab, IRowsClipboard
 {
     private readonly ITabSession _session;
     private readonly ITableTabView _view;
@@ -173,10 +183,18 @@ public sealed class TableTab : IWorkspaceTab
     // Where each page of a server-paged table resumes, by its offset: a paging state only goes forward.
     private readonly Dictionary<long, IPageResume> _resumes = [];
     private ITableEditor? _tableEditor;
+    private TableDesign? _design;
+    private Task<TableDesign?>? _openingDesign;
+
+    // Set while a structure save refreshes the rows, whose read finds the design already current.
+    private bool _structureSaved;
     private bool _reopenTableEditor;
     private Task? _closing;
     private ITabRun? _run;
     private GridSort _sort = GridSort.None;
+
+    // The page read in flight, which a structure save waits for before it reads the rows again.
+    private Task _loading = Task.CompletedTask;
     private GridSort _shownSort = GridSort.None;
 
     // The filter the rows shown were read with, which a refused filter goes back to.
@@ -334,23 +352,177 @@ public sealed class TableTab : IWorkspaceTab
     // The page's pending changes, made anew for each page read.
     public TableEdits? Edits { get; private set; }
 
-    // An open editor counts, so Save takes it and every close asks; both keep its text first.
-    public bool HasUnsavedChanges => Edits is { HasChanges: true } || (Edits is not null && _view.HasOpenEdit);
+    // An open editor counts, so Save takes it and every close asks; both keep its text first. So does a structure draft.
+    public bool HasUnsavedChanges => RowsHaveChanges || _design is { HasChanges: true };
+
+    private bool RowsHaveChanges => Edits is { HasChanges: true } || (Edits is not null && _view.HasOpenEdit);
+
+    // The editable structure, opened when Structure first shows on a table the connection may change.
+    public TableDesign? Design => _design;
+
+    public DesignReferences References => new(_session);
+
+    // A view or another object with rows has no designer, and a read-only connection shows the structure as read.
+    public bool OffersDesign =>
+        ObjectKind is ObjectKind.Table or ObjectKind.PartitionedTable && !_session.IsReadOnly && !_work.IsClosed;
+
+    // Opened once; a failure is the caller's to show, and the next call tries again.
+    public async Task<TableDesign?> OpenDesignAsync(ITableDesignView view)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        if (_design is not null || !OffersDesign)
+        {
+            return _design;
+        }
+
+        var opening = _openingDesign ??= OpenDesignOnceAsync(view);
+        try
+        {
+            return await opening.ConfigureAwait(true);
+        }
+        finally
+        {
+            _openingDesign = null;
+        }
+    }
+
+    // A structure save changes the columns the rows were read with, so the page, its editor and its keys are read again.
+    // The design read the table itself as the save landed.
+    public async Task StructureSavedAsync()
+    {
+        _structureSaved = true;
+        try
+        {
+            // A page read that started before the change would make the refresh wait its turn and be dropped.
+            await _loading.ConfigureAwait(true);
+            // The sort names a column by its place, which a dropped or added column moves.
+            _sort = GridSort.None;
+            _shownSort = GridSort.None;
+            _results.Sort = GridSort.None;
+            FollowStructure();
+            _structure.MarkStale();
+            await RefreshAsync().ConfigureAwait(true);
+        }
+        finally
+        {
+            _structureSaved = false;
+        }
+    }
+
+    // A filter on a column the change renamed or dropped would be refused on every read, so it follows the table as
+    // the design read it back. A raw WHERE is the user's text and stays as typed.
+    private void FollowStructure()
+    {
+        if (Filter is not { } filter || _design is not { SaveWaits: false } design)
+        {
+            return;
+        }
+
+        // A landed rename moves its rules even where a new column took the old name; after an unsure save, a rename the
+        // server did not take leaves the old name standing, and its rules with it.
+        var columns = design.ColumnNames().ToHashSet(StringComparer.Ordinal);
+        var rules = filter.Rules
+            .Select(rule => design.SavedRenames.TryGetValue(rule.Column, out var renamed)
+                && columns.Contains(renamed)
+                && (design.LastSaveLanded || !columns.Contains(rule.Column))
+                    ? rule with { Column = renamed }
+                    : rule)
+            .Where(rule => columns.Contains(rule.Column))
+            .ToList();
+        if (rules.SequenceEqual(filter.Rules))
+        {
+            return;
+        }
+
+        var followed = rules.Count == 0 && string.IsNullOrWhiteSpace(filter.RawSql) ? null : filter with { Rules = rules };
+        Filter = followed;
+        _shownFilter = followed;
+        _view.ShowFilterFollowed();
+    }
+
+    // A clean design whose table another read in the tab found changed is read again as it shows; a draft stays.
+    public async Task RefreshStaleDesignAsync()
+    {
+        if (_design is { IsStale: true, HasChanges: false, CanEdit: true } design)
+        {
+            await design.ReloadAsync().ConfigureAwait(true);
+        }
+    }
+
+    private async Task<TableDesign?> OpenDesignOnceAsync(ITableDesignView view)
+    {
+        TableDesign? opened = null;
+        await _work.RunAsync(async token =>
+            {
+                opened = await TableDesign.OpenAsync(
+                        cancel => _session.OpenTableDesignerAsync(Table, null, cancel),
+                        view,
+                        token)
+                    .ConfigureAwait(true);
+            })
+            .ConfigureAwait(true);
+        if (_work.IsClosed)
+        {
+            opened?.Dispose();
+            return null;
+        }
+
+        if (opened is not null)
+        {
+            opened.BeforeRun = SettleRowsAsync;
+            opened.AfterSave = StructureSavedAsync;
+        }
+
+        _design = opened;
+        return _design;
+    }
+
+    // Row edits left against the old columns could no longer be saved as typed, so they are saved or dropped first.
+    private async Task<bool> SettleRowsAsync()
+    {
+        await _save.ConfigureAwait(true);
+        if (!_view.CommitOpenEdit())
+        {
+            return false;
+        }
+
+        if (!RowsHaveChanges)
+        {
+            return true;
+        }
+
+        switch (await _view.AskSaveRowsBeforeStructureAsync(Title).ConfigureAwait(true))
+        {
+            // Read again at once, since the structure change after it may be cancelled or fail.
+            case SaveBeforeClose.Save:
+                return await Track(SaveEditsAsync(reload: true)).ConfigureAwait(true);
+            case SaveBeforeClose.DontSave:
+                _view.DiscardOpenEdit();
+                Unblock();
+                Edits?.Discard();
+                return true;
+            default:
+                return false;
+        }
+    }
 
     // The connection's and the table's lock now, else what locked the page when it was read.
     public EditLock? Lock => _tableEditor is { } editor ? editor.Lock ?? _pageLock : null;
 
     // The grid opens an editor, which a lock then refuses with its reason.
+    // A structure change or its read of the table holds the rows too, since it can change the columns they edit.
     public bool AcceptsEdits =>
-        Edits is not null && _tableEditor is not null && !IsRunning && !IsSaving && !_work.IsClosed;
+        Edits is not null && _tableEditor is not null && !IsRunning && !IsSaving && !StructureBusy && !_work.IsClosed;
+
+    private bool StructureBusy => _design is { IsSaving: true } or { IsReading: true };
 
     public bool CanEdit => AcceptsEdits && Lock is null;
 
-    public bool CanSave => CanEdit && HasUnsavedChanges && !_saveBlocked;
+    public bool CanSave => CanEdit && RowsHaveChanges && !_saveBlocked;
 
-    public bool CanDiscard => HasUnsavedChanges && !IsRunning && !IsSaving;
+    public bool CanDiscard => RowsHaveChanges && !IsRunning && !IsSaving && !StructureBusy;
 
-    public bool CanPreview => HasUnsavedChanges && _tableEditor is not null && !IsSaving;
+    public bool CanPreview => RowsHaveChanges && _tableEditor is not null && !IsSaving && !StructureBusy;
 
     // The grid's own undo and redo, from the core tracker (ADR 0068); the text editor keeps its own.
     public bool CanUndoEdit => CanEdit && Edits is { CanUndo: true } && !_saveBlocked;
@@ -514,7 +686,7 @@ public sealed class TableTab : IWorkspaceTab
             return false;
         }
 
-        if (!HasUnsavedChanges)
+        if (!RowsHaveChanges)
         {
             return true;
         }
@@ -563,6 +735,11 @@ public sealed class TableTab : IWorkspaceTab
             _keys?.Dispose();
             _keys = null;
             _structure.MarkStale();
+            if (!_structureSaved)
+            {
+                _design?.MarkStale();
+            }
+
             _choices.MarkStale();
             _info.MarkStale();
             await LoadAsync(_page.Offset, recount: true).ConfigureAwait(true);
@@ -579,6 +756,7 @@ public sealed class TableTab : IWorkspaceTab
         _keys?.Dispose();
         _keys = null;
         _structure.MarkStale();
+        _design?.MarkStale();
         _choices.MarkStale();
         if (!IsRunning && !IsSaving && _shown)
         {
@@ -844,6 +1022,36 @@ public sealed class TableTab : IWorkspaceTab
         return null;
     }
 
+    public bool CanCopyAs(CopyAs format) => RowsClipboard.CanCopy(format, Edits, ShownRows, _session);
+
+    // rows are grid rows and columns the set's in the order the grid shows them; the work runs off the UI thread.
+    public PendingCopy? CopyAs(CopyAs format, IReadOnlyList<int> rows, IReadOnlyList<int> columns, int inClauseColumn) =>
+        RowsClipboard.Copy(format, Edits, ShownRows, _session, rows, columns, inClauseColumn, () => (Edits, ShownRows));
+
+    public Func<string?>? CopyCells(IReadOnlyList<int> rows, IReadOnlyList<int> columns, bool withHeaders) =>
+        RowsClipboard.Cells(Edits, ShownRows, rows, columns, withHeaders);
+
+    public bool CanPaste => CanEdit;
+
+    public async Task<PasteOutcome> PasteAsync(
+        Func<Task<(PasteSource? Source, PasteOutcome? Ended)>> clipboard, PasteTarget target)
+    {
+        if (Refusal() is { } refused)
+        {
+            return new PasteOutcome.Rejected(refused);
+        }
+
+        var edits = Edits!;
+        return await RowsClipboard.PasteAsync(
+                Rows(edits),
+                clipboard,
+                target,
+                _view.ConfirmPasteAsync,
+                () => ReferenceEquals(Edits, edits) && !_work.IsClosed,
+                Refusal)
+            .ConfigureAwait(true);
+    }
+
     public async Task DiscardAsync()
     {
         // The open edit goes with the rest; kept or not, it is not saved.
@@ -878,6 +1086,11 @@ public sealed class TableTab : IWorkspaceTab
     {
         // A save in flight is waited for, never asked about halfway; what it left pending is asked about after.
         await _save.ConfigureAwait(true);
+        if (_design is { } design)
+        {
+            await design.SettleAsync().ConfigureAwait(true);
+        }
+
         // An open edit the grid cannot keep holds the close back while it shows why.
         if (!_view.CommitOpenEdit())
         {
@@ -892,10 +1105,39 @@ public sealed class TableTab : IWorkspaceTab
         var answer = await _view.AskSaveBeforeCloseAsync(Title, offerSave).ConfigureAwait(true);
         return answer switch
         {
-            SaveBeforeClose.Save when offerSave => await Track(SaveEditsAsync(reload: false)).ConfigureAwait(true),
+            SaveBeforeClose.Save when offerSave => await SaveAllAsync().ConfigureAwait(true),
             SaveBeforeClose.DontSave => true,
             _ => false,
         };
+    }
+
+    // The rows first, then the structure, each through its own gate; the close waits for both to land. Only the rows'
+    // save is the tab's save in flight, which the structure's question about the rows waits for.
+    private async Task<bool> SaveAllAsync()
+    {
+        var rowsSaved = false;
+        if (RowsHaveChanges)
+        {
+            if (!await Track(SaveEditsAsync(reload: false)).ConfigureAwait(true))
+            {
+                return false;
+            }
+
+            rowsSaved = true;
+        }
+
+        if (_design is not { HasChanges: true } design || await design.SaveAsync().ConfigureAwait(true))
+        {
+            return true;
+        }
+
+        // The tab stays open, so the rows saved above are read again rather than shown as they were.
+        if (rowsSaved)
+        {
+            await RefreshAsync().ConfigureAwait(true);
+        }
+
+        return false;
     }
 
     public void Stop() => _run?.Cancel();
@@ -963,6 +1205,8 @@ public sealed class TableTab : IWorkspaceTab
         _tableEditor = null;
         _keys?.Dispose();
         _keys = null;
+        _design?.Dispose();
+        _design = null;
         await _session.ReleaseAsync().ConfigureAwait(true);
     }
 
@@ -1017,7 +1261,9 @@ public sealed class TableTab : IWorkspaceTab
                 ForgetResumes();
             }
 
-            await _work.RunAsync(token => LoadPageAsync(offset, recount, token)).ConfigureAwait(true);
+            var loading = _work.RunAsync(token => LoadPageAsync(offset, recount, token));
+            _loading = loading;
+            await loading.ConfigureAwait(true);
         }
     }
 

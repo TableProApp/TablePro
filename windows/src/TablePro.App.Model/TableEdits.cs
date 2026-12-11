@@ -40,6 +40,9 @@ public sealed class TableEdits
 
     public bool OutcomeUnknown => _summary.OutcomeUnknown;
 
+    // Moves on every change, so work begun on the rows' places can tell whether they still name the same rows.
+    public long Version { get; private set; }
+
     public bool IsAdded(int row) => row >= DataRows && row < RowCount;
 
     public bool IsDeleted(int row) => Snapshot().IsDeleted(row);
@@ -120,6 +123,7 @@ public sealed class TableEdits
         DataRows = dataRows;
         _summary = _editor.Pending;
         _snapshot = null;
+        Version++;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -130,6 +134,44 @@ public sealed class TableEdits
     public PendingOverlay Overlay() => _editor.Overlay(_source);
 
     public SavePreview Preview() => _editor.Preview();
+
+    public bool CopiesInserts => _editor.CopiesInserts;
+
+    // Taken on the UI thread with the set the rows are places of; the work runs on the pool, as a large copy takes a while.
+    public Func<GridCopy> Copy(IReadOnlyList<int> rows, IReadOnlyList<int> columns, GridCopyFormat format)
+    {
+        var (editor, source, places, picked) = Take(rows, columns);
+        return () => editor.Copy(source, places, picked, format);
+    }
+
+    public Func<GridCopy> CopyAsInsert(IReadOnlyList<int> rows, IReadOnlyList<int> columns)
+    {
+        var (editor, source, places, picked) = Take(rows, columns);
+        return () => editor.CopyAsInsert(source, places, picked);
+    }
+
+    public Func<GridCopy> CopyInClause(IReadOnlyList<int> rows, int column)
+    {
+        var (editor, source, places, _) = Take(rows, []);
+        return () => editor.CopyInClause(source, places, column);
+    }
+
+    public Task<PasteRead> ReadPasteAsync(PasteSource source, IReadOnlyList<int> inOrder, bool atCell)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(inOrder);
+        var editor = _editor;
+        int[] order = [.. inOrder];
+        return Task.Run(() => editor.ReadPaste(source, order, atCell));
+    }
+
+    // The first of the new rows, which follow every row there was.
+    public int InsertPasted(IPastedRows rows)
+    {
+        var first = RowCount;
+        Record(_editor.InsertPasted(rows));
+        return first;
+    }
 
     public async Task<RowSaveOutcome> SaveAsync(bool confirmed, CancellationToken cancellationToken)
     {
@@ -143,10 +185,19 @@ public sealed class TableEdits
     {
         _summary = summary;
         _snapshot = null;
+        Version++;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
     private static long[] Places(IEnumerable<int> rows) => [.. rows.Select(row => (long)row)];
+
+    private (ITableEditor Editor, ResultSet? Source, long[] Places, int[] Columns) Take(
+        IReadOnlyList<int> rows, IReadOnlyList<int> columns)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(columns);
+        return (_editor, _source, Places(rows), [.. columns]);
+    }
 
     private static Grid.GridEdits Build(PendingOverlay overlay)
     {

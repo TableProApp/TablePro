@@ -618,6 +618,51 @@ fn a_plan_refuses_what_the_capabilities_refuse() {
 }
 
 #[test]
+fn a_new_index_takes_one_expression_per_key_and_predicate_and_nothing_after_it() {
+    let table = users();
+    let indexed = |edit: fn(&mut IndexInfo)| {
+        let mut draft = TableDraft::from_definition(&table);
+        let mut added = index("by_email", &["email"]);
+        edit(&mut added);
+        draft.indexes.push(added);
+        checking(every_change()).plan_alter_table(&table, &diff_table(&table, &draft))
+    };
+
+    let predicate = indexed(|index| index.predicate = Some("1=1; DROP TABLE victim; --".to_owned()));
+    let key = indexed(|index| {
+        index.keys = vec![IndexKey::Expression {
+            sql: "id)); DROP TABLE victim; --".to_owned(),
+            descending: false,
+        }];
+    });
+    let commented = indexed(|index| index.predicate = Some("id > 0 /* note */".to_owned()));
+    let kept = indexed(|index| {
+        index.keys = vec![IndexKey::Expression {
+            sql: "lower(email)".to_owned(),
+            descending: false,
+        }];
+        index.predicate = Some("id > 0".to_owned());
+    });
+
+    assert!(
+        matches!(&predicate, Err(BuildDdlError::InvalidIndexExpression { index, .. }) if index == "by_email"),
+        "{predicate:?}"
+    );
+    assert!(
+        matches!(key, Err(BuildDdlError::InvalidIndexExpression { .. })),
+        "{key:?}"
+    );
+    assert_eq!(
+        commented,
+        Err(BuildDdlError::InvalidIndexExpression {
+            index: "by_email".to_owned(),
+            error: crate::sql_syntax::ExpressionSyntaxError::Comment,
+        })
+    );
+    assert!(kept.is_ok(), "{kept:?}");
+}
+
+#[test]
 fn a_plan_refuses_an_action_the_engine_does_not_take() {
     let table = users();
     let mut draft = TableDraft::from_definition(&table);

@@ -1,6 +1,6 @@
 # 0013: Truncating a table and creating or dropping a schema or database
 
-- **Status**: Accepted; dropping views, materialized views, foreign tables and sequences and changes run together amended by 0092
+- **Status**: Accepted; the designer amended by [0127](0127-the-designer-says-what-a-draft-may-change.md); dropping views, materialized views, foreign tables and sequences and changes run together amended by 0092
 - **Date**: 2026-11-05
 
 ## Context

@@ -5,6 +5,25 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:grid="using:TablePro.DataGrid">
 
+    <!-- A script line's glyph takes its state's color, which follows the theme. -->
+    <UserControl.Resources>
+        <Style x:Key="ScriptGlyphDone" TargetType="FontIcon">
+            <Setter Property="Foreground" Value="{ThemeResource SystemFillColorSuccessBrush}" />
+        </Style>
+        <Style x:Key="ScriptGlyphFailed" TargetType="FontIcon">
+            <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+        </Style>
+        <Style x:Key="ScriptGlyphCaution" TargetType="FontIcon">
+            <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCautionBrush}" />
+        </Style>
+        <Style x:Key="ScriptGlyphQuiet" TargetType="FontIcon">
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <Style x:Key="ScriptLineDetail" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        </Style>
+    </UserControl.Resources>
+
     <Grid BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -46,11 +65,29 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Run All lists a line per result of each statement, and the line picked shows beside it. -->
+            <ListView
+                x:Name="ScriptList"
+                x:Uid="ScriptResults"
+                Grid.RowSpan="2"
+                Width="320"
+                AutomationProperties.AutomationId="ScriptResults"
+                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                BorderThickness="0,0,1,0"
+                SelectionChanged="OnScriptLinePicked"
+                SelectionMode="Single"
+                Visibility="Collapsed" />
 
             <!-- Only a run with more than one result set has one to pick. -->
             <ComboBox
                 x:Name="ResultPicker"
                 x:Uid="ResultPicker"
+                Grid.Column="1"
                 Margin="8,8,8,4"
                 MinWidth="200"
                 AutomationProperties.AutomationId="ResultPicker"
@@ -61,12 +98,14 @@
                 x:Name="ResultGrid"
                 x:Uid="ResultsGrid"
                 Grid.Row="1"
+                Grid.Column="1"
                 AutomationProperties.AutomationId="ResultsGrid"
                 Visibility="Collapsed" />
 
             <TextBlock
                 x:Name="Placeholder"
                 Grid.Row="1"
+                Grid.Column="1"
                 Margin="24"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"

@@ -36,6 +36,15 @@ impl From<BatchErrorPolicyTag> for BatchErrorPolicy {
     }
 }
 
+impl From<BatchErrorPolicy> for BatchErrorPolicyTag {
+    fn from(policy: BatchErrorPolicy) -> Self {
+        match policy {
+            BatchErrorPolicy::StopScript => Self::StopScript,
+            BatchErrorPolicy::ContinueNextBatch => Self::ContinueNextBatch,
+        }
+    }
+}
+
 /// How one batch ended, for deciding whether the next ran.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum VerdictTag {
