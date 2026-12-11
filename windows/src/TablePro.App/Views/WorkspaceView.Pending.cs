@@ -197,7 +197,7 @@ public sealed partial class WorkspaceView
     }
 
     // Before a window closes or disconnects: Save closes once they landed, Don't save drops them, Cancel keeps all.
-    private async Task<bool> ConfirmPendingAsync(bool offerSave)
+    internal async Task<bool> ConfirmPendingAsync(bool offerSave)
     {
         // A save that runs now stops with the window, as any catalog change does.
         if (_pending.IsEmpty || _savingPending)

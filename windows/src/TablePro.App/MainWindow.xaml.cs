@@ -1258,7 +1258,14 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
         else
         {
-            open.View.Emptied += (_, _) => Close();
+            // Truncate and Drop waiting for Save are asked about first; Cancel keeps the window and its bar open.
+            open.View.Emptied += async (_, _) =>
+            {
+                if (await open.View.ConfirmPendingAsync(offerSave: true))
+                {
+                    Close();
+                }
+            };
         }
 
         return open;
