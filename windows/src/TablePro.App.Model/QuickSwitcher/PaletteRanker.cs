@@ -20,8 +20,7 @@ public abstract record PaletteGroupHeader
 
 public sealed record PaletteGroup(string Id, PaletteGroupHeader Header, IReadOnlyList<PaletteItem> Items);
 
-// The core's Open Quickly ranks the rows (core ADR 0095); this hands it the palette's rows and turns its answer back
-// into them.
+// The core ranks the rows (core ADR 0095); this maps the palette's rows to its items and back.
 public static class PaletteRanker
 {
     // A row of another connection borrows none of this one's recent picks.

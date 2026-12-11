@@ -20,9 +20,7 @@ public enum QuickOpenKind
     Command,
 }
 
-// Key names the row across openings for the recent picks. Keyword matches as the name does, Subtitle and Body lower,
-// and Body is never shown. Location is outermost first, for a schema.name search. A foreign row is another
-// connection's, so it borrows none of this connection's recent picks.
+// Body is found by but never shown; a foreign row borrows none of this connection's recent picks.
 public sealed record QuickOpenItem(string Key, string Name, QuickOpenKind Kind)
 {
     public string Subtitle { get; init; } = string.Empty;
@@ -40,8 +38,7 @@ public sealed record QuickOpenItem(string Key, string Name, QuickOpenKind Kind)
     public bool IsForeign { get; init; }
 }
 
-// Index is the row's position in the items the index was built from; Matched the grapheme clusters of its name the
-// search matched, empty when the match was elsewhere.
+// Matched is empty when the search matched something other than the name.
 public sealed record QuickOpenHit(int Index, IReadOnlyList<int> Matched);
 
 public abstract record QuickOpenHeader
@@ -60,8 +57,7 @@ public abstract record QuickOpenHeader
 
 public sealed record QuickOpenGroup(QuickOpenHeader Header, IReadOnlyList<int> Items);
 
-// The rows one palette opening offers, ranked by the core (core ADR 0095). Built once per item set; each search ranks
-// on the calling thread, so a UI thread calls it from the pool.
+// Each search ranks on the calling thread, so a UI thread calls it from the pool (core ADR 0095).
 public sealed class QuickOpenIndex : IDisposable
 {
     private readonly Native.QuickOpenIndex _index;
@@ -77,8 +73,7 @@ public sealed class QuickOpenIndex : IDisposable
 
     public int Count => checked((int)_index.Len());
 
-    // The rows text matches among kinds (every kind for null), best first; frecency scores the recent picks by key.
-    // Empty text lists every row by name.
+    // Null kinds is every kind.
     public IReadOnlyList<QuickOpenHit> Search(
         string text,
         IReadOnlyCollection<QuickOpenKind>? kinds,

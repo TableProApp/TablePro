@@ -148,8 +148,7 @@ public abstract class SqlEngineTests : IAsyncDisposable
         var variants = QueryPlans.VariantsFor(session.EngineId);
         if (variants.Count == 0)
         {
-            // Engines with no core EXPLAIN parser yet (Cassandra, DuckDB, ClickHouse) offer no variant, so there is
-            // nothing to parse. A skip would fail CI's --fail-skips, so this passes instead.
+            // A skip would fail CI's --fail-skips, so an engine with no variant passes instead.
             return;
         }
 

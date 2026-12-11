@@ -123,8 +123,7 @@ public sealed partial class WorkspaceView
         }
     }
 
-    // A past query opens in the database it ran in, where the engine has more than one; a tab in the connection's own
-    // database names none.
+    // A tab in the connection's own database names none, so it follows a later change of that database.
     internal void OpenQueryIn(string sql, string? database)
     {
         ArgumentNullException.ThrowIfNull(sql);

@@ -74,8 +74,7 @@ public static class PaletteScopes
 // Where a result in another connection lives, so a committed row reaches that connection and database.
 public sealed record PaletteTarget(Guid ConnectionId, string ConnectionName, string? DatabaseName, string? SchemaName);
 
-// A single row in the palette. Built once per load and ranked per keystroke by the core; MatchedIndices are filled only
-// on the rows kept for display, as grapheme clusters of Name.
+// MatchedIndices are grapheme clusters of Name, filled only on the rows kept for display.
 public sealed record PaletteItem
 {
     public required string FrecencyKey { get; init; }
@@ -118,8 +117,7 @@ public sealed record PaletteItem
 
     public string Id => Target is { } target ? $"{target.ConnectionId}/{FrecencyKey}" : FrecencyKey;
 
-    // Outermost first, for a qualified a.b.c query to line up against. Both levels stay when they share a name, so a
-    // database shop with a schema shop is reached by shop.shop.orders.
+    // Both levels stay when they share a name, so a database shop with a schema shop is reached by shop.shop.orders.
     public IReadOnlyList<string> SearchLocation => Target is { } target
         ? Location(target.DatabaseName, target.SchemaName)
         : Location(DatabaseName, SchemaName);

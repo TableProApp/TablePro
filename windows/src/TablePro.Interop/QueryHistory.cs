@@ -45,8 +45,7 @@ public sealed record HistoryEntry(
     bool Pinned,
     string? Database);
 
-// A statement the palette offers again: the newest run of it on its connection. Key is the same for every run of the
-// statement, for the recent picks; Name is its first line with text.
+// Key is the same for every run of the statement, so the palette's recent picks find it again.
 public sealed record PastQuery(
     long Id,
     string Key,
@@ -131,8 +130,7 @@ public sealed class QueryHistory : IDisposable
             page.Next is { } next ? new HistoryCursor(next) : null);
     }
 
-    // What succeeded of the statements typed into an editor, on connectionId and on every connection projectId holds
-    // now (every connection for null and an id no project holds), each connection read apart. Newest first.
+    // A null project, or one that holds no connection, reads every connection's.
     public async Task<IReadOnlyList<PastQuery>> PastQueriesAsync(
         Guid? connectionId,
         Guid? projectId,

@@ -221,8 +221,7 @@ public sealed partial class DatabaseSession : IAsyncDisposable
         return new RunGate(gate.Refused, [.. gate.Confirm], gate.Destructive);
     }
 
-    // What Safe Mode does to the plan QueryEditor.Explain makes: a prefix variant is judged as the EXPLAIN it sends, a
-    // variant that runs the statement as the statement, and one that only plans it as a read.
+    // A plan that runs the statement asks as the statement would; one that only plans it reads (core ADR 0095).
     public RunGate GateExplain(string statement, ExplainVariant variant)
     {
         ArgumentNullException.ThrowIfNull(statement);

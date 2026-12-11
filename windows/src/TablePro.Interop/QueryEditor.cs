@@ -21,9 +21,7 @@ public sealed class QueryEditor : IAsyncDisposable
         return new QueryRun(_editor.Run(sql, settings, wake), wake, cancellationToken);
     }
 
-    // The plan the engine's EXPLAIN variant variantId makes of statement, which may run it (ExplainVariant.RunsStatement).
-    // Returns at once, as Run does; the plan's text comes as the run's result sets. A variant the engine does not offer
-    // ends the run failed with unsupported.query_plan.
+    // The plan comes as the run's result sets; a variant the engine does not offer fails with unsupported.query_plan.
     public QueryRun Explain(
         string variantId,
         string statement,

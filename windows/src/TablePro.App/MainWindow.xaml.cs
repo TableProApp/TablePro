@@ -2407,8 +2407,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
     }
 
-    // Another connection's past query opens there, connected first when it is not open yet; the person picked it, so
-    // it asks nothing as a link's query does.
+    // The person picked the query, so unlike a link's it opens without asking.
     private async Task OpenPastQueryAsync(PaletteTarget target, string sql)
     {
         if (!IsPrimary)

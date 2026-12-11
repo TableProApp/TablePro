@@ -82,9 +82,7 @@ public static class QueryPlans
         return Native.CoreMethods.ParseQueryPlan(format, rawText) is { } plan ? Plan(plan) : null;
     }
 
-    // Run the variant on the editor's connection and parse its output, a prefix variant as its EXPLAIN statement and a
-    // driver variant as the engine fetches it. RunsStatement says a variant executes the statement, which the caller
-    // gates with DatabaseSession.GateExplain before it calls this.
+    // The caller gates the variant with DatabaseSession.GateExplain first, since some run the statement.
     public static async Task<ExplainOutcome> ExplainAsync(
         QueryEditor editor,
         ExplainVariant variant,

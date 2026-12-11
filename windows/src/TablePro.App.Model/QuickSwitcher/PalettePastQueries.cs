@@ -2,8 +2,7 @@ using TablePro.Interop;
 
 namespace TablePro.App.Model.QuickSwitcher;
 
-// The palette's History rows: what the core's history lists as statements typed into an editor (core ADR 0095). A row
-// of the palette's own connection opens there; another connection's names where it ran and opens there.
+// Another connection's row names where it ran, since it opens there (docs/decisions/0042).
 public static class PalettePastQueries
 {
     public static IReadOnlyList<PaletteItem> Items(
