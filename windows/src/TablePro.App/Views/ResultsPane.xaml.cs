@@ -493,6 +493,10 @@ public sealed partial class ResultsPane : UserControl, IResultsView
                         _messages.Add(queryEvent);
                         QueueMessages();
                         break;
+                    // A column's type named late changes how a rule compares it, as a number or as text.
+                    case QueryEvent.ColumnsResolved when ReferenceEquals(_held, incoming):
+                        TintedRowsChanged();
+                        break;
                     case QueryEvent.Finished finished:
                         Adopt();
                         ShowAtEnd(results, heldBy);

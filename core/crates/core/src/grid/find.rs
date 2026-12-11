@@ -38,19 +38,10 @@ impl Needle {
     pub fn is_in(&self, text: &str) -> bool {
         if text.is_ascii() {
             // ASCII folds only to ASCII, so a needle outside it is never in the text.
-            return self.ascii && ascii_contains(text.as_bytes(), self.folded.as_bytes());
+            return self.ascii && text.len() >= self.folded.len() && text.to_ascii_lowercase().contains(&self.folded);
         }
         text.to_lowercase().contains(&self.folded)
     }
-}
-
-// `needle` is already lowercase.
-fn ascii_contains(text: &[u8], needle: &[u8]) -> bool {
-    if needle.len() > text.len() {
-        return false;
-    }
-    text.windows(needle.len())
-        .any(|window| window.iter().zip(needle).all(|(a, b)| a.to_ascii_lowercase() == *b))
 }
 
 // A row with its pending values laid over the stored ones; NULL past its end.
@@ -265,7 +256,7 @@ mod tests {
     }
 
     #[test]
-    fn the_needle_folds_ascii_without_a_copy_and_matches_as_to_lowercase_does() {
+    fn the_needle_matches_as_to_lowercase_folds_ascii_and_past_it() {
         let needle = Needle::new("AbC").expect("a needle");
         assert!(needle.is_in("xxabcxx"));
         assert!(needle.is_in("XABC"));
