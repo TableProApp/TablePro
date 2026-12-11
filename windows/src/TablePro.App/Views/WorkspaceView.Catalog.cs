@@ -4,9 +4,7 @@ using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
-// Making and dropping a schema or database: asked, planned by the core, run at once through Safe Mode, then the tree and
-// the tabs follow (core/docs/decisions/0013-catalog-operations.md). Emptying a table and dropping an object are asked
-// the same way and then wait for Save (WorkspaceView.Pending, docs/decisions/0040-object-changes-wait-for-save.md).
+// A schema or database change runs once answered (core 0013); a truncate or object drop waits for Save (windows 0040).
 public sealed partial class WorkspaceView
 {
     // Read-only, by the connection or its Safe Mode, offers none of them, nor does a window whose bar is busy with an

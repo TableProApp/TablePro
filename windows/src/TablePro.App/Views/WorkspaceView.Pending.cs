@@ -14,8 +14,6 @@ public sealed partial class WorkspaceView
 
     public bool HasPendingChanges => !_pending.IsEmpty;
 
-    public bool CanSavePending => !_pending.IsEmpty && _session is not null && _exporting is null;
-
     private void OnPendingChanged(object? sender, EventArgs e)
     {
         ShowPending();
@@ -25,6 +23,12 @@ public sealed partial class WorkspaceView
             foreach (var node in listed)
             {
                 MarkPending(node);
+
+                // The list names a row's container once, when it is made (OnObjectContainerChanging).
+                if (ObjectList.ContainerFromItem(node) is DependencyObject container)
+                {
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(container, node.AccessibleName);
+                }
             }
         }
 

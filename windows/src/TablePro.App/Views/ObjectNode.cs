@@ -63,15 +63,31 @@ public sealed partial class ObjectNode : INotifyPropertyChanged
 
     public bool StartsExpanded { get; set; }
 
-    public string AccessibleName => (string.IsNullOrEmpty(Detail), _pending) switch
+    public string AccessibleName
     {
-        (_, PendingObjectChange.Truncate) => Strings.List([Title, Detail, Strings.Get("PendingTruncateName")]
-            .Where(part => part.Length > 0)),
-        (_, PendingObjectChange.Drop) => Strings.List([Title, Detail, Strings.Get("PendingDropName")]
-            .Where(part => part.Length > 0)),
-        (true, _) => Title,
-        _ => Strings.List([Title, Detail]),
-    };
+        get
+        {
+            List<string> parts = [Title];
+            if (!string.IsNullOrEmpty(Detail))
+            {
+                parts.Add(Detail);
+            }
+
+            switch (_pending)
+            {
+                case PendingObjectChange.Truncate:
+                    parts.Add(Strings.Get("PendingTruncateName"));
+                    break;
+                case PendingObjectChange.Drop:
+                    parts.Add(Strings.Get("PendingDropName"));
+                    break;
+                default:
+                    break;
+            }
+
+            return parts.Count == 1 ? Title : Strings.List(parts);
+        }
+    }
 
     // A change held until Save, drawn after the name.
     public PendingObjectChange Pending
@@ -97,7 +113,7 @@ public sealed partial class ObjectNode : INotifyPropertyChanged
     public Visibility PendingVisibility => _pending == PendingObjectChange.None ? Visibility.Collapsed : Visibility.Visible;
 
     // Segoe Fluent Icons: Delete for a drop, Erase tool for an empty.
-    public string PendingGlyph => _pending == PendingObjectChange.Drop ? "" : "";
+    public string PendingGlyph => _pending == PendingObjectChange.Drop ? "\uE74D" : "\uE75C";
 
     public string PendingTip => _pending switch
     {
