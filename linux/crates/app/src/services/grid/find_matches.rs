@@ -90,7 +90,7 @@ mod tests {
     fn a_pending_value_is_searched_in_place_of_the_stored_one() {
         let pending = RowSnapshot::new(Arc::from(vec![text("old")]), vec![(0, text("new"))]);
 
-        assert_eq!(find("new", &[pending.clone()], &[0]), vec![at(0, 0)]);
+        assert_eq!(find("new", std::slice::from_ref(&pending), &[0]), vec![at(0, 0)]);
         assert!(find("old", &[pending], &[0]).is_empty());
     }
 
