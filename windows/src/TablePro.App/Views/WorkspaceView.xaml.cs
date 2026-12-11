@@ -386,7 +386,12 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
     // A held transaction or unsaved changes the close has not been answered about.
     internal bool HasUnconfirmed(ISet<IWorkspaceTab> confirmed) => _tabs.HasUnconfirmed(confirmed) || HasPendingChanges;
 
-    internal PendingWork Pending() => _tabs.Pending();
+    // Truncate and Drop waiting for Save are unsaved too, so sign-out and restart ask about them.
+    internal PendingWork Pending()
+    {
+        var tabs = _tabs.Pending();
+        return HasPendingChanges ? tabs with { UnsavedChanges = true } : tabs;
+    }
 
     internal IReadOnlyList<IWorkspaceTab> RunningQueries() => _tabs.RunningQueries();
 
