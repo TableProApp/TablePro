@@ -114,6 +114,27 @@ public sealed class ResultTintsTests
         Assert.Equal(3, reads);
     }
 
+    [Fact]
+    public async Task AReadRowsArrivingOutdatedStillLandsSoItsRowsDrawAgain()
+    {
+        await using var database = await CoreDatabase.CreateAsync();
+        using var result = await database.QueryAsync(Orders);
+        using var tints = new ResultTints(result.Data);
+        var reads = 0;
+        tints.BlocksRead += (_, _) => reads++;
+        tints.SetHighlighter(result.Set.Highlighter([
+            HighlightRule.New("status") with { Value = new FilterValue.One("open"), Color = HighlightColor.Orange },
+        ]));
+
+        tints.TintOf(0, 0);
+        var pending = tints.WhenReadAsync();
+        tints.RowsArrived();
+        await pending;
+
+        Assert.Equal(1, reads);
+        Assert.Equal(HighlightColor.Orange, tints.KnownTintOf(0, 0).Highlight);
+    }
+
     // The first ask starts the block's read; the answer after it lands is the one the grid draws next.
     private static async Task<GridTint> ReadAsync(ResultTints tints, int row, int column)
     {

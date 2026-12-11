@@ -173,7 +173,8 @@ public sealed class ResultTints : IGridTints, IDisposable
         {
             return;
         }
-        if (generation != _generation || _disposed)
+        // A read a change outdated still lands where the block has nothing newer, so its rows draw again and ask anew.
+        if (_disposed || (_blocks.TryGetValue(start, out var kept) && kept.Generation >= generation))
         {
             return;
         }
