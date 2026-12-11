@@ -200,8 +200,8 @@ public sealed partial class CommandPalette : UserControl
     };
 }
 
-// A group of rows under one header. CollectionViewSource groups on it, so it is a collection with a title.
-internal sealed class PaletteSection(string title, IReadOnlyList<PaletteRowView> rows) : List<PaletteRowView>(rows)
+// A group of rows under one header, which CollectionViewSource reads as a vector; partial, or AOT builds it none.
+internal sealed partial class PaletteSection(string title, IReadOnlyList<PaletteRowView> rows) : List<PaletteRowView>(rows)
 {
     public string Title { get; } = title;
 
@@ -209,7 +209,7 @@ internal sealed class PaletteSection(string title, IReadOnlyList<PaletteRowView>
 }
 
 // One row's display, bound by the item template.
-internal sealed class PaletteRowView(PaletteItem item)
+internal sealed partial class PaletteRowView(PaletteItem item)
 {
     public PaletteItem Item { get; } = item;
 
