@@ -1,6 +1,6 @@
 # 0006: Editing a table's rows
 
-- **Status**: Accepted; query results amended by 0015
+- **Status**: Accepted; query results amended by 0015; the grid's menu, Paste and Undo amended by [0039](0039-copy-as-and-pasting-rows-in-the-grid.md)
 - **Date**: 2026-11-11
 
 ## Context

@@ -216,6 +216,11 @@ internal sealed class DefinitionSession : ITabSession
 
     public bool IsReadOnly => false;
 
+    public bool SpeaksSql => true;
+
+    public GridCopy CopyInClause(ResultSet rows, IReadOnlyList<long> places, int column) =>
+        throw new NotSupportedException();
+
     public async Task<ObjectSource?> GetObjectDefinitionAsync(ObjectEntry entry, CancellationToken cancellationToken)
     {
         Reads.Add(entry);

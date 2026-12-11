@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.DataGrid;
 
@@ -37,8 +38,58 @@ internal static class GridMenus
         return item;
     }
 
+    private static readonly (CopyAs Format, string Text)[] CopyFormats =
+    [
+        (CopyAs.Csv, "GridMenuCopyAsCsv"),
+        (CopyAs.CsvWithHeaders, "GridMenuCopyAsCsvWithHeaders"),
+        (CopyAs.Json, "GridMenuCopyAsJson"),
+        (CopyAs.Markdown, "GridMenuCopyAsMarkdown"),
+        (CopyAs.Insert, "GridMenuCopyAsInsert"),
+        (CopyAs.InClause, "GridMenuCopyAsInClause"),
+    ];
+
     public static MenuFlyoutItem Copy(DataGridView grid) =>
         Item("GridMenuCopy", grid.RowCount > 0, async () => await grid.CopySelectionAsync().ConfigureAwait(true), Symbol.Copy);
+
+    // Copy, Copy with headers and, over a set's rows, Copy as with the formats the Edit menu has.
+    public static void AddCopies(MenuFlyout menu, DataGridView grid, GridRowsClipboard? rows)
+    {
+        menu.Items.Add(Copy(grid));
+        var headers = Item(
+            "GridMenuCopyWithHeaders",
+            grid.RowCount > 0,
+            async () => await grid.CopySelectionAsync(withHeaders: true).ConfigureAwait(true));
+        AutomationProperties.SetAutomationId(headers, "GridMenuCopyWithHeaders");
+        menu.Items.Add(headers);
+        if (rows is null)
+        {
+            return;
+        }
+
+        var copyAs = new MenuFlyoutSubItem { Text = Strings.Get("GridMenuCopyAs"), IsEnabled = grid.RowCount > 0 };
+        AutomationProperties.SetAutomationId(copyAs, "GridMenuCopyAs");
+        foreach (var (format, text) in CopyFormats)
+        {
+            // The SQL ones apart, as the Edit menu has them.
+            if (format == CopyAs.Insert)
+            {
+                copyAs.Items.Add(new MenuFlyoutSeparator());
+            }
+
+            var item = Item(text, rows.CanCopyAs(format), async () => await rows.CopyAsAsync(format).ConfigureAwait(true));
+            AutomationProperties.SetAutomationId(item, text);
+            copyAs.Items.Add(item);
+        }
+
+        menu.Items.Add(copyAs);
+    }
+
+    public static MenuFlyoutItem Paste(GridRowsClipboard rows)
+    {
+        var item = Item("GridMenuPaste", rows.CanPaste, async () => await rows.PasteAsync().ConfigureAwait(true), Symbol.Paste);
+        AutomationProperties.SetAutomationId(item, "GridMenuPaste");
+        return item;
+    }
 
     public static MenuFlyoutItem ViewValue(ResultsPane results) =>
         Item("GridMenuViewValue", results.CanViewValue, async () => await results.ViewValueAsync().ConfigureAwait(true));

@@ -11,6 +11,9 @@ public interface ITabSession
 
     bool IsReadOnly { get; }
 
+    // Whether the engine reads SQL, so an IN list copied from its rows is something it runs.
+    bool SpeaksSql { get; }
+
     // How the server's databases stand to the catalog; OneDatabase where a connection reaches one.
     DatabaseLayout Layout { get; }
 
@@ -65,6 +68,9 @@ public interface ITabSession
     Task<ITableEditor> OpenResultEditorAsync(string sql, ResultSet? rows, CancellationToken cancellationToken);
 
     Task<ITableKeys> ReadTableKeysAsync(TableName table, CancellationToken cancellationToken);
+
+    // One column's values of rows a result holds as an IN list in the engine's spelling, for rows no editor holds.
+    GridCopy CopyInClause(ResultSet rows, IReadOnlyList<long> places, int column);
 
     ValueTask ReleaseAsync();
 }
@@ -134,6 +140,23 @@ public interface ITableEditor : IDisposable
 
     // Saves the pending changes; the tracker settles on the outcome. Confirmed answers Safe Mode's question.
     Task<RowSaveOutcome> SaveAsync(ResultSet? rows, bool confirmed, CancellationToken cancellationToken);
+
+    // Grid rows (the data rows, then the new rows) under result columns in the order the grid shows them, with the
+    // pending edits laid over. A copy of every row can stall a window, so these run off the UI thread.
+    GridCopy Copy(ResultSet? rows, IReadOnlyList<long> places, IReadOnlyList<int> columns, GridCopyFormat format);
+
+    // The table Copy as INSERT writes into: a table tab's, or the one a query result traced to.
+    bool CopiesInserts { get; }
+
+    GridCopy CopyAsInsert(ResultSet? rows, IReadOnlyList<long> places, IReadOnlyList<int> columns);
+
+    GridCopy CopyInClause(ResultSet? rows, IReadOnlyList<long> places, int column);
+
+    // inOrder are result columns as the grid shows them, from the one the paste starts at; off the UI thread.
+    PasteRead ReadPaste(PasteSource source, IReadOnlyList<int> inOrder, bool atCell);
+
+    // The rows as new rows after the data, one undo step.
+    EditSummary InsertPasted(IPastedRows rows);
 }
 
 // A table's foreign keys both ways, read once; what a row of a page leads to is worked out from them.
@@ -188,6 +211,8 @@ public sealed class CoreTabSession : ITabSession
     public string EngineId => _share.Session.EngineId;
 
     public bool IsReadOnly => _share.Session.IsReadOnly;
+
+    public bool SpeaksSql => _share.Session.SpeaksSql;
 
     public DatabaseLayout Layout => _share.Session.Layout;
 
@@ -273,6 +298,9 @@ public sealed class CoreTabSession : ITabSession
 
     public async Task<ITableKeys> ReadTableKeysAsync(TableName table, CancellationToken cancellationToken) =>
         new CoreTableKeys(await _share.Session.ReadTableKeysAsync(table, cancellationToken).ConfigureAwait(true));
+
+    public GridCopy CopyInClause(ResultSet rows, IReadOnlyList<long> places, int column) =>
+        _share.Session.CopyResultInClause(rows, places, column);
 
     public ValueTask ReleaseAsync() => _share.ReleaseAsync();
 }
@@ -384,6 +412,22 @@ internal sealed class CoreTableEditor(TableEditor editor) : ITableEditor
 
     public Task<RowSaveOutcome> SaveAsync(ResultSet? rows, bool confirmed, CancellationToken cancellationToken) =>
         rows is null ? throw new TableProException(RowsGone) : editor.SaveAsync(rows, confirmed, cancellationToken);
+
+    public GridCopy Copy(ResultSet? rows, IReadOnlyList<long> places, IReadOnlyList<int> columns, GridCopyFormat format) =>
+        rows is null ? throw new TableProException(RowsGone) : editor.Copy(rows, places, columns, format);
+
+    public bool CopiesInserts => editor.CopiesInserts;
+
+    public GridCopy CopyAsInsert(ResultSet? rows, IReadOnlyList<long> places, IReadOnlyList<int> columns) =>
+        rows is null ? throw new TableProException(RowsGone) : editor.CopyAsInsert(rows, places, columns);
+
+    public GridCopy CopyInClause(ResultSet? rows, IReadOnlyList<long> places, int column) =>
+        rows is null ? throw new TableProException(RowsGone) : editor.CopyInClause(rows, places, column);
+
+    public PasteRead ReadPaste(PasteSource source, IReadOnlyList<int> inOrder, bool atCell) =>
+        editor.ReadPaste(source, inOrder, atCell);
+
+    public EditSummary InsertPasted(IPastedRows rows) => editor.InsertPasted(rows);
 
     public void Dispose() => editor.Dispose();
 

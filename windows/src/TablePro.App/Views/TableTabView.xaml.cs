@@ -17,6 +17,7 @@ namespace TablePro.App.Views;
 public sealed partial class TableTabView : UserControl, ITabContent, ITableTabView, IShareSource, IExportSource
 {
     private readonly TableTab _model;
+    private readonly GridRowsClipboard _rows;
     private bool _messagesIsTarget;
     private bool _showsStructure;
     private FilterBar? _filters;
@@ -89,6 +90,9 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
         grid.CellEditStarting += OnCellEditStarting;
         grid.CellEditCommitting += OnCellEditCommitting;
         grid.DeleteRequested += (_, _) => DeleteRows();
+        grid.UndoRequested += (_, _) => _model.UndoEdit();
+        grid.RedoRequested += (_, _) => _model.RedoEdit();
+        _rows = new GridRowsClipboard(Results, _model, text => StatusText.Text = text, CommitOpenEdits, RefusalText);
         grid.PendingEditChanged += (_, _) => DraftChanged?.Invoke(this, EventArgs.Empty);
         grid.ContextRequested += OnGridContextRequested;
         // TabView loads only the content it shows, so a restored tab reads nothing until it first shows.
@@ -129,6 +133,8 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
     public DataGridView? Grid => _showsStructure && _structure is { } structure ? structure.Grid : Results.GridView;
 
     public bool GridIsTarget => _showsStructure || Results.ShowsGrid;
+
+    GridRowsClipboard? ITabContent.GridRows => _showsStructure ? null : _rows;
 
     public bool CanUndoEdit => _model.CanUndoEdit;
 
@@ -388,6 +394,8 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
 
     Task<bool> ITableTabView.ConfirmDeleteAsync(string table, int rows) =>
         RowEditDialogs.ConfirmDeleteAsync(Owner, table, rows);
+
+    Task<bool> ITableTabView.ConfirmPasteAsync(long rows) => RowEditDialogs.ConfirmPasteAsync(Owner, rows);
 
     Task<bool> ITableTabView.ConfirmSaveAsync(string connection, IReadOnlyList<PlannedStatement> statements) =>
         RowEditDialogs.ConfirmSaveAsync(Owner, connection, statements);
@@ -763,7 +771,8 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
         }
 
         menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(GridMenus.Copy(grid));
+        GridMenus.AddCopies(menu, grid, _rows);
+        menu.Items.Add(GridMenus.Paste(_rows));
         menu.Items.Add(GridMenus.ViewValue(Results));
         if (cellRules.Count > 0)
         {

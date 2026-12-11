@@ -309,6 +309,9 @@ public static class Keymap
         Menu("executeQuery", "ctrl+shift+enter", CommandScope.QueryTab);
         Menu("cancelQuery", "shift+f5", CommandScope.Workspace);
         Menu("toggleFilters", "ctrl+shift+f", CommandScope.TableTab);
+        // macOS's Option-Command-C and -J, with Shift for Option: Ctrl+Alt is AltGr in some languages.
+        Menu("copyWithHeaders", "ctrl+shift+c", CommandScope.Grid);
+        Menu("copyAsJson", "ctrl+shift+j", CommandScope.Grid);
 
         // The editor's own keys a preset may move, windows/docs/decisions/0002-sql-editor-control.md, Input.
         foreach (var (action, command) in EditorActions)

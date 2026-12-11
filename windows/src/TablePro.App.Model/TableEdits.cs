@@ -131,6 +131,44 @@ public sealed class TableEdits
 
     public SavePreview Preview() => _editor.Preview();
 
+    public bool CopiesInserts => _editor.CopiesInserts;
+
+    // Taken on the UI thread with the set the rows are places of; the work runs on the pool, as a large copy takes a while.
+    public Func<GridCopy> Copy(IReadOnlyList<int> rows, IReadOnlyList<int> columns, GridCopyFormat format)
+    {
+        var (editor, source, places, picked) = Take(rows, columns);
+        return () => editor.Copy(source, places, picked, format);
+    }
+
+    public Func<GridCopy> CopyAsInsert(IReadOnlyList<int> rows, IReadOnlyList<int> columns)
+    {
+        var (editor, source, places, picked) = Take(rows, columns);
+        return () => editor.CopyAsInsert(source, places, picked);
+    }
+
+    public Func<GridCopy> CopyInClause(IReadOnlyList<int> rows, int column)
+    {
+        var (editor, source, places, _) = Take(rows, []);
+        return () => editor.CopyInClause(source, places, column);
+    }
+
+    public Task<PasteRead> ReadPasteAsync(PasteSource source, IReadOnlyList<int> inOrder, bool atCell)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(inOrder);
+        var editor = _editor;
+        int[] order = [.. inOrder];
+        return Task.Run(() => editor.ReadPaste(source, order, atCell));
+    }
+
+    // The first of the new rows, which follow every row there was.
+    public int InsertPasted(IPastedRows rows)
+    {
+        var first = RowCount;
+        Record(_editor.InsertPasted(rows));
+        return first;
+    }
+
     public async Task<RowSaveOutcome> SaveAsync(bool confirmed, CancellationToken cancellationToken)
     {
         var outcome = await _editor.SaveAsync(_source, confirmed, cancellationToken).ConfigureAwait(true);
@@ -147,6 +185,14 @@ public sealed class TableEdits
     }
 
     private static long[] Places(IEnumerable<int> rows) => [.. rows.Select(row => (long)row)];
+
+    private (ITableEditor Editor, ResultSet? Source, long[] Places, int[] Columns) Take(
+        IReadOnlyList<int> rows, IReadOnlyList<int> columns)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(columns);
+        return (_editor, _source, Places(rows), [.. columns]);
+    }
 
     private static Grid.GridEdits Build(PendingOverlay overlay)
     {

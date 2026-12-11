@@ -23,6 +23,9 @@ internal interface ITabContent : IWorkspaceTab
     // Copy and Select All reach the grid when it, not the editor, had focus last.
     bool GridIsTarget { get; }
 
+    // Copy as and a paste of rows, where the tab shows a set's rows in its grid.
+    GridRowsClipboard? GridRows => null;
+
     // The grid's own row-edit undo and redo (ADR 0068); false and a no-op where the tab has no editable grid.
     bool CanUndoEdit { get; }
 
