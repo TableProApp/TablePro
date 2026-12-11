@@ -179,10 +179,13 @@ pub use prompter::{HostPrompter, PromptAnswer, PromptFieldInfo, PromptPurposeTag
 pub use references::{FollowedReference, ReferenceRefusal, RowReferenceChoice, RowReferences, TableKeys};
 #[doc(hidden)]
 pub use results::bench;
-pub use results::{CellBytes, CellTextHead, GridCopy, GridCopyFormat, ResultColumnInfo, ResultSet, ValueKind};
+pub use results::{
+    CellBytes, CellTextHead, GridCopy, GridCopyFormat, ResultColumnInfo, ResultSet, ValueKind, grid_cells_format,
+};
 pub use row_edits::{
-    CellEdit, EditColumnInfo, EditLock, EditStart, GridOverlay, OverlayCell, OverlayRow, PendingCell, PendingKind,
-    PendingSummary, PlannedStatement, RowSaveOutcome, SaveGate, SavePreview, TableEditor,
+    CellEdit, EditColumnInfo, EditLock, EditStart, GridOverlay, OverlayCell, OverlayRow, PasteRead, PasteSource,
+    PastedRows, PendingCell, PendingKind, PendingSummary, PlannedStatement, RowSaveOutcome, SaveGate, SavePreview,
+    TableEditor,
 };
 pub use run::{QueryRun, RunEvent, RunListener, RunOutcome, TransactionStateTag, TruncationTag};
 pub use safe_mode_gate::RunGate;

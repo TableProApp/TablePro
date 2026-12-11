@@ -585,6 +585,13 @@ impl DatabaseSession {
         copy_as_insert(&result, &rows, &columns, dialect, schema, &table)
     }
 
+    // Whether the engine reads SQL, so an IN list is something it runs.
+    pub fn speaks_sql(&self) -> bool {
+        self.session
+            .current_dialect()
+            .is_some_and(|dialect| dialect.grammar().is_sql())
+    }
+
     // One column's values of `rows` as an IN list in the connected engine's spelling.
     pub fn copy_result_in_clause(
         &self,

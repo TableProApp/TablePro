@@ -2,8 +2,10 @@ use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use tablepro_core::edit::{CellInput, EditParseError, read_cell};
-use tablepro_core::import::{CsvRowError, ImportError, PastedRows, PastedTable};
+use tablepro_core::edit::{CellInput, EditParseError};
+use tablepro_core::import::{
+    CsvRowError, ImportError, PASTE_CONFIRM_ROWS, PasteRead, PasteSource, PastedRows, read_paste,
+};
 use tablepro_core::{ColumnInfo, Value};
 
 use super::{EditController, catalog_columns, edit_start, on_answer, ticket_after};
@@ -12,10 +14,6 @@ use crate::services::grid::{cell_presets, parse_cell_text};
 use crate::ui::data_grid::{DataGrid, PinnedRow};
 use crate::ui::error_text::{edit_parse_message, row_error_message};
 use crate::ui::format::format_thousands;
-
-/// A paste of more rows asks first: each becomes a pending row, and
-/// Import CSV is the tool for a lot of data.
-pub(crate) const PASTE_CONFIRM_ROWS: usize = 1_000;
 
 struct PasteRequest {
     ticket: u64,
@@ -42,13 +40,6 @@ enum PasteOutcome {
     Failed,
     /// More than a paste reads at once.
     TooLarge,
-}
-
-/// The cells a grid copy offers beside its text, or text alone.
-#[derive(Debug)]
-enum PasteSource {
-    Cells(Vec<u8>),
-    Text(String),
 }
 
 impl EditController {
@@ -163,18 +154,11 @@ impl EditController {
         }
     }
 
-    fn insert_pasted(&self, grid: &DataGrid, pasted: PastedRows) {
-        let PastedRows { mut rows, skipped } = pasted;
-        // A pasted NULL is a value read elsewhere, which a document engine reads for a field a row lacks.
+    fn insert_pasted(&self, grid: &DataGrid, mut pasted: PastedRows) {
         if let (Some(dialect), Some(columns)) = (grid.dialect(), catalog_columns(grid)) {
-            for row in &mut rows {
-                for (cell, column) in row.iter_mut().zip(&columns) {
-                    if matches!(cell, CellInput::Value(Value::Null)) {
-                        *cell = read_cell(Value::Null, column, &*dialect);
-                    }
-                }
-            }
+            pasted.read_nulls(&columns, &*dialect);
         }
+        let PastedRows { rows, skipped } = pasted;
         let count = rows.len();
         if count == 0 {
             grid.toast(gettext("The clipboard has no rows to paste."));
@@ -281,29 +265,14 @@ async fn read_clipboard(clipboard: &gdk::Clipboard) -> Result<PasteSource, Paste
     }
 }
 
-/// Read what the clipboard held against `columns`. With a cell to start
-/// at, one value alone is that cell's.
 fn read_pasted(source: &PasteSource, columns: &[ColumnInfo], in_order: &[usize], at_cell: bool) -> PasteOutcome {
-    let read = match source {
-        PasteSource::Cells(json) => PastedTable::from_cells(json),
-        PasteSource::Text(text) => PastedTable::read(text),
-    };
-    let table = match read {
-        Ok(table) => table,
-        Err(error) => return PasteOutcome::Unreadable(error),
-    };
-    if table.is_empty() {
-        return PasteOutcome::Nothing;
-    }
-    if table.too_large_for(columns.len()) {
-        return PasteOutcome::TooLarge;
-    }
-    if at_cell && let Some(value) = table.single_value() {
-        return PasteOutcome::Value(value.map(str::to_owned));
-    }
-    match table.rows(columns, in_order) {
-        Ok(rows) => PasteOutcome::Rows(rows),
-        Err(error) => PasteOutcome::Refused(error),
+    match read_paste(source, columns, in_order, at_cell) {
+        PasteRead::Nothing => PasteOutcome::Nothing,
+        PasteRead::TooLarge => PasteOutcome::TooLarge,
+        PasteRead::Value(value) => PasteOutcome::Value(value),
+        PasteRead::Rows(rows) => PasteOutcome::Rows(rows),
+        PasteRead::Unreadable(error) => PasteOutcome::Unreadable(error),
+        PasteRead::Refused(error) => PasteOutcome::Refused(error),
     }
 }
 
