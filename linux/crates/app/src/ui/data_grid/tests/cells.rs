@@ -527,7 +527,7 @@ fn cells_are_freed_with_the_grid() {
 
 #[gtk4::test]
 fn highlight_rules_tint_the_rows_and_cells_that_meet_them() {
-    use crate::services::grid::{HighlightColor, HighlightRule, HighlightTarget};
+    use crate::services::grid::{HighlightColor, HighlightCss, HighlightRule, HighlightTarget};
     use tablepro_core::filter::{FilterOp, FilterValue};
 
     let grid = Grid::open(two_text_columns(), two_text_values());
@@ -568,7 +568,7 @@ fn highlight_rules_tint_the_rows_and_cells_that_meet_them() {
 
 #[gtk4::test]
 fn highlights_announce_their_colour_and_keep_modified_text_readable() {
-    use crate::services::grid::{HighlightColor, HighlightRule};
+    use crate::services::grid::{HighlightColor, HighlightCss, HighlightRule};
     use tablepro_core::filter::FilterValue;
 
     let grid = two_text_rows();
@@ -607,7 +607,7 @@ fn the_grid_tells_its_host_when_the_highlight_rules_change() {
 
 #[gtk4::test]
 fn restored_highlights_apply_to_the_first_rows_without_a_refresh() {
-    use crate::services::grid::{HighlightColor, HighlightRule, HighlightTarget};
+    use crate::services::grid::{HighlightColor, HighlightCss, HighlightRule, HighlightTarget};
     use tablepro_core::filter::FilterValue;
 
     let grid = Grid::open(two_text_columns(), Vec::new());
@@ -636,7 +636,7 @@ fn restored_highlights_apply_to_the_first_rows_without_a_refresh() {
 
 #[gtk4::test]
 fn a_cell_can_read_highlights_when_bound_before_it_is_parented() {
-    use crate::services::grid::{HighlightColor, HighlightRule};
+    use crate::services::grid::{HighlightColor, HighlightCss, HighlightRule};
     use tablepro_core::filter::FilterValue;
 
     let grid = Grid::open(two_text_columns(), two_text_values());

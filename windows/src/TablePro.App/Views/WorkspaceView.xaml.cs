@@ -41,6 +41,12 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
     // Schemas a refresh reads again, the next time each one opens.
     private readonly HashSet<string> _stale = [];
 
+    // The schema and folder rows that are open, which a refresh opens again in the tree it rebuilds.
+    private readonly HashSet<(ObjectNodeKind Kind, string? Schema, FolderKind? Folder)> _openRows = [];
+
+    // Above zero while the tree clears or opens rebuilt rows, whose collapses are not the user's.
+    private int _treeRebuilds;
+
     // What each query tab's text read at its document's version, since the session is written every few seconds.
     private readonly Dictionary<ITabContent, (long Version, LineEnding Ending, SessionTab Tab)> _snapshots = [];
     private CancellationTokenSource? _watching;
@@ -564,7 +570,8 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         // Its first page is read when the tab first shows, so a restored session reads only the tab it shows.
         var table = new TableTabView(
             _workbench, _share, schema, name, kind, restore, TableFilters,
-            _workbench.ColumnLayouts.For(FilterConnection, _session?.Database));
+            _workbench.ColumnLayouts.For(FilterConnection, _session?.Database),
+            _workbench.HighlightRules.For(FilterConnection, _session?.Database));
         AddTab(table, IconOf(kind), index);
         return table;
     }
@@ -2238,7 +2245,14 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
                 shown = [.. schemas];
             }
 
-            Objects.Clear();
+            if (!refresh)
+            {
+                _openRows.Clear();
+            }
+
+            var wasSingleSchema = _singleSchema;
+            var listedSchema = Objects.FirstOrDefault()?.Schema;
+            ClearRows(Objects);
             _singleSchema = shown.Count <= 1;
             if (_singleSchema)
             {
@@ -2250,13 +2264,23 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
                 var folders = await GroupAsync(objects).ConfigureAwait(true);
                 loading.Token.ThrowIfCancellationRequested();
                 AddFolders(Objects, shown.FirstOrDefault()?.Name, folders);
-                foreach (var folder in Objects.Where(node => node.Folder?.Kind == FolderKind.Tables))
+                // Tables opens on the first load; a refresh opens what was open.
+                foreach (var folder in Objects.Where(node =>
+                    refresh ? _openRows.Contains(RowKey(node)) : node.Folder?.Kind == FolderKind.Tables))
                 {
                     RealizeFolder(folder);
                     folder.StartsExpanded = true;
                 }
 
+                OpenRows(Objects);
                 return;
+            }
+
+            // A second schema puts schema rows above the folders, and the schema they listed stays open.
+            if (refresh && wasSingleSchema
+                && (listedSchema ?? shown.FirstOrDefault(schema => schema.IsDefault)?.Name) is { } kept)
+            {
+                _openRows.Add((ObjectNodeKind.Schema, kept, null));
             }
 
             foreach (var schema in shown.OrderByDescending(schema => schema.IsDefault))
@@ -2266,15 +2290,18 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
                     _stale.Add(schema.Name);
                 }
 
-                // The default schema opens, and its objects load when it does.
-                Objects.Add(new ObjectNode(ObjectNodeKind.Schema, schema.Name)
+                // The default schema opens, or after a refresh each one that was open, and its objects load when it does.
+                var node = new ObjectNode(ObjectNodeKind.Schema, schema.Name)
                 {
                     Icon = Symbol.Folder,
                     Schema = schema.Name,
                     HasUnrealizedChildren = true,
-                    StartsExpanded = schema.IsDefault,
-                });
+                };
+                node.StartsExpanded = refresh ? _openRows.Contains(RowKey(node)) : schema.IsDefault;
+                Objects.Add(node);
             }
+
+            OpenRows(Objects);
         }
         catch (Exception exception) when (loading.IsCancellationRequested
             && exception is OperationCanceledException or TableProException)
@@ -2304,6 +2331,81 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         }
     }
 
+    // A rebuilt tree gives its rows the containers the old rows had, which raise no Loaded again, so the rows open here.
+    // The tree sets each new row's state in a later pass, which can fold a row opened here, as HomeView.Rebuild finds,
+    // so two more passes open the rows again.
+    private void OpenRows(IEnumerable<ObjectNode> nodes)
+    {
+        var opening = nodes.Where(node => node.StartsExpanded).ToList();
+        if (opening.Count == 0)
+        {
+            return;
+        }
+
+        _treeRebuilds++;
+        Open(opening);
+        Settle(2);
+
+        void Settle(int passes)
+        {
+            var queued = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                Open(opening);
+                if (passes > 1)
+                {
+                    Settle(passes - 1);
+                }
+                else
+                {
+                    _treeRebuilds--;
+                }
+            });
+            if (!queued)
+            {
+                _treeRebuilds--;
+            }
+        }
+    }
+
+    // A row with no container yet keeps StartsExpanded, and OnObjectRowLoaded opens it.
+    private void Open(List<ObjectNode> nodes)
+    {
+        ObjectTree.UpdateLayout();
+        foreach (var node in nodes)
+        {
+            if (ObjectTree.ContainerFromItem(node) is TreeViewItem row)
+            {
+                node.StartsExpanded = false;
+                row.IsExpanded = true;
+            }
+        }
+    }
+
+    // Rows leaving the tree are not closed by the user, so they stay in _openRows.
+    private void ClearRows(ObservableCollection<ObjectNode> rows)
+    {
+        _treeRebuilds++;
+        try
+        {
+            rows.Clear();
+        }
+        finally
+        {
+            _treeRebuilds--;
+        }
+    }
+
+    private static (ObjectNodeKind Kind, string? Schema, FolderKind? Folder) RowKey(ObjectNode node) =>
+        (node.Kind, node.Schema, node.Folder?.Kind);
+
+    private void OnTreeCollapsed(TreeView sender, TreeViewCollapsedEventArgs args)
+    {
+        if (_treeRebuilds == 0 && args.Item is ObjectNode node)
+        {
+            _openRows.Remove(RowKey(node));
+        }
+    }
+
     private async Task RealizeSchemaAsync(ObjectNode node)
     {
         if (_session is null || node.Schema is null)
@@ -2317,8 +2419,15 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             ? await _session.RefreshObjectsAsync(scope).ConfigureAwait(true)
             : await _session.GetObjectsAsync(scope).ConfigureAwait(true);
         var folders = await GroupAsync(objects).ConfigureAwait(true);
-        node.Children.Clear();
+        ClearRows(node.Children);
         AddFolders(node.Children, node.Schema, folders);
+        foreach (var folder in node.Children.Where(folder => _openRows.Contains(RowKey(folder))))
+        {
+            RealizeFolder(folder);
+            folder.StartsExpanded = true;
+        }
+
+        OpenRows(node.Children);
     }
 
     // A schema can hold tens of thousands of objects, and a culture-aware sort of them would stall the UI thread.
@@ -2398,7 +2507,17 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
 
     private async void OnTreeExpanding(TreeView sender, TreeViewExpandingEventArgs args)
     {
-        if (args.Item is not ObjectNode node || !node.HasUnrealizedChildren)
+        if (args.Item is not ObjectNode node)
+        {
+            return;
+        }
+
+        if (node.Kind is ObjectNodeKind.Schema or ObjectNodeKind.Folder)
+        {
+            _openRows.Add(RowKey(node));
+        }
+
+        if (!node.HasUnrealizedChildren)
         {
             return;
         }

@@ -46,6 +46,13 @@ internal sealed record GridColors
 
     public Color DeletedFill { get; init; }
 
+    // One wash per highlight colour, in HighlightColor's order.
+    public IReadOnlyList<Color> Highlights { get; init; } = [];
+
+    public Color FindMatch { get; init; }
+
+    public Color FindCurrent { get; init; }
+
     public bool HighContrast { get; init; }
 
     public static GridColors Resolve(ElementTheme theme)
@@ -75,6 +82,9 @@ internal sealed record GridColors
                 Focus = windowText,
                 DefaultValue = windowText,
                 DeletedText = windowText,
+                // Drawn as outlines, since a wash would hide the system's own colors.
+                FindMatch = ThemeColors.System("SystemColorHotlightColor", windowText),
+                FindCurrent = highlight,
             };
         }
         var dark = theme == ElementTheme.Dark;
@@ -108,6 +118,19 @@ internal sealed record GridColors
             ModifiedFill = Themed("SystemFillColorCautionBackground", 0xFFFFF4CEu, 0xFF433519u),
             InsertedFill = Themed("SystemFillColorSuccessBackground", 0xFFDFF6DDu, 0xFF393D1Bu),
             DeletedFill = Themed("SystemFillColorCriticalBackground", 0xFFFDE7E9u, 0xFF442726u),
+            // The Windows palette's red, orange, yellow, green, blue, purple and gray as a light wash, as macOS washes
+            // its system colors; dark rows take the lighter shades at a little more strength.
+            Highlights = dark
+                ? [Wash(0x4D, 0xE74856u), Wash(0x4D, 0xF7630Cu), Wash(0x40, 0xFCE100u), Wash(0x40, 0x16C60Cu),
+                    Wash(0x4D, 0x3A96DDu), Wash(0x4D, 0xB4A0FFu), Wash(0x40, 0xA0A0A0u)]
+                : [Wash(0x38, 0xD13438u), Wash(0x38, 0xF7630Cu), Wash(0x59, 0xFFB900u), Wash(0x33, 0x107C10u),
+                    Wash(0x33, 0x0078D4u), Wash(0x38, 0x8764B8u), Wash(0x38, 0x7A7574u)],
+            // As a browser's find: every match in yellow, the one it is on in orange.
+            FindMatch = dark ? Wash(0x66, 0xC8A800u) : Wash(0x99, 0xFFEB3Bu),
+            FindCurrent = dark ? Wash(0xB3, 0xD86A00u) : Wash(0xCC, 0xFF9632u),
         };
     }
+
+    private static Color Wash(byte alpha, uint rgb) =>
+        Color.FromArgb(alpha, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 }

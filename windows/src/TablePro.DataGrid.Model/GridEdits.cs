@@ -54,6 +54,10 @@ public sealed class GridEdits
     public bool TryGetCell(int dataRow, int column, out PendingCell cell) =>
         _cells.TryGetValue((dataRow, column), out cell);
 
+    public IReadOnlyDictionary<(int Row, int Column), PendingCell> Cells => _cells;
+
+    public IReadOnlyList<PendingCell> AddedRow(int addedRow) => _added[addedRow];
+
     // A new row shorter than the columns reads NULL past its end, so a host's slip cannot fail a draw.
     public PendingCell GetAddedCell(int addedRow, int column)
     {

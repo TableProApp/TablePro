@@ -2244,6 +2244,10 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             item.IsEnabled = editor;
         }
 
+        var findable = FindableResults(tab) is { CanFind: true };
+        MenuFind.IsEnabled = editor || (findable && tab is { GridIsTarget: true });
+        MenuHighlightRules.IsEnabled = findable;
+
         // A table tab has no editor, so its grid's row edits are all Undo and Redo reach there.
         MenuUndo.IsEnabled = editor || tab is { GridIsTarget: true, CanUndoEdit: true };
         MenuRedo.IsEnabled = editor || tab is { GridIsTarget: true, CanRedoEdit: true };
@@ -2488,7 +2492,17 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         RunEditorCommand(EditorCommand.SelectAll);
     }
 
-    private void OnFind(object sender, RoutedEventArgs e) => RunEditorCommand(EditorCommand.Find);
+    // Find reaches the grid's rows when the grid, not the editor, had focus last.
+    private void OnFind(object sender, RoutedEventArgs e)
+    {
+        if (Workspace?.ActiveTab is { GridIsTarget: true } tab && FindableResults(tab) is { CanFind: true } results)
+        {
+            results.OpenFind();
+            return;
+        }
+
+        RunEditorCommand(EditorCommand.Find);
+    }
 
     private void OnReplace(object sender, RoutedEventArgs e) => RunEditorCommand(EditorCommand.Replace);
 
@@ -2624,6 +2638,22 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     }
 
     private void OnFilterRows(object sender, RoutedEventArgs e) => (Workspace?.ActiveTab as TableTabView)?.ToggleFilter();
+
+    private async void OnHighlightRules(object sender, RoutedEventArgs e)
+    {
+        if (FindableResults(Workspace?.ActiveTab) is { } results)
+        {
+            await results.EditHighlightRulesAsync();
+        }
+    }
+
+    // The rows a tab's Find and highlight rules reach: a query's result, or a table's rows while Data shows.
+    private static ResultsPane? FindableResults(ITabContent? tab) => tab switch
+    {
+        QueryTabView query => query.FindableResults,
+        TableTabView table => table.FindableResults,
+        _ => null,
+    };
 
     private async void OnRefresh(object sender, RoutedEventArgs e)
     {

@@ -609,7 +609,7 @@ public sealed partial class DataGridView
             ((DrawnRow)row).Invalidate();
         }
         var highContrast = Painter.Colors.HighContrast;
-        if (highContrast || _edited is not null)
+        if (highContrast || _edited is not null || _tints is not null)
         {
             foreach (var (_, row) in _rowsLayout.Realized)
             {

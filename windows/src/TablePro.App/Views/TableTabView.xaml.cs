@@ -36,7 +36,8 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
         ObjectKind kind,
         SessionTab? restore = null,
         ITableFilters? filters = null,
-        ITableColumns? columns = null)
+        ITableColumns? columns = null,
+        ITableHighlights? highlights = null)
     {
         InitializeComponent();
         DisplaySettings.FollowKeys(this, ShowKeys);
@@ -57,6 +58,9 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
         _columns = columns;
         _layout = columns?.Recall(_model.Table) ?? ColumnLayout.Default;
         Results.Arrangement = shown => _layout.Resolve([.. shown.Select(column => column.Name)]);
+        // Kept per table on this device, as macOS and Linux keep a table's highlight rules.
+        Results.HighlightRules = highlights?.Recall(_model.Table) ?? [];
+        Results.HighlightRulesChanged += (_, _) => highlights?.Remember(_model.Table, Results.HighlightRules);
         grid.CanReorderColumns = true;
         grid.ColumnMoveRequested += (_, move) => MoveColumn(move.From, move.To);
         grid.SizeChanged += (_, _) => FitFrozen();
@@ -134,6 +138,9 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
     public DataGridView? Grid => _showsStructure && _structure is { } structure ? structure.Grid : Results.GridView;
 
     public bool GridIsTarget => _showsStructure || Results.ShowsGrid;
+
+    // The rows Find and the highlight rules reach, none while Structure shows.
+    internal ResultsPane? FindableResults => _showsStructure ? null : Results;
 
     GridRowsClipboard? ITabContent.GridRows => _showsStructure ? null : _rows;
 
@@ -812,6 +819,7 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
         GridMenus.AddCopies(menu, grid, _rows);
         menu.Items.Add(GridMenus.Paste(_rows));
         menu.Items.Add(GridMenus.ViewValue(Results));
+        menu.Items.Add(Results.HighlightMenu());
         if (cellRules.Count > 0)
         {
             menu.Items.Add(FilterMenu(cellRules));

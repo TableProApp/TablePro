@@ -28,6 +28,7 @@ mod favourites;
 mod field_trust;
 mod filter;
 mod foreign_import;
+mod highlight;
 mod history;
 mod history_filter;
 mod host;
@@ -128,6 +129,10 @@ pub use foreign_import::{
     QueryAvailabilityTag, ResolutionTag, RowNoteInfo, SavedQuerySupportTag, ScanDepthTag, SourceAvailabilityTag,
     TlsFileReasonTag,
 };
+pub use highlight::{
+    HighlightColorTag, HighlightRuleRecord, HighlightRuleStore, HighlightTargetTag, highlight_rule_is_valid,
+    highlight_rule_new,
+};
 pub use history::{
     HistoryCursorArg, HistoryEntryInfo, HistoryExportFormat, HistoryFilterArg, HistoryFingerprintArg,
     HistoryOutcomeTag, HistoryPageInfo, HistoryRun, HistoryRunDetails, HistorySourceTag, HistoryStatusTag,
@@ -185,7 +190,8 @@ pub use references::{FollowedReference, ReferenceRefusal, RowReferenceChoice, Ro
 #[doc(hidden)]
 pub use results::bench;
 pub use results::{
-    CellBytes, CellTextHead, GridCopy, GridCopyFormat, ResultColumnInfo, ResultSet, ValueKind, grid_cells_format,
+    CellBytes, CellTextHead, CellTint, FoundCell, GridCopy, GridCopyFormat, GridFind, GridHighlighter,
+    ResultColumnInfo, ResultSet, RowTint, ValueKind, grid_cells_format,
 };
 pub use row_edits::{
     CellEdit, EditColumnInfo, EditLock, EditStart, GridOverlay, OverlayCell, OverlayRow, PasteRead, PasteSource,

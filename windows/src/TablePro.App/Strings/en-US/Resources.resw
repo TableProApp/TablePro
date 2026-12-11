@@ -10777,4 +10777,181 @@ New fingerprint: {2}</value>
   <data name="Error_operation_panicked" xml:space="preserve">
     <value>TablePro stopped on an internal error.</value>
   </data>
+  <data name="MenuHighlightRules.Text" xml:space="preserve">
+    <value>Highlight rules…</value>
+  </data>
+  <data name="MenuHighlightRules.AccessKey" xml:space="preserve">
+    <value>H</value>
+  </data>
+  <data name="GridFindMatchStatus" xml:space="preserve">
+    <value>Match</value>
+    <comment>A results grid cell's status while it holds the text of the grid's find bar.</comment>
+  </data>
+  <data name="GridFindCurrentStatus" xml:space="preserve">
+    <value>Current match</value>
+    <comment>The status of the match the grid's find bar is on.</comment>
+  </data>
+  <data name="GridStatusJoin" xml:space="preserve">
+    <value>{0}, {1}</value>
+    <comment>Two statuses of one grid cell, such as Edited and Highlighted red.</comment>
+  </data>
+  <data name="GridHighlighted_Red" xml:space="preserve">
+    <value>Highlighted red</value>
+  </data>
+  <data name="GridHighlighted_Orange" xml:space="preserve">
+    <value>Highlighted orange</value>
+  </data>
+  <data name="GridHighlighted_Yellow" xml:space="preserve">
+    <value>Highlighted yellow</value>
+  </data>
+  <data name="GridHighlighted_Green" xml:space="preserve">
+    <value>Highlighted green</value>
+  </data>
+  <data name="GridHighlighted_Blue" xml:space="preserve">
+    <value>Highlighted blue</value>
+  </data>
+  <data name="GridHighlighted_Purple" xml:space="preserve">
+    <value>Highlighted purple</value>
+  </data>
+  <data name="GridHighlighted_Gray" xml:space="preserve">
+    <value>Highlighted gray</value>
+  </data>
+  <data name="HighlightColor_Red" xml:space="preserve">
+    <value>Red</value>
+  </data>
+  <data name="HighlightColor_Orange" xml:space="preserve">
+    <value>Orange</value>
+  </data>
+  <data name="HighlightColor_Yellow" xml:space="preserve">
+    <value>Yellow</value>
+  </data>
+  <data name="HighlightColor_Green" xml:space="preserve">
+    <value>Green</value>
+  </data>
+  <data name="HighlightColor_Blue" xml:space="preserve">
+    <value>Blue</value>
+  </data>
+  <data name="HighlightColor_Purple" xml:space="preserve">
+    <value>Purple</value>
+  </data>
+  <data name="HighlightColor_Gray" xml:space="preserve">
+    <value>Gray</value>
+  </data>
+  <data name="HighlightTarget_Row" xml:space="preserve">
+    <value>Row</value>
+  </data>
+  <data name="HighlightTarget_Cell" xml:space="preserve">
+    <value>Cell</value>
+  </data>
+  <data name="HighlightRulesTitle" xml:space="preserve">
+    <value>Highlight rules</value>
+  </data>
+  <data name="HighlightRulesDescription" xml:space="preserve">
+    <value>The first rule that matches sets the color. A cell rule wins over a row rule.</value>
+  </data>
+  <data name="HighlightRulesEmpty" xml:space="preserve">
+    <value>No highlight rules. Add a rule to color the rows or cells that match it.</value>
+  </data>
+  <data name="HighlightRulesAdd" xml:space="preserve">
+    <value>Add rule</value>
+  </data>
+  <data name="HighlightRulesDone" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="HighlightRuleTitle" xml:space="preserve">
+    <value>Rule {0:N0}</value>
+    <comment>{0} is the rule's place in the list, from 1.</comment>
+  </data>
+  <data name="HighlightRuleEnabled" xml:space="preserve">
+    <value>Enabled</value>
+  </data>
+  <data name="HighlightRuleColumn" xml:space="preserve">
+    <value>Column</value>
+  </data>
+  <data name="HighlightRuleColumnNumbered" xml:space="preserve">
+    <value>{0} ({1:N0})</value>
+    <comment>A column whose name another column of the result has too: {0} is the name, {1} which one it is, from 1.</comment>
+  </data>
+  <data name="HighlightRuleColumnUnavailable" xml:space="preserve">
+    <value>{0} (unavailable)</value>
+    <comment>A rule's column the result does not have. {0} is the column's name.</comment>
+  </data>
+  <data name="HighlightRuleCondition" xml:space="preserve">
+    <value>Condition</value>
+  </data>
+  <data name="HighlightRuleValue" xml:space="preserve">
+    <value>Value</value>
+  </data>
+  <data name="HighlightRuleFrom" xml:space="preserve">
+    <value>From</value>
+  </data>
+  <data name="HighlightRuleTo" xml:space="preserve">
+    <value>To</value>
+  </data>
+  <data name="HighlightRuleValues" xml:space="preserve">
+    <value>Values</value>
+  </data>
+  <data name="HighlightRuleValuesPlaceholder" xml:space="preserve">
+    <value>Separate values with commas</value>
+  </data>
+  <data name="HighlightRuleColor" xml:space="preserve">
+    <value>Color</value>
+  </data>
+  <data name="HighlightRuleTarget" xml:space="preserve">
+    <value>Apply to</value>
+  </data>
+  <data name="HighlightRuleMatchCase" xml:space="preserve">
+    <value>Match case</value>
+  </data>
+  <data name="HighlightRuleMoveUp" xml:space="preserve">
+    <value>Move up</value>
+  </data>
+  <data name="HighlightRuleMoveDown" xml:space="preserve">
+    <value>Move down</value>
+  </data>
+  <data name="HighlightRuleRemove" xml:space="preserve">
+    <value>Remove rule</value>
+  </data>
+  <data name="HighlightRuleSummary" xml:space="preserve">
+    <value>{0} {1} {2}; {3}, {4}</value>
+    <comment>{0} is the column, {1} the condition, {2} its value, {3} Row or Cell and {4} the color, as in: status equals error; Row, Red.</comment>
+  </data>
+  <data name="HighlightRuleRange" xml:space="preserve">
+    <value>{0} to {1}</value>
+    <comment>The two bounds of a between condition.</comment>
+  </data>
+  <data name="HighlightRuleDisabled" xml:space="preserve">
+    <value>Disabled</value>
+  </data>
+  <data name="HighlightRuleNeedsValue" xml:space="preserve">
+    <value>Enter a value to use this rule.</value>
+  </data>
+  <data name="HighlightRuleNoColumn" xml:space="preserve">
+    <value>Column unavailable. Choose another column to use this rule.</value>
+  </data>
+  <data name="HighlightConditionEquals" xml:space="preserve">
+    <value>{0} = {1}</value>
+    <comment>{0} is a column, {1} the cell's value.</comment>
+  </data>
+  <data name="HighlightConditionIsNull" xml:space="preserve">
+    <value>{0} is NULL</value>
+    <comment>{0} is a column.</comment>
+  </data>
+  <data name="GridMenuHighlight" xml:space="preserve">
+    <value>Highlight</value>
+  </data>
+  <data name="GridMenuHighlightRows" xml:space="preserve">
+    <value>Rows where {0}</value>
+    <comment>{0} is a condition, such as status = error.</comment>
+  </data>
+  <data name="GridMenuHighlightCells" xml:space="preserve">
+    <value>Cells where {0}</value>
+    <comment>{0} is a condition, such as status = error.</comment>
+  </data>
+  <data name="GridMenuRemoveHighlight" xml:space="preserve">
+    <value>Remove highlight</value>
+  </data>
+  <data name="GridMenuHighlightRules" xml:space="preserve">
+    <value>Highlight rules…</value>
+  </data>
 </root>

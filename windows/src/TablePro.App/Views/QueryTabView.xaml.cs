@@ -226,6 +226,9 @@ public sealed partial class QueryTabView
 
     public bool GridIsTarget => _target == EditTarget.Grid && Results.ShowsGrid;
 
+    // The rows Find and the highlight rules reach; a query tab's rules last as long as the tab.
+    internal ResultsPane FindableResults => Results;
+
     GridRowsClipboard? ITabContent.GridRows => Results.ShowsGrid ? _rows : null;
 
     public bool CanUndoEdit => _model.CanUndoRows;
@@ -802,6 +805,7 @@ public sealed partial class QueryTabView
         }
 
         menu.Items.Add(GridMenus.ViewValue(Results));
+        menu.Items.Add(Results.HighlightMenu());
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(GridMenus.Item("GridMenuExport", finished, () => ExportRequested?.Invoke(this, EventArgs.Empty)));
         menu.Items.Add(GridMenus.Item(

@@ -235,6 +235,7 @@ public sealed partial class WorkspaceView
                 await DiscardTabsAsync(view => view.Shows(target.Schema, target.Name)).ConfigureAwait(true);
                 _workbench.TableFilters.ForgetTable(FilterConnection, session.Database, target.Table);
                 _workbench.ColumnLayouts.ForgetTable(FilterConnection, session.Database, target.Table);
+                _workbench.HighlightRules.ForgetTable(FilterConnection, session.Database, target.Table);
             }
             else
             {

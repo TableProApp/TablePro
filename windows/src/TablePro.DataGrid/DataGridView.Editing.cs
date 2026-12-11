@@ -241,17 +241,18 @@ public sealed partial class DataGridView
     // Read from the edits, not the cells, so a peer off screen fetches nothing.
     internal string CellStatus(int row, int column)
     {
-        if (_edited is null || !Contains(row, column))
+        if (!Contains(row, column))
         {
             return string.Empty;
         }
-        return _edited.GetRowMark(row) switch
+        var pending = _edited is null ? string.Empty : _edited.GetRowMark(row) switch
         {
             RowMark.Deleted => DeletedStatus,
             RowMark.Inserted => NewRowStatus,
             RowMark.Modified when _edited.IsCellEdited(row, column) => EditedStatus,
             _ => string.Empty,
         };
+        return Join(pending, TintStatus(row, column));
     }
 
     // The TextBox shows its own menu for a request from inside it, which starts on a part of its template.

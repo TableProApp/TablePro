@@ -79,6 +79,11 @@ impl ResultSet {
         self.store.copy_value(self.stored_row(row), column)
     }
 
+    // The sort's order of the stored rows, for a walk that reads them as the grid shows them.
+    pub(super) fn order(&self) -> Option<Arc<[u64]>> {
+        self.order.clone()
+    }
+
     fn stored_row(&self, row: u64) -> u64 {
         self.order
             .as_ref()

@@ -244,6 +244,7 @@ public sealed partial class WorkspaceView
             .ConfigureAwait(true);
         _workbench.TableFilters.ForgetSchema(FilterConnection, session.Database, schema);
         _workbench.ColumnLayouts.ForgetSchema(FilterConnection, session.Database, schema);
+        _workbench.HighlightRules.ForgetSchema(FilterConnection, session.Database, schema);
         // Cascade drops the views in other schemas that read this one's tables too.
         await DiscardGoneTabsAsync(session, null).ConfigureAwait(true);
         await RefreshAsync().ConfigureAwait(true);
@@ -279,6 +280,7 @@ public sealed partial class WorkspaceView
                 .ConfigureAwait(true);
             _workbench.TableFilters.ForgetSchema(FilterConnection, session.Database, database);
             _workbench.ColumnLayouts.ForgetSchema(FilterConnection, session.Database, database);
+            _workbench.HighlightRules.ForgetSchema(FilterConnection, session.Database, database);
             await DiscardGoneTabsAsync(session, null).ConfigureAwait(true);
             if (string.Equals(_defaultDatabase, database, StringComparison.Ordinal))
             {
@@ -293,6 +295,7 @@ public sealed partial class WorkspaceView
         {
             _workbench.TableFilters.ForgetDatabase(FilterConnection, database);
             _workbench.ColumnLayouts.ForgetDatabase(FilterConnection, database);
+            _workbench.HighlightRules.ForgetDatabase(FilterConnection, database);
         }
     }
 
@@ -455,6 +458,7 @@ public sealed partial class WorkspaceView
         var schemas = ObjectTabs().Select(shown => shown.Schema)
             .Concat(_workbench.TableFilters.SchemasWithFilters(FilterConnection, session.Database))
             .Concat(_workbench.ColumnLayouts.SchemasWithLayouts(FilterConnection, session.Database))
+            .Concat(_workbench.HighlightRules.SchemasWithRules(FilterConnection, session.Database))
             .Append(dropped)
             .Distinct()
             .ToList();
@@ -483,6 +487,7 @@ public sealed partial class WorkspaceView
             var present = objects.Select(entry => entry.Name).ToHashSet(StringComparer.Ordinal);
             _workbench.TableFilters.ForgetMissing(FilterConnection, session.Database, schema, present);
             _workbench.ColumnLayouts.ForgetMissing(FilterConnection, session.Database, schema, present);
+            _workbench.HighlightRules.ForgetMissing(FilterConnection, session.Database, schema, present);
 
             // A tab opened from the tree and one restored can spell the default schema apart, so a name with no
             // schema on either side is the same object; a trigger is its table's.
