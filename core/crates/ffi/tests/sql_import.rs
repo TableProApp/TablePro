@@ -10,8 +10,8 @@ use std::sync::Arc;
 use secrecy::SecretString;
 use tablepro_ffi::{
     Core, DatabaseSession, FileOpenRequest, HostConfig, HostSecretError, HostSecrets, ProfileKindTag, ResultSet,
-    RunListener, RunOutcome, RunSettings, SecretDeletionTag, SecretItemTag, SecretKindTag, SqlImportEndTag,
-    SqlImportErrorPolicyTag, SqlImportOptionsArg, SqlImportProgress,
+    RunListener, RunOutcome, RunSettings, SafeModeTag, SaveGate, SecretDeletionTag, SecretItemTag, SecretKindTag,
+    SqlImportEndTag, SqlImportErrorPolicyTag, SqlImportOptionsArg, SqlImportProgress,
 };
 
 struct NoSecrets;
@@ -71,6 +71,10 @@ async fn run(session: &DatabaseSession, sql: &str) -> Option<Arc<ResultSet>> {
 }
 
 async fn open(dir: &Path) -> (Arc<Core>, Arc<DatabaseSession>) {
+    open_file(dir, false).await
+}
+
+async fn open_file(dir: &Path, read_only: bool) -> (Arc<Core>, Arc<DatabaseSession>) {
     let core = Core::new(
         HostConfig {
             client_version: "test".to_owned(),
@@ -82,8 +86,8 @@ async fn open(dir: &Path) -> (Arc<Core>, Arc<DatabaseSession>) {
     let request = FileOpenRequest {
         path: dir.join("app.sqlite").display().to_string(),
         driver_id: None,
-        read_only: false,
-        create: true,
+        read_only,
+        create: !read_only,
     };
     let session = core.open_file(request, None).await.unwrap();
     (core, session)
@@ -124,6 +128,8 @@ async fn a_sql_file_runs_statement_by_statement() {
         .import_sql_file(
             file,
             options(SqlImportErrorPolicyTag::Stop),
+            None,
+            false,
             Some(progress.clone()),
             None,
         )
@@ -152,7 +158,7 @@ async fn a_failed_statement_stops_the_import_under_stop() {
     );
 
     let report = session
-        .import_sql_file(file, options(SqlImportErrorPolicyTag::Stop), None, None)
+        .import_sql_file(file, options(SqlImportErrorPolicyTag::Stop), None, false, None, None)
         .await
         .unwrap();
 
@@ -180,7 +186,14 @@ async fn continue_runs_past_a_failed_statement() {
     );
 
     let report = session
-        .import_sql_file(file, options(SqlImportErrorPolicyTag::Continue), None, None)
+        .import_sql_file(
+            file,
+            options(SqlImportErrorPolicyTag::Continue),
+            None,
+            false,
+            None,
+            None,
+        )
         .await
         .unwrap();
 
@@ -200,9 +213,109 @@ async fn a_missing_file_is_refused_with_a_path() {
     let missing = dir.path().join("gone.sql").display().to_string();
 
     let error = session
-        .import_sql_file(missing, options(SqlImportErrorPolicyTag::Stop), None, None)
+        .import_sql_file(missing, options(SqlImportErrorPolicyTag::Stop), None, false, None, None)
         .await
         .unwrap_err();
 
     assert_eq!(error.code(), "sql_import.unreadable");
+}
+
+#[tokio::test]
+async fn the_transfer_follows_the_engine_and_safe_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path()).await;
+
+    let off = session.sql_transfer();
+    assert!(session.set_safe_mode(SafeModeTag::Alert));
+    let asks = session.sql_transfer();
+
+    assert!(off.dumps && off.one_transaction, "{off:?}");
+    assert_eq!(off.import, Some(SaveGate::Run));
+    assert_eq!(asks.import, Some(SaveGate::Confirm));
+}
+
+#[tokio::test]
+async fn safe_mode_holds_the_file_back_until_its_question_is_answered() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path()).await;
+    let file = write(
+        dir.path(),
+        "seed.sql",
+        "CREATE TABLE people (id INTEGER PRIMARY KEY);\n",
+    );
+    assert!(session.set_safe_mode(SafeModeTag::Alert));
+
+    let refused = session
+        .import_sql_file(
+            file.clone(),
+            options(SqlImportErrorPolicyTag::Stop),
+            None,
+            false,
+            None,
+            None,
+        )
+        .await
+        .unwrap_err();
+    let report = session
+        .import_sql_file(file, options(SqlImportErrorPolicyTag::Stop), None, true, None, None)
+        .await
+        .unwrap();
+
+    assert_eq!(refused.code(), "sql_import.not_confirmed");
+    assert_eq!(report.end, SqlImportEndTag::Completed);
+    assert_eq!(count(&session, "people").await.as_deref(), Some("0"));
+}
+
+#[tokio::test]
+async fn a_read_only_connection_refuses_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_writer_core, writer) = open(dir.path()).await;
+    writer.close().await.unwrap();
+    let (_core, session) = open_file(dir.path(), true).await;
+    let file = write(
+        dir.path(),
+        "seed.sql",
+        "CREATE TABLE people (id INTEGER PRIMARY KEY);\n",
+    );
+
+    let error = session
+        .import_sql_file(file, options(SqlImportErrorPolicyTag::Stop), None, true, None, None)
+        .await
+        .unwrap_err();
+
+    assert_eq!(session.sql_transfer().import, Some(SaveGate::Refuse));
+    assert_eq!(error.code(), "edit.read_only_connection");
+}
+
+#[tokio::test]
+async fn a_line_that_is_not_utf8_ends_the_import_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path()).await;
+    let path = dir.path().join("binary.sql");
+    std::fs::write(
+        &path,
+        b"CREATE TABLE people (id INTEGER PRIMARY KEY);\nSELECT '\xff';\n",
+    )
+    .unwrap();
+
+    let report = session
+        .import_sql_file(
+            path.display().to_string(),
+            options(SqlImportErrorPolicyTag::Stop),
+            None,
+            false,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+
+    assert!(
+        matches!(
+            report.end,
+            SqlImportEndTag::FileError { ref code, line: Some(2), .. } if code == "sql_file.not_utf8"
+        ),
+        "{:?}",
+        report.end
+    );
 }

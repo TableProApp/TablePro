@@ -107,7 +107,10 @@ pub use designer::{
     SaveBlockerTag, TableDesigner, TableDesignerPlan, TableDraftInput, TableOptionsInput, TableSaveOutcome,
 };
 pub use drivers::{DataModelTag, DriverInfo, EndpointInfo, EngineCategoryTag, ServerNameOverrideTag};
-pub use dump::{DumpProgress, DumpReportRecord, DumpScopeArg};
+pub use dump::{
+    DumpObjectKindTag, DumpOmittedRecord, DumpProgress, DumpReportRecord, DumpScopeArg, DumpSkipReasonTag,
+    DumpSkipRecord,
+};
 pub use editor::{QueryEditor, RunSettings};
 pub use error::{
     BoxedErrorInfo, CoreError, ErrorCategoryTag, ErrorInfo, HostKeyFailure, RecoveryTag, ServerMessage, TlsFailureTag,
@@ -197,7 +200,7 @@ pub use session::{
 };
 pub use sql_import::{
     SqlImportEndTag, SqlImportErrorPolicyTag, SqlImportFailureRecord, SqlImportFaultTag, SqlImportOptionsArg,
-    SqlImportProgress, SqlImportReportRecord, TransactionOutcomeTag,
+    SqlImportProgress, SqlImportReportRecord, SqlTransferInfo, TransactionOutcomeTag,
 };
 pub use statement_at::StatementSpan;
 pub use structure::{StructureColumn, StructureForeignKey, StructureIndex, TableStructure};

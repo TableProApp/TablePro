@@ -9,6 +9,7 @@ mod dump_order;
 mod dump_writer;
 mod gzip_chunks;
 mod insert_batch;
+mod sql_transfer;
 
 pub use dump_catalog::{
     DumpCatalog, DumpObject, DumpObjectKind, DumpScope, DumpSection, DumpSkip, DumpSkipReason, DumpStatement, DumpTable,
@@ -18,3 +19,4 @@ pub use dump_writer::{
     DumpError, DumpOutput, DumpOutputClosed, DumpProgress, DumpReport, DumpRequest, OmittedValues, write_dump,
 };
 pub use gzip_chunks::GzipChunks;
+pub use sql_transfer::SqlTransfer;

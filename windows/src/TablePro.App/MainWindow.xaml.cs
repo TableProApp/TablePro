@@ -2186,6 +2186,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         MenuSwitchDatabase.IsEnabled = workspace?.CanSwitchDatabase ?? false;
         MenuNewDatabase.IsEnabled = workspace?.CanCreateDatabase ?? false;
         MenuNewSchema.IsEnabled = workspace?.CanCreateSchema ?? false;
+        MenuExportDatabase.IsEnabled = workspace?.CanExportDatabase ?? false;
+        MenuImportSqlFile.IsEnabled = workspace?.CanImportSqlFile ?? false;
         foreach (var item in new[] { MenuUndo, MenuRedo, MenuCut, MenuPaste, MenuFind, MenuReplace })
         {
             item.IsEnabled = editor;
@@ -2398,6 +2400,22 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         if (Workspace is { } workspace)
         {
             await workspace.NewSchemaAsync().ConfigureAwait(true);
+        }
+    }
+
+    private async void OnExportDatabase(object sender, RoutedEventArgs e)
+    {
+        if (Workspace is { } workspace)
+        {
+            await workspace.ExportDatabaseAsync().ConfigureAwait(true);
+        }
+    }
+
+    private async void OnImportSqlFile(object sender, RoutedEventArgs e)
+    {
+        if (Workspace is { } workspace)
+        {
+            await workspace.ImportSqlFileAsync().ConfigureAwait(true);
         }
     }
 
