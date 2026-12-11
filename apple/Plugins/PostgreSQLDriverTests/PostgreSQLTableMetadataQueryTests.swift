@@ -22,7 +22,8 @@ struct PostgreSQLTableMetadataQueryTests {
             pg_catalog.pg_indexes_size(c.oid) AS index_size,
             c.reltuples::bigint AS row_count,
             pg_catalog.obj_description(c.oid, 'pg_class') AS comment,
-            am.amname AS access_method
+            am.amname AS access_method,
+            pg_catalog.pg_get_userbyid(c.relowner) AS owner
         FROM pg_catalog.pg_class c
         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
         LEFT JOIN pg_catalog.pg_am am ON am.oid = c.relam

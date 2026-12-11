@@ -94,7 +94,8 @@ extension TableMetadata {
             engine: metadata.engine,
             collation: metadata.collation,
             createTime: metadata.createTime,
-            updateTime: metadata.updateTime
+            updateTime: metadata.updateTime,
+            owner: metadata.owner
         )
     }
 }

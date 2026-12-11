@@ -109,4 +109,13 @@ struct DataGridRowNumberColumnTests {
         #expect(grid.controller.main.isRowNumber(column))
         #expect(column.sortDescriptorPrototype == nil)
     }
+
+    @Test("An owner's own numbers size the column, not the rows it shows")
+    func ownerNumbersSizeTheColumn() throws {
+        let filtered = HostedDataGrid(rows: Self.rows(1)) { owner, _ in owner.rowNumberCeiling = 12_345 }
+        defer { filtered.close() }
+        let wide = try #require(rowNumberColumns(of: filtered).first).width
+        #expect(wide == (try rowNumberWidth(rowCount: 1, offset: 12_344)))
+        #expect(filtered.model.rowNumber(atDisplayRow: 0) == 1)
+    }
 }

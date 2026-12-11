@@ -23,6 +23,7 @@ private struct Relation {
     var indexes: [PluginIndexInfo] = []
     var sequences: [PluginSequenceInfo] = []
     var types: [PluginEnumTypeInfo] = []
+    var postData: [String] = []
 }
 
 private func same(_ lhs: String, _ rhs: String) -> Bool {
@@ -117,6 +118,10 @@ private final class ByteExactCatalog: PluginExportDataSource, @unchecked Sendabl
 
     func fetchIndexes(table: String, databaseName: String) async throws -> [PluginIndexInfo] {
         relation(table, in: databaseName)?.indexes ?? []
+    }
+
+    func fetchIndexDDL(table: String, databaseName: String) async throws -> [String] {
+        relation(table, in: databaseName)?.postData ?? []
     }
 
     func fetchAllIndexes(databaseName: String) async throws -> [String: [PluginIndexInfo]] {
@@ -219,6 +224,19 @@ struct ExportUnicodeNameTests {
             "ALTER TABLE \"\(decomposed)\" ADD CONSTRAINT \"child_fk\" FOREIGN KEY (\"b\") REFERENCES \"\(composed)\" (\"id\");",
             in: output.text) == 1)
         #expect(lines(output.text).filter { $0.starts(with: Array("ALTER TABLE".utf8)) }.count == 1)
+    }
+
+    @Test("An identity column's sequence is set before the post-data statements, which can force row-level security")
+    func identitySequenceIsSetBeforeRowSecurity() async throws {
+        let force = "ALTER TABLE \"uni\".\"t\" FORCE ROW LEVEL SECURITY"
+        let source = ByteExactCatalog([
+            Relation(schema: "uni", name: "t", columns: [column("id", identity: .always)], postData: [force])
+        ])
+        let output = try await dump([table("t", in: "uni")], from: source)
+
+        let setval = try #require(lines(output.text).firstIndex { $0.starts(with: Array("SELECT pg_catalog.setval".utf8)) })
+        let forced = try #require(lines(output.text).firstIndex { $0.starts(with: Array(force.utf8)) })
+        #expect(setval < forced)
     }
 
     @Test("Two schemas whose names differ only in Unicode form each take their own group read and qualified names")

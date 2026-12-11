@@ -24,6 +24,10 @@ final class HeldRowsGridAdapter: ObservableObject {
     var checkboxState: ((RowID, DataGridColumn) -> Bool?)?
     var checkboxChange: ((Bool, [RowID], DataGridColumn) -> Void)?
     var openRows: (([RowID]) -> Bool)?
+    var rowMenuItems: (([RowID], RowID) -> [NSMenuItem])?
+    // For an owner that filters before handing the rows over: each row's number with no filter.
+    var rowNumbers: [RowID: Int] = [:]
+    var rowNumberCeiling: Int?
 
     private(set) var heldRows = TableRows()
     private var displayedRows = TableRows()
@@ -75,6 +79,12 @@ extension HeldRowsGridAdapter: DataGridDataSource {
     var gridRows: TableRows { displayedRows }
     var gridChangeState: AnyChangeManager { changeState }
 
+    func gridRowNumber(of rowID: RowID) -> Int? {
+        rowNumbers[rowID]
+    }
+
+    var gridRowNumberCeiling: Int? { rowNumberCeiling }
+
     func gridVisualState(for rowID: RowID) -> RowVisualState? {
         visualStates[rowID]
     }
@@ -111,5 +121,9 @@ extension HeldRowsGridAdapter: DataGridActions {
 
     func gridOpenRows(_ rowIDs: [RowID]) -> Bool {
         openRows?(rowIDs) ?? false
+    }
+
+    func gridRowMenuItems(for rowIDs: [RowID], clickedRow: RowID) -> [NSMenuItem] {
+        rowMenuItems?(rowIDs, clickedRow) ?? []
     }
 }

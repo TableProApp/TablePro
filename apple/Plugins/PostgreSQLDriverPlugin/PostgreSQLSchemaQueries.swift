@@ -168,7 +168,8 @@ nonisolated enum PostgreSQLSchemaQueries {
             pg_catalog.pg_indexes_size(c.oid) AS index_size,
             c.reltuples::bigint AS row_count,
             pg_catalog.obj_description(c.oid, 'pg_class') AS comment,
-            am.amname AS access_method
+            am.amname AS access_method,
+            pg_catalog.pg_get_userbyid(c.relowner) AS owner
         FROM pg_catalog.pg_class c
         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
         LEFT JOIN pg_catalog.pg_am am ON am.oid = c.relam
@@ -235,6 +236,30 @@ nonisolated enum PostgreSQLSchemaQueries {
         JOIN pg_catalog.pg_enum e ON e.enumtypid = t.oid
         GROUP BY \(group)
         ORDER BY \(group)
+        """
+    }
+
+    // `dependentEnumTypes` with each type under its own schema, for one table's DDL shown on its own.
+    static func qualifiedDependentEnumTypes(schema: String, table: String) -> String {
+        """
+        SELECT pg_catalog.quote_ident(tn.nspname) || '.' || pg_catalog.quote_ident(t.typname),
+               pg_catalog.array_agg(e.enumlabel ORDER BY e.enumsortorder)::text
+        FROM (
+            SELECT DISTINCT a.atttypid
+            FROM pg_catalog.pg_attribute a
+            JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.relname = \(PostgreSQLObjectQueries.quoteLiteral(table))
+              AND n.nspname = \(PostgreSQLObjectQueries.quoteLiteral(schema))
+              AND c.relkind IN \(relkindsCreatedByTableDDL)
+              AND a.attnum > 0
+              AND NOT a.attisdropped
+        ) used
+        JOIN pg_catalog.pg_type t ON t.oid = used.atttypid
+        JOIN pg_catalog.pg_namespace tn ON tn.oid = t.typnamespace
+        JOIN pg_catalog.pg_enum e ON e.enumtypid = t.oid
+        GROUP BY tn.nspname, t.typname
+        ORDER BY tn.nspname, t.typname
         """
     }
 
@@ -549,19 +574,52 @@ nonisolated enum PostgreSQLSchemaQueries {
         """
     }
 
+    // Named, as pg_dump writes them, so a replayed table keeps the names a migration drops by. A NOT VALID check is
+    // left to `notValidChecksQuery`: inside CREATE TABLE it would check the rows a restore loads.
     static func tableDDLConstraintsQuery(schema: String, table: String) -> String {
         let schemaLiteral = PostgreSQLObjectQueries.quoteLiteral(schema)
         let tableLiteral = PostgreSQLObjectQueries.quoteLiteral(table)
         return """
             SELECT
-                pg_catalog.pg_get_constraintdef(con.oid, true)
+                \(namedConstraint)
             FROM pg_catalog.pg_constraint con
             JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
             JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
             WHERE c.relname = \(tableLiteral)
               AND n.nspname = \(schemaLiteral)
               AND con.contype IN ('p', 'u', 'c', 'x')
+              AND \(validatedOrNotCheck)
             ORDER BY \(constraintOrder)
+            """
+    }
+
+    private static let namedConstraint = """
+        'CONSTRAINT ' || pg_catalog.quote_ident(con.conname) || ' ' || pg_catalog.pg_get_constraintdef(con.oid, true)
+        """
+
+    private static let validatedOrNotCheck = "(con.contype <> 'c' OR con.convalidated)"
+
+    // A check added NOT VALID, as pg_dump adds it after the rows: the server would check every loaded row against it.
+    // Not ONLY, so it reaches the children, as pg_dump writes it. A partition's inherited check comes with its parent;
+    // an inheritance child is written as a table of its own, so it keeps its inherited one. The relation's name last,
+    // for the schema-wide read.
+    static func notValidChecksQuery(schema: String, table: String?, capabilities: PostgreSQLCapabilities) -> String {
+        let tableFilter = table.map { "AND c.relname = \(PostgreSQLObjectQueries.quoteLiteral($0))" } ?? ""
+        let ownCheck = capabilities.hasDeclarativePartitioning ? "(con.conislocal OR NOT c.relispartition)" : "true"
+        return """
+            SELECT
+                'ALTER TABLE ' || pg_catalog.quote_ident(n.nspname) || '.' || pg_catalog.quote_ident(c.relname)
+                    || ' ADD ' || \(namedConstraint),
+                c.relname
+            FROM pg_catalog.pg_constraint con
+            JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = \(PostgreSQLObjectQueries.quoteLiteral(schema))
+              \(tableFilter)
+              AND con.contype = 'c'
+              AND NOT con.convalidated
+              AND \(ownCheck)
+            ORDER BY c.relname, con.conname
             """
     }
 
@@ -581,7 +639,7 @@ nonisolated enum PostgreSQLSchemaQueries {
     static func allTablesDDLConstraintsQuery(schema: String, capabilities: PostgreSQLCapabilities) -> String {
         """
             SELECT
-                pg_catalog.pg_get_constraintdef(con.oid, true),
+                \(namedConstraint),
                 c.relname
             FROM pg_catalog.pg_constraint con
             JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
@@ -589,6 +647,7 @@ nonisolated enum PostgreSQLSchemaQueries {
             WHERE n.nspname = \(PostgreSQLObjectQueries.quoteLiteral(schema))
               AND \(plainTablePredicate(capabilities: capabilities))
               AND con.contype IN ('p', 'u', 'c', 'x')
+              AND \(validatedOrNotCheck)
             ORDER BY c.relname, \(constraintOrder)
             """
     }
@@ -600,6 +659,7 @@ nonisolated enum PostgreSQLSchemaQueries {
             SELECT
                 \(columnDefinition(capabilities: capabilities)),
                 c.relpersistence::text,
+                \(PostgreSQLTableDDL.storageParametersColumn),
                 c.relname
             FROM pg_catalog.pg_attribute a
             JOIN pg_catalog.pg_class c ON c.oid = a.attrelid

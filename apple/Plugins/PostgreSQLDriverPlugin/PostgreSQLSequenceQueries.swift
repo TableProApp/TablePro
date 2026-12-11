@@ -52,6 +52,20 @@ nonisolated struct PostgreSQLSequenceDefinition: Equatable, Sendable {
         statements(target: PostgreSQLObjectQueries.qualifiedName(schema: schema, name: name), ownerSchema: schema)
     }
 
+    // Qualified with no OWNED BY: one table's DDL creates its sequences before the table that OWNED BY names.
+    func standaloneDDL(schema: String) -> String {
+        statements(target: PostgreSQLObjectQueries.qualifiedName(schema: schema, name: name), ownerSchema: nil)
+    }
+
+    // A serial's sequence belongs to its column, written once the table exists.
+    func ownedByStatement(schema: String) -> String? {
+        guard ownerDependency == "a", let ownedByTable, let ownedByColumn else { return nil }
+        let column = PostgreSQLObjectQueries.qualifiedName(schema: schema, name: ownedByTable)
+            + "." + PostgreSQLObjectQueries.quoteIdentifier(ownedByColumn)
+        let target = PostgreSQLObjectQueries.qualifiedName(schema: schema, name: name)
+        return "ALTER SEQUENCE \(target) OWNED BY \(column);"
+    }
+
     private func statements(target: String, ownerSchema: String?) -> String {
         let parameters = [startValue, minValue, maxValue, increment]
         var statement: String
@@ -63,10 +77,8 @@ nonisolated struct PostgreSQLSequenceDefinition: Equatable, Sendable {
                 + " START WITH \(startValue ?? "1")\(cacheClause)\(cycles ? " CYCLE" : "");"
         }
         // An identity column's sequence is created by its column, so only OWNED BY is written.
-        if let ownerSchema, ownerDependency == "a", let ownedByTable, let ownedByColumn {
-            let column = PostgreSQLObjectQueries.qualifiedName(schema: ownerSchema, name: ownedByTable)
-                + "." + PostgreSQLObjectQueries.quoteIdentifier(ownedByColumn)
-            statement += "\nALTER SEQUENCE \(target) OWNED BY \(column);"
+        if let ownerSchema, let ownedBy = ownedByStatement(schema: ownerSchema) {
+            statement += "\n" + ownedBy
         }
         guard let lastValue, Int64(lastValue) != nil else { return statement }
         statement += "\nSELECT pg_catalog.setval(\(PostgreSQLObjectQueries.quoteLiteral(target)), \(lastValue), true);"

@@ -16,7 +16,15 @@ nonisolated enum PostgreSQLTableDDL {
         var partitionOf: String?
         var partitionBound: String?
         var partitionElements: [String] = []
+        // `fillfactor='70'`, as pg_dump writes a table's WITH list.
+        var storageParameters: String?
     }
+
+    // The table's own storage parameters, each value quoted as pg_dump quotes it.
+    static let storageParametersColumn = """
+        (SELECT pg_catalog.string_agg(o.option_name || '=' || pg_catalog.quote_literal(o.option_value), ', ')
+                    FROM pg_catalog.pg_options_to_table(c.reloptions) o)
+        """
 
     struct Partition: Equatable {
         let name: String
@@ -49,7 +57,8 @@ nonisolated enum PostgreSQLTableDDL {
             """ : "NULL::text, NULL::text, NULL::text"
         return """
             SELECT c.relpersistence::text,
-                   \(partitionColumns)
+                   \(partitionColumns),
+                   \(storageParametersColumn)
             FROM pg_catalog.pg_class c
             JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
             WHERE c.relname = \(PostgreSQLObjectQueries.quoteLiteral(table))
@@ -182,7 +191,172 @@ nonisolated enum PostgreSQLTableDDL {
             """
     }
 
-    private static func partitionRelations(schema: String, table: String, scope: PartitionScope) -> String {
+    // What pg_dump writes for a table beyond its CREATE, constraints and indexes, in its order: column statistics
+    // targets and storage, the replica identity, row-level security and its policies, rules and their firing mode,
+    // and the comments on its constraints and valid indexes. All of it reads the same after the rows, where a dump
+    // runs it. A foreign key's comment is left out: the key is added later still. `table` nil reads the whole schema,
+    // relname last.
+    static func postDataQuery(schema: String, table: String?, capabilities: PostgreSQLCapabilities) -> String {
+        let relation = "pg_catalog.quote_ident(n.nspname) || '.' || pg_catalog.quote_ident(c.relname)"
+        let filter = "n.nspname = \(PostgreSQLObjectQueries.quoteLiteral(schema))"
+            + (table.map { " AND c.relname = \(PostgreSQLObjectQueries.quoteLiteral($0))" } ?? "")
+        let from = """
+            FROM pg_catalog.pg_class c
+                JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            """
+        var parts = [
+            """
+                SELECT c.relname, 1 AS step, a.attnum::int AS position,
+                       'ALTER TABLE ONLY ' || \(relation) || ' ALTER COLUMN ' || pg_catalog.quote_ident(a.attname)
+                           || ' SET STATISTICS ' || a.attstattarget AS statement
+                \(from)
+                JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+                WHERE \(filter) AND c.relkind IN ('r', 'p', 'm') AND a.attstattarget >= 0
+            """,
+            """
+                SELECT c.relname, 2, a.attnum::int,
+                       'ALTER TABLE ONLY ' || \(relation) || ' ALTER COLUMN ' || pg_catalog.quote_ident(a.attname)
+                           || ' SET STORAGE ' || CASE a.attstorage WHEN 'p' THEN 'PLAIN' WHEN 'e' THEN 'EXTERNAL'
+                                                 WHEN 'm' THEN 'MAIN' ELSE 'EXTENDED' END
+                \(from)
+                JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+                JOIN pg_catalog.pg_type t ON t.oid = a.atttypid
+                WHERE \(filter) AND c.relkind IN ('r', 'p', 'm') AND a.attstorage <> t.typstorage
+            """,
+            """
+                SELECT c.relname, 7, 0, pg_catalog.pg_get_ruledef(r.oid)
+                \(from)
+                JOIN pg_catalog.pg_rewrite r ON r.ev_class = c.oid AND r.rulename <> '_RETURN'
+                WHERE \(filter)
+            """,
+            // A rule keeps its firing mode, as pg_dump writes it after the rule.
+            """
+                SELECT c.relname, 7, 1,
+                       'ALTER TABLE ' || \(relation) || CASE r.ev_enabled WHEN 'D' THEN ' DISABLE RULE '
+                           WHEN 'R' THEN ' ENABLE REPLICA RULE ' ELSE ' ENABLE ALWAYS RULE ' END
+                           || pg_catalog.quote_ident(r.rulename)
+                \(from)
+                JOIN pg_catalog.pg_rewrite r ON r.ev_class = c.oid AND r.rulename <> '_RETURN'
+                WHERE \(filter) AND r.ev_enabled IN ('D', 'R', 'A')
+            """,
+            """
+                SELECT c.relname, 8, 0,
+                       'COMMENT ON CONSTRAINT ' || pg_catalog.quote_ident(con.conname) || ' ON ' || \(relation)
+                           || ' IS ' || pg_catalog.quote_literal(d.description)
+                \(from)
+                JOIN pg_catalog.pg_constraint con ON con.conrelid = c.oid AND con.contype IN ('p', 'u', 'c', 'x')
+                JOIN pg_catalog.pg_description d
+                    ON d.objoid = con.oid AND d.classoid = 'pg_catalog.pg_constraint'::pg_catalog.regclass
+                WHERE \(filter)
+            """,
+            """
+                SELECT c.relname, 9, 0,
+                       'COMMENT ON INDEX ' || pg_catalog.quote_ident(n.nspname) || '.' || pg_catalog.quote_ident(ic.relname)
+                           || ' IS ' || pg_catalog.quote_literal(d.description)
+                \(from)
+                JOIN pg_catalog.pg_index i ON i.indrelid = c.oid AND i.indisvalid
+                JOIN pg_catalog.pg_class ic ON ic.oid = i.indexrelid
+                JOIN pg_catalog.pg_description d ON d.objoid = ic.oid AND d.objsubid = 0
+                    AND d.classoid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                WHERE \(filter)
+            """
+        ]
+        if capabilities.hasReplicaIdentity {
+            parts.append("""
+                SELECT c.relname, 3, 0,
+                       'ALTER TABLE ONLY ' || \(relation) || ' REPLICA IDENTITY '
+                           || CASE c.relreplident WHEN 'f' THEN 'FULL' ELSE 'NOTHING' END
+                \(from)
+                WHERE \(filter) AND c.relkind IN ('r', 'p') AND c.relreplident IN ('f', 'n')
+            """)
+            parts.append("""
+                SELECT c.relname, 3, 0,
+                       'ALTER TABLE ONLY ' || \(relation) || ' REPLICA IDENTITY USING INDEX ' || pg_catalog.quote_ident(ic.relname)
+                \(from)
+                JOIN pg_catalog.pg_index i ON i.indrelid = c.oid AND i.indisreplident
+                JOIN pg_catalog.pg_class ic ON ic.oid = i.indexrelid
+                WHERE \(filter) AND c.relreplident = 'i'
+            """)
+        }
+        if capabilities.hasRowSecurity {
+            let restrictive = capabilities.hasRestrictivePolicies
+                ? "CASE WHEN pol.polpermissive THEN '' ELSE ' AS RESTRICTIVE' END" : "''"
+            parts.append("""
+                SELECT c.relname, 4, 0, 'ALTER TABLE ' || \(relation) || ' ENABLE ROW LEVEL SECURITY'
+                \(from)
+                WHERE \(filter) AND c.relrowsecurity
+            """)
+            parts.append("""
+                SELECT c.relname, 5, 0, 'ALTER TABLE ' || \(relation) || ' FORCE ROW LEVEL SECURITY'
+                \(from)
+                WHERE \(filter) AND c.relforcerowsecurity
+            """)
+            parts.append("""
+                SELECT c.relname, 6, 0,
+                       'CREATE POLICY ' || pg_catalog.quote_ident(pol.polname) || ' ON ' || \(relation)
+                           || \(restrictive)
+                           || CASE pol.polcmd WHEN 'r' THEN ' FOR SELECT' WHEN 'a' THEN ' FOR INSERT'
+                                  WHEN 'w' THEN ' FOR UPDATE' WHEN 'd' THEN ' FOR DELETE' ELSE '' END
+                           || CASE WHEN pol.polroles = '{0}' THEN '' ELSE ' TO ' || (
+                                  SELECT pg_catalog.string_agg(
+                                      CASE WHEN r.role = 0 THEN 'PUBLIC'
+                                           ELSE pg_catalog.quote_ident(pg_catalog.pg_get_userbyid(r.role)) END, ', ')
+                                  FROM pg_catalog.unnest(pol.polroles) AS r(role)) END
+                           || COALESCE(' USING (' || pg_catalog.pg_get_expr(pol.polqual, pol.polrelid) || ')', '')
+                           || COALESCE(' WITH CHECK (' || pg_catalog.pg_get_expr(pol.polwithcheck, pol.polrelid) || ')', '')
+                \(from)
+                JOIN pg_catalog.pg_policy pol ON pol.polrelid = c.oid
+                WHERE \(filter)
+            """)
+        }
+        return """
+            SELECT post.statement, post.relname
+            FROM (
+            \(parts.joined(separator: "\n    UNION ALL\n"))
+            ) AS post
+            ORDER BY post.relname, post.step, post.position, post.statement
+            """
+    }
+
+    // The table's own foreign keys as pg_dump adds them after the rows: ONLY, except on a partitioned table, whose
+    // keys reach its partitions. A partition's key cloned from its parent comes with the parent's.
+    static func foreignKeyStatementsQuery(schema: String, table: String) -> String {
+        """
+            SELECT 'ALTER TABLE ' || CASE WHEN c.relkind = 'p' THEN '' ELSE 'ONLY ' END
+                   || pg_catalog.quote_ident(n.nspname) || '.' || pg_catalog.quote_ident(c.relname)
+                   || ' ADD CONSTRAINT ' || pg_catalog.quote_ident(con.conname) || ' '
+                   || pg_catalog.pg_get_constraintdef(con.oid, true)
+            FROM pg_catalog.pg_constraint con
+            JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.relname = \(PostgreSQLObjectQueries.quoteLiteral(table))
+              AND n.nspname = \(PostgreSQLObjectQueries.quoteLiteral(schema))
+              AND con.contype = 'f'
+              AND con.conislocal
+            ORDER BY con.conname
+            """
+    }
+
+    // A foreign key's comment, written once the key exists.
+    static func foreignKeyCommentsQuery(schema: String, table: String) -> String {
+        """
+            SELECT 'COMMENT ON CONSTRAINT ' || pg_catalog.quote_ident(con.conname) || ' ON '
+                   || pg_catalog.quote_ident(n.nspname) || '.' || pg_catalog.quote_ident(c.relname)
+                   || ' IS ' || pg_catalog.quote_literal(d.description)
+            FROM pg_catalog.pg_constraint con
+            JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            JOIN pg_catalog.pg_description d
+                ON d.objoid = con.oid AND d.classoid = 'pg_catalog.pg_constraint'::pg_catalog.regclass
+            WHERE c.relname = \(PostgreSQLObjectQueries.quoteLiteral(table))
+              AND n.nspname = \(PostgreSQLObjectQueries.quoteLiteral(schema))
+              AND con.contype = 'f'
+              AND con.conislocal
+            ORDER BY con.conname
+            """
+    }
+
+    static func partitionRelations(schema: String, table: String, scope: PartitionScope) -> String {
         let nameLiteral = PostgreSQLObjectQueries.quoteLiteral(table)
         let schemaLiteral = PostgreSQLObjectQueries.quoteLiteral(schema)
         switch scope {
@@ -248,7 +422,8 @@ nonisolated enum PostgreSQLTableDDL {
             isUnlogged: text(0) == "u",
             partitionKey: text(1),
             partitionOf: text(3),
-            partitionBound: text(2)
+            partitionBound: text(2),
+            storageParameters: text(4)
         )
     }
 
@@ -276,16 +451,17 @@ nonisolated enum PostgreSQLTableDDL {
 
     static func createTable(name: String, definitions: [String], shape: Shape) -> String {
         let partitionBy = shape.partitionKey.map { " PARTITION BY \($0)" } ?? ""
+        let with = shape.storageParameters.map { " WITH (\($0))" } ?? ""
         if let parent = shape.partitionOf, let bound = shape.partitionBound {
             let isUnlogged = shape.isUnlogged && shape.partitionKey == nil
             let elements = elementList(shape.partitionElements)
-            return "\(keyword(isUnlogged: isUnlogged)) \(name) PARTITION OF \(parent)\(elements) \(bound)\(partitionBy);"
+            return "\(keyword(isUnlogged: isUnlogged)) \(name) PARTITION OF \(parent)\(elements) \(bound)\(partitionBy)\(with);"
         }
         // PostgreSQL 18 refuses an unlogged partitioned table, and before it the flag did nothing on the parent.
         let isUnlogged = shape.isUnlogged && shape.partitionKey == nil
         return "\(keyword(isUnlogged: isUnlogged)) \(name) (\n  "
             + definitions.joined(separator: ",\n  ")
-            + "\n)\(partitionBy);"
+            + "\n)\(partitionBy)\(with);"
     }
 
     // A foreign table partition is written as a comment. The export reads its rows through the parent, and replayed

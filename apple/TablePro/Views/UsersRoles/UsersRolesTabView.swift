@@ -45,10 +45,18 @@ struct UsersRolesTabView: View {
                 }
             }
         }
-        .task { await viewModel.load() }
+        .task {
+            await viewModel.load()
+            // A tab already loaded skips the load, and a request made while it was off screen waits for this.
+            viewModel.revealRequestedPrincipal()
+        }
         .onReceive(AppCommands.shared.refreshPrincipals) { connectionId in
             guard connectionId == viewModel.connectionId else { return }
             Task { await viewModel.load(forceReload: true) }
+        }
+        .onReceive(UsersRolesRevealRequests.shared.posted) { connectionId in
+            guard connectionId == viewModel.connectionId else { return }
+            viewModel.revealRequestedPrincipal()
         }
         .sheet(item: $viewModel.activeSheet) { sheet in
             sheetContent(sheet)

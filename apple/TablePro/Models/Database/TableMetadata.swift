@@ -13,6 +13,7 @@ struct TableMetadata: Equatable {
     let collation: String?
     let createTime: Date?
     let updateTime: Date?
+    var owner: String?
 
     static func formatSize(_ bytes: Int64?) -> String {
         guard let bytes = bytes else { return "-" }

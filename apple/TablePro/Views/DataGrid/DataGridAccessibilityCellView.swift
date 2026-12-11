@@ -60,9 +60,9 @@ final class DataGridAccessibilityCellView: NSTableCellView {
         controller?.model.row(at: row)
     }
 
-    // The row number the reader sees, page offset included.
+    // The row number the reader sees in the gutter.
     private var shownRowNumber: Int {
-        (controller?.model.dataSource?.gridRowNumberOffset ?? 0) + row + 1
+        controller?.model.rowNumber(atDisplayRow: row) ?? row + 1
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }

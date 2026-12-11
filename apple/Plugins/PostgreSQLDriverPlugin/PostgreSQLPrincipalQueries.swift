@@ -5,6 +5,7 @@
 
 import Foundation
 import TableProPluginKit
+import TableProPostgreSQLCore
 
 nonisolated enum PostgreSQLRoleAttribute: String, CaseIterable {
     case superuser = "SUPERUSER"
@@ -68,6 +69,11 @@ nonisolated enum PostgreSQLPrincipalQueries {
         PluginPrivilegeDescriptor(name: "REFERENCES", label: "References", category: structure),
         PluginPrivilegeDescriptor(name: "TRIGGER", label: "Trigger", category: structure)
     ]
+
+    static func tablePrivileges(capabilities: PostgreSQLCapabilities) -> [PluginPrivilegeDescriptor] {
+        guard capabilities.hasMaintainPrivilege else { return tablePrivileges }
+        return tablePrivileges + [PluginPrivilegeDescriptor(name: "MAINTAIN", label: "Maintain", category: administration)]
+    }
 
     static let columnPrivileges = [
         PluginPrivilegeDescriptor(name: "SELECT", label: "Select", category: data),

@@ -853,8 +853,25 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         run: ExportRun,
         finishing: FinishingSteps
     ) async throws {
-        var emittedAnything = try await writeIndexPhase(
-            objects: sortedTables, dataSource: dataSource, to: writer, progress: progress, run: run, finishing: finishing)
+        var emittedAnything = false
+        // `setval` and `pg_get_serial_sequence` are PostgreSQL's own; any other engine reads them as a syntax error.
+        // Before the index phase, which can force row-level security: MAX over rows a policy hides would set it low.
+        if SqlDialect.from(databaseTypeId: dataSource.databaseTypeId) == .postgres {
+            for table in sortedTables where optionValue(table, at: 2) && table.kind.carriesRows {
+                let columns = columnsByTable[run.node(for: table).identifier] ?? []
+                for column in columns where column.isIdentity {
+                    let setval = renderIdentitySetval(
+                        table: table, columnName: column.name, dataSource: dataSource, run: run)
+                    try writer.write(setval + dataSource.dumpStatementEnd)
+                    emittedAnything = true
+                }
+            }
+        }
+        if try await writeIndexPhase(
+            objects: sortedTables, dataSource: dataSource, to: writer, progress: progress, run: run, finishing: finishing
+        ) {
+            emittedAnything = true
+        }
         // Only for DDL that leaves foreign keys out (PostgreSQL, Oracle): MySQL and SQL Server reject a duplicate one.
         if !dataSource.tableDDLIncludesForeignKeys {
             for table in sortedTables where optionValue(table, at: 0) {
@@ -868,18 +885,6 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             }
         }
 
-        // `setval` and `pg_get_serial_sequence` are PostgreSQL's own; any other engine reads them as a syntax error.
-        if SqlDialect.from(databaseTypeId: dataSource.databaseTypeId) == .postgres {
-            for table in sortedTables where optionValue(table, at: 2) && table.kind.carriesRows {
-                let columns = columnsByTable[run.node(for: table).identifier] ?? []
-                for column in columns where column.isIdentity {
-                    let setval = renderIdentitySetval(
-                        table: table, columnName: column.name, dataSource: dataSource, run: run)
-                    try writer.write(setval + dataSource.dumpStatementEnd)
-                    emittedAnything = true
-                }
-            }
-        }
 
         if emittedAnything {
             try writer.write("\n")

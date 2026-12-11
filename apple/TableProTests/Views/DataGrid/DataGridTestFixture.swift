@@ -16,6 +16,8 @@ final class GridTestOwner: DataGridDataSource, DataGridActions {
     weak var model: DataGridModel?
 
     var rowNumberOffset = 0
+    var rowNumbers: [RowID: Int] = [:]
+    var rowNumberCeiling: Int?
     var highlightRules: [HighlightRule] = []
     var visualStates: [RowID: RowVisualState] = [:]
     var checkboxStates: [RowID: Bool] = [:]
@@ -42,6 +44,11 @@ final class GridTestOwner: DataGridDataSource, DataGridActions {
     var gridRows: TableRows { tableRows }
     var gridChangeState: AnyChangeManager { changeState }
     var gridRowNumberOffset: Int { rowNumberOffset }
+    var gridRowNumberCeiling: Int? { rowNumberCeiling }
+
+    func gridRowNumber(of rowID: RowID) -> Int? {
+        rowNumbers[rowID]
+    }
     var gridHighlightRules: [HighlightRule] { highlightRules }
 
     func gridVisualState(for rowID: RowID) -> RowVisualState? {

@@ -18,6 +18,8 @@ internal struct StructureListRow<ID: Hashable>: Hashable {
     internal var checks: [Int: Bool] = [:]
     // A change staged on the row, drawn as the Structure grids draw theirs.
     internal var change: StructureListChange?
+    // The row's number when the owner lists only some rows: its place in the unfiltered list.
+    internal var number: Int?
 }
 
 internal enum StructureListChange: Hashable {
@@ -69,6 +71,18 @@ internal final class StructureListGridModel<ID: Hashable>: ObservableObject {
         }
     }
 
+    // The clicked row, then every targeted one.
+    internal var rowMenu: ((ID, Set<ID>) -> [NSMenuItem])? {
+        didSet {
+            grid.rowMenuItems = rowMenu.map { menu in
+                { [weak self] rowIDs, clicked in
+                    guard let self, let clickedID = self.idByRowID[clicked] else { return [] }
+                    return menu(clickedID, Set(rowIDs.compactMap { self.idByRowID[$0] }))
+                }
+            }
+        }
+    }
+
     internal private(set) var rowIDs: [ID] = []
     private var rowIDByID: [ID: RowID] = [:]
     private var idByRowID: [RowID: ID] = [:]
@@ -95,8 +109,11 @@ internal final class StructureListGridModel<ID: Hashable>: ObservableObject {
         minimumWidths: [CGFloat],
         databaseType: DatabaseType,
         sortState: SortState?,
-        checkboxColumns: Set<Int> = []
+        checkboxColumns: Set<Int> = [],
+        rowNumberCeiling: Int? = nil,
+        marksEmptyText: Bool = true
     ) {
+        grid.rowNumberCeiling = rowNumberCeiling
         var configuration = Self.configuration(
             columns: columns,
             minimumWidths: minimumWidths,
@@ -105,6 +122,7 @@ internal final class StructureListGridModel<ID: Hashable>: ObservableObject {
         )
         configuration.checkboxColumns = checkboxColumns
         configuration.accessibilityLabel = accessibilityLabel
+        configuration.marksEmptyText = marksEmptyText
         grid.model.configuration = configuration
         if let sortState {
             grid.model.store.sortState = sortState
@@ -144,6 +162,7 @@ internal final class StructureListGridModel<ID: Hashable>: ObservableObject {
         var spoken: [RowID: [Int: String]] = [:]
         var checks: [RowID: [Int: Bool]] = [:]
         var changes: [RowID: RowVisualState] = [:]
+        var numbers: [RowID: Int] = [:]
         for row in listed {
             let rowID: RowID
             if keptRowIDs[row.id] == nil {
@@ -157,6 +176,9 @@ internal final class StructureListGridModel<ID: Hashable>: ObservableObject {
                 values.append(.text(""))
             }
             rows.append(Row(id: rowID, values: values))
+            if let number = row.number {
+                numbers[rowID] = number
+            }
             if !row.tones.isEmpty {
                 tones[rowID] = row.tones.mapValues(\.color)
             }
@@ -180,6 +202,7 @@ internal final class StructureListGridModel<ID: Hashable>: ObservableObject {
         grid.textTones = tones
         grid.spokenTexts = spoken
         grid.visualStates = changes
+        grid.rowNumbers = numbers
         grid.checkboxState = checks.isEmpty ? nil : { rowID, column in checks[rowID]?[column.dataIndex] }
         return TableRows(
             rows: rows,
@@ -240,6 +263,11 @@ internal struct StructureListGrid<ID: Hashable>: View {
     internal var sortState: Binding<SortState>?
     internal var checkboxColumns: Set<Int> = []
     internal var open: ((Set<ID>) -> Void)?
+    internal var menu: ((ID, Set<ID>) -> [NSMenuItem])?
+    // The largest row number when the rows carry their own.
+    internal var rowNumberCeiling: Int?
+    // Off where a blank cell means "none", not an empty value.
+    internal var marksEmptyText = true
 
     internal static func layout(
         _ layout: ColumnLayoutState,
@@ -274,6 +302,7 @@ internal struct StructureListGrid<ID: Hashable>: View {
         let sortState = sortState
         model.onSelect = select
         model.onOpen = open
+        model.rowMenu = menu
         model.grid.onSortChange = sortState.map { binding in { binding.wrappedValue = $0 } }
         model.load(
             columns: columns,
@@ -282,7 +311,9 @@ internal struct StructureListGrid<ID: Hashable>: View {
             minimumWidths: minimumWidths,
             databaseType: databaseType,
             sortState: sortState?.wrappedValue,
-            checkboxColumns: checkboxColumns
+            checkboxColumns: checkboxColumns,
+            rowNumberCeiling: rowNumberCeiling,
+            marksEmptyText: marksEmptyText
         )
         model.syncSelection(selectedIDs)
     }

@@ -5,7 +5,7 @@
 
 import SwiftUI
 
-// The Structure view of a table tab: one item per kind of definition, then Triggers, DDL and, on ClickHouse, Parts,
+// The Structure view of a table tab: one item per kind of definition, then Triggers, Privileges, DDL and, on ClickHouse, Parts,
 // with the staged changes in the pending changes bar. It draws the session and hands it the window's state; loading,
 // staging and saving live in the session.
 struct TableStructureView: View {
@@ -104,6 +104,16 @@ struct TableStructureView: View {
                 failure: session.loadState.failure(.triggers),
                 onRetry: { session.retry(.triggers) },
                 canEdit: session.editor.context.editGate.allowsTriggerEditing
+            )
+        case .privileges:
+            StructurePrivilegesPane(
+                access: session.tableAccess,
+                databaseType: session.connection.type,
+                isLoading: !session.loadState.hasData(.privileges),
+                failure: session.loadState.failure(.privileges),
+                onRetry: { session.retry(.privileges) },
+                showInUsersAndRoles: session.offersUsersAndRoles ? { session.showInUsersAndRoles($0) } : nil,
+                selection: session.privilegeSelection
             )
         case .ddl:
             StructureDDLPane(

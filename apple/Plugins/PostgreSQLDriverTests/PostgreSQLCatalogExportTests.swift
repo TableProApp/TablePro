@@ -123,16 +123,19 @@ struct PostgreSQLCatalogExportTests {
     func schemaTableDDLMatchesEachTablesRead() async throws {
         let bulkColumns = PostgreSQLSchemaQueries.allTablesDDLColumnsQuery(schema: "app", capabilities: Self.modern)
         let bulkConstraints = PostgreSQLSchemaQueries.allTablesDDLConstraintsQuery(schema: "app", capabilities: Self.modern)
-        let tables: [(name: String, columns: [String], persistence: String, constraints: [String])] = [
-            ("orders", [#""id" integer NOT NULL"#, #""note" text"#], "p", [#"CONSTRAINT "orders_pkey" PRIMARY KEY ("id")"#]),
-            ("scratch", [#""v" jsonb"#], "u", []),
-            ("lines", [#""order_id" integer"#, #""qty" integer DEFAULT 1"#], "p",
+        let tables: [(name: String, columns: [String], persistence: String, options: String?, constraints: [String])] = [
+            ("orders", [#""id" integer NOT NULL"#, #""note" text"#], "p", "fillfactor='70'",
+             [#"CONSTRAINT "orders_pkey" PRIMARY KEY ("id")"#]),
+            ("scratch", [#""v" jsonb"#], "u", nil, []),
+            ("lines", [#""order_id" integer"#, #""qty" integer DEFAULT 1"#], "p", nil,
              [#"CONSTRAINT "lines_qty_check" CHECK (qty > 0)"#, #"CONSTRAINT "lines_u" UNIQUE (order_id)"#])
         ]
         let recorder = CatalogReadRecorder { statement in
             switch statement {
             case bulkColumns:
-                return tables.flatMap { table in table.columns.map { ([$0, table.persistence, table.name] as [String?]).cells } }
+                return tables.flatMap { table in
+                    table.columns.map { ([$0, table.persistence, table.options, table.name] as [String?]).cells }
+                }
             case bulkConstraints:
                 return tables.flatMap { table in table.constraints.map { ([$0, table.name] as [String?]).cells } }
             default:
@@ -144,7 +147,7 @@ struct PostgreSQLCatalogExportTests {
                     let shape = PostgreSQLTableDDL.shapeQuery(schema: "app", table: table.name, capabilities: Self.modern)
                     if statement == columns { return table.columns.map { ([$0, "r"] as [String?]).cells } }
                     if statement == constraints { return table.constraints.map { ([$0] as [String?]).cells } }
-                    if statement == shape { return [([table.persistence, nil, nil, nil] as [String?]).cells] }
+                    if statement == shape { return [([table.persistence, nil, nil, nil, table.options] as [String?]).cells] }
                 }
                 return []
             }
@@ -158,6 +161,7 @@ struct PostgreSQLCatalogExportTests {
             let alone = try await catalog.fetchTableDDL(table: table.name, schema: nil)
             #expect(bulk[table.name] == alone, "\(table.name)")
         }
+        #expect(bulk["orders"]?.hasSuffix("\n) WITH (fillfactor='70');") == true)
         #expect(bulk["scratch"]?.hasPrefix(#"CREATE UNLOGGED TABLE "app"."scratch""#) == true)
     }
 
