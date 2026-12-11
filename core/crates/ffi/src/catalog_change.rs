@@ -408,7 +408,8 @@ impl CatalogChange {
 }
 
 impl CatalogOperation {
-    fn plan(&self, dialect: &dyn SqlDialect) -> Result<DdlPlan, BuildDdlError> {
+    // `after_drop`: an earlier drop in the same write can take this object with it.
+    fn plan(&self, dialect: &dyn SqlDialect, after_drop: bool) -> Result<DdlPlan, BuildDdlError> {
         match self {
             Self::TruncateTable {
                 table,
@@ -425,7 +426,7 @@ impl CatalogOperation {
             }
             Self::DropTable { table, cascade } => {
                 let options = DropTableOptions {
-                    if_exists: false,
+                    if_exists: after_drop,
                     cascade: *cascade,
                 };
                 dialect
@@ -435,7 +436,7 @@ impl CatalogOperation {
             }
             Self::DropObject { object, table, cascade } => {
                 let options = DropTableOptions {
-                    if_exists: false,
+                    if_exists: after_drop,
                     cascade: *cascade,
                 };
                 ddl::plan_drop_object(dialect, (*object).into(), &table.clone().into(), options)
@@ -519,8 +520,22 @@ impl From<DroppableObjectTag> for DroppableObject {
     }
 }
 
+// A drop after another one says IF EXISTS: PostgreSQL drops a table's owned sequence with it, and CASCADE what depends
+// on the object, so a drop the person also held would otherwise fail the whole write.
 fn plan_all(operations: &[CatalogOperation], dialect: &dyn SqlDialect) -> Result<Vec<DdlPlan>, BuildDdlError> {
-    operations.iter().map(|operation| operation.plan(dialect)).collect()
+    let mut dropped = false;
+    operations
+        .iter()
+        .map(|operation| {
+            let drops = matches!(
+                operation,
+                CatalogOperation::DropTable { .. } | CatalogOperation::DropObject { .. }
+            );
+            let plan = operation.plan(dialect, dropped && drops);
+            dropped |= drops;
+            plan
+        })
+        .collect()
 }
 
 // One write wraps the plans only when they share how it is wrapped and what it does to foreign keys.

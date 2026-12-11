@@ -300,8 +300,10 @@ public sealed partial class WorkspaceView
                 return;
             }
 
-            _pending.ForgetDropped(target => target.Schema == schema
+            // Gone, so it ran: its tabs, filter and layout go as a landed drop's do.
+            var gone = _pending.ForgetDropped(target => target.Schema == schema
                 && !objects.Any(entry => entry.Name == target.Name && entry.Kind == target.Kind));
+            await FollowSavedAsync(session, gone).ConfigureAwait(true);
         }
     }
 }

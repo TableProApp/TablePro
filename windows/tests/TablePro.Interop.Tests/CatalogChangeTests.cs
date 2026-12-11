@@ -76,7 +76,7 @@ public sealed class CatalogChangeTests
         Assert.True(abilities.Drops(DroppableObject.View));
         Assert.False(abilities.Drops(DroppableObject.Sequence));
         Assert.Equal([empty, dropView, dropNotes], change.Operations);
-        Assert.Equal(["DELETE FROM \"people\"", "DROP VIEW \"named\"", "DROP TABLE \"notes\""], change.Statements);
+        Assert.Equal(["DELETE FROM \"people\"", "DROP VIEW \"named\"", "DROP TABLE IF EXISTS \"notes\""], change.Statements);
         Assert.Equal(SaveGate.Confirm, change.Gate);
         Assert.IsType<CatalogChangeOutcome.Done>(outcome);
         Assert.Equal("0", await CountAsync(database, "people"));

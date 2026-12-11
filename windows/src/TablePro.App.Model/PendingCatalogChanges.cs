@@ -115,13 +115,14 @@ public sealed class PendingCatalogChanges
     }
 
     // What a save that may have run in part leaves: the drops of objects the catalog no longer lists are done.
-    public void ForgetDropped(Func<PendingObject, bool> gone)
+    public IReadOnlyList<PendingLanded> ForgetDropped(Func<PendingObject, bool> gone)
     {
         ArgumentNullException.ThrowIfNull(gone);
-        if (_staged.RemoveAll(staged => Change(staged.Operation) == PendingObjectChange.Drop && gone(staged.Object)) > 0)
-        {
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
+        return ForgetLanded([
+            .. _staged
+                .Where(staged => Change(staged.Operation) == PendingObjectChange.Drop && gone(staged.Object))
+                .Select(staged => staged.Operation),
+        ]);
     }
 
     public void Clear()

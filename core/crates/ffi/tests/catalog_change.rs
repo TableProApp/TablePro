@@ -305,7 +305,11 @@ async fn changes_held_until_save_run_as_one_write_empties_first_then_views_then_
     assert_eq!(change.operations(), [empty_items, drop_view, drop_notes]);
     assert_eq!(
         change.statements(),
-        ["DELETE FROM \"items\"", "DROP VIEW \"named\"", "DROP TABLE \"notes\""]
+        [
+            "DELETE FROM \"items\"",
+            "DROP VIEW \"named\"",
+            "DROP TABLE IF EXISTS \"notes\""
+        ]
     );
     assert_eq!(change.gate(), SaveGate::Confirm);
     assert!(change.destructive());
@@ -345,6 +349,54 @@ async fn one_refused_change_held_until_save_leaves_every_other_one_undone() {
     assert!(matches!(outcome, CatalogChangeOutcome::Failed { .. }), "{outcome:?}");
     assert_eq!(count(&session, "books").await.as_deref(), Some("1"));
     assert_eq!(tables(&session).await, ["authors", "books"]);
+}
+
+#[tokio::test]
+async fn a_sequence_drops_after_the_table_that_uses_it_and_each_later_drop_tolerates_an_earlier_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path(), "app.duckdb", Some("duckdb")).await;
+    run(
+        &session,
+        "CREATE SEQUENCE ids; \
+         CREATE TABLE orders (id INTEGER DEFAULT nextval('ids'), total INTEGER); \
+         CREATE VIEW big AS SELECT id FROM orders WHERE total > 10",
+    )
+    .await;
+    let drop = |object, name: &str| CatalogOperation::DropObject {
+        object,
+        table: TableName {
+            schema: Some("main".to_owned()),
+            name: name.to_owned(),
+        },
+        cascade: false,
+    };
+    let orders = CatalogOperation::DropTable {
+        table: TableName {
+            schema: Some("main".to_owned()),
+            name: "orders".to_owned(),
+        },
+        cascade: false,
+    };
+
+    let change = session
+        .plan_catalog_changes(vec![
+            drop(DroppableObjectTag::Sequence, "ids"),
+            orders,
+            drop(DroppableObjectTag::View, "big"),
+        ])
+        .unwrap();
+    let outcome = change.run(true, None).await.unwrap();
+
+    assert_eq!(
+        change.statements(),
+        [
+            "DROP VIEW \"app\".\"main\".\"big\"",
+            "DROP TABLE IF EXISTS \"app\".\"main\".\"orders\"",
+            "DROP SEQUENCE IF EXISTS \"app\".\"main\".\"ids\"",
+        ]
+    );
+    assert_eq!(outcome, CatalogChangeOutcome::Done);
+    assert!(tables(&session).await.is_empty());
 }
 
 #[tokio::test]
