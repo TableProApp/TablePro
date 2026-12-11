@@ -105,6 +105,53 @@ fn a_default_truncate_writes_the_options_the_engine_takes() {
 }
 
 #[test]
+fn a_default_object_drop_names_the_object_by_its_keyword_and_refuses_what_the_engine_lacks() {
+    let name = TableRef::new(Some("app".to_owned()), "re\"cent");
+    let every = CatalogCapabilities {
+        drop_view: true,
+        drop_materialized_view: true,
+        drop_foreign_table: true,
+        drop_sequence: true,
+        drop_object_cascade: true,
+        ..CatalogCapabilities::default()
+    };
+    let cascade = DropTableOptions {
+        if_exists: false,
+        cascade: true,
+    };
+
+    let planned = DroppableObject::ALL.map(|object| {
+        ddl(every)
+            .plan_drop_object(object, &name, cascade)
+            .expect("a plan")
+            .sql()
+            .concat()
+    });
+
+    assert_eq!(
+        planned,
+        [
+            "DROP VIEW \"app\".\"re\"\"cent\" CASCADE",
+            "DROP MATERIALIZED VIEW \"app\".\"re\"\"cent\" CASCADE",
+            "DROP FOREIGN TABLE \"app\".\"re\"\"cent\" CASCADE",
+            "DROP SEQUENCE \"app\".\"re\"\"cent\" CASCADE",
+        ]
+    );
+    let views_only = CatalogCapabilities {
+        drop_view: true,
+        ..CatalogCapabilities::default()
+    };
+    assert_eq!(
+        ddl(views_only).plan_drop_object(DroppableObject::Sequence, &name, DropTableOptions::default()),
+        Err(BuildDdlError::Unsupported(DdlOperation::DropSequence))
+    );
+    assert_eq!(
+        ddl(views_only).plan_drop_object(DroppableObject::View, &name, cascade),
+        Err(BuildDdlError::Unsupported(DdlOperation::DropObjectCascade))
+    );
+}
+
+#[test]
 fn a_default_schema_plan_quotes_its_name_and_owner() {
     let draft = SchemaDraft {
         name: "sa\"les".to_owned(),

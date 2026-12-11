@@ -1,8 +1,8 @@
 use super::catalog_plans::{catalog_name, check_database_draft, named, refuse_drop_options, refuse_options};
 use super::{
     BuildDdlError, CatalogCapabilities, CatalogOption, ColumnCapabilities, ColumnDefinition, DatabaseDraft,
-    DdlCapabilities, DdlOperation, DdlPlan, DropDatabaseOptions, DropSchemaOptions, DropTableOptions, Permission,
-    ReferentialAction, SchemaDraft, TableChanges, TableDefinition, TableDraft, TruncateTableOptions,
+    DdlCapabilities, DdlOperation, DdlPlan, DropDatabaseOptions, DropSchemaOptions, DropTableOptions, DroppableObject,
+    Permission, ReferentialAction, SchemaDraft, TableChanges, TableDefinition, TableDraft, TruncateTableOptions,
 };
 use crate::dialect::SqlDialect;
 use crate::meta::{IndexInfo, TableRef};
@@ -74,6 +74,31 @@ pub trait DdlDialect: Send + Sync + std::fmt::Debug {
         Ok(DdlPlan::from_sql([format!(
             "DROP TABLE {if_exists}{}{cascade}",
             self.sql_dialect().qualify(table)
+        )]))
+    }
+
+    /// Drop a view, materialized view, foreign table or sequence, named by
+    /// its own keyword, which every engine with the object refuses for
+    /// another kind of the same name.
+    fn plan_drop_object(
+        &self,
+        object: DroppableObject,
+        name: &TableRef,
+        options: DropTableOptions,
+    ) -> Result<DdlPlan, BuildDdlError> {
+        let capabilities = self.catalog_capabilities();
+        if !capabilities.drops(object) {
+            return Err(BuildDdlError::Unsupported(object.operation()));
+        }
+        if options.cascade && !capabilities.drop_object_cascade {
+            return Err(BuildDdlError::Unsupported(DdlOperation::DropObjectCascade));
+        }
+        let if_exists = if options.if_exists { "IF EXISTS " } else { "" };
+        let cascade = if options.cascade { " CASCADE" } else { "" };
+        Ok(DdlPlan::from_sql([format!(
+            "DROP {} {if_exists}{}{cascade}",
+            object.keyword(),
+            self.sql_dialect().qualify(name)
         )]))
     }
 

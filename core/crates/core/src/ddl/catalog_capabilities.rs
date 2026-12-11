@@ -1,3 +1,5 @@
+use super::DroppableObject;
+
 /// What an engine does to a whole table, schema or database, beside
 /// changing a table's structure, so the sidebar offers only those.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -15,6 +17,13 @@ pub struct CatalogCapabilities {
     /// Server), or by the plan on SQLite, whose DELETE would run the
     /// other table's ON DELETE action.
     pub truncate_refused_when_referenced: bool,
+    pub drop_view: bool,
+    pub drop_materialized_view: bool,
+    pub drop_foreign_table: bool,
+    pub drop_sequence: bool,
+    /// Whether a view, foreign table or sequence can be dropped with the
+    /// objects that depend on it.
+    pub drop_object_cascade: bool,
     pub create_schema: bool,
     pub drop_schema: bool,
     /// Whether a schema can be dropped with everything in it. Where it
@@ -36,6 +45,17 @@ pub struct CatalogCapabilities {
     /// PostgreSQL cuts a longer one short with only a notice, so the
     /// object would not be the one the user named.
     pub name_limit: Option<NameLimit>,
+}
+
+impl CatalogCapabilities {
+    pub fn drops(&self, object: DroppableObject) -> bool {
+        match object {
+            DroppableObject::View => self.drop_view,
+            DroppableObject::MaterializedView => self.drop_materialized_view,
+            DroppableObject::ForeignTable => self.drop_foreign_table,
+            DroppableObject::Sequence => self.drop_sequence,
+        }
+    }
 }
 
 /// How long a name can be, in the unit the server counts.

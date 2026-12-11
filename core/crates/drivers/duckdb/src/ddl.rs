@@ -382,6 +382,8 @@ impl DdlDialect for DuckDbDialect {
     fn catalog_capabilities(&self) -> CatalogCapabilities {
         CatalogCapabilities {
             truncate_table: true,
+            drop_view: true,
+            drop_sequence: true,
             create_schema: true,
             drop_schema: true,
             drop_schema_cascade: true,

@@ -239,6 +239,8 @@ impl DdlDialect for MssqlDialect {
             truncate_table: true,
             // Even a key set to NOCHECK, and whatever rows the tables hold.
             truncate_refused_when_referenced: true,
+            drop_view: true,
+            drop_sequence: true,
             create_schema: true,
             drop_schema: true,
             schema_owner: true,
@@ -1596,5 +1598,23 @@ mod tests {
             assert!(dialect.parse_type(suggestion).is_ok(), "{suggestion}");
         }
         assert!(dialect.parse_type(dialect.default_column_type()).is_ok());
+    }
+
+    #[test]
+    fn a_view_and_a_sequence_drop_by_their_own_keyword() {
+        use tablepro_core::ddl::{DroppableObject, plan_drop_object};
+        let name = TableRef::new(Some("sales".to_owned()), "recent");
+        let plain = DropTableOptions::default();
+        let sql = |object| plan_drop_object(&dialect(), object, &name, plain).map(|plan| plan.sql().concat());
+
+        assert_eq!(sql(DroppableObject::View), Ok("DROP VIEW [sales].[recent]".to_owned()));
+        assert_eq!(
+            sql(DroppableObject::Sequence),
+            Ok("DROP SEQUENCE [sales].[recent]".to_owned())
+        );
+        assert_eq!(
+            sql(DroppableObject::MaterializedView),
+            Err(BuildDdlError::Unsupported(DdlOperation::DropMaterializedView))
+        );
     }
 }

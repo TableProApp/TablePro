@@ -3,7 +3,8 @@
 
 use tablepro_core::ddl::{
     self as catalog, BuildDdlError, DatabaseDraft, DdlOperation, DraftColumn, DraftType, DropDatabaseOptions,
-    DropSchemaOptions, RefusalReason, SchemaDraft, TableDraft, TruncateTableOptions, diff_table,
+    DropSchemaOptions, DropTableOptions, DroppableObject, RefusalReason, SchemaDraft, TableDraft, TruncateTableOptions,
+    diff_table,
 };
 use tablepro_core::meta::TableRef;
 use tablepro_core::{Connection, DriverError, Value};
@@ -502,5 +503,60 @@ async fn a_schema_is_made_and_dropped_with_what_it_holds() {
     let after = connection.list_schemas(call()).await.unwrap();
     assert!(!after.iter().any(|schema| schema.name == "sales"), "{after:?}");
     assert!(main.is_err(), "DuckDB dropped main");
+    connection.close().await.unwrap();
+}
+
+/// A view and a sequence drop by their own keyword, and DuckDB has no
+/// materialized view or foreign table to drop.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_view_and_a_sequence_drop_by_their_own_keyword() {
+    let file = TestFile::new();
+    let connection = file.open().await;
+    apply(
+        connection.as_ref(),
+        &[
+            "CREATE TABLE orders (id INTEGER)",
+            "CREATE VIEW recent AS SELECT id FROM orders",
+            "CREATE SEQUENCE numbers",
+        ],
+    )
+    .await
+    .unwrap();
+    let dialect = connection.dialect();
+    let drop = |object, name: &str| {
+        let target = TableRef::new(Some("main".to_owned()), name);
+        catalog::plan_drop_object(dialect.as_ref(), object, &target, DropTableOptions::default())
+            .unwrap()
+            .into_write_batch(target)
+    };
+
+    connection
+        .write_batch(&drop(DroppableObject::View, "recent"), call())
+        .await
+        .unwrap();
+    connection
+        .write_batch(&drop(DroppableObject::Sequence, "numbers"), call())
+        .await
+        .unwrap();
+
+    let left = query(
+        connection.as_ref(),
+        "SELECT (SELECT count(*) FROM duckdb_views() WHERE view_name = 'recent'), \
+         (SELECT count(*) FROM duckdb_sequences() WHERE sequence_name = 'numbers'), \
+         (SELECT count(*) FROM duckdb_tables() WHERE table_name = 'orders')",
+    )
+    .await;
+    assert_eq!(left.rows, vec![vec![Value::Int(0), Value::Int(0), Value::Int(1)]]);
+    for object in [DroppableObject::MaterializedView, DroppableObject::ForeignTable] {
+        assert_eq!(
+            catalog::plan_drop_object(
+                dialect.as_ref(),
+                object,
+                &TableRef::unqualified("recent"),
+                DropTableOptions::default()
+            ),
+            Err(BuildDdlError::Unsupported(object.operation()))
+        );
+    }
     connection.close().await.unwrap();
 }

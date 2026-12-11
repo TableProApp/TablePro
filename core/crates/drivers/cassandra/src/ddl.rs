@@ -174,6 +174,7 @@ impl DdlDialect for CqlDialect {
     fn catalog_capabilities(&self) -> CatalogCapabilities {
         CatalogCapabilities {
             truncate_table: true,
+            drop_materialized_view: true,
             create_database: true,
             drop_database: true,
             database_fields: DatabaseFields {
@@ -682,5 +683,22 @@ mod tests {
                 Err(BuildDdlError::Unsupported(DdlOperation::DropSchema))
             );
         }
+    }
+
+    #[test]
+    fn a_materialized_view_drops_by_its_keyword_and_nothing_else_does() {
+        use tablepro_core::ddl::{DropTableOptions, DroppableObject};
+        let name = TableRef::new(Some("shop".to_owned()), "by_day");
+        let plain = DropTableOptions::default();
+
+        assert_eq!(
+            catalog::plan_drop_object(&dialect(), DroppableObject::MaterializedView, &name, plain)
+                .map(|plan| plan.sql().concat()),
+            Ok("DROP MATERIALIZED VIEW \"shop\".\"by_day\"".to_owned())
+        );
+        assert_eq!(
+            catalog::plan_drop_object(&dialect(), DroppableObject::View, &name, plain),
+            Err(BuildDdlError::Unsupported(DdlOperation::DropView))
+        );
     }
 }

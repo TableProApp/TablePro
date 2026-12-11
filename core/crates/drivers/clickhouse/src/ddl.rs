@@ -2,9 +2,9 @@ use tablepro_core::column::ColumnType;
 use tablepro_core::ddl::ddl_sql::default_sql;
 use tablepro_core::ddl::{
     BuildDdlError, CatalogCapabilities, CatalogOption, ColumnCapabilities, ColumnDefinition, DatabaseDraft,
-    DdlCapabilities, DdlDialect, DdlPlan, DraftColumn, DropDatabaseOptions, Permission, RefusalReason, TableChanges,
-    TableDefinition, TableDraft, TruncateTableOptions, catalog_name, check_database_draft, named, refuse_drop_options,
-    refuse_options,
+    DdlCapabilities, DdlDialect, DdlOperation, DdlPlan, DraftColumn, DropDatabaseOptions, DropTableOptions,
+    DroppableObject, Permission, RefusalReason, TableChanges, TableDefinition, TableDraft, TruncateTableOptions,
+    catalog_name, check_database_draft, named, refuse_drop_options, refuse_options,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::TableRef;
@@ -204,6 +204,8 @@ impl DdlDialect for ClickHouseDialect {
     fn catalog_capabilities(&self) -> CatalogCapabilities {
         CatalogCapabilities {
             truncate_table: true,
+            drop_view: true,
+            drop_materialized_view: true,
             create_database: true,
             drop_database: true,
             on_cluster: true,
@@ -215,6 +217,27 @@ impl DdlDialect for ClickHouseDialect {
     /// half way. `default` is where a login lands when it names none.
     fn protects_database(&self, name: &str) -> bool {
         SYSTEM_DATABASES.contains(&name) || name == "default"
+    }
+
+    /// DROP VIEW drops either kind of view, a materialized one with the
+    /// table it writes into when it made that table itself.
+    fn plan_drop_object(
+        &self,
+        object: DroppableObject,
+        name: &TableRef,
+        options: DropTableOptions,
+    ) -> Result<DdlPlan, BuildDdlError> {
+        if !self.catalog_capabilities().drops(object) {
+            return Err(BuildDdlError::Unsupported(object.operation()));
+        }
+        if options.cascade {
+            return Err(BuildDdlError::Unsupported(DdlOperation::DropObjectCascade));
+        }
+        let if_exists = if options.if_exists { "IF EXISTS " } else { "" };
+        Ok(DdlPlan::from_sql([format!(
+            "DROP VIEW {if_exists}{}",
+            self.qualify(name)
+        )]))
     }
 
     fn plan_truncate_table(&self, table: &TableRef, options: &TruncateTableOptions) -> Result<DdlPlan, BuildDdlError> {
@@ -808,5 +831,32 @@ mod tests {
             assert_eq!(offered, plan.is_ok(), "{operation}: {plan:?}");
         }
         assert!(offered.truncate_table && offered.create_database && offered.drop_database);
+    }
+
+    #[test]
+    fn either_kind_of_view_drops_as_a_view() {
+        let name = TableRef::new(Some("shop".to_owned()), "recent");
+        let sql = |object| {
+            tablepro_core::ddl::plan_drop_object(&dialect(), object, &name, DropTableOptions::default())
+                .map(|plan| plan.sql().concat())
+        };
+
+        assert_eq!(sql(DroppableObject::View), Ok("DROP VIEW `shop`.`recent`".to_owned()));
+        assert_eq!(
+            sql(DroppableObject::MaterializedView),
+            Ok("DROP VIEW `shop`.`recent`".to_owned())
+        );
+        assert_eq!(
+            sql(DroppableObject::Sequence),
+            Err(BuildDdlError::Unsupported(DdlOperation::DropSequence))
+        );
+        let cascade = DropTableOptions {
+            if_exists: false,
+            cascade: true,
+        };
+        assert_eq!(
+            dialect().plan_drop_object(DroppableObject::View, &name, cascade),
+            Err(BuildDdlError::Unsupported(DdlOperation::DropObjectCascade))
+        );
     }
 }

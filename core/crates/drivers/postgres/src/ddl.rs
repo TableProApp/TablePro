@@ -226,6 +226,11 @@ impl DdlDialect for PgDialect {
             truncate_cascade: true,
             truncate_restart_identity: true,
             truncate_refused_when_referenced: false,
+            drop_view: true,
+            drop_materialized_view: true,
+            drop_foreign_table: true,
+            drop_sequence: true,
+            drop_object_cascade: true,
             create_schema: true,
             drop_schema: true,
             drop_schema_cascade: true,
@@ -1762,6 +1767,32 @@ mod tests {
                 locale: true,
                 ..DatabaseFields::default()
             }
+        );
+    }
+
+    #[test]
+    fn every_object_kind_drops_by_its_own_keyword_with_cascade() {
+        let name = TableRef::new(Some("public".to_owned()), "recent");
+        let cascade = DropTableOptions {
+            if_exists: false,
+            cascade: true,
+        };
+
+        let planned = tablepro_core::ddl::DroppableObject::ALL.map(|object| {
+            tablepro_core::ddl::plan_drop_object(&dialect(), object, &name, cascade)
+                .expect("a plan")
+                .sql()
+                .concat()
+        });
+
+        assert_eq!(
+            planned,
+            [
+                "DROP VIEW \"public\".\"recent\" CASCADE",
+                "DROP MATERIALIZED VIEW \"public\".\"recent\" CASCADE",
+                "DROP FOREIGN TABLE \"public\".\"recent\" CASCADE",
+                "DROP SEQUENCE \"public\".\"recent\" CASCADE",
+            ]
         );
     }
 }

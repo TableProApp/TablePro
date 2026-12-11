@@ -33,6 +33,7 @@ mod draft_problem;
 mod draft_table_options;
 mod draft_type;
 mod drop_table_options;
+mod droppable_object;
 mod generated_column;
 mod identity_seed;
 mod identity_style;
@@ -66,8 +67,8 @@ pub use build_ddl_error::BuildDdlError;
 pub use catalog_capabilities::{CatalogCapabilities, DatabaseFields, DatabaseNoun, NameLimit};
 pub use catalog_plans::{
     bare_word, catalog_capabilities, catalog_name, check_database_draft, named, plan_create_database,
-    plan_create_schema, plan_drop_database, plan_drop_schema, plan_truncate_table, protects_database, protects_schema,
-    refuse_drop_options, refuse_options,
+    plan_create_schema, plan_drop_database, plan_drop_object, plan_drop_schema, plan_truncate_table, protects_database,
+    protects_schema, refuse_drop_options, refuse_options,
 };
 pub use change_review::ChangeReview;
 pub use changed_attributes::ChangedAttributes;
@@ -96,6 +97,7 @@ pub use draft_problem::DraftProblem;
 pub use draft_table_options::DraftTableOptions;
 pub use draft_type::{DraftType, ResolvedType};
 pub use drop_table_options::DropTableOptions;
+pub use droppable_object::DroppableObject;
 pub use generated_column::{GeneratedColumn, GeneratedStorage};
 pub use identity_seed::IdentitySeed;
 pub use identity_style::IdentityStyle;

@@ -213,6 +213,7 @@ impl DdlDialect for SqliteDialect {
         CatalogCapabilities {
             truncate_table: true,
             truncate_refused_when_referenced: true,
+            drop_view: true,
             ..CatalogCapabilities::default()
         }
     }
