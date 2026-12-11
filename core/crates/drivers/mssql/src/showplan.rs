@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use tablepro_core::column::{ColumnKind, ColumnType, ReadForm, ResultColumn};
 use tablepro_core::plan::{ExplainPlanFormat, ExplainVariant};
 use tablepro_core::{
-    DriverError, ResultBatch, ResultEvent, ResultSink, SinkFlow, Truncation, UnsupportedFeature, Value,
+    ByteLimit, DriverError, ResultBatch, ResultEvent, ResultSink, SinkFlow, Truncation, UnsupportedFeature, Value,
 };
 
 pub(crate) const VARIANTS: &[ExplainVariant] = &[
@@ -100,10 +100,23 @@ pub(crate) struct PlanSet {
     pub(crate) rows: Vec<String>,
 }
 
-// What the planned batch sends, kept for the plan rather than shown.
+// What the planned batch sends, kept for the plan rather than shown. Only plan documents are kept, up to the run's
+// byte limit, the one that crosses it whole; the default keeps nothing. The rest is read and dropped, so the batch ends.
 #[derive(Debug, Default)]
 pub(crate) struct PlanCollector {
     pub(crate) sets: Vec<PlanSet>,
+    budget: u64,
+    kept: u64,
+}
+
+impl PlanCollector {
+    pub(crate) fn new(limit: ByteLimit) -> Self {
+        Self {
+            sets: Vec::new(),
+            budget: limit.get(),
+            kept: 0,
+        }
+    }
 }
 
 #[async_trait]
@@ -116,11 +129,17 @@ impl ResultSink for PlanCollector {
                 rows: Vec::new(),
             }),
             ResultEvent::Rows(batch) => {
-                if let Some(set) = self.sets.last_mut() {
-                    set.rows.extend(batch.rows().filter_map(|row| match row.first() {
-                        Some(Value::Text(text)) => Some(text.clone()),
-                        _ => None,
-                    }));
+                let Some(set) = self.sets.last_mut() else {
+                    return SinkFlow::Continue;
+                };
+                for row in batch.rows() {
+                    if let Some(Value::Text(text)) = row.first()
+                        && text.starts_with(DOCUMENT_START)
+                        && self.kept < self.budget
+                    {
+                        self.kept = self.kept.saturating_add(u64::try_from(text.len()).unwrap_or(u64::MAX));
+                        set.rows.push(text.clone());
+                    }
                 }
             }
             _ => {}
@@ -211,5 +230,31 @@ mod tests {
                 feature: UnsupportedFeature::QueryPlan
             })
         );
+    }
+
+    async fn collect(collector: &mut PlanCollector, texts: &[&str]) {
+        let column = ResultColumn::new(PLAN_COLUMN, ColumnType::untyped_text("ntext"));
+        let started = ResultEvent::ResultSetStarted {
+            columns: Arc::from([column]),
+        };
+        assert_eq!(collector.accept(started).await, SinkFlow::Continue);
+        let rows = texts.iter().map(|text| vec![Value::Text((*text).to_owned())]).collect();
+        let batch = ResultEvent::Rows(ResultBatch::with_rows(1, rows));
+        assert_eq!(collector.accept(batch).await, SinkFlow::Continue);
+    }
+
+    #[tokio::test]
+    async fn a_collector_keeps_only_plan_documents_up_to_the_byte_limit() {
+        let limit = ByteLimit::new(30).expect("a limit");
+        let mut collector = PlanCollector::new(limit);
+        collect(&mut collector, &["a row the statement read"]).await;
+        collect(&mut collector, &["<ShowPlanXML first one/>", "<ShowPlanXML second/>"]).await;
+        collect(&mut collector, &["<ShowPlanXML past the limit/>"]).await;
+        let mut discard = PlanCollector::default();
+        collect(&mut discard, &["<ShowPlanXML/>"]).await;
+
+        let kept: Vec<usize> = collector.sets.iter().map(|set| set.rows.len()).collect();
+        assert_eq!(kept, [0, 2, 0], "the document that crosses the limit is kept whole");
+        assert!(discard.sets.iter().all(|set| set.rows.is_empty()));
     }
 }

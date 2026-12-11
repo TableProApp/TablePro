@@ -1,14 +1,46 @@
 //! The driver's plans: SHOWPLAN_XML only plans the statement, STATISTICS XML runs it, and either leaves the session
 //! running what it is sent next.
 
+use std::time::Duration;
+
 use tablepro_core::plan::{self, ExplainVariant};
 use tablepro_core::{
-    DatabaseDriver, DriverError, EditorSession, RunEnd, RunOptions, UnsupportedFeature, UserSql, Value,
+    DatabaseDriver, DriverError, EditorSession, EditorSessionState, RunEnd, RunOptions, UnsupportedFeature, UserSql,
+    Value,
 };
 use tablepro_driver_mssql::MssqlDriver;
 use tokio_util::sync::CancellationToken;
 
 use crate::support::{Events, connect, run_ok, scalar, session, setup, start};
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_cancelled_plan_ends_cancelled_and_the_session_runs_unplanned_again() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let session = session(connection.as_ref()).await;
+    let cancel = CancellationToken::new();
+    let stopping = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        stopping.cancel();
+    });
+
+    let summary = session
+        .explain_plan(
+            variant("actual"),
+            UserSql::new("WAITFOR DELAY '00:01:00'"),
+            RunOptions::new(cancel),
+            Box::new(Events::default()),
+        )
+        .await
+        .expect("the plan ended");
+
+    assert_eq!(summary.end, RunEnd::Cancelled);
+    assert_eq!(session.state(), EditorSessionState::Ready);
+    let after = run_ok(session.as_ref(), "SELECT 41 + 1").await.rows();
+    assert_eq!(after, vec![vec![Value::Int(42)]], "STATISTICS XML went off");
+}
 
 fn variant(id: &str) -> &'static ExplainVariant {
     MssqlDriver

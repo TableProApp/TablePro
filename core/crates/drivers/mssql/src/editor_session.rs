@@ -171,28 +171,30 @@ impl Shared {
         let request = StopRequest::new();
         self.set_current(Some(request.clone()));
 
-        let mut collector = PlanCollector::default();
+        let mut collector = PlanCollector::new(options.byte_limit);
         let work = Work::Plan {
             on: showplan.on(),
             sql: sql.as_str(),
         };
         let supervised = self.supervise(link, &request, work, &options, &mut collector).await;
-        let settled = match supervised {
+        // The plan keeps its own end, as `run_held` does; only the connection pays for a setting left on.
+        let (end, transaction_state, keep) = match supervised {
             Some(Ok(outcome)) if outcome.reusable => match self.turn_off(link, showplan).await {
-                true => Some(outcome.end),
-                false => None,
+                true => {
+                    let follow = may_change_database(sql.as_str(), SqlGrammar::MsSql);
+                    let (state, keep) = self.state_after_run(link, follow).await;
+                    (Ok(outcome.end), state, keep)
+                }
+                false => (Ok(outcome.end), TransactionState::Unknown, false),
             },
-            _ => None,
-        };
-        let (end, transaction_state, keep) = match settled {
-            Some(end) => {
-                let follow = may_change_database(sql.as_str(), SqlGrammar::MsSql);
-                let (state, keep) = self.state_after_run(link, follow).await;
-                (Ok(end), state, keep)
-            }
+            Some(Ok(outcome)) => (Ok(outcome.end), TransactionState::Unknown, false),
+            Some(Err(error)) => (Err(error), TransactionState::Unknown, false),
             None => (
-                Err(DriverError::ConnectionLost {
-                    during: LossPhase::Statement,
+                Ok(match request.reason() {
+                    Some(StopReason::DeadlineElapsed) => RunEnd::TimedOut {
+                        server_cancelled: false,
+                    },
+                    _ => RunEnd::Cancelled,
                 }),
                 TransactionState::Unknown,
                 false,
