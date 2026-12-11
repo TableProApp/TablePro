@@ -2211,6 +2211,54 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -3706,6 +3754,116 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_clone_highlightrulestore(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_free_highlightrulestore(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_constructor_highlightrulestore_open(RustBuffer @path,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_highlightrulestore_forget_schema(ulong @ptr,RustBuffer @scope,RustBuffer @schema,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_highlightrulestore_forget_scopes(ulong @ptr,RustBuffer @prefix,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     sbyte uniffi_tablepro_ffi_fn_method_highlightrulestore_is_protected(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_highlightrulestore_keep_tables(ulong @ptr,RustBuffer @scope,RustBuffer @schema,RustBuffer @tables,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_highlightrulestore_rules(ulong @ptr,RustBuffer @scope,RustBuffer @schema,RustBuffer @table,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_highlightrulestore_schemas(ulong @ptr,RustBuffer @scope,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_highlightrulestore_set_rules(ulong @ptr,RustBuffer @scope,RustBuffer @schema,RustBuffer @table,RustBuffer @rules,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_clone_queryhistorystore(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -4751,6 +4909,149 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_clone_gridfind(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_free_gridfind(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_gridfind_count(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_gridfind_first_from(ulong @ptr,ulong @row,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_gridfind_get(ulong @ptr,ulong @index,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_gridfind_in_rows(ulong @ptr,ulong @first,ulong @count,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_gridfind_index_of(ulong @ptr,ulong @row,uint @column,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     sbyte uniffi_tablepro_ffi_fn_method_gridfind_is_cut(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_clone_gridhighlighter(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_free_gridhighlighter(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     sbyte uniffi_tablepro_ffi_fn_method_gridhighlighter_is_empty(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_gridhighlighter_rows(ulong @ptr,ulong @first,ulong @count,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_gridhighlighter_set_overlay(ulong @ptr,RustBuffer @overlay,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_clone_resultset(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -4806,7 +5107,29 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_method_resultset_find(ulong @ptr,RustBuffer @query,RustBuffer @columns,RustBuffer @overlay,RustBuffer @cancel
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_method_resultset_copy(ulong @ptr,RustBuffer @rows,RustBuffer @columns,RustBuffer @format,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_resultset_highlighter(ulong @ptr,RustBuffer @rules,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -8029,6 +8352,28 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     sbyte uniffi_tablepro_ffi_fn_func_highlight_rule_is_valid(RustBuffer @rule,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_highlight_rule_new(RustBuffer @column,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_func_history_pane_filter_default(RustBuffer @connectionId,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -9174,6 +9519,28 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_connection_field_names_destination(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_highlight_rule_is_valid(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_highlight_rule_new(
     );
 
     #if NET8_0_OR_GREATER
@@ -10603,6 +10970,83 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_highlightrulestore_forget_schema(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_highlightrulestore_forget_scopes(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_highlightrulestore_is_protected(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_highlightrulestore_keep_tables(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_highlightrulestore_rules(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_highlightrulestore_schemas(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_highlightrulestore_set_rules(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_queryhistorystore_clear(
     );
 
@@ -11483,6 +11927,105 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_gridfind_count(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_gridfind_first_from(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_gridfind_get(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_gridfind_in_rows(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_gridfind_index_of(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_gridfind_is_cut(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_gridhighlighter_is_empty(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_gridhighlighter_rows(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_gridhighlighter_set_overlay(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_resultset_share_masking(
     );
 
@@ -11516,7 +12059,29 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_resultset_find(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_resultset_copy(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_resultset_highlighter(
     );
 
     #if NET8_0_OR_GREATER
@@ -14024,6 +14589,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_constructor_highlightrulestore_open(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_constructor_hostresultbuilder_new(
     );
 
@@ -14663,6 +15239,18 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_connection_field_names_destination();
             if (checksum != 12102) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_connection_field_names_destination` checksum `12102`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_highlight_rule_is_valid();
+            if (checksum != 56688) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_highlight_rule_is_valid` checksum `56688`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_highlight_rule_new();
+            if (checksum != 21646) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_highlight_rule_new` checksum `21646`, library returned `{checksum}`");
             }
         }
         {
@@ -15440,6 +16028,48 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_highlightrulestore_forget_schema();
+            if (checksum != 63778) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_highlightrulestore_forget_schema` checksum `63778`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_highlightrulestore_forget_scopes();
+            if (checksum != 13814) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_highlightrulestore_forget_scopes` checksum `13814`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_highlightrulestore_is_protected();
+            if (checksum != 57653) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_highlightrulestore_is_protected` checksum `57653`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_highlightrulestore_keep_tables();
+            if (checksum != 53556) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_highlightrulestore_keep_tables` checksum `53556`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_highlightrulestore_rules();
+            if (checksum != 62704) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_highlightrulestore_rules` checksum `62704`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_highlightrulestore_schemas();
+            if (checksum != 53026) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_highlightrulestore_schemas` checksum `53026`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_highlightrulestore_set_rules();
+            if (checksum != 13165) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_highlightrulestore_set_rules` checksum `13165`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_queryhistorystore_clear();
             if (checksum != 34195) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_queryhistorystore_clear` checksum `34195`, library returned `{checksum}`");
@@ -15920,6 +16550,60 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_gridfind_count();
+            if (checksum != 50983) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_gridfind_count` checksum `50983`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_gridfind_first_from();
+            if (checksum != 2095) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_gridfind_first_from` checksum `2095`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_gridfind_get();
+            if (checksum != 29859) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_gridfind_get` checksum `29859`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_gridfind_in_rows();
+            if (checksum != 12973) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_gridfind_in_rows` checksum `12973`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_gridfind_index_of();
+            if (checksum != 3919) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_gridfind_index_of` checksum `3919`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_gridfind_is_cut();
+            if (checksum != 26355) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_gridfind_is_cut` checksum `26355`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_gridhighlighter_is_empty();
+            if (checksum != 58114) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_gridhighlighter_is_empty` checksum `58114`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_gridhighlighter_rows();
+            if (checksum != 37857) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_gridhighlighter_rows` checksum `37857`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_gridhighlighter_set_overlay();
+            if (checksum != 43503) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_gridhighlighter_set_overlay` checksum `43503`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_resultset_share_masking();
             if (checksum != 22678) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_resultset_share_masking` checksum `22678`, library returned `{checksum}`");
@@ -15938,9 +16622,21 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_resultset_find();
+            if (checksum != 46866) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_resultset_find` checksum `46866`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_resultset_copy();
             if (checksum != 23042) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_resultset_copy` checksum `23042`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_resultset_highlighter();
+            if (checksum != 53793) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_resultset_highlighter` checksum `53793`, library returned `{checksum}`");
             }
         }
         {
@@ -17303,6 +17999,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_constructor_exportprogress_new();
             if (checksum != 63262) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_constructor_exportprogress_new` checksum `63262`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_constructor_highlightrulestore_open();
+            if (checksum != 20615) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_constructor_highlightrulestore_open` checksum `20615`, library returned `{checksum}`");
             }
         }
         {
@@ -23677,6 +24379,534 @@ class FfiConverterTypeForeignImportReview: FfiConverter<ForeignImportReview, ulo
 
 
 
+internal interface IGridFind {
+    ulong Count();
+    ulong? FirstFrom(ulong @row);
+    FoundCell? Get(ulong @index);
+    FoundCell[] InRows(ulong @first, ulong @count);
+    ulong? IndexOf(ulong @row, uint @column);
+    bool IsCut();
+}
+internal class GridFind : IGridFind, IDisposable {
+    protected ulong pointer;
+    private int _wasDestroyed = 0;
+    private long _callCounter = 1;
+
+    public GridFind(ulong pointer) {
+        this.pointer = pointer;
+    }
+
+    ~GridFind() {
+        Destroy();
+    }
+
+    protected void FreeRustArcPtr() {
+        _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            _UniFFILib.uniffi_tablepro_ffi_fn_free_gridfind(this.pointer, ref status);
+        });
+    }
+
+    protected ulong CloneRustArcPtr() {
+        return _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_clone_gridfind(this.pointer, ref status);
+        });
+    }
+
+    public void Destroy()
+    {
+        // Only allow a single call to this method.
+        if (Interlocked.CompareExchange(ref _wasDestroyed, 1, 0) == 0)
+        {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (Interlocked.Decrement(ref _callCounter) == 0)
+            {
+                FreeRustArcPtr();
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        Destroy();
+        GC.SuppressFinalize(this); // Suppress finalization to avoid unnecessary GC overhead.
+    }
+
+    private void IncrementCallCounter() 
+    {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        long count;
+        do
+        {
+            count = Interlocked.Read(ref _callCounter);
+            if (count == 0L) throw new System.ObjectDisposedException(String.Format("'{0}' object has already been destroyed", this.GetType().Name));
+            if (count == long.MaxValue) throw new System.OverflowException(String.Format("'{0}' call counter would overflow", this.GetType().Name));
+
+        } while (Interlocked.CompareExchange(ref _callCounter, count + 1, count) != count);
+    }
+
+    private void DecrementCallCounter() 
+    {
+        // This decrement always matches the increment we performed above.
+        if (Interlocked.Decrement(ref _callCounter) == 0) {
+            FreeRustArcPtr();
+        }
+    }
+
+    internal void CallWithPointer(Action<ulong> action)
+    {
+        IncrementCallCounter();
+        try {
+            action(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    internal T CallWithPointer<T>(Func<ulong, T> func)
+    {   
+        IncrementCallCounter();
+        try {
+            return func(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    
+    public ulong Count() {
+        return CallWithPointer(thisPtr => FfiConverterUInt64.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_gridfind_count(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public ulong? FirstFrom(ulong @row) {
+        return CallWithPointer(thisPtr => FfiConverterOptionalUInt64.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_gridfind_first_from(thisPtr, FfiConverterUInt64.INSTANCE.Lower(@row), ref _status)
+)));
+    }
+    
+    
+    public FoundCell? Get(ulong @index) {
+        return CallWithPointer(thisPtr => FfiConverterOptionalTypeFoundCell.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_gridfind_get(thisPtr, FfiConverterUInt64.INSTANCE.Lower(@index), ref _status)
+)));
+    }
+    
+    
+    public FoundCell[] InRows(ulong @first, ulong @count) {
+        return CallWithPointer(thisPtr => FfiConverterSequenceTypeFoundCell.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_gridfind_in_rows(thisPtr, FfiConverterUInt64.INSTANCE.Lower(@first), FfiConverterUInt64.INSTANCE.Lower(@count), ref _status)
+)));
+    }
+    
+    
+    public ulong? IndexOf(ulong @row, uint @column) {
+        return CallWithPointer(thisPtr => FfiConverterOptionalUInt64.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_gridfind_index_of(thisPtr, FfiConverterUInt64.INSTANCE.Lower(@row), FfiConverterUInt32.INSTANCE.Lower(@column), ref _status)
+)));
+    }
+    
+    
+    public bool IsCut() {
+        return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_gridfind_is_cut(thisPtr,  ref _status)
+)));
+    }
+    
+    
+
+    
+}
+class FfiConverterTypeGridFind: FfiConverter<GridFind, ulong> {
+    public static FfiConverterTypeGridFind INSTANCE = new FfiConverterTypeGridFind();
+
+
+    public override ulong Lower(GridFind value) {
+        return value.CallWithPointer(thisPtr => thisPtr);
+    }
+
+    public override GridFind Lift(ulong value) {
+        return new GridFind(value);
+    }
+
+    public override GridFind Read(BigEndianStream stream) {
+        return Lift(stream.ReadULong());
+    }
+
+    public override int AllocationSize(GridFind value) {
+        return 8;
+    }
+
+    public override void Write(GridFind value, BigEndianStream stream) {
+        stream.WriteULong(Lower(value));
+    }
+}
+
+
+
+internal interface IGridHighlighter {
+    bool IsEmpty();
+    RowTint[] Rows(ulong @first, ulong @count);
+    void SetOverlay(GridOverlay @overlay);
+}
+internal class GridHighlighter : IGridHighlighter, IDisposable {
+    protected ulong pointer;
+    private int _wasDestroyed = 0;
+    private long _callCounter = 1;
+
+    public GridHighlighter(ulong pointer) {
+        this.pointer = pointer;
+    }
+
+    ~GridHighlighter() {
+        Destroy();
+    }
+
+    protected void FreeRustArcPtr() {
+        _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            _UniFFILib.uniffi_tablepro_ffi_fn_free_gridhighlighter(this.pointer, ref status);
+        });
+    }
+
+    protected ulong CloneRustArcPtr() {
+        return _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_clone_gridhighlighter(this.pointer, ref status);
+        });
+    }
+
+    public void Destroy()
+    {
+        // Only allow a single call to this method.
+        if (Interlocked.CompareExchange(ref _wasDestroyed, 1, 0) == 0)
+        {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (Interlocked.Decrement(ref _callCounter) == 0)
+            {
+                FreeRustArcPtr();
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        Destroy();
+        GC.SuppressFinalize(this); // Suppress finalization to avoid unnecessary GC overhead.
+    }
+
+    private void IncrementCallCounter() 
+    {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        long count;
+        do
+        {
+            count = Interlocked.Read(ref _callCounter);
+            if (count == 0L) throw new System.ObjectDisposedException(String.Format("'{0}' object has already been destroyed", this.GetType().Name));
+            if (count == long.MaxValue) throw new System.OverflowException(String.Format("'{0}' call counter would overflow", this.GetType().Name));
+
+        } while (Interlocked.CompareExchange(ref _callCounter, count + 1, count) != count);
+    }
+
+    private void DecrementCallCounter() 
+    {
+        // This decrement always matches the increment we performed above.
+        if (Interlocked.Decrement(ref _callCounter) == 0) {
+            FreeRustArcPtr();
+        }
+    }
+
+    internal void CallWithPointer(Action<ulong> action)
+    {
+        IncrementCallCounter();
+        try {
+            action(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    internal T CallWithPointer<T>(Func<ulong, T> func)
+    {   
+        IncrementCallCounter();
+        try {
+            return func(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    
+    public bool IsEmpty() {
+        return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_gridhighlighter_is_empty(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public RowTint[] Rows(ulong @first, ulong @count) {
+        return CallWithPointer(thisPtr => FfiConverterSequenceTypeRowTint.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_gridhighlighter_rows(thisPtr, FfiConverterUInt64.INSTANCE.Lower(@first), FfiConverterUInt64.INSTANCE.Lower(@count), ref _status)
+)));
+    }
+    
+    
+    public void SetOverlay(GridOverlay @overlay) {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_gridhighlighter_set_overlay(thisPtr, FfiConverterTypeGridOverlay.INSTANCE.Lower(@overlay), ref _status)
+));
+    }
+    
+    
+    
+
+    
+}
+class FfiConverterTypeGridHighlighter: FfiConverter<GridHighlighter, ulong> {
+    public static FfiConverterTypeGridHighlighter INSTANCE = new FfiConverterTypeGridHighlighter();
+
+
+    public override ulong Lower(GridHighlighter value) {
+        return value.CallWithPointer(thisPtr => thisPtr);
+    }
+
+    public override GridHighlighter Lift(ulong value) {
+        return new GridHighlighter(value);
+    }
+
+    public override GridHighlighter Read(BigEndianStream stream) {
+        return Lift(stream.ReadULong());
+    }
+
+    public override int AllocationSize(GridHighlighter value) {
+        return 8;
+    }
+
+    public override void Write(GridHighlighter value, BigEndianStream stream) {
+        stream.WriteULong(Lower(value));
+    }
+}
+
+
+
+internal interface IHighlightRuleStore {
+    /// <exception cref="CoreException"></exception>
+    void ForgetSchema(string @scope, string? @schema);
+    /// <exception cref="CoreException"></exception>
+    void ForgetScopes(string @prefix);
+    bool IsProtected();
+    /// <exception cref="CoreException"></exception>
+    void KeepTables(string @scope, string? @schema, string[] @tables);
+    HighlightRuleRecord[] Rules(string @scope, string? @schema, string @table);
+    string?[] Schemas(string @scope);
+    /// <exception cref="CoreException"></exception>
+    void SetRules(string @scope, string? @schema, string @table, HighlightRuleRecord[] @rules);
+}
+internal class HighlightRuleStore : IHighlightRuleStore, IDisposable {
+    protected ulong pointer;
+    private int _wasDestroyed = 0;
+    private long _callCounter = 1;
+
+    public HighlightRuleStore(ulong pointer) {
+        this.pointer = pointer;
+    }
+
+    ~HighlightRuleStore() {
+        Destroy();
+    }
+
+    protected void FreeRustArcPtr() {
+        _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            _UniFFILib.uniffi_tablepro_ffi_fn_free_highlightrulestore(this.pointer, ref status);
+        });
+    }
+
+    protected ulong CloneRustArcPtr() {
+        return _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_clone_highlightrulestore(this.pointer, ref status);
+        });
+    }
+
+    public void Destroy()
+    {
+        // Only allow a single call to this method.
+        if (Interlocked.CompareExchange(ref _wasDestroyed, 1, 0) == 0)
+        {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (Interlocked.Decrement(ref _callCounter) == 0)
+            {
+                FreeRustArcPtr();
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        Destroy();
+        GC.SuppressFinalize(this); // Suppress finalization to avoid unnecessary GC overhead.
+    }
+
+    private void IncrementCallCounter() 
+    {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        long count;
+        do
+        {
+            count = Interlocked.Read(ref _callCounter);
+            if (count == 0L) throw new System.ObjectDisposedException(String.Format("'{0}' object has already been destroyed", this.GetType().Name));
+            if (count == long.MaxValue) throw new System.OverflowException(String.Format("'{0}' call counter would overflow", this.GetType().Name));
+
+        } while (Interlocked.CompareExchange(ref _callCounter, count + 1, count) != count);
+    }
+
+    private void DecrementCallCounter() 
+    {
+        // This decrement always matches the increment we performed above.
+        if (Interlocked.Decrement(ref _callCounter) == 0) {
+            FreeRustArcPtr();
+        }
+    }
+
+    internal void CallWithPointer(Action<ulong> action)
+    {
+        IncrementCallCounter();
+        try {
+            action(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    internal T CallWithPointer<T>(Func<ulong, T> func)
+    {   
+        IncrementCallCounter();
+        try {
+            return func(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    
+    /// <exception cref="CoreException"></exception>
+    public void ForgetSchema(string @scope, string? @schema) {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_highlightrulestore_forget_schema(thisPtr, FfiConverterString.INSTANCE.Lower(@scope), FfiConverterOptionalString.INSTANCE.Lower(@schema), ref _status)
+));
+    }
+    
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public void ForgetScopes(string @prefix) {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_highlightrulestore_forget_scopes(thisPtr, FfiConverterString.INSTANCE.Lower(@prefix), ref _status)
+));
+    }
+    
+    
+    
+    public bool IsProtected() {
+        return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_highlightrulestore_is_protected(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public void KeepTables(string @scope, string? @schema, string[] @tables) {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_highlightrulestore_keep_tables(thisPtr, FfiConverterString.INSTANCE.Lower(@scope), FfiConverterOptionalString.INSTANCE.Lower(@schema), FfiConverterSequenceString.INSTANCE.Lower(@tables), ref _status)
+));
+    }
+    
+    
+    
+    public HighlightRuleRecord[] Rules(string @scope, string? @schema, string @table) {
+        return CallWithPointer(thisPtr => FfiConverterSequenceTypeHighlightRuleRecord.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_highlightrulestore_rules(thisPtr, FfiConverterString.INSTANCE.Lower(@scope), FfiConverterOptionalString.INSTANCE.Lower(@schema), FfiConverterString.INSTANCE.Lower(@table), ref _status)
+)));
+    }
+    
+    
+    public string?[] Schemas(string @scope) {
+        return CallWithPointer(thisPtr => FfiConverterSequenceOptionalString.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_highlightrulestore_schemas(thisPtr, FfiConverterString.INSTANCE.Lower(@scope), ref _status)
+)));
+    }
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public void SetRules(string @scope, string? @schema, string @table, HighlightRuleRecord[] @rules) {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_highlightrulestore_set_rules(thisPtr, FfiConverterString.INSTANCE.Lower(@scope), FfiConverterOptionalString.INSTANCE.Lower(@schema), FfiConverterString.INSTANCE.Lower(@table), FfiConverterSequenceTypeHighlightRuleRecord.INSTANCE.Lower(@rules), ref _status)
+));
+    }
+    
+    
+    
+
+    
+    public static HighlightRuleStore Open(string @path) {
+        return new HighlightRuleStore(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_constructor_highlightrulestore_open(FfiConverterString.INSTANCE.Lower(@path), ref _status)
+));
+    }
+    
+    
+}
+class FfiConverterTypeHighlightRuleStore: FfiConverter<HighlightRuleStore, ulong> {
+    public static FfiConverterTypeHighlightRuleStore INSTANCE = new FfiConverterTypeHighlightRuleStore();
+
+
+    public override ulong Lower(HighlightRuleStore value) {
+        return value.CallWithPointer(thisPtr => thisPtr);
+    }
+
+    public override HighlightRuleStore Lift(ulong value) {
+        return new HighlightRuleStore(value);
+    }
+
+    public override HighlightRuleStore Read(BigEndianStream stream) {
+        return Lift(stream.ReadULong());
+    }
+
+    public override int AllocationSize(HighlightRuleStore value) {
+        return 8;
+    }
+
+    public override void Write(HighlightRuleStore value, BigEndianStream stream) {
+        stream.WriteULong(Lower(value));
+    }
+}
+
+
+
 internal interface IHostResultBuilder {
     ulong Append(HostCell[][] @rows);
     void Finish(ulong? @totalRows, bool @cut);
@@ -25734,12 +26964,15 @@ internal interface IResultSet {
     Task<ResultSet> SharePreview(uint @visibleColumns, uint @maxRows, ShareColumnChoice[] @columns);
     /// <exception cref="CoreException"></exception>
     Task<ShareSummary> ShareSummary(uint @visibleColumns, uint @maxRows, ShareColumnChoice[] @columns);
+    /// <exception cref="CoreException"></exception>
+    Task<GridFind> Find(string @query, uint[] @columns, GridOverlay @overlay, CancelToken? @cancel);
     /// <summary>
     /// Copy `rows` under `columns` (result-column indices, in the order the
     /// grid shows them) in a dialect-free format.
     /// </summary>
     /// <exception cref="CoreException"></exception>
     GridCopy Copy(ulong[] @rows, uint[] @columns, GridCopyFormat @format);
+    GridHighlighter Highlighter(HighlightRuleRecord[] @rules);
     /// <exception cref="CoreException"></exception>
     CellBytes? CellBytes(ulong @row, uint @column, ulong @maxBytes);
     /// <exception cref="CoreException"></exception>
@@ -25931,6 +27164,28 @@ internal class ResultSet : IResultSet, IDisposable {
     );
     }
     
+    /// <exception cref="CoreException"></exception>
+    public async Task<GridFind> Find(string @query, uint[] @columns, GridOverlay @overlay, CancelToken? @cancel) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_resultset_find(thisPtr, FfiConverterString.INSTANCE.Lower(@query), FfiConverterSequenceUInt32.INSTANCE.Lower(@columns), FfiConverterTypeGridOverlay.INSTANCE.Lower(@overlay), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_u64(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_u64(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_u64(future),
+        // Lift
+        (result) => FfiConverterTypeGridFind.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
     /// <summary>
     /// Copy `rows` under `columns` (result-column indices, in the order the
     /// grid shows them) in a dialect-free format.
@@ -25940,6 +27195,14 @@ internal class ResultSet : IResultSet, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterTypeGridCopy.INSTANCE.Lift(
     _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_resultset_copy(thisPtr, FfiConverterSequenceUInt64.INSTANCE.Lower(@rows), FfiConverterSequenceUInt32.INSTANCE.Lower(@columns), FfiConverterTypeGridCopyFormat.INSTANCE.Lower(@format), ref _status)
+)));
+    }
+    
+    
+    public GridHighlighter Highlighter(HighlightRuleRecord[] @rules) {
+        return CallWithPointer(thisPtr => FfiConverterTypeGridHighlighter.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_resultset_highlighter(thisPtr, FfiConverterSequenceTypeHighlightRuleRecord.INSTANCE.Lower(@rules), ref _status)
 )));
     }
     
@@ -31011,6 +32274,36 @@ class FfiConverterTypeCellTextHead: FfiConverterRustBuffer<CellTextHead> {
 
 
 
+internal record CellTint (
+    uint Column, 
+    HighlightColorTag Color
+) {
+}
+
+class FfiConverterTypeCellTint: FfiConverterRustBuffer<CellTint> {
+    public static FfiConverterTypeCellTint INSTANCE = new FfiConverterTypeCellTint();
+
+    public override CellTint Read(BigEndianStream stream) {
+        return new CellTint(
+            Column: FfiConverterUInt32.INSTANCE.Read(stream),
+            Color: FfiConverterTypeHighlightColorTag.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(CellTint value) {
+        return 0
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Column)
+            + FfiConverterTypeHighlightColorTag.INSTANCE.AllocationSize(value.Color);
+    }
+
+    public override void Write(CellTint value, BigEndianStream stream) {
+            FfiConverterUInt32.INSTANCE.Write(value.Column, stream);
+            FfiConverterTypeHighlightColorTag.INSTANCE.Write(value.Color, stream);
+    }
+}
+
+
+
 internal record ChangeSummaryInfo (
     ulong Inserted, 
     ulong Updated, 
@@ -33986,6 +35279,36 @@ class FfiConverterTypeFormattedSql: FfiConverterRustBuffer<FormattedSql> {
 
 
 
+internal record FoundCell (
+    ulong Row, 
+    uint Column
+) {
+}
+
+class FfiConverterTypeFoundCell: FfiConverterRustBuffer<FoundCell> {
+    public static FfiConverterTypeFoundCell INSTANCE = new FfiConverterTypeFoundCell();
+
+    public override FoundCell Read(BigEndianStream stream) {
+        return new FoundCell(
+            Row: FfiConverterUInt64.INSTANCE.Read(stream),
+            Column: FfiConverterUInt32.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(FoundCell value) {
+        return 0
+            + FfiConverterUInt64.INSTANCE.AllocationSize(value.Row)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Column);
+    }
+
+    public override void Write(FoundCell value, BigEndianStream stream) {
+            FfiConverterUInt64.INSTANCE.Write(value.Row, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.Column, stream);
+    }
+}
+
+
+
 /// <summary>
 /// A rendered copy for the clipboard: the text, the cells a paste reads back,
 /// the type to offer beside plain text, and the row and skip counts.
@@ -34187,6 +35510,64 @@ class FfiConverterTypeHeldRestartInfo: FfiConverterRustBuffer<HeldRestartInfo> {
             FfiConverterString.INSTANCE.Write(value.Signer, stream);
             FfiConverterString.INSTANCE.Write(value.SignerIk, stream);
             FfiConverterTypeFingerprintInfo.INSTANCE.Write(value.Words, stream);
+    }
+}
+
+
+
+internal record HighlightRuleRecord (
+    string Id, 
+    bool Enabled, 
+    string Column, 
+    uint ColumnOccurrence, 
+    FilterOpTag Op, 
+    FilterValueArg? Value, 
+    bool CaseSensitive, 
+    HighlightColorTag Color, 
+    HighlightTargetTag Target
+) {
+}
+
+class FfiConverterTypeHighlightRuleRecord: FfiConverterRustBuffer<HighlightRuleRecord> {
+    public static FfiConverterTypeHighlightRuleRecord INSTANCE = new FfiConverterTypeHighlightRuleRecord();
+
+    public override HighlightRuleRecord Read(BigEndianStream stream) {
+        return new HighlightRuleRecord(
+            Id: FfiConverterString.INSTANCE.Read(stream),
+            Enabled: FfiConverterBoolean.INSTANCE.Read(stream),
+            Column: FfiConverterString.INSTANCE.Read(stream),
+            ColumnOccurrence: FfiConverterUInt32.INSTANCE.Read(stream),
+            Op: FfiConverterTypeFilterOpTag.INSTANCE.Read(stream),
+            Value: FfiConverterOptionalTypeFilterValueArg.INSTANCE.Read(stream),
+            CaseSensitive: FfiConverterBoolean.INSTANCE.Read(stream),
+            Color: FfiConverterTypeHighlightColorTag.INSTANCE.Read(stream),
+            Target: FfiConverterTypeHighlightTargetTag.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(HighlightRuleRecord value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Id)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Enabled)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Column)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.ColumnOccurrence)
+            + FfiConverterTypeFilterOpTag.INSTANCE.AllocationSize(value.Op)
+            + FfiConverterOptionalTypeFilterValueArg.INSTANCE.AllocationSize(value.Value)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.CaseSensitive)
+            + FfiConverterTypeHighlightColorTag.INSTANCE.AllocationSize(value.Color)
+            + FfiConverterTypeHighlightTargetTag.INSTANCE.AllocationSize(value.Target);
+    }
+
+    public override void Write(HighlightRuleRecord value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Id, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Enabled, stream);
+            FfiConverterString.INSTANCE.Write(value.Column, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.ColumnOccurrence, stream);
+            FfiConverterTypeFilterOpTag.INSTANCE.Write(value.Op, stream);
+            FfiConverterOptionalTypeFilterValueArg.INSTANCE.Write(value.Value, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.CaseSensitive, stream);
+            FfiConverterTypeHighlightColorTag.INSTANCE.Write(value.Color, stream);
+            FfiConverterTypeHighlightTargetTag.INSTANCE.Write(value.Target, stream);
     }
 }
 
@@ -37250,6 +38631,40 @@ class FfiConverterTypeRowReferences: FfiConverterRustBuffer<RowReferences> {
     public override void Write(RowReferences value, BigEndianStream stream) {
             FfiConverterSequenceTypeRowReferenceChoice.INSTANCE.Write(value.Referenced, stream);
             FfiConverterSequenceTypeRowReferenceChoice.INSTANCE.Write(value.Referencing, stream);
+    }
+}
+
+
+
+internal record RowTint (
+    ulong Row, 
+    HighlightColorTag? Color, 
+    CellTint[] Cells
+) {
+}
+
+class FfiConverterTypeRowTint: FfiConverterRustBuffer<RowTint> {
+    public static FfiConverterTypeRowTint INSTANCE = new FfiConverterTypeRowTint();
+
+    public override RowTint Read(BigEndianStream stream) {
+        return new RowTint(
+            Row: FfiConverterUInt64.INSTANCE.Read(stream),
+            Color: FfiConverterOptionalTypeHighlightColorTag.INSTANCE.Read(stream),
+            Cells: FfiConverterSequenceTypeCellTint.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(RowTint value) {
+        return 0
+            + FfiConverterUInt64.INSTANCE.AllocationSize(value.Row)
+            + FfiConverterOptionalTypeHighlightColorTag.INSTANCE.AllocationSize(value.Color)
+            + FfiConverterSequenceTypeCellTint.INSTANCE.AllocationSize(value.Cells);
+    }
+
+    public override void Write(RowTint value, BigEndianStream stream) {
+            FfiConverterUInt64.INSTANCE.Write(value.Row, stream);
+            FfiConverterOptionalTypeHighlightColorTag.INSTANCE.Write(value.Color, stream);
+            FfiConverterSequenceTypeCellTint.INSTANCE.Write(value.Cells, stream);
     }
 }
 
@@ -45679,6 +47094,93 @@ class FfiConverterTypeHeldReasonTag : FfiConverterRustBuffer<HeldReasonTag>{
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeHeldReasonTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum HighlightColorTag: int {
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Blue,
+    Purple,
+    Gray
+}
+
+class FfiConverterTypeHighlightColorTag: FfiConverterRustBuffer<HighlightColorTag> {
+    public static FfiConverterTypeHighlightColorTag INSTANCE = new FfiConverterTypeHighlightColorTag();
+
+    public override HighlightColorTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return HighlightColorTag.Red;
+            case 2: return HighlightColorTag.Orange;
+            case 3: return HighlightColorTag.Yellow;
+            case 4: return HighlightColorTag.Green;
+            case 5: return HighlightColorTag.Blue;
+            case 6: return HighlightColorTag.Purple;
+            case 7: return HighlightColorTag.Gray;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeHighlightColorTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(HighlightColorTag value) {
+        return 4;
+    }
+
+    public override void Write(HighlightColorTag value, BigEndianStream stream) {
+        switch (value) {
+            case HighlightColorTag.Red: stream.WriteInt(1); break;
+            case HighlightColorTag.Orange: stream.WriteInt(2); break;
+            case HighlightColorTag.Yellow: stream.WriteInt(3); break;
+            case HighlightColorTag.Green: stream.WriteInt(4); break;
+            case HighlightColorTag.Blue: stream.WriteInt(5); break;
+            case HighlightColorTag.Purple: stream.WriteInt(6); break;
+            case HighlightColorTag.Gray: stream.WriteInt(7); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeHighlightColorTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum HighlightTargetTag: int {
+    Row,
+    Cell
+}
+
+class FfiConverterTypeHighlightTargetTag: FfiConverterRustBuffer<HighlightTargetTag> {
+    public static FfiConverterTypeHighlightTargetTag INSTANCE = new FfiConverterTypeHighlightTargetTag();
+
+    public override HighlightTargetTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return HighlightTargetTag.Row;
+            case 2: return HighlightTargetTag.Cell;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeHighlightTargetTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(HighlightTargetTag value) {
+        return 4;
+    }
+
+    public override void Write(HighlightTargetTag value, BigEndianStream stream) {
+        switch (value) {
+            case HighlightTargetTag.Row: stream.WriteInt(1); break;
+            case HighlightTargetTag.Cell: stream.WriteInt(2); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeHighlightTargetTag.Write()", value));
         }
     }
 }
@@ -57279,6 +58781,37 @@ class FfiConverterOptionalTypeExistingConnectionInfo: FfiConverterRustBuffer<Exi
 
 
 
+class FfiConverterOptionalTypeFoundCell: FfiConverterRustBuffer<FoundCell?> {
+    public static FfiConverterOptionalTypeFoundCell INSTANCE = new FfiConverterOptionalTypeFoundCell();
+
+    public override FoundCell? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeFoundCell.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(FoundCell? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeFoundCell.INSTANCE.AllocationSize((FoundCell)value);
+        }
+    }
+
+    public override void Write(FoundCell? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeFoundCell.INSTANCE.Write((FoundCell)value, stream);
+        }
+    }
+}
+
+
+
+
 class FfiConverterOptionalTypeHeldRestartInfo: FfiConverterRustBuffer<HeldRestartInfo?> {
     public static FfiConverterOptionalTypeHeldRestartInfo INSTANCE = new FfiConverterOptionalTypeHeldRestartInfo();
 
@@ -58419,6 +59952,37 @@ class FfiConverterOptionalTypeFilterValueArg: FfiConverterRustBuffer<FilterValue
         } else {
             stream.WriteByte(1);
             FfiConverterTypeFilterValueArg.INSTANCE.Write((FilterValueArg)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeHighlightColorTag: FfiConverterRustBuffer<HighlightColorTag?> {
+    public static FfiConverterOptionalTypeHighlightColorTag INSTANCE = new FfiConverterOptionalTypeHighlightColorTag();
+
+    public override HighlightColorTag? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeHighlightColorTag.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(HighlightColorTag? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeHighlightColorTag.INSTANCE.AllocationSize((HighlightColorTag)value);
+        }
+    }
+
+    public override void Write(HighlightColorTag? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeHighlightColorTag.INSTANCE.Write((HighlightColorTag)value, stream);
         }
     }
 }
@@ -59963,6 +61527,52 @@ class FfiConverterSequenceTypeCalendarDay: FfiConverterRustBuffer<CalendarDay[]>
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeCalendarDay.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeCellTint: FfiConverterRustBuffer<CellTint[]> {
+    public static FfiConverterSequenceTypeCellTint INSTANCE = new FfiConverterSequenceTypeCellTint();
+
+    public override CellTint[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new CellTint[length];
+        var readFn = FfiConverterTypeCellTint.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(CellTint[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeCellTint.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(CellTint[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeCellTint.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }
@@ -61534,6 +63144,52 @@ class FfiConverterSequenceTypeForeignSourceInfo: FfiConverterRustBuffer<ForeignS
 
 
 
+class FfiConverterSequenceTypeFoundCell: FfiConverterRustBuffer<FoundCell[]> {
+    public static FfiConverterSequenceTypeFoundCell INSTANCE = new FfiConverterSequenceTypeFoundCell();
+
+    public override FoundCell[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new FoundCell[length];
+        var readFn = FfiConverterTypeFoundCell.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(FoundCell[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeFoundCell.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(FoundCell[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeFoundCell.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
 class FfiConverterSequenceTypeGroupRecord: FfiConverterRustBuffer<GroupRecord[]> {
     public static FfiConverterSequenceTypeGroupRecord INSTANCE = new FfiConverterSequenceTypeGroupRecord();
 
@@ -61619,6 +63275,52 @@ class FfiConverterSequenceTypeHeldRecordInfo: FfiConverterRustBuffer<HeldRecordI
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeHeldRecordInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeHighlightRuleRecord: FfiConverterRustBuffer<HighlightRuleRecord[]> {
+    public static FfiConverterSequenceTypeHighlightRuleRecord INSTANCE = new FfiConverterSequenceTypeHighlightRuleRecord();
+
+    public override HighlightRuleRecord[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new HighlightRuleRecord[length];
+        var readFn = FfiConverterTypeHighlightRuleRecord.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(HighlightRuleRecord[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeHighlightRuleRecord.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(HighlightRuleRecord[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeHighlightRuleRecord.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }
@@ -63229,6 +64931,52 @@ class FfiConverterSequenceTypeRowReferenceChoice: FfiConverterRustBuffer<RowRefe
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeRowReferenceChoice.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeRowTint: FfiConverterRustBuffer<RowTint[]> {
+    public static FfiConverterSequenceTypeRowTint INSTANCE = new FfiConverterSequenceTypeRowTint();
+
+    public override RowTint[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new RowTint[length];
+        var readFn = FfiConverterTypeRowTint.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(RowTint[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeRowTint.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(RowTint[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeRowTint.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }
@@ -66272,6 +68020,52 @@ class FfiConverterSequenceOptionalUInt32: FfiConverterRustBuffer<uint?[]> {
 
 
 
+class FfiConverterSequenceOptionalString: FfiConverterRustBuffer<string?[]> {
+    public static FfiConverterSequenceOptionalString INSTANCE = new FfiConverterSequenceOptionalString();
+
+    public override string?[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new string?[length];
+        var readFn = FfiConverterOptionalString.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(string?[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterOptionalString.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(string?[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterOptionalString.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
 class FfiConverterSequenceSequenceString: FfiConverterRustBuffer<string[][]> {
     public static FfiConverterSequenceSequenceString INSTANCE = new FfiConverterSequenceSequenceString();
 
@@ -66814,6 +68608,22 @@ internal static class CoreMethods {
         return FfiConverterBoolean.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_connection_field_names_destination(FfiConverterString.INSTANCE.Lower(@key), ref _status)
+));
+    }
+
+
+    public static bool HighlightRuleIsValid(HighlightRuleRecord @rule) {
+        return FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_highlight_rule_is_valid(FfiConverterTypeHighlightRuleRecord.INSTANCE.Lower(@rule), ref _status)
+));
+    }
+
+
+    public static HighlightRuleRecord HighlightRuleNew(string @column) {
+        return FfiConverterTypeHighlightRuleRecord.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_highlight_rule_new(FfiConverterString.INSTANCE.Lower(@column), ref _status)
 ));
     }
 

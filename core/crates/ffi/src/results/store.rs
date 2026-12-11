@@ -379,6 +379,13 @@ impl ResultStore {
 }
 
 impl ResultStore {
+    // The chunks held now, for a walk over every row. A chunk others hold is never written again, so the walk needs no
+    // lock and an append never waits on it.
+    pub(super) fn held_chunks(&self) -> (Vec<Arc<Chunk>>, usize) {
+        let state = self.resident();
+        (state.chunks.clone(), state.columns.len())
+    }
+
     // The rows held now, in a column's order; rows that arrive later follow them as they came. The lock is held only
     // to take the chunks, so an append never waits on a sort; `None` for a column the set does not have.
     pub(crate) fn row_order(

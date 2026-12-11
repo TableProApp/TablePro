@@ -135,6 +135,7 @@ mod tests {
     use tablepro_core::filter::{FilterOp, FilterValue};
 
     use super::*;
+    use crate::services::grid::HighlightCss;
     use crate::services::tracker_edit::TrackerEdit;
     use crate::test_support::drain_main_context;
     use crate::ui::data_grid::GridCell;
