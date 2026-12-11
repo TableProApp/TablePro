@@ -33,7 +33,7 @@ use crate::ui_model::ChangeSummaryInfo;
 mod copy;
 mod paste;
 
-pub use paste::{PasteRead, PasteSource, PastedRows};
+pub use paste::{PasteRead, PasteSource, PastedRows, paste_byte_limit};
 
 // Tells one editor's pasted rows from another's.
 static NEXT_EDITOR: AtomicU64 = AtomicU64::new(1);

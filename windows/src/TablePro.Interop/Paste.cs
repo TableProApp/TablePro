@@ -5,9 +5,14 @@ namespace TablePro.Interop;
 // What a paste reads: the cells a grid copy offered beside its text (GridCopy.CellsFormat), else the text.
 public abstract record PasteSource
 {
+    private static long? _byteLimit;
+
     private PasteSource()
     {
     }
+
+    // The most a paste reads, in UTF-8 bytes; a host stops reading another program's clipboard there.
+    public static long ByteLimit => _byteLimit ??= Mapping.Count(Native.CoreMethods.PasteByteLimit());
 
     public sealed record Cells(string Json) : PasteSource;
 

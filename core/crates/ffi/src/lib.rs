@@ -185,7 +185,7 @@ pub use results::{
 pub use row_edits::{
     CellEdit, EditColumnInfo, EditLock, EditStart, GridOverlay, OverlayCell, OverlayRow, PasteRead, PasteSource,
     PastedRows, PendingCell, PendingKind, PendingSummary, PlannedStatement, RowSaveOutcome, SaveGate, SavePreview,
-    TableEditor,
+    TableEditor, paste_byte_limit,
 };
 pub use run::{QueryRun, RunEvent, RunListener, RunOutcome, TransactionStateTag, TruncationTag};
 pub use safe_mode_gate::RunGate;

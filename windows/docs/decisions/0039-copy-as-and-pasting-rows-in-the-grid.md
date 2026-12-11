@@ -34,7 +34,7 @@ The grid's menu and Edit had one Copy, the selection as Excel's TSV. The core re
 
 ## Consequences
 
-- `DataGridView` raises `PasteRequested`, `UndoRequested` and `RedoRequested`, and takes `CopyCells` from its host; `GridClipboard` sets and reads the two formats.
+- `DataGridView` raises `PasteRequested`, `UndoRequested` and `RedoRequested`, and takes `CopyCells` from its host; `GridClipboard` sets and reads the two formats, reading another program's clipboard only up to `PasteSource.ByteLimit` (64 MiB of UTF-8) before it holds more.
 - A grid with no core rows, as Structure's lists, copies with headers but has no Copy as or Paste.
 
 ## Alternatives considered

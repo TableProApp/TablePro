@@ -99,9 +99,15 @@ internal sealed class GridRowsClipboard
         _pasting = true;
         try
         {
-            if (await GridClipboard.TryGetAsync().ConfigureAwait(true) is not { } source)
+            var read = await GridClipboard.TryGetAsync().ConfigureAwait(true);
+            if (read is not { Kind: GridPasteKind.Read, Source: { } source })
             {
-                _status(Strings.Get("PasteNoRows"));
+                _status(Strings.Get(read.Kind switch
+                {
+                    GridPasteKind.TooLarge => "PasteTooLarge",
+                    GridPasteKind.Failed => "PasteFailed",
+                    _ => "PasteNoRows",
+                }));
                 return;
             }
 

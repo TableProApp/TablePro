@@ -89,6 +89,7 @@ public sealed class GridClipboardTests
         var draft = editor.Overlay(page.Rows).Drafts.Single();
 
         Assert.Equal("application/x-tablepro-cells+json", GridCopy.CellsFormat);
+        Assert.Equal(64L * 1024 * 1024, PasteSource.ByteLimit);
         Assert.Equal(new PendingCell(PendingKind.Value, "Ada"), draft[1]);
         Assert.Equal(PendingKind.Null, draft[2].Kind);
     }

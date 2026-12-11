@@ -4,13 +4,19 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tablepro_core::column::ColumnInfo;
 use tablepro_core::edits::TrackerEdit;
 use tablepro_core::import::{
-    ImportError, PASTE_CONFIRM_ROWS, PasteRead as CoreRead, PasteSource as CoreSource, PastedRows as CoreRows,
-    read_paste,
+    ImportError, MAX_CSV_FILE_BYTES, PASTE_CONFIRM_ROWS, PasteRead as CoreRead, PasteSource as CoreSource,
+    PastedRows as CoreRows, read_paste,
 };
 
 use super::{Layout, PendingSummary, TableEditor};
 use crate::error::CoreError;
 use crate::import::CsvRowFault;
+
+// The most a paste reads, in UTF-8 bytes: an app reading another program's clipboard stops here, before it holds more.
+#[uniffi::export]
+pub fn paste_byte_limit() -> u64 {
+    MAX_CSV_FILE_BYTES as u64
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum PasteSource {

@@ -12,7 +12,7 @@ use secrecy::SecretString;
 use tablepro_ffi::{
     CellEdit, Core, DatabaseSession, FileOpenRequest, GridCopyFormat, HostConfig, HostSecretError, HostSecrets,
     PasteRead, PasteSource, PastedRows, ProfileKindTag, ResultSet, RunListener, RunOutcome, RunSettings,
-    SecretDeletionTag, SecretItemTag, SecretKindTag, TableEditor, TableName, grid_cells_format,
+    SecretDeletionTag, SecretItemTag, SecretKindTag, TableEditor, TableName, grid_cells_format, paste_byte_limit,
 };
 
 struct NoSecrets;
@@ -265,6 +265,7 @@ async fn copied_cells_paste_back_by_column_name_with_null_kept() {
     session.close().await.unwrap();
 
     assert_eq!(grid_cells_format(), "application/x-tablepro-cells+json");
+    assert_eq!(paste_byte_limit(), 64 * 1024 * 1024);
     assert!(new_row.text.contains("\"name\":\"Linus\""), "{}", new_row.text);
     assert!(new_row.text.contains("\"age\":null"), "{}", new_row.text);
 }

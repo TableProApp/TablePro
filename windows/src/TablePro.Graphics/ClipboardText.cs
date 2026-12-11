@@ -5,6 +5,25 @@ using Windows.Storage.Streams;
 
 namespace TablePro.Graphics;
 
+internal enum ClipboardReadKind
+{
+    Data,
+    Text,
+    Empty,
+    TooLarge,
+    Failed,
+}
+
+// What a paste found on the clipboard: the app's own format's data, else the text, or why there is neither.
+internal sealed record ClipboardRead(ClipboardReadKind Kind, string? Value = null)
+{
+    public static ClipboardRead Empty { get; } = new(ClipboardReadKind.Empty);
+
+    public static ClipboardRead TooLarge { get; } = new(ClipboardReadKind.TooLarge);
+
+    public static ClipboardRead Failed { get; } = new(ClipboardReadKind.Failed);
+}
+
 // A program holding the clipboard open makes each call throw CLIPBRD_E_CANT_OPEN for a moment, so it is tried again.
 internal static class ClipboardText
 {
@@ -43,15 +62,15 @@ internal static class ClipboardText
         return true;
     }
 
-    // The data of format where the clipboard holds it, else its text; both null when it holds neither, or the clipboard
-    // or the program that put them there does not answer.
-    public static async Task<(string? Data, string? Text)> TryGetAsync(string format)
+    // The data of format where the clipboard holds it, else its text, each refused past maxBytes of UTF-8 before more is
+    // held: any program can put anything there. Failed when the clipboard or the program that filled it does not answer.
+    public static async Task<ClipboardRead> TryGetAsync(string format, long maxBytes)
     {
         ArgumentNullException.ThrowIfNull(format);
         DataPackageView? content = null;
         if (!Retry(() => content = Clipboard.GetContent()) || content is null)
         {
-            return (null, null);
+            return ClipboardRead.Failed;
         }
 
         try
@@ -61,23 +80,62 @@ internal static class ClipboardText
                 switch (await content.GetDataAsync(format))
                 {
                     case string data:
-                        return (data, null);
+                        return Bounded(data, maxBytes) ?? new ClipboardRead(ClipboardReadKind.Data, data);
                     case IRandomAccessStream stream:
-                        using (var reader = new StreamReader(stream.AsStreamForRead(), Encoding.UTF8))
-                        {
-                            return (await reader.ReadToEndAsync().ConfigureAwait(true), null);
-                        }
-
+                        return await ReadAsync(stream, maxBytes).ConfigureAwait(true);
                     default:
                         break;
                 }
             }
 
-            return (null, content.Contains(StandardDataFormats.Text) ? await content.GetTextAsync() : null);
+            if (!content.Contains(StandardDataFormats.Text))
+            {
+                return ClipboardRead.Empty;
+            }
+
+            var text = await content.GetTextAsync();
+            return Bounded(text, maxBytes) ?? new ClipboardRead(ClipboardReadKind.Text, text);
         }
         catch (COMException)
         {
-            return (null, null);
+            return ClipboardRead.Failed;
+        }
+        catch (IOException)
+        {
+            return ClipboardRead.Failed;
+        }
+    }
+
+    // A UTF-16 unit is at least one byte of UTF-8, so a string longer than the bound is past it.
+    private static ClipboardRead? Bounded(string text, long maxBytes) =>
+        text.Length > maxBytes || Encoding.UTF8.GetByteCount(text) > maxBytes ? ClipboardRead.TooLarge : null;
+
+    private static async Task<ClipboardRead> ReadAsync(IRandomAccessStream stream, long maxBytes)
+    {
+        using (stream)
+        {
+            if (stream.Size > (ulong)maxBytes)
+            {
+                return ClipboardRead.TooLarge;
+            }
+
+            using var input = stream.AsStreamForRead();
+            using var bytes = new MemoryStream();
+            var chunk = new byte[81_920];
+            int read;
+            while ((read = await input.ReadAsync(chunk).ConfigureAwait(true)) > 0)
+            {
+                if (bytes.Length + read > maxBytes)
+                {
+                    return ClipboardRead.TooLarge;
+                }
+
+                bytes.Write(chunk, 0, read);
+            }
+
+            return new ClipboardRead(
+                ClipboardReadKind.Data,
+                Encoding.UTF8.GetString(bytes.GetBuffer(), 0, checked((int)bytes.Length)));
         }
     }
 

@@ -2009,6 +2009,9 @@ New fingerprint: {2}</value>
   <data name="PasteNoRows" xml:space="preserve">
     <value>The clipboard has no rows to paste.</value>
   </data>
+  <data name="PasteFailed" xml:space="preserve">
+    <value>Couldn't read the clipboard. Paste again.</value>
+  </data>
   <data name="PasteTooLarge" xml:space="preserve">
     <value>The clipboard holds too much to paste. Import CSV takes large amounts of data.</value>
   </data>
