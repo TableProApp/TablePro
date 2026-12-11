@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use tablepro_core::column::{ColumnInfo, ResultColumn};
 use tablepro_core::edit::CellInput;
-use tablepro_core::edits::RowKey;
+use tablepro_core::edits::{RowKey, RowState};
 use tablepro_core::grid::copy::{CopyRequest, InClauseRows, InsertCopy, InsertRow};
 use tablepro_core::value::Value;
 
@@ -65,7 +65,10 @@ impl TableEditor {
             .zip(keys)
             .map(|(&place, key)| {
                 if place < data_rows {
-                    let pending = key.map_or_else(Vec::new, |key| tracker.pending_values(&key, width));
+                    // A row marked for delete shows what was read, as the overlay draws it; its edits wait for an undo.
+                    let pending = key
+                        .filter(|key| tracker.row_state(key) != RowState::PendingDelete)
+                        .map_or_else(Vec::new, |key| tracker.pending_values(&key, width));
                     return Ok(Shown::Data { row: place, pending });
                 }
                 let missing = || CoreError::failed("ffi.out_of_range", format!("no row {place}"));

@@ -163,6 +163,23 @@ async fn a_copy_takes_pending_edits_and_new_rows_as_the_grid_shows_them() {
 }
 
 #[tokio::test]
+async fn a_row_marked_for_delete_copies_what_was_read_as_the_grid_shows_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path()).await;
+    let editor = session.table_editor(people(), false, None).await.unwrap();
+    let shown = page(&session).await;
+    editor.set_cell(shown.clone(), 0, 1, text("Ada Lovelace")).unwrap();
+    editor.delete_rows(shown.clone(), vec![0]).unwrap();
+
+    let copy = editor
+        .copy(shown.clone(), vec![0], vec![1], GridCopyFormat::Tsv)
+        .unwrap();
+    session.close().await.unwrap();
+
+    assert_eq!(copy.text, "Ada\n");
+}
+
+#[tokio::test]
 async fn an_insert_copy_leaves_out_what_the_server_fills_in_a_new_row() {
     let dir = tempfile::tempdir().unwrap();
     let (_core, session) = open(dir.path()).await;
