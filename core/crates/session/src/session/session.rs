@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use tablepro_core::credentials::CredentialInteraction;
 use tablepro_core::dialect::SqlDialect;
+use tablepro_core::dump::SqlTransfer;
 use tablepro_core::meta::{ObjectInfo, ObjectScope, SchemaInfo};
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::{
@@ -180,6 +181,14 @@ impl Session {
             true => SafeModeLevel::ReadOnly,
             false => *self.safe_mode.lock().unwrap_or_else(PoisonError::into_inner),
         }
+    }
+
+    /// What Export Database and Import SQL File may do on the connection
+    /// now, at the session's Safe Mode level.
+    pub fn sql_transfer(&self) -> SqlTransfer {
+        let level = self.safe_mode();
+        self.current_dialect()
+            .map_or_else(SqlTransfer::default, |dialect| SqlTransfer::of(dialect.dump(), level))
     }
 
     /// Move to `level` on the connection as it is. False when `level` is

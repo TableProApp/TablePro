@@ -2,18 +2,20 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use tablepro_core::EditorSessionOptions;
+use tablepro_core::WriteGate;
+use tablepro_core::dump::SqlTransfer;
 use tablepro_core::import::{
-    SqlImportEnd, SqlImportErrorPolicy, SqlImportFailure, SqlImportFault, SqlImportOptions, SqlImportReport,
-    TransactionOutcome, run_sql_import,
+    SqlFileError, SqlImportEnd, SqlImportErrorPolicy, SqlImportFailure, SqlImportFault, SqlImportOptions,
+    SqlImportReport, TransactionOutcome, run_sql_import,
 };
-use tablepro_core::sql_syntax::script::RefusedUnit;
+use tablepro_core::sql_syntax::script::{RefusedUnit, ScriptReadError};
 
 use crate::cancel_token::{CancelToken, token};
 use crate::error::{BoxedErrorInfo, CoreError};
 use crate::export::blocking;
+use crate::row_edits::SaveGate;
 use crate::runtime::on_runtime;
-use crate::session::DatabaseSession;
+use crate::session::{DatabaseSession, editor_in};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum SqlImportErrorPolicyTag {
@@ -85,10 +87,16 @@ pub enum SqlImportEndTag {
     // A statement failed and the import stopped there.
     Stopped,
     Cancelled,
-    // The file could not be read; `code` is the read error's.
-    FileError { code: String, message: String },
+    // The file could not be read; `code` is the read error's, `line` the line it stopped at where the error names one.
+    FileError {
+        code: String,
+        message: String,
+        line: Option<u64>,
+    },
     // The editor session itself failed, as on a lost connection.
-    SessionError { error: BoxedErrorInfo },
+    SessionError {
+        error: BoxedErrorInfo,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
@@ -135,14 +143,46 @@ pub struct SqlImportReportRecord {
     pub elapsed_ms: u64,
 }
 
+// What Export Database and Import SQL File may do on the connection now. `import` is None where the engine has no dump,
+// so no SQL file to run, and Refuse where the connection or its Safe Mode is read-only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct SqlTransferInfo {
+    pub dumps: bool,
+    pub import: Option<SaveGate>,
+    // The engine's DDL rolls back, so a file can run as one transaction.
+    pub one_transaction: bool,
+}
+
+impl From<SqlTransfer> for SqlTransferInfo {
+    fn from(transfer: SqlTransfer) -> Self {
+        Self {
+            dumps: transfer.dumps,
+            import: transfer.import.map(|gate| match gate {
+                WriteGate::Run => SaveGate::Run,
+                WriteGate::Confirm => SaveGate::Confirm,
+                WriteGate::Refuse => SaveGate::Refuse,
+            }),
+            one_transaction: transfer.one_transaction,
+        }
+    }
+}
+
 #[uniffi::export]
 impl DatabaseSession {
-    // Run a SQL file on an editor session of the import's own, a statement at a time, as the engine's own client
-    // would. The file is read on a blocking thread a piece at a time and never held whole.
+    // At the session's Safe Mode level now; nothing while there is no connection to ask.
+    pub fn sql_transfer(&self) -> SqlTransferInfo {
+        self.session().sql_transfer().into()
+    }
+
+    // Run a SQL file on an editor session of the import's own in `database`, a statement at a time, as the engine's
+    // own client would. The file is read on a blocking thread a piece at a time and never held whole. `confirmed` says
+    // the user answered the question Safe Mode asks before a write.
     pub async fn import_sql_file(
         &self,
         path: String,
         options: SqlImportOptionsArg,
+        database: Option<String>,
+        confirmed: bool,
         progress: Option<Arc<SqlImportProgress>>,
         cancel: Option<Arc<CancelToken>>,
     ) -> Result<SqlImportReportRecord, CoreError> {
@@ -154,6 +194,7 @@ impl DatabaseSession {
             let dialect = session
                 .current_dialect()
                 .ok_or_else(|| CoreError::failed("ffi.not_connected", "the session has no connection"))?;
+            gate(session.sql_transfer().import, confirmed)?;
             let opened = PathBuf::from(&path);
             let file = blocking(&tasks, move || {
                 std::fs::File::open(&opened).map_err(|error| {
@@ -165,9 +206,7 @@ impl DatabaseSession {
                 })
             })
             .await?;
-            let editor = session
-                .open_editor_session(EditorSessionOptions::default(), &cancel)
-                .await?;
+            let editor = editor_in(&session, database, &cancel).await?;
             let mut report_progress = |latest: tablepro_core::import::SqlImportProgress| {
                 if let Some(sink) = &progress {
                     sink.set(latest);
@@ -186,6 +225,25 @@ impl DatabaseSession {
             Ok(report_record(report))
         })
         .await
+    }
+}
+
+// Checked before the file is opened, so a refusal leaves nothing run.
+fn gate(import: Option<WriteGate>, confirmed: bool) -> Result<(), CoreError> {
+    match import {
+        None => Err(CoreError::failed(
+            "sql_import.unsupported",
+            "this engine runs no SQL file",
+        )),
+        Some(WriteGate::Refuse) => Err(CoreError::failed(
+            "edit.read_only_connection",
+            "the connection is read-only",
+        )),
+        Some(WriteGate::Confirm) if !confirmed => Err(CoreError::failed(
+            "sql_import.not_confirmed",
+            "Safe Mode asks before this import and it was not answered",
+        )),
+        Some(WriteGate::Run | WriteGate::Confirm) => Ok(()),
     }
 }
 
@@ -209,6 +267,10 @@ fn end_tag(end: SqlImportEnd) -> SqlImportEndTag {
         SqlImportEnd::File(error) => SqlImportEndTag::FileError {
             code: error.code().to_owned(),
             message: error.to_string(),
+            line: match error {
+                SqlFileError::NotUtf8 { line } | SqlFileError::Script(ScriptReadError::TooLong { line }) => Some(line),
+                SqlFileError::Read(_) => None,
+            },
         },
         SqlImportEnd::Session(error) => SqlImportEndTag::SessionError {
             error: CoreError::from(error).into_info(),
@@ -244,5 +306,41 @@ fn fault_tag(fault: SqlImportFault) -> SqlImportFaultTag {
         SqlImportFault::Refused(RefusedUnit::ClientCommand { command }) => SqlImportFaultTag::ClientCommand { command },
         SqlImportFault::Refused(RefusedUnit::CopyBinary) => SqlImportFaultTag::CopyBinary,
         SqlImportFault::FileEndsTransaction => SqlImportFaultTag::FileEndsTransaction,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn refusal(import: Option<WriteGate>, confirmed: bool) -> Option<String> {
+        gate(import, confirmed).err().map(|error| error.code().to_owned())
+    }
+
+    #[test]
+    fn safe_mode_s_gate_holds_the_file_back_until_answered() {
+        assert_eq!(refusal(Some(WriteGate::Run), false), None);
+        assert_eq!(refusal(Some(WriteGate::Confirm), true), None);
+        assert_eq!(
+            refusal(Some(WriteGate::Confirm), false).as_deref(),
+            Some("sql_import.not_confirmed")
+        );
+        assert_eq!(
+            refusal(Some(WriteGate::Refuse), true).as_deref(),
+            Some("edit.read_only_connection")
+        );
+        assert_eq!(refusal(None, true).as_deref(), Some("sql_import.unsupported"));
+    }
+
+    #[test]
+    fn a_file_error_names_the_line_it_stopped_at() {
+        let not_utf8 = end_tag(SqlImportEnd::File(SqlFileError::NotUtf8 { line: 7 }));
+        let read = end_tag(SqlImportEnd::File(SqlFileError::Read("gone".to_owned())));
+
+        assert!(matches!(
+            not_utf8,
+            SqlImportEndTag::FileError { ref code, line: Some(7), .. } if code == "sql_file.not_utf8"
+        ));
+        assert!(matches!(read, SqlImportEndTag::FileError { line: None, .. }));
     }
 }

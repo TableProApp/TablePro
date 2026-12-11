@@ -5,13 +5,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
 use tablepro_core::dump::{
-    self, DumpError, DumpOutput, DumpOutputClosed, DumpRequest, DumpScope, GzipChunks, write_dump,
+    self, DumpError, DumpObjectKind, DumpOutput, DumpOutputClosed, DumpReport, DumpRequest, DumpScope, DumpSkipReason,
+    GzipChunks, write_dump,
 };
+use tablepro_core::meta::TableRef;
 use tablepro_session::OperationKind;
 use tablepro_session::runtime::Tasks;
 
 use crate::cancel_token::{CancelToken, token};
-use crate::error::CoreError;
+use crate::catalog::TableName;
+use crate::error::{CoreError, ErrorInfo};
 use crate::export::{PartFile, blocking, destination, io_error};
 use crate::runtime::on_runtime;
 use crate::session::DatabaseSession;
@@ -32,18 +35,171 @@ impl From<DumpScopeArg> for DumpScope {
     }
 }
 
-// What a dump wrote, for the summary the app shows. The counts the report keeps, each as a number here.
+// What a dump wrote, for the summary the app shows, with each thing the file could not carry for the app to word.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct DumpReportRecord {
     pub tables: u64,
     pub rows: u64,
     pub objects: u64,
-    // Values with no SQL literal on the engine, written as NULL.
-    pub omitted: u64,
-    // Objects the catalog could not carry, such as a table of no columns.
-    pub skipped: u64,
+    // Values with no SQL literal on the engine, written as NULL, a column at a time.
+    pub omitted: Vec<DumpOmittedRecord>,
+    // Objects the file leaves out, or carries without part of them, such as a table of no columns without its rows.
+    pub skipped: Vec<DumpSkipRecord>,
     // Tables whose foreign keys point at each other, written in the order they were listed.
-    pub unordered: u64,
+    pub unordered: Vec<TableName>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DumpOmittedRecord {
+    pub table: TableName,
+    pub column: String,
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DumpSkipRecord {
+    pub kind: DumpObjectKindTag,
+    pub schema: Option<String>,
+    pub name: String,
+    pub reason: DumpSkipReasonTag,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum DumpObjectKindTag {
+    Schema,
+    Extension,
+    Collation,
+    Type,
+    Sequence,
+    Function,
+    Procedure,
+    Table,
+    Index,
+    Constraint,
+    ForeignKey,
+    SequenceValue,
+    Comment,
+    View,
+    MaterializedView,
+    Trigger,
+    Dictionary,
+    // A kind this build does not name yet.
+    Other,
+}
+
+impl From<DumpObjectKind> for DumpObjectKindTag {
+    fn from(kind: DumpObjectKind) -> Self {
+        match kind {
+            DumpObjectKind::Schema => Self::Schema,
+            DumpObjectKind::Extension => Self::Extension,
+            DumpObjectKind::Collation => Self::Collation,
+            DumpObjectKind::Type => Self::Type,
+            DumpObjectKind::Sequence => Self::Sequence,
+            DumpObjectKind::Function => Self::Function,
+            DumpObjectKind::Procedure => Self::Procedure,
+            DumpObjectKind::Table => Self::Table,
+            DumpObjectKind::Index => Self::Index,
+            DumpObjectKind::Constraint => Self::Constraint,
+            DumpObjectKind::ForeignKey => Self::ForeignKey,
+            DumpObjectKind::SequenceValue => Self::SequenceValue,
+            DumpObjectKind::Comment => Self::Comment,
+            DumpObjectKind::View => Self::View,
+            DumpObjectKind::MaterializedView => Self::MaterializedView,
+            DumpObjectKind::Trigger => Self::Trigger,
+            DumpObjectKind::Dictionary => Self::Dictionary,
+            _ => Self::Other,
+        }
+    }
+}
+
+// Why the file leaves an object out or carries it without part of it, as `DumpSkipReason` says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum DumpSkipReasonTag {
+    NoDefinition,
+    Encrypted,
+    ClrRoutine,
+    SplitsApart,
+    HiddenSecret,
+    // The dump writes no object of its kind; also a reason this build does not name yet.
+    NotSupported,
+    RowsNotCarried,
+    RemoteRows,
+    RowsFiltered,
+    NotReadable,
+    ExpressionNotCarried,
+    VersioningNotCarried,
+}
+
+impl From<DumpSkipReason> for DumpSkipReasonTag {
+    fn from(reason: DumpSkipReason) -> Self {
+        match reason {
+            DumpSkipReason::NoDefinition => Self::NoDefinition,
+            DumpSkipReason::Encrypted => Self::Encrypted,
+            DumpSkipReason::ClrRoutine => Self::ClrRoutine,
+            DumpSkipReason::SplitsApart => Self::SplitsApart,
+            DumpSkipReason::HiddenSecret => Self::HiddenSecret,
+            DumpSkipReason::RowsNotCarried => Self::RowsNotCarried,
+            DumpSkipReason::RemoteRows => Self::RemoteRows,
+            DumpSkipReason::RowsFiltered => Self::RowsFiltered,
+            DumpSkipReason::NotReadable => Self::NotReadable,
+            DumpSkipReason::ExpressionNotCarried => Self::ExpressionNotCarried,
+            DumpSkipReason::VersioningNotCarried => Self::VersioningNotCarried,
+            _ => Self::NotSupported,
+        }
+    }
+}
+
+impl From<DumpReport> for DumpReportRecord {
+    fn from(report: DumpReport) -> Self {
+        Self {
+            tables: report.tables as u64,
+            rows: report.rows,
+            objects: report.objects as u64,
+            omitted: report
+                .omitted
+                .into_iter()
+                .map(|omitted| DumpOmittedRecord {
+                    table: table_name(omitted.table),
+                    column: omitted.column,
+                    count: omitted.count,
+                })
+                .collect(),
+            skipped: report
+                .skipped
+                .into_iter()
+                .map(|skipped| DumpSkipRecord {
+                    kind: skipped.kind.into(),
+                    schema: skipped.schema,
+                    name: skipped.name,
+                    reason: skipped.reason.into(),
+                })
+                .collect(),
+            unordered: report.unordered.into_iter().map(table_name).collect(),
+        }
+    }
+}
+
+fn table_name(table: TableRef) -> TableName {
+    TableName {
+        schema: table.schema,
+        name: table.name,
+    }
+}
+
+// The driver's own codes and the server's message where the read failed on the server, and the browse rule's codes
+// where a table's read could not be built, so the app words each as it words them elsewhere.
+fn dump_error(error: DumpError) -> CoreError {
+    match error {
+        DumpError::Driver(driver) => CoreError::from(driver),
+        DumpError::Read(browse) => {
+            let mut codes = vec!["dump.read"];
+            codes.extend(browse.codes());
+            CoreError::Failed {
+                info: ErrorInfo::plain(&codes, browse.to_string()).into(),
+            }
+        }
+        DumpError::OutputClosed => CoreError::failed(error.code(), error.to_string()),
+    }
 }
 
 // What a dump has written so far, which the app reads while it runs, as ExportProgress does for a row export.
@@ -144,18 +300,11 @@ impl DatabaseSession {
                     if let Some(disk) = failure.lock().unwrap_or_else(PoisonError::into_inner).take() {
                         return Err(disk);
                     }
-                    return Err(CoreError::failed(error.code(), error.to_string()));
+                    return Err(dump_error(error));
                 }
             };
             blocking(&tasks, move || part.place()).await?;
-            Ok(DumpReportRecord {
-                tables: report.tables as u64,
-                rows: report.rows,
-                objects: report.objects as u64,
-                omitted: report.omitted.iter().map(|omitted| omitted.count).sum(),
-                skipped: report.skipped.len() as u64,
-                unordered: report.unordered.len() as u64,
-            })
+            Ok(report.into())
         })
         .await
     }
@@ -259,5 +408,61 @@ impl DumpOutput for FileDumpOutput {
         if let Some(sink) = &self.progress {
             sink.set(progress);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tablepro_core::DriverError;
+    use tablepro_core::browse::BrowseSqlError;
+    use tablepro_core::dump::{DumpSkip, OmittedValues};
+
+    use super::*;
+
+    #[test]
+    fn the_report_carries_what_the_file_could_not_hold() {
+        let report = DumpReport {
+            tables: 2,
+            rows: 10,
+            objects: 5,
+            omitted: vec![OmittedValues {
+                table: TableRef::new(Some("app".to_owned()), "shapes"),
+                column: "outline".to_owned(),
+                count: 3,
+            }],
+            skipped: vec![DumpSkip {
+                kind: DumpObjectKind::Function,
+                schema: Some("app".to_owned()),
+                name: "secret".to_owned(),
+                reason: DumpSkipReason::Encrypted,
+            }],
+            unordered: vec![TableRef::new(None, "a"), TableRef::new(None, "b")],
+        };
+
+        let record = DumpReportRecord::from(report);
+
+        assert_eq!(record.omitted[0].table.name, "shapes");
+        assert_eq!(record.omitted[0].count, 3);
+        assert_eq!(record.skipped[0].kind, DumpObjectKindTag::Function);
+        assert_eq!(record.skipped[0].reason, DumpSkipReasonTag::Encrypted);
+        assert_eq!(record.unordered.len(), 2);
+    }
+
+    #[test]
+    fn a_failed_read_keeps_the_server_s_message_and_the_driver_s_codes() {
+        let server = dump_error(DumpError::Driver(DriverError::server("permission denied for table t")));
+        let read = dump_error(DumpError::Read(BrowseSqlError::NoColumns));
+        let stopped = dump_error(DumpError::Driver(DriverError::Cancelled));
+
+        let CoreError::Failed { info } = server else {
+            panic!("a server error is a failure");
+        };
+        assert_eq!(info.code, "driver.server");
+        assert_eq!(
+            info.server.map(|server| server.message).as_deref(),
+            Some("permission denied for table t")
+        );
+        assert_eq!(read.code(), "browse.no_columns");
+        assert!(matches!(stopped, CoreError::Cancelled));
     }
 }

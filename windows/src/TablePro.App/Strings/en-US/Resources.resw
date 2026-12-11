@@ -9376,4 +9376,325 @@ New fingerprint: {2}</value>
   <data name="ApprovalRequestMessage" xml:space="preserve">
     <value>It asked for your keys at {0:t}. Approve it only if you're signing in to it right now.</value>
   </data>
+  <data name="MenuExportDatabase.Text" xml:space="preserve">
+    <value>Export database...</value>
+  </data>
+  <data name="MenuImportSqlFile.Text" xml:space="preserve">
+    <value>Import SQL file...</value>
+  </data>
+  <data name="ObjectMenuExportDatabase" xml:space="preserve">
+    <value>Export database...</value>
+  </data>
+  <data name="ObjectMenuImportSqlFile" xml:space="preserve">
+    <value>Import SQL file...</value>
+  </data>
+  <data name="DumpTitle" xml:space="preserve">
+    <value>Export database</value>
+  </data>
+  <data name="DumpDescription" xml:space="preserve">
+    <value>Tables, views, routines and triggers of “{0}”, with every table's rows, as one SQL file that loads into an empty database.</value>
+    <comment>{0} is the database.</comment>
+  </data>
+  <data name="DumpContents" xml:space="preserve">
+    <value>Contents</value>
+  </data>
+  <data name="DumpWholeDatabase" xml:space="preserve">
+    <value>Whole database</value>
+  </data>
+  <data name="DumpSchema" xml:space="preserve">
+    <value>Schema “{0}”</value>
+    <comment>{0} is the schema.</comment>
+  </data>
+  <data name="DumpIncludeRows" xml:space="preserve">
+    <value>Include rows</value>
+  </data>
+  <data name="DumpIncludeRowsHint" xml:space="preserve">
+    <value>Off writes the structure alone.</value>
+  </data>
+  <data name="DumpGzip" xml:space="preserve">
+    <value>Compress with gzip</value>
+  </data>
+  <data name="DumpGzipHint" xml:space="preserve">
+    <value>Writes a .sql.gz file.</value>
+  </data>
+  <data name="DumpAction" xml:space="preserve">
+    <value>Export...</value>
+  </data>
+  <data name="DumpGzipFileType" xml:space="preserve">
+    <value>Gzipped SQL file</value>
+  </data>
+  <data name="DumpFileFallback" xml:space="preserve">
+    <value>database</value>
+    <comment>The file name of a dump whose database has no name a file can carry.</comment>
+  </data>
+  <data name="DumpRunningTables_one" xml:space="preserve">
+    <value>Exporting to {0}... {1:N0} of {2:N0} table, {3}</value>
+    <comment>{0} is the file, {1} the tables written, {2} the tables in all, which picks the form, {3} the rows written.</comment>
+  </data>
+  <data name="DumpRunningTables_other" xml:space="preserve">
+    <value>Exporting to {0}... {1:N0} of {2:N0} tables, {3}</value>
+    <comment>{0} is the file, {1} the tables written, {2} the tables in all, which picks the form, {3} the rows written.</comment>
+  </data>
+  <data name="DumpRows_one" xml:space="preserve">
+    <value>{0:N0} row</value>
+  </data>
+  <data name="DumpRows_other" xml:space="preserve">
+    <value>{0:N0} rows</value>
+  </data>
+  <data name="DumpDone_one" xml:space="preserve">
+    <value>Exported {0:N0} table to {1}</value>
+    <comment>{0} is the number of tables, {1} the file.</comment>
+  </data>
+  <data name="DumpDone_other" xml:space="preserve">
+    <value>Exported {0:N0} tables to {1}</value>
+    <comment>{0} is the number of tables, {1} the file.</comment>
+  </data>
+  <data name="DumpStopped" xml:space="preserve">
+    <value>Export stopped. No file was written.</value>
+  </data>
+  <data name="DumpWarningsTitle" xml:space="preserve">
+    <value>Exported with warnings</value>
+  </data>
+  <data name="DumpOmitted_one" xml:space="preserve">
+    <value>{0:N0} value in {1}.{2} has no SQL form and was written as NULL.</value>
+    <comment>{0} is the count, {1} the table, {2} the column.</comment>
+  </data>
+  <data name="DumpOmitted_other" xml:space="preserve">
+    <value>{0:N0} values in {1}.{2} have no SQL form and were written as NULL.</value>
+    <comment>{0} is the count, {1} the table, {2} the column.</comment>
+  </data>
+  <data name="DumpSkipRowsNotCarriedTable" xml:space="preserve">
+    <value>{0} is in the file without its rows: it has no columns to read them from.</value>
+    <comment>{0} is the table.</comment>
+  </data>
+  <data name="DumpSkipRowsNotCarried" xml:space="preserve">
+    <value>{0} is in the file without the rows it stores: a materialized view fills only from rows inserted after it.</value>
+    <comment>{0} is the view.</comment>
+  </data>
+  <data name="DumpSkipRowsFiltered" xml:space="preserve">
+    <value>{0} is in the file without its rows: row-level security shows this login only some of them.</value>
+    <comment>{0} is the table.</comment>
+  </data>
+  <data name="DumpSkipExpressionNotCarried" xml:space="preserve">
+    <value>{0} loads with its parent's expression for a generated column whose own expression differs.</value>
+    <comment>{0} is the partition.</comment>
+  </data>
+  <data name="DumpSkipVersioningNotCarried" xml:space="preserve">
+    <value>{0} loads as an ordinary table with its rows' period times: the file has no system versioning.</value>
+    <comment>{0} is the table.</comment>
+  </data>
+  <data name="DumpSkipSequencePosition" xml:space="preserve">
+    <value>The position of sequence {0} could not be read, so it starts over when the file loads.</value>
+    <comment>{0} is the sequence.</comment>
+  </data>
+  <data name="DumpLeftOut" xml:space="preserve">
+    <value>{0} was left out: {1}.</value>
+    <comment>{0} is the object, {1} the reason.</comment>
+  </data>
+  <data name="DumpReasonNoDefinition" xml:space="preserve">
+    <value>the server gave no SQL for it</value>
+  </data>
+  <data name="DumpReasonEncrypted" xml:space="preserve">
+    <value>its code is encrypted</value>
+  </data>
+  <data name="DumpReasonClrRoutine" xml:space="preserve">
+    <value>its code is a .NET assembly</value>
+  </data>
+  <data name="DumpReasonHiddenSecret" xml:space="preserve">
+    <value>the server hides a secret in its SQL</value>
+  </data>
+  <data name="DumpReasonSplitsApart" xml:space="preserve">
+    <value>its code holds a line that is only GO</value>
+  </data>
+  <data name="DumpReasonNotReadable" xml:space="preserve">
+    <value>this login may not read it</value>
+  </data>
+  <data name="DumpReasonRemoteRows" xml:space="preserve">
+    <value>its rows live on another server, which loading the file would write to</value>
+  </data>
+  <data name="DumpReasonNotSupported" xml:space="preserve">
+    <value>the export writes no object of its kind</value>
+  </data>
+  <data name="DumpUnordered" xml:space="preserve">
+    <value>The foreign keys of {0} point at each other, so their rows may need foreign key checks off to load.</value>
+    <comment>{0} is the list of tables.</comment>
+  </data>
+  <data name="SqlImportTitle" xml:space="preserve">
+    <value>Import SQL file</value>
+  </data>
+  <data name="SqlImportRunsOn" xml:space="preserve">
+    <value>Every statement in the file runs on “{0}”.</value>
+    <comment>{0} is the connection.</comment>
+  </data>
+  <data name="SqlImportRunsIn" xml:space="preserve">
+    <value>Every statement in the file runs in “{1}” on “{0}”.</value>
+    <comment>{0} is the connection, {1} the database.</comment>
+  </data>
+  <data name="SqlImportAsksBeforeWrites" xml:space="preserve">
+    <value>Safe Mode on “{0}” asks before every change to the database, so Import answers for every statement in the file.</value>
+    <comment>{0} is the connection.</comment>
+  </data>
+  <data name="SqlImportStopAtFirstError" xml:space="preserve">
+    <value>Stop at first error</value>
+  </data>
+  <data name="SqlImportStopAtFirstErrorHint" xml:space="preserve">
+    <value>Off runs the rest and lists what failed.</value>
+  </data>
+  <data name="SqlImportOneTransaction" xml:space="preserve">
+    <value>Run as one transaction</value>
+  </data>
+  <data name="SqlImportOneTransactionHint" xml:space="preserve">
+    <value>A failure or Stop undoes everything the file did.</value>
+  </data>
+  <data name="SqlImportCommitsEach" xml:space="preserve">
+    <value>This database commits each statement as it runs, so a failure keeps what ran before it.</value>
+  </data>
+  <data name="SqlImportAction" xml:space="preserve">
+    <value>Import</value>
+  </data>
+  <data name="SqlImportRunning" xml:space="preserve">
+    <value>Importing {0}...</value>
+    <comment>{0} is the file.</comment>
+  </data>
+  <data name="SqlImportStop" xml:space="preserve">
+    <value>Stop</value>
+  </data>
+  <data name="SqlImportStopping" xml:space="preserve">
+    <value>Stopping...</value>
+  </data>
+  <data name="SqlImportRan_one" xml:space="preserve">
+    <value>{0:N0} statement run</value>
+  </data>
+  <data name="SqlImportRan_other" xml:space="preserve">
+    <value>{0:N0} statements run</value>
+  </data>
+  <data name="SqlImportRanFailed_one" xml:space="preserve">
+    <value>{0}, {1:N0} failed</value>
+    <comment>{0} is the statements run, {1} the statements that failed, which picks the form.</comment>
+  </data>
+  <data name="SqlImportRanFailed_other" xml:space="preserve">
+    <value>{0}, {1:N0} failed</value>
+    <comment>{0} is the statements run, {1} the statements that failed, which picks the form.</comment>
+  </data>
+  <data name="SqlImportTook" xml:space="preserve">
+    <value>{0} in {1}.</value>
+    <comment>{0} is the statements run, {1} the time taken.</comment>
+  </data>
+  <data name="SqlImportUnderASecond" xml:space="preserve">
+    <value>under a second</value>
+  </data>
+  <data name="SqlImportSeconds_one" xml:space="preserve">
+    <value>{0:N0} second</value>
+  </data>
+  <data name="SqlImportSeconds_other" xml:space="preserve">
+    <value>{0:N0} seconds</value>
+  </data>
+  <data name="SqlImportMinutes_one" xml:space="preserve">
+    <value>{0:N0} minute</value>
+  </data>
+  <data name="SqlImportMinutes_other" xml:space="preserve">
+    <value>{0:N0} minutes</value>
+  </data>
+  <data name="SqlImportFinished" xml:space="preserve">
+    <value>Import finished</value>
+  </data>
+  <data name="SqlImportFinishedWithErrors" xml:space="preserve">
+    <value>Import finished with errors</value>
+  </data>
+  <data name="SqlImportStopped" xml:space="preserve">
+    <value>Import stopped</value>
+  </data>
+  <data name="SqlImportFailed" xml:space="preserve">
+    <value>Import failed</value>
+  </data>
+  <data name="SqlImportStoppedAt" xml:space="preserve">
+    <value>It stopped at line {0}: {1}</value>
+    <comment>{0} is the line of the file, {1} why the statement failed.</comment>
+  </data>
+  <data name="SqlImportCommitted" xml:space="preserve">
+    <value>Everything was committed as one transaction.</value>
+  </data>
+  <data name="SqlImportRolledBack" xml:space="preserve">
+    <value>Nothing was kept: the transaction was rolled back.</value>
+  </data>
+  <data name="SqlImportOpenRolledBack" xml:space="preserve">
+    <value>The file left a transaction open, and it was rolled back.</value>
+  </data>
+  <data name="SqlImportKeptUnknown" xml:space="preserve">
+    <value>Whether the transaction was kept is not known: {0}</value>
+    <comment>{0} is why the commit or rollback failed.</comment>
+  </data>
+  <data name="SqlImportRanBefore" xml:space="preserve">
+    <value>The statements that ran before it are kept.</value>
+  </data>
+  <data name="SqlImportSkipped_one" xml:space="preserve">
+    <value>{0:N0} line only a client reads was passed over.</value>
+  </data>
+  <data name="SqlImportSkipped_other" xml:space="preserve">
+    <value>{0:N0} lines only a client reads were passed over.</value>
+  </data>
+  <data name="SqlImportLine" xml:space="preserve">
+    <value>Line {0}</value>
+    <comment>{0} is the line of the file.</comment>
+  </data>
+  <data name="SqlImportFailures" xml:space="preserve">
+    <value>Statements that failed</value>
+  </data>
+  <data name="SqlImportCopyDetails" xml:space="preserve">
+    <value>Copy details</value>
+  </data>
+  <data name="SqlImportClientCommand" xml:space="preserve">
+    <value>{0} is a psql command, which only psql runs.</value>
+    <comment>{0} is the command, such as \connect.</comment>
+  </data>
+  <data name="SqlImportCopyBinary" xml:space="preserve">
+    <value>A SQL file can't hold COPY rows in the binary format, so these rows were skipped.</value>
+  </data>
+  <data name="SqlImportFileEndsTransaction" xml:space="preserve">
+    <value>The file ends its own transaction, which would end the one the import runs it in. Clear Run as one transaction to run it as written.</value>
+  </data>
+  <data name="SqlFileNotUtf8" xml:space="preserve">
+    <value>Line {0} is not UTF-8 text. A dump with binary values has to write them as hex, as mysqldump does with --hex-blob.</value>
+    <comment>{0} is the line of the file.</comment>
+  </data>
+  <data name="SqlFileTooLong" xml:space="preserve">
+    <value>The statement starting on line {0} is longer than 128 MB.</value>
+    <comment>{0} is the line of the file.</comment>
+  </data>
+  <data name="SqlImportNothingRan" xml:space="preserve">
+    <value>It stopped before the file opened, so nothing ran.</value>
+  </data>
+  <data name="Error_sql_import_unreadable" xml:space="preserve">
+    <value>The file can't be opened.</value>
+  </data>
+  <data name="Error_sql_import_unsupported" xml:space="preserve">
+    <value>This database can't run a SQL file.</value>
+  </data>
+  <data name="Error_sql_import_not_confirmed" xml:space="preserve">
+    <value>Safe Mode now asks before this import. Start it again to answer.</value>
+  </data>
+  <data name="Error_sql_file_read" xml:space="preserve">
+    <value>The file can't be read.</value>
+  </data>
+  <data name="Error_sql_file_not_utf8" xml:space="preserve">
+    <value>A line of the file is not UTF-8 text.</value>
+  </data>
+  <data name="Error_sql_file_statement_too_long" xml:space="preserve">
+    <value>A statement in the file is longer than 128 MB.</value>
+  </data>
+  <data name="Error_dump_read" xml:space="preserve">
+    <value>A table can't be read for the export.</value>
+  </data>
+  <data name="Error_dump_output_closed" xml:space="preserve">
+    <value>The file stopped taking data.</value>
+  </data>
+  <data name="Error_unsupported_sql_dump" xml:space="preserve">
+    <value>This database can't be exported as a SQL file.</value>
+  </data>
+  <data name="Error_operation_closed" xml:space="preserve">
+    <value>The connection closed before it finished.</value>
+  </data>
+  <data name="Error_operation_panicked" xml:space="preserve">
+    <value>TablePro stopped on an internal error.</value>
+  </data>
 </root>
