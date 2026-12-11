@@ -334,3 +334,34 @@ async fn rows_read_by_another_editor_are_refused() {
     assert_eq!(refused.code(), "edit.paste_changed");
     assert_eq!(second.pending().added_rows, 0);
 }
+
+#[tokio::test]
+async fn a_query_result_s_copy_pastes_back_under_its_aliases() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path()).await;
+    let sql = "SELECT id, name AS label, age AS name FROM people";
+    let shown = run(&session, sql).await.unwrap();
+    let editor = session
+        .result_editor(sql.to_owned(), shown.clone(), None)
+        .await
+        .unwrap();
+    let copy = editor
+        .copy(shown.clone(), vec![0], vec![1, 2], GridCopyFormat::Json)
+        .unwrap();
+
+    // Pasted from the id column on, the cells still find label and name by the names the grid shows.
+    let rows = pasted(editor.read_paste(
+        PasteSource::Cells {
+            json: copy.cells.unwrap(),
+        },
+        vec![0, 1, 2],
+        false,
+    ));
+    editor.insert_pasted(rows).unwrap();
+    let new_row = editor
+        .copy(shown.clone(), vec![3], vec![1, 2], GridCopyFormat::Tsv)
+        .unwrap();
+    session.close().await.unwrap();
+
+    assert_eq!(new_row.text, "Ada\t36\n");
+}

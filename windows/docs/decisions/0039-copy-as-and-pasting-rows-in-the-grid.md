@@ -24,7 +24,7 @@ The grid's menu and Edit had one Copy, the selection as Excel's TSV. The core re
 
 ### Undo
 
-- In an editable grid, Ctrl+Z undoes and Ctrl+Y or Ctrl+Shift+Z redoes the row edits, and Edit's Undo and Redo reach them in a table tab.
+- In an editable grid, Ctrl+Z undoes and Ctrl+Y, Ctrl+Shift+Z or Ctrl+Shift+Y redoes the row edits, and Edit's Undo and Redo reach them in a table tab. The keymap keeps the shifted redo keys from the grid's commands.
 
 ## Rationale
 

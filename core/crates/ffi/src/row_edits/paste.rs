@@ -1,12 +1,14 @@
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use tablepro_core::column::ColumnInfo;
 use tablepro_core::edits::TrackerEdit;
 use tablepro_core::import::{
     ImportError, PASTE_CONFIRM_ROWS, PasteRead as CoreRead, PasteSource as CoreSource, PastedRows as CoreRows,
     read_paste,
 };
 
-use super::{PendingSummary, TableEditor};
+use super::{Layout, PendingSummary, TableEditor};
 use crate::error::CoreError;
 use crate::import::CsvRowFault;
 
@@ -59,6 +61,26 @@ impl PastedRows {
     }
 }
 
+impl TableEditor {
+    // The columns under the names the grid shows, which a copy of its rows names: a query result's as it read them,
+    // aliases included, so a copied cell finds the column it came from.
+    fn named_as_read(&self) -> Cow<'_, [ColumnInfo]> {
+        match &self.layout {
+            Layout::Page => Cow::Borrowed(&self.columns),
+            Layout::Result { read, .. } => Cow::Owned(
+                self.columns
+                    .iter()
+                    .zip(read.iter())
+                    .map(|(column, read)| ColumnInfo {
+                        name: read.name.clone(),
+                        ..column.clone()
+                    })
+                    .collect(),
+            ),
+        }
+    }
+}
+
 #[uniffi::export]
 impl TableEditor {
     // `in_order` are result-column indices as the grid shows them, from the one the paste starts at; with `at_cell`,
@@ -72,7 +94,7 @@ impl TableEditor {
             .into_iter()
             .filter_map(|column| usize::try_from(column).ok())
             .collect();
-        match read_paste(&source, &self.columns, &in_order, at_cell) {
+        match read_paste(&source, &self.named_as_read(), &in_order, at_cell) {
             CoreRead::Nothing => PasteRead::Nothing,
             CoreRead::TooLarge => PasteRead::TooLarge,
             CoreRead::Value(text) => PasteRead::Value { text },

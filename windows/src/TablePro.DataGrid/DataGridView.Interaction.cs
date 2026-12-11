@@ -27,7 +27,7 @@ public sealed partial class DataGridView
     // Ctrl+V and Shift+Insert in an editable grid, which the host answers with the clipboard's rows.
     public event EventHandler? PasteRequested;
 
-    // Ctrl+Z, and Ctrl+Y or Ctrl+Shift+Z, in an editable grid, for the host's pending row edits.
+    // Ctrl+Z, and Ctrl+Y or Ctrl+Shift+Z or Y, in an editable grid, for the host's pending row edits.
     public event EventHandler? UndoRequested;
 
     public event EventHandler? RedoRequested;
@@ -234,7 +234,9 @@ public sealed partial class DataGridView
                 var tsv = GridCopy.Tsv(reader, range, headers, cancel.Token);
                 return (tsv, cells?.Invoke());
             }, cancel.Token).ConfigureAwait(true);
-            (string, string)? extra = json is null ? null : (Interop.GridCopy.CellsFormat, json);
+            // The cells read the host's edits as they are now; after an edit or another page they would not match the text.
+            var same = ReferenceEquals(_data, data) && ReferenceEquals(_edited?.Edits ?? GridEdits.None, edits);
+            (string, string)? extra = json is null || !same ? null : (Interop.GridCopy.CellsFormat, json);
             if (cancel.IsCancellationRequested || !ClipboardText.TrySet(text, extra))
             {
                 return false;

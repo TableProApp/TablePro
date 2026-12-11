@@ -360,6 +360,18 @@ public sealed class KeymapTests
     }
 
     [Fact]
+    public void TheGridsRedoKeysAreKeptFromTheGridsCommands()
+    {
+        foreach (var key in new[] { "ctrl+shift+z", "ctrl+shift+y" })
+        {
+            var decision = Keymap.Classify("copyAsJson", KeyChord.Parse(key), EffectiveKeymap.TablePro);
+
+            Assert.Equal(ShortcutCapture.Refuse, decision.Kind);
+            Assert.Equal(ShortcutRefusal.Reserved, decision.Reason);
+        }
+    }
+
+    [Fact]
     public void ClassifyAsksBeforeTakingAChordAnotherCommandHolds()
     {
         var decision = Keymap.Classify("duplicateRow", KeyChord.Parse("ctrl+shift+n"), EffectiveKeymap.TablePro);

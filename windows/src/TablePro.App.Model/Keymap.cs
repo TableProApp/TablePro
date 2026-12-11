@@ -341,6 +341,8 @@ public static class Keymap
         Fixed("selectTab", CommandScope.Workspace, [.. Enumerable.Range(1, 9).Select(number => "ctrl+" + number)]);
         Fixed("renameTab", CommandScope.Workspace, "f2");
 
+        // The grid's redo takes the editor's other redo keys too, so no grid command can sit on them; Edit shows Ctrl+Y.
+        Fixed("gridRedo", CommandScope.Grid, "ctrl+shift+z", "ctrl+shift+y");
         Fixed("moveColumn", CommandScope.Grid, "alt+left", "alt+right");
         Fixed("editCell", CommandScope.Grid, "f2");
         return rows;
