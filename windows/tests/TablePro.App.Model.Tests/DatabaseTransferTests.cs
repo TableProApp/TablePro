@@ -126,6 +126,14 @@ public sealed class DatabaseTransferTests
     }
 
     [Fact]
+    public void AFailedFirstBatchStillReadsTheCatalogAgainSinceItMayHaveWritten()
+    {
+        var report = Report(SqlImportEnd.Stopped.Instance, TransactionOutcome.AsWritten.Instance) with { Statements = 0 };
+
+        Assert.True(SqlImportSummary.For(report).MayHaveChanged);
+    }
+
+    [Fact]
     public void ARunPastErrorsFinishesWithErrorsAndListsTheFirstHundred()
     {
         var failures = Enumerable.Range(1, 150)

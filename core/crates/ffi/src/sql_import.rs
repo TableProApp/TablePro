@@ -194,7 +194,8 @@ impl DatabaseSession {
             let dialect = session
                 .current_dialect()
                 .ok_or_else(|| CoreError::failed("ffi.not_connected", "the session has no connection"))?;
-            gate(session.sql_transfer().import, confirmed)?;
+            let checked = session.sql_transfer().import;
+            gate(checked, confirmed)?;
             let opened = PathBuf::from(&path);
             let file = blocking(&tasks, move || {
                 std::fs::File::open(&opened).map_err(|error| {
@@ -207,6 +208,11 @@ impl DatabaseSession {
             })
             .await?;
             let editor = editor_in(&session, database, &cancel).await?;
+            // A level saved while the editor opened holds before the first statement, as a CSV import checks its lease.
+            if let Err(error) = unchanged(checked, session.sql_transfer().import) {
+                editor.close().await;
+                return Err(error);
+            }
             let mut report_progress = |latest: tablepro_core::import::SqlImportProgress| {
                 if let Some(sink) = &progress {
                     sink.set(latest);
@@ -244,6 +250,17 @@ fn gate(import: Option<WriteGate>, confirmed: bool) -> Result<(), CoreError> {
             "Safe Mode asks before this import and it was not answered",
         )),
         Some(WriteGate::Run | WriteGate::Confirm) => Ok(()),
+    }
+}
+
+// The file runs under the level it was answered for; Safe Mode is read when it starts, as an editor run's is.
+fn unchanged(checked: Option<WriteGate>, now: Option<WriteGate>) -> Result<(), CoreError> {
+    match checked == now {
+        true => Ok(()),
+        false => Err(CoreError::failed(
+            "sql_import.safe_mode_changed",
+            "the connection's Safe Mode changed as the import started",
+        )),
     }
 }
 
@@ -330,6 +347,14 @@ mod tests {
             Some("edit.read_only_connection")
         );
         assert_eq!(refusal(None, true).as_deref(), Some("sql_import.unsupported"));
+    }
+
+    #[test]
+    fn a_level_saved_as_the_import_starts_stops_it_before_the_first_statement() {
+        let changed = unchanged(Some(WriteGate::Run), Some(WriteGate::Confirm)).unwrap_err();
+
+        assert_eq!(changed.code(), "sql_import.safe_mode_changed");
+        assert!(unchanged(Some(WriteGate::Confirm), Some(WriteGate::Confirm)).is_ok());
     }
 
     #[test]

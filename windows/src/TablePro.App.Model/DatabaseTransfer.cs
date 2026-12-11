@@ -171,8 +171,9 @@ public sealed class SqlImportSummary
     // The first failures, for the page; Copy details carries every one the report kept.
     public IReadOnlyList<SqlImportFailure> Listed { get; }
 
-    // Something may have run, so the tree and the tabs read the catalog again.
-    public bool MayHaveChanged => Report.Statements > 0 && Kept != SqlImportKept.RolledBack;
+    // A statement that failed or was stopped can still have written, as a SQL Server batch or a MySQL DDL does, so
+    // only a rollback of the whole file leaves the catalog as it was.
+    public bool MayHaveChanged => Kept != SqlImportKept.RolledBack;
 
     public static SqlImportSummary For(SqlImportReport report)
     {

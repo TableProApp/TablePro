@@ -108,14 +108,18 @@ internal sealed class SqlImportDialog
     {
         var panel = new StackPanel { Spacing = 12 };
         var file = new StackPanel();
-        file.Children.Add(new TextBlock
-        {
-            Text = _name,
-            Style = Resource("BodyStrongTextBlockStyle"),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        });
-        file.Children.Add(new TextBlock { Text = Strings.FileSize(_size), Style = Resource("CaptionTextBlockStyle") });
-        panel.Children.Add(Named(file, "SqlImportFile", _name));
+        file.Children.Add(Named(
+            new TextBlock
+            {
+                Text = _name,
+                Style = Resource("BodyStrongTextBlockStyle"),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            },
+            "SqlImportFile"));
+        file.Children.Add(Named(
+            new TextBlock { Text = Strings.FileSize(_size), Style = Resource("CaptionTextBlockStyle") },
+            "SqlImportFileSize"));
+        panel.Children.Add(file);
         var target = _database is null
             ? Strings.Format("SqlImportRunsOn", _session.Name)
             : Strings.Format("SqlImportRunsIn", _session.Name, _database);

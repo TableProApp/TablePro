@@ -24,7 +24,8 @@ The core writes a whole database or schema as one SQL file and runs such a file 
 ### Import SQL file
 
 - The system's open picker for `.sql` and `.gz`, then one ContentDialog for the three stages, as on Linux: the file, where it runs and the options (Stop at first error; Run as one transaction where the engine's DDL rolls back, only with Stop); the bytes read and the statements run and failed, with Stop; then the outcome, a sentence per fact, the first 100 failures by line, and Copy details with every failure the core kept and its statement. The dialog cannot close while the file runs.
-- Safe Mode: where Confirm writes asks, the dialog says so and Import is the answer for the whole file, as on Linux. The core holds the file back until told it was answered and refuses it on a read-only connection (`ImportSqlFileAsync(confirmed:)`), so the gate does not rest on the menu's state.
+- Safe Mode: where Confirm writes asks, the dialog says so and Import is the answer for the whole file, as on Linux. The core holds the file back until told it was answered and refuses it on a read-only connection (`ImportSqlFileAsync(confirmed:)`), so the gate does not rest on the menu's state. Safe Mode is read when the file starts, as an editor run's is: a level saved as it starts refuses it before the first statement, and one saved while it runs applies to the next import.
+- Copy details carries each failed statement as the file holds it, as on Linux: the file is the user's own, and nothing is copied until they ask.
 - The file runs in the database the window shows, opened there or moved there. Once something may have run, the tree and every table tab read the catalog again; a tab keeps its edits.
 
 ## Rationale

@@ -9673,6 +9673,9 @@ New fingerprint: {2}</value>
   <data name="Error_sql_import_not_confirmed" xml:space="preserve">
     <value>Safe Mode now asks before this import. Start it again to answer.</value>
   </data>
+  <data name="Error_sql_import_safe_mode_changed" xml:space="preserve">
+    <value>Safe Mode changed as the import started, so nothing ran. Start it again.</value>
+  </data>
   <data name="Error_sql_file_read" xml:space="preserve">
     <value>The file can't be read.</value>
   </data>
