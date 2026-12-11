@@ -23,6 +23,9 @@ public sealed class RowsClipboardTests
 
     private FakeTableEditor Editor => _session.TableEditor;
 
+    private static Func<Task<(PasteSource? Source, PasteOutcome? Ended)>> Clipboard(PasteSource source) =>
+        () => Task.FromResult<(PasteSource?, PasteOutcome?)>((source, null));
+
     [Fact]
     public async Task CopyAsGoesThroughTheEditorWithTheRowsAndColumnsGiven()
     {
@@ -80,12 +83,43 @@ public sealed class RowsClipboardTests
             return new PasteRead.Value("Accept II");
         };
 
-        var paste = _tab.PasteAsync(new PasteSource.Text("Accept II"), new PasteTarget(1, 1, [1]));
+        var paste = _tab.PasteAsync(Clipboard(new PasteSource.Text("Accept II")), new PasteTarget(1, 1, [1]));
         Assert.Null(_tab.AddRow(out _));
         reading.Set();
 
         Assert.Equal(PasteOutcome.Changed.Instance, await paste);
         Assert.Null(_tab.Edits!.GetCell(1, 1));
+    }
+
+    [Fact]
+    public async Task AnEditWhileTheClipboardIsReadKeepsTheValueOutOfTheCellAskedFor()
+    {
+        await _tab.RunAsync();
+        Editor.Pastes = (_, _, _) => new PasteRead.Value("Accept II");
+
+        var outcome = await _tab.PasteAsync(
+            () =>
+            {
+                Assert.Null(_tab.AddRow(out _));
+                return Task.FromResult<(PasteSource?, PasteOutcome?)>((new PasteSource.Text("Accept II"), null));
+            },
+            new PasteTarget(1, 1, [1]));
+
+        Assert.Equal(PasteOutcome.Changed.Instance, outcome);
+        Assert.Null(_tab.Edits!.GetCell(1, 1));
+    }
+
+    [Fact]
+    public async Task AClipboardThatDoesNotAnswerEndsThePasteBeforeTheCoreReadsIt()
+    {
+        await _tab.RunAsync();
+
+        var outcome = await _tab.PasteAsync(
+            () => Task.FromResult<(PasteSource?, PasteOutcome?)>((null, PasteOutcome.Failed.Instance)),
+            new PasteTarget(0, 1, [1]));
+
+        Assert.Equal(PasteOutcome.Failed.Instance, outcome);
+        Assert.Empty(Editor.PasteReads);
     }
 
     [Fact]
@@ -108,7 +142,7 @@ public sealed class RowsClipboardTests
         var pasted = new FakePastedRows("Hopper", "Turing") { Skipped = 1 };
         Editor.Pastes = (_, _, _) => new PasteRead.Rows(pasted);
 
-        var outcome = await _tab.PasteAsync(new PasteSource.Text("Hopper\nTuring"), new PasteTarget(0, 1, [1]));
+        var outcome = await _tab.PasteAsync(Clipboard(new PasteSource.Text("Hopper\nTuring")), new PasteTarget(0, 1, [1]));
 
         Assert.Equal(new PasteOutcome.Pasted(3, 2, 1), outcome);
         Assert.Equal(2, _tab.Edits!.AddedRows);
@@ -128,7 +162,7 @@ public sealed class RowsClipboardTests
         Editor.Pastes = (_, _, _) => new PasteRead.Rows(pasted);
         _view.ConfirmsPaste = false;
 
-        var outcome = await _tab.PasteAsync(new PasteSource.Text("rows"), new PasteTarget(-1, -1, [0, 1]));
+        var outcome = await _tab.PasteAsync(Clipboard(new PasteSource.Text("rows")), new PasteTarget(-1, -1, [0, 1]));
 
         Assert.Equal(PasteOutcome.Cancelled.Instance, outcome);
         Assert.Equal([2L], _view.PastesAsked);
@@ -143,11 +177,11 @@ public sealed class RowsClipboardTests
         await _tab.RunAsync();
         Editor.Pastes = (_, _, _) => new PasteRead.Value("Accept II");
 
-        var typed = await _tab.PasteAsync(new PasteSource.Text("Accept II"), new PasteTarget(1, 1, [1]));
+        var typed = await _tab.PasteAsync(Clipboard(new PasteSource.Text("Accept II")), new PasteTarget(1, 1, [1]));
         Assert.Null(_tab.StartEdit(1, 1, out var text));
         Editor.Pastes = (_, _, _) => new PasteRead.Value(null);
-        var nulled = await _tab.PasteAsync(new PasteSource.Text("NULL"), new PasteTarget(2, 1, [1]));
-        var key = await _tab.PasteAsync(new PasteSource.Text("NULL"), new PasteTarget(2, 0, [0, 1]));
+        var nulled = await _tab.PasteAsync(Clipboard(new PasteSource.Text("NULL")), new PasteTarget(2, 1, [1]));
+        var key = await _tab.PasteAsync(Clipboard(new PasteSource.Text("NULL")), new PasteTarget(2, 0, [0, 1]));
 
         Assert.Equal(new PasteOutcome.ValueSet(1, 1), typed);
         Assert.Equal("Accept II", text);
@@ -162,7 +196,7 @@ public sealed class RowsClipboardTests
         await _tab.RunAsync();
         Editor.Lock = EditLock.ReadOnlyConnection;
 
-        var outcome = await _tab.PasteAsync(new PasteSource.Text("Hopper"), new PasteTarget(0, 1, [1]));
+        var outcome = await _tab.PasteAsync(Clipboard(new PasteSource.Text("Hopper")), new PasteTarget(0, 1, [1]));
 
         Assert.Equal(new PasteOutcome.Rejected(new EditRefusal.TableLocked(EditLock.ReadOnlyConnection)), outcome);
         Assert.False(_tab.CanPaste);
@@ -185,11 +219,11 @@ public sealed class RowsClipboardTests
         Editor.Pastes = (_, _, _) => reads.Dequeue();
         var target = new PasteTarget(0, 1, [1]);
 
-        Assert.Equal(new PasteOutcome.Refused(fault), await _tab.PasteAsync(new PasteSource.Text("a"), target));
-        Assert.Equal(new PasteOutcome.TooWide(1, 4096), await _tab.PasteAsync(new PasteSource.Text("a"), target));
-        Assert.Equal(PasteOutcome.TooLarge.Instance, await _tab.PasteAsync(new PasteSource.Text("a"), target));
-        Assert.Equal(PasteOutcome.NoRows.Instance, await _tab.PasteAsync(new PasteSource.Text("a"), target));
-        Assert.Equal(PasteOutcome.Unreadable.Instance, await _tab.PasteAsync(new PasteSource.Text("a"), target));
+        Assert.Equal(new PasteOutcome.Refused(fault), await _tab.PasteAsync(Clipboard(new PasteSource.Text("a")), target));
+        Assert.Equal(new PasteOutcome.TooWide(1, 4096), await _tab.PasteAsync(Clipboard(new PasteSource.Text("a")), target));
+        Assert.Equal(PasteOutcome.TooLarge.Instance, await _tab.PasteAsync(Clipboard(new PasteSource.Text("a")), target));
+        Assert.Equal(PasteOutcome.NoRows.Instance, await _tab.PasteAsync(Clipboard(new PasteSource.Text("a")), target));
+        Assert.Equal(PasteOutcome.Unreadable.Instance, await _tab.PasteAsync(Clipboard(new PasteSource.Text("a")), target));
         Assert.False(_tab.HasUnsavedChanges);
     }
 
@@ -211,7 +245,7 @@ public sealed class RowsClipboardTests
         var pasted = new FakePastedRows("Hopper") { AsksFirst = true };
         _session.ResultEditor.Pastes = (_, _, _) => new PasteRead.Rows(pasted);
 
-        var outcome = await tab.PasteAsync(new PasteSource.Text("Hopper"), new PasteTarget(-1, -1, [0, 1]));
+        var outcome = await tab.PasteAsync(Clipboard(new PasteSource.Text("Hopper")), new PasteTarget(-1, -1, [0, 1]));
 
         Assert.True(tab.CanPaste);
         Assert.True(tab.CanCopyAs(CopyAs.Markdown));

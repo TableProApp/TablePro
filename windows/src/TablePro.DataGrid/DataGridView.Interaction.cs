@@ -15,6 +15,7 @@ namespace TablePro.DataGrid;
 public sealed partial class DataGridView
 {
     private CancellationTokenSource? _copy;
+    private int _copyGeneration;
     private bool _dragging;
     private bool _dragFrozen;
 
@@ -199,6 +200,16 @@ public sealed partial class DataGridView
         }
     }
 
+    // A copy the host renders itself takes its turn as the grid's own copies do: the latest of either kind wins the
+    // clipboard, and one still running loses it.
+    public int BeginCopy()
+    {
+        _copy?.Cancel();
+        return ++_copyGeneration;
+    }
+
+    public bool IsLatestCopy(int generation) => generation == _copyGeneration;
+
     // On a pool thread with a reader of its own, so a selection of any size copies without blocking the UI thread.
     // With headers, the columns' names make the first line.
     public async Task<bool> CopySelectionAsync(bool withHeaders = false)
@@ -222,6 +233,7 @@ public sealed partial class DataGridView
         }
         using var cancel = new CancellationTokenSource();
         _copy = cancel;
+        var generation = ++_copyGeneration;
         var data = _data;
         var edited = _edited;
         // Taken with the range, so a later swap of the edits cannot move the rows it names.
@@ -237,7 +249,7 @@ public sealed partial class DataGridView
             // The cells read the host's edits as they are now; after an edit or another page they would not match the text.
             var same = ReferenceEquals(_data, data) && ReferenceEquals(_edited?.Edits ?? GridEdits.None, edits);
             (string, string)? extra = json is null || !same ? null : (Interop.GridCopy.CellsFormat, json);
-            if (cancel.IsCancellationRequested || !ClipboardText.TrySet(text, extra))
+            if (cancel.IsCancellationRequested || !IsLatestCopy(generation) || !ClipboardText.TrySet(text, extra))
             {
                 return false;
             }

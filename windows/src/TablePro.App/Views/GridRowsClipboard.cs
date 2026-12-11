@@ -57,10 +57,16 @@ internal sealed class GridRowsClipboard
             return;
         }
 
+        var turn = Grid.BeginCopy();
         GridCopy copy;
         try
         {
             copy = await Task.Run(pending.Render).ConfigureAwait(true);
+            if (!Grid.IsLatestCopy(turn))
+            {
+                return;
+            }
+
             if (!pending.IsCurrent())
             {
                 _status(Strings.Get("GridCopyChanged"));
@@ -99,24 +105,25 @@ internal sealed class GridRowsClipboard
         _pasting = true;
         try
         {
-            var read = await GridClipboard.TryGetAsync().ConfigureAwait(true);
-            if (read is not { Kind: GridPasteKind.Read, Source: { } source })
-            {
-                _status(Strings.Get(read.Kind switch
-                {
-                    GridPasteKind.TooLarge => "PasteTooLarge",
-                    GridPasteKind.Failed => "PasteFailed",
-                    _ => "PasteNoRows",
-                }));
-                return;
-            }
-
-            Show(await _model.PasteAsync(source, Target()).ConfigureAwait(true));
+            // Where the paste goes is where it was asked for, whatever the focus does while the clipboard is read.
+            Show(await _model.PasteAsync(ReadClipboardAsync, Target()).ConfigureAwait(true));
         }
         finally
         {
             _pasting = false;
         }
+    }
+
+    private static async Task<(PasteSource? Source, PasteOutcome? Ended)> ReadClipboardAsync()
+    {
+        var read = await GridClipboard.TryGetAsync().ConfigureAwait(true);
+        return read.Kind switch
+        {
+            GridPasteKind.Read => (read.Source, null),
+            GridPasteKind.TooLarge => (null, PasteOutcome.TooLarge.Instance),
+            GridPasteKind.Failed => (null, PasteOutcome.Failed.Instance),
+            _ => (null, PasteOutcome.NoRows.Instance),
+        };
     }
 
     private PasteTarget Target()
@@ -149,6 +156,9 @@ internal sealed class GridRowsClipboard
                 break;
             case PasteOutcome.TooLarge:
                 _status(Strings.Get("PasteTooLarge"));
+                break;
+            case PasteOutcome.Failed:
+                _status(Strings.Get("PasteFailed"));
                 break;
             case PasteOutcome.TooWide wide:
                 _status(Strings.Format("PasteTooWide", wide.Line, wide.Limit));

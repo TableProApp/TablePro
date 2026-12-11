@@ -859,8 +859,8 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
 
     public bool CanPaste => CanEdit;
 
-    // Rows go in as new rows after the page's, one undo step; one value alone goes into the focused cell.
-    public async Task<PasteOutcome> PasteAsync(PasteSource source, PasteTarget target)
+    public async Task<PasteOutcome> PasteAsync(
+        Func<Task<(PasteSource? Source, PasteOutcome? Ended)>> clipboard, PasteTarget target)
     {
         if (Refusal() is { } refused)
         {
@@ -870,7 +870,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
         var edits = Edits!;
         return await RowsClipboard.PasteAsync(
                 Rows(edits),
-                source,
+                clipboard,
                 target,
                 _view.ConfirmPasteAsync,
                 () => ReferenceEquals(Edits, edits) && !_work.IsClosed,

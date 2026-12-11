@@ -42,6 +42,12 @@ public abstract record PasteOutcome
         public static Unreadable Instance { get; } = new();
     }
 
+    // The clipboard, or the program that filled it, did not answer.
+    public sealed record Failed : PasteOutcome
+    {
+        public static Failed Instance { get; } = new();
+    }
+
     public sealed record TooWide(long Line, long Limit) : PasteOutcome;
 
     public sealed record Refused(CsvRowFault Fault) : PasteOutcome;
@@ -80,8 +86,9 @@ public interface IRowsClipboard
 
     bool CanPaste { get; }
 
-    // Rows go in as new rows after the grid's, one undo step; one value alone goes into the focused cell.
-    Task<PasteOutcome> PasteAsync(PasteSource source, PasteTarget target);
+    // Rows go in as new rows after the grid's, one undo step; one value alone goes into the target's cell. The target is
+    // taken before the clipboard is read, so the paste goes where it was asked for.
+    Task<PasteOutcome> PasteAsync(Func<Task<(PasteSource? Source, PasteOutcome? Ended)>> clipboard, PasteTarget target);
 }
 
 // Copy As and a paste of rows over a tab's rows: through its editor, so pending edits copy as the grid shows them and
@@ -164,19 +171,32 @@ internal static class RowsClipboard
         return () => shown.Copy(places, picked, format).Cells;
     }
 
-    // same says the tab still edits the rows the paste was read for; refusal what stops an edit now.
+    // clipboard reads what the paste takes, or the outcome that ends it there; same says the tab still edits the rows
+    // the paste was asked for, and refusal what stops an edit now.
     public static async Task<PasteOutcome> PasteAsync(
         EditedRows editing,
-        PasteSource source,
+        Func<Task<(PasteSource? Source, PasteOutcome? Ended)>> clipboard,
         PasteTarget target,
         Func<long, Task<bool>> confirm,
         Func<bool> same,
         Func<EditRefusal?> refusal)
     {
         ArgumentNullException.ThrowIfNull(editing);
+        ArgumentNullException.ThrowIfNull(clipboard);
         ArgumentNullException.ThrowIfNull(target);
         // A cell is named by its place, which a delete or an undo while the paste is read moves to another row.
         var version = editing.Edits.Version;
+        var (source, ended) = await clipboard().ConfigureAwait(true);
+        if (ended is not null || source is null)
+        {
+            return ended ?? PasteOutcome.NoRows.Instance;
+        }
+
+        if (!same())
+        {
+            return PasteOutcome.Changed.Instance;
+        }
+
         PasteRead read;
         try
         {
