@@ -252,19 +252,26 @@ public sealed partial class ShellTests
             throwOnTimeout: false).Success);
     }
 
-    // On a server's form the Options cards sit below the SSH and TLS sections, past the fold, and a second click on the
-    // expander folds it again; focus scrolls the box into view.
+    // A second click folds the expander, and on a server's form its cards open past the fold, realized only in view.
     private static TextBox OpenConnectTimeout(AppSession app, Window form)
     {
-        app.Click(
-            app.Find("OptionsExpander", form),
-            () => app.TryFind("ConnectTimeoutBox", form) is { BoundingRectangle.IsEmpty: false },
-            form);
-        var box = app.Find("ConnectTimeoutBox", form).AsTextBox();
-        box.Focus();
+        var header = app.Find("OptionsExpander", form)
+            .FindAllDescendants(condition => condition.ByControlType(ControlType.Button))
+            .FirstOrDefault(button => button.Patterns.ExpandCollapse.IsSupported);
+        Assert.NotNull(header);
+        header.Patterns.ExpandCollapse.Pattern.Expand();
+        var page = app.Find("DetailsPage", form).Patterns.Scroll.Pattern;
+        // The page grows while the cards open, so its end moves until they have.
         Assert.True(
-            Retry.WhileFalse(() => !box.IsOffscreen, AppSession.Wait, throwOnTimeout: false).Success,
+            Retry.WhileFalse(
+                () =>
+                {
+                    page.SetScrollPercent(-1, 100);
+                    return app.TryFind("ConnectTimeoutBox", form) is { IsOffscreen: false };
+                },
+                AppSession.Wait,
+                throwOnTimeout: false).Success,
             "The connect timeout box stayed out of view.");
-        return box;
+        return app.Find("ConnectTimeoutBox", form).AsTextBox();
     }
 }
