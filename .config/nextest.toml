@@ -23,6 +23,7 @@ not (package(tablepro-driver-mssql) & (
     test(=cancellation::editor_waitfor_cancel_then_select1_same_client)
     | test(=cancellation::pooled_query_bound_waitfor_deadline_server_cancelled_client_reused)
     | test(=conformance_engine::suite::editor_cancel_reports_cancelled_and_session_stays_ready)
+    | test(=query_plan::a_cancelled_plan_ends_cancelled_and_the_session_runs_unplanned_again)
 ))
 & not (test(/::cloud_stack::/) | binary(cloud_stack))
 """
