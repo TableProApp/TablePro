@@ -5772,6 +5772,14 @@ New fingerprint: {2}</value>
   <data name="ExplainPlanCommand" xml:space="preserve">
     <value>Explain plan</value>
   </data>
+  <data name="ExplainVariant_estimated" xml:space="preserve">
+    <value>Estimated plan</value>
+    <comment>SQL Server's plan made without running the statement.</comment>
+  </data>
+  <data name="ExplainVariant_actual" xml:space="preserve">
+    <value>Actual plan</value>
+    <comment>SQL Server's plan made by running the statement.</comment>
+  </data>
   <data name="StatusExplaining" xml:space="preserve">
     <value>Reading the query plan…</value>
   </data>

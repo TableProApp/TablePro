@@ -1086,7 +1086,7 @@ public sealed partial class QueryTabView
             var plan = new MenuFlyoutSubItem { Text = Strings.Get("ExplainPlanCommand") };
             foreach (var variant in _explainVariants)
             {
-                var item = new MenuFlyoutItem { Text = variant.Label };
+                var item = new MenuFlyoutItem { Text = ExplainLabel(variant) };
                 item.Click += (_, _) => ExplainPlan(variant);
                 plan.Items.Add(item);
             }
@@ -1095,6 +1095,10 @@ public sealed partial class QueryTabView
         }
     }
 
+
+    // A prefix variant's label is the SQL it sends; a driver plan's is words, which the app says itself.
+    private static string ExplainLabel(ExplainVariant variant) =>
+        Strings.Get("ExplainVariant_" + variant.Id) is { Length: > 0 } text ? text : variant.Label;
 
     // The keys come from the shortcut preset, so the tooltips name them from it.
     private void ShowKeys()
