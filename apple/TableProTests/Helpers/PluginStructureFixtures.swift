@@ -125,7 +125,8 @@ enum PluginStructureFixtures {
             engine: "engine-\(suffix)",
             collation: "collation-\(suffix)",
             createTime: Date(timeIntervalSinceReferenceDate: Double(base) * 1_000 + 6),
-            updateTime: Date(timeIntervalSinceReferenceDate: Double(base) * 1_000 + 7)
+            updateTime: Date(timeIntervalSinceReferenceDate: Double(base) * 1_000 + 7),
+            owner: "owner-\(suffix)"
         )
     }
 }
