@@ -33,8 +33,8 @@ Phase 7 runs now as its own lane, ahead of this order (D-06).
 | Section | Boxes | Done |
 |---|---|---|
 | Phase 0: Release blockers | 16 | 6 |
-| Phase 1: Core enablers | 23 | 9 |
-| Phase 2: Windows daily use | 62 | 46 |
+| Phase 1: Core enablers | 23 | 12 |
+| Phase 2: Windows daily use | 62 | 57 |
 | Phase 3: Standard features both apps lack | 118 | 0 |
 | Phase 4: Advanced tier | 57 | 0 |
 | Phase 5: Engines | 27 | 0 |
@@ -42,7 +42,7 @@ Phase 7 runs now as its own lane, ahead of this order (D-06).
 | Phase 7: Sync and teams | 30 | 2 |
 | Phase 8: Beyond the market | 40 | 0 |
 | Phase 9: Android app | 70 | 0 |
-| Total | 451 | 63 |
+| Total | 451 | 77 |
 
 ## Where each app stands
 
@@ -110,10 +110,10 @@ Each item ends in an FFI surface Windows needs. Linux paths are under `linux/cra
 - [x] **C-06** Storage through the FFI: `QueryHistory` (FTS5, retention, export), `SavedQueries` with folders and keywords, `Favourites`, `DraftStore` (deferred by core ADR 0017): #4213, #4288. `DraftStore` stays off the FFI, since Windows keeps tab text in its session file ([core ADR 0030](core/docs/decisions/0030-storage-import-and-library-through-the-ffi.md))
 - [ ] **C-07** SQL formatter into core: `ui/editor/format_plan.rs` and `significant_tokens.rs` · partly #4401: the Linux app still uses its own copy; it moves onto the core one after its 0.1.0 tag
 - [ ] **C-08** Completion context into core: `completion/completion_scope.rs`, `catalog_read.rs` and the fuzzy ranking; proposal objects stay per app · partly #4401: the Linux app still uses its own copy; it moves onto the core one after its 0.1.0 tag
-- [ ] **C-09** Script runner into core: `script_runner.rs` and `run_log.rs` with `BatchErrorPolicy` (the FFI's `QueryEditor::run` takes one statement or one `GO` batch)
-- [ ] **C-10** Pending row edits keyed by primary key into core: `services/change_tracker.rs` and `undo_op.rs`, so edits survive sort, filter and paging and undo is shared; replaces the position-keyed FFI `TableEditor` and Windows `UndoHistory.cs`
+- [x] **C-09** Script runner into core: `script_runner.rs` and `run_log.rs` with `BatchErrorPolicy` (the FFI's `QueryEditor::run` takes one statement or one `GO` batch): #4656
+- [x] **C-10** Pending row edits keyed by primary key into core: `services/change_tracker.rs` and `undo_op.rs`, so edits survive sort, filter and paging and undo is shared; replaces the position-keyed FFI `TableEditor` and Windows `UndoHistory.cs`: #4650
 - [ ] **C-11** Copy and display text into core: `ui/clipboard/copy_renderer.rs`, `services/grid/display_text.rs`, `date_display.rs`, `hex_dump.rs`, `ui/format/thousands.rs`
-- [ ] **C-12** Grid helpers into core: highlight rules (`services/grid/highlight.rs` and `persistence/highlight_rules_store.rs`) and find in grid (`find_matches.rs`)
+- [x] **C-12** Grid helpers into core: highlight rules (`services/grid/highlight.rs` and `persistence/highlight_rules_store.rs`) and find in grid (`find_matches.rs`): #4984
 - [ ] **C-13** Open Quickly matching and index into core: `ui/quick_open/{matching,search_index}.rs`
 - [ ] **C-14** ER diagram model, layout and scene into core: `ui/diagram/{layout,model,scene}.rs`; drawing and export stay per app
 - [ ] **C-15** Snippets in a neutral format: `builtin_snippets` is written in GtkSourceView syntax today; core keeps a neutral form and each app converts
@@ -136,18 +136,18 @@ The first public Windows release waits for every CORE item here and the Windows 
 - [x] **W-02** Export the connections file (no secrets); import of TablePro's file exists · STD · needs C-22: #4288
 - [x] **W-03** Paste a URL on the Connections page to start a connection (today only in the engine chooser) · STD: #4318
 - [x] **W-04** Jump hosts in the SSH section; the core and the FFI record carry them · STD: #4318
-- [ ] **W-05** Connect timeout field · STD
+- [x] **W-05** Connect timeout field · STD: #4986
 - [x] **W-06** Group colour (the record has `Color`) · STD: #4318
 - [x] **W-07** Import from TablePlus, DBeaver, DataGrip, Beekeeper, Navicat and DBX · STD · needs C-16: #4320
 - [x] **W-08** Production cue: the connection colour on the tab strip, title bar and toolbar, and an environment label · CORE: #4285
 
 ### Sidebar
 
-- [ ] **W-09** Object context menu: Open, Open in New Tab, Copy Name, Show CREATE, Truncate, Drop, through Safe Mode · CORE · needs C-05 · partly #4213, #4304: Truncate and Drop run once confirmed instead of waiting for Save, and views, materialized views and sequences cannot be dropped yet; both wait on C-05
+- [x] **W-09** Object context menu: Open, Open in New Tab, Copy Name, Show CREATE, Truncate, Drop, through Safe Mode · CORE · needs C-05: #4213, #4304, #4986
 - [x] **W-10** Create and drop databases and schemas · CORE · needs C-05: #4304
 - [x] **W-11** Database switcher per connection and per query tab · CORE · #4285, #4369
 - [x] **W-12** Open a routine, trigger or sequence: its definition read-only, with Copy and Open in Editor · STD: #4213
-- [ ] **W-13** Columns, indexes and keys under a table node · STD · needs C-05
+- [x] **W-13** Columns, indexes and keys under a table node · STD · needs C-05: #4986
 - [x] **W-14** Table info: rows, size, comment · STD: #4318
 
 ### Grid
@@ -157,18 +157,18 @@ The first public Windows release waits for every CORE item here and the Windows 
 - [x] **W-17** Value viewers for long text, JSON, binary (hex) and images; a tooltip on a cut cell · CORE: #4282
 - [x] **W-18** Row details pane with editing · STD: #4318
 - [x] **W-19** Follow a foreign key to the referenced row, and show referencing rows · CORE: #4282
-- [ ] **W-20** Copy as CSV or TSV with headers, JSON, Markdown, INSERT, IN clause · CORE · needs C-11
+- [x] **W-20** Copy as CSV or TSV with headers, JSON, Markdown, INSERT, IN clause · CORE · needs C-11: #4980
 - [x] **W-21** Reorder, hide and freeze columns, kept per table (the control has frozen columns) · STD: #4318
-- [x] **W-22** Context menu on query-result grids · CORE: #4253, #4282. Copy As waits on W-20, filter by value on W-16
+- [x] **W-22** Context menu on query-result grids · CORE: #4253, #4282, Copy As #4980. Filter by value waits on W-16
 - [x] **W-23** Selection summary: count, sum, average, min, max · STD: #4318
-- [ ] **W-24** Find in the grid · STD · needs C-12
+- [x] **W-24** Find in the grid · STD · needs C-12: #4984
 - [ ] **W-25** Grid display settings: NULL text, date format, grid font, row height, stripes · STD · needs C-11
-- [ ] **W-26** Highlight rules · ADV · needs C-12
+- [x] **W-26** Highlight rules · ADV · needs C-12: #4984
 
 ### Editing
 
-- [ ] **W-27** Undo and redo of pending edits · CORE · needs C-10
-- [ ] **W-28** Paste rows from the clipboard · STD · needs C-03, C-10
+- [x] **W-27** Undo and redo of pending edits · CORE · needs C-10: #4650
+- [x] **W-28** Paste rows from the clipboard · STD · needs C-03, C-10: #4980
 - [x] **W-29** Edit query results that read one keyed table · STD · needs C-21 (#4275): #4320
 - [x] **W-30** Type editors: date and time picker, enum menu, JSON check, boolean toggle · STD: #4325
 
@@ -181,7 +181,7 @@ The first public Windows release waits for every CORE item here and the Windows 
 - [x] **W-35** Query history with search, pins and retention · CORE · needs C-06: #4213, #4285, #4288
 - [x] **W-36** Saved queries in folders · CORE · needs C-06: #4288
 - [ ] **W-37** Snippets with tab stops · STD · needs C-15
-- [ ] **W-38** Run a whole script with an error policy, one entry per result · CORE · needs C-09
+- [x] **W-38** Run a whole script with an error policy, one entry per result · CORE · needs C-09: #4970
 - [x] **W-39** Word wrap, bracket matching, the current-statement band, Go to Error · STD: #4324
 - [x] **W-40** Vim mode · STD: #4338
 - [x] **W-41** Code folding · STD: #4324
@@ -189,14 +189,14 @@ The first public Windows release waits for every CORE item here and the Windows 
 ### Structure
 
 - [x] **W-42** Structure view: columns, indexes, foreign keys, comments, the CREATE statement · CORE · needs C-05: #4213
-- [ ] **W-43** Table designer: create and alter columns, indexes and foreign keys, with the SQL reviewed · CORE · needs C-05
+- [x] **W-43** Table designer: create and alter columns, indexes and foreign keys, with the SQL reviewed · CORE · needs C-05: #4969
 - [ ] **W-44** ER diagram · STD · needs C-14
 
 ### Import and export
 
 - [x] **W-45** Export a table or a result to CSV, JSON, XLSX, SQL INSERT, Markdown, HTML and XML, with progress and Stop · CORE · needs C-02: #4213, #4304
 - [x] **W-46** CSV import into a table with a column mapping · CORE · needs C-03: #4288
-- [ ] **W-47** Import SQL File and Export Database · CORE · needs C-04
+- [x] **W-47** Import SQL File and Export Database · CORE · needs C-04: #4979
 
 ### NoSQL
 
