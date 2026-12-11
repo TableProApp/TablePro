@@ -32,6 +32,7 @@ use crate::row_edits::TableEditor;
 use crate::run::{QueryRun, RunListener, RunOutcome, RunSink, RunState, TransactionStateTag};
 use crate::runtime::on_runtime;
 use crate::safe_mode_gate::{self, RunGate};
+use crate::script::{self, ScriptPlanInfo};
 use crate::statement_at::{self, StatementSpan};
 use crate::structure::{self, TableStructure};
 
@@ -565,6 +566,11 @@ impl DatabaseSession {
     // At the session's level now, read by the engine's own rules also while the session's link is down.
     pub fn gate_run(&self, sql: String) -> RunGate {
         safe_mode_gate::gate(&sql, self.session.grammar(), self.session.safe_mode())
+    }
+
+    // The batches Run All sends with `QueryEditor::run_script`, each judged by Safe Mode at the session's level now.
+    pub fn plan_script(&self, sql: String) -> ScriptPlanInfo {
+        script::plan(&sql, self.session.grammar(), self.session.safe_mode())
     }
 
     // `caret` and the span count UTF-16 units. Split by the grammar `gate_run` and the driver read the text with.

@@ -287,6 +287,8 @@ internal sealed class DefinitionSession : ITabSession
 
     public RunGate GateRun(string sql) => throw new NotSupportedException();
 
+    public ScriptPlan PlanScript(string sql) => throw new NotSupportedException();
+
     public Range? StatementAt(string sql, int caret) => throw new NotSupportedException();
 
     public string? SortedQuery(string sql, IReadOnlyList<string> columns, int column, bool ascending) =>

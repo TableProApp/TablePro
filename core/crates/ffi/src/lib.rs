@@ -193,7 +193,8 @@ pub use safe_mode_gate::RunGate;
 pub use saved_queries::{SavedQueriesInfo, SavedQueryDraft, SavedQueryFolderInfo, SavedQueryInfo, SavedQueryStore};
 pub use saved_query_database::{SavedQueryDatabaseStore, StoreFilesInfo};
 pub use script::{
-    BatchErrorPolicyTag, ScriptBatch, ScriptEntryInfo, ScriptRun, ScriptRunEvent, ScriptRunSummary, VerdictTag,
+    BatchErrorPolicyTag, OpenConstructTag, PlannedScriptBatch, ScriptBatch, ScriptEntryInfo, ScriptPlanInfo, ScriptRun,
+    ScriptRunEvent, ScriptRunSummary, ScriptWarning, VerdictTag,
 };
 pub use session::{
     ColumnSort, DatabaseLayoutTag, DatabaseSession, FailureCauseTag, PageResume, RowEstimate, ServerIdentity,

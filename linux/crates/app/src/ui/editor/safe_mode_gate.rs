@@ -1,5 +1,6 @@
-use tablepro_core::sql_syntax::{SqlGrammar, StatementAccess, statement_access};
-use tablepro_core::{SafeModeLevel, WriteGate};
+use tablepro_core::SafeModeLevel;
+use tablepro_core::script_run::{BatchGate, gate_batches};
+use tablepro_core::sql_syntax::SqlGrammar;
 
 use super::script_runner::RunBatch;
 
@@ -12,25 +13,9 @@ pub(super) struct GatedRun {
     pub destructive: bool,
 }
 
+// The core judges each batch (`tablepro_core::script_run::gate_batches`).
 pub(super) fn gate(mut batches: Vec<RunBatch>, grammar: SqlGrammar, level: SafeModeLevel) -> GatedRun {
-    let mut confirm = Vec::new();
-    let mut destructive = false;
-    for batch in &mut batches {
-        let access = statement_access(&batch.text, grammar);
-        match level.gate(access) {
-            WriteGate::Run => {}
-            WriteGate::Refuse => batch.refused = true,
-            WriteGate::Confirm => {
-                destructive |= access == StatementAccess::Destructive;
-                // `GO 100` runs the batch a hundred times, which the
-                // question has to show.
-                confirm.push(match batch.repeat {
-                    0 | 1 => batch.text.clone(),
-                    times => format!("{}\nGO {times}", batch.text),
-                });
-            }
-        }
-    }
+    let BatchGate { confirm, destructive } = gate_batches(&mut batches, grammar, level);
     GatedRun {
         batches,
         confirm,
@@ -125,21 +110,16 @@ mod tests {
     #[test]
     fn a_mysql_executable_comment_is_sent_and_read_as_the_server_reads_it() {
         // MySQL 8.0 skips the second comment past its nested `/* */` and
-        // runs the DROP after it.
+        // runs the DROP after it. Only the server can split past an
+        // executable comment, so the script goes as one run sends it.
         let script = "/*!40103 SET TIME_ZONE='+00:00' */;\nSELECT 1 /*!99999 /* */ ' */ ; DROP TABLE orders; -- '";
 
         let off = gated(script, SqlGrammar::MySql, SafeModeLevel::Silent);
         let read_only = gated(script, SqlGrammar::MySql, SafeModeLevel::ReadOnly);
 
         let texts: Vec<&str> = off.batches.iter().map(|batch| batch.text.as_str()).collect();
-        assert_eq!(
-            texts,
-            [
-                "/*!40103 SET TIME_ZONE='+00:00' */",
-                "SELECT 1 /*!99999 /* */ ' */ ; DROP TABLE orders; -- '"
-            ]
-        );
-        assert_eq!(off.confirm, ["SELECT 1 /*!99999 /* */ ' */ ; DROP TABLE orders; -- '"]);
+        assert_eq!(texts, [script]);
+        assert_eq!(off.confirm, [script]);
         assert!(off.destructive);
         assert!(read_only.batches.iter().all(|batch| batch.refused));
     }

@@ -437,6 +437,105 @@
     <value>{0} · {1:N0} earlier results were dropped.</value>
     <comment>{0} is the status of the result shown, {1} the number of earlier results the limit dropped.</comment>
   </data>
+  <data name="ScriptErrorCard.Header" xml:space="preserve">
+    <value>When a statement fails</value>
+  </data>
+  <data name="ScriptErrorCard.Description" xml:space="preserve">
+    <value>What Run does with the rest of a script after one of its statements fails.</value>
+  </data>
+  <data name="ScriptErrorBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>When a statement fails</value>
+  </data>
+  <data name="ScriptErrorEngine.Content" xml:space="preserve">
+    <value>As the database does</value>
+  </data>
+  <data name="ScriptErrorEngine.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.HelpText" xml:space="preserve">
+    <value>SQL Server goes on with the next batch; other databases stop.</value>
+  </data>
+  <data name="ScriptErrorStop.Content" xml:space="preserve">
+    <value>Stop the script</value>
+  </data>
+  <data name="ScriptErrorContinue.Content" xml:space="preserve">
+    <value>Go on with the next statement</value>
+  </data>
+  <data name="ScriptResults.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Script results</value>
+  </data>
+  <data name="ScriptLineTitle" xml:space="preserve">
+    <value>{0:N0}. {1}</value>
+    <comment>{0} is the statement's place in the script, {1} its first characters.</comment>
+  </data>
+  <data name="ScriptLineWarningTitle" xml:space="preserve">
+    <value>Before the run</value>
+  </data>
+  <data name="ScriptLineRows_one" xml:space="preserve">
+    <value>{0:N0} row · {1:N0} ms</value>
+  </data>
+  <data name="ScriptLineRows_other" xml:space="preserve">
+    <value>{0:N0} rows · {1:N0} ms</value>
+  </data>
+  <data name="ScriptLineRowsMore_one" xml:space="preserve">
+    <value>{0:N0}+ row · {1:N0} ms</value>
+    <comment>The limit cut the result short after {0} rows, so it had more.</comment>
+  </data>
+  <data name="ScriptLineRowsMore_other" xml:space="preserve">
+    <value>{0:N0}+ rows · {1:N0} ms</value>
+    <comment>The limit cut the result short after {0} rows, so it had more.</comment>
+  </data>
+  <data name="ScriptLineAffected_one" xml:space="preserve">
+    <value>{0:N0} row affected · {1:N0} ms</value>
+  </data>
+  <data name="ScriptLineAffected_other" xml:space="preserve">
+    <value>{0:N0} rows affected · {1:N0} ms</value>
+  </data>
+  <data name="ScriptLineReleased" xml:space="preserve">
+    <value>Not kept. Results kept per run holds only the newest results.</value>
+  </data>
+  <data name="ScriptLineGone" xml:space="preserve">
+    <value>These rows are no longer held. Run the script again to see them.</value>
+  </data>
+  <data name="ScriptLineNotice" xml:space="preserve">
+    <value>{0}: {1}</value>
+    <comment>{0} is the severity the server gave, {1} its message.</comment>
+  </data>
+  <data name="ScriptLineNoticesCut_one" xml:space="preserve">
+    <value>Only the first {0:N0} notice is shown. The server sent more.</value>
+  </data>
+  <data name="ScriptLineNoticesCut_other" xml:space="preserve">
+    <value>Only the first {0:N0} notices are shown. The server sent more.</value>
+  </data>
+  <data name="ScriptLineCancelled" xml:space="preserve">
+    <value>Stopped before it finished.</value>
+  </data>
+  <data name="ScriptLineNotRun" xml:space="preserve">
+    <value>Not run.</value>
+  </data>
+  <data name="ScriptLineLostInTransaction" xml:space="preserve">
+    <value>{0} This tab's connection was lost, so the server rolled back its open transaction.</value>
+    <comment>{0} is the error.</comment>
+  </data>
+  <data name="ScriptLineLost" xml:space="preserve">
+    <value>{0} This tab's connection was lost; the next run opens a new one.</value>
+    <comment>{0} is the error.</comment>
+  </data>
+  <data name="ScriptWarningString" xml:space="preserve">
+    <value>The string starting on line {0:N0} is never closed. It is sent as written.</value>
+  </data>
+  <data name="ScriptWarningQuotedName" xml:space="preserve">
+    <value>The quoted name starting on line {0:N0} is never closed. It is sent as written.</value>
+  </data>
+  <data name="ScriptWarningComment" xml:space="preserve">
+    <value>The comment starting on line {0:N0} is never closed. It is sent as written.</value>
+  </data>
+  <data name="ScriptWarningDollarQuoted" xml:space="preserve">
+    <value>The dollar-quoted string starting on line {0:N0} is never closed. It is sent as written.</value>
+  </data>
+  <data name="StatusScriptDone_one" xml:space="preserve">
+    <value>{0:N0} statement ran · {1:N0} ms</value>
+  </data>
+  <data name="StatusScriptDone_other" xml:space="preserve">
+    <value>{0:N0} statements ran · {1:N0} ms</value>
+  </data>
   <data name="TimeoutCard.Header" xml:space="preserve">
     <value>Query timeout</value>
   </data>
@@ -5093,6 +5192,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="ResultEditRunAgain" xml:space="preserve">
     <value>Run the query again to edit its rows.</value>
+  </data>
+  <data name="ResultEditScript" xml:space="preserve">
+    <value>Rows from a script are read only. Run the statement on its own to edit its rows.</value>
   </data>
   <data name="NewFromUrlButton.Label" xml:space="preserve">
     <value>New from URL</value>

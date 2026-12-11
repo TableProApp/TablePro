@@ -75,6 +75,9 @@ pub struct BatchReport {
 #[derive(Debug, Clone)]
 pub enum RunEvent {
     Batch(BatchReport),
+    /// Where the run left the session's transaction, asked once a script
+    /// stopped before its last statement.
+    Settled(TransactionState),
     Finished,
 }
 
@@ -235,6 +238,7 @@ impl RunLog {
                 self.lost |= report.lost;
                 self.elapsed_ms += report.elapsed_ms;
             }
+            RunEvent::Settled(state) => self.transaction = Some(state),
             RunEvent::Finished => {
                 for batch in self.next_batch..self.previews.len() {
                     self.entries.push(RunLogEntry {
