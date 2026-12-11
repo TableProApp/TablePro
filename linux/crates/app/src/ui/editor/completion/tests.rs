@@ -769,10 +769,13 @@ fn a_saved_query_keyword_is_offered_on_its_connection_and_a_global_one_everywher
     let mysql = on_engine("mysql", dialect(), queries.library.clone());
     queries.save("Vacuum", "VACUUM ${1:table_name};", Some(postgres.connection()), "vac");
     queries.save("Count", "SELECT COUNT(*) FROM ${1:t}", None, "cnt");
-    wait_until(WAIT, || snippets(&proposals(&postgres, "vac|")) == ["vac"]).expect("the keyword offered");
+    // The library reloads after each write, so the first keyword can show before the second lands.
+    wait_until(WAIT, || {
+        snippets(&proposals(&postgres, "vac|")) == ["vac"] && snippets(&proposals(&mysql, "cnt|")) == ["cnt"]
+    })
+    .expect("both keywords offered");
 
     assert_eq!(snippets(&proposals(&mysql, "vac|")), Vec::<&str>::new());
-    assert_eq!(snippets(&proposals(&mysql, "cnt|")), ["cnt"]);
     let vac = proposals(&postgres, "vac|");
     let vac = find(&vac, "vac");
     assert!(
