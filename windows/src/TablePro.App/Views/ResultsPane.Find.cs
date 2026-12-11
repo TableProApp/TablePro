@@ -54,8 +54,9 @@ public sealed partial class ResultsPane
 
     internal bool IsFindOpen => _findBar.IsOpen;
 
+    // The columns the grid can show, never the row locators an engine adds after them.
     internal IReadOnlyList<RuleColumn> RuleColumns =>
-        HighlightRuleEditing.ColumnsOf([.. (ShownSet?.GetColumns() ?? []).Select(column => column.Name)]);
+        HighlightRuleEditing.ColumnsOf([.. Columns.Select(column => column.Name)]);
 
     private void InitializeFind()
     {
@@ -154,8 +155,19 @@ public sealed partial class ResultsPane
     // Arriving rows leave the matches found so far where they are; an edit or a new column order moves them.
     internal void TintedRowsChanged(bool rowsArrived = false)
     {
-        _tints?.Refresh();
-        ResultGrid.TintsChanged();
+        // Rows on screen keep their colors as more arrive, so only an edit draws them again.
+        if (_tints is { IsActive: true } tints)
+        {
+            if (rowsArrived)
+            {
+                tints.RowsArrived();
+            }
+            else
+            {
+                tints.Refresh();
+                ResultGrid.TintsChanged();
+            }
+        }
         if (_findBar.IsOpen && _findBar.Query.Length > 0)
         {
             QueueSearch(moving: false, invalidates: !rowsArrived);

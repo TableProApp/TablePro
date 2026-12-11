@@ -29,6 +29,9 @@ public sealed class ResultTints : IGridTints, IDisposable
 
     public Interop.GridFind? Find => _find;
 
+    // A rule or a find has something to draw.
+    public bool IsActive => _highlighter is not null || _find is not null;
+
     // The tints take the highlighter and dispose it with the next one.
     public void SetHighlighter(Interop.GridHighlighter? highlighter)
     {
@@ -59,8 +62,15 @@ public sealed class ResultTints : IGridTints, IDisposable
 
     public void SetCurrent(Interop.FoundCell? current) => _current = _find is null ? null : current;
 
-    // The edits the grid draws changed, or rows arrived: what the rules read moved.
+    // The edits the grid draws changed: what the rules read moved.
     public void Refresh()
+    {
+        _highlighter?.SetOverlay(Overlay());
+        Stale();
+    }
+
+    // Rows drawn keep their tints as more arrive, so nothing draws again; each block is read anew the next time it draws.
+    public void RowsArrived()
     {
         _highlighter?.SetOverlay(Overlay());
         Stale();
@@ -167,10 +177,15 @@ public sealed class ResultTints : IGridTints, IDisposable
         {
             return;
         }
-        _reading.Remove(start);
+        // A landed read stays listed until the next change, so the block is not asked for twice; past the cap the blocks
+        // and their landed reads go together, so a block asked for again is read again.
         if (_blocks.Count >= KeptBlocks && !_blocks.ContainsKey(start))
         {
             _blocks.Clear();
+            foreach (var landed in _reading.Where(pair => pair.Value.IsCompleted).Select(pair => pair.Key).ToList())
+            {
+                _reading.Remove(landed);
+            }
         }
         _blocks[start] = block;
         BlocksRead?.Invoke(this, EventArgs.Empty);

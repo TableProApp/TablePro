@@ -103,6 +103,15 @@ public sealed class ResultTintsTests
         Assert.Equal(HighlightColor.Purple, tints.TintOf(1, 0).Highlight);
         await tints.WhenReadAsync();
         Assert.Equal(2, reads);
+
+        tints.RowsArrived();
+
+        Assert.True(tints.IsActive);
+        Assert.Equal(HighlightColor.Purple, tints.KnownTintOf(1, 0).Highlight);
+        Assert.Equal(2, reads);
+        Assert.Equal(HighlightColor.Purple, tints.TintOf(1, 0).Highlight);
+        await tints.WhenReadAsync();
+        Assert.Equal(3, reads);
     }
 
     // The first ask starts the block's read; the answer after it lands is the one the grid draws next.
