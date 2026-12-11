@@ -95,7 +95,7 @@ internal sealed class SqlImportDialog
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var dialog = new SqlImportDialog(owner, session, path, size, database, transfer, stop);
-        await WindowDialogs.ShowAsync(dialog._dialog, owner).ConfigureAwait(true);
+        await WindowDialogs.ShowAsync(dialog._dialog, owner, cancellationToken).ConfigureAwait(true);
         if (dialog._import is { } import)
         {
             await import.ConfigureAwait(true);
