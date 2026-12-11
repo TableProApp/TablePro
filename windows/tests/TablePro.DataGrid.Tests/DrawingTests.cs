@@ -97,20 +97,24 @@ public sealed class DrawingTests
         grid.AlternatesRows = true;
         grid.UpdateLayout();
         await WinUiHost.NextFrameAsync();
-        var striped = DrawnRows(grid).ToList();
+        var striped = DrawnRows(grid);
         grid.AlternatesRows = false;
         grid.UpdateLayout();
         await WinUiHost.NextFrameAsync();
-        var plain = DrawnRows(grid).ToList();
+        var plain = DrawnRows(grid);
 
         Assert.NotEmpty(striped);
-        Assert.All(striped, drawn => Assert.Equal(drawn.Row % 2 == 1, drawn.IsStriped));
-        Assert.Contains(striped, drawn => drawn.IsStriped && drawn.IsFrozen);
-        Assert.All(plain, drawn => Assert.False(drawn.IsStriped));
+        Assert.All(striped, drawn => Assert.Equal(drawn.Row % 2 == 1, drawn.Striped));
+        Assert.Contains(striped, drawn => drawn.Striped && drawn.Frozen);
+        Assert.All(plain, drawn => Assert.False(drawn.Striped));
     });
 
-    private static IEnumerable<DrawnRow> DrawnRows(DataGridView grid) =>
-        grid.RealizedRows.Values.Concat(grid.RealizedFrozenRows.Values).Cast<DrawnRow>();
+    // The rows are redrawn in place, so each is read as it stands now.
+    private static List<(int Row, bool Striped, bool Frozen)> DrawnRows(DataGridView grid) =>
+    [
+        .. grid.RealizedRows.Values.Concat(grid.RealizedFrozenRows.Values).Cast<DrawnRow>()
+            .Select(drawn => (drawn.Row, drawn.IsStriped, drawn.IsFrozen)),
+    ];
 
     [Fact]
     public Task WithWrapOffEveryRowIsOnePitchAndALineBreakIsASpace() => WinUiHost.RunAsync(async () =>
