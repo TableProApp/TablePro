@@ -107,7 +107,7 @@ The core's Rust tests: `cargo test -p tablepro-ffi`, from the top of the reposit
 
 ## Bindings
 
-The generated files are committed: the API change is reviewed in the pull request, a build needs no generator, and an editor knows the types before the first build. CI's macOS job generates them again and fails when they differ.
+The generated files are committed: the API change is reviewed in the pull request, a build needs no generator, and an editor knows the types before the first build. CI's macOS job generates them again before the tests and fails when they differ, keeping the generated files as its `windows-bindings` artifact.
 
 After a change to the FFI crate's exported API, its UniFFI items or `src/window_abi.rs`, generate them and commit the result:
 

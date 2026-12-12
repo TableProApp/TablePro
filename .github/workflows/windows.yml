@@ -69,6 +69,43 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
+      - name: Restore uniffi-bindgen-cs
+        if: matrix.bindings
+        id: bindgen-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.uniffi-bindgen-cs
+          key: uniffi-bindgen-cs-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Install uniffi-bindgen-cs
+        if: matrix.bindings && steps.bindgen-cache.outputs.cache-hit != 'true'
+        env:
+          RUSTFLAGS: ""
+        run: |
+          cargo install uniffi-bindgen-cs --locked --root ~/.uniffi-bindgen-cs \
+            --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
+      - name: Save uniffi-bindgen-cs
+        if: matrix.bindings && steps.bindgen-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.uniffi-bindgen-cs
+          key: ${{ steps.bindgen-cache.outputs.cache-primary-key }}
+      - name: The committed bindings match the library
+        if: matrix.bindings
+        working-directory: windows
+        run: |
+          dotnet msbuild src/TablePro.Interop -t:GenerateBindings -p:UniffiBindgenCs="$HOME/.uniffi-bindgen-cs/bin/uniffi-bindgen-cs"
+          if [ -n "$(git status --porcelain -- src/TablePro.Interop/Generated)" ]; then
+            git status --short -- src/TablePro.Interop/Generated
+            echo "::error::the bindings in windows/src/TablePro.Interop/Generated are stale: run the GenerateBindings target and commit the result (windows/AGENTS.md, Bindings)"
+            exit 1
+          fi
+      # Stale bindings fail here, before the tests that build on them; the artifact holds the generated ones.
+      - name: Keep the generated bindings
+        if: failure() && matrix.bindings
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-bindings
+          path: windows/src/TablePro.Interop/Generated
       - name: Start Windows' OpenSSH Server
         if: matrix.name == 'x64'
         shell: pwsh
@@ -166,37 +203,6 @@ jobs:
         if: failure() && matrix.name == 'x64'
         shell: pwsh
         run: Get-Content (Join-Path $env:ProgramData 'ssh\logs\sshd.log') -Tail 300 -ErrorAction Continue
-
-      - name: Restore uniffi-bindgen-cs
-        if: matrix.bindings
-        id: bindgen-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.uniffi-bindgen-cs
-          key: uniffi-bindgen-cs-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ runner.os }}-${{ runner.arch }}
-      - name: Install uniffi-bindgen-cs
-        if: matrix.bindings && steps.bindgen-cache.outputs.cache-hit != 'true'
-        env:
-          RUSTFLAGS: ""
-        run: |
-          cargo install uniffi-bindgen-cs --locked --root ~/.uniffi-bindgen-cs \
-            --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
-      - name: Save uniffi-bindgen-cs
-        if: matrix.bindings && steps.bindgen-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.uniffi-bindgen-cs
-          key: ${{ steps.bindgen-cache.outputs.cache-primary-key }}
-      - name: The committed bindings match the library
-        if: matrix.bindings
-        working-directory: windows
-        run: |
-          dotnet msbuild src/TablePro.Interop -t:GenerateBindings -p:UniffiBindgenCs="$HOME/.uniffi-bindgen-cs/bin/uniffi-bindgen-cs"
-          if [ -n "$(git status --porcelain -- src/TablePro.Interop/Generated)" ]; then
-            git status --short -- src/TablePro.Interop/Generated
-            echo "::error::the bindings in windows/src/TablePro.Interop/Generated are stale: run the GenerateBindings target and commit the result (windows/AGENTS.md, Bindings)"
-            exit 1
-          fi
 
   live:
     name: Windows live servers (x64)
