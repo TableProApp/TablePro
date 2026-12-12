@@ -22,6 +22,7 @@ pub mod connection_url;
 mod copy_in;
 pub mod credentials;
 pub mod ddl;
+pub mod diagram;
 pub mod dialect;
 pub mod dml;
 pub mod document;
