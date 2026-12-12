@@ -52,7 +52,7 @@ public sealed class SnippetSession
     {
         var fields = snippet.Fields
             .Select(field => new Field(
-                [.. field.Ranges.Select(range => range with { Start = range.Start + at }).OrderBy(span => span.Start)],
+                [.. field.Ranges.Select(range => range with { Start = range.Start + at }).OrderBy(copy => copy.Start)],
                 field.Choices))
             .Where(field => field.Ranges.Count > 0)
             .ToList();

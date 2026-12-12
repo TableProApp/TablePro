@@ -111,7 +111,8 @@ public sealed class CompletionTests
         Assert.Equal("Count rows", keyword.SnippetName);
         Assert.DoesNotContain(statement.Rank("oth", 10).Items, item => item.Label == "oth");
         var insert = statement.Rank("ins", 1).Items[0];
-        Assert.Equal(("ins", CompletionKind.Snippet, "INSERT INTO … VALUES"), (insert.Label, insert.Kind, insert.SnippetName));
+        Assert.Equal(("ins", CompletionKind.Snippet), (insert.Label, insert.Kind));
+        Assert.Equal("INSERT INTO … VALUES", insert.SnippetName);
         Assert.StartsWith("INSERT INTO ${1:table_name}", insert.InsertText, StringComparison.Ordinal);
         Assert.DoesNotContain(table.Rank(string.Empty, 1000).Items, item => item.Kind == CompletionKind.Snippet);
     }
