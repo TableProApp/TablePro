@@ -1,33 +1,17 @@
 // The built-in snippets and the saved queries' keywords, which expand as the macOS app's do (Linux ADR 0050).
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
 use std::rc::Rc;
 
 use gtk4::glib;
-use tablepro_core::sql_syntax::{SqlGrammar, builtin_snippets};
+use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_session::runtime::{Tasks, WatchForwarder};
 use tablepro_storage::SavedQueries;
-use tablepro_storage::saved_queries::{SavedQuery, expanding_in};
+pub use tablepro_storage::saved_queries::{OfferedSnippet, SnippetOrigin};
+use tablepro_storage::saved_queries::{SavedQuery, offered_snippets};
 use uuid::Uuid;
 
 use crate::runtime::spawn_and_deliver;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OfferedSnippet {
-    pub trigger: String,
-    pub name: Option<String>,
-    pub description: Option<String>,
-    pub origin: SnippetOrigin,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SnippetOrigin {
-    /// Its text, in GtkSourceView's snippet syntax.
-    BuiltIn(&'static str),
-    // In the keyword syntax of tablepro_core::sql_syntax::keyword_snippet.
-    SavedQuery(String),
-}
 
 /// One per application. GTK-thread only.
 #[derive(Default)]
@@ -88,49 +72,7 @@ impl SnippetLibrary {
     // A keyword shadows the built-in with its trigger.
     pub fn offered(&self, connection: Option<Uuid>, grammar: SqlGrammar) -> Vec<OfferedSnippet> {
         let queries = self.keyword_queries.borrow().clone();
-        let mut offered = Vec::new();
-        let mut triggers: HashSet<String> = HashSet::new();
-        for query in expanding_in(&queries, connection) {
-            let Some(keyword) = &query.keyword else {
-                continue;
-            };
-            triggers.insert(keyword.to_lowercase());
-            let summary = query.summary();
-            offered.push(OfferedSnippet {
-                trigger: keyword.clone(),
-                name: Some(query.name.clone()),
-                description: (!summary.is_empty()).then(|| summary.to_owned()),
-                origin: SnippetOrigin::SavedQuery(query.query.clone()),
-            });
-        }
-        for builtin in builtin_snippets(grammar) {
-            if triggers.insert(builtin.trigger.to_lowercase()) {
-                offered.push(OfferedSnippet {
-                    trigger: builtin.trigger.to_owned(),
-                    name: Some(builtin.name.to_owned()),
-                    description: None,
-                    origin: SnippetOrigin::BuiltIn(builtin.text),
-                });
-            }
-        }
-        offered
-    }
-
-    // A saved query is written from its own text, not through GtkSourceView's syntax.
-    pub fn snippet(&self, offered: &OfferedSnippet) -> Option<sourceview5::Snippet> {
-        let SnippetOrigin::BuiltIn(text) = offered.origin else {
-            return None;
-        };
-        match sourceview5::Snippet::new_parsed(text) {
-            Ok(snippet) => {
-                snippet.set_trigger(&offered.trigger);
-                Some(snippet)
-            }
-            Err(error) => {
-                tracing::warn!(%error, trigger = offered.trigger, "a built-in snippet did not parse");
-                None
-            }
-        }
+        offered_snippets(&queries, connection, grammar)
     }
 }
 

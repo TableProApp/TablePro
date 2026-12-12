@@ -1,16 +1,11 @@
 use super::SqlGrammar;
 
-/// A statement the editor offers to write, with stops to fill in.
-///
-/// `text` is in GtkSourceView's snippet syntax, and uses only `${N:text}`
-/// for a stop, `$N` for the text of stop N and `$0` for where the cursor
-/// ends. A bare `$` starts a stop in that syntax, so none of these
-/// statements may hold one.
+// A statement the editor offers to write, with stops to fill in. `text` is in the snippet syntax every app reads
+// (`keyword_snippet`): `${N:text}` a stop, `${N}` the text of stop N again, `${0}` where the caret ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BuiltinSnippet {
     pub trigger: &'static str,
-    /// The statement's shape, which is SQL and reads the same in every
-    /// language.
+    // The statement's shape, which is SQL and reads the same in every language.
     pub name: &'static str,
     pub text: &'static str,
 }
@@ -24,32 +19,32 @@ impl BuiltinSnippet {
 const SELECT: BuiltinSnippet = BuiltinSnippet::new(
     "sel",
     "SELECT … FROM … WHERE",
-    "SELECT ${1:*}\nFROM ${2:table_name}\nWHERE ${3:condition};$0",
+    "SELECT ${1:*}\nFROM ${2:table_name}\nWHERE ${3:condition};${0}",
 );
 const INSERT: BuiltinSnippet = BuiltinSnippet::new(
     "ins",
     "INSERT INTO … VALUES",
-    "INSERT INTO ${1:table_name} (${2:columns})\nVALUES (${3:values});$0",
+    "INSERT INTO ${1:table_name} (${2:columns})\nVALUES (${3:values});${0}",
 );
 const UPDATE: BuiltinSnippet = BuiltinSnippet::new(
     "upd",
     "UPDATE … SET … WHERE",
-    "UPDATE ${1:table_name}\nSET ${2:column} = ${3:value}\nWHERE ${4:condition};$0",
+    "UPDATE ${1:table_name}\nSET ${2:column} = ${3:value}\nWHERE ${4:condition};${0}",
 );
 const DELETE: BuiltinSnippet = BuiltinSnippet::new(
     "del",
     "DELETE FROM … WHERE",
-    "DELETE FROM ${1:table_name}\nWHERE ${2:condition};$0",
+    "DELETE FROM ${1:table_name}\nWHERE ${2:condition};${0}",
 );
 const JOIN: BuiltinSnippet = BuiltinSnippet::new(
     "selj",
     "SELECT … JOIN … ON",
-    "SELECT ${1:*}\nFROM ${2:table_name} AS ${3:a}\nJOIN ${4:other_table} AS ${5:b} ON $5.${6:id} = $3.${7:id};$0",
+    "SELECT ${1:*}\nFROM ${2:table_name} AS ${3:a}\nJOIN ${4:other_table} AS ${5:b} ON ${5}.${6:id} = ${3}.${7:id};${0}",
 );
 const CREATE_INDEX: BuiltinSnippet = BuiltinSnippet::new(
     "cidx",
     "CREATE INDEX",
-    "CREATE INDEX ${1:index_name}\nON ${2:table_name} (${3:column});$0",
+    "CREATE INDEX ${1:index_name}\nON ${2:table_name} (${3:column});${0}",
 );
 
 const POSTGRESQL: [BuiltinSnippet; 7] = [
@@ -61,7 +56,7 @@ const POSTGRESQL: [BuiltinSnippet; 7] = [
     BuiltinSnippet::new(
         "ctab",
         "CREATE TABLE",
-        "CREATE TABLE ${1:table_name} (\n    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,\n    ${2:name} ${3:TEXT} NOT NULL$0\n);",
+        "CREATE TABLE ${1:table_name} (\n    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,\n    ${2:name} ${3:TEXT} NOT NULL${0}\n);",
     ),
     CREATE_INDEX,
 ];
@@ -75,7 +70,7 @@ const MYSQL: [BuiltinSnippet; 7] = [
     BuiltinSnippet::new(
         "ctab",
         "CREATE TABLE",
-        "CREATE TABLE ${1:table_name} (\n    id BIGINT AUTO_INCREMENT PRIMARY KEY,\n    ${2:name} ${3:VARCHAR(255)} NOT NULL$0\n);",
+        "CREATE TABLE ${1:table_name} (\n    id BIGINT AUTO_INCREMENT PRIMARY KEY,\n    ${2:name} ${3:VARCHAR(255)} NOT NULL${0}\n);",
     ),
     CREATE_INDEX,
 ];
@@ -90,7 +85,7 @@ const SQLITE: [BuiltinSnippet; 7] = [
     BuiltinSnippet::new(
         "ctab",
         "CREATE TABLE",
-        "CREATE TABLE ${1:table_name} (\n    id INTEGER PRIMARY KEY,\n    ${2:name} ${3:TEXT} NOT NULL$0\n);",
+        "CREATE TABLE ${1:table_name} (\n    id INTEGER PRIMARY KEY,\n    ${2:name} ${3:TEXT} NOT NULL${0}\n);",
     ),
     CREATE_INDEX,
 ];
@@ -104,7 +99,7 @@ const MSSQL: [BuiltinSnippet; 7] = [
     BuiltinSnippet::new(
         "ctab",
         "CREATE TABLE",
-        "CREATE TABLE ${1:table_name} (\n    id BIGINT IDENTITY(1, 1) PRIMARY KEY,\n    ${2:name} ${3:NVARCHAR(255)} NOT NULL$0\n);",
+        "CREATE TABLE ${1:table_name} (\n    id BIGINT IDENTITY(1, 1) PRIMARY KEY,\n    ${2:name} ${3:NVARCHAR(255)} NOT NULL${0}\n);",
     ),
     CREATE_INDEX,
 ];
@@ -117,19 +112,19 @@ const CLICKHOUSE: [BuiltinSnippet; 7] = [
     BuiltinSnippet::new(
         "upd",
         "ALTER TABLE … UPDATE … WHERE",
-        "ALTER TABLE ${1:table_name}\nUPDATE ${2:column} = ${3:value}\nWHERE ${4:condition};$0",
+        "ALTER TABLE ${1:table_name}\nUPDATE ${2:column} = ${3:value}\nWHERE ${4:condition};${0}",
     ),
     DELETE,
     JOIN,
     BuiltinSnippet::new(
         "ctab",
         "CREATE TABLE",
-        "CREATE TABLE ${1:table_name} (\n    id UInt64,\n    ${2:name} ${3:String}$0\n)\nENGINE = MergeTree\nORDER BY id;",
+        "CREATE TABLE ${1:table_name} (\n    id UInt64,\n    ${2:name} ${3:String}${0}\n)\nENGINE = MergeTree\nORDER BY id;",
     ),
     BuiltinSnippet::new(
         "cidx",
         "CREATE INDEX",
-        "CREATE INDEX ${1:index_name}\nON ${2:table_name} (${3:column}) TYPE ${4:minmax};$0",
+        "CREATE INDEX ${1:index_name}\nON ${2:table_name} (${3:column}) TYPE ${4:minmax};${0}",
     ),
 ];
 
@@ -144,7 +139,7 @@ const DUCKDB: [BuiltinSnippet; 7] = [
     BuiltinSnippet::new(
         "ctab",
         "CREATE TABLE",
-        "CREATE TABLE ${1:table_name} (\n    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),\n    ${2:name} ${3:VARCHAR} NOT NULL$0\n);",
+        "CREATE TABLE ${1:table_name} (\n    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),\n    ${2:name} ${3:VARCHAR} NOT NULL${0}\n);",
     ),
     CREATE_INDEX,
 ];
@@ -159,13 +154,12 @@ const CQL: [BuiltinSnippet; 6] = [
     BuiltinSnippet::new(
         "ctab",
         "CREATE TABLE",
-        "CREATE TABLE ${1:table_name} (\n    id uuid PRIMARY KEY,\n    ${2:name} ${3:text}$0\n);",
+        "CREATE TABLE ${1:table_name} (\n    id uuid PRIMARY KEY,\n    ${2:name} ${3:text}${0}\n);",
     ),
     CREATE_INDEX,
 ];
 
-/// The statements the editor offers on an engine of `grammar`. Redis and
-/// MongoDB are not SQL and have none.
+// The statements the editor offers on an engine of `grammar`. Redis and MongoDB are not SQL and have none.
 pub fn builtin_snippets(grammar: SqlGrammar) -> &'static [BuiltinSnippet] {
     match grammar {
         SqlGrammar::PostgreSql => &POSTGRESQL,
@@ -184,6 +178,7 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
+    use crate::sql_syntax::keyword_snippet;
 
     #[test]
     fn every_sql_engine_offers_the_same_triggers_once_and_cql_no_join() {
@@ -218,9 +213,41 @@ mod tests {
                 .expect("an INSERT");
 
             assert_eq!(
-                insert.text, "INSERT INTO ${1:table_name} (${2:columns})\nVALUES (${3:values});$0",
+                insert.text, "INSERT INTO ${1:table_name} (${2:columns})\nVALUES (${3:values});${0}",
                 "{grammar:?}"
             );
         }
+    }
+
+    #[test]
+    fn every_built_in_reads_as_stops_numbered_from_one_without_a_gap_and_ends_at_its_final_stop() {
+        for grammar in SqlGrammar::SQL {
+            for snippet in builtin_snippets(grammar) {
+                let parsed = keyword_snippet::parse(snippet.text)
+                    .unwrap_or_else(|| panic!("{grammar:?} {} has no stops", snippet.trigger));
+                let numbers: Vec<u32> = parsed.fields.iter().map(|field| field.number).collect();
+                let expected: Vec<u32> = (1..=u32::try_from(numbers.len()).expect("a few stops")).collect();
+
+                assert_eq!(numbers, expected, "{grammar:?} {}", snippet.trigger);
+                assert!(parsed.final_range.is_some(), "{grammar:?} {}", snippet.trigger);
+                assert!(!parsed.text.contains("${"), "{grammar:?} {}", snippet.text);
+            }
+        }
+    }
+
+    #[test]
+    fn the_join_repeats_its_aliases_after_on() {
+        let join = builtin_snippets(SqlGrammar::PostgreSql)
+            .iter()
+            .find(|snippet| snippet.trigger == "selj")
+            .expect("a JOIN");
+        let parsed = keyword_snippet::parse(join.text).expect("stops");
+
+        assert_eq!(
+            parsed.text,
+            "SELECT *\nFROM table_name AS a\nJOIN other_table AS b ON b.id = a.id;"
+        );
+        let copies: Vec<usize> = parsed.fields.iter().map(|field| field.ranges.len()).collect();
+        assert_eq!(copies, [1, 1, 2, 1, 2, 1, 1]);
     }
 }

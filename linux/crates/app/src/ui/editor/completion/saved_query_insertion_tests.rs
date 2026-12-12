@@ -1,4 +1,5 @@
 use sourceview5::prelude::*;
+use tablepro_core::sql_syntax::{SqlGrammar, builtin_snippets};
 
 use super::*;
 use crate::services::snippet_move::conversion::{GtkChunk, keyword_text};
@@ -79,7 +80,7 @@ fn a_moved_snippet_writes_what_gtksourceview_wrote_with_the_same_stops() {
         let gtk = sourceview5::Snippet::new_parsed(original).expect("GtkSourceView parses it");
         let moved = keyword_text(&gtk_chunks(&gtk));
         let written = match keyword_snippet::parse(&moved) {
-            Some(parsed) => pushed(&gtk_snippet(&parsed)),
+            Some(parsed) => pushed(&gtk_snippet(&parsed, Lines::AsWritten)),
             None => (keyword_snippet::plain_insertion(&moved).0, None, Vec::new()),
         };
 
@@ -132,7 +133,7 @@ fn a_choice_starts_at_its_first_choice() {
 fn a_nested_field_is_part_of_the_outer_one() {
     let parsed = keyword_snippet::parse("SELECT ${1:${2:*} FROM t}").expect("fields");
 
-    let (written, first, stops) = pushed(&gtk_snippet(&parsed));
+    let (written, first, stops) = pushed(&gtk_snippet(&parsed, Lines::AsWritten));
 
     assert_eq!(written, "SELECT * FROM t");
     assert_eq!(first.as_deref(), Some("* FROM t"));
@@ -143,7 +144,7 @@ fn a_nested_field_is_part_of_the_outer_one() {
 fn fields_are_visited_by_number_even_with_gaps() {
     let parsed = keyword_snippet::parse("${2:b} ${10:c} ${1:a}").expect("fields");
 
-    let (_, first, stops) = pushed(&gtk_snippet(&parsed));
+    let (_, first, stops) = pushed(&gtk_snippet(&parsed, Lines::AsWritten));
 
     assert_eq!(first.as_deref(), Some("a"));
     assert_eq!(stops, ["a", "b", "c"]);
@@ -194,7 +195,7 @@ fn one_undo_takes_the_keyword_back_to_the_word() {
 #[gtk4::test]
 fn an_empty_stop_before_a_field_keeps_its_place() {
     for (template, foci) in [("${0}${1:x}", [0, 1]), ("${2}${1:x}", [2, 1])] {
-        let snippet = gtk_snippet(&keyword_snippet::parse(template).expect("fields"));
+        let snippet = gtk_snippet(&keyword_snippet::parse(template).expect("fields"), Lines::AsWritten);
 
         let found: Vec<i32> = (0..snippet.n_chunks())
             .map(|nth| snippet.nth_chunk(nth).focus_position())
@@ -202,4 +203,41 @@ fn an_empty_stop_before_a_field_keeps_its_place() {
 
         assert_eq!(found, foci, "{template}");
     }
+}
+
+#[gtk4::test]
+fn every_built_in_writes_its_defaults_and_selects_its_first_stop() {
+    for grammar in SqlGrammar::SQL {
+        for builtin in builtin_snippets(grammar) {
+            let parsed = keyword_snippet::parse(builtin.text).expect("the built-in has stops");
+            let expected = tablepro_test_support::expand_snippet(builtin.text, |_| None).expect("the built-in expands");
+            let first = parsed
+                .fields
+                .first()
+                .map(|field| parsed.text[field.ranges[0].clone()].to_owned());
+
+            let (written, selected, stops) = pushed(&gtk_snippet(&parsed, Lines::Indented));
+
+            assert_eq!(written, expected, "{grammar:?} {}", builtin.trigger);
+            assert_eq!(selected, first, "{grammar:?} {}", builtin.trigger);
+            assert_eq!(stops.len(), parsed.fields.len(), "{grammar:?} {}", builtin.trigger);
+        }
+    }
+}
+
+#[gtk4::test]
+fn a_built_in_takes_the_indent_of_its_line_and_a_keyword_is_written_as_saved() {
+    let template = "SELECT ${1:a}\nFROM t;${0}";
+    let built_in = typed("    sel");
+    let buffer = built_in.buffer();
+    let end = buffer.end_iter();
+    let begin = buffer.iter_at_offset(4);
+
+    insert_builtin_snippet(&built_in, template, begin, end);
+    let keyword = typed("    sel");
+    accept(&keyword, "sel", template);
+
+    assert_eq!(text(&built_in.buffer()), "    SELECT a\n    FROM t;");
+    assert_eq!(selected(&built_in.buffer()).as_deref(), Some("a"));
+    assert_eq!(text(&keyword.buffer()), "    SELECT a\nFROM t;");
 }

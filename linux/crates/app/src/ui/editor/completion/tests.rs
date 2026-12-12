@@ -485,12 +485,14 @@ pub(crate) fn accept_builtin_snippet(view: &sourceview5::View, trigger: &str) {
         .into_iter()
         .find(|snippet| snippet.trigger == trigger)
         .unwrap_or_else(|| panic!("no built-in {trigger}"));
-    let snippet = library.snippet(&offered).expect("the built-in parses");
+    let SnippetOrigin::BuiltIn(text) = offered.origin else {
+        panic!("{trigger} is not a built-in");
+    };
     let buffer = view.buffer();
     let end = buffer.iter_at_offset(buffer.cursor_position());
     let mut begin = end;
     begin.backward_word_start();
-    super::sql_completion_provider::replace_word_with_snippet(view, &snippet, begin, end);
+    super::saved_query_insertion::insert_builtin_snippet(view, text, begin, end);
 }
 
 /// The texts of the completion list GtkSourceView shows for `view`.

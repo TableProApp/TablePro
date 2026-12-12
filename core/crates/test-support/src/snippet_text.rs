@@ -1,40 +1,30 @@
-use std::collections::HashMap;
+use std::ops::Range;
 
-/// The text GtkSourceView inserts for `template`, with each stop's text
-/// swapped for what `fill` gives for its default, or kept when it gives
-/// nothing.
-///
-/// It reads only what the built-in snippets use: `${N:text}`, `$N` for
-/// the text of a stop already met, and `$0`. Anything else is `None`, so
-/// a built-in that grows other syntax fails the tests that expand it.
+use tablepro_core::sql_syntax::keyword_snippet;
+
+// The text a snippet writes, each field's default swapped for what `fill` gives for it, or kept when it gives nothing;
+// every copy of a field takes the same text. None for a template with no field or with a field inside another, which
+// no built-in has, so a built-in that grows one fails the tests that expand it.
 pub fn expand_snippet(template: &str, mut fill: impl FnMut(&str) -> Option<String>) -> Option<String> {
-    let mut text = String::new();
-    let mut stops: HashMap<u32, String> = HashMap::new();
-    let mut rest = template;
-    while let Some(dollar) = rest.find('$') {
-        text.push_str(rest.get(..dollar)?);
-        let after = rest.get(dollar + 1..)?;
-        if let Some(inner) = after.strip_prefix('{') {
-            let close = inner.find('}')?;
-            let (number, default) = inner.get(..close)?.split_once(':')?;
-            let number: u32 = number.parse().ok()?;
-            if number == 0 || default.contains(['$', '{']) {
-                return None;
-            }
-            let filled = fill(default).unwrap_or_else(|| default.to_owned());
-            text.push_str(&filled);
-            stops.insert(number, filled);
-            rest = inner.get(close + 1..)?;
-        } else {
-            let digits = after.chars().take_while(char::is_ascii_digit).count();
-            let number: u32 = after.get(..digits)?.parse().ok()?;
-            if number != 0 {
-                text.push_str(stops.get(&number)?);
-            }
-            rest = after.get(digits..)?;
-        }
+    let parsed = keyword_snippet::parse(template)?;
+    let mut copies: Vec<(Range<usize>, String)> = Vec::new();
+    for field in &parsed.fields {
+        let default = parsed.text.get(field.ranges.first()?.clone())?;
+        let filled = fill(default).unwrap_or_else(|| default.to_owned());
+        copies.extend(field.ranges.iter().map(|range| (range.clone(), filled.clone())));
     }
-    text.push_str(rest);
+    copies.sort_by_key(|(range, _)| range.start);
+    let mut text = String::new();
+    let mut written = 0;
+    for (range, filled) in copies {
+        if range.start < written {
+            return None;
+        }
+        text.push_str(parsed.text.get(written..range.start)?);
+        text.push_str(&filled);
+        written = range.end;
+    }
+    text.push_str(parsed.text.get(written..)?);
     Some(text)
 }
 
@@ -46,7 +36,7 @@ mod tests {
 
     #[test]
     fn stops_keep_their_defaults_unless_filled() {
-        let template = "INSERT INTO ${1:table_name} (${2:columns})\nVALUES (${3:values});$0";
+        let template = "INSERT INTO ${1:table_name} (${2:columns})\nVALUES (${3:values});${0}";
 
         assert_eq!(
             expand_snippet(template, |_| None).as_deref(),
@@ -62,7 +52,7 @@ mod tests {
 
     #[test]
     fn a_mirror_repeats_the_stop_it_names() {
-        let template = "FROM ${2:t} AS ${3:a} JOIN u AS ${5:b} ON $5.id = $3.id$0";
+        let template = "FROM ${2:t} AS ${3:a} JOIN u AS ${5:b} ON ${5}.id = ${3}.id${0}";
 
         assert_eq!(
             expand_snippet(template, |default| (default == "a").then(|| "x".to_owned())).as_deref(),
@@ -71,15 +61,8 @@ mod tests {
     }
 
     #[test]
-    fn syntax_the_built_ins_do_not_use_is_refused() {
-        for template in [
-            "$name",
-            "${1:a${2:b}}",
-            "${0:end}",
-            "$7 before its stop",
-            "cost $",
-            "${1}",
-        ] {
+    fn a_template_with_no_field_or_a_field_inside_another_is_refused() {
+        for template in ["SELECT 1", "${1:a${2:b}}"] {
             assert_eq!(expand_snippet(template, |_| None), None, "{template}");
         }
     }
