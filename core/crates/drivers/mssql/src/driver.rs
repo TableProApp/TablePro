@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use tablepro_core::plan::ExplainVariant;
 use tablepro_core::{
     ConfigError, ConnectOptions, ConnectTarget, Connection, DatabaseDriver, DriverCapabilities, DriverError,
     UnsupportedFeature,
@@ -31,6 +32,10 @@ impl DatabaseDriver for MssqlDriver {
 
     fn capabilities(&self) -> &'static DriverCapabilities {
         &CAPABILITIES
+    }
+
+    fn explain_variants(&self) -> &'static [ExplainVariant] {
+        crate::showplan::VARIANTS
     }
 
     async fn connect(

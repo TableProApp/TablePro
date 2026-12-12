@@ -18,6 +18,7 @@ mod dump;
 mod filter;
 mod identity_insert;
 mod metadata;
+mod query_plan;
 mod read_only;
 mod round_trip;
 mod sessions;

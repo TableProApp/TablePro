@@ -19,6 +19,7 @@ mod new_entry;
 mod outcome;
 #[cfg(test)]
 mod pane_tests;
+mod past_queries;
 mod prune_report;
 #[cfg(test)]
 mod record_ids_migration_tests;
@@ -54,6 +55,7 @@ pub use history_page::{HistoryPage, HistoryPageRequest, MAX_PAGE_SIZE};
 pub use history_query::HistoryQuery;
 pub use new_entry::NewEntry;
 pub use outcome::Outcome;
+pub use past_queries::{PAST_QUERY_HEAD_CHARS, PAST_QUERY_NAME_CHARS, PastQuery};
 pub use prune_report::PruneReport;
 pub use run_details::{RunDetails, RunSource, StatementType};
 pub use status_filter::StatusFilter;

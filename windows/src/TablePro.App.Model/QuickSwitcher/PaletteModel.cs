@@ -1,18 +1,23 @@
+using TablePro.Interop;
+
 namespace TablePro.App.Model.QuickSwitcher;
 
 // The palette's engine: it holds the sources the view feeds it, the search text and scope, and the grouped ranked
-// rows the ranker returns, off the calling thread behind a debounce. No WinUI, so the tests run anywhere. A port of the
+// rows the core returns, off the calling thread behind a debounce. No WinUI, so the tests run anywhere. A port of the
 // parts of QuickSwitcherViewModel that are not about loading the catalog, which the Windows view does its own way.
-public sealed class PaletteModel
+public sealed class PaletteModel : IDisposable
 {
     private readonly Guid _connectionId;
     private readonly PaletteFrecencyStore _frecency;
 
     private IReadOnlyList<PaletteItem> _items = [];
+    // Built on the pool once per item set, which each keystroke then only ranks.
+    private Task<QuickOpenIndex> _index = Task.FromResult(new QuickOpenIndex([]));
     private CancellationTokenSource? _filter;
     private Task _filterTask = Task.CompletedTask;
     private string _selectionQuery = string.Empty;
     private PaletteScope _selectionScope = PaletteScope.All;
+    private bool _disposed;
 
     public PaletteModel(Guid connectionId, PaletteFrecencyStore frecency)
     {
@@ -45,7 +50,14 @@ public sealed class PaletteModel
     public void SetItems(IReadOnlyList<PaletteItem> items)
     {
         ArgumentNullException.ThrowIfNull(items);
+        // The rows load after the palette opens, so they can arrive after it closed.
+        if (_disposed)
+        {
+            return;
+        }
+
         _items = items;
+        ReplaceIndex(Task.Run(() => PaletteRanker.Index(items, _connectionId)));
         Refilter(debounced: false);
     }
 
@@ -113,6 +125,7 @@ public sealed class PaletteModel
         _filter = null;
         _filterTask = Task.CompletedTask;
         _items = [];
+        ReplaceIndex(Task.FromResult(new QuickOpenIndex([])));
         Groups = [];
         SelectedId = null;
         IsFiltering = false;
@@ -120,6 +133,34 @@ public sealed class PaletteModel
         Scope = PaletteScope.All;
         _selectionQuery = string.Empty;
         _selectionScope = PaletteScope.All;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _filter?.Cancel();
+        ReplaceIndex(null);
+    }
+
+    // A search still running on the old index keeps it until it returns; one that starts after is cancelled first.
+    private void ReplaceIndex(Task<QuickOpenIndex>? next)
+    {
+        var previous = _index;
+        if (next is not null)
+        {
+            _index = next;
+        }
+
+        _ = previous.ContinueWith(
+            static built => built.Result.Dispose(),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnRanToCompletion,
+            TaskScheduler.Default);
     }
 
     private void Refilter(bool debounced)
@@ -136,7 +177,8 @@ public sealed class PaletteModel
         var token = cts.Token;
         var query = SearchText.Trim();
         var scope = Scope;
-        var items = ScopedItems(scope);
+        var items = _items;
+        var building = _index;
         var scores = _frecency.Scores(_connectionId);
         var recent = _frecency.RecentItemIds(_connectionId);
         try
@@ -146,10 +188,11 @@ public sealed class PaletteModel
                 await Task.Delay(Debounce, token).ConfigureAwait(true);
             }
 
+            var index = await building.WaitAsync(token).ConfigureAwait(true);
             var groups = await Task.Run(
                 () => query.Length == 0
-                    ? PaletteRanker.EmptyQueryGroups(items, scope, recent, _connectionId, token)
-                    : PaletteRanker.FilteredGroups(items, query, scores, _connectionId, token),
+                    ? PaletteRanker.EmptyQueryGroups(index, items, scope, recent, token)
+                    : PaletteRanker.FilteredGroups(index, items, query, scope, scores, token),
                 token).ConfigureAwait(true);
             token.ThrowIfCancellationRequested();
             Groups = groups;
@@ -160,6 +203,10 @@ public sealed class PaletteModel
         catch (OperationCanceledException)
         {
             // A newer keystroke took over.
+        }
+        catch (ObjectDisposedException)
+        {
+            // A newer item set took over, and its index replaced this one.
         }
     }
 
@@ -187,15 +234,5 @@ public sealed class PaletteModel
 
         SelectedId = id;
         SelectionChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    private IReadOnlyList<PaletteItem> ScopedItems(PaletteScope scope)
-    {
-        if (scope.IncludedKinds() is not { } kinds)
-        {
-            return _items;
-        }
-
-        return _items.Where(item => kinds.Contains(item.Kind)).ToList();
     }
 }

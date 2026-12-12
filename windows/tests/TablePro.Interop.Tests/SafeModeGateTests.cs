@@ -34,6 +34,25 @@ public sealed class SafeModeGateTests : IDisposable
     }
 
     [Fact]
+    public async Task AnExplainIsJudgedByWhatItRuns()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await SqliteDatabase.CreateAsync();
+        await using var confirming = await ConnectAsync(database.Path, SafeMode.ConfirmWrites, cancellationToken);
+        await using var readOnly = await ConnectAsync(database.Path, SafeMode.ReadOnly, cancellationToken);
+        var plan = Assert.Single(QueryPlans.VariantsFor(confirming.EngineId));
+        var runsIt = plan with { Id = "unknown" };
+
+        var planned = confirming.GateExplain("DELETE FROM people", plan);
+        var plannedReadOnly = readOnly.GateExplain("DELETE FROM people", plan);
+        var unknown = confirming.GateExplain("DELETE FROM people", runsIt);
+
+        Assert.Empty(planned.Confirm);
+        Assert.False(plannedReadOnly.Refused);
+        Assert.Equal(["DELETE FROM people"], unknown.Confirm);
+    }
+
+    [Fact]
     public async Task OffAsksOnlyBeforeAStatementThatEmptiesATable()
     {
         await using var database = await SqliteDatabase.CreateAsync();

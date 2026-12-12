@@ -1,6 +1,6 @@
 use std::time::{Duration, SystemTime};
 
-use tablepro_storage::query_history::{NewEntry, Outcome};
+use tablepro_storage::query_history::{NewEntry, Outcome, RunDetails, RunSource};
 use tablepro_test_support::{ConnectionScript, FakeReply};
 use uuid::Uuid;
 
@@ -22,7 +22,10 @@ fn entry(connection: Uuid, query: &str, outcome: Outcome) -> NewEntry {
         duration_us: Some(1),
         rows_affected: None,
         outcome,
-        details: Default::default(),
+        details: RunDetails {
+            source: Some(RunSource::Editor),
+            ..RunDetails::default()
+        },
     }
 }
 
@@ -177,7 +180,7 @@ fn an_empty_list_stays_loading_until_the_history_reply_arrives() {
         vec![Candidate::PastQuery {
             id: 1,
             name: "SELECT 42".into(),
-            sql: Arc::from("SELECT 42"),
+            head: Arc::from("SELECT 42"),
         }],
     );
     assert_eq!(widgets.stack.visible_child_name().as_deref(), Some("list"));

@@ -1,7 +1,12 @@
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tablepro_core::{ByteLimit, CallOptions, EditorSession, EditorSessionState, RowLimit, RunOptions, UserSql};
+use tablepro_core::plan::ExplainVariant;
+use tablepro_core::{
+    ByteLimit, CallOptions, DriverError, EditorSession, EditorSessionState, ResultSink, RowLimit, RunOptions,
+    RunSummary, UnsupportedFeature, UserSql,
+};
 use tablepro_session::runtime::{Tasks, catch_panic};
 
 use crate::cancel_token::{CancelToken, token};
@@ -16,6 +21,8 @@ use crate::script::{BatchErrorPolicyTag, ScriptBatch, ScriptRun, run_script};
 pub struct QueryEditor {
     editor: Arc<dyn EditorSession>,
     tasks: Tasks,
+    // The engine's id, whose EXPLAIN variants `explain` runs.
+    engine: String,
 }
 
 /// What one run may do. `None` takes the editor's defaults: 10,000 rows,
@@ -29,16 +36,15 @@ pub struct RunSettings {
 }
 
 impl QueryEditor {
-    pub(crate) fn new(editor: Arc<dyn EditorSession>, tasks: Tasks) -> Self {
-        Self { editor, tasks }
+    pub(crate) fn new(editor: Arc<dyn EditorSession>, tasks: Tasks, engine: String) -> Self {
+        Self { editor, tasks, engine }
     }
-}
 
-#[uniffi::export]
-impl QueryEditor {
-    /// Starts `sql` and returns at once. `listener` hears when events
-    /// are waiting; the run ends with a `Finished` event.
-    pub fn run(&self, sql: String, settings: RunSettings, listener: Box<dyn RunListener>) -> Arc<QueryRun> {
+    fn start<Work, Running>(&self, settings: RunSettings, listener: Box<dyn RunListener>, work: Work) -> Arc<QueryRun>
+    where
+        Work: FnOnce(Arc<dyn EditorSession>, RunOptions, Box<dyn ResultSink>) -> Running + Send + 'static,
+        Running: Future<Output = Result<RunSummary, DriverError>> + Send + 'static,
+    {
         let state = Arc::new(RunState::new(listener));
         let mut options =
             RunOptions::new(state.cancel.clone()).with_deadline(settings.timeout_ms.map(Duration::from_millis));
@@ -52,7 +58,7 @@ impl QueryEditor {
         let sink = RunSink::new(state.clone(), options.byte_limit);
         let run = state.clone();
         drop(self.tasks.spawn_task(async move {
-            let ran = catch_panic(editor.run(UserSql::new(sql), options, Box::new(sink))).await;
+            let ran = catch_panic(work(editor, options, Box::new(sink))).await;
             let (outcome, transaction) = match ran {
                 Ok(result) => RunOutcome::with_transaction(result),
                 Err(panic) => (
@@ -63,6 +69,49 @@ impl QueryEditor {
             run.finish(outcome, transaction);
         }));
         Arc::new(QueryRun::new(state, self.tasks.clone()))
+    }
+}
+
+pub(crate) fn explain_variant(engine: &str, id: &str) -> Option<&'static ExplainVariant> {
+    crate::drivers::registry()
+        .get(engine)?
+        .explain_variants()
+        .iter()
+        .find(|variant| variant.id == id)
+}
+
+#[uniffi::export]
+impl QueryEditor {
+    /// Starts `sql` and returns at once. `listener` hears when events
+    /// are waiting; the run ends with a `Finished` event.
+    pub fn run(&self, sql: String, settings: RunSettings, listener: Box<dyn RunListener>) -> Arc<QueryRun> {
+        self.start(settings, listener, move |editor, options, sink| async move {
+            editor.run(UserSql::new(sql), options, sink).await
+        })
+    }
+
+    // Returns at once, as `run` does. The plan's text comes as the run's result sets, which `parse_query_plan` reads
+    // with the variant's format; a variant the engine does not offer fails the run with `unsupported.query_plan`.
+    pub fn explain(
+        &self,
+        variant_id: String,
+        statement: String,
+        settings: RunSettings,
+        listener: Box<dyn RunListener>,
+    ) -> Arc<QueryRun> {
+        let variant = explain_variant(&self.engine, &variant_id);
+        self.start(settings, listener, move |editor, options, sink| async move {
+            match variant {
+                Some(variant) => {
+                    editor
+                        .explain_plan(variant, UserSql::new(statement), options, sink)
+                        .await
+                }
+                None => Err(DriverError::Unsupported {
+                    feature: UnsupportedFeature::QueryPlan,
+                }),
+            }
+        })
     }
 
     /// Runs a whole script of `batches` with an error policy, each one a

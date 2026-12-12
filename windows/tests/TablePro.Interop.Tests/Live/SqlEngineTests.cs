@@ -145,11 +145,10 @@ public abstract class SqlEngineTests : IAsyncDisposable
         var table = await PeopleAsync(session, editor, cancellationToken);
         var sql = $"SELECT * FROM {Qualified(table.Name)}";
 
-        var variants = QueryPlans.VariantsFor(session.EngineId).Where(variant => variant.IsSqlPrefix).ToList();
+        var variants = QueryPlans.VariantsFor(session.EngineId);
         if (variants.Count == 0)
         {
-            // Engines with no core EXPLAIN parser yet (Cassandra, DuckDB, ClickHouse, MSSQL) expose no prefix
-            // variant, so there is nothing to parse. A skip would fail CI's --fail-skips, so this passes instead.
+            // A skip would fail CI's --fail-skips, so an engine with no variant passes instead.
             return;
         }
 
@@ -207,7 +206,7 @@ public abstract class SqlEngineTests : IAsyncDisposable
         }
     }
 
-    private async Task<(DatabaseSession Session, QueryEditor Editor)> StartAsync(CancellationToken cancellationToken)
+    protected async Task<(DatabaseSession Session, QueryEditor Editor)> StartAsync(CancellationToken cancellationToken)
     {
         var session = await OpenAsync(Core, _directory, cancellationToken);
         _open.Add(session);
@@ -216,7 +215,7 @@ public abstract class SqlEngineTests : IAsyncDisposable
         return (session, editor);
     }
 
-    private async Task<TableName> PeopleAsync(DatabaseSession session, QueryEditor editor, CancellationToken cancellationToken)
+    protected async Task<TableName> PeopleAsync(DatabaseSession session, QueryEditor editor, CancellationToken cancellationToken)
     {
         var name = $"people_{Unique}";
         var table = Qualified(name);

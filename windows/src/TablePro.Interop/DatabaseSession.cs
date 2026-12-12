@@ -221,6 +221,15 @@ public sealed partial class DatabaseSession : IAsyncDisposable
         return new RunGate(gate.Refused, [.. gate.Confirm], gate.Destructive);
     }
 
+    // A plan that runs the statement asks as the statement would; one that only plans it reads (core ADR 0095).
+    public RunGate GateExplain(string statement, ExplainVariant variant)
+    {
+        ArgumentNullException.ThrowIfNull(statement);
+        ArgumentNullException.ThrowIfNull(variant);
+        var gate = _session.GateExplain(statement, variant.Id);
+        return new RunGate(gate.Refused, [.. gate.Confirm], gate.Destructive);
+    }
+
     // The batches Run All sends through QueryEditor.RunScript, each read by Safe Mode at the session's level now.
     public ScriptPlan PlanScript(string sql)
     {

@@ -44,14 +44,17 @@ internal static class AppLinkDialogs
         return await WindowDialogs.ShowWhenFreeAsync(dialog, owner).ConfigureAwait(true) == ContentDialogResult.Primary;
     }
 
-    public static Task TellConnectionFailedAsync(FrameworkElement owner, string message)
+    public static Task TellConnectionFailedAsync(FrameworkElement owner, string message) =>
+        TellAsync(owner, Strings.Get("LinkConnectionFailedTitle"), message);
+
+    public static Task TellAsync(FrameworkElement owner, string title, string message)
     {
         ArgumentNullException.ThrowIfNull(owner);
         return WindowDialogs.ShowWhenFreeAsync(
             new ContentDialog
             {
                 RequestedTheme = owner.ActualTheme,
-                Title = Strings.Get("LinkConnectionFailedTitle"),
+                Title = title,
                 Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
                 CloseButtonText = Strings.Get("Close"),
                 DefaultButton = ContentDialogButton.Close,

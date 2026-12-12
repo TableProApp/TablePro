@@ -568,6 +568,12 @@ impl DatabaseSession {
         safe_mode_gate::gate(&sql, self.session.grammar(), self.session.safe_mode())
     }
 
+    // What Safe Mode does to the plan `QueryEditor::explain` makes of `statement` with the engine's variant `variant_id`.
+    pub fn gate_explain(&self, statement: String, variant_id: String) -> RunGate {
+        let variant = crate::editor::explain_variant(&self.session.metadata().driver_id, &variant_id);
+        safe_mode_gate::gate_explain(&statement, variant, self.session.grammar(), self.session.safe_mode())
+    }
+
     // The batches Run All sends with `QueryEditor::run_script`, each judged by Safe Mode at the session's level now.
     pub fn plan_script(&self, sql: String) -> ScriptPlanInfo {
         script::plan(&sql, self.session.grammar(), self.session.safe_mode())
@@ -689,7 +695,8 @@ impl DatabaseSession {
         let cancel = token(cancel);
         on_runtime(&self.tasks, async move {
             let editor = editor_in(&session, database, &cancel).await?;
-            Ok(Arc::new(QueryEditor::new(editor, tasks)))
+            let engine = session.metadata().driver_id.clone();
+            Ok(Arc::new(QueryEditor::new(editor, tasks, engine)))
         })
         .await
     }
