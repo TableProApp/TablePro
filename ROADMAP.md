@@ -114,7 +114,7 @@ Each item ends in an FFI surface Windows needs. Linux paths are under `linux/cra
 - [x] **C-10** Pending row edits keyed by primary key into core: `services/change_tracker.rs` and `undo_op.rs`, so edits survive sort, filter and paging and undo is shared; replaces the position-keyed FFI `TableEditor` and Windows `UndoHistory.cs`: #4650
 - [ ] **C-11** Copy and display text into core: `ui/clipboard/copy_renderer.rs`, `services/grid/display_text.rs`, `date_display.rs`, `hex_dump.rs`, `ui/format/thousands.rs`
 - [x] **C-12** Grid helpers into core: highlight rules (`services/grid/highlight.rs` and `persistence/highlight_rules_store.rs`) and find in grid (`find_matches.rs`): #4984
-- [ ] **C-13** Open Quickly matching and index into core: `ui/quick_open/{matching,search_index}.rs`
+- [x] **C-13** Open Quickly matching and index into core: `ui/quick_open/{matching,search_index}.rs`: #4990
 - [ ] **C-14** ER diagram model, layout and scene into core: `ui/diagram/{layout,model,scene}.rs`; drawing and export stay per app
 - [ ] **C-15** Snippets in a neutral format: `builtin_snippets` is written in GtkSourceView syntax today; core keeps a neutral form and each app converts
 - [x] **C-16** Foreign import through the FFI: a Windows `ForeignHost` and `ForeignAppDirs`, passwords into Credential Manager, DPAPI-held passwords read (core ADR 0008): #4320
@@ -162,7 +162,7 @@ The first public Windows release waits for every CORE item here and the Windows 
 - [x] **W-22** Context menu on query-result grids · CORE: #4253, #4282, Copy As #4980. Filter by value waits on W-16
 - [x] **W-23** Selection summary: count, sum, average, min, max · STD: #4318
 - [x] **W-24** Find in the grid · STD · needs C-12: #4984
-- [ ] **W-25** Grid display settings: NULL text, date format, grid font, row height, stripes · STD · needs C-11
+- [x] **W-25** Grid display settings: NULL text, date format, grid font, row height, stripes · STD · needs C-11: #4989
 - [x] **W-26** Highlight rules · ADV · needs C-12: #4984
 
 ### Editing
@@ -206,7 +206,7 @@ The first public Windows release waits for every CORE item here and the Windows 
 
 ### Workspace
 
-- [ ] **W-51** Open Quickly: objects, saved and past queries, commands · STD · needs C-13
+- [x] **W-51** Open Quickly: objects, saved and past queries, commands · STD · needs C-13: #4990
 - [x] **W-52** Settings: editor font family, grid font, NULL display, history, AI and MCP pages · CORE · #4285, #4319, #4326
 - [x] **W-53** A toast when a long query finishes in a background tab · STD: #4325
 - [x] **W-54** Every string localizable, the editor's menu and find bar included; English only for now · STD · #4362
