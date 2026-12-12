@@ -1,7 +1,4 @@
-use std::collections::HashSet;
-
 use tablepro_storage::QueryHistory;
-use tablepro_storage::query_history::{HistoryPageRequest, HistoryQuery, StatusFilter};
 use uuid::Uuid;
 
 use super::query_source::unavailable;
@@ -63,37 +60,16 @@ impl QuickOpen {
 }
 
 pub(super) async fn read_past_queries(store: &QueryHistory, connection: Uuid) -> Result<Vec<Candidate>, String> {
-    let mut query = HistoryQuery::from_input("");
-    query.connection = Some(connection);
-    query.status = StatusFilter::Succeeded;
-    let page = store
-        .search_page(&query, HistoryPageRequest::first(PAST_QUERIES))
-        .await
-        .map_err(|error| {
-            tracing::warn!(%error, "could not list quick open history");
-            gettext("Could not load past queries.")
-        })?;
-    let mut seen: HashSet<Arc<str>> = HashSet::new();
-    Ok(page
-        .entries
+    let found = store.past_queries(&[connection], PAST_QUERIES).await.map_err(|error| {
+        tracing::warn!(%error, "could not list quick open history");
+        gettext("Could not load past queries.")
+    })?;
+    Ok(found
         .into_iter()
-        .filter_map(|entry| {
-            let sql: Arc<str> = Arc::from(entry.query);
-            let name = sql
-                .lines()
-                .map(str::trim)
-                .find(|line| !line.is_empty())?
-                .chars()
-                .take(120)
-                .collect();
-            if !seen.insert(sql.clone()) {
-                return None;
-            }
-            Some(Candidate::PastQuery {
-                id: entry.id,
-                name,
-                sql,
-            })
+        .map(|past| Candidate::PastQuery {
+            id: past.id,
+            name: past.name,
+            head: Arc::from(past.head),
         })
         .collect())
 }

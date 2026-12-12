@@ -48,8 +48,7 @@ pub struct ExplainVariantInfo {
     pub label: String,
     pub sql_prefix: String,
     pub format: String,
-    /// The app prepends `sql_prefix` and runs the statement for a prefix variant.
-    /// A driver variant needs engine support the Windows app does not have yet.
+    // False for a plan the driver fetches itself; `QueryEditor::explain` runs either kind.
     pub is_sql_prefix: bool,
     /// Running the variant executes the user's statement, so the app gates it.
     pub runs_statement: bool,
@@ -146,6 +145,17 @@ mod tests {
         assert_eq!(ids, ["explain", "analyze"]);
         assert_eq!(variants[0].format, "postgresJson");
         assert!(variants[0].is_sql_prefix);
+        assert!(!variants[0].runs_statement);
+        assert!(variants[1].runs_statement);
+    }
+
+    #[test]
+    fn sql_server_offers_its_two_driver_plans() {
+        let variants = explain_variants("mssql".to_string());
+        let ids: Vec<&str> = variants.iter().map(|variant| variant.id.as_str()).collect();
+        assert_eq!(ids, ["estimated", "actual"]);
+        assert!(variants.iter().all(|variant| !variant.is_sql_prefix));
+        assert!(variants.iter().all(|variant| variant.format == "sqlServerShowplanXML"));
         assert!(!variants[0].runs_statement);
         assert!(variants[1].runs_statement);
     }

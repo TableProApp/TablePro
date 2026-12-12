@@ -328,3 +328,44 @@ async fn every_caller_shares_one_store_and_a_core_without_storage_has_none() {
     assert!(Arc::ptr_eq(&first, &again));
     assert_eq!(error.code(), "ffi.no_storage");
 }
+
+// A file session is no saved connection, so only the one named reads; the library holds none.
+#[tokio::test]
+async fn past_queries_are_the_editors_successes_one_row_per_statement_newest_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = started(Some(dir.path()));
+    let session = open(&core, &dir.path().join("app.sqlite")).await;
+    let history = core.history().await.unwrap();
+    let typed = |sql: &str, at: i64| HistoryRun {
+        details: tablepro_ffi::HistoryRunDetails {
+            source: Some(tablepro_ffi::HistorySourceTag::Editor),
+            ..Default::default()
+        },
+        ..ran(sql, at)
+    };
+    for run in [
+        typed("SELECT 1", 1_700_000_000),
+        typed("  SELECT 1\n", 1_700_000_001),
+        typed("\n\nSELECT name\nFROM people", 1_700_000_002),
+        HistoryRun {
+            outcome: HistoryOutcomeTag::Failed {
+                message: "no such table".to_owned(),
+            },
+            ..typed("SELECT * FROM nope", 1_700_000_003)
+        },
+        ran("SELECT browsed", 1_700_000_004),
+    ] {
+        history.record(session.clone(), run).await.unwrap();
+    }
+
+    let found = history.past_queries(Some(session.id()), None, 50).await.unwrap();
+
+    let names: Vec<&str> = found.iter().map(|past| past.name.as_str()).collect();
+    assert_eq!(names, ["SELECT name", "SELECT 1"]);
+    assert_eq!(found[1].executed_at_ms, 1_700_000_001_000);
+    assert_eq!(found[0].head, "SELECT name\nFROM people");
+    let whole = history.statement(found[0].id).await.unwrap();
+    assert_eq!(whole.as_deref(), Some("\n\nSELECT name\nFROM people"));
+    assert!(found.iter().all(|past| past.connection_id == session.id()));
+    assert!(history.past_queries(None, None, 50).await.unwrap().is_empty());
+}

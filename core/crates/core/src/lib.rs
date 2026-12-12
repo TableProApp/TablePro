@@ -64,6 +64,7 @@ mod owned_calls;
 pub mod plan;
 pub mod query_result;
 mod query_timeout;
+pub mod quick_open;
 mod read_emitter;
 mod read_only_refusal;
 mod read_statement;

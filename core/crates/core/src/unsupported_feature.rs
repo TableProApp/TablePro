@@ -70,6 +70,8 @@ pub enum UnsupportedFeature {
     AuthPlugin,
     /// A whole database written as one SQL file.
     SqlDump,
+    // A plan this engine does not fetch, or a statement the server returned no plan for.
+    QueryPlan,
 }
 
 impl UnsupportedFeature {
@@ -105,6 +107,7 @@ impl UnsupportedFeature {
             Self::EditorCommand { .. } => "unsupported.editor_command",
             Self::AuthPlugin => "unsupported.auth_plugin",
             Self::SqlDump => "unsupported.sql_dump",
+            Self::QueryPlan => "unsupported.query_plan",
         }
     }
 }
@@ -142,6 +145,7 @@ impl fmt::Display for UnsupportedFeature {
             Self::EditorCommand { command } => write!(f, "{command} in the editor"),
             Self::AuthPlugin => f.write_str("this account's authentication plugin"),
             Self::SqlDump => f.write_str("a SQL dump"),
+            Self::QueryPlan => f.write_str("a query plan for this statement"),
         }
     }
 }
