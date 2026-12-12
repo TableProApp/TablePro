@@ -2323,6 +2323,82 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -3412,6 +3488,325 @@ static class _UniFFILib {
     public static extern
 #endif
      RustBuffer uniffi_tablepro_ffi_fn_method_tabledesigner_type_suggestions(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_clone_diagramprogress(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_free_diagramprogress(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_constructor_diagramprogress_new(ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_diagramprogress_done(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_diagramprogress_total(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_clone_erdiagram(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_free_erdiagram(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_erdiagram_arrange(ulong @ptr,RustBuffer @shapes,RustBuffer @kept,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_erdiagram_key_rows(ulong @ptr,uint @table,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_erdiagram_neighbours(ulong @ptr,uint @table,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_erdiagram_position_of(ulong @ptr,RustBuffer @table,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_erdiagram_relations(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_erdiagram_tables(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_clone_erdiagramlayout(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_free_erdiagramlayout(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_erdiagramlayout_arrange(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_erdiagramlayout_bounds(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_erdiagramlayout_cards(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_erdiagramlayout_edges(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_erdiagramlayout_extent(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_erdiagramlayout_grow_extent(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_erdiagramlayout_hit(ulong @ptr,RustBuffer @point,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_erdiagramlayout_kept_places(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_erdiagramlayout_move_card(ulong @ptr,uint @table,RustBuffer @at,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     sbyte uniffi_tablepro_ffi_fn_method_erdiagramlayout_moved(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_erdiagramlayout_order(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_erdiagramlayout_raise(ulong @ptr,uint @table,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     sbyte uniffi_tablepro_ffi_fn_method_erdiagramlayout_reshape(ulong @ptr,RustBuffer @shapes,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_erdiagramlayout_set_extent(ulong @ptr,RustBuffer @extent,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -6381,6 +6776,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_method_databasesession_read_diagram(ulong @ptr,RustBuffer @schema,RustBuffer @progress,RustBuffer @cancel
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_method_databasesession_dump_database(ulong @ptr,RustBuffer @scope,sbyte @data,RustBuffer @path,sbyte @gzip,RustBuffer @progress,RustBuffer @cancel
     );
 
@@ -8735,6 +9141,127 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_diagram_file_name(RustBuffer @schema,RustBuffer @extension,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_diagram_lay_out_card(RustBuffer @header,RustBuffer @rows,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     double uniffi_tablepro_ffi_fn_func_diagram_png_scale(double @width,double @height,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_diagram_text_metrics(ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     double uniffi_tablepro_ffi_fn_func_diagram_zoom_clamp(double @zoom,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     double uniffi_tablepro_ffi_fn_func_diagram_zoom_fit(double @width,double @height,double @viewportWidth,double @viewportHeight,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     double uniffi_tablepro_ffi_fn_func_diagram_zoom_in(double @zoom,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_diagram_zoom_opening(double @width,double @height,double @viewportWidth,double @viewportHeight,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     double uniffi_tablepro_ffi_fn_func_diagram_zoom_out(double @zoom,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     uint uniffi_tablepro_ffi_fn_func_diagram_zoom_percent(double @zoom,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_diagram_zoom_range(ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      sbyte uniffi_tablepro_ffi_fn_func_connection_field_names_destination(RustBuffer @key,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -9946,6 +10473,127 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_set_core_log_sink(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_diagram_file_name(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_diagram_lay_out_card(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_diagram_png_scale(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_diagram_text_metrics(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_diagram_zoom_clamp(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_diagram_zoom_fit(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_diagram_zoom_in(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_diagram_zoom_opening(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_diagram_zoom_out(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_diagram_zoom_percent(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_diagram_zoom_range(
     );
 
     #if NET8_0_OR_GREATER
@@ -11178,6 +11826,248 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_tabledesigner_type_suggestions(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_diagramprogress_done(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_diagramprogress_total(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagram_arrange(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagram_key_rows(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagram_neighbours(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagram_position_of(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagram_relations(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagram_tables(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagramlayout_arrange(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagramlayout_bounds(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagramlayout_cards(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagramlayout_edges(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagramlayout_extent(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagramlayout_grow_extent(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagramlayout_hit(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagramlayout_kept_places(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagramlayout_move_card(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagramlayout_moved(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagramlayout_order(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagramlayout_raise(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagramlayout_reshape(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_erdiagramlayout_set_extent(
     );
 
     #if NET8_0_OR_GREATER
@@ -13564,6 +14454,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_read_diagram(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_databasesession_dump_database(
     );
 
@@ -15324,6 +16225,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_constructor_diagramprogress_new(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_constructor_dumpprogress_new(
     );
 
@@ -16004,6 +16916,72 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_diagram_file_name();
+            if (checksum != 18278) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_diagram_file_name` checksum `18278`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_diagram_lay_out_card();
+            if (checksum != 3378) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_diagram_lay_out_card` checksum `3378`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_diagram_png_scale();
+            if (checksum != 56517) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_diagram_png_scale` checksum `56517`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_diagram_text_metrics();
+            if (checksum != 851) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_diagram_text_metrics` checksum `851`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_diagram_zoom_clamp();
+            if (checksum != 32631) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_diagram_zoom_clamp` checksum `32631`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_diagram_zoom_fit();
+            if (checksum != 28760) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_diagram_zoom_fit` checksum `28760`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_diagram_zoom_in();
+            if (checksum != 26020) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_diagram_zoom_in` checksum `26020`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_diagram_zoom_opening();
+            if (checksum != 25296) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_diagram_zoom_opening` checksum `25296`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_diagram_zoom_out();
+            if (checksum != 17623) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_diagram_zoom_out` checksum `17623`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_diagram_zoom_percent();
+            if (checksum != 15109) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_diagram_zoom_percent` checksum `15109`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_diagram_zoom_range();
+            if (checksum != 751) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_diagram_zoom_range` checksum `751`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_connection_field_names_destination();
             if (checksum != 12102) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_connection_field_names_destination` checksum `12102`, library returned `{checksum}`");
@@ -16673,6 +17651,138 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_tabledesigner_type_suggestions();
             if (checksum != 65001) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_tabledesigner_type_suggestions` checksum `65001`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_diagramprogress_done();
+            if (checksum != 40859) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_diagramprogress_done` checksum `40859`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_diagramprogress_total();
+            if (checksum != 20548) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_diagramprogress_total` checksum `20548`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagram_arrange();
+            if (checksum != 1264) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagram_arrange` checksum `1264`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagram_key_rows();
+            if (checksum != 28825) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagram_key_rows` checksum `28825`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagram_neighbours();
+            if (checksum != 16889) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagram_neighbours` checksum `16889`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagram_position_of();
+            if (checksum != 27510) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagram_position_of` checksum `27510`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagram_relations();
+            if (checksum != 16707) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagram_relations` checksum `16707`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagram_tables();
+            if (checksum != 17627) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagram_tables` checksum `17627`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagramlayout_arrange();
+            if (checksum != 53334) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagramlayout_arrange` checksum `53334`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagramlayout_bounds();
+            if (checksum != 57828) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagramlayout_bounds` checksum `57828`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagramlayout_cards();
+            if (checksum != 15103) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagramlayout_cards` checksum `15103`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagramlayout_edges();
+            if (checksum != 12279) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagramlayout_edges` checksum `12279`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagramlayout_extent();
+            if (checksum != 65255) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagramlayout_extent` checksum `65255`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagramlayout_grow_extent();
+            if (checksum != 23657) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagramlayout_grow_extent` checksum `23657`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagramlayout_hit();
+            if (checksum != 34491) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagramlayout_hit` checksum `34491`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagramlayout_kept_places();
+            if (checksum != 63009) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagramlayout_kept_places` checksum `63009`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagramlayout_move_card();
+            if (checksum != 14660) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagramlayout_move_card` checksum `14660`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagramlayout_moved();
+            if (checksum != 29787) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagramlayout_moved` checksum `29787`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagramlayout_order();
+            if (checksum != 12071) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagramlayout_order` checksum `12071`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagramlayout_raise();
+            if (checksum != 64130) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagramlayout_raise` checksum `64130`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagramlayout_reshape();
+            if (checksum != 37196) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagramlayout_reshape` checksum `37196`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_erdiagramlayout_set_extent();
+            if (checksum != 7072) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_erdiagramlayout_set_extent` checksum `7072`, library returned `{checksum}`");
             }
         }
         {
@@ -17972,6 +19082,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_read_diagram();
+            if (checksum != 24608) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_read_diagram` checksum `24608`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_dump_database();
             if (checksum != 44279) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_dump_database` checksum `44279`, library returned `{checksum}`");
@@ -18929,6 +20045,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_constructor_core_with_system_secrets();
             if (checksum != 43052) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_constructor_core_with_system_secrets` checksum `43052`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_constructor_diagramprogress_new();
+            if (checksum != 28461) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_constructor_diagramprogress_new` checksum `28461`, library returned `{checksum}`");
             }
         }
         {
@@ -23532,6 +24654,8 @@ internal interface IDatabaseSession {
     /// <exception cref="CoreException"></exception>
     Task<TableDesigner> OpenTableDesigner(TableName? @table, string? @schema, CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
+    Task<ErDiagram> ReadDiagram(string? @schema, DiagramProgress? @progress, CancelToken? @cancel);
+    /// <exception cref="CoreException"></exception>
     Task<DumpReportRecord> DumpDatabase(DumpScopeArg @scope, bool @data, string @path, bool @gzip, DumpProgress? @progress, CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
     Task<ulong> ExportRows(ResultSet @rows, uint @visibleColumns, ExportFormatTag @format, TableName? @table, string @path, ExportProgress? @progress, CancelToken? @cancel);
@@ -23797,6 +24921,28 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
         (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_u64(future),
         // Lift
         (result) => FfiConverterTypeTableDesigner.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<ErDiagram> ReadDiagram(string? @schema, DiagramProgress? @progress, CancelToken? @cancel) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_read_diagram(thisPtr, FfiConverterOptionalString.INSTANCE.Lower(@schema), FfiConverterOptionalTypeDiagramProgress.INSTANCE.Lower(@progress), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_u64(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_u64(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_u64(future),
+        // Lift
+        (result) => FfiConverterTypeErDiagram.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -24529,6 +25675,150 @@ class FfiConverterTypeDatabaseSession: FfiConverter<DatabaseSession, ulong> {
 
 
 
+internal interface IDiagramProgress {
+    ulong Done();
+    ulong Total();
+}
+internal class DiagramProgress : IDiagramProgress, IDisposable {
+    protected ulong pointer;
+    private int _wasDestroyed = 0;
+    private long _callCounter = 1;
+
+    public DiagramProgress(ulong pointer) {
+        this.pointer = pointer;
+    }
+
+    ~DiagramProgress() {
+        Destroy();
+    }
+    public DiagramProgress() :
+        this(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_constructor_diagramprogress_new( ref _status)
+)) {}
+
+    protected void FreeRustArcPtr() {
+        _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            _UniFFILib.uniffi_tablepro_ffi_fn_free_diagramprogress(this.pointer, ref status);
+        });
+    }
+
+    protected ulong CloneRustArcPtr() {
+        return _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_clone_diagramprogress(this.pointer, ref status);
+        });
+    }
+
+    public void Destroy()
+    {
+        // Only allow a single call to this method.
+        if (Interlocked.CompareExchange(ref _wasDestroyed, 1, 0) == 0)
+        {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (Interlocked.Decrement(ref _callCounter) == 0)
+            {
+                FreeRustArcPtr();
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        Destroy();
+        GC.SuppressFinalize(this); // Suppress finalization to avoid unnecessary GC overhead.
+    }
+
+    private void IncrementCallCounter() 
+    {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        long count;
+        do
+        {
+            count = Interlocked.Read(ref _callCounter);
+            if (count == 0L) throw new System.ObjectDisposedException(String.Format("'{0}' object has already been destroyed", this.GetType().Name));
+            if (count == long.MaxValue) throw new System.OverflowException(String.Format("'{0}' call counter would overflow", this.GetType().Name));
+
+        } while (Interlocked.CompareExchange(ref _callCounter, count + 1, count) != count);
+    }
+
+    private void DecrementCallCounter() 
+    {
+        // This decrement always matches the increment we performed above.
+        if (Interlocked.Decrement(ref _callCounter) == 0) {
+            FreeRustArcPtr();
+        }
+    }
+
+    internal void CallWithPointer(Action<ulong> action)
+    {
+        IncrementCallCounter();
+        try {
+            action(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    internal T CallWithPointer<T>(Func<ulong, T> func)
+    {   
+        IncrementCallCounter();
+        try {
+            return func(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    
+    public ulong Done() {
+        return CallWithPointer(thisPtr => FfiConverterUInt64.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_diagramprogress_done(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public ulong Total() {
+        return CallWithPointer(thisPtr => FfiConverterUInt64.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_diagramprogress_total(thisPtr,  ref _status)
+)));
+    }
+    
+    
+
+    
+}
+class FfiConverterTypeDiagramProgress: FfiConverter<DiagramProgress, ulong> {
+    public static FfiConverterTypeDiagramProgress INSTANCE = new FfiConverterTypeDiagramProgress();
+
+
+    public override ulong Lower(DiagramProgress value) {
+        return value.CallWithPointer(thisPtr => thisPtr);
+    }
+
+    public override DiagramProgress Lift(ulong value) {
+        return new DiagramProgress(value);
+    }
+
+    public override DiagramProgress Read(BigEndianStream stream) {
+        return Lift(stream.ReadULong());
+    }
+
+    public override int AllocationSize(DiagramProgress value) {
+        return 8;
+    }
+
+    public override void Write(DiagramProgress value, BigEndianStream stream) {
+        stream.WriteULong(Lower(value));
+    }
+}
+
+
+
 internal interface IDumpProgress {
     ulong Rows();
     ulong TablesDone();
@@ -24676,6 +25966,431 @@ class FfiConverterTypeDumpProgress: FfiConverter<DumpProgress, ulong> {
     }
 
     public override void Write(DumpProgress value, BigEndianStream stream) {
+        stream.WriteULong(Lower(value));
+    }
+}
+
+
+
+internal interface IErDiagram {
+    ErDiagramLayout Arrange(DiagramCardShape[] @shapes, DiagramPlace[] @kept);
+    DiagramKeyRow[] KeyRows(uint @table);
+    DiagramNeighbours Neighbours(uint @table);
+    uint? PositionOf(TableName @table);
+    DiagramRelationInfo[] Relations();
+    DiagramTableInfo[] Tables();
+}
+internal class ErDiagram : IErDiagram, IDisposable {
+    protected ulong pointer;
+    private int _wasDestroyed = 0;
+    private long _callCounter = 1;
+
+    public ErDiagram(ulong pointer) {
+        this.pointer = pointer;
+    }
+
+    ~ErDiagram() {
+        Destroy();
+    }
+
+    protected void FreeRustArcPtr() {
+        _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            _UniFFILib.uniffi_tablepro_ffi_fn_free_erdiagram(this.pointer, ref status);
+        });
+    }
+
+    protected ulong CloneRustArcPtr() {
+        return _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_clone_erdiagram(this.pointer, ref status);
+        });
+    }
+
+    public void Destroy()
+    {
+        // Only allow a single call to this method.
+        if (Interlocked.CompareExchange(ref _wasDestroyed, 1, 0) == 0)
+        {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (Interlocked.Decrement(ref _callCounter) == 0)
+            {
+                FreeRustArcPtr();
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        Destroy();
+        GC.SuppressFinalize(this); // Suppress finalization to avoid unnecessary GC overhead.
+    }
+
+    private void IncrementCallCounter() 
+    {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        long count;
+        do
+        {
+            count = Interlocked.Read(ref _callCounter);
+            if (count == 0L) throw new System.ObjectDisposedException(String.Format("'{0}' object has already been destroyed", this.GetType().Name));
+            if (count == long.MaxValue) throw new System.OverflowException(String.Format("'{0}' call counter would overflow", this.GetType().Name));
+
+        } while (Interlocked.CompareExchange(ref _callCounter, count + 1, count) != count);
+    }
+
+    private void DecrementCallCounter() 
+    {
+        // This decrement always matches the increment we performed above.
+        if (Interlocked.Decrement(ref _callCounter) == 0) {
+            FreeRustArcPtr();
+        }
+    }
+
+    internal void CallWithPointer(Action<ulong> action)
+    {
+        IncrementCallCounter();
+        try {
+            action(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    internal T CallWithPointer<T>(Func<ulong, T> func)
+    {   
+        IncrementCallCounter();
+        try {
+            return func(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    
+    public ErDiagramLayout Arrange(DiagramCardShape[] @shapes, DiagramPlace[] @kept) {
+        return CallWithPointer(thisPtr => FfiConverterTypeErDiagramLayout.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagram_arrange(thisPtr, FfiConverterSequenceTypeDiagramCardShape.INSTANCE.Lower(@shapes), FfiConverterSequenceTypeDiagramPlace.INSTANCE.Lower(@kept), ref _status)
+)));
+    }
+    
+    
+    public DiagramKeyRow[] KeyRows(uint @table) {
+        return CallWithPointer(thisPtr => FfiConverterSequenceTypeDiagramKeyRow.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagram_key_rows(thisPtr, FfiConverterUInt32.INSTANCE.Lower(@table), ref _status)
+)));
+    }
+    
+    
+    public DiagramNeighbours Neighbours(uint @table) {
+        return CallWithPointer(thisPtr => FfiConverterTypeDiagramNeighbours.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagram_neighbours(thisPtr, FfiConverterUInt32.INSTANCE.Lower(@table), ref _status)
+)));
+    }
+    
+    
+    public uint? PositionOf(TableName @table) {
+        return CallWithPointer(thisPtr => FfiConverterOptionalUInt32.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagram_position_of(thisPtr, FfiConverterTypeTableName.INSTANCE.Lower(@table), ref _status)
+)));
+    }
+    
+    
+    public DiagramRelationInfo[] Relations() {
+        return CallWithPointer(thisPtr => FfiConverterSequenceTypeDiagramRelationInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagram_relations(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public DiagramTableInfo[] Tables() {
+        return CallWithPointer(thisPtr => FfiConverterSequenceTypeDiagramTableInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagram_tables(thisPtr,  ref _status)
+)));
+    }
+    
+    
+
+    
+}
+class FfiConverterTypeErDiagram: FfiConverter<ErDiagram, ulong> {
+    public static FfiConverterTypeErDiagram INSTANCE = new FfiConverterTypeErDiagram();
+
+
+    public override ulong Lower(ErDiagram value) {
+        return value.CallWithPointer(thisPtr => thisPtr);
+    }
+
+    public override ErDiagram Lift(ulong value) {
+        return new ErDiagram(value);
+    }
+
+    public override ErDiagram Read(BigEndianStream stream) {
+        return Lift(stream.ReadULong());
+    }
+
+    public override int AllocationSize(ErDiagram value) {
+        return 8;
+    }
+
+    public override void Write(ErDiagram value, BigEndianStream stream) {
+        stream.WriteULong(Lower(value));
+    }
+}
+
+
+
+internal interface IErDiagramLayout {
+    void Arrange();
+    DiagramRect Bounds();
+    DiagramCard[] Cards();
+    DiagramEdge[] Edges();
+    DiagramRect Extent();
+    DiagramPoint GrowExtent();
+    uint? Hit(DiagramPoint @point);
+    DiagramPlace[] KeptPlaces();
+    DiagramRoutedEdge[] MoveCard(uint @table, DiagramPoint @at);
+    bool Moved();
+    uint[] Order();
+    void Raise(uint @table);
+    bool Reshape(DiagramCardShape[] @shapes);
+    void SetExtent(DiagramRect @extent);
+}
+internal class ErDiagramLayout : IErDiagramLayout, IDisposable {
+    protected ulong pointer;
+    private int _wasDestroyed = 0;
+    private long _callCounter = 1;
+
+    public ErDiagramLayout(ulong pointer) {
+        this.pointer = pointer;
+    }
+
+    ~ErDiagramLayout() {
+        Destroy();
+    }
+
+    protected void FreeRustArcPtr() {
+        _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            _UniFFILib.uniffi_tablepro_ffi_fn_free_erdiagramlayout(this.pointer, ref status);
+        });
+    }
+
+    protected ulong CloneRustArcPtr() {
+        return _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_clone_erdiagramlayout(this.pointer, ref status);
+        });
+    }
+
+    public void Destroy()
+    {
+        // Only allow a single call to this method.
+        if (Interlocked.CompareExchange(ref _wasDestroyed, 1, 0) == 0)
+        {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (Interlocked.Decrement(ref _callCounter) == 0)
+            {
+                FreeRustArcPtr();
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        Destroy();
+        GC.SuppressFinalize(this); // Suppress finalization to avoid unnecessary GC overhead.
+    }
+
+    private void IncrementCallCounter() 
+    {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        long count;
+        do
+        {
+            count = Interlocked.Read(ref _callCounter);
+            if (count == 0L) throw new System.ObjectDisposedException(String.Format("'{0}' object has already been destroyed", this.GetType().Name));
+            if (count == long.MaxValue) throw new System.OverflowException(String.Format("'{0}' call counter would overflow", this.GetType().Name));
+
+        } while (Interlocked.CompareExchange(ref _callCounter, count + 1, count) != count);
+    }
+
+    private void DecrementCallCounter() 
+    {
+        // This decrement always matches the increment we performed above.
+        if (Interlocked.Decrement(ref _callCounter) == 0) {
+            FreeRustArcPtr();
+        }
+    }
+
+    internal void CallWithPointer(Action<ulong> action)
+    {
+        IncrementCallCounter();
+        try {
+            action(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    internal T CallWithPointer<T>(Func<ulong, T> func)
+    {   
+        IncrementCallCounter();
+        try {
+            return func(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    
+    public void Arrange() {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagramlayout_arrange(thisPtr,  ref _status)
+));
+    }
+    
+    
+    
+    public DiagramRect Bounds() {
+        return CallWithPointer(thisPtr => FfiConverterTypeDiagramRect.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagramlayout_bounds(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public DiagramCard[] Cards() {
+        return CallWithPointer(thisPtr => FfiConverterSequenceTypeDiagramCard.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagramlayout_cards(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public DiagramEdge[] Edges() {
+        return CallWithPointer(thisPtr => FfiConverterSequenceTypeDiagramEdge.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagramlayout_edges(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public DiagramRect Extent() {
+        return CallWithPointer(thisPtr => FfiConverterTypeDiagramRect.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagramlayout_extent(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public DiagramPoint GrowExtent() {
+        return CallWithPointer(thisPtr => FfiConverterTypeDiagramPoint.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagramlayout_grow_extent(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public uint? Hit(DiagramPoint @point) {
+        return CallWithPointer(thisPtr => FfiConverterOptionalUInt32.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagramlayout_hit(thisPtr, FfiConverterTypeDiagramPoint.INSTANCE.Lower(@point), ref _status)
+)));
+    }
+    
+    
+    public DiagramPlace[] KeptPlaces() {
+        return CallWithPointer(thisPtr => FfiConverterSequenceTypeDiagramPlace.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagramlayout_kept_places(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public DiagramRoutedEdge[] MoveCard(uint @table, DiagramPoint @at) {
+        return CallWithPointer(thisPtr => FfiConverterSequenceTypeDiagramRoutedEdge.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagramlayout_move_card(thisPtr, FfiConverterUInt32.INSTANCE.Lower(@table), FfiConverterTypeDiagramPoint.INSTANCE.Lower(@at), ref _status)
+)));
+    }
+    
+    
+    public bool Moved() {
+        return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagramlayout_moved(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public uint[] Order() {
+        return CallWithPointer(thisPtr => FfiConverterSequenceUInt32.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagramlayout_order(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public void Raise(uint @table) {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagramlayout_raise(thisPtr, FfiConverterUInt32.INSTANCE.Lower(@table), ref _status)
+));
+    }
+    
+    
+    
+    public bool Reshape(DiagramCardShape[] @shapes) {
+        return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagramlayout_reshape(thisPtr, FfiConverterSequenceTypeDiagramCardShape.INSTANCE.Lower(@shapes), ref _status)
+)));
+    }
+    
+    
+    public void SetExtent(DiagramRect @extent) {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_erdiagramlayout_set_extent(thisPtr, FfiConverterTypeDiagramRect.INSTANCE.Lower(@extent), ref _status)
+));
+    }
+    
+    
+    
+
+    
+}
+class FfiConverterTypeErDiagramLayout: FfiConverter<ErDiagramLayout, ulong> {
+    public static FfiConverterTypeErDiagramLayout INSTANCE = new FfiConverterTypeErDiagramLayout();
+
+
+    public override ulong Lower(ErDiagramLayout value) {
+        return value.CallWithPointer(thisPtr => thisPtr);
+    }
+
+    public override ErDiagramLayout Lift(ulong value) {
+        return new ErDiagramLayout(value);
+    }
+
+    public override ErDiagramLayout Read(BigEndianStream stream) {
+        return Lift(stream.ReadULong());
+    }
+
+    public override int AllocationSize(ErDiagramLayout value) {
+        return 8;
+    }
+
+    public override void Write(ErDiagramLayout value, BigEndianStream stream) {
         stream.WriteULong(Lower(value));
     }
 }
@@ -35550,6 +37265,654 @@ class FfiConverterTypeDeviceSettingsRecord: FfiConverterRustBuffer<DeviceSetting
             FfiConverterOptionalTypeTunnelCommandRecord.INSTANCE.Write(value.TunnelCommand, stream);
             FfiConverterBoolean.INSTANCE.Write(value.TlsModeUnsettled, stream);
             FfiConverterBoolean.INSTANCE.Write(value.SshProfileUnlinked, stream);
+    }
+}
+
+
+
+internal record DiagramCard (
+    DiagramPoint At, 
+    DiagramCardShape Shape
+) {
+}
+
+class FfiConverterTypeDiagramCard: FfiConverterRustBuffer<DiagramCard> {
+    public static FfiConverterTypeDiagramCard INSTANCE = new FfiConverterTypeDiagramCard();
+
+    public override DiagramCard Read(BigEndianStream stream) {
+        return new DiagramCard(
+            At: FfiConverterTypeDiagramPoint.INSTANCE.Read(stream),
+            Shape: FfiConverterTypeDiagramCardShape.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DiagramCard value) {
+        return 0
+            + FfiConverterTypeDiagramPoint.INSTANCE.AllocationSize(value.At)
+            + FfiConverterTypeDiagramCardShape.INSTANCE.AllocationSize(value.Shape);
+    }
+
+    public override void Write(DiagramCard value, BigEndianStream stream) {
+            FfiConverterTypeDiagramPoint.INSTANCE.Write(value.At, stream);
+            FfiConverterTypeDiagramCardShape.INSTANCE.Write(value.Shape, stream);
+    }
+}
+
+
+
+internal record DiagramCardLayout (
+    DiagramCardShape Shape, 
+    double NameX
+) {
+}
+
+class FfiConverterTypeDiagramCardLayout: FfiConverterRustBuffer<DiagramCardLayout> {
+    public static FfiConverterTypeDiagramCardLayout INSTANCE = new FfiConverterTypeDiagramCardLayout();
+
+    public override DiagramCardLayout Read(BigEndianStream stream) {
+        return new DiagramCardLayout(
+            Shape: FfiConverterTypeDiagramCardShape.INSTANCE.Read(stream),
+            NameX: FfiConverterDouble.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DiagramCardLayout value) {
+        return 0
+            + FfiConverterTypeDiagramCardShape.INSTANCE.AllocationSize(value.Shape)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.NameX);
+    }
+
+    public override void Write(DiagramCardLayout value, BigEndianStream stream) {
+            FfiConverterTypeDiagramCardShape.INSTANCE.Write(value.Shape, stream);
+            FfiConverterDouble.INSTANCE.Write(value.NameX, stream);
+    }
+}
+
+
+
+internal record DiagramCardMetrics (
+    double PadX, 
+    double BadgeGap, 
+    double TypeGap, 
+    double MaxHeader, 
+    double MaxName, 
+    double MaxType, 
+    double BadgeScale
+) {
+}
+
+class FfiConverterTypeDiagramCardMetrics: FfiConverterRustBuffer<DiagramCardMetrics> {
+    public static FfiConverterTypeDiagramCardMetrics INSTANCE = new FfiConverterTypeDiagramCardMetrics();
+
+    public override DiagramCardMetrics Read(BigEndianStream stream) {
+        return new DiagramCardMetrics(
+            PadX: FfiConverterDouble.INSTANCE.Read(stream),
+            BadgeGap: FfiConverterDouble.INSTANCE.Read(stream),
+            TypeGap: FfiConverterDouble.INSTANCE.Read(stream),
+            MaxHeader: FfiConverterDouble.INSTANCE.Read(stream),
+            MaxName: FfiConverterDouble.INSTANCE.Read(stream),
+            MaxType: FfiConverterDouble.INSTANCE.Read(stream),
+            BadgeScale: FfiConverterDouble.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DiagramCardMetrics value) {
+        return 0
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.PadX)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.BadgeGap)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.TypeGap)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.MaxHeader)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.MaxName)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.MaxType)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.BadgeScale);
+    }
+
+    public override void Write(DiagramCardMetrics value, BigEndianStream stream) {
+            FfiConverterDouble.INSTANCE.Write(value.PadX, stream);
+            FfiConverterDouble.INSTANCE.Write(value.BadgeGap, stream);
+            FfiConverterDouble.INSTANCE.Write(value.TypeGap, stream);
+            FfiConverterDouble.INSTANCE.Write(value.MaxHeader, stream);
+            FfiConverterDouble.INSTANCE.Write(value.MaxName, stream);
+            FfiConverterDouble.INSTANCE.Write(value.MaxType, stream);
+            FfiConverterDouble.INSTANCE.Write(value.BadgeScale, stream);
+    }
+}
+
+
+
+internal record DiagramCardShape (
+    double Width, 
+    double HeaderHeight, 
+    double RowHeight, 
+    uint Rows, 
+    double Footer
+) {
+}
+
+class FfiConverterTypeDiagramCardShape: FfiConverterRustBuffer<DiagramCardShape> {
+    public static FfiConverterTypeDiagramCardShape INSTANCE = new FfiConverterTypeDiagramCardShape();
+
+    public override DiagramCardShape Read(BigEndianStream stream) {
+        return new DiagramCardShape(
+            Width: FfiConverterDouble.INSTANCE.Read(stream),
+            HeaderHeight: FfiConverterDouble.INSTANCE.Read(stream),
+            RowHeight: FfiConverterDouble.INSTANCE.Read(stream),
+            Rows: FfiConverterUInt32.INSTANCE.Read(stream),
+            Footer: FfiConverterDouble.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DiagramCardShape value) {
+        return 0
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.Width)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.HeaderHeight)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.RowHeight)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Rows)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.Footer);
+    }
+
+    public override void Write(DiagramCardShape value, BigEndianStream stream) {
+            FfiConverterDouble.INSTANCE.Write(value.Width, stream);
+            FfiConverterDouble.INSTANCE.Write(value.HeaderHeight, stream);
+            FfiConverterDouble.INSTANCE.Write(value.RowHeight, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.Rows, stream);
+            FfiConverterDouble.INSTANCE.Write(value.Footer, stream);
+    }
+}
+
+
+
+internal record DiagramColumnInfo (
+    string Name, 
+    string TypeName, 
+    bool PrimaryKey, 
+    bool ForeignKey, 
+    bool Nullable
+) {
+}
+
+class FfiConverterTypeDiagramColumnInfo: FfiConverterRustBuffer<DiagramColumnInfo> {
+    public static FfiConverterTypeDiagramColumnInfo INSTANCE = new FfiConverterTypeDiagramColumnInfo();
+
+    public override DiagramColumnInfo Read(BigEndianStream stream) {
+        return new DiagramColumnInfo(
+            Name: FfiConverterString.INSTANCE.Read(stream),
+            TypeName: FfiConverterString.INSTANCE.Read(stream),
+            PrimaryKey: FfiConverterBoolean.INSTANCE.Read(stream),
+            ForeignKey: FfiConverterBoolean.INSTANCE.Read(stream),
+            Nullable: FfiConverterBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DiagramColumnInfo value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Name)
+            + FfiConverterString.INSTANCE.AllocationSize(value.TypeName)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.PrimaryKey)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.ForeignKey)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Nullable);
+    }
+
+    public override void Write(DiagramColumnInfo value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Name, stream);
+            FfiConverterString.INSTANCE.Write(value.TypeName, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.PrimaryKey, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.ForeignKey, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Nullable, stream);
+    }
+}
+
+
+
+internal record DiagramEdge (
+    DiagramPoint Start, 
+    DiagramPoint StartStub, 
+    DiagramPoint ControlStart, 
+    DiagramPoint ControlEnd, 
+    DiagramPoint EndStub, 
+    DiagramPoint End, 
+    double StartDir, 
+    double EndDir
+) {
+}
+
+class FfiConverterTypeDiagramEdge: FfiConverterRustBuffer<DiagramEdge> {
+    public static FfiConverterTypeDiagramEdge INSTANCE = new FfiConverterTypeDiagramEdge();
+
+    public override DiagramEdge Read(BigEndianStream stream) {
+        return new DiagramEdge(
+            Start: FfiConverterTypeDiagramPoint.INSTANCE.Read(stream),
+            StartStub: FfiConverterTypeDiagramPoint.INSTANCE.Read(stream),
+            ControlStart: FfiConverterTypeDiagramPoint.INSTANCE.Read(stream),
+            ControlEnd: FfiConverterTypeDiagramPoint.INSTANCE.Read(stream),
+            EndStub: FfiConverterTypeDiagramPoint.INSTANCE.Read(stream),
+            End: FfiConverterTypeDiagramPoint.INSTANCE.Read(stream),
+            StartDir: FfiConverterDouble.INSTANCE.Read(stream),
+            EndDir: FfiConverterDouble.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DiagramEdge value) {
+        return 0
+            + FfiConverterTypeDiagramPoint.INSTANCE.AllocationSize(value.Start)
+            + FfiConverterTypeDiagramPoint.INSTANCE.AllocationSize(value.StartStub)
+            + FfiConverterTypeDiagramPoint.INSTANCE.AllocationSize(value.ControlStart)
+            + FfiConverterTypeDiagramPoint.INSTANCE.AllocationSize(value.ControlEnd)
+            + FfiConverterTypeDiagramPoint.INSTANCE.AllocationSize(value.EndStub)
+            + FfiConverterTypeDiagramPoint.INSTANCE.AllocationSize(value.End)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.StartDir)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.EndDir);
+    }
+
+    public override void Write(DiagramEdge value, BigEndianStream stream) {
+            FfiConverterTypeDiagramPoint.INSTANCE.Write(value.Start, stream);
+            FfiConverterTypeDiagramPoint.INSTANCE.Write(value.StartStub, stream);
+            FfiConverterTypeDiagramPoint.INSTANCE.Write(value.ControlStart, stream);
+            FfiConverterTypeDiagramPoint.INSTANCE.Write(value.ControlEnd, stream);
+            FfiConverterTypeDiagramPoint.INSTANCE.Write(value.EndStub, stream);
+            FfiConverterTypeDiagramPoint.INSTANCE.Write(value.End, stream);
+            FfiConverterDouble.INSTANCE.Write(value.StartDir, stream);
+            FfiConverterDouble.INSTANCE.Write(value.EndDir, stream);
+    }
+}
+
+
+
+internal record DiagramKeyRow (
+    uint Table, 
+    uint Row
+) {
+}
+
+class FfiConverterTypeDiagramKeyRow: FfiConverterRustBuffer<DiagramKeyRow> {
+    public static FfiConverterTypeDiagramKeyRow INSTANCE = new FfiConverterTypeDiagramKeyRow();
+
+    public override DiagramKeyRow Read(BigEndianStream stream) {
+        return new DiagramKeyRow(
+            Table: FfiConverterUInt32.INSTANCE.Read(stream),
+            Row: FfiConverterUInt32.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DiagramKeyRow value) {
+        return 0
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Table)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Row);
+    }
+
+    public override void Write(DiagramKeyRow value, BigEndianStream stream) {
+            FfiConverterUInt32.INSTANCE.Write(value.Table, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.Row, stream);
+    }
+}
+
+
+
+internal record DiagramNeighbours (
+    string[] References, 
+    string[] ReferencedBy
+) {
+}
+
+class FfiConverterTypeDiagramNeighbours: FfiConverterRustBuffer<DiagramNeighbours> {
+    public static FfiConverterTypeDiagramNeighbours INSTANCE = new FfiConverterTypeDiagramNeighbours();
+
+    public override DiagramNeighbours Read(BigEndianStream stream) {
+        return new DiagramNeighbours(
+            References: FfiConverterSequenceString.INSTANCE.Read(stream),
+            ReferencedBy: FfiConverterSequenceString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DiagramNeighbours value) {
+        return 0
+            + FfiConverterSequenceString.INSTANCE.AllocationSize(value.References)
+            + FfiConverterSequenceString.INSTANCE.AllocationSize(value.ReferencedBy);
+    }
+
+    public override void Write(DiagramNeighbours value, BigEndianStream stream) {
+            FfiConverterSequenceString.INSTANCE.Write(value.References, stream);
+            FfiConverterSequenceString.INSTANCE.Write(value.ReferencedBy, stream);
+    }
+}
+
+
+
+internal record DiagramOpening (
+    double Zoom, 
+    bool Whole
+) {
+}
+
+class FfiConverterTypeDiagramOpening: FfiConverterRustBuffer<DiagramOpening> {
+    public static FfiConverterTypeDiagramOpening INSTANCE = new FfiConverterTypeDiagramOpening();
+
+    public override DiagramOpening Read(BigEndianStream stream) {
+        return new DiagramOpening(
+            Zoom: FfiConverterDouble.INSTANCE.Read(stream),
+            Whole: FfiConverterBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DiagramOpening value) {
+        return 0
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.Zoom)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Whole);
+    }
+
+    public override void Write(DiagramOpening value, BigEndianStream stream) {
+            FfiConverterDouble.INSTANCE.Write(value.Zoom, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Whole, stream);
+    }
+}
+
+
+
+internal record DiagramPlace (
+    string Table, 
+    DiagramPoint At
+) {
+}
+
+class FfiConverterTypeDiagramPlace: FfiConverterRustBuffer<DiagramPlace> {
+    public static FfiConverterTypeDiagramPlace INSTANCE = new FfiConverterTypeDiagramPlace();
+
+    public override DiagramPlace Read(BigEndianStream stream) {
+        return new DiagramPlace(
+            Table: FfiConverterString.INSTANCE.Read(stream),
+            At: FfiConverterTypeDiagramPoint.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DiagramPlace value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Table)
+            + FfiConverterTypeDiagramPoint.INSTANCE.AllocationSize(value.At);
+    }
+
+    public override void Write(DiagramPlace value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Table, stream);
+            FfiConverterTypeDiagramPoint.INSTANCE.Write(value.At, stream);
+    }
+}
+
+
+
+internal record DiagramPoint (
+    double X, 
+    double Y
+) {
+}
+
+class FfiConverterTypeDiagramPoint: FfiConverterRustBuffer<DiagramPoint> {
+    public static FfiConverterTypeDiagramPoint INSTANCE = new FfiConverterTypeDiagramPoint();
+
+    public override DiagramPoint Read(BigEndianStream stream) {
+        return new DiagramPoint(
+            X: FfiConverterDouble.INSTANCE.Read(stream),
+            Y: FfiConverterDouble.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DiagramPoint value) {
+        return 0
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.X)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.Y);
+    }
+
+    public override void Write(DiagramPoint value, BigEndianStream stream) {
+            FfiConverterDouble.INSTANCE.Write(value.X, stream);
+            FfiConverterDouble.INSTANCE.Write(value.Y, stream);
+    }
+}
+
+
+
+internal record DiagramRect (
+    double X, 
+    double Y, 
+    double Width, 
+    double Height
+) {
+}
+
+class FfiConverterTypeDiagramRect: FfiConverterRustBuffer<DiagramRect> {
+    public static FfiConverterTypeDiagramRect INSTANCE = new FfiConverterTypeDiagramRect();
+
+    public override DiagramRect Read(BigEndianStream stream) {
+        return new DiagramRect(
+            X: FfiConverterDouble.INSTANCE.Read(stream),
+            Y: FfiConverterDouble.INSTANCE.Read(stream),
+            Width: FfiConverterDouble.INSTANCE.Read(stream),
+            Height: FfiConverterDouble.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DiagramRect value) {
+        return 0
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.X)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.Y)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.Width)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.Height);
+    }
+
+    public override void Write(DiagramRect value, BigEndianStream stream) {
+            FfiConverterDouble.INSTANCE.Write(value.X, stream);
+            FfiConverterDouble.INSTANCE.Write(value.Y, stream);
+            FfiConverterDouble.INSTANCE.Write(value.Width, stream);
+            FfiConverterDouble.INSTANCE.Write(value.Height, stream);
+    }
+}
+
+
+
+internal record DiagramRelationInfo (
+    string Name, 
+    uint From, 
+    uint[] FromColumns, 
+    uint To, 
+    uint[] ToColumns, 
+    bool Optional, 
+    bool Unique
+) {
+}
+
+class FfiConverterTypeDiagramRelationInfo: FfiConverterRustBuffer<DiagramRelationInfo> {
+    public static FfiConverterTypeDiagramRelationInfo INSTANCE = new FfiConverterTypeDiagramRelationInfo();
+
+    public override DiagramRelationInfo Read(BigEndianStream stream) {
+        return new DiagramRelationInfo(
+            Name: FfiConverterString.INSTANCE.Read(stream),
+            From: FfiConverterUInt32.INSTANCE.Read(stream),
+            FromColumns: FfiConverterSequenceUInt32.INSTANCE.Read(stream),
+            To: FfiConverterUInt32.INSTANCE.Read(stream),
+            ToColumns: FfiConverterSequenceUInt32.INSTANCE.Read(stream),
+            Optional: FfiConverterBoolean.INSTANCE.Read(stream),
+            Unique: FfiConverterBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DiagramRelationInfo value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Name)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.From)
+            + FfiConverterSequenceUInt32.INSTANCE.AllocationSize(value.FromColumns)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.To)
+            + FfiConverterSequenceUInt32.INSTANCE.AllocationSize(value.ToColumns)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Optional)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Unique);
+    }
+
+    public override void Write(DiagramRelationInfo value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Name, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.From, stream);
+            FfiConverterSequenceUInt32.INSTANCE.Write(value.FromColumns, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.To, stream);
+            FfiConverterSequenceUInt32.INSTANCE.Write(value.ToColumns, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Optional, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Unique, stream);
+    }
+}
+
+
+
+internal record DiagramRoutedEdge (
+    uint Relation, 
+    DiagramEdge Edge
+) {
+}
+
+class FfiConverterTypeDiagramRoutedEdge: FfiConverterRustBuffer<DiagramRoutedEdge> {
+    public static FfiConverterTypeDiagramRoutedEdge INSTANCE = new FfiConverterTypeDiagramRoutedEdge();
+
+    public override DiagramRoutedEdge Read(BigEndianStream stream) {
+        return new DiagramRoutedEdge(
+            Relation: FfiConverterUInt32.INSTANCE.Read(stream),
+            Edge: FfiConverterTypeDiagramEdge.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DiagramRoutedEdge value) {
+        return 0
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Relation)
+            + FfiConverterTypeDiagramEdge.INSTANCE.AllocationSize(value.Edge);
+    }
+
+    public override void Write(DiagramRoutedEdge value, BigEndianStream stream) {
+            FfiConverterUInt32.INSTANCE.Write(value.Relation, stream);
+            FfiConverterTypeDiagramEdge.INSTANCE.Write(value.Edge, stream);
+    }
+}
+
+
+
+internal record DiagramRowText (
+    DiagramTextSize? Badge, 
+    DiagramTextSize Name, 
+    DiagramTextSize TypeName
+) {
+}
+
+class FfiConverterTypeDiagramRowText: FfiConverterRustBuffer<DiagramRowText> {
+    public static FfiConverterTypeDiagramRowText INSTANCE = new FfiConverterTypeDiagramRowText();
+
+    public override DiagramRowText Read(BigEndianStream stream) {
+        return new DiagramRowText(
+            Badge: FfiConverterOptionalTypeDiagramTextSize.INSTANCE.Read(stream),
+            Name: FfiConverterTypeDiagramTextSize.INSTANCE.Read(stream),
+            TypeName: FfiConverterTypeDiagramTextSize.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DiagramRowText value) {
+        return 0
+            + FfiConverterOptionalTypeDiagramTextSize.INSTANCE.AllocationSize(value.Badge)
+            + FfiConverterTypeDiagramTextSize.INSTANCE.AllocationSize(value.Name)
+            + FfiConverterTypeDiagramTextSize.INSTANCE.AllocationSize(value.TypeName);
+    }
+
+    public override void Write(DiagramRowText value, BigEndianStream stream) {
+            FfiConverterOptionalTypeDiagramTextSize.INSTANCE.Write(value.Badge, stream);
+            FfiConverterTypeDiagramTextSize.INSTANCE.Write(value.Name, stream);
+            FfiConverterTypeDiagramTextSize.INSTANCE.Write(value.TypeName, stream);
+    }
+}
+
+
+
+internal record DiagramTableInfo (
+    TableName Table, 
+    DiagramColumnInfo[] Columns
+) {
+}
+
+class FfiConverterTypeDiagramTableInfo: FfiConverterRustBuffer<DiagramTableInfo> {
+    public static FfiConverterTypeDiagramTableInfo INSTANCE = new FfiConverterTypeDiagramTableInfo();
+
+    public override DiagramTableInfo Read(BigEndianStream stream) {
+        return new DiagramTableInfo(
+            Table: FfiConverterTypeTableName.INSTANCE.Read(stream),
+            Columns: FfiConverterSequenceTypeDiagramColumnInfo.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DiagramTableInfo value) {
+        return 0
+            + FfiConverterTypeTableName.INSTANCE.AllocationSize(value.Table)
+            + FfiConverterSequenceTypeDiagramColumnInfo.INSTANCE.AllocationSize(value.Columns);
+    }
+
+    public override void Write(DiagramTableInfo value, BigEndianStream stream) {
+            FfiConverterTypeTableName.INSTANCE.Write(value.Table, stream);
+            FfiConverterSequenceTypeDiagramColumnInfo.INSTANCE.Write(value.Columns, stream);
+    }
+}
+
+
+
+internal record DiagramTextSize (
+    double Width, 
+    double Height
+) {
+}
+
+class FfiConverterTypeDiagramTextSize: FfiConverterRustBuffer<DiagramTextSize> {
+    public static FfiConverterTypeDiagramTextSize INSTANCE = new FfiConverterTypeDiagramTextSize();
+
+    public override DiagramTextSize Read(BigEndianStream stream) {
+        return new DiagramTextSize(
+            Width: FfiConverterDouble.INSTANCE.Read(stream),
+            Height: FfiConverterDouble.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DiagramTextSize value) {
+        return 0
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.Width)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.Height);
+    }
+
+    public override void Write(DiagramTextSize value, BigEndianStream stream) {
+            FfiConverterDouble.INSTANCE.Write(value.Width, stream);
+            FfiConverterDouble.INSTANCE.Write(value.Height, stream);
+    }
+}
+
+
+
+internal record DiagramZoomLevels (
+    double[] Levels, 
+    double Min, 
+    double Max, 
+    double Detail
+) {
+}
+
+class FfiConverterTypeDiagramZoomLevels: FfiConverterRustBuffer<DiagramZoomLevels> {
+    public static FfiConverterTypeDiagramZoomLevels INSTANCE = new FfiConverterTypeDiagramZoomLevels();
+
+    public override DiagramZoomLevels Read(BigEndianStream stream) {
+        return new DiagramZoomLevels(
+            Levels: FfiConverterSequenceDouble.INSTANCE.Read(stream),
+            Min: FfiConverterDouble.INSTANCE.Read(stream),
+            Max: FfiConverterDouble.INSTANCE.Read(stream),
+            Detail: FfiConverterDouble.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(DiagramZoomLevels value) {
+        return 0
+            + FfiConverterSequenceDouble.INSTANCE.AllocationSize(value.Levels)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.Min)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.Max)
+            + FfiConverterDouble.INSTANCE.AllocationSize(value.Detail);
+    }
+
+    public override void Write(DiagramZoomLevels value, BigEndianStream stream) {
+            FfiConverterSequenceDouble.INSTANCE.Write(value.Levels, stream);
+            FfiConverterDouble.INSTANCE.Write(value.Min, stream);
+            FfiConverterDouble.INSTANCE.Write(value.Max, stream);
+            FfiConverterDouble.INSTANCE.Write(value.Detail, stream);
     }
 }
 
@@ -61290,6 +63653,37 @@ class FfiConverterOptionalTypeCompletionList: FfiConverterRustBuffer<CompletionL
 
 
 
+class FfiConverterOptionalTypeDiagramProgress: FfiConverterRustBuffer<DiagramProgress?> {
+    public static FfiConverterOptionalTypeDiagramProgress INSTANCE = new FfiConverterOptionalTypeDiagramProgress();
+
+    public override DiagramProgress? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeDiagramProgress.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(DiagramProgress? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeDiagramProgress.INSTANCE.AllocationSize((DiagramProgress)value);
+        }
+    }
+
+    public override void Write(DiagramProgress? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeDiagramProgress.INSTANCE.Write((DiagramProgress)value, stream);
+        }
+    }
+}
+
+
+
+
 class FfiConverterOptionalTypeDumpProgress: FfiConverterRustBuffer<DumpProgress?> {
     public static FfiConverterOptionalTypeDumpProgress INSTANCE = new FfiConverterOptionalTypeDumpProgress();
 
@@ -61779,6 +64173,37 @@ class FfiConverterOptionalTypeConnectionRecord: FfiConverterRustBuffer<Connectio
         } else {
             stream.WriteByte(1);
             FfiConverterTypeConnectionRecord.INSTANCE.Write((ConnectionRecord)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeDiagramTextSize: FfiConverterRustBuffer<DiagramTextSize?> {
+    public static FfiConverterOptionalTypeDiagramTextSize INSTANCE = new FfiConverterOptionalTypeDiagramTextSize();
+
+    public override DiagramTextSize? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeDiagramTextSize.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(DiagramTextSize? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeDiagramTextSize.INSTANCE.AllocationSize((DiagramTextSize)value);
+        }
+    }
+
+    public override void Write(DiagramTextSize? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeDiagramTextSize.INSTANCE.Write((DiagramTextSize)value, stream);
         }
     }
 }
@@ -64326,6 +66751,52 @@ class FfiConverterSequenceInt64: FfiConverterRustBuffer<long[]> {
 
 
 
+class FfiConverterSequenceDouble: FfiConverterRustBuffer<double[]> {
+    public static FfiConverterSequenceDouble INSTANCE = new FfiConverterSequenceDouble();
+
+    public override double[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new double[length];
+        var readFn = FfiConverterDouble.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(double[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterDouble.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(double[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterDouble.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
 class FfiConverterSequenceBoolean: FfiConverterRustBuffer<bool[]> {
     public static FfiConverterSequenceBoolean INSTANCE = new FfiConverterSequenceBoolean();
 
@@ -65469,6 +67940,466 @@ class FfiConverterSequenceTypeDeviceInfo: FfiConverterRustBuffer<DeviceInfo[]> {
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeDeviceInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeDiagramCard: FfiConverterRustBuffer<DiagramCard[]> {
+    public static FfiConverterSequenceTypeDiagramCard INSTANCE = new FfiConverterSequenceTypeDiagramCard();
+
+    public override DiagramCard[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new DiagramCard[length];
+        var readFn = FfiConverterTypeDiagramCard.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(DiagramCard[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeDiagramCard.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(DiagramCard[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeDiagramCard.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeDiagramCardShape: FfiConverterRustBuffer<DiagramCardShape[]> {
+    public static FfiConverterSequenceTypeDiagramCardShape INSTANCE = new FfiConverterSequenceTypeDiagramCardShape();
+
+    public override DiagramCardShape[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new DiagramCardShape[length];
+        var readFn = FfiConverterTypeDiagramCardShape.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(DiagramCardShape[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeDiagramCardShape.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(DiagramCardShape[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeDiagramCardShape.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeDiagramColumnInfo: FfiConverterRustBuffer<DiagramColumnInfo[]> {
+    public static FfiConverterSequenceTypeDiagramColumnInfo INSTANCE = new FfiConverterSequenceTypeDiagramColumnInfo();
+
+    public override DiagramColumnInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new DiagramColumnInfo[length];
+        var readFn = FfiConverterTypeDiagramColumnInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(DiagramColumnInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeDiagramColumnInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(DiagramColumnInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeDiagramColumnInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeDiagramEdge: FfiConverterRustBuffer<DiagramEdge[]> {
+    public static FfiConverterSequenceTypeDiagramEdge INSTANCE = new FfiConverterSequenceTypeDiagramEdge();
+
+    public override DiagramEdge[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new DiagramEdge[length];
+        var readFn = FfiConverterTypeDiagramEdge.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(DiagramEdge[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeDiagramEdge.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(DiagramEdge[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeDiagramEdge.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeDiagramKeyRow: FfiConverterRustBuffer<DiagramKeyRow[]> {
+    public static FfiConverterSequenceTypeDiagramKeyRow INSTANCE = new FfiConverterSequenceTypeDiagramKeyRow();
+
+    public override DiagramKeyRow[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new DiagramKeyRow[length];
+        var readFn = FfiConverterTypeDiagramKeyRow.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(DiagramKeyRow[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeDiagramKeyRow.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(DiagramKeyRow[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeDiagramKeyRow.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeDiagramPlace: FfiConverterRustBuffer<DiagramPlace[]> {
+    public static FfiConverterSequenceTypeDiagramPlace INSTANCE = new FfiConverterSequenceTypeDiagramPlace();
+
+    public override DiagramPlace[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new DiagramPlace[length];
+        var readFn = FfiConverterTypeDiagramPlace.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(DiagramPlace[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeDiagramPlace.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(DiagramPlace[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeDiagramPlace.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeDiagramRelationInfo: FfiConverterRustBuffer<DiagramRelationInfo[]> {
+    public static FfiConverterSequenceTypeDiagramRelationInfo INSTANCE = new FfiConverterSequenceTypeDiagramRelationInfo();
+
+    public override DiagramRelationInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new DiagramRelationInfo[length];
+        var readFn = FfiConverterTypeDiagramRelationInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(DiagramRelationInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeDiagramRelationInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(DiagramRelationInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeDiagramRelationInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeDiagramRoutedEdge: FfiConverterRustBuffer<DiagramRoutedEdge[]> {
+    public static FfiConverterSequenceTypeDiagramRoutedEdge INSTANCE = new FfiConverterSequenceTypeDiagramRoutedEdge();
+
+    public override DiagramRoutedEdge[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new DiagramRoutedEdge[length];
+        var readFn = FfiConverterTypeDiagramRoutedEdge.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(DiagramRoutedEdge[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeDiagramRoutedEdge.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(DiagramRoutedEdge[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeDiagramRoutedEdge.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeDiagramRowText: FfiConverterRustBuffer<DiagramRowText[]> {
+    public static FfiConverterSequenceTypeDiagramRowText INSTANCE = new FfiConverterSequenceTypeDiagramRowText();
+
+    public override DiagramRowText[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new DiagramRowText[length];
+        var readFn = FfiConverterTypeDiagramRowText.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(DiagramRowText[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeDiagramRowText.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(DiagramRowText[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeDiagramRowText.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeDiagramTableInfo: FfiConverterRustBuffer<DiagramTableInfo[]> {
+    public static FfiConverterSequenceTypeDiagramTableInfo INSTANCE = new FfiConverterSequenceTypeDiagramTableInfo();
+
+    public override DiagramTableInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new DiagramTableInfo[length];
+        var readFn = FfiConverterTypeDiagramTableInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(DiagramTableInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeDiagramTableInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(DiagramTableInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeDiagramTableInfo.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }
@@ -72364,6 +75295,94 @@ internal static class CoreMethods {
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_set_core_log_sink(FfiConverterTypeCoreLogSink.INSTANCE.Lower(@sink), FfiConverterTypeCoreLogLevel.INSTANCE.Lower(@level), ref _status)
 );
+    }
+
+
+    public static string DiagramFileName(string? @schema, string @extension) {
+        return FfiConverterString.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_diagram_file_name(FfiConverterOptionalString.INSTANCE.Lower(@schema), FfiConverterString.INSTANCE.Lower(@extension), ref _status)
+));
+    }
+
+
+    public static DiagramCardLayout DiagramLayOutCard(DiagramTextSize @header, DiagramRowText[] @rows) {
+        return FfiConverterTypeDiagramCardLayout.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_diagram_lay_out_card(FfiConverterTypeDiagramTextSize.INSTANCE.Lower(@header), FfiConverterSequenceTypeDiagramRowText.INSTANCE.Lower(@rows), ref _status)
+));
+    }
+
+
+    public static double DiagramPngScale(double @width, double @height) {
+        return FfiConverterDouble.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_diagram_png_scale(FfiConverterDouble.INSTANCE.Lower(@width), FfiConverterDouble.INSTANCE.Lower(@height), ref _status)
+));
+    }
+
+
+    public static DiagramCardMetrics DiagramTextMetrics() {
+        return FfiConverterTypeDiagramCardMetrics.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_diagram_text_metrics( ref _status)
+));
+    }
+
+
+    public static double DiagramZoomClamp(double @zoom) {
+        return FfiConverterDouble.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_diagram_zoom_clamp(FfiConverterDouble.INSTANCE.Lower(@zoom), ref _status)
+));
+    }
+
+
+    public static double DiagramZoomFit(double @width, double @height, double @viewportWidth, double @viewportHeight) {
+        return FfiConverterDouble.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_diagram_zoom_fit(FfiConverterDouble.INSTANCE.Lower(@width), FfiConverterDouble.INSTANCE.Lower(@height), FfiConverterDouble.INSTANCE.Lower(@viewportWidth), FfiConverterDouble.INSTANCE.Lower(@viewportHeight), ref _status)
+));
+    }
+
+
+    public static double DiagramZoomIn(double @zoom) {
+        return FfiConverterDouble.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_diagram_zoom_in(FfiConverterDouble.INSTANCE.Lower(@zoom), ref _status)
+));
+    }
+
+
+    public static DiagramOpening DiagramZoomOpening(double @width, double @height, double @viewportWidth, double @viewportHeight) {
+        return FfiConverterTypeDiagramOpening.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_diagram_zoom_opening(FfiConverterDouble.INSTANCE.Lower(@width), FfiConverterDouble.INSTANCE.Lower(@height), FfiConverterDouble.INSTANCE.Lower(@viewportWidth), FfiConverterDouble.INSTANCE.Lower(@viewportHeight), ref _status)
+));
+    }
+
+
+    public static double DiagramZoomOut(double @zoom) {
+        return FfiConverterDouble.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_diagram_zoom_out(FfiConverterDouble.INSTANCE.Lower(@zoom), ref _status)
+));
+    }
+
+
+    public static uint DiagramZoomPercent(double @zoom) {
+        return FfiConverterUInt32.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_diagram_zoom_percent(FfiConverterDouble.INSTANCE.Lower(@zoom), ref _status)
+));
+    }
+
+
+    public static DiagramZoomLevels DiagramZoomRange() {
+        return FfiConverterTypeDiagramZoomLevels.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_diagram_zoom_range( ref _status)
+));
     }
 
 
