@@ -357,16 +357,13 @@ crates/app/src/ui/diagram/draw.rs
 crates/app/src/ui/diagram/engines.rs
 crates/app/src/ui/diagram/export.rs
 crates/app/src/ui/diagram/fetch.rs
-crates/app/src/ui/diagram/layout.rs
+crates/app/src/ui/diagram/fixtures.rs
 crates/app/src/ui/diagram/mod.rs
-crates/app/src/ui/diagram/model.rs
 crates/app/src/ui/diagram/node.rs
 crates/app/src/ui/diagram/palette.rs
-crates/app/src/ui/diagram/scene.rs
 crates/app/src/ui/diagram/tab.rs
 crates/app/src/ui/diagram/tab_imp.rs
 crates/app/src/ui/diagram/tests.rs
-crates/app/src/ui/diagram/zoom.rs
 crates/app/src/ui/discard_alert.rs
 crates/app/src/ui/dump_dialog.rs
 crates/app/src/ui/editor/assistant_actions.rs
