@@ -7,7 +7,7 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 use tablepro_core::sql_syntax::keyword_snippet::CARET_MARKER;
 use tablepro_session::runtime::Tasks;
-use tablepro_storage::saved_queries::{keyword_form, shadows_sql_keyword};
+use tablepro_storage::saved_queries::{self, keyword_form};
 use tablepro_storage::{SavedQueries, StorageError};
 use uuid::Uuid;
 
@@ -22,26 +22,18 @@ pub(super) enum KeywordCheck {
     Warning(String),
 }
 
+// The core's check (`saved_queries::keyword_check`), in the macOS field's words.
 pub(super) fn keyword_check(trimmed: &str, available: bool) -> KeywordCheck {
-    if trimmed.is_empty() {
-        return KeywordCheck::Valid;
-    }
-    if trimmed.chars().any(char::is_whitespace) {
-        return KeywordCheck::Error(gettext("Keyword cannot contain spaces"));
-    }
-    if let Err(error) = keyword_form(trimmed) {
-        return KeywordCheck::Error(invalid_text(&error));
-    }
-    if !available {
-        return KeywordCheck::Error(gettext("This keyword is already in use"));
-    }
-    if shadows_sql_keyword(trimmed) {
-        return KeywordCheck::Warning(gettext_f(
+    match saved_queries::keyword_check(trimmed, available) {
+        saved_queries::KeywordCheck::Valid => KeywordCheck::Valid,
+        saved_queries::KeywordCheck::HasWhitespace => KeywordCheck::Error(gettext("Keyword cannot contain spaces")),
+        saved_queries::KeywordCheck::Invalid { max } => KeywordCheck::Error(invalid_text(max)),
+        saved_queries::KeywordCheck::Taken => KeywordCheck::Error(gettext("This keyword is already in use")),
+        saved_queries::KeywordCheck::ShadowsSqlWord => KeywordCheck::Warning(gettext_f(
             "Shadows the SQL keyword “{keyword}”",
             &[("keyword", &trimmed.to_uppercase())],
-        ));
+        )),
     }
-    KeywordCheck::Valid
 }
 
 pub(super) fn asks_availability(trimmed: &str) -> bool {
@@ -51,25 +43,20 @@ pub(super) fn asks_availability(trimmed: &str) -> bool {
 pub(super) fn keyword_failure_text(error: &StorageError) -> String {
     match error {
         StorageError::KeywordTaken => gettext("This keyword is already in use"),
-        StorageError::KeywordInvalid { .. } => invalid_text(error),
+        StorageError::KeywordInvalid { max } => invalid_text(*max),
         StorageError::NotFound => gettext("That saved query was deleted elsewhere."),
         _ => gettext("The keyword could not be set."),
     }
 }
 
-fn invalid_text(error: &StorageError) -> String {
-    match error {
-        StorageError::KeywordInvalid { max } => {
-            let count = max.to_string();
-            ngettext_f(
-                "A keyword is one word of at most {count} visible character",
-                "A keyword is one word of at most {count} visible characters",
-                *max,
-                &[("count", &count)],
-            )
-        }
-        _ => gettext("Keyword cannot contain spaces"),
-    }
+fn invalid_text(max: usize) -> String {
+    let count = max.to_string();
+    ngettext_f(
+        "A keyword is one word of at most {count} visible character",
+        "A keyword is one word of at most {count} visible characters",
+        max,
+        &[("count", &count)],
+    )
 }
 
 // The handlers hold the widgets weakly, so the alert goes once it closes.

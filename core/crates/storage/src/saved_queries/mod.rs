@@ -41,7 +41,7 @@ use crate::unix_time::{from_unix_millis, to_unix_millis};
 pub use batch::{SavedQueryContents, SavedQuerySettlement, SavedQueryWrite};
 pub use folders::{SavedQueryFolder, SavedQueryFolders};
 pub use import::{ImportOutcome, ImportedQuery, KeywordDrop};
-pub use keywords::{expanding_in, shadows_sql_keyword};
+pub use keywords::{KeywordCheck, expanding_in, keyword_check, shadows_sql_keyword};
 pub use new_saved_query::NewSavedQuery;
 pub use saved_query::SavedQuery;
 pub use snippets::{OfferedSnippet, SnippetOrigin, offered_snippets};

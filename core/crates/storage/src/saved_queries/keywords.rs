@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::{SavedQueries, SavedQuery, keyword_key, row_to_saved_query};
+use super::{MAX_KEYWORD_CHARS, SavedQueries, SavedQuery, keyword_form, keyword_key, row_to_saved_query};
 use crate::StorageError;
 
 // A keyword that is one of these would outrank the SQL word in completion.
@@ -18,6 +18,37 @@ const SQL_WORDS: [&str; 34] = [
 pub fn shadows_sql_keyword(keyword: &str) -> bool {
     let word = keyword.to_lowercase();
     SQL_WORDS.contains(&word.as_str())
+}
+
+// What the macOS keyword field says as a keyword is typed, its first rule that applies; each app words it. Only
+// `ShadowsSqlWord` still saves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeywordCheck {
+    Valid,
+    HasWhitespace,
+    Invalid { max: usize },
+    Taken,
+    ShadowsSqlWord,
+}
+
+// `available` says whether `keyword_available` let the keyword go where its query shows.
+pub fn keyword_check(trimmed: &str, available: bool) -> KeywordCheck {
+    if trimmed.is_empty() {
+        return KeywordCheck::Valid;
+    }
+    if trimmed.chars().any(char::is_whitespace) {
+        return KeywordCheck::HasWhitespace;
+    }
+    if keyword_form(trimmed).is_err() {
+        return KeywordCheck::Invalid { max: MAX_KEYWORD_CHARS };
+    }
+    if !available {
+        return KeywordCheck::Taken;
+    }
+    if shadows_sql_keyword(trimmed) {
+        return KeywordCheck::ShadowsSqlWord;
+    }
+    KeywordCheck::Valid
 }
 
 // The connection's own query keeps a keyword before one with no connection, then the one created first.
@@ -58,6 +89,22 @@ impl SavedQueries {
         .iter()
         .map(row_to_saved_query)
         .collect()
+    }
+
+    // The check for `keyword` typed for a query of `connection`, the query `excluding` itself; availability is read only
+    // for a word that could be stored.
+    pub async fn check_keyword(
+        &self,
+        keyword: &str,
+        connection: Option<Uuid>,
+        excluding: Option<Uuid>,
+    ) -> Result<KeywordCheck, StorageError> {
+        let trimmed = keyword.trim();
+        let available = match keyword_form(trimmed) {
+            Ok(Some(_)) => self.keyword_available(trimmed, connection, excluding).await?,
+            _ => true,
+        };
+        Ok(keyword_check(trimmed, available))
     }
 
     // What `set_keyword` would take, for a field that checks as it is typed.
