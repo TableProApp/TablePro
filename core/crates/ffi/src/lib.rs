@@ -19,6 +19,7 @@ mod credential_manager;
 mod credential_parts;
 mod definition;
 mod designer;
+mod diagram;
 mod drivers;
 mod dump;
 mod editor;
@@ -108,6 +109,14 @@ pub use designer::{
     CharacterSetRecord, ColumnAbilities, DesignerAbilities, DestructiveChangeTag, DraftColumnInput, ForeignKeyInput,
     IndexInput, IndexKeyInput, ReferentialActionTag, RefusalTag, SaveBlockerTag, SyntaxProblemTag, TableDesigner,
     TableDesignerPlan, TableDraftInput, TableOptionsInput, TableSaveOutcome,
+};
+pub use diagram::{
+    DiagramCard, DiagramCardLayout, DiagramCardMetrics, DiagramCardShape, DiagramColumnInfo, DiagramEdge,
+    DiagramKeyRow, DiagramNeighbours, DiagramOpening, DiagramPlace, DiagramPoint, DiagramProgress, DiagramRect,
+    DiagramRelationInfo, DiagramRoutedEdge, DiagramRowText, DiagramTableInfo, DiagramTextSize, DiagramZoomLevels,
+    ErDiagram, ErDiagramLayout, diagram_file_name, diagram_lay_out_card, diagram_png_scale, diagram_text_metrics,
+    diagram_zoom_clamp, diagram_zoom_fit, diagram_zoom_in, diagram_zoom_opening, diagram_zoom_out,
+    diagram_zoom_percent, diagram_zoom_range,
 };
 pub use drivers::{DataModelTag, DriverInfo, EndpointInfo, EngineCategoryTag, ServerNameOverrideTag};
 pub use dump::{
