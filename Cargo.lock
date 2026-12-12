@@ -7838,6 +7838,7 @@ dependencies = [
  "percent-encoding",
  "proptest",
  "regex",
+ "roxmltree",
  "rust_xlsxwriter",
  "rustix",
  "rustls-pki-types",

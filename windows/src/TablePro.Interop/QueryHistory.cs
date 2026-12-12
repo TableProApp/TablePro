@@ -45,6 +45,18 @@ public sealed record HistoryEntry(
     bool Pinned,
     string? Database);
 
+// Key is the same for every run of the statement, so the palette's recent picks find it again. Head is what a search
+// reads of a statement that may be a megabyte of script; GetStatementAsync reads it whole when it opens.
+public sealed record PastQuery(
+    long Id,
+    string Key,
+    Guid? ConnectionId,
+    string ConnectionName,
+    string? Database,
+    DateTimeOffset ExecutedAt,
+    string Name,
+    string Head);
+
 public enum HistoryExportFormat
 {
     // Each run as it ran, under comments that say where and when.
@@ -119,6 +131,30 @@ public sealed class QueryHistory : IDisposable
             page.Next is { } next ? new HistoryCursor(next) : null);
     }
 
+    // A null project, or one that holds no connection, reads every connection's.
+    public async Task<IReadOnlyList<PastQuery>> PastQueriesAsync(
+        Guid? connectionId,
+        Guid? projectId,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
+        cancellationToken.ThrowIfCancellationRequested();
+        // A read only, so one the caller stopped waiting for is left to finish.
+        var found = await CoreCall.RunAsync(
+                () => _store.PastQueries(connectionId?.ToString(), projectId?.ToString(), checked((uint)limit)))
+            .WaitAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return [.. found.Select(Past)];
+    }
+
+    // Null once the run left the history.
+    public Task<string?> GetStatementAsync(long id, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return CoreCall.RunAsync(() => _store.Statement(id)).WaitAsync(cancellationToken);
+    }
+
     public Task DeleteAsync(IReadOnlyList<long> ids, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(ids);
@@ -189,6 +225,16 @@ public sealed class QueryHistory : IDisposable
         Outcome(entry.Outcome),
         entry.Pinned,
         entry.Details.Database);
+
+    private static PastQuery Past(Native.PastQueryInfo past) => new(
+        past.Id,
+        past.Key,
+        Guid.TryParse(past.ConnectionId, out var connectionId) ? connectionId : null,
+        past.ConnectionName,
+        past.Database,
+        DateTimeOffset.FromUnixTimeMilliseconds(past.ExecutedAtMs),
+        past.Name,
+        past.Head);
 
     private static Native.HistoryOutcomeTag Outcome(HistoryOutcome outcome) => outcome switch
     {

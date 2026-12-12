@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use tablepro_core::plan::ExplainVariant;
 use tablepro_core::{
     ByteLimitSink, CallOptions, CopyInRows, CopyInSummary, DriverError, EditorSession, EditorSessionId,
     EditorSessionState, ResultSink, RunOptions, RunSummary, TransactionState, UserSql,
@@ -39,6 +40,17 @@ impl EditorSession for ByteLimitedEditor {
 
     async fn transaction_state(&self, options: CallOptions) -> Result<TransactionState, DriverError> {
         self.inner.transaction_state(options).await
+    }
+
+    async fn explain_plan(
+        &self,
+        variant: &ExplainVariant,
+        statement: UserSql,
+        options: RunOptions,
+        sink: Box<dyn ResultSink>,
+    ) -> Result<RunSummary, DriverError> {
+        let limited = Box::new(ByteLimitSink::new(sink, options.byte_limit));
+        self.inner.explain_plan(variant, statement, options, limited).await
     }
 
     async fn copy_in(

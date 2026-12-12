@@ -2310,7 +2310,11 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         var model = new PaletteModel(_front?.ConnectionId ?? Guid.Empty, _frecency);
         var palette = new CommandPalette(Root, model);
         palette.Committed += OnPaletteCommitted;
-        palette.Dismissed += (_, _) => _palette = null;
+        palette.Dismissed += (_, _) =>
+        {
+            _palette = null;
+            model.Dispose();
+        };
         _palette = palette;
         palette.Show();
         _ = LoadPaletteAsync(model);
@@ -2350,11 +2354,38 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             });
         }
 
+        items.AddRange(await PastQueryItemsAsync());
+
         var (commands, invoke) = PaletteCommands.Build(AcceleratedItems());
         _paletteCommands = invoke;
         items.AddRange(commands);
 
         model.SetItems(items);
+    }
+
+    // The front connection's and the shown project's, as the history pane scopes them.
+    private async Task<IReadOnlyList<PaletteItem>> PastQueryItemsAsync()
+    {
+        if (await _workbench.GetHistoryAsync() is not { } history)
+        {
+            return [];
+        }
+
+        // A row opens in the workspace only while it shows; from Connections or Settings it opens its connection first.
+        var own = _front is { } front && ReferenceEquals(Workspace, front.View) ? front.ConnectionId : null;
+        try
+        {
+            var found = await history.PastQueriesAsync(own ?? _front?.ConnectionId, _workbench.ActiveProject, QuickOpenIndex.MaxResults);
+            return PalettePastQueries.Items(
+                found,
+                own,
+                (connection, database) => database is null ? connection : Strings.Format("PaletteQueryPlace", connection, database));
+        }
+        catch (TableProException)
+        {
+            // The history could not be read; the palette still offers everything else.
+            return [];
+        }
     }
 
     private void OnPaletteCommitted(object? sender, PaletteCommitEventArgs e)
@@ -2368,10 +2399,71 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             case PaletteItemKind.Command when e.Item.Action is { } action && _paletteCommands.TryGetValue(action, out var run):
                 run();
                 break;
+            case PaletteItemKind.History when e.Item.HistoryId is { } id:
+                _ = OpenPastQueryAsync(e.Item, id);
+                break;
             default:
                 Workspace?.CommitPalette(e.Item, e.Intent);
                 break;
         }
+    }
+
+    private async Task OpenPastQueryAsync(PaletteItem item, long id)
+    {
+        var shown = item.Target is null ? Workspace : null;
+        string? sql;
+        try
+        {
+            sql = await _workbench.GetHistoryAsync() is { } history ? await history.GetStatementAsync(id) : null;
+        }
+        catch (TableProException exception)
+        {
+            await AppLinkDialogs.TellAsync(Root, Strings.Get("PastQueryGoneTitle"), Strings.Error(exception.Error));
+            return;
+        }
+
+        if (sql is null)
+        {
+            await AppLinkDialogs.TellAsync(Root, Strings.Get("PastQueryGoneTitle"), Strings.Get("PastQueryGone"));
+        }
+        else if (item.Target is { } target)
+        {
+            await OpenQueryOnAsync(target, sql);
+        }
+        else
+        {
+            shown?.OpenQueryIn(sql, item.DatabaseName);
+        }
+    }
+
+    // The person picked the query, so unlike a link's it opens without asking.
+    private async Task OpenQueryOnAsync(PaletteTarget target, string sql)
+    {
+        if (!IsPrimary)
+        {
+            _primary.Activate();
+            await _primary.OpenQueryOnAsync(target, sql);
+            return;
+        }
+
+        SavedConnection? saved;
+        try
+        {
+            saved = (await _workbench.Library.GetSnapshotAsync()).Connections.FirstOrDefault(connection => connection.Id == target.ConnectionId);
+        }
+        catch (TableProException exception)
+        {
+            await AppLinkDialogs.TellConnectionFailedAsync(Root, Strings.Error(exception.Error));
+            return;
+        }
+
+        if (saved is null)
+        {
+            await AppLinkDialogs.TellConnectionFailedAsync(Root, Strings.Format("LinkNoConnection", target.ConnectionId));
+            return;
+        }
+
+        await QueueLinkTargetAsync(ConnectSaved(saved), new LinkTarget.Query(sql, target.DatabaseName));
     }
 
     private void OnCloseTab(object sender, RoutedEventArgs e) => Workspace?.CloseActiveTab();

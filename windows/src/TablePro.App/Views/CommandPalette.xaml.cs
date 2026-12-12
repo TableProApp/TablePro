@@ -62,6 +62,8 @@ public sealed partial class CommandPalette : UserControl
     public void Show()
     {
         _popup.XamlRoot = _owner.XamlRoot;
+        // A popup is outside the window's tree, so it takes the app's theme unless given the window's.
+        RequestedTheme = _owner.ActualTheme;
         Place();
         _owner.XamlRoot.Changed += (_, _) => Place();
         _popup.IsOpen = true;
@@ -200,8 +202,8 @@ public sealed partial class CommandPalette : UserControl
     };
 }
 
-// A group of rows under one header. CollectionViewSource groups on it, so it is a collection with a title.
-internal sealed class PaletteSection(string title, IReadOnlyList<PaletteRowView> rows) : List<PaletteRowView>(rows)
+// A group of rows under one header, which CollectionViewSource reads as a vector; partial, or AOT builds it none.
+internal sealed partial class PaletteSection(string title, IReadOnlyList<PaletteRowView> rows) : List<PaletteRowView>(rows)
 {
     public string Title { get; } = title;
 
@@ -209,7 +211,7 @@ internal sealed class PaletteSection(string title, IReadOnlyList<PaletteRowView>
 }
 
 // One row's display, bound by the item template.
-internal sealed class PaletteRowView(PaletteItem item)
+internal sealed partial class PaletteRowView(PaletteItem item)
 {
     public PaletteItem Item { get; } = item;
 

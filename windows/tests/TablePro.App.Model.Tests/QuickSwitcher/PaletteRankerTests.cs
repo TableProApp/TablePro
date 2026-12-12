@@ -1,7 +1,9 @@
 using TablePro.App.Model.QuickSwitcher;
+using TablePro.Interop;
 
 namespace TablePro.App.Model.Tests.QuickSwitcher;
 
+// The core ranks (core/crates/core/src/quick_open, which pins the scorer); these check the palette's side of the call.
 public sealed class PaletteRankerTests
 {
     private static readonly Guid Connection = Guid.NewGuid();
@@ -24,14 +26,22 @@ public sealed class PaletteRankerTests
     private static IReadOnlyList<PaletteGroup> Filtered(
         IReadOnlyList<PaletteItem> items,
         string query,
-        IReadOnlyDictionary<string, double>? scores = null) =>
-        PaletteRanker.FilteredGroups(items, query, scores ?? NoFrecency, Connection, TestContext.Current.CancellationToken);
+        IReadOnlyDictionary<string, double>? scores = null,
+        PaletteScope scope = PaletteScope.All)
+    {
+        using var index = PaletteRanker.Index(items, Connection);
+        return PaletteRanker.FilteredGroups(
+            index, items, query, scope, scores ?? NoFrecency, TestContext.Current.CancellationToken);
+    }
 
     private static IReadOnlyList<PaletteGroup> Empty(
         IReadOnlyList<PaletteItem> items,
         PaletteScope scope,
-        IReadOnlyList<string> recent) =>
-        PaletteRanker.EmptyQueryGroups(items, scope, recent, Connection, TestContext.Current.CancellationToken);
+        IReadOnlyList<string> recent)
+    {
+        using var index = PaletteRanker.Index(items, Connection);
+        return PaletteRanker.EmptyQueryGroups(index, items, scope, recent, TestContext.Current.CancellationToken);
+    }
 
     private static IReadOnlyList<PaletteItem> Results(IReadOnlyList<PaletteGroup> groups) =>
         groups.SingleOrDefault(group => group.Header is PaletteGroupHeader.NoHeader)?.Items ?? [];
@@ -118,11 +128,11 @@ public sealed class PaletteRankerTests
     [Fact]
     public void ResultsAreCappedAtMaxResults()
     {
-        var items = Enumerable.Range(0, PaletteRanking.MaxResults + 50)
+        var items = Enumerable.Range(0, QuickOpenIndex.MaxResults + 50)
             .Select(index => Item($"users{index:D3}", PaletteItemKind.Table, $"k{index}"))
             .ToArray();
         var results = Results(Filtered(items, "users"));
-        Assert.Equal(PaletteRanking.MaxResults, results.Count);
+        Assert.Equal(QuickOpenIndex.MaxResults, results.Count);
     }
 
     [Fact]
@@ -146,5 +156,31 @@ public sealed class PaletteRankerTests
         var scores = new Dictionary<string, double>(StringComparer.Ordinal) { ["a1"] = 1.0 };
         var results = Results(Filtered(items, "alpha", scores));
         Assert.Equal("a2", results[0].FrecencyKey);
+    }
+
+    [Fact]
+    public void AScopeNarrowsASearchToItsKinds()
+    {
+        var items = new[]
+        {
+            Item("people", PaletteItemKind.Table),
+            Item("SELECT * FROM people", PaletteItemKind.History),
+            Item("People report", PaletteItemKind.SavedQuery),
+        };
+
+        var results = Results(Filtered(items, "peo", scope: PaletteScope.Queries));
+
+        Assert.Equal([PaletteItemKind.SavedQuery, PaletteItemKind.History], results.Select(item => item.Kind));
+    }
+
+    [Fact]
+    public void APastQueryIsFoundByAWordPastItsFirstLine()
+    {
+        var items = new[] { Item("SELECT id", PaletteItemKind.History) with { Body = "SELECT id\nFROM invoices" } };
+
+        var results = Results(Filtered(items, "invoices"));
+
+        Assert.Equal("SELECT id", Assert.Single(results).Name);
+        Assert.Empty(results[0].MatchedIndices);
     }
 }

@@ -216,7 +216,7 @@ public sealed partial class MainWindow
         switch (target)
         {
             case LinkTarget.Query query:
-                open.View.OpenLinkedQuery(query.Sql);
+                open.View.OpenLinkedQuery(query.Sql, query.Database);
                 return true;
             case LinkTarget.Table table:
                 var place = LinkedTable.Place(

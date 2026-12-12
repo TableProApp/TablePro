@@ -33,6 +33,8 @@ pub(crate) struct EditorRun<'a> {
     pub(crate) policy: StopPolicy,
     pub(crate) limit: RowLimit,
     pub(crate) sink: &'a mut dyn ResultSink,
+    // A describe is a statement too, which a plan setting would plan instead of run.
+    pub(crate) describe: bool,
 }
 
 /// The result set an exchange is reading.
@@ -124,9 +126,21 @@ impl EditorRun<'_> {
         })
     }
 
+    // `on`, a plan setting, then the script under it; a setting that did not take leaves the script unsent.
+    pub(crate) async fn planned(&mut self, on: &str, sql: &str) -> Result<ScriptOutcome, DriverError> {
+        let set = self.script(on).await?;
+        if set.end != RunEnd::Completed || !set.reusable {
+            return Ok(set);
+        }
+        self.script(sql).await
+    }
+
     async fn batch(&mut self, watch: &Watch, text: &str) -> Result<BatchEnd, Interrupt> {
         let limit = self.limit.get();
-        let mut origins = describe(self.client, watch, text).await?;
+        let mut origins = match self.describe {
+            true => describe(self.client, watch, text).await?,
+            false => None,
+        };
         let sink = &mut *self.sink;
         let mut stream = watch.start(self.client.simple_query(text)).await?;
         let mut open: Option<OpenSet> = None;

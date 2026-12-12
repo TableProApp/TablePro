@@ -4,6 +4,7 @@
 mod json;
 mod mysql;
 mod postgres;
+mod showplan;
 mod sqlite;
 mod tree;
 
@@ -41,6 +42,8 @@ fn parse_here(format: &str, raw_text: &str) -> Option<QueryPlan> {
         mysql::parse(raw_text)
     } else if format == ExplainPlanFormat::SQLITE_QUERY_PLAN.as_str() {
         sqlite::parse(raw_text)
+    } else if format == ExplainPlanFormat::SQL_SERVER_SHOWPLAN_XML.as_str() {
+        showplan::parse(raw_text)
     } else {
         None
     }
