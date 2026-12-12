@@ -59,8 +59,8 @@ public sealed class CompletionTests
         Assert.Null(unasked);
         Assert.Null(inString);
         Assert.NotNull(asked);
-        Assert.Equal("select", asked.Rank("sel", 1).Items[0].InsertText);
-        Assert.Equal("SELECT", asked.Rank("SEL", 1).Items[0].InsertText);
+        Assert.Equal("select", asked.Rank("sele", 1).Items[0].InsertText);
+        Assert.Equal("SELECT", asked.Rank("SELE", 1).Items[0].InsertText);
         var page = asked.Rank(string.Empty, 1000);
         Assert.Contains(page.Items, item => item.Label == "people" && item.Kind == CompletionKind.Table);
         Assert.True(page.Total >= page.Items.Count);
@@ -81,6 +81,64 @@ public sealed class CompletionTests
         Assert.NotNull(completion);
         Assert.Equal((14, "café"), (completion.WordStart, completion.Word));
         Assert.Equal("cafés", Assert.Single(completion.Rank(completion.Word, 10).Items).Label);
+    }
+
+    [Fact]
+    public async Task AKeywordAndTheBuiltInsAreOfferedWhereAStatementCanGoAndNowhereElse()
+    {
+        var directory = Directory.CreateTempSubdirectory("tablepro-snippets-").FullName;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var core = TableProCore.Create(new HostConfiguration("test", directory), new MemorySecretStore());
+        await using var session = await core.OpenFileAsync(
+            new FileOpenOptions(Path.Combine(directory, "app.sqlite"), Create: true));
+        using var database = await core.OpenSavedQueryDatabaseAsync(cancellationToken);
+        using var queries = database.OpenSavedQueries();
+        const string Template = "SELECT COUNT(*) FROM ${1:people};";
+        var own = await queries.SaveAsync(session.Id, "app", "Count rows", Template, replace: false);
+        var other = await queries.SaveAsync(Guid.NewGuid(), "other", "Elsewhere", "SELECT 2", replace: false);
+        await queries.SetKeywordAsync(own!.Value, "cnt");
+        await queries.SetKeywordAsync(other!.Value, "oth");
+
+        using var statement = await session.CompleteAsync(
+            "SELECT 1; cnt", "SELECT 1; cnt".Length, asked: false, savedQueries: queries, cancellationToken: cancellationToken);
+        using var table = await session.CompleteAsync(
+            "SELECT * FROM cnt", "SELECT * FROM cnt".Length, asked: false, savedQueries: queries, cancellationToken: cancellationToken);
+
+        Assert.NotNull(statement);
+        Assert.NotNull(table);
+        var keyword = statement.Rank("cnt", 1).Items[0];
+        Assert.Equal(("cnt", CompletionKind.Snippet, Template), (keyword.Label, keyword.Kind, keyword.InsertText));
+        Assert.Equal("Count rows", keyword.SnippetName);
+        Assert.DoesNotContain(statement.Rank("oth", 10).Items, item => item.Label == "oth");
+        var insert = statement.Rank("ins", 1).Items[0];
+        Assert.Equal(("ins", CompletionKind.Snippet, "INSERT INTO … VALUES"), (insert.Label, insert.Kind, insert.SnippetName));
+        Assert.StartsWith("INSERT INTO ${1:table_name}", insert.InsertText, StringComparison.Ordinal);
+        Assert.DoesNotContain(table.Rank(string.Empty, 1000).Items, item => item.Kind == CompletionKind.Snippet);
+    }
+
+    [Fact]
+    public void ASnippetReadsItsFieldsMirrorsAndFinalStopInUtf16Units()
+    {
+        var read = SqlSnippet.Read("SELECT '😀', ${1:id} FROM t WHERE ${1} > 0 ORDER BY 1 ${2|ASC,DESC|}${0}");
+
+        Assert.Equal("SELECT '😀', id FROM t WHERE id > 0 ORDER BY 1 ASC", read.Text);
+        Assert.Equal(2, read.Fields.Count);
+        Assert.Equal<Range>([new Range(13, 15), new Range(29, 31)], read.Fields[0].Ranges);
+        Assert.Equal<string>(["ASC", "DESC"], read.Fields[1].Choices);
+        Assert.Equal(new Range(read.Text.Length, read.Text.Length), read.Final);
+    }
+
+    [Theory]
+    [InlineData("SELECT * FROM ;; WHERE 1", "SELECT * FROM  WHERE 1", 14)]
+    [InlineData("SELECT NOW()", "SELECT NOW()", 11)]
+    [InlineData("SELECT $1, $$x$$", "SELECT $1, $$x$$", 16)]
+    public void TextWithNoFieldGoesInAsWrittenWithItsCaret(string template, string text, int caret)
+    {
+        var read = SqlSnippet.Read(template);
+
+        Assert.Equal(text, read.Text);
+        Assert.Empty(read.Fields);
+        Assert.Equal(new Range(caret, caret), read.Final);
     }
 
     [Fact]

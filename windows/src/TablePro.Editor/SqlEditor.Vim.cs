@@ -64,6 +64,10 @@ public sealed partial class SqlEditor
         {
             return HandleKey(key, control, shift, alt);
         }
+        if (HandleSnippetKey(key, control, shift, alt))
+        {
+            return true;
+        }
         var down = ToVimKey(key, control, shift, alt);
         var route = VimKeyRouter.Route(down, vim.Mode, vim.IsPending);
         if (route.Kind == VimRouteKind.Discard || (route.Kind == VimRouteKind.Engine && ProcessVim(route.Key, shift)))

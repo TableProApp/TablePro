@@ -14,6 +14,21 @@ public sealed record SavedQuery(
 
 public sealed record SavedQueryFolder(Guid Id, string Name, Guid? ParentId, long Order);
 
+public enum KeywordCheckKind
+{
+    Valid,
+    HasWhitespace,
+    Invalid,
+    Taken,
+    ShadowsSqlWord,
+}
+
+// What the macOS keyword field says as a keyword is typed; only ShadowsSqlWord still saves. Max is Invalid's length.
+public readonly record struct KeywordCheck(KeywordCheckKind Kind, int Max = 0)
+{
+    public bool Refuses => Kind is KeywordCheckKind.HasWhitespace or KeywordCheckKind.Invalid or KeywordCheckKind.Taken;
+}
+
 // Read in one transaction, each list in its place's order.
 public sealed record SavedQueryList(IReadOnlyList<SavedQuery> Queries, IReadOnlyList<SavedQueryFolder> Folders);
 
@@ -43,6 +58,8 @@ public sealed class SavedQueries : IDisposable
     {
         _store = store;
     }
+
+    internal Native.SavedQueryStore Store => _store;
 
     public async Task<SavedQueryList> GetAsync(Guid connectionId, CancellationToken cancellationToken = default)
     {
@@ -111,6 +128,23 @@ public sealed class SavedQueries : IDisposable
     // Null or blank clears it.
     public Task SetKeywordAsync(Guid id, string? keyword) =>
         CoreCall.RunAsync(() => _store.SetKeyword(id.ToString(), keyword));
+
+    // For a field that checks as it is typed: keyword for a query of connectionId, the query excluding itself.
+    public async Task<KeywordCheck> CheckKeywordAsync(string keyword, Guid connectionId, Guid? excluding)
+    {
+        ArgumentNullException.ThrowIfNull(keyword);
+        var check = await CoreCall.RunAsync(
+                () => _store.CheckKeyword(keyword, connectionId.ToString(), excluding?.ToString()))
+            .ConfigureAwait(false);
+        return check switch
+        {
+            Native.KeywordCheckTag.HasWhitespace => new KeywordCheck(KeywordCheckKind.HasWhitespace),
+            Native.KeywordCheckTag.Invalid invalid => new KeywordCheck(KeywordCheckKind.Invalid, checked((int)invalid.Max)),
+            Native.KeywordCheckTag.Taken => new KeywordCheck(KeywordCheckKind.Taken),
+            Native.KeywordCheckTag.ShadowsSqlWord => new KeywordCheck(KeywordCheckKind.ShadowsSqlWord),
+            _ => new KeywordCheck(KeywordCheckKind.Valid),
+        };
+    }
 
     // Into the folder, null for the top level, before the query named there or at the end.
     public Task MoveAsync(Guid id, Guid? folderId, Guid? before = null) =>

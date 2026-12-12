@@ -129,6 +129,10 @@ public sealed partial class SqlEditor
     // Also for tests that drive the editor without input.
     public bool HandleKey(VirtualKey key, bool control, bool shift, bool alt)
     {
+        if (HandleSnippetKey(key, control, shift, alt))
+        {
+            return true;
+        }
         // EditorKeymap.IsBuiltIn picks the keys that reach the switches below, so the app refuses a preset on those.
         if (EditorKey.FromVirtualKey((int)key, control, alt, shift) is { } pressed && !EditorKeymap.IsBuiltIn(pressed))
         {

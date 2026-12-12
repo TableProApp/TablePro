@@ -24,8 +24,14 @@ public sealed partial class EditorModel
         Options = options ?? new EditorOptions();
         // Before the model's own handler, so carets mapped through an edit read rows that already know it.
         Rows = new VisualRows(document);
+        // Before the carets map, so a caret's check against the snippet reads its fields after the edit.
+        Document.Changed += TrackSnippet;
         Document.Changed += OnDocumentChanged;
-        Document.Reset += (_, _) => SetSelections([Selection.Caret(0)]);
+        Document.Reset += (_, _) =>
+        {
+            EndSnippet();
+            SetSelections([Selection.Caret(0)]);
+        };
     }
 
     public event EventHandler? SelectionsChanged;
@@ -86,6 +92,7 @@ public sealed partial class EditorModel
         _selections = merged;
         PrimaryIndex = index < 0 ? merged.Count - 1 : index;
         Document.Undo.BreakJoinUnlessApplying(_applying > 0);
+        KeepSnippetAround(merged);
         SelectionsChanged?.Invoke(this, EventArgs.Empty);
     }
 

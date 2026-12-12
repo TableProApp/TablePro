@@ -183,6 +183,7 @@ internal sealed class CompletionPopup
         CompletionKind.View => HostStrings.Get("CompletionView"),
         CompletionKind.MaterializedView => HostStrings.Get("CompletionMaterializedView"),
         CompletionKind.Function => HostStrings.Get("CompletionFunction"),
+        CompletionKind.Snippet => item.SnippetName ?? HostStrings.Get("CompletionSnippet"),
         _ => HostStrings.Get("CompletionKeyword"),
     };
 
@@ -194,6 +195,8 @@ internal sealed class CompletionPopup
         CompletionKind.Function => Symbol.Calculator,
         CompletionKind.Schema => Symbol.Folder,
         CompletionKind.Column => Symbol.List,
+        // A saved query's symbol in the Saved Queries pane.
+        CompletionKind.Snippet => Symbol.Document,
         _ => Symbol.Font,
     };
 

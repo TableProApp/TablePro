@@ -921,6 +921,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
     }
 
     // Insert in editor: a blank query tab takes the text, one with text gets it after a blank line, else a new tab opens.
+    // It goes in as a snippet, so a saved query's fields are filled in with Tab as its keyword's are (0048).
     private void InsertQuery(string sql)
     {
         var query = ActiveTab as QueryTabView;
@@ -928,15 +929,18 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         var insertion = SavedQueryText.Insertion(editor?.Document.Snapshot(), sql);
         if (query is null || editor is null || insertion.Kind == SavedQueryInsertKind.NewTab)
         {
-            NewQueryTab(sql);
-            return;
+            NewQueryTab();
+            query = ActiveTab as QueryTabView;
+            editor = query?.Editor;
+            if (query is null || editor is null)
+            {
+                return;
+            }
         }
 
         // Through the editor's model, so Undo takes it back.
-        var start = insertion.Kind == SavedQueryInsertKind.Replace ? 0 : editor.Document.Length;
-        editor.Model.ReplaceRange(start, editor.Document.Length, insertion.Text);
-        editor.EnsureCaretVisible();
-        editor.Invalidate();
+        var start = insertion.Kind == SavedQueryInsertKind.Append ? editor.Document.Length : 0;
+        editor.InsertSnippet(insertion.Text, start, editor.Document.Length);
         query.FocusContent();
     }
 

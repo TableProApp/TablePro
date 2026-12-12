@@ -1,6 +1,6 @@
 # 0011: Saved queries, history pins, CSV import and connection copies
 
-- **Status**: Accepted
+- **Status**: Accepted; keywords and Insert in editor amended by [0048](0048-snippets-with-tab-stops.md)
 - **Date**: 2026-11-15
 
 ## Context

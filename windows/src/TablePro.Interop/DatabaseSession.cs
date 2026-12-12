@@ -249,18 +249,21 @@ public sealed partial class DatabaseSession : IAsyncDisposable
 
     // What completes at caret for an editor in database, null for the connection's own. Null where nothing does, and
     // where nothing is typed yet in a place that takes anything unless asked. The catalog reads are the object tree's.
+    // Where a statement can go it offers the built-in snippets and the keywords of savedQueries this connection shows.
     public async Task<SqlCompletion?> CompleteAsync(
         string text,
         int caret,
         bool asked,
         string? database = null,
+        SavedQueries? savedQueries = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentOutOfRangeException.ThrowIfNegative(caret);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(caret, text.Length);
+        var store = savedQueries?.Store;
         var list = await CoreCall.RunAsync(
-                token => _session.Complete(text, checked((uint)caret), asked, database, token),
+                token => _session.Complete(text, checked((uint)caret), asked, database, store, token),
                 cancellationToken)
             .ConfigureAwait(false);
         return list is null ? null : new SqlCompletion(list);

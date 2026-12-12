@@ -3937,6 +3937,12 @@ New fingerprint: {2}</value>
   <data name="Error_storage_name_taken" xml:space="preserve">
     <value>Another saved query of this connection has that name.</value>
   </data>
+  <data name="Error_storage_keyword_taken" xml:space="preserve">
+    <value>Another saved query uses this keyword.</value>
+  </data>
+  <data name="Error_storage_keyword_invalid" xml:space="preserve">
+    <value>A keyword is one word with no spaces.</value>
+  </data>
   <data name="Error_storage_empty_name" xml:space="preserve">
     <value>Enter a name.</value>
   </data>
@@ -4068,6 +4074,32 @@ New fingerprint: {2}</value>
   </data>
   <data name="SavedQuerySqlHeader" xml:space="preserve">
     <value>Query</value>
+  </data>
+  <data name="SavedQueryKeywordHeader" xml:space="preserve">
+    <value>Keyword</value>
+  </data>
+  <data name="SavedQueryKeywordPlaceholder" xml:space="preserve">
+    <value>Optional</value>
+  </data>
+  <data name="SavedQueryKeywordHelp" xml:space="preserve">
+    <value>Type the keyword in the editor to insert this query. Tab then moves through fields such as {0}, and {1} marks where the caret ends up.</value>
+    <comment>{0} is a field as written in a saved query, ${1:name}; {1} is the caret marker, ;;. Both stay as they are.</comment>
+  </data>
+  <data name="SavedQueryKeywordSpaces" xml:space="preserve">
+    <value>A keyword can't contain spaces.</value>
+  </data>
+  <data name="SavedQueryKeywordTooLong_one" xml:space="preserve">
+    <value>A keyword is one word of at most {0:N0} visible character.</value>
+  </data>
+  <data name="SavedQueryKeywordTooLong_other" xml:space="preserve">
+    <value>A keyword is one word of at most {0:N0} visible characters.</value>
+  </data>
+  <data name="SavedQueryKeywordTaken" xml:space="preserve">
+    <value>This keyword is already in use.</value>
+  </data>
+  <data name="SavedQueryKeywordShadows" xml:space="preserve">
+    <value>Shadows the SQL keyword {0}.</value>
+    <comment>{0} is the SQL word the keyword hides from completion, in capitals.</comment>
   </data>
   <data name="SavedQueryUntitled" xml:space="preserve">
     <value>Untitled</value>
@@ -6439,9 +6471,13 @@ New fingerprint: {2}</value>
   <data name="CompletionFunction" xml:space="preserve">
     <value>Function</value>
   </data>
+  <data name="CompletionSnippet" xml:space="preserve">
+    <value>Snippet</value>
+    <comment>A completion that writes a whole statement with fields to fill in, when it has no name of its own.</comment>
+  </data>
   <data name="CompletionRowName" xml:space="preserve">
     <value>{0}, {1}</value>
-    <comment>{0} is the name a completion writes, {1} what it is: Table, View, Keyword, or a column's type.</comment>
+    <comment>{0} is the name a completion writes, {1} what it is: Table, View, Keyword, a column's type, or a snippet's name.</comment>
   </data>
   <data name="CompletionAnnouncement" xml:space="preserve">
     <value>{0}, {1:N0} of {2:N0}</value>

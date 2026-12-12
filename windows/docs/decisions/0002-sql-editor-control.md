@@ -1,6 +1,6 @@
 # 0002: TablePro's own SQL editor control
 
-- **Status**: Accepted; the key table amended by [0025](0025-setup-guide-and-shortcut-presets.md), which makes it the TablePro preset
+- **Status**: Accepted; the key table amended by [0025](0025-setup-guide-and-shortcut-presets.md), which makes it the TablePro preset; completion's snippets amended by [0048](0048-snippets-with-tab-stops.md)
 - **Date**: 2026-11-02
 
 ## Context

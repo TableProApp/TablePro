@@ -29,9 +29,11 @@ internal static partial class Mapping
             Native.CompletionKindTag.MaterializedView => CompletionKind.MaterializedView,
             Native.CompletionKindTag.Column => CompletionKind.Column,
             Native.CompletionKindTag.Function => CompletionKind.Function,
+            Native.CompletionKindTag.Snippet => CompletionKind.Snippet,
             _ => CompletionKind.Keyword,
         },
         item.DataType,
         item.Table is { } table ? new TableName(table.Schema, table.Name) : null,
-        [.. item.Matched.Select(span => new MatchedSpan(checked((int)span.Start), checked((int)span.Length)))]);
+        [.. item.Matched.Select(span => new MatchedSpan(checked((int)span.Start), checked((int)span.Length)))],
+        item.SnippetName);
 }
