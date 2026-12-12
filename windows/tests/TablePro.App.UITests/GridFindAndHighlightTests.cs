@@ -63,7 +63,7 @@ public sealed partial class ShellTests
 
         app.RightClick(CellOf(grid, 0, 1), () => app.TryFindMenuItem("Highlight") is not null);
         app.OpenSubmenu("Highlight", "Rows where Name = Rock");
-        app.Click(app.OpenSubmenu("Rows where Name = Rock", "Red"));
+        app.Click(app.OpenSubmenu("Rows where Name = Rock", "Red"), () => app.TryFindMenuItem("Red") is null);
         Assert.True(
             Retry.WhileFalse(
                 () => ItemStatusOf(grid, 0, 0).Contains("Highlighted red", StringComparison.Ordinal),
@@ -74,7 +74,7 @@ public sealed partial class ShellTests
         app.Screenshot("361-grid-highlight");
 
         app.RightClick(CellOf(grid, 2, 1), () => app.TryFindMenuItem("Highlight") is not null);
-        app.Click(app.OpenSubmenu("Highlight", "Highlight rules…"));
+        app.Click(app.OpenSubmenu("Highlight", "Highlight rules…"), () => app.TryFindMenuItem("Highlight rules…") is null);
         var rule = app.Find("HighlightRule0");
         rule.Patterns.ExpandCollapse.Pattern.Expand();
         Assert.Equal("Rock", app.Find("HighlightRuleValue0").AsTextBox().Text);

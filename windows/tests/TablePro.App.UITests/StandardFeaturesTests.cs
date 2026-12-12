@@ -113,7 +113,7 @@ public sealed partial class ShellTests
         app.PressDialogButton();
 
         app.RightClick(app.FindByName("Production", tree));
-        app.Click(app.OpenSubmenu("Color", "Red"));
+        app.Click(app.OpenSubmenu("Color", "Red"), () => app.TryFindMenuItem("Red") is null);
 
         Assert.True(Retry.WhileFalse(
             () => Regex.IsMatch(File.ReadAllText(AppSession.LibraryFile(app.DataFolder)), "\"color\"\\s*:\\s*\"red\""),
