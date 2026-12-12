@@ -1,7 +1,8 @@
 //! What a screen reader says for a table in the diagram: sighted users
 //! read the same from its card and its lines.
 
-use super::model::{DiagramColumn, SchemaDiagram};
+use tablepro_core::diagram::{DiagramColumn, SchemaDiagram};
+
 use crate::i18n::{gettext_f, ngettext_f, pgettext};
 
 /// The table's columns and the tables it is joined to.
@@ -58,7 +59,7 @@ pub(crate) fn diagram_label(schema: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::model::tests::{column, key, read};
+    use super::super::fixtures::{column, key, read};
     use super::*;
 
     #[test]

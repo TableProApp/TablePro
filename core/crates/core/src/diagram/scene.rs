@@ -1,17 +1,13 @@
-//! Where each table's card and each key's line are, in diagram units.
-//! At 100% one unit is one logical pixel.
-
 use super::layout::{Point, Size};
 
-/// The straight part of a line at each card, where its markers go.
-pub(crate) const STUB: f64 = 18.0;
-/// How far a line's curve leaves a card before it turns.
+// The straight part of a line at each card, where its markers go.
+pub const STUB: f64 = 18.0;
 const BEND: f64 = 48.0;
-/// The empty margin around the diagram, on screen and in an export.
-pub(crate) const MARGIN: f64 = 40.0;
+// Round the diagram, on screen and in an export.
+pub const MARGIN: f64 = 40.0;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Rect {
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Rect {
     pub x: f64,
     pub y: f64,
     pub width: f64,
@@ -19,19 +15,19 @@ pub(crate) struct Rect {
 }
 
 impl Rect {
-    pub(crate) fn right(&self) -> f64 {
+    pub fn right(&self) -> f64 {
         self.x + self.width
     }
 
-    pub(crate) fn bottom(&self) -> f64 {
+    pub fn bottom(&self) -> f64 {
         self.y + self.height
     }
 
-    pub(crate) fn contains(&self, point: Point) -> bool {
+    pub fn contains(&self, point: Point) -> bool {
         point.x >= self.x && point.x < self.right() && point.y >= self.y && point.y < self.bottom()
     }
 
-    pub(crate) fn intersects(&self, other: &Rect) -> bool {
+    pub fn intersects(&self, other: &Rect) -> bool {
         self.x < other.right() && other.x < self.right() && self.y < other.bottom() && other.y < self.bottom()
     }
 
@@ -53,19 +49,18 @@ impl Rect {
     }
 }
 
-/// A card's shape: its header and the height of each column's row.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct CardShape {
+// `footer` sits below the last row, so it does not touch the card's edge.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct CardShape {
     pub width: f64,
     pub header_height: f64,
     pub row_height: f64,
     pub rows: usize,
-    /// Below the last row, so it does not touch the card's edge.
     pub footer: f64,
 }
 
 impl CardShape {
-    pub(crate) fn size(&self) -> Size {
+    pub fn size(&self) -> Size {
         Size {
             width: self.width,
             height: self.header_height + self.row_height * self.rows as f64 + self.footer,
@@ -73,14 +68,14 @@ impl CardShape {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Card {
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Card {
     pub at: Point,
     pub shape: CardShape,
 }
 
 impl Card {
-    pub(crate) fn rect(&self) -> Rect {
+    pub fn rect(&self) -> Rect {
         let size = self.shape.size();
         Rect {
             x: self.at.x,
@@ -90,7 +85,7 @@ impl Card {
         }
     }
 
-    pub(crate) fn row_rect(&self, row: usize) -> Rect {
+    pub fn row_rect(&self, row: usize) -> Rect {
         Rect {
             x: self.at.x,
             y: self.at.y + self.shape.header_height + self.shape.row_height * row as f64,
@@ -99,8 +94,7 @@ impl Card {
         }
     }
 
-    /// Where a line meets the card: the middle of the first of `rows`,
-    /// or of the header when the key names no column the card shows.
+    // The middle of the first of `rows`, or of the header when the key names no column the card shows.
     fn anchor_y(&self, rows: &[usize]) -> f64 {
         match rows.first() {
             Some(&row) if row < self.shape.rows => {
@@ -112,23 +106,22 @@ impl Card {
     }
 }
 
-/// A key's line: straight out of each card for its markers, and a curve
-/// between. `start` is at the card that holds the key.
+// Straight out of each card for its markers, and a curve between. `start` is at the card that holds the key; a dir is
+// +1 when the line leaves its card to the right, -1 to the left.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct EdgePath {
+pub struct EdgePath {
     pub start: Point,
     pub start_stub: Point,
     pub control_start: Point,
     pub control_end: Point,
     pub end_stub: Point,
     pub end: Point,
-    /// +1 when the line leaves `start` to the right, -1 to the left.
     pub start_dir: f64,
     pub end_dir: f64,
 }
 
 impl EdgePath {
-    pub(crate) fn bounds(&self) -> Rect {
+    pub fn bounds(&self) -> Rect {
         Rect::around(&[
             self.start,
             self.start_stub,
@@ -140,10 +133,9 @@ impl EdgePath {
     }
 }
 
-/// The line from the holder's `from_rows` to the referenced card's
-/// `to_rows`. Cards side by side join their facing edges; cards above
-/// one another, and a card that points at itself, join on the right.
-pub(crate) fn route(from: &Card, from_rows: &[usize], to: &Card, to_rows: &[usize]) -> EdgePath {
+// Cards side by side join their facing edges; cards above one another, and a card that points at itself, join on the
+// right.
+pub fn route(from: &Card, from_rows: &[usize], to: &Card, to_rows: &[usize]) -> EdgePath {
     let (a, b) = (from.rect(), to.rect());
     let (start_y, end_y) = (from.anchor_y(from_rows), to.anchor_y(to_rows));
     let (start_dir, end_dir) = if b.right() + 2.0 * STUB <= a.x {
@@ -212,9 +204,7 @@ pub(crate) fn route(from: &Card, from_rows: &[usize], to: &Card, to_rows: &[usiz
     }
 }
 
-/// Everything the diagram covers, with `MARGIN` round it, or `None`
-/// with nothing in it.
-pub(crate) fn extent(cards: &[Card], edges: &[EdgePath]) -> Option<Rect> {
+pub fn extent(cards: &[Card], edges: &[EdgePath]) -> Option<Rect> {
     let mut corners: Vec<Point> = Vec::with_capacity((cards.len() + edges.len()) * 2);
     for rect in cards.iter().map(Card::rect).chain(edges.iter().map(EdgePath::bounds)) {
         corners.push(Point { x: rect.x, y: rect.y });
@@ -235,9 +225,8 @@ pub(crate) fn extent(cards: &[Card], edges: &[EdgePath]) -> Option<Rect> {
     })
 }
 
-/// The card under `point`, the one drawn last when cards overlap.
-/// `order` is the drawing order.
-pub(crate) fn hit(cards: &[Card], order: &[usize], point: Point) -> Option<usize> {
+// The card drawn last wins where cards overlap; `order` is the drawing order.
+pub fn hit(cards: &[Card], order: &[usize], point: Point) -> Option<usize> {
     order
         .iter()
         .rev()
@@ -245,94 +234,16 @@ pub(crate) fn hit(cards: &[Card], order: &[usize], point: Point) -> Option<usize
         .find(|&at| cards.get(at).is_some_and(|card| card.rect().contains(point)))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn card(x: f64, y: f64) -> Card {
-        Card {
-            at: Point { x, y },
-            shape: CardShape {
-                width: 200.0,
-                header_height: 32.0,
-                row_height: 24.0,
-                rows: 4,
-                footer: 4.0,
-            },
-        }
-    }
-
-    #[test]
-    fn a_line_joins_the_facing_edges_at_the_key_rows() {
-        let orders = card(400.0, 0.0);
-        let customers = card(0.0, 100.0);
-
-        let path = route(&orders, &[2], &customers, &[0]);
-
-        assert_eq!(
-            path.start,
-            Point {
-                x: 400.0,
-                y: 32.0 + 48.0 + 12.0
-            }
-        );
-        assert_eq!(
-            path.end,
-            Point {
-                x: 200.0,
-                y: 100.0 + 32.0 + 12.0
-            }
-        );
-        assert_eq!((path.start_dir, path.end_dir), (-1.0, 1.0));
-        assert_eq!(path.start_stub.x, 400.0 - STUB);
-        assert_eq!(path.end_stub.x, 200.0 + STUB);
-    }
-
-    #[test]
-    fn stacked_cards_and_a_self_reference_join_on_the_right() {
-        let upper = card(0.0, 0.0);
-        let lower = card(20.0, 300.0);
-
-        let stacked = route(&lower, &[1], &upper, &[0]);
-        let own = route(&upper, &[0], &upper, &[0]);
-
-        assert_eq!((stacked.start_dir, stacked.end_dir), (1.0, 1.0));
-        assert!(stacked.control_start.x > lower.rect().right());
-        assert_eq!((own.start_dir, own.end_dir), (1.0, 1.0));
-        assert_ne!(own.control_start.y, own.control_end.y, "a loop on one row would vanish");
-    }
-
-    #[test]
-    fn a_key_with_no_shown_column_meets_the_header() {
-        let orders = card(400.0, 0.0);
-        let customers = card(0.0, 0.0);
-
-        let path = route(&orders, &[], &customers, &[9]);
-
-        assert_eq!(path.start.y, 16.0);
-        assert_eq!(path.end.y, 16.0);
-    }
-
-    #[test]
-    fn the_extent_holds_cards_and_lines_with_a_margin() {
-        let cards = [card(0.0, 0.0), card(0.0, 300.0)];
-        let edges = [route(&cards[1], &[0], &cards[0], &[0])];
-
-        let extent = extent(&cards, &edges).expect("an extent");
-
-        assert_eq!((extent.x, extent.y), (-MARGIN, -MARGIN));
-        assert!(extent.right() >= edges[0].control_start.x + MARGIN);
-        assert_eq!(extent.bottom(), 300.0 + cards[1].rect().height + MARGIN);
-        assert_eq!(super::extent(&[], &[]), None);
-    }
-
-    #[test]
-    fn a_hit_finds_the_card_drawn_last() {
-        let cards = [card(0.0, 0.0), card(100.0, 50.0)];
-
-        assert_eq!(hit(&cards, &[0, 1], Point { x: 150.0, y: 60.0 }), Some(1));
-        assert_eq!(hit(&cards, &[1, 0], Point { x: 150.0, y: 60.0 }), Some(0));
-        assert_eq!(hit(&cards, &[0, 1], Point { x: 50.0, y: 10.0 }), Some(0));
-        assert_eq!(hit(&cards, &[0, 1], Point { x: 900.0, y: 10.0 }), None);
+pub fn union(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+    Rect {
+        x,
+        y,
+        width: a.right().max(b.right()) - x,
+        height: a.bottom().max(b.bottom()) - y,
     }
 }
+
+#[cfg(test)]
+#[path = "scene_tests.rs"]
+mod tests;

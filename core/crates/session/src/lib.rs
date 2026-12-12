@@ -8,6 +8,7 @@
 
 pub mod completion;
 pub mod connect;
+pub mod diagram;
 #[cfg(any(test, feature = "fakes"))]
 pub mod fakes;
 pub mod health;

@@ -6,15 +6,15 @@ use gtk4::subclass::prelude::*;
 use gtk4::{gdk, glib, graphene, gsk};
 use tablepro_core::meta::TableRef;
 
+use tablepro_core::diagram::layout::Point;
+use tablepro_core::diagram::scene::{CardShape, Rect};
+use tablepro_core::diagram::{ArrangedDiagram, SchemaDiagram, zoom};
+
 use super::canvas_imp as imp;
 use super::card_text::CardText;
 use super::describe::table_description;
 use super::draw::{self, Frame};
-use super::layout::{self, COLUMN_GAP, Point, ROW_GAP};
-use super::model::SchemaDiagram;
 use super::node::DiagramNode;
-use super::scene::{self, Card, EdgePath, Rect};
-use super::zoom;
 
 glib::wrapper! {
     /// The diagram: cards and lines drawn in one widget that scrolls in
@@ -26,77 +26,15 @@ glib::wrapper! {
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget, gtk::Scrollable;
 }
 
+// The core places the cards and lines; the text and the widgets a screen reader meets are the canvas's.
 pub(crate) struct Content {
-    pub diagram: SchemaDiagram,
+    pub arranged: ArrangedDiagram,
     pub texts: Vec<CardText>,
-    pub cards: Vec<Card>,
-    /// One per relation, in the diagram's order.
-    pub edges: Vec<EdgePath>,
-    /// The order cards are drawn in; a card moved last is on top.
-    pub order: Vec<usize>,
     pub nodes: Vec<DiagramNode>,
-    pub extent: Rect,
-    /// The user moved a card since the automatic layout placed them.
-    pub moved: bool,
 }
 
-impl Content {
-    fn route_all(&mut self) {
-        self.edges = self
-            .diagram
-            .relations
-            .iter()
-            .map(|relation| {
-                let (from, to) = (self.cards[relation.from], self.cards[relation.to]);
-                scene::route(&from, &relation.from_columns, &to, &relation.to_columns)
-            })
-            .collect();
-    }
-
-    fn reroute(&mut self, table: usize) {
-        for (at, relation) in self.diagram.relations.iter().enumerate() {
-            if relation.from != table && relation.to != table {
-                continue;
-            }
-            let (Some(from), Some(to)) = (self.cards.get(relation.from), self.cards.get(relation.to)) else {
-                continue;
-            };
-            if let Some(edge) = self.edges.get_mut(at) {
-                *edge = scene::route(from, &relation.from_columns, to, &relation.to_columns);
-            }
-        }
-    }
-
-    fn measure_extent(&mut self) {
-        self.extent = self.bounds();
-    }
-
-    /// What the cards and lines cover now, which Best Fit and an export
-    /// show. The scrolled area can be larger: it keeps the room a moved
-    /// card left.
-    fn bounds(&self) -> Rect {
-        scene::extent(&self.cards, &self.edges).unwrap_or(Rect {
-            x: 0.0,
-            y: 0.0,
-            width: 1.0,
-            height: 1.0,
-        })
-    }
-
-    fn arrange(&mut self) {
-        let sizes: Vec<layout::Size> = self.texts.iter().map(|text| text.shape.size()).collect();
-        let pairs: Vec<(usize, usize)> = self
-            .diagram
-            .relations
-            .iter()
-            .map(|relation| (relation.from, relation.to))
-            .collect();
-        let positions = layout::arrange(&sizes, &pairs);
-        for (card, at) in self.cards.iter_mut().zip(positions) {
-            card.at = at;
-        }
-        self.moved = false;
-    }
+fn shapes(texts: &[CardText]) -> Vec<CardShape> {
+    texts.iter().map(|text| text.shape).collect()
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -256,20 +194,13 @@ impl DiagramCanvas {
             for node in old.nodes {
                 node.unparent();
             }
-            old.extent
+            old.arranged.extent()
         });
         let context = self.pango_context();
         let texts: Vec<CardText> = diagram
             .tables
             .iter()
             .map(|table| CardText::lay_out(&context, table))
-            .collect();
-        let cards = texts
-            .iter()
-            .map(|text| Card {
-                at: Point { x: 0.0, y: 0.0 },
-                shape: text.shape,
-            })
             .collect();
         let count = diagram.tables.len();
         let nodes = (0..count)
@@ -280,34 +211,12 @@ impl DiagramCanvas {
                 node
             })
             .collect();
-        let mut content = Content {
-            diagram,
-            texts,
-            cards,
-            edges: Vec::new(),
-            order: (0..count).collect(),
-            nodes,
-            extent: Rect {
-                x: 0.0,
-                y: 0.0,
-                width: 1.0,
-                height: 1.0,
-            },
-            moved: false,
-        };
-        let fresh = match kept {
-            Some(kept) => !place_kept(&mut content, &kept),
-            None => true,
-        };
-        if fresh {
-            content.arrange();
-        }
-        content.route_all();
-        content.measure_extent();
+        let mut arranged = ArrangedDiagram::new(diagram, &shapes(&texts), kept.as_ref());
         if let Some(area) = previous_area {
-            content.extent = area;
+            arranged.set_extent(area);
         }
-        let reselect = selected.and_then(|table| content.diagram.position_of(&table));
+        let reselect = selected.and_then(|table| arranged.diagram().position_of(&table));
+        let content = Content { arranged, texts, nodes };
         imp.content.replace(Some(content));
         imp.selected.set(None);
         if first {
@@ -337,17 +246,7 @@ impl DiagramCanvas {
     /// Where every table is, by name, once the user has moved one: a
     /// refresh and a restore put them back there.
     pub(crate) fn kept_places(&self) -> Option<HashMap<String, Point>> {
-        let content = self.imp().content.borrow();
-        let content = content.as_ref().filter(|content| content.moved)?;
-        Some(
-            content
-                .diagram
-                .tables
-                .iter()
-                .zip(&content.cards)
-                .map(|(table, card)| (table.table.name.clone(), card.at))
-                .collect(),
-        )
+        self.imp().content.borrow().as_ref()?.arranged.kept_places()
     }
 
     #[cfg(test)]
@@ -356,7 +255,7 @@ impl DiagramCanvas {
             .content
             .borrow()
             .as_ref()
-            .and_then(|content| content.cards.get(index))
+            .and_then(|content| content.arranged.card(index))
             .map_or(Point { x: 0.0, y: 0.0 }, |card| card.at)
     }
 
@@ -364,7 +263,8 @@ impl DiagramCanvas {
         let content = self.imp().content.borrow();
         content
             .as_ref()?
-            .diagram
+            .arranged
+            .diagram()
             .tables
             .get(index)
             .map(|table| table.table.clone())
@@ -375,7 +275,7 @@ impl DiagramCanvas {
             .content
             .borrow()
             .as_ref()
-            .map_or(0, |content| content.diagram.tables.len())
+            .map_or(0, |content| content.arranged.diagram().tables.len())
     }
 
     pub(crate) fn selected(&self) -> Option<usize> {
@@ -419,8 +319,7 @@ impl DiagramCanvas {
 
     fn raise(&self, index: usize) {
         if let Some(content) = self.imp().content.borrow_mut().as_mut() {
-            content.order.retain(|&at| at != index);
-            content.order.push(index);
+            content.arranged.raise(index);
         }
     }
 
@@ -461,7 +360,7 @@ impl DiagramCanvas {
 
     pub(crate) fn zoom_fit(&self) {
         let imp = self.imp();
-        let Some(bounds) = imp.content.borrow().as_ref().map(Content::bounds) else {
+        let Some(bounds) = imp.content.borrow().as_ref().map(|content| content.arranged.bounds()) else {
             return;
         };
         let (width, height) = (f64::from(self.width()), f64::from(self.height()));
@@ -481,14 +380,12 @@ impl DiagramCanvas {
     /// else readable from its top left corner.
     pub(crate) fn open_zoom(&self, width: f64, height: f64) {
         let imp = self.imp();
-        let Some(extent) = imp.content.borrow().as_ref().map(|content| content.extent) else {
+        let Some(extent) = imp.content.borrow().as_ref().map(|content| content.arranged.extent()) else {
             return;
         };
-        let fit = zoom::fit((extent.width, extent.height), (width, height));
-        let zoom = fit.max(OPENING_ZOOM);
+        let (zoom, whole) = zoom::opening((extent.width, extent.height), (width, height));
         imp.zoom.set(zoom);
         let view = imp.view();
-        let whole = extent.width * zoom <= width && extent.height * zoom <= height;
         let scroll = if whole { view.centred() } else { view.top_left() };
         imp.configure_adjustments(width, height, Some(scroll));
         // This runs inside the canvas's allocation, where the zoom label
@@ -509,9 +406,7 @@ impl DiagramCanvas {
             let Some(content) = content.as_mut() else {
                 return;
             };
-            content.arrange();
-            content.route_all();
-            content.measure_extent();
+            content.arranged.arrange();
         }
         self.emit_by_name::<()>("layout-changed", &[]);
         self.zoom_fit();
@@ -530,7 +425,7 @@ impl DiagramCanvas {
             .content
             .borrow()
             .as_ref()
-            .and_then(|content| content.cards.get(index))
+            .and_then(|content| content.arranged.card(index))
             .map(|card| card.at)
         else {
             return;
@@ -549,12 +444,8 @@ impl DiagramCanvas {
     /// Move a card while it is dragged. The scrolled area stays as it was
     /// until the drag ends.
     pub(crate) fn place_card(&self, index: usize, at: Point) {
-        if let Some(content) = self.imp().content.borrow_mut().as_mut()
-            && let Some(card) = content.cards.get_mut(index)
-        {
-            card.at = at;
-            content.reroute(index);
-            content.moved = true;
+        if let Some(content) = self.imp().content.borrow_mut().as_mut() {
+            content.arranged.move_card(index, at);
         }
         self.queue_allocate();
         self.queue_draw();
@@ -577,9 +468,7 @@ impl DiagramCanvas {
             let Some(content) = content.as_mut() else {
                 return;
             };
-            let before = content.extent;
-            content.extent = union(before, content.bounds());
-            (before.x - content.extent.x, before.y - content.extent.y)
+            content.arranged.grow_extent()
         };
         let zoom = self.zoom();
         let (h, v) = imp.adjustments();
@@ -599,8 +488,8 @@ impl DiagramCanvas {
             .content
             .borrow()
             .as_ref()
-            .and_then(|content| content.cards.get(index))
-            .map(Card::rect)
+            .and_then(|content| content.arranged.card(index))
+            .map(|card| card.rect())
         else {
             return;
         };
@@ -632,14 +521,13 @@ impl DiagramCanvas {
         let imp = self.imp();
         let point = imp.view().to_scene(x, y);
         let content = imp.content.borrow();
-        let content = content.as_ref()?;
-        scene::hit(&content.cards, &content.order, point)
+        content.as_ref()?.arranged.hit(point)
     }
 
     /// Where `index`'s card is on the canvas, for a menu to point at.
     pub(crate) fn card_bounds(&self, index: usize) -> Option<gdk::Rectangle> {
         let imp = self.imp();
-        let bounds = imp.content.borrow().as_ref()?.cards.get(index)?.rect();
+        let bounds = imp.content.borrow().as_ref()?.arranged.card(index)?.rect();
         let view = imp.view();
         let (x, y) = view.to_widget(bounds.x, bounds.y);
         Some(gdk::Rectangle::new(
@@ -659,28 +547,17 @@ impl DiagramCanvas {
             return;
         };
         let texts: Vec<CardText> = content
-            .diagram
+            .arranged
+            .diagram()
             .tables
             .iter()
             .map(|table| CardText::lay_out(&context, table))
             .collect();
-        if texts
-            .iter()
-            .zip(&content.texts)
-            .all(|(new, old)| new.shape == old.shape)
-        {
-            content.texts = texts;
+        let reshaped = content.arranged.reshape(&shapes(&texts));
+        content.texts = texts;
+        if !reshaped {
             return;
         }
-        for (card, text) in content.cards.iter_mut().zip(&texts) {
-            card.shape = text.shape;
-        }
-        content.texts = texts;
-        if !content.moved {
-            content.arrange();
-        }
-        content.route_all();
-        content.measure_extent();
         drop(guard);
         self.queue_resize();
         self.queue_draw();
@@ -693,7 +570,7 @@ impl DiagramCanvas {
         let palette = imp.palette();
         let content = imp.content.borrow();
         let content = content.as_ref()?;
-        let extent = content.bounds();
+        let extent = content.arranged.bounds();
         let snapshot = gtk::Snapshot::new();
         snapshot.append_color(
             &palette.background,
@@ -701,11 +578,11 @@ impl DiagramCanvas {
         );
         snapshot.translate(&graphene::Point::new(-extent.x as f32, -extent.y as f32));
         let frame = Frame {
-            diagram: &content.diagram,
+            diagram: content.arranged.diagram(),
             texts: &content.texts,
-            cards: &content.cards,
-            edges: &content.edges,
-            order: &content.order,
+            cards: content.arranged.cards(),
+            edges: content.arranged.edges(),
+            order: content.arranged.order(),
             selected: None,
             focused: None,
             detail: true,
@@ -751,52 +628,6 @@ impl DiagramCanvas {
     }
 }
 
-fn union(a: Rect, b: Rect) -> Rect {
-    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
-    Rect {
-        x,
-        y,
-        width: a.right().max(b.right()) - x,
-        height: a.bottom().max(b.bottom()) - y,
-    }
-}
-
-/// A new diagram opens no smaller than this, so its text can be read.
-const OPENING_ZOOM: f64 = 0.75;
-
-/// Put each table `kept` names where it was, and the others in a column
-/// right of them. False when `kept` names none of the tables, so the
-/// automatic layout does better.
-fn place_kept(content: &mut Content, kept: &HashMap<String, Point>) -> bool {
-    let mut right = f64::NEG_INFINITY;
-    let mut top = f64::INFINITY;
-    let mut placed = vec![false; content.cards.len()];
-    for (at, table) in content.diagram.tables.iter().enumerate() {
-        if let (Some(point), Some(card)) = (kept.get(&table.table.name), content.cards.get_mut(at)) {
-            card.at = *point;
-            placed[at] = true;
-            right = right.max(point.x + card.shape.width);
-            top = top.min(point.y);
-        }
-    }
-    if !placed.contains(&true) {
-        return false;
-    }
-    let mut y = top;
-    for (at, card) in content.cards.iter_mut().enumerate() {
-        if placed[at] {
-            continue;
-        }
-        card.at = Point {
-            x: right + COLUMN_GAP,
-            y,
-        };
-        y += card.shape.size().height + ROW_GAP;
-    }
-    content.moved = true;
-    true
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -832,22 +663,5 @@ mod tests {
         assert_eq!(shape.content_width(), 2000.0 * 0.25 + 800.0);
         let visible = shape.visible(800.0, 600.0);
         assert_eq!((visible.width, visible.height), (3200.0, 2400.0));
-    }
-
-    #[test]
-    fn the_union_holds_both() {
-        let moved = Rect {
-            x: -200.0,
-            y: 100.0,
-            width: 100.0,
-            height: 50.0,
-        };
-
-        let both = union(EXTENT, moved);
-
-        assert_eq!(
-            (both.x, both.y, both.right(), both.bottom()),
-            (-200.0, -40.0, 1960.0, 1460.0)
-        );
     }
 }

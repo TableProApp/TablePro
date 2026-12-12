@@ -1,36 +1,29 @@
-//! The automatic layout: each group of tables joined by foreign keys in
-//! columns, the tables a key points at to the left of the tables that
-//! hold it, then the groups packed in rows and the tables with no key
-//! in a grid after them.
-
 use std::collections::{BTreeMap, VecDeque};
 
-/// Room between two columns, wide enough for an edge's markers and curve.
-pub(crate) const COLUMN_GAP: f64 = 96.0;
-/// Room between two tables in a column.
-pub(crate) const ROW_GAP: f64 = 40.0;
-/// Room between two groups of tables.
-pub(crate) const GROUP_GAP: f64 = 120.0;
+// Wide enough for an edge's markers and curve.
+pub const COLUMN_GAP: f64 = 96.0;
+pub const ROW_GAP: f64 = 40.0;
+pub const GROUP_GAP: f64 = 120.0;
 
-/// Barycenter passes over a group's columns. Four settle the order of
-/// the schemas the tests use; more change little.
+// Four settle the order of the schemas the tests use; more change little.
 const ORDER_PASSES: usize = 4;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Size {
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Size {
     pub width: f64,
     pub height: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Point {
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Point {
     pub x: f64,
     pub y: f64,
 }
 
-/// Where each table goes, by index, with the top-left corner of the
-/// whole layout at the origin. `edges` are (holder, referenced) pairs.
-pub(crate) fn arrange(sizes: &[Size], edges: &[(usize, usize)]) -> Vec<Point> {
+// Each group of tables joined by keys in columns, the tables a key points at left of the ones that hold it, then the
+// groups packed in rows and the tables with no key in a grid after them. `edges` are (holder, referenced) pairs; the
+// layout's top left corner is the origin.
+pub fn arrange(sizes: &[Size], edges: &[(usize, usize)]) -> Vec<Point> {
     let mut positions = vec![Point { x: 0.0, y: 0.0 }; sizes.len()];
     let groups = groups(sizes.len(), edges);
     let total_area: f64 = sizes.iter().map(|size| size.width * size.height).sum();
@@ -70,15 +63,13 @@ pub(crate) fn arrange(sizes: &[Size], edges: &[(usize, usize)]) -> Vec<Point> {
     positions
 }
 
-/// Tables placed relative to their group's corner.
+// Places relative to the group's corner.
 struct Block {
     places: Vec<(usize, Point)>,
     width: f64,
     height: f64,
 }
 
-/// The tables joined by any chain of keys, each group in index order,
-/// the groups in order of their first table.
 fn groups(count: usize, edges: &[(usize, usize)]) -> Vec<Vec<usize>> {
     let mut parent: Vec<usize> = (0..count).collect();
     fn root(parent: &mut [usize], mut at: usize) -> usize {
@@ -108,8 +99,8 @@ fn groups(count: usize, edges: &[(usize, usize)]) -> Vec<Vec<usize>> {
     groups
 }
 
-/// A group in columns by how far each table is from one that references
-/// nothing, ordered so keys cross as little as a few passes manage.
+// Columns by how far each table is from one that references nothing, ordered so keys cross as little as a few passes
+// manage.
 fn layered(group: &[usize], sizes: &[Size], edges: &[(usize, usize)]) -> Block {
     let local: BTreeMap<usize, usize> = group.iter().enumerate().map(|(at, &table)| (table, at)).collect();
     let links: Vec<(usize, usize)> = edges
@@ -163,9 +154,8 @@ fn stacked_height(column: &[usize], size_of: &impl Fn(usize) -> Size) -> f64 {
     tables + ROW_GAP * column.len().saturating_sub(1) as f64
 }
 
-/// Each node's column: 0 for a node whose keys point nowhere in the
-/// group, else one past the furthest table it points at. A cycle of keys
-/// is broken at the key that closes it, found by a walk in index order.
+// 0 for a node whose keys point nowhere in the group, else one past the furthest table it points at. A cycle of keys is
+// broken at the key that closes it, found by a walk in index order.
 fn layers_of(count: usize, links: &[(usize, usize)]) -> Vec<usize> {
     let mut out: Vec<Vec<usize>> = vec![Vec::new(); count];
     for &(from, to) in links {
@@ -199,9 +189,7 @@ fn layers_of(count: usize, links: &[(usize, usize)]) -> Vec<usize> {
     layer
 }
 
-/// `out` with each key that closes a cycle taken out, walking from each
-/// node in index order. Iterative, so a long chain of keys cannot
-/// overflow the stack.
+// Iterative, so a long chain of keys cannot overflow the stack.
 fn without_cycles(out: &[Vec<usize>]) -> Vec<Vec<usize>> {
     #[derive(Clone, Copy, PartialEq)]
     enum Mark {
@@ -237,9 +225,7 @@ fn without_cycles(out: &[Vec<usize>]) -> Vec<Vec<usize>> {
     kept
 }
 
-/// Barycenter ordering: each column sorted by the mean place of the
-/// tables it is joined to in the other columns, sweeping right then
-/// left. Ties keep their order, so the result is the same every time.
+// Barycenter ordering, sweeping right then left. Ties keep their order, so the result is the same every time.
 fn order(columns: &mut [Vec<usize>], links: &[(usize, usize)]) {
     let count = columns.iter().map(Vec::len).sum::<usize>();
     let mut neighbours: Vec<Vec<usize>> = vec![Vec::new(); count];
@@ -285,8 +271,7 @@ fn order(columns: &mut [Vec<usize>], links: &[(usize, usize)]) {
     }
 }
 
-/// A column taller than `limit` goes on in a column beside it, so one
-/// table that many others point at does not make a tower.
+// A column taller than `limit` goes on beside it, so one table that many others point at does not make a tower.
 fn wrap(columns: Vec<Vec<usize>>, limit: f64, size_of: &impl Fn(usize) -> Size) -> Vec<Vec<usize>> {
     let mut wrapped = Vec::with_capacity(columns.len());
     for column in columns {
@@ -308,8 +293,6 @@ fn wrap(columns: Vec<Vec<usize>>, limit: f64, size_of: &impl Fn(usize) -> Size) 
     wrapped
 }
 
-/// Tables with no key in rows, in index order, each row as wide as
-/// `width` allows.
 fn grid(tables: &[usize], sizes: &[Size], width: f64) -> Block {
     let mut places = Vec::with_capacity(tables.len());
     let (mut x, mut y, mut row_height, mut widest) = (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
@@ -336,96 +319,5 @@ fn grid(tables: &[usize], sizes: &[Size], width: f64) -> Block {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::time::{Duration, Instant};
-
-    use super::*;
-
-    fn sizes(count: usize) -> Vec<Size> {
-        (0..count)
-            .map(|at| Size {
-                width: 160.0 + (at % 5) as f64 * 20.0,
-                height: 60.0 + (at % 7) as f64 * 25.0,
-            })
-            .collect()
-    }
-
-    fn overlapping(sizes: &[Size], positions: &[Point]) -> Option<(usize, usize)> {
-        for a in 0..sizes.len() {
-            for b in (a + 1)..sizes.len() {
-                let (pa, pb, sa, sb) = (positions[a], positions[b], sizes[a], sizes[b]);
-                let apart = pa.x + sa.width <= pb.x
-                    || pb.x + sb.width <= pa.x
-                    || pa.y + sa.height <= pb.y
-                    || pb.y + sb.height <= pa.y;
-                if !apart {
-                    return Some((a, b));
-                }
-            }
-        }
-        None
-    }
-
-    #[test]
-    fn a_referenced_table_sits_left_of_the_tables_that_hold_its_key() {
-        let sizes = sizes(3);
-        // orders -> customers, items -> orders.
-        let positions = arrange(&sizes, &[(1, 0), (2, 1)]);
-
-        assert!(positions[0].x + sizes[0].width <= positions[1].x, "{positions:?}");
-        assert!(positions[1].x + sizes[1].width <= positions[2].x, "{positions:?}");
-    }
-
-    #[test]
-    fn no_two_tables_overlap() {
-        let sizes = sizes(60);
-        let edges: Vec<(usize, usize)> = (1..40).map(|at| (at, at / 3)).chain([(45, 46), (46, 45)]).collect();
-
-        let positions = arrange(&sizes, &edges);
-
-        assert_eq!(overlapping(&sizes, &positions), None);
-        assert!(positions.iter().all(|point| point.x >= 0.0 && point.y >= 0.0));
-    }
-
-    #[test]
-    fn cycles_and_self_references_are_laid_out() {
-        let sizes = sizes(4);
-
-        let positions = arrange(&sizes, &[(0, 1), (1, 2), (2, 0), (3, 3), (3, 0)]);
-
-        assert_eq!(overlapping(&sizes, &positions), None);
-    }
-
-    #[test]
-    fn the_same_schema_lays_out_the_same_way() {
-        let sizes = sizes(30);
-        let edges: Vec<(usize, usize)> = (1..30).map(|at| (at, (at * 7) % at.max(1))).collect();
-
-        assert_eq!(arrange(&sizes, &edges), arrange(&sizes, &edges));
-    }
-
-    #[test]
-    fn a_table_many_point_at_does_not_make_a_tower() {
-        let sizes = sizes(61);
-        let edges: Vec<(usize, usize)> = (1..61).map(|at| (at, 0)).collect();
-
-        let positions = arrange(&sizes, &edges);
-
-        let height = (0..61).map(|at| positions[at].y + sizes[at].height).fold(0.0, f64::max);
-        let width = (0..61).map(|at| positions[at].x + sizes[at].width).fold(0.0, f64::max);
-        assert!(height < width * 3.0, "{width} wide, {height} tall");
-        assert_eq!(overlapping(&sizes, &positions), None);
-    }
-
-    #[test]
-    fn five_hundred_tables_lay_out_quickly() {
-        let sizes = sizes(500);
-        let edges: Vec<(usize, usize)> = (1..500).filter(|at| at % 4 != 0).map(|at| (at, at / 2)).collect();
-
-        let started = Instant::now();
-        let positions = arrange(&sizes, &edges);
-
-        assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
-        assert_eq!(positions.len(), 500);
-    }
-}
+#[path = "layout_tests.rs"]
+mod tests;

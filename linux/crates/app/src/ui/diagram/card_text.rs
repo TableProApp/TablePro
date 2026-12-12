@@ -1,20 +1,8 @@
 use gtk4::pango;
-
-use super::model::{DiagramColumn, DiagramTable};
-use super::scene::CardShape;
-
-pub(crate) const PAD_X: f64 = 12.0;
-const BADGE_GAP: f64 = 6.0;
-const TYPE_GAP: f64 = 16.0;
-const HEADER_PAD_Y: f64 = 8.0;
-const ROW_PAD_Y: f64 = 3.0;
-const FOOTER: f64 = 4.0;
-const MIN_WIDTH: f64 = 160.0;
-/// Longer names and types end in an ellipsis; the screen reader's
-/// description and the tooltip-free export keep the whole name.
-const MAX_HEADER: i32 = 420;
-const MAX_NAME: i32 = 240;
-const MAX_TYPE: i32 = 180;
+pub(crate) use tablepro_core::diagram::card::PAD_X;
+use tablepro_core::diagram::card::{self, BADGE_SCALE, MAX_HEADER, MAX_NAME, MAX_TYPE, TextSize};
+use tablepro_core::diagram::scene::CardShape;
+use tablepro_core::diagram::{DiagramColumn, DiagramTable};
 
 /// A card's text, laid out once, and the shape it gives the card.
 pub(crate) struct CardText {
@@ -35,40 +23,27 @@ impl CardText {
     pub(crate) fn lay_out(context: &pango::Context, table: &DiagramTable) -> Self {
         let header = text(context, &table.table.name, MAX_HEADER, Style::Bold);
         let rows: Vec<RowText> = table.columns.iter().map(|column| row(context, column)).collect();
-        let (header_width, header_height) = size(&header);
-        let line = rows
+        let measured: Vec<card::RowText> = rows
             .iter()
-            .map(|row| size(&row.name).1.max(size(&row.type_name).1))
-            .fold(header_height, f64::max);
-        let badge_width = rows
-            .iter()
-            .filter_map(|row| row.badge.as_ref())
-            .map(|badge| size(badge).0)
-            .fold(0.0, f64::max);
-        let name_width = rows.iter().map(|row| size(&row.name).0).fold(0.0, f64::max);
-        let type_width = rows.iter().map(|row| size(&row.type_name).0).fold(0.0, f64::max);
-        let name_x = match badge_width > 0.0 {
-            true => PAD_X + badge_width + BADGE_GAP,
-            false => PAD_X,
-        };
-        let width = (name_x + name_width + TYPE_GAP + type_width + PAD_X)
-            .max(header_width + 2.0 * PAD_X)
-            .max(MIN_WIDTH)
-            .ceil();
-        let shape = CardShape {
-            width,
-            header_height: (header_height + 2.0 * HEADER_PAD_Y).ceil(),
-            row_height: (line + 2.0 * ROW_PAD_Y).ceil(),
-            rows: rows.len(),
-            footer: FOOTER,
-        };
+            .map(|row| card::RowText {
+                badge: row.badge.as_ref().map(measure),
+                name: measure(&row.name),
+                type_name: measure(&row.type_name),
+            })
+            .collect();
+        let layout = card::lay_out(measure(&header), &measured);
         Self {
             header,
             rows,
-            shape,
-            name_x,
+            shape: layout.shape,
+            name_x: layout.name_x,
         }
     }
+}
+
+fn measure(layout: &pango::Layout) -> TextSize {
+    let (width, height) = size(layout);
+    TextSize { width, height }
 }
 
 fn row(context: &pango::Context, column: &DiagramColumn) -> RowText {
@@ -95,17 +70,17 @@ enum Style {
     Badge,
 }
 
-fn text(context: &pango::Context, value: &str, max: i32, style: Style) -> pango::Layout {
+fn text(context: &pango::Context, value: &str, max: f64, style: Style) -> pango::Layout {
     let layout = pango::Layout::new(context);
     layout.set_text(value);
     layout.set_single_paragraph_mode(true);
     layout.set_ellipsize(pango::EllipsizeMode::End);
-    layout.set_width(max * pango::SCALE);
+    layout.set_width((max * f64::from(pango::SCALE)) as i32);
     if style != Style::Plain {
         let list = pango::AttrList::new();
         list.insert(pango::AttrInt::new_weight(pango::Weight::Bold));
         if style == Style::Badge {
-            list.insert(pango::AttrFloat::new_scale(0.75));
+            list.insert(pango::AttrFloat::new_scale(BADGE_SCALE));
         }
         layout.set_attributes(Some(&list));
     }
@@ -121,6 +96,7 @@ pub(crate) fn size(layout: &pango::Layout) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use gtk4::prelude::*;
+    use tablepro_core::diagram::card::MIN_WIDTH;
     use tablepro_core::meta::TableRef;
 
     use super::*;
@@ -167,7 +143,7 @@ mod tests {
         let name = "n".repeat(500);
         let card = CardText::lay_out(&context, &table(&[(name.as_str(), "text", false, false)]));
 
-        assert!(size(&card.rows[0].name).0 <= f64::from(MAX_NAME));
+        assert!(size(&card.rows[0].name).0 <= MAX_NAME);
         assert!(card.rows[0].name.is_ellipsized());
     }
 }

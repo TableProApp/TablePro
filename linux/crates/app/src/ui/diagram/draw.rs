@@ -6,18 +6,15 @@ use std::collections::BTreeSet;
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use gtk4::{gdk, graphene, gsk};
+use tablepro_core::diagram::SchemaDiagram;
+use tablepro_core::diagram::scene::{Card, EdgePath, Rect};
 
 use super::card_text::{CardText, PAD_X, size};
-use super::model::SchemaDiagram;
 use super::palette::Palette;
-use super::scene::{Card, EdgePath, Rect};
 
 const RADIUS: f32 = 8.0;
 const LINE_WIDTH: f32 = 1.5;
 const SELECTED_LINE_WIDTH: f32 = 2.5;
-/// Below this zoom the rows' text is a few pixels tall, so only the
-/// table names are drawn.
-pub(crate) const DETAIL_ZOOM: f64 = 0.4;
 
 /// What one frame shows.
 pub(crate) struct Frame<'a> {
@@ -33,7 +30,10 @@ pub(crate) struct Frame<'a> {
 }
 
 pub(crate) fn draw(snapshot: &gtk::Snapshot, frame: &Frame<'_>, visible: &Rect, palette: &Palette) {
-    let keyed = selected_rows(frame);
+    let keyed = frame
+        .selected
+        .map(|selected| frame.diagram.key_rows_of(selected))
+        .unwrap_or_default();
     let touches = |relation: usize| {
         frame.selected.is_some_and(|selected| {
             frame
@@ -79,24 +79,6 @@ pub(crate) fn draw(snapshot: &gtk::Snapshot, frame: &Frame<'_>, visible: &Rect, 
             palette,
         );
     }
-}
-
-/// The (table, row) pairs of the selected table's keys, at both ends.
-fn selected_rows(frame: &Frame<'_>) -> BTreeSet<(usize, usize)> {
-    let Some(selected) = frame.selected else {
-        return BTreeSet::new();
-    };
-    frame
-        .diagram
-        .relations
-        .iter()
-        .filter(|relation| relation.from == selected || relation.to == selected)
-        .flat_map(|relation| {
-            let from = relation.from_columns.iter().map(move |&row| (relation.from, row));
-            let to = relation.to_columns.iter().map(move |&row| (relation.to, row));
-            from.chain(to)
-        })
-        .collect()
 }
 
 fn point(x: f64, y: f64) -> graphene::Point {
