@@ -37,6 +37,9 @@ public static class SettingsCatalog
             "dataGrid" => Options(
                 ("nullDisplay", settings.NullDisplay),
                 ("gridWrapText", settings.GridWrapText),
+                ("gridRowHeight", settings.GridRowHeight.ToString()),
+                ("gridDateFormat", settings.GridDateFormat.ToString()),
+                ("gridAlternateRows", settings.GridAlternateRows),
                 ("pageSize", settings.PageSize),
                 ("rowLimit", settings.RowLimit),
                 ("countRowsIfEstimateLessThan", settings.CountRowsIfEstimateLessThan),
@@ -94,6 +97,9 @@ public static class SettingsCatalog
             {
                 NullDisplay = read.Text("nullDisplay", now.NullDisplay, fresh.NullDisplay)!,
                 GridWrapText = read.Bool("gridWrapText", now.GridWrapText, fresh.GridWrapText),
+                GridRowHeight = read.Choice("gridRowHeight", now.GridRowHeight, fresh.GridRowHeight),
+                GridDateFormat = read.Choice("gridDateFormat", now.GridDateFormat, fresh.GridDateFormat),
+                GridAlternateRows = read.Bool("gridAlternateRows", now.GridAlternateRows, fresh.GridAlternateRows),
                 PageSize = read.Int("pageSize", now.PageSize, fresh.PageSize),
                 RowLimit = read.Int("rowLimit", now.RowLimit, fresh.RowLimit),
                 CountRowsIfEstimateLessThan = read.Long(

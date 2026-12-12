@@ -53,6 +53,9 @@ internal sealed record GridColors
 
     public Color FindCurrent { get; init; }
 
+    // Every other row's wash when Settings shows alternate rows; translucent, so the selection box shows through.
+    public Color Stripe { get; init; }
+
     public bool HighContrast { get; init; }
 
     public static GridColors Resolve(ElementTheme theme)
@@ -128,6 +131,8 @@ internal sealed record GridColors
             // As a browser's find: every match in yellow, the one it is on in orange.
             FindMatch = dark ? Wash(0x66, 0xC8A800u) : Wash(0x99, 0xFFEB3Bu),
             FindCurrent = dark ? Wash(0xB3, 0xD86A00u) : Wash(0xCC, 0xFF9632u),
+            // The fill a list item rests on under the pointer, near macOS's alternate row color in both themes.
+            Stripe = Themed("SubtleFillColorSecondary", 0x09000000u, 0x0FFFFFFFu),
         };
     }
 

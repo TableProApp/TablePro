@@ -9,6 +9,9 @@ public sealed unsafe class ResultCursor : IDisposable
 {
     private readonly CursorHandle _handle;
 
+    // The core's cursor keeps its format, so it is told only of a change.
+    private GridDateFormat _dateFormat = GridDateFormat.Iso;
+
     internal ResultCursor(ulong address)
     {
         _handle = new CursorHandle(checked((nint)address));
@@ -18,7 +21,7 @@ public sealed unsafe class ResultCursor : IDisposable
 
     // Cells cut at maxCharacters on one line, or with each line break kept as one LF; readable until the next fetch.
     public ResultWindow Fetch(long firstRow, int rowCount, int firstColumn, int columnCount, int maxCharacters,
-        bool keepLineBreaks = false)
+        bool keepLineBreaks = false, GridDateFormat dateFormat = GridDateFormat.Iso)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(firstRow);
         ArgumentOutOfRangeException.ThrowIfNegative(rowCount);
@@ -31,6 +34,12 @@ public sealed unsafe class ResultCursor : IDisposable
         {
             _handle.DangerousAddRef(ref added);
             var cursor = (TpCursor*)_handle.DangerousGetHandle();
+            if (dateFormat != _dateFormat)
+            {
+                WindowMethods.tablepro_cursor_set_date_format(cursor, (uint)Mapping.DateFormat(dateFormat));
+                _dateFormat = dateFormat;
+            }
+
             var window = keepLineBreaks
                 ? WindowMethods.tablepro_cursor_fetch_lines(cursor, (ulong)firstRow, (uint)rowCount, (uint)firstColumn,
                     (uint)columnCount, (uint)maxCharacters)

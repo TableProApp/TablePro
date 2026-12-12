@@ -70,7 +70,7 @@ public sealed partial class DataGridView
         // A copy's range names display columns, which are other columns now.
         _copy?.Cancel();
         _cache?.Dispose();
-        _cache = new CellCache(_data.OpenReader());
+        _cache = NewCache(_data);
 
         var columns = new GridColumns(count, DefaultColumnWidth)
         {

@@ -1,6 +1,6 @@
 # 0003: The core owns the result set, and a native grid pulls windows of text
 
-- **Status**: Accepted; amended by 0007; the row limit as the bound on memory superseded by 0020; the one-line cell amended by 0041; where pending edits, client sort, filter and find live amended by 0063; the columnar form of every variant amended by 0096
+- **Status**: Accepted; amended by 0007; the row limit as the bound on memory superseded by 0020; the one-line cell amended by 0041; where pending edits, client sort, filter and find live amended by 0063; the columnar form of every variant amended by 0096; the dates a window lays out amended by 0128
 - **Date**: 2026-11-02
 
 ## Context

@@ -1,6 +1,6 @@
 # 0094: Find in the grid and highlight rules live in the core
 
-- **Status**: Accepted; amends 0091
+- **Status**: Accepted; amends 0091; a date's match amended by 0128
 - **Date**: 2026-12-11
 
 ## Context

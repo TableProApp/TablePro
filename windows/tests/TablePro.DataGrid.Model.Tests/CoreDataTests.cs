@@ -101,6 +101,40 @@ public sealed class CoreDataTests
         Assert.Equal("1\t\r\n", tsv);
     }
 
+    // A block read in one layout cannot serve another; a pending value shows as typed and a copy keeps ISO.
+    [Fact]
+    public async Task ACacheShowsDatesInTheGridsLayoutAndACopyKeepsTheIsoText()
+    {
+        await using var database = await CoreDatabase.CreateAsync("grid.duckdb");
+        using var data = await database.QueryAsync(
+            "SELECT DATE '2024-12-31' AS day, TIMESTAMP '2024-12-31 23:59:58' AS at, '2024-12-31' AS note");
+        var pending = new Dictionary<(int Row, int Column), PendingCell>
+        {
+            [(0, 0)] = new(PendingKind.Value, "2025-01-02"),
+        };
+        var edited = new EditedGridData(data.Data, new GridEdits(pending, new HashSet<int>(), []));
+        using var cache = new CellCache(data.Data.OpenReader());
+        using var editedCache = new CellCache(edited.OpenReader()) { DateFormat = GridDateFormat.EuShort };
+        using var reader = data.Data.OpenReader();
+        using var copying = data.Data.OpenReader();
+        reader.DateFormat = GridDateFormat.UsLong;
+
+        var iso = cache.Get(0, 1, 64).Text.ToString();
+        cache.DateFormat = GridDateFormat.UsLong;
+        var dropped = cache.BlockCount;
+        var tsv = GridCopy.Tsv(copying, new CellRange(0, 0, 0, 2), TestContext.Current.CancellationToken);
+
+        Assert.Equal("2024-12-31 23:59:58", iso);
+        Assert.Equal(0, dropped);
+        Assert.Equal("12/31/2024", cache.Get(0, 0, 64).Text.ToString());
+        Assert.Equal("12/31/2024 11:59:58 PM", cache.Get(0, 1, 64).Text.ToString());
+        Assert.Equal("2024-12-31", cache.Get(0, 2, 64).Text.ToString());
+        Assert.Equal("2025-01-02", editedCache.Get(0, 0, 64).Text.ToString());
+        Assert.Equal("31/12/2024", editedCache.Get(0, 1, 64).Text.ToString());
+        Assert.Equal("2024-12-31\t2024-12-31 23:59:58\t2024-12-31\r\n", tsv);
+        Assert.Equal("2024-12-31 23:59:58", reader.ReadWhole(0, 1));
+    }
+
     // The grid's fetch path over the real core allocates nothing once its blocks are loaded.
     [Fact]
     public async Task ScrollingAMillionRowsAllocatesNothingOnceTheCacheIsFull()

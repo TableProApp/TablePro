@@ -6,10 +6,11 @@ use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use memmap2::Mmap;
 use tablepro_core::column::ResultColumn;
 use tablepro_core::export::ResultExtent;
+use tablepro_core::grid::DateFormat;
 use tablepro_core::value::order::sorts_as_text;
 use tablepro_core::{ResultBatch, Truncation, Value};
 
-use super::cell_view::{Cell, cell_value, stored_value, view};
+use super::cell_view::{Cell, cell_value, shown, stored_value, view};
 use super::sort::{self, Cancelled};
 use super::{ValueKind, cell_text, spill};
 
@@ -67,6 +68,18 @@ impl Chunk {
     pub(super) fn cell<'a>(&'a self, row: usize, column: usize, scratch: &'a mut Vec<u8>) -> Option<Cell<'a>> {
         let read = self.columns.get(column)?;
         Some(view(self.batch.cell(row, column), &read.column_type, scratch))
+    }
+
+    // As `cell`, with dates laid out as the grid shows them.
+    pub(super) fn shown_cell<'a>(
+        &'a self,
+        row: usize,
+        column: usize,
+        format: DateFormat,
+        scratch: &'a mut Vec<u8>,
+    ) -> Option<Cell<'a>> {
+        let read = self.columns.get(column)?;
+        Some(shown(self.batch.cell(row, column), &read.column_type, format, scratch))
     }
 
     fn takes(&self, columns: &Arc<[ResultColumn]>, batch: &ResultBatch) -> bool {

@@ -1,6 +1,8 @@
 use std::ptr::null;
 use std::sync::Arc;
 
+use tablepro_core::grid::DateFormat;
+
 use super::cell_view::Cell;
 use super::store::{ResultStore, StoreState};
 use super::{ValueKind, cell_text};
@@ -21,6 +23,8 @@ pub(crate) struct Cursor {
     scratch: Vec<u8>,
     // Set by each fetch: whether its cells keep their line breaks.
     keep_breaks: bool,
+    // Kept until the app sets another, as its grid keeps its setting.
+    date_format: DateFormat,
     window: TpWindow,
 }
 
@@ -47,6 +51,7 @@ impl Cursor {
             text: Vec::new(),
             scratch: Vec::new(),
             keep_breaks: false,
+            date_format: DateFormat::Iso,
             window: TpWindow {
                 first_row: 0,
                 total_rows: 0,
@@ -63,6 +68,10 @@ impl Cursor {
                 text: null(),
             },
         }
+    }
+
+    pub(crate) fn set_date_format(&mut self, format: DateFormat) {
+        self.date_format = format;
     }
 
     // `None` when the window's text could pass what a `u32` offset holds.
@@ -173,7 +182,7 @@ impl Cursor {
                     .unwrap_or(row);
                 // Not `and_then`: a closure cannot hand back a cell that borrows `scratch`.
                 let value = match state.locate(stored) {
-                    Some((chunk, local)) => chunk.cell(local, index, scratch),
+                    Some((chunk, local)) => chunk.shown_cell(local, index, self.date_format, scratch),
                     None => None,
                 };
                 self.pack_cell(value, column_kind, cell, max_chars);
@@ -187,7 +196,7 @@ impl Cursor {
             };
             let take = (chunk.len() - local).min(usize::try_from(end - row).unwrap_or(usize::MAX));
             for at in local..local + take {
-                let value = chunk.cell(at, index, scratch);
+                let value = chunk.shown_cell(at, index, self.date_format, scratch);
                 self.pack_cell(value, column_kind, cell, max_chars);
                 cell += 1;
             }
@@ -241,8 +250,10 @@ fn set_bit(bits: &mut [u8], index: usize) {
 
 #[cfg(test)]
 mod tests {
+    use chrono::NaiveDate;
     use tablepro_core::Value;
     use tablepro_core::column::{ColumnType, ResultColumn};
+    use tablepro_core::value::Temporal;
 
     use super::*;
 
@@ -408,6 +419,62 @@ mod tests {
         );
         assert_eq!(flat.texts, [Some("first  second third".to_owned())]);
         assert_eq!(again.texts, [Some("first\nsecond\nthird".to_owned())]);
+    }
+
+    fn dates() -> Arc<ResultStore> {
+        let columns: Arc<[ResultColumn]> = vec![
+            ResultColumn::new("day", ColumnType::untyped_text("")),
+            ResultColumn::new("note", ColumnType::untyped_text("")),
+        ]
+        .into();
+        let store = Arc::new(ResultStore::new(columns));
+        let day = NaiveDate::from_ymd_opt(2024, 12, 31).unwrap();
+        store.append_rows(vec![
+            vec![
+                Value::Timestamp(Temporal::Finite(day.and_hms_opt(23, 59, 58).unwrap())),
+                Value::Text("2024-12-31".to_owned()),
+            ],
+            vec![Value::Date(Temporal::Finite(day)), Value::Null],
+        ]);
+        store
+    }
+
+    #[test]
+    fn a_window_lays_out_dates_as_its_cursor_was_told_until_told_again() {
+        let mut cursor = Cursor::new(dates(), Some(vec![1, 0].into()));
+
+        let iso = read(cursor.fetch(0, 2, 0, 2, 100).unwrap());
+        cursor.set_date_format(DateFormat::UsLong);
+        let american = read(cursor.fetch(0, 2, 0, 2, 100).unwrap());
+        let cut = read(cursor.fetch_lines(1, 1, 0, 1, 10).unwrap());
+        cursor.set_date_format(DateFormat::Iso);
+        let again = read(cursor.fetch(0, 2, 0, 2, 100).unwrap());
+
+        assert_eq!(
+            iso.texts,
+            [
+                Some("2024-12-31".to_owned()),
+                Some("2024-12-31 23:59:58".to_owned()),
+                None,
+                Some("2024-12-31".to_owned()),
+            ]
+        );
+        assert_eq!(
+            american.texts,
+            [
+                Some("12/31/2024".to_owned()),
+                Some("12/31/2024 11:59:58 PM".to_owned()),
+                None,
+                Some("2024-12-31".to_owned()),
+            ],
+            "the text column keeps its own text"
+        );
+        assert_eq!((american.kinds.clone(), american.raw.clone()), (iso.kinds, iso.raw));
+        assert_eq!(
+            (cut.texts, cut.truncated),
+            (vec![Some("12/31/2024".to_owned())], vec![true])
+        );
+        assert_eq!(again.texts[1], Some("2024-12-31 23:59:58".to_owned()));
     }
 
     #[test]

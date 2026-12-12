@@ -191,7 +191,7 @@ pub use references::{FollowedReference, ReferenceRefusal, RowReferenceChoice, Ro
 #[doc(hidden)]
 pub use results::bench;
 pub use results::{
-    CellBytes, CellTextHead, CellTint, FoundCell, GridCopy, GridCopyFormat, GridFind, GridHighlighter,
+    CellBytes, CellTextHead, CellTint, FoundCell, GridCopy, GridCopyFormat, GridDateFormat, GridFind, GridHighlighter,
     ResultColumnInfo, ResultSet, RowTint, ValueKind, grid_cells_format,
 };
 pub use row_edits::{

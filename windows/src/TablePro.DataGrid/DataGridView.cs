@@ -76,6 +76,10 @@ public sealed partial class DataGridView : UserControl, IGridWindow
     private float _scale = 1;
     private double _textScale = 1;
     private double _rowHeight = BaseRowHeight;
+    private double _headerHeight = BaseRowHeight;
+    private GridRowHeight _rowHeightChoice = GridRowHeight.Normal;
+    private Interop.GridDateFormat _dateFormat;
+    private bool _alternatesRows;
     private string? _cellFontFamily;
     private double _cellFontSize = BaseFontSize;
     private string _nullText = CellPainter.NullWord;
@@ -300,6 +304,66 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         }
     }
 
+    // Grows with the cell font as the pitch always did; the header keeps the Normal height.
+    public GridRowHeight RowHeightChoice
+    {
+        get => _rowHeightChoice;
+        set
+        {
+            if (_rowHeightChoice == value)
+            {
+                return;
+            }
+            _rowHeightChoice = value;
+            if (_painter is not null)
+            {
+                ApplyFont();
+            }
+        }
+    }
+
+    // How a date, a timestamp or a clock reads, laid out by the core; an edit and a copy keep the value's ISO text.
+    public Interop.GridDateFormat DateFormat
+    {
+        get => _dateFormat;
+        set
+        {
+            if (_dateFormat == value)
+            {
+                return;
+            }
+            _dateFormat = value;
+            if (_cache is not null)
+            {
+                _cache.DateFormat = value;
+            }
+            if (_painter is not null)
+            {
+                // A column sized to its content, and a wrapped row's height, follow the text it shows now.
+                var anchor = FirstRowAnchor();
+                SizeToContent();
+                ColumnsChanged(anchor);
+            }
+            DateFormatChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    // Every other row takes a light wash, as macOS's alternating rows do; high contrast draws none.
+    public bool AlternatesRows
+    {
+        get => _alternatesRows;
+        set
+        {
+            if (_alternatesRows == value)
+            {
+                return;
+            }
+            _alternatesRows = value;
+            _layoutVersion++;
+            InvalidateRows();
+        }
+    }
+
     public int FrozenColumnCount
     {
         get => _columns.FrozenCount;
@@ -334,13 +398,16 @@ public sealed partial class DataGridView : UserControl, IGridWindow
 
     public double RowHeight => _rowHeight;
 
-    public double HeaderHeight => _rowHeight;
+    public double HeaderHeight => _headerHeight;
 
     public static bool IsSoftwareRendering => s_device?.IsSoftware ?? false;
 
     public event EventHandler<GridSort>? SortRequested;
 
     public event EventHandler? FocusedCellChanged;
+
+    // The dates read another way, so a search of the shown text runs again.
+    public event EventHandler? DateFormatChanged;
 
     // The selected cells changed without the focus moving, as Select All does, or a whole-row selection grew with them.
     public event EventHandler? SelectedCellsChanged;
@@ -437,6 +504,10 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         ((HeaderCell)header).Bind(column, _names[column], column == _sort.Column ? _sort.Direction : SortDirection.None);
     }
 
+    // A cache made again after an edit or a column move reads as the grid shows, or wrapped cells lost their lines.
+    private CellCache NewCache(IGridData data) =>
+        new(data.OpenReader()) { KeepsLineBreaks = _wrapsText, DateFormat = _dateFormat };
+
     // Shows data, or nothing for null. The grid opens its own reader on this thread and disposes it with the data.
     public void SetData(IGridData? data)
     {
@@ -451,7 +522,7 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         _edited = data as EditedGridData;
         if (data is not null)
         {
-            _cache = new CellCache(data.OpenReader()) { KeepsLineBreaks = _wrapsText };
+            _cache = NewCache(data);
         }
         RowCount = data?.RowCount ?? 0;
         _held = null;
@@ -596,12 +667,12 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         ApplyFont();
     }
 
-    // The text scale, family or size changed: rows, header, row numbers, content-sized columns and the editor follow.
+    // The text scale, family, size or row height changed: whatever the pitch sizes follows.
     private void ApplyFont()
     {
         // Taken at the old row height: the offset that shows this row is another one at the new height.
         var anchor = FirstRowAnchor();
-        _rowHeight = FontRowHeight;
+        MeasurePitch();
         _painter?.Configure(_cellFontFamily, CellFontPixels, _painter.Colors);
         if (_editor is not null)
         {
@@ -613,8 +684,13 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         ColumnsChanged(anchor);
     }
 
-    // 32 px rows for the 14 px font at 100%, growing with both, as a TextBlock cell's would.
-    private double FontRowHeight => Math.Ceiling(BaseRowHeight * _textScale * _cellFontSize / BaseFontSize);
+    // 32 px rows for the 14 px font at 100% at Normal, growing with both, as a TextBlock cell's would.
+    private void MeasurePitch()
+    {
+        var grow = _textScale * _cellFontSize / BaseFontSize;
+        _rowHeight = Math.Ceiling(GridRowHeights.AtBaseFont(_rowHeightChoice) * grow);
+        _headerHeight = Math.Ceiling(BaseRowHeight * grow);
+    }
 
     private float CellFontPixels => (float)(_cellFontSize * _textScale);
 
@@ -656,7 +732,7 @@ public sealed partial class DataGridView : UserControl, IGridWindow
     {
         s_device ??= new SurfaceDevice(ElementCompositionPreview.GetElementVisual(this).Compositor, PreferSoftwareRendering);
         _textScale = _settings.TextScaleFactor;
-        _rowHeight = FontRowHeight;
+        MeasurePitch();
         var painter = new CellPainter(s_device, _cellFontFamily, CellFontPixels, GridColors.Resolve(ActualTheme))
         {
             DefaultText = _defaultText,

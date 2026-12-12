@@ -51,7 +51,10 @@ internal static class DisplaySettings
             || before.EditorDarkScheme != settings.EditorDarkScheme
             || before.GridFontFamily != settings.GridFontFamily
             || before.GridFontSize != settings.GridFontSize
-            || before.NullDisplay != settings.NullDisplay)
+            || before.NullDisplay != settings.NullDisplay
+            || before.GridRowHeight != settings.GridRowHeight
+            || before.GridDateFormat != settings.GridDateFormat
+            || before.GridAlternateRows != settings.GridAlternateRows)
         {
             Changed?.Invoke(null, EventArgs.Empty);
         }
@@ -65,6 +68,9 @@ internal static class DisplaySettings
             grid.NullText = s_current.NullDisplay;
             grid.CellFontFamily = s_current.GridFontFamily;
             grid.CellFontSize = s_current.GridFontSize;
+            grid.RowHeightChoice = s_current.GridRowHeight;
+            grid.DateFormat = s_current.GridDateFormat;
+            grid.AlternatesRows = s_current.GridAlternateRows;
         });
     }
 

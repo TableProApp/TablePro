@@ -6,6 +6,7 @@ use chrono::{DateTime, FixedOffset, Offset, TimeDelta, Utc};
 use tablepro_core::Value;
 use tablepro_core::column::ColumnType;
 use tablepro_core::export::value_text;
+use tablepro_core::grid::{DateFormat, date_display};
 use tablepro_core::value::{
     BitString, OffsetTimestamp, OtherValue, SqlDecimal, SqlInterval, SqlTime, Temporal, TimeWithOffset,
     UndecodableReason, UndecodedValue, ValueRef, WideInteger,
@@ -92,6 +93,38 @@ pub(super) fn view<'a>(value: ValueRef<'a>, column: &ColumnType, scratch: &'a mu
         ValueRef::Value(held) => formatted(held, column, scratch),
         fixed => formatted(&fixed.to_value(), column, scratch),
     }
+}
+
+// A copy, an edit and a key read `view` instead, which keeps the ISO text they parse back.
+pub(super) fn shown<'a>(
+    value: ValueRef<'a>,
+    column: &ColumnType,
+    format: DateFormat,
+    scratch: &'a mut Vec<u8>,
+) -> Cell<'a> {
+    // A mixed column holds its values whole; only a temporal one is read again, so every other cell stays `view`'s.
+    let typed = match value {
+        ValueRef::Value(held) => ValueRef::from(held),
+        value => value,
+    };
+    if format != DateFormat::Iso
+        && matches!(
+            typed,
+            ValueRef::Date(_)
+                | ValueRef::Time(_)
+                | ValueRef::TimeTz(_)
+                | ValueRef::Timestamp(_)
+                | ValueRef::TimestampTz(_)
+        )
+    {
+        let temporal = typed.to_value();
+        if let Some(text) = date_display::formatted(&temporal, column, format) {
+            scratch.clear();
+            scratch.extend_from_slice(text.as_bytes());
+            return Cell::of(ValueKind::of_value(&temporal), raw_of(&temporal), scratch);
+        }
+    }
+    view(value, column, scratch)
 }
 
 fn written<'a>(scratch: &'a mut Vec<u8>, value: &dyn Display) -> &'a [u8] {
@@ -611,5 +644,40 @@ pub(super) mod tests {
         assert_eq!(stored_value(held[2].cell(), &column()), None);
         assert_eq!(stored_value(held[3].cell(), &column()), Some(Value::Null));
         assert_eq!(stored_value(timestamps[0].cell(), &stamp_type), Some(stamp));
+    }
+
+    fn shown_reads(values: &[Value], format: DateFormat) -> Vec<Read> {
+        let batch = batch(values);
+        let mut scratch = Vec::new();
+        (0..batch.len())
+            .map(|row| read(shown(batch.cell(row, 0), &column(), format, &mut scratch)))
+            .collect()
+    }
+
+    #[test]
+    fn a_shown_date_takes_the_format_and_keeps_its_kind_and_raw() {
+        let day = NaiveDate::from_ymd_opt(2024, 12, 31).unwrap();
+        let values = [
+            Value::Date(Temporal::Finite(day)),
+            Value::Timestamp(Temporal::Finite(day.and_hms_opt(23, 59, 58).unwrap())),
+            Value::Date(Temporal::Infinity),
+            Value::Text("2024-12-31".to_owned()),
+            Value::Null,
+        ];
+        let iso = cells(&values);
+
+        let european = shown_reads(&values, DateFormat::EuShort);
+        let american = shown_reads(&values, DateFormat::UsLong);
+
+        assert_eq!(european[0].text(), "31/12/2024");
+        assert_eq!(european[1].text(), "31/12/2024");
+        assert_eq!(american[1].text(), "12/31/2024 11:59:58 PM");
+        for (shown, kept) in european.iter().zip(&iso).take(2) {
+            assert_eq!((shown.kind, shown.raw), (kept.kind, kept.raw));
+        }
+        assert_eq!(european[2], iso[2], "infinity keeps the core's word");
+        assert_eq!(european[3], iso[3], "text is never read as a date");
+        assert_eq!(european[4], iso[4]);
+        assert_eq!(shown_reads(&values, DateFormat::Iso), iso);
     }
 }

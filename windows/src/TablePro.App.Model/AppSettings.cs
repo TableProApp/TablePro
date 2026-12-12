@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using TablePro.DataGrid.Model;
 using TablePro.Interop;
 
 namespace TablePro.App.Model;
@@ -122,6 +123,13 @@ public sealed record AppSettings
 
     // Whether a new tab's grid wraps long values; an open tab keeps the choice it started with or was given.
     public bool GridWrapText { get; set; }
+
+    public GridRowHeight GridRowHeight { get; set; } = GridRowHeight.Normal;
+
+    public GridDateFormat GridDateFormat { get; set; } = GridDateFormat.Iso;
+
+    // On by default, as on macOS.
+    public bool GridAlternateRows { get; set; } = true;
 
     // Unpinned history older than this is dropped; 0 keeps every age.
     public int HistoryRetentionDays { get; set; } = DefaultHistoryRetentionDays;
@@ -249,6 +257,8 @@ public sealed record AppSettings
         NullDisplay = string.IsNullOrEmpty(NullDisplay)
             ? DefaultNullDisplay
             : NullDisplay[..Math.Min(NullDisplay.Length, NullDisplayMaxLength)],
+        GridRowHeight = Enum.IsDefined(GridRowHeight) ? GridRowHeight : GridRowHeight.Normal,
+        GridDateFormat = Enum.IsDefined(GridDateFormat) ? GridDateFormat : GridDateFormat.Iso,
         HistoryRetentionDays = Math.Max(0, HistoryRetentionDays),
         HistoryMaxEntries = Math.Max(0, HistoryMaxEntries),
         RowLimit = Math.Clamp(RowLimit, 1, MaxRowLimit),

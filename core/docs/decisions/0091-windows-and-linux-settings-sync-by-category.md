@@ -23,7 +23,7 @@ Options by `settings.json`'s camelCase names, in `settings/windows.rs`.
 | `general` | ByOption | `reopenSession`, `queryTimeoutSeconds`, `scriptErrorPolicy` |
 | `appearance` | ByOption | `editorLightScheme`, `editorDarkScheme` (colour scheme ids) |
 | `editor` | ByOption | `wordWrap`, `highlightCurrentStatement`, `codeFolding`, `vimMode` |
-| `dataGrid` | ByOption | `nullDisplay`, `gridWrapText`, `pageSize`, `rowLimit`, `countRowsIfEstimateLessThan`, `resultSetsKeptPerRun` |
+| `dataGrid` | ByOption | `nullDisplay`, `gridWrapText`, `gridRowHeight`, `gridDateFormat`, `gridAlternateRows`, `pageSize`, `rowLimit`, `countRowsIfEstimateLessThan`, `resultSetsKeptPerRun` |
 | `history` | ByOption | `historyRetentionDays`, `historyMaxEntries` |
 | `notifications` | ByOption | `notifyLongWork`, `notifyAfterSeconds` |
 | `keyboard` | Whole | `shortcutPreset`, `shortcutOverrides` (entries by command) |

@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use tablepro_core::grid::DateFormat;
+
 use super::ResultSet;
 use super::cell_view::Cell;
 use super::store::Chunk;
@@ -36,6 +38,23 @@ impl HeldRows {
 
     // `row` as the grid shows it, through a sort's order; a row that arrived after the sort reads as itself.
     pub(super) fn cell<'a>(&'a self, row: u64, column: usize, scratch: &'a mut Vec<u8>) -> Option<Cell<'a>> {
+        let (chunk, local) = self.locate(row)?;
+        chunk.cell(local, column, scratch)
+    }
+
+    // As `cell`, with dates laid out as the grid shows them.
+    pub(super) fn shown_cell<'a>(
+        &'a self,
+        row: u64,
+        column: usize,
+        format: DateFormat,
+        scratch: &'a mut Vec<u8>,
+    ) -> Option<Cell<'a>> {
+        let (chunk, local) = self.locate(row)?;
+        chunk.shown_cell(local, column, format, scratch)
+    }
+
+    fn locate(&self, row: u64) -> Option<(&Chunk, usize)> {
         let stored = self
             .order
             .as_ref()
@@ -49,7 +68,7 @@ impl HeldRows {
             .partition_point(|chunk| chunk.start + chunk.len() as u64 <= stored);
         let chunk = self.chunks.get(index)?;
         let local = usize::try_from(stored.checked_sub(chunk.start)?).ok()?;
-        chunk.cell(local, column, scratch)
+        Some((&**chunk, local))
     }
 }
 

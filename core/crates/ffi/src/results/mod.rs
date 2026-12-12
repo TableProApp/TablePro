@@ -7,6 +7,7 @@ mod cell_matrix;
 mod cell_text;
 mod cell_view;
 mod cursor;
+mod date_format;
 mod find;
 mod grid_copy;
 mod held_rows;
@@ -18,6 +19,7 @@ mod store;
 mod value_kind;
 
 pub(crate) use cursor::Cursor;
+pub use date_format::GridDateFormat;
 pub use find::{FoundCell, GridFind};
 pub use grid_copy::{GridCopy, GridCopyFormat, grid_cells_format};
 pub(crate) use grid_copy::{copy_as_insert, copy_as_values, copy_in_clause, copy_kind, picked, render};

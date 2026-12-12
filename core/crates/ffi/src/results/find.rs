@@ -1,13 +1,14 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
+use tablepro_core::grid::DateFormat;
 use tablepro_core::grid::find::{CANCEL_STRIDE, Needle};
 use tokio_util::sync::CancellationToken;
 
-use super::ResultSet;
 use super::cell_view::Cell;
 use super::held_rows::{HeldRows, Pending};
 use super::value_kind::ValueKind;
+use super::{GridDateFormat, ResultSet};
 use crate::cancel_token::{CancelToken, token};
 use crate::error::CoreError;
 use crate::masking::off_the_caller;
@@ -34,16 +35,18 @@ pub struct GridFind {
 impl ResultSet {
     // Searches every row the set holds, not only those on screen, with the pending edits in `overlay` in place of the
     // stored values and its new rows after the data rows. `columns` are the set's columns in the order the grid shows
-    // them; a hidden column is left out. A value with no text of its own never matches.
+    // them; a hidden column is left out. A value with no text of its own never matches. A date matches as the grid
+    // lays it out in `date_format`.
     pub async fn find(
         self: Arc<Self>,
         query: String,
         columns: Vec<u32>,
         overlay: GridOverlay,
+        date_format: GridDateFormat,
         cancel: Option<Arc<CancelToken>>,
     ) -> Result<Arc<GridFind>, CoreError> {
         let cancel = token(cancel);
-        off_the_caller(move || search(&self, &query, &columns, overlay.into(), &cancel)).await
+        off_the_caller(move || search(&self, &query, &columns, overlay.into(), date_format.into(), &cancel)).await
     }
 }
 
@@ -97,6 +100,7 @@ fn search(
     query: &str,
     columns: &[u32],
     pending: Pending,
+    date_format: DateFormat,
     cancel: &CancellationToken,
 ) -> Result<Arc<GridFind>, CoreError> {
     let Some(needle) = Needle::new(query) else {
@@ -122,7 +126,7 @@ fn search(
             let found = match (row < rows.len(), pending.cell(row, column)) {
                 (true, Some(edited)) => edited_holds(&needle, edited),
                 (true, None) => rows
-                    .cell(row, column, &mut scratch)
+                    .shown_cell(row, column, date_format, &mut scratch)
                     .is_some_and(|cell| stored_holds(&needle, cell)),
                 (false, _) => pending
                     .draft_cell(row - rows.len(), column)
@@ -219,7 +223,7 @@ mod tests {
     #[tokio::test]
     async fn every_row_is_searched_in_the_order_the_grid_shows_its_columns() {
         let found = orchard()
-            .find("APPLE".to_owned(), vec![2, 1], none(), None)
+            .find("APPLE".to_owned(), vec![2, 1], none(), GridDateFormat::Iso, None)
             .await
             .unwrap();
 
@@ -239,12 +243,15 @@ mod tests {
     #[tokio::test]
     async fn a_number_matches_as_shown_and_a_hidden_column_is_left_out() {
         let found = orchard()
-            .find("3".to_owned(), vec![0, 1, 2], none(), None)
+            .find("3".to_owned(), vec![0, 1, 2], none(), GridDateFormat::Iso, None)
             .await
             .unwrap();
         assert_eq!(all(&found), [at(2, 0)]);
 
-        let hidden = orchard().find("apple".to_owned(), vec![2], none(), None).await.unwrap();
+        let hidden = orchard()
+            .find("apple".to_owned(), vec![2], none(), GridDateFormat::Iso, None)
+            .await
+            .unwrap();
         assert_eq!(all(&hidden), [at(1, 2), at(2, 2)]);
     }
 
@@ -286,7 +293,7 @@ mod tests {
         };
 
         let found = orchard()
-            .find("apple".to_owned(), vec![1, 2], overlay, None)
+            .find("apple".to_owned(), vec![1, 2], overlay, GridDateFormat::Iso, None)
             .await
             .unwrap();
 
@@ -297,20 +304,54 @@ mod tests {
     async fn a_sorted_set_is_searched_in_its_order() {
         let sorted = orchard().sorted(1, false, None).await.unwrap();
 
-        let found = sorted.find("pear".to_owned(), vec![1], none(), None).await.unwrap();
+        let found = sorted
+            .find("pear".to_owned(), vec![1], none(), GridDateFormat::Iso, None)
+            .await
+            .unwrap();
 
         assert_eq!(all(&found), [at(0, 1)]);
     }
 
     #[tokio::test]
     async fn an_empty_query_finds_nothing_and_a_cancel_stops_the_search() {
-        let empty = orchard().find(String::new(), vec![1], none(), None).await.unwrap();
+        let empty = orchard()
+            .find(String::new(), vec![1], none(), GridDateFormat::Iso, None)
+            .await
+            .unwrap();
         assert_eq!(empty.count(), 0);
         assert_eq!(empty.first_from(0), None);
 
         let cancel = CancelToken::new();
         cancel.cancel();
-        let stopped = orchard().find("apple".to_owned(), vec![1], none(), Some(cancel)).await;
+        let stopped = orchard()
+            .find("apple".to_owned(), vec![1], none(), GridDateFormat::Iso, Some(cancel))
+            .await;
         assert!(matches!(stopped, Err(CoreError::Cancelled)), "{stopped:?}");
+    }
+
+    #[tokio::test]
+    async fn a_date_matches_as_the_grid_lays_it_out() {
+        let day = chrono::NaiveDate::from_ymd_opt(2024, 12, 31).unwrap();
+        let dates = set(vec![
+            vec![
+                Value::Int(1),
+                Value::Date(tablepro_core::value::Temporal::Finite(day)),
+                text_value("2024-12-31"),
+            ],
+            vec![Value::Int(2), Value::Null, text_value("31/12/2024")],
+        ]);
+        let find = |query: &str, format| dates.clone().find(query.to_owned(), vec![1, 2], none(), format, None);
+
+        let european = find("31/12", GridDateFormat::EuShort).await.unwrap();
+        let iso = find("31/12", GridDateFormat::Iso).await.unwrap();
+        let typed = find("2024-12", GridDateFormat::EuShort).await.unwrap();
+
+        assert_eq!(all(&european), [at(0, 1), at(1, 2)]);
+        assert_eq!(all(&iso), [at(1, 2)]);
+        assert_eq!(
+            all(&typed),
+            [at(0, 2)],
+            "text stays as typed; the date reads 31/12/2024"
+        );
     }
 }
