@@ -422,6 +422,8 @@ jobs:
           VERSION: ${{ needs.verify.outputs.version }}
         run: |
           python3 linux/build-aux/packaging/release_assets.py gather --version "$VERSION" _artifacts release
+          # The runner's packages.microsoft.com source fails the update with a 403 at times, and nothing here comes from it.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt-get update -q && sudo apt-get install -y --no-install-recommends rpm
           python3 linux/build-aux/packaging/release_assets.py verify --version "$VERSION" release
       - name: Every file but the Flatpak bundles is the dry run's
@@ -499,6 +501,8 @@ jobs:
           VERSION: ${{ needs.verify.outputs.version }}
         run: |
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir published
+          # The runner's packages.microsoft.com source fails the update with a 403 at times, and nothing here comes from it.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt-get update -q && sudo apt-get install -y --no-install-recommends rpm
           python3 linux/build-aux/packaging/release_assets.py verify --version "$VERSION" published
 
