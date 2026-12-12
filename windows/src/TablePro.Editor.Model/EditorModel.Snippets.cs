@@ -171,13 +171,12 @@ public sealed partial class EditorModel
         return true;
     }
 
+    // Undo and redo put back text but not which field it was in, so a replay ends the snippet.
     private void TrackSnippet(object? sender, TextChange change)
     {
         if (_snippet is { } session
-            && !session.Apply(
-                new SnippetSpan(change.Offset, change.RemovedLength),
-                change.InsertedLength,
-                Document.Undo.IsReplaying))
+            && (Document.Undo.IsReplaying
+                || !session.Apply(new SnippetSpan(change.Offset, change.RemovedLength), change.InsertedLength, isUndo: false)))
         {
             EndSnippet();
         }

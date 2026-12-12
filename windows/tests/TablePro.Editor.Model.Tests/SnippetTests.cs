@@ -182,6 +182,23 @@ public sealed class SnippetTests
     }
 
     [Fact]
+    public void UndoInsideTheSnippetEndsItWithTheTextPutBack()
+    {
+        var model = Carets.Model("|");
+        model.InsertSnippet(
+            new EditorSnippet("SELECT a FROM b", [Field(new SnippetSpan(7, 1)), Field(new SnippetSpan(14, 1))], null),
+            0,
+            0);
+        model.Backspace();
+        model.NextSnippetField();
+
+        model.Undo();
+
+        Assert.Equal("SELECT a FROM b", model.Document.GetText());
+        Assert.Null(model.Snippet);
+    }
+
+    [Fact]
     public void ReplacingTheDocumentEndsTheSnippet()
     {
         var model = Carets.Model("|");
