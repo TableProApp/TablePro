@@ -545,11 +545,20 @@ mod tests {
             .await
             .expect("the store saves the item");
 
+        let backend = store.handle.lock().await.backend.clone().expect("an open keyring");
+        let file = backend.file.as_ref().expect("the file keyring");
+
         std::fs::rename(&keys, &away).expect("the directory moves away");
         std::fs::write(&keys, b"").expect("a file takes its place");
-        let (relabelled, looked_up) = tokio::join!(
+        // Both calls queue on the turn while they hold the handle, so neither can open the host's keyring.
+        let turn = file.turn.lock().await;
+        let (relabelled, looked_up, ()) = tokio::join!(
             store.relabel(id, SecretKind::DatabasePassword, "second"),
             store.load(id, SecretKind::DatabasePassword),
+            async move {
+                tokio::task::yield_now().await;
+                drop(turn);
+            },
         );
         std::fs::remove_file(&keys).expect("the file goes");
         std::fs::rename(&away, &keys).expect("the directory comes back");
