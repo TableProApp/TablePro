@@ -244,6 +244,12 @@ pub fn resolve(options: &ResolveOptions) -> Result<ResolvedEnvironment, Environm
     probe::resolve(options)
 }
 
+// The shell a login starts, picked from the same candidates as `resolve`'s.
+#[cfg(all(unix, not(target_os = "ios")))]
+pub(crate) fn login_shell() -> Result<LoginShell, EnvironmentError> {
+    probe::login_shell()
+}
+
 #[cfg(target_os = "ios")]
 pub fn resolve(_options: &ResolveOptions) -> Result<ResolvedEnvironment, EnvironmentError> {
     Err(EnvironmentError::Unsupported)
@@ -416,6 +422,12 @@ mod probe {
         )?;
         let home = options.home.clone().or(passwd.home).filter(|home| home.is_absolute());
         run(&shell, home, base, options.deadline())
+    }
+
+    pub(super) fn login_shell() -> Result<LoginShell, EnvironmentError> {
+        let passwd = passwd_entry().unwrap_or_default();
+        let variable = std::env::var_os("SHELL").map(PathBuf::from);
+        pick_shell(None, passwd.shell.as_deref(), variable.as_deref())
     }
 
     pub(super) fn pick_shell(

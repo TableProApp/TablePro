@@ -74,6 +74,8 @@ class DetectChangedPathsTests(unittest.TestCase):
             "linux/crates/app/src/main.rs",
             "linux/meson.build",
             ".github/workflows/build-linux.yml",
+            ".github/actions/setup-ghostty-vt/action.yml",
+            "scripts/ghostty-vt/fetch.sh",
         ]:
             with self.subTest(path=path):
                 self.assertEqual(self.verdict_after("linux", path), "true")
@@ -163,6 +165,9 @@ class DetectChangedPathsTests(unittest.TestCase):
             "apple/project.yml",
             "scripts/ci/start-windows-sshd.ps1",
             ".github/workflows/core.yml",
+            ".github/actions/setup-ghostty-vt/action.yml",
+            "scripts/ghostty-vt/fetch.sh",
+            "scripts/ghostty-vt/fetch.ps1",
         ]:
             with self.subTest(path=path):
                 self.assertEqual(self.verdict_after("core", path), "true")

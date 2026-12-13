@@ -1,0 +1,175 @@
+use std::path::Path;
+
+use tablepro_core::TlsMode;
+use zeroize::Zeroizing;
+
+use super::{CliClient, CliField, CliPlan, CliRefusal, CredentialFile, Inputs, is_ip_address, joined, plain};
+
+pub(super) const PGPASS: &str = "pgpass";
+
+const INHERITED_TLS: &[&str] = &[
+    "PGSSLROOTCERT",
+    "PGSSLCERT",
+    "PGSSLKEY",
+    "PGSSLCRL",
+    "PGSSLCRLDIR",
+    "PGSSLSNI",
+    "PGSSLCERTMODE",
+    "PGSSLNEGOTIATION",
+    "PGSSLMINPROTOCOLVERSION",
+    "PGSSLMAXPROTOCOLVERSION",
+    "PGREQUIRESSL",
+    "PGGSSENCMODE",
+];
+
+pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
+    let target = inputs.target;
+    let ssl_mode = ssl_mode(target.tls.mode)?;
+    let roots = inputs.trust_roots()?;
+    // libpq checks the certificate against `host` and dials `hostaddr`, which must be an address, never a name.
+    let (host, host_address) = match inputs.server_name_override() {
+        None => (target.host.as_str(), None),
+        Some(name) if is_ip_address(&target.host) => (name, Some(target.host.as_str())),
+        Some(_) => {
+            return Err(CliRefusal::ServerNameUnsupported {
+                client: CliClient::Psql,
+            });
+        }
+    };
+
+    let mut args = vec![joined("--host=", host), joined("--port=", target.port.to_string())];
+    if !target.user.is_empty() {
+        args.push(joined("--username=", &target.user));
+    }
+    if !target.database.is_empty() {
+        args.push(joined("--dbname=", dbname(&target.database).as_str()));
+    }
+
+    let mut env = vec![plain("PGSSLMODE", ssl_mode)];
+    if let Some(roots) = roots {
+        env.push(plain("PGSSLROOTCERT", roots));
+    }
+    let identity = inputs.client_identity();
+    if let Some(certificate) = identity.certificate {
+        env.push(plain("PGSSLCERT", certificate));
+    }
+    if let Some(key) = identity.key {
+        env.push(plain("PGSSLKEY", key));
+    }
+    // PGPASSWORD outranks the password file, and a service file's entries outrank every PGSSL variable.
+    let mut env_remove = vec!["PGPASSWORD", "PGSERVICE"];
+    match host_address {
+        Some(address) => env.push(plain("PGHOSTADDR", address)),
+        None => env_remove.push("PGHOSTADDR"),
+    }
+    // A TLS variable the app inherited would apply to this server where the saved connection names none; the session
+    // removes after it sets, so only the ones the plan leaves unset go.
+    env_remove.extend(
+        INHERITED_TLS
+            .iter()
+            .copied()
+            .filter(|name| env.iter().all(|variable| variable.name != *name)),
+    );
+
+    // Named even with no password, when the file is never written: libpq then finds none and asks, where the inherited
+    // PGPASSFILE or ~/.pgpass could hold another password for this host.
+    env.push(plain("PGPASSFILE", inputs.credential_path(PGPASS)));
+    let mut files = Vec::new();
+    if let Some(secret) = inputs.secret {
+        let mut line = pgpass_line(pgpass_host(host), target.port, &target.user, secret)?;
+        files.push(CredentialFile {
+            name: PGPASS,
+            contents: Zeroizing::new(std::mem::take(&mut *line).into_bytes()),
+        });
+    }
+
+    Ok(CliPlan {
+        program: inputs.tool.program.clone(),
+        args,
+        env_remove,
+        env,
+        files,
+    })
+}
+
+fn ssl_mode(mode: TlsMode) -> Result<&'static str, CliRefusal> {
+    match mode {
+        TlsMode::Disable => Ok("disable"),
+        TlsMode::Prefer => Ok("prefer"),
+        TlsMode::Require => Ok("require"),
+        TlsMode::VerifyCa => Ok("verify-ca"),
+        TlsMode::VerifyFull => Ok("verify-full"),
+        TlsMode::Strict => Err(CliRefusal::TlsModeUnsupported {
+            client: CliClient::Psql,
+            mode,
+        }),
+    }
+}
+
+// libpq matches a socket directory's connection to a `localhost` line, never to the directory itself.
+fn pgpass_host(host: &str) -> &str {
+    match host.starts_with('/') || host.starts_with('\\') || Path::new(host).is_absolute() {
+        true => "localhost",
+        false => host,
+    }
+}
+
+// libpq reads a database name holding `=`, or starting with a URI scheme, as a whole connection string, which could
+// name another host or turn TLS off. Quoted as one `dbname` value it stays a name.
+fn dbname(database: &str) -> String {
+    let expands =
+        database.contains('=') || database.starts_with("postgresql://") || database.starts_with("postgres://");
+    if !expands {
+        return database.to_owned();
+    }
+    let mut quoted = String::with_capacity(database.len() * 2 + 9);
+    quoted.push_str("dbname='");
+    for character in database.chars() {
+        if matches!(character, '\\' | '\'') {
+            quoted.push('\\');
+        }
+        quoted.push(character);
+    }
+    quoted.push('\'');
+    quoted
+}
+
+// One line, `host:port:*:user:password`, with `\` and `:` escaped (postgresql.org, libpq-pgpass). The database is any,
+// and the host is exact, so a `\connect` to another server finds no password.
+pub(super) fn pgpass_line(host: &str, port: u16, user: &str, password: &str) -> Result<Zeroizing<String>, CliRefusal> {
+    for (field, text) in [
+        (CliField::Host, host),
+        (CliField::User, user),
+        (CliField::Password, password),
+    ] {
+        if text.contains(['\0', '\r', '\n']) {
+            return Err(CliRefusal::ControlCharacter { field });
+        }
+    }
+    let user = if user.is_empty() { "*" } else { user };
+    // Room for every character escaped, so the buffer never moves and leaves a copy of the password behind.
+    let mut line = Zeroizing::new(String::with_capacity(
+        2 * (host.len() + user.len() + password.len()) + 16,
+    ));
+    push_escaped(&mut line, host);
+    line.push(':');
+    line.push_str(&port.to_string());
+    line.push_str(":*:");
+    match user {
+        "*" => line.push('*'),
+        user => push_escaped(&mut line, user),
+    }
+    line.push(':');
+    push_escaped(&mut line, password);
+    line.push('\n');
+    Ok(line)
+}
+
+fn push_escaped(line: &mut String, field: &str) {
+    for character in field.chars() {
+        if matches!(character, '\\' | ':') {
+            line.push('\\');
+        }
+        line.push(character);
+    }
+}

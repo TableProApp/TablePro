@@ -135,6 +135,15 @@ mv "$BUILD_DIR/include/module.modulemap.tmp" "$BUILD_DIR/include/module.modulema
 grep -q 'header "batch_sink.h"' "$BUILD_DIR/include/module.modulemap" \
     || { echo "build-core.sh: could not add batch_sink.h to the TableProFFIC module map" >&2; exit 1; }
 
+# The terminal frame ABI (core/crates/ffi/src/terminal_abi.rs) is raw extern "C" too, pinned to the Rust structs by
+# terminal_abi.rs's layout test. Every slice exports it; without the terminal feature its functions answer null.
+cp "$PACKAGE_DIR/CHeaders/terminal_abi.h" "$BUILD_DIR/include/terminal_abi.h"
+awk '{ print } /header "TableProFFIC.h"/ { print "    header \"terminal_abi.h\"" }' \
+    "$BUILD_DIR/include/module.modulemap" > "$BUILD_DIR/include/module.modulemap.tmp"
+mv "$BUILD_DIR/include/module.modulemap.tmp" "$BUILD_DIR/include/module.modulemap"
+grep -q 'header "terminal_abi.h"' "$BUILD_DIR/include/module.modulemap" \
+    || { echo "build-core.sh: could not add terminal_abi.h to the TableProFFIC module map" >&2; exit 1; }
+
 XCFRAMEWORK_ARGS=()
 for library in "${LIBRARIES[@]}"; do
     XCFRAMEWORK_ARGS+=(-library "$library" -headers "$BUILD_DIR/include")

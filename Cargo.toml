@@ -9,6 +9,7 @@ members = [
     "core/crates/core",
     "core/crates/ffi",
     "core/crates/foreign-import",
+    "core/crates/ghostty-vt-sys",
     "core/crates/keys",
     "core/crates/mcp",
     "core/crates/net",
@@ -20,6 +21,7 @@ members = [
     "core/crates/sync",
     "core/crates/sync-host",
     "core/crates/sync/testing",
+    "core/crates/terminal",
     "core/crates/test-fixtures",
     "core/crates/test-support",
     "core/crates/drivers/cassandra",
@@ -71,6 +73,7 @@ tablepro-storage = { path = "core/crates/storage" }
 tablepro-sync = { path = "core/crates/sync" }
 tablepro-sync-host = { path = "core/crates/sync-host" }
 tablepro-sync-testing = { path = "core/crates/sync/testing" }
+tablepro-terminal = { path = "core/crates/terminal" }
 tablepro-test-fixtures = { path = "core/crates/test-fixtures" }
 tablepro-test-support = { path = "core/crates/test-support" }
 async-trait = "0.1"
@@ -208,6 +211,10 @@ windows-sys = { version = "0.61", features = [
     "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
     "Win32_Storage_Packaging_Appx",
+    "Win32_System_Console",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
     "Win32_System_Registry",
     "Win32_System_Threading",
 ] }

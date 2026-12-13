@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Fail when Rust code in core/ or linux/ makes a std or tokio process Command outside the launch boundary.
+"""Fail when Rust code in core/ or linux/ starts a process outside the launch boundary.
 
 `tablepro_process::command` and `tokio_command` (core/crates/process/src/launch.rs) are the one place that
-calls `Command::new`: they take a checked absolute `Program` and a named environment policy. Clippy's
-disallowed-methods says the same, but only for the code Linux compiles; this scan also reads the macOS,
-Windows and iOS `cfg` code. Tests, `#[cfg(test)]` items and the test-only crates are not scanned.
+calls `Command::new`: they take a checked absolute `Program` and a named environment policy. pty-process's
+`Command::new` counts as a launch too; its `Command::from` takes a command made there. std cannot start a
+child on a pseudo console, so the `CreateProcess*` calls belong to core/crates/process/src/pty/windows.rs
+alone. Clippy's disallowed-methods says the same, but only for the code Linux compiles; this scan also reads
+the macOS, Windows and iOS `cfg` code. Tests, `#[cfg(test)]` items, the test-only crates and a crate's
+`build.rs`, which runs host tools while cargo builds and ships in no app, are not scanned.
 
 Usage:
     check-rust-process-launches.py [path...]    # default: core/ and linux/
@@ -19,6 +22,11 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PATHS = [ROOT / "core", ROOT / "linux"]
 
 LAUNCHER = "core/crates/process/src/launch.rs"
+CONPTY_LAUNCHER = "core/crates/process/src/pty/windows.rs"
+PTY_CRATE = "pty_process"
+
+COMMAND_LAUNCH = "makes a process Command outside tablepro_process::command"
+WINDOWS_LAUNCH = "starts a process outside tablepro_process::pty"
 
 SKIPPED_DIRS = {"target", "tests"}
 TEST_CRATES = ("core/crates/test-fixtures/", "core/crates/test-support/")
@@ -35,14 +43,19 @@ MOD_DECLARATION = re.compile(r"(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za
 INLINE_MOD = re.compile(r"\bmod\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{")
 PATH_ATTRIBUTE = re.compile(r"#\s*\[\s*path\s*=\s*\"([^\"]*)\"\s*\]")
 OWN_COMMAND = re.compile(r"\b(?:struct|enum|type|trait|union)\s+Command\b")
+CREATE_PROCESS = re.compile(r"\bCreateProcess(?:A|W|AsUserA|AsUserW|WithLogonW|WithTokenW)\b")
 PAIRS = {"(": ")", "[": "]", "{": "}"}
 
 
 def is_scanned(path, root):
     relative = path.relative_to(root).as_posix()
-    if relative.startswith(TEST_CRATES):
+    if relative.startswith(TEST_CRATES) or is_build_script(path):
         return False
     return not any(part in SKIPPED_DIRS for part in relative.split("/")[:-1])
+
+
+def is_build_script(path):
+    return path.name == "build.rs" and (path.parent / "Cargo.toml").is_file()
 
 
 def blank(source):
@@ -269,36 +282,47 @@ def use_leaves(tree):
 
 
 def launch_patterns(text):
-    modules, names, foreign = {"process"}, set(), bool(OWN_COMMAND.search(text))
+    modules, names, foreign = {"process", PTY_CRATE}, set(), bool(OWN_COMMAND.search(text))
     for match in USE.finditer(text):
         for path, alias in use_leaves(match.group(1)):
             last, parent = path[-1], path[:-1]
+            module = parent[-1] if last == "self" and parent else last
             if last == "Command":
-                if "process" in parent:
+                if "process" in parent or PTY_CRATE in parent:
                     names.add(alias or "Command")
                 elif alias is None:
                     foreign = True
-            elif last == "process" or (last == "self" and parent[-1:] == ["process"]):
+            elif module == "process":
                 modules.add(alias or "process")
-            elif last == "*" and parent[-1:] == ["process"]:
+            elif last == "*" and (parent[-1:] == ["process"] or PTY_CRATE in parent):
                 names.add("Command")
+            elif PTY_CRATE in path and module in (PTY_CRATE, "blocking"):
+                modules.add(alias or module)
     if not foreign:
         names.add("Command")
-    patterns = [re.compile(r"\b" + re.escape(module) + r"\s*::\s*Command\s*::\s*new\b") for module in modules]
+    patterns = [
+        re.compile(r"\b" + re.escape(module) + r"\s*::\s*(?:blocking\s*::\s*)?Command\s*::\s*new\b")
+        for module in modules
+    ]
     patterns += [re.compile(r"(?<![\w:])" + re.escape(name) + r"\s*::\s*new\b") for name in names]
     return patterns
 
 
 def violations(parsed, root):
     relative = parsed.path.relative_to(root).as_posix()
-    if relative == LAUNCHER or parsed.test_only:
+    if parsed.test_only:
         return []
-    found = set()
-    for pattern in launch_patterns(parsed.text):
+    checks = []
+    if relative != LAUNCHER:
+        checks += [(pattern, COMMAND_LAUNCH) for pattern in launch_patterns(parsed.text)]
+    if relative != CONPTY_LAUNCHER:
+        checks.append((CREATE_PROCESS, WINDOWS_LAUNCH))
+    found = {}
+    for pattern, message in checks:
         for match in pattern.finditer(parsed.text):
             if not parsed.in_test(match.start()):
-                found.add(parsed.text.count("\n", 0, match.start()) + 1)
-    return [f"{relative}:{line}: makes a process Command outside tablepro_process::command" for line in sorted(found)]
+                found.setdefault(parsed.text.count("\n", 0, match.start()) + 1, message)
+    return [f"{relative}:{line}: {message}" for line, message in sorted(found.items())]
 
 
 def scan(roots, root=ROOT):
@@ -330,7 +354,8 @@ def main(argv):
     if found:
         print(
             f"{len(found)} launch(es) outside the launch boundary. Find the program with "
-            "tablepro_process::Program and start it with tablepro_process::command or tokio_command."
+            "tablepro_process::Program and start it with tablepro_process::command or tokio_command, "
+            "or tablepro_process::pty::spawn for a terminal's shell."
         )
         return 1
     return 0

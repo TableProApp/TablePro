@@ -4,6 +4,8 @@ mod environment;
 mod host;
 mod launch;
 mod locate;
+#[cfg(any(all(unix, not(target_os = "ios")), windows))]
+pub mod pty;
 
 pub use environment::{
     EnvironmentError, EnvironmentOrigin, LoginShell, ResolveOptions, ResolvedEnvironment, ShellKind, ShellSource,

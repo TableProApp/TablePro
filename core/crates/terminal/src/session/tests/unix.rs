@@ -1,0 +1,435 @@
+use std::ffi::OsString;
+
+use tablepro_process::Program;
+use zeroize::Zeroizing;
+
+use super::*;
+use crate::cli::{CliEnvValue, CliEnvVar, CliPlan, CredentialFile};
+use crate::credentials::CredentialRoot;
+use crate::vt::{Key, KeyEvent};
+
+const KILL: i32 = 9;
+
+fn sh(script: &str) -> SessionConfig {
+    SessionConfig::new(program("/bin/sh", &["-c", script], None), SIZE)
+}
+
+fn program(path: &str, args: &[&str], credentials: Option<crate::credentials::SessionDir>) -> SessionCommand {
+    SessionCommand::Program {
+        program: Program::absolute(path).unwrap(),
+        args: args.iter().map(OsString::from).collect(),
+        credentials,
+    }
+}
+
+fn enter() -> KeyEvent {
+    KeyEvent::new(Key::Enter)
+}
+
+fn exited(code: Option<i32>, signal: Option<i32>) -> Option<SessionEvent> {
+    Some(SessionEvent::Exited { code, signal })
+}
+
+#[test]
+fn output_reaches_the_view() {
+    let mut probe = Probe::start(sh("printf 'tp-%s-ok\\n' $((40+2))"));
+
+    assert!(probe.shows("tp-42-ok"), "{}", probe.screen());
+    assert_eq!(probe.exited(), exited(Some(0), None));
+}
+
+#[test]
+fn typed_text_and_enter_reach_a_read() {
+    let mut probe = Probe::start(sh("read line; printf 'got:%s:end\\n' \"$line\""));
+
+    assert!(probe.session.write_text("héllo wörld"));
+    assert!(probe.session.key(&enter()));
+
+    assert!(probe.shows("got:héllo wörld:end"), "{}", probe.screen());
+    assert_eq!(probe.exited(), exited(Some(0), None));
+}
+
+#[test]
+fn the_program_sees_a_resize_and_an_unchanged_size_does_nothing() {
+    let mut probe = Probe::start(sh("stty size; read x; stty size"));
+    assert!(probe.shows("24 80"), "{}", probe.screen());
+    let bigger = TermSize {
+        cols: 100,
+        rows: 40,
+        ..SIZE
+    };
+
+    probe.session.resize(bigger).unwrap();
+    probe.session.resize(bigger).unwrap();
+    assert!(probe.session.key(&enter()));
+
+    assert!(probe.shows("40 100"), "{}", probe.screen());
+    assert_eq!(probe.session.size(), bigger);
+    let frame = probe.view.fetch().unwrap();
+    assert_eq!((frame.cols, frame.rows), (100, 40));
+}
+
+#[test]
+fn title_bell_and_working_directory_become_events_with_exited_last() {
+    let mut probe = Probe::start(sh(r"printf '\033]0;tp-title\007\007\033]7;file:///tmp/tp\033\\'"));
+
+    assert_eq!(probe.exited(), exited(Some(0), None));
+
+    let told: Vec<SessionEvent> = probe
+        .events
+        .iter()
+        .filter(|event| **event != SessionEvent::Redraw)
+        .cloned()
+        .collect();
+    assert_eq!(
+        told,
+        [
+            SessionEvent::TitleChanged {
+                title: "tp-title".into()
+            },
+            SessionEvent::Bell,
+            SessionEvent::WorkingDirectory {
+                uri: "file:///tmp/tp".into()
+            },
+            SessionEvent::Exited {
+                code: Some(0),
+                signal: None
+            },
+        ]
+    );
+    assert_eq!(probe.session.title(), "tp-title");
+    probe.assert_nothing_after_exit();
+}
+
+#[test]
+fn a_device_attributes_query_is_answered_through_the_writer() {
+    let script = "stty -icanon -echo min 0 time 50; printf '\\033[c'; \
+                  reply=$(dd bs=1 count=9 2>/dev/null | tr '\\033' E); printf 'reply:%s:end\\n' \"$reply\"";
+    let mut probe = Probe::start(sh(script));
+
+    assert!(probe.shows("reply:E[?62;22c:end"), "{}", probe.screen());
+}
+
+#[test]
+fn the_exit_code_and_the_killing_signal_arrive_once_and_last() {
+    let mut code = Probe::start(sh("exit 7"));
+    let mut killed = Probe::start(sh("kill -9 $$"));
+
+    assert_eq!(code.exited(), exited(Some(7), None));
+    assert_eq!(killed.exited(), exited(None, Some(KILL)));
+    code.assert_nothing_after_exit();
+    killed.assert_nothing_after_exit();
+}
+
+#[test]
+fn close_returns_at_once_and_exited_follows_even_when_the_hangup_is_ignored() {
+    let mut probe = Probe::start(sh("trap '' HUP; echo tp-ready; while :; do sleep 1; done"));
+    assert!(probe.shows("tp-ready"), "{}", probe.screen());
+
+    let started = Instant::now();
+    probe.session.close();
+    probe.session.close();
+    let returned = started.elapsed();
+
+    assert!(returned < Duration::from_millis(50), "{returned:?}");
+    assert!(probe.session.is_closed());
+    assert!(!probe.session.write_text("late"));
+    assert!(!probe.session.key(&enter()));
+    assert!(!probe.session.focus(true));
+    assert_eq!(
+        probe.session.paste("late", true).err().map(|error| error.code()),
+        Some("terminal.closed")
+    );
+    assert_eq!(probe.exited(), exited(None, Some(KILL)));
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    probe.assert_nothing_after_exit();
+    assert!(probe.screen().contains("tp-ready"));
+}
+
+#[test]
+fn dropping_the_last_handle_closes_the_session() {
+    let probe = Probe::start(sh("echo tp-up; while :; do sleep 1; done"));
+    let pid = probe.session.pid();
+    let view = probe.view;
+    let clone = probe.session.clone();
+
+    drop(probe.session);
+    assert!(!clone.is_closed());
+    let started = Instant::now();
+    drop(clone);
+
+    assert!(started.elapsed() < Duration::from_millis(50));
+    let deadline = Instant::now() + WAIT;
+    let pid = rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap();
+    while rustix::process::test_kill_process(pid).is_ok() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(rustix::process::test_kill_process(pid).is_err());
+    drop(view);
+}
+
+#[test]
+fn the_credential_folder_goes_when_the_program_exits() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = CredentialRoot::acquire(&temp.path().join("credentials")).unwrap();
+    let dir = root.session_dir().unwrap();
+    let file = dir.write("probe", b"x").unwrap();
+    let folder = dir.path().to_owned();
+    let script = "test -f \"$1\" && echo tp-present";
+    let command = program("/bin/sh", &["-c", script, "sh", file.to_str().unwrap()], Some(dir));
+    let mut probe = Probe::start(SessionConfig::new(command, SIZE));
+
+    assert!(probe.shows("tp-present"), "{}", probe.screen());
+    assert_eq!(probe.exited(), exited(Some(0), None));
+    assert!(!folder.exists());
+}
+
+#[test]
+fn a_cli_plan_writes_its_files_and_sets_its_environment() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = CredentialRoot::acquire(&temp.path().join("credentials")).unwrap();
+    let dir = root.session_dir().unwrap();
+    let folder = dir.path().to_owned();
+    let plan = CliPlan {
+        program: Program::absolute("/bin/sh").unwrap(),
+        args: vec![
+            "-c".into(),
+            "cat \"$TP_CRED\"; printf ':%s:\\n' \"${HOME-gone}\"".into(),
+        ],
+        env_remove: vec!["HOME"],
+        env: vec![CliEnvVar {
+            name: "TP_CRED",
+            value: CliEnvValue::Plain(folder.join("pgpass").into_os_string()),
+        }],
+        files: vec![CredentialFile {
+            name: "pgpass",
+            contents: Zeroizing::new(b"tp-secret-line".to_vec()),
+        }],
+    };
+    let mut config = SessionConfig::new(SessionCommand::LoginShell, SIZE);
+
+    config.apply_cli(&plan, dir).unwrap();
+    let mut probe = Probe::start(config);
+
+    assert!(probe.shows("tp-secret-line:gone:"), "{}", probe.screen());
+    assert_eq!(probe.exited(), exited(Some(0), None));
+    assert!(!folder.exists());
+}
+
+#[test]
+fn a_burst_wakes_the_owner_once_until_it_drains() {
+    let script = "i=0; while [ $i -lt 200 ]; do printf 'line %s\\007\\n' $i; i=$((i+1)); done; \
+                  read x; printf 'tp-again\\007\\n'; read y";
+    let mut probe = Probe::start(sh(script));
+    let bells = |events: &[SessionEvent]| events.iter().filter(|event| **event == SessionEvent::Bell).count();
+    // Watched without draining, since a drain is what lets the next wake through.
+    let deadline = Instant::now() + WAIT;
+    while bells(&probe.session.inner().events.queued()) < 200 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    assert_eq!(probe.wakes(), 1);
+    let burst = probe.session.drain_events();
+    assert_eq!(bells(&burst), 200);
+    assert_eq!(burst.iter().filter(|event| **event == SessionEvent::Redraw).count(), 1);
+    assert!(probe.screen().contains("line 199"), "{}", probe.screen());
+
+    assert!(probe.session.write_text("\n"));
+    assert!(probe.shows("tp-again"), "{}", probe.screen());
+    // The screen can show the text a moment before the reader queues the bell that came with it.
+    assert!(probe.receives(&SessionEvent::Bell), "{:?}", probe.events);
+    assert!(probe.wakes() >= 2);
+}
+
+#[test]
+fn a_terminal_has_one_view_until_it_drops() {
+    let session = Session::spawn(sh("exit 0"), noop()).unwrap();
+    let view = session.open_view().unwrap();
+
+    assert_eq!(
+        session.open_view().err().map(|error| error.code()),
+        Some("terminal.view_in_use")
+    );
+    drop(view);
+    assert!(session.open_view().is_ok());
+}
+
+#[test]
+fn a_paste_is_refused_when_unsafe_or_too_large_and_sent_once_confirmed() {
+    let mut probe = Probe::start(sh("read line; printf 'pasted:%s:end\\n' \"$line\""));
+    let huge = "x".repeat(PASTE_LIMIT + 1);
+
+    let code = |result: Result<(), SessionError>| result.err().map(|error| error.code());
+    assert_eq!(
+        code(probe.session.paste("echo hi\n", false)),
+        Some("terminal.paste_unsafe")
+    );
+    assert_eq!(code(probe.session.paste(&huge, true)), Some("terminal.paste_too_large"));
+    probe.session.paste("tp-paste\n", true).unwrap();
+
+    assert!(probe.shows("pasted:tp-paste:end"), "{}", probe.screen());
+}
+
+#[test]
+fn a_long_paste_reaches_the_program_whole() {
+    let mut probe = Probe::start(sh(
+        "stty -icanon -echo; echo tp-raw; head -c 200000 | wc -c | tr -d ' '",
+    ));
+    let body = "y".repeat(200_000);
+    // A cooked terminal holds one line of at most 1024 bytes on macOS, so the paste waits for raw input.
+    assert!(probe.shows("tp-raw"), "{}", probe.screen());
+
+    probe.session.paste(&body, false).unwrap();
+
+    assert!(probe.shows("200000"), "{}", probe.screen());
+    assert_eq!(probe.exited(), exited(Some(0), None));
+}
+
+#[test]
+fn the_terminal_variables_and_working_folder_reach_the_program() {
+    let temp = tempfile::tempdir().unwrap();
+    let script = "printf 'term=%s|%s|%s|%s|%s|\\n' \"$TERM\" \"$COLORTERM\" \"$TERM_PROGRAM\" \
+                  \"$TERM_PROGRAM_VERSION\" \"$TP_SET\"; printf 'cwd=%s|\\n' \"$(pwd -P)\"";
+    let mut config = sh(script);
+    config.cwd = Some(temp.path().to_owned());
+    config.app_version = "9.8.7".into();
+    config.env = vec![("TP_SET".into(), "yes".into())];
+    let mut probe = Probe::start(config);
+
+    assert!(
+        probe.shows("term=xterm-256color|truecolor|TablePro|9.8.7|yes|"),
+        "{}",
+        probe.screen()
+    );
+    let real = temp.path().canonicalize().unwrap();
+    assert!(probe.shows(&format!("cwd={}|", real.display())), "{}", probe.screen());
+}
+
+#[test]
+fn the_working_folder_defaults_to_home() {
+    let home = std::env::home_dir().unwrap().canonicalize().unwrap();
+    let mut probe = Probe::start(sh("printf 'cwd=%s|\\n' \"$(pwd -P)\""));
+
+    assert!(probe.shows(&format!("cwd={}|", home.display())), "{}", probe.screen());
+}
+
+#[test]
+fn the_login_shell_starts_with_the_terminal_variables() {
+    let mut probe = Probe::start(SessionConfig::new(SessionCommand::LoginShell, SIZE));
+
+    assert!(probe.session.write_text("printf 'tp-%s-ok\\n' \"$TERM\""));
+    assert!(probe.session.key(&enter()));
+    assert!(probe.shows("tp-xterm-256color-ok"), "{}", probe.screen());
+    assert!(probe.session.write_text("exit 4"));
+    assert!(probe.session.key(&enter()));
+
+    assert_eq!(probe.exited_within(WAIT * 2), exited(Some(4), None));
+    assert_eq!(probe.session.exit_status().and_then(|exit| exit.code), Some(4));
+}
+
+#[test]
+fn the_view_announces_new_output_once() {
+    let mut probe = Probe::start(sh("printf 'tp-one\\ntp-two\\n'; read x"));
+
+    assert!(probe.shows("tp-two"), "{}", probe.screen());
+    let spoken = probe.view.announcement().unwrap_or_default();
+    assert!(spoken.ends_with("tp-one\ntp-two"), "{spoken:?}");
+    probe.screen();
+    assert_eq!(probe.view.announcement(), None);
+}
+
+#[test]
+fn a_synchronized_update_that_never_ends_shows_once_the_limit_passes() {
+    let started = Instant::now();
+    let mut probe = Probe::start(sh("printf '\\033[?2026htp-held\\n'; read x"));
+
+    // Without the timer's Redraw nothing would wake the owner until the probe's own deadline.
+    assert!(probe.shows("tp-held"), "{}", probe.screen());
+    let shown = started.elapsed();
+
+    assert!(shown >= crate::vt::HOLD_LIMIT, "{shown:?}");
+    assert!(shown < WAIT / 2, "{shown:?}");
+}
+
+#[test]
+fn a_hold_left_by_a_program_that_exited_is_released_before_exited() {
+    let mut probe = Probe::start(sh("printf '\\033[?2026htp-gone\\n'"));
+
+    assert_eq!(probe.exited(), exited(Some(0), None));
+    assert!(probe.screen().contains("tp-gone"), "{}", probe.screen());
+}
+
+#[test]
+fn an_old_hold_ending_late_does_not_cancel_a_new_one() {
+    let probe = Probe::start(sh("read x"));
+    let inner = probe.session.inner();
+
+    // A fetch ends an expired hold and stops before acting on what it took.
+    let stale = {
+        let mut screen = inner.screen();
+        screen.terminal.write(b"\x1b[?2026h");
+        inner.take_effects(&mut screen);
+        assert!(screen.terminal.release_render_hold());
+        inner.take_effects(&mut screen)
+    };
+    // Meanwhile the program starts another.
+    let fresh = {
+        let mut screen = inner.screen();
+        screen.terminal.write(b"\x1b[?2026h");
+        inner.take_effects(&mut screen)
+    };
+    // The reader acts on the new hold first, then the paused fetch acts on the old one's end.
+    inner.apply(fresh, true);
+    inner.apply(stale, false);
+
+    assert!(inner.holds.pending(), "the new hold lost its timer");
+}
+
+#[test]
+fn a_prompt_the_user_answers_is_not_read_but_the_reply_is() {
+    let mut probe = Probe::start(sh("printf 'tp-ask: '; read x; printf 'tp-answer\\n'; read y"));
+    assert!(probe.shows("tp-ask:"), "{}", probe.screen());
+    assert_eq!(probe.view.announcement(), None);
+
+    assert!(probe.session.write_text("secret"));
+    assert!(probe.session.key(&enter()));
+
+    assert!(probe.shows("tp-answer"), "{}", probe.screen());
+    assert_eq!(probe.view.announcement().as_deref(), Some("tp-answer"));
+}
+
+#[test]
+fn a_result_seen_before_its_line_end_is_read_once_the_line_ends() {
+    let temp = tempfile::tempdir().unwrap();
+    let go = temp.path().join("go");
+    let script = "printf 'tp-result'; while [ ! -e \"$1\" ]; do sleep 0.02; done; printf '\\ntp-next\\n'; read x";
+    let command = program("/bin/sh", &["-c", script, "sh", go.to_str().unwrap()], None);
+    let mut probe = Probe::start(SessionConfig::new(command, SIZE));
+    assert!(probe.shows("tp-result"), "{}", probe.screen());
+    assert_eq!(probe.view.announcement(), None);
+
+    std::fs::write(&go, b"").unwrap();
+
+    assert!(probe.shows("tp-next"), "{}", probe.screen());
+    assert_eq!(probe.view.announcement().as_deref(), Some("tp-result\ntp-next"));
+}
+
+#[test]
+fn a_paste_that_does_not_fit_the_backlog_is_refused_whole_and_keys_still_go() {
+    let mut probe = Probe::start(sh("stty -icanon -echo; echo tp-deaf; sleep 30"));
+    assert!(probe.shows("tp-deaf"), "{}", probe.screen());
+    let body = "z".repeat(PASTE_LIMIT);
+    let queued = || probe.session.inner().queued.load(std::sync::atomic::Ordering::Acquire);
+
+    probe.session.paste(&body, false).unwrap();
+    probe.session.paste(&body, false).unwrap();
+    let before = queued();
+    let refused = probe.session.paste(&body, false).unwrap_err();
+
+    assert_eq!(refused.code(), "terminal.input_full");
+    assert!(queued() <= before, "{} > {before}", queued());
+    assert!(before <= inner::PASTE_BUDGET);
+    assert!(probe.session.key(&enter()));
+    assert!(probe.session.write_text("typed"));
+    assert!(queued() <= inner::TYPING_BUDGET);
+}

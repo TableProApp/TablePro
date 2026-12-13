@@ -146,6 +146,10 @@ jobs:
       # rust-cache restores DuckDB's unpacked sources as empty folders, which its build script cannot unpack over.
       - name: Drop the emptied DuckDB sources
         run: rm -rf _build/cargo-target/duckdb-sources
+      # The workspace's clippy runs build ghostty-vt-sys, and each links this one build of the library.
+      - uses: ./.github/actions/setup-ghostty-vt
+        with:
+          target: x86_64-unknown-linux-gnu
       - name: Generate the en_US.UTF-8 locale
         # glibc loads no catalogue under C or C.UTF-8, so the i18n
         # catalogue test needs a real locale on the machine.
@@ -241,6 +245,9 @@ jobs:
           path: linux/_build/meson-logs/testlog.txt
           if-no-files-found: ignore
           retention-days: 7
+      # The package builds have no Zig yet, so meson test leaves these two out (crates/app/meson.build).
+      - name: Terminal tests
+        run: meson devenv -C _build cargo test --locked -p ghostty-vt-sys -p tablepro-terminal
       - name: Secret Service tests
         run: |
           dbus-run-session -- bash -c "gnome-keyring-daemon --components=secrets --daemonize --unlock <<< ci \
@@ -279,6 +286,10 @@ jobs:
           apt-get install -y --no-install-recommends ca-certificates
           apt-get build-dep -y --no-install-recommends -P nocheck ./build-aux
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-ghostty-vt
+        with:
+          target: x86_64-unknown-linux-gnu
+          cargo: cargo-${{ steps.toolchain.outputs.version }}
       - name: Check with and without default features
         env:
           RUST_VERSION: ${{ steps.toolchain.outputs.version }}
