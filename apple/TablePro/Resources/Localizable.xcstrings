@@ -41576,14 +41576,14 @@
     "Ask your administrator to renew it. TablePro Sync stops taking changes once the grace period ends." : {
 
     },
-    "Ask your DBA to confirm the user has an 11G or 12C password verifier (SELECT password_versions FROM dba_users WHERE username = '<USER>')." : {
+    "Ask your DBA to confirm the user has a 10G, 11G or 12C password verifier (SELECT password_versions FROM dba_users WHERE username = '<USER>')." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Demandez à votre DBA de confirmer que l’utilisateur dispose d’un vérificateur de mot de passe 11G ou 12C (SELECT password_versions FROM dba_users WHERE username = '<USER>')."
+            "value" : "Demandez à votre DBA de confirmer que l’utilisateur dispose d’un vérificateur de mot de passe 10G, 11G ou 12C (SELECT password_versions FROM dba_users WHERE username = '<USER>')."
           }
         }
       }
@@ -290434,14 +290434,14 @@
         }
       }
     },
-    "Upgrade the database to 11.2 or later, or connect with a client that bundles Oracle's OCI client such as SQL Developer or DataGrip." : {
+    "Upgrade the database to 11.1 or later." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mettez à niveau la base de données vers la version 11.2 ou ultérieure, ou connectez-vous avec un client qui intègre le client OCI d’Oracle, comme SQL Developer ou DataGrip."
+            "value" : "Mettez à niveau la base de données vers la version 11.1 ou ultérieure."
           }
         }
       }
