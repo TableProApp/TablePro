@@ -150,6 +150,7 @@ impl PtyError {
     }
 }
 
+// The terminal hangs up once both the reader and the writer are gone.
 pub struct PtyChild {
     pub reader: PtyReader,
     pub writer: PtyWriter,

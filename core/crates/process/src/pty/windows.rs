@@ -59,9 +59,16 @@ struct Api {
     release: Option<ReleaseFn>,
 }
 
-pub(super) struct Reader(File);
+// The console ends once either of its pipes breaks, so each end stays open until both the reader and the writer are
+// gone, as a Unix master does.
+struct Ends {
+    input: File,
+    output: File,
+}
 
-pub(super) struct Writer(File);
+pub(super) struct Reader(Arc<Ends>);
+
+pub(super) struct Writer(Arc<Ends>);
 
 pub(super) struct Control {
     pid: u32,
@@ -127,9 +134,13 @@ pub(super) fn spawn(command: PtyCommand, size: PtySize) -> Result<(Reader, Write
         shared.close_console();
         return Err(PtyError::io(&error));
     }
+    let ends = Arc::new(Ends {
+        input: File::from(input_write),
+        output,
+    });
     Ok((
-        Reader(output),
-        Writer(File::from(input_write)),
+        Reader(Arc::clone(&ends)),
+        Writer(ends),
         Control {
             pid: started.pid,
             shared,
@@ -554,7 +565,7 @@ impl Shared {
 
 impl Reader {
     pub(super) fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        match self.0.read(buf) {
+        match (&self.0.output).read(buf) {
             Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(0),
             read => read,
         }
@@ -563,7 +574,7 @@ impl Reader {
 
 impl Writer {
     pub(super) fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.write(buf)
+        (&self.0.input).write(buf)
     }
 }
 
@@ -675,9 +686,15 @@ mod tests {
             pixel_width: 0,
             pixel_height: 0,
         };
-        let Ok(PtyChild { control, .. }) = spawn(command, size) else {
+        let Ok(PtyChild {
+            mut reader,
+            writer,
+            control,
+        }) = spawn(command, size)
+        else {
             panic!("cmd.exe did not start");
         };
+        let drained = thread::spawn(move || io::copy(&mut reader, &mut io::sink()));
         let job = &control.0.shared.job;
         assert_eq!(control.wait_exit(WAIT).and_then(|exit| exit.code), Some(0));
         assert!(active_processes(job) > 0, "ping outlives cmd.exe");
@@ -689,6 +706,8 @@ mod tests {
             "{} left in the job",
             active_processes(job)
         );
+        drop(writer);
+        let _ = drained.join();
     }
 
     #[test]

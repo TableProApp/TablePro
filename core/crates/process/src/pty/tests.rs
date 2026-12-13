@@ -286,9 +286,24 @@ mod unix {
     }
 
     #[test]
+    fn the_shell_outlives_the_reader_or_the_writer_dropped_alone() {
+        let (_output, writer, without_writer) = spawned(sh(&["-c", "sleep 1; exit 5"]));
+        drop(writer);
+        let PtyChild {
+            reader,
+            writer: _writer,
+            control: without_reader,
+        } = spawn(sh(&["-c", "sleep 1; exit 5"]), SIZE).expect("the shell");
+        drop(reader);
+
+        assert_eq!(without_writer.wait_exit(WAIT).and_then(|exit| exit.code), Some(5));
+        assert_eq!(without_reader.wait_exit(WAIT).and_then(|exit| exit.code), Some(5));
+    }
+
+    #[test]
     fn the_exit_code_and_the_killing_signal_are_reported() {
-        let (_, _, exited) = spawned(sh(&["-c", "exit 7"]));
-        let (_, _, killed) = spawned(sh(&["-c", "kill -9 $$"]));
+        let (_exited_output, _exited_writer, exited) = spawned(sh(&["-c", "exit 7"]));
+        let (_killed_output, _killed_writer, killed) = spawned(sh(&["-c", "kill -9 $$"]));
 
         assert_eq!(
             exited.wait_exit(WAIT),
@@ -492,8 +507,24 @@ mod windows {
     }
 
     #[test]
+    fn the_shell_outlives_the_reader_or_the_writer_dropped_alone() {
+        let wait_then_exit = ["/c", "ping -n 2 127.0.0.1 >nul & exit 5"];
+        let (_output, writer, without_writer) = spawned(cmd(&wait_then_exit));
+        drop(writer);
+        let PtyChild {
+            reader,
+            writer: _writer,
+            control: without_reader,
+        } = spawn(cmd(&wait_then_exit), SIZE).expect("the shell");
+        drop(reader);
+
+        assert_eq!(without_writer.wait_exit(WAIT).and_then(|exit| exit.code), Some(5));
+        assert_eq!(without_reader.wait_exit(WAIT).and_then(|exit| exit.code), Some(5));
+    }
+
+    #[test]
     fn the_exit_code_is_reported() {
-        let (_, _, control) = spawned(cmd(&["/c", "exit 7"]));
+        let (_output, _writer, control) = spawned(cmd(&["/c", "exit 7"]));
 
         assert_eq!(
             control.wait_exit(WAIT),
