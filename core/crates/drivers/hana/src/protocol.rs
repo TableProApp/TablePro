@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 use tablepro_core::column::{ColumnType, ResultColumn};
 use tablepro_core::value::Value;
 use tablepro_core::{DriverError, QueryResult};
+use tablepro_process::{Inherit, Program, ProgramError, tokio_command};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio_util::sync::CancellationToken;
 
 const PROTOCOL_VERSION: u64 = 2;
@@ -139,8 +140,8 @@ pub(crate) fn cell(value: serde_json::Value) -> Value {
 
 impl HanaClient {
     pub async fn connect(config: ConnectConfig) -> Result<Self, DriverError> {
-        let helper = helper_path()?;
-        let mut child = Command::new(helper)
+        let helper = Program::absolute(helper_path()?).map_err(launch_error)?;
+        let mut child = tokio_command(&helper, Inherit::All)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -340,6 +341,9 @@ fn helper_path() -> Result<PathBuf, DriverError> {
 }
 fn io_error(error: std::io::Error) -> DriverError {
     DriverError::Protocol(format!("HANA helper I/O: {error}"))
+}
+fn launch_error(error: ProgramError) -> DriverError {
+    DriverError::Protocol(format!("HANA helper launch: {error}"))
 }
 fn json_error(error: serde_json::Error) -> DriverError {
     DriverError::Protocol(format!("HANA helper JSON: {error}"))

@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use tablepro_core::{SshDestinationPart, SshDestinationProblem, SshFailure};
-use tokio::process::Command;
 
 use crate::route::{lookup, trace_route};
+use crate::services::command;
 use crate::{ForgetHostKeyError, SshConfig, SshServices};
 
 pub async fn forget_host_key(services: &SshServices, config: &SshConfig, known_hosts: &Path) -> Result<(), SshFailure> {
@@ -133,7 +133,8 @@ fn user_known_hosts_files(ssh_g_output: &str) -> Vec<PathBuf> {
 }
 
 async fn run(program: &Path, args: &[OsString]) -> Result<String, SshFailure> {
-    let output = Command::new(program)
+    let mut launch = command(program).await.map_err(|error| spawn_failure(program, &error))?;
+    let output = launch
         .args(args)
         .stdin(Stdio::null())
         .output()

@@ -5,6 +5,7 @@
 //! A panic hook is process-wide and the crash ends the process, so each
 //! case runs in a child of its own.
 
+#![allow(clippy::disallowed_methods, reason = "a test runs the app in a child process")]
 #![expect(
     clippy::print_stderr,
     reason = "a harness-free test binary reports its own failures on stderr"

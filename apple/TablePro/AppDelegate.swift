@@ -90,6 +90,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         )
         DatabaseManager.shared.startObservingSystemEvents()
         DatabaseManager.shared.tabStatePersister = SessionTabStatePersister()
+        ShellEnvironmentService.shared.start()
 
         // Not deferred: a launching notification's action arrives as soon as this returns, and these services own its categories.
         UNUserNotificationCenter.current().delegate = self

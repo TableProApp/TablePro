@@ -50,6 +50,7 @@ tablepro-foreign-import.workspace = true
 tablepro-keys.workspace = true
 tablepro-mcp.workspace = true
 tablepro-net.workspace = true
+tablepro-process.workspace = true
 tablepro-session = { workspace = true, features = ["in-process-ssh"] }
 tablepro-ssh = { workspace = true, features = ["in-process"] }
 tablepro-records.workspace = true

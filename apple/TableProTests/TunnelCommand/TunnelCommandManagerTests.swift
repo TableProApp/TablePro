@@ -189,6 +189,21 @@ final class SSMTargetResolverStub: @unchecked Sendable {
     }
 }
 
+// A miss refreshes the login shell, so the PATH after the lookup is not the one before it.
+private struct RefreshingLookup: ToolEnvironmentProviding {
+    static let refreshedPath = "/opt/refreshed/bin:/usr/bin:/bin"
+    let shell = ChangingToolEnvironment(path: "/usr/bin:/bin")
+
+    func environment() async -> ToolEnvironment {
+        await shell.environment()
+    }
+
+    func locate(_ names: [String], family: ToolFamily, overridePath: String?) async -> ToolLocation {
+        shell.path = Self.refreshedPath
+        return .found(path: "/opt/refreshed/bin/\(names.first ?? "")", source: .shellPath)
+    }
+}
+
 @Suite("Tunnel command manager", .serialized)
 struct TunnelCommandManagerTests {
     private func customConfig(command: String = "/bin/echo --listen {port}") -> TunnelCommandConfiguration {
@@ -206,14 +221,20 @@ struct TunnelCommandManagerTests {
         )
     }
 
-    private static func toolLookup(_ name: String) -> String? {
-        "/usr/local/bin/\(name)"
+    private static let shellPath = "/opt/shell/bin:/usr/bin:/bin"
+
+    private static let tools = ToolEnvironmentStub(path: shellPath) { names, _, _ in
+        .found(path: "/usr/local/bin/\(names.first ?? "")", source: .shellPath)
+    }
+
+    private static let noTools = ToolEnvironmentStub(path: shellPath) { _, _, _ in
+        .notFound(searched: ["/opt/shell/bin", "/usr/bin", "/bin"])
     }
 
     @Test("createTunnel returns the port the command was told to listen on")
     func readinessSucceeds() async throws {
         let fake = FakeTunnelCommandRunner(behavior: .ready)
-        let manager = TunnelCommandManager(runnerFactory: { fake })
+        let manager = TunnelCommandManager(runnerFactory: { fake }, tools: Self.tools)
         let id = UUID()
 
         let port = try await manager.createTunnel(
@@ -231,24 +252,54 @@ struct TunnelCommandManagerTests {
         #expect(!(await manager.hasTunnel(connectionId: id)))
     }
 
-    @Test("the command is launched with the tool paths on PATH")
-    func launchesWithAugmentedPath() async throws {
+    @Test("the command is launched with the login shell's PATH")
+    func launchesWithShellPath() async throws {
         let fake = FakeTunnelCommandRunner(behavior: .ready)
-        let manager = TunnelCommandManager(runnerFactory: { fake })
+        let manager = TunnelCommandManager(runnerFactory: { fake }, tools: Self.tools)
         _ = try await manager.createTunnel(
             connectionId: UUID(), config: customConfig(), remoteHost: "h", remotePort: 1
         )
-        let path = fake.startedEnvironment["PATH"] ?? ""
-        for toolPath in ProcessEnvironment.toolSearchPaths {
-            #expect(path.contains(toolPath))
+        #expect(fake.startedEnvironment["PATH"] == Self.shellPath)
+        await manager.closeAllTunnels()
+    }
+
+    @Test("a close while the login shell is still being read never starts the command")
+    func closeDuringEnvironmentReadNeverStarts() async throws {
+        let fake = FakeTunnelCommandRunner(behavior: .ready)
+        let tools = PendingToolEnvironment(path: Self.shellPath)
+        let manager = TunnelCommandManager(runnerFactory: { fake }, tools: tools)
+        let id = UUID()
+        let config = customConfig()
+        let creating = Task {
+            try await manager.createTunnel(connectionId: id, config: config, remoteHost: "h", remotePort: 1)
         }
+        await tools.gate.arrived(1)
+
+        try await manager.closeTunnel(connectionId: id)
+        await tools.gate.open()
+
+        await #expect(throws: CancellationError.self) { try await creating.value }
+        #expect(fake.startCallCount == 0)
+        #expect(!(await manager.hasTunnel(connectionId: id)))
+    }
+
+    @Test("the command gets the PATH its lookup searched, even one the lookup refreshed")
+    func childPathIsTheLookupsPath() async throws {
+        let fake = FakeTunnelCommandRunner(behavior: .ready)
+        let tools = RefreshingLookup()
+        let manager = TunnelCommandManager(runnerFactory: { fake }, tools: tools)
+        _ = try await manager.createTunnel(
+            connectionId: UUID(), config: customConfig(command: "forward --listen {port}"), remoteHost: "h", remotePort: 1
+        )
+        #expect(fake.startedBinaryPath == "/opt/refreshed/bin/forward")
+        #expect(fake.startedEnvironment["PATH"] == RefreshingLookup.refreshedPath)
         await manager.closeAllTunnels()
     }
 
     @Test("a custom command may name a shell, since the user wrote it")
     func customCommandMayNameAShell() async throws {
         let fake = FakeTunnelCommandRunner(behavior: .ready)
-        let manager = TunnelCommandManager(runnerFactory: { fake })
+        let manager = TunnelCommandManager(runnerFactory: { fake }, tools: Self.tools)
         let id = UUID()
 
         let port = try await manager.createTunnel(
@@ -266,7 +317,7 @@ struct TunnelCommandManagerTests {
     @Test("an imported host that is not a DNS name or IP address never reaches a command that uses {host}")
     func unsafeHostNeverStarts() async {
         let fake = FakeTunnelCommandRunner(behavior: .ready)
-        let manager = TunnelCommandManager(runnerFactory: { fake })
+        let manager = TunnelCommandManager(runnerFactory: { fake }, tools: Self.tools)
 
         await #expect(throws: TunnelCommandRefusal.hostNotAllowed("a;id")) {
             _ = try await manager.createTunnel(
@@ -282,7 +333,7 @@ struct TunnelCommandManagerTests {
     @Test("a command that exits during startup fails with its stderr")
     func startupFailureCarriesStderr() async {
         let fake = FakeTunnelCommandRunner(behavior: .exitsDuringStartup("error: pods \"pg\" not found"))
-        let manager = TunnelCommandManager(runnerFactory: { fake })
+        let manager = TunnelCommandManager(runnerFactory: { fake }, tools: Self.tools)
 
         await #expect(throws: TunnelCommandError.self) {
             _ = try await manager.createTunnel(
@@ -294,7 +345,7 @@ struct TunnelCommandManagerTests {
     @Test("a missing executable path is reported before anything starts")
     func missingExecutablePath() async {
         let fake = FakeTunnelCommandRunner(behavior: .ready)
-        let manager = TunnelCommandManager(runnerFactory: { fake })
+        let manager = TunnelCommandManager(runnerFactory: { fake }, tools: Self.tools)
 
         await #expect(throws: TunnelCommandError.executableNotFound("/nonexistent/forward")) {
             _ = try await manager.createTunnel(
@@ -310,7 +361,7 @@ struct TunnelCommandManagerTests {
     @Test("a bare tool name that is not on PATH is reported by name")
     func missingToolOnPath() async {
         let fake = FakeTunnelCommandRunner(behavior: .ready)
-        let manager = TunnelCommandManager(runnerFactory: { fake }, executableLookup: { _ in nil })
+        let manager = TunnelCommandManager(runnerFactory: { fake }, tools: Self.noTools)
 
         await #expect(throws: TunnelCommandError.executableNotFound("kubectl")) {
             _ = try await manager.createTunnel(
@@ -323,10 +374,20 @@ struct TunnelCommandManagerTests {
         #expect(fake.startCallCount == 0)
     }
 
+    @Test("a missing tool's advice points at the login shell's PATH, and a missing path at the path")
+    func missingToolAdvice() {
+        let advice = String(localized: "Give its full path in the connection, or put its folder on your login shell's PATH.")
+        #expect(TunnelCommandError.executableNotFound("kubectl").recoverySuggestion?.hasSuffix(advice) == true)
+        #expect(
+            TunnelCommandError.executableNotFound("/opt/tools/kubectl").recoverySuggestion
+                == String(localized: "Check the path in the connection.")
+        )
+    }
+
     @Test("a command missing the local port placeholder never starts")
     func missingPlaceholderNeverStarts() async {
         let fake = FakeTunnelCommandRunner(behavior: .ready)
-        let manager = TunnelCommandManager(runnerFactory: { fake })
+        let manager = TunnelCommandManager(runnerFactory: { fake }, tools: Self.tools)
 
         await #expect(throws: TunnelCommandError.missingLocalPortPlaceholder) {
             _ = try await manager.createTunnel(
@@ -339,13 +400,11 @@ struct TunnelCommandManagerTests {
         #expect(fake.startCallCount == 0)
     }
 
-    /// A cancelled connect has to take the process with it. The tunnel is not registered yet at
-    /// that point, so nothing else would ever close it and it would hold its port until the next
-    /// launch swept it.
+    // The tunnel is not registered yet, so nothing else would close it and it would hold its port until the next sweep.
     @Test("cancelling the connect stops the command it started")
     func cancellationStopsTheCommand() async throws {
         let fake = FakeTunnelCommandRunner(behavior: .neverReady)
-        let manager = TunnelCommandManager(runnerFactory: { fake })
+        let manager = TunnelCommandManager(runnerFactory: { fake }, tools: Self.tools)
 
         let task = Task {
             try await manager.createTunnel(
@@ -374,7 +433,7 @@ struct TunnelCommandManagerTests {
     @Test("connect deadline stops the command before registration")
     func deadlineStopsTheCommand() async throws {
         let fake = FakeTunnelCommandRunner(behavior: .neverReady)
-        let manager = TunnelCommandManager(runnerFactory: { fake })
+        let manager = TunnelCommandManager(runnerFactory: { fake }, tools: Self.tools)
         let id = UUID()
         let creation = Task {
             let deadline = ConnectionDeadline(
@@ -410,7 +469,7 @@ struct TunnelCommandManagerTests {
     @Test("a command that never opens its port reports what it printed when the deadline passes")
     func deadlineCarriesTheStderrTail() async throws {
         let fake = FakeTunnelCommandRunner(behavior: .printsAndStalls("TargetNotConnected: i-0123 is not connected."))
-        let manager = TunnelCommandManager(runnerFactory: { fake })
+        let manager = TunnelCommandManager(runnerFactory: { fake }, tools: Self.tools)
         let creation = Task {
             try await manager.createTunnel(
                 connectionId: UUID(),
@@ -438,13 +497,38 @@ struct TunnelCommandManagerTests {
         #expect(fake.stopCallCount >= 1)
     }
 
+    @Test("a close while the login shell is read never runs the SSM tag lookup")
+    func closeDuringEnvironmentReadNeverLooksUpTag() async throws {
+        let fake = FakeTunnelCommandRunner(behavior: .ready)
+        let resolver = SSMTargetResolverStub(.success("i-0123456789abcdef0"))
+        let tools = PendingToolEnvironment(answer: Self.tools)
+        let manager = TunnelCommandManager(
+            runnerFactory: { fake },
+            tools: tools,
+            targetResolver: { lookup, _, _ in try resolver.resolve(lookup) }
+        )
+        let id = UUID()
+        let config = tagConfig()
+        let creating = Task {
+            try await manager.createTunnel(connectionId: id, config: config, remoteHost: "db.internal", remotePort: 5_432)
+        }
+
+        await tools.gate.arrived(1)
+        try await manager.closeTunnel(connectionId: id)
+        await tools.gate.open()
+
+        await #expect(throws: CancellationError.self) { try await creating.value }
+        #expect(resolver.lookups.isEmpty)
+        #expect(fake.startCallCount == 0)
+    }
+
     @Test("a tag target is looked up once and its instance survives a port retry")
     func tagTargetResolvedOnceAcrossPortRetries() async throws {
         let queue = FakeTunnelCommandRunnerQueue([.exitsDuringStartup("bind: address already in use"), .ready])
         let resolver = SSMTargetResolverStub(.success("i-0123456789abcdef0"))
         let manager = TunnelCommandManager(
             runnerFactory: { queue.next() },
-            executableLookup: Self.toolLookup,
+            tools: Self.tools,
             targetResolver: { lookup, _, _ in try resolver.resolve(lookup) }
         )
 
@@ -467,9 +551,7 @@ struct TunnelCommandManagerTests {
         #expect(lookup.tagValue == "db-bastion")
         #expect(lookup.region == "eu-west-1")
         #expect(lookup.command.environment["AWS_PAGER"] == "")
-        for toolPath in ProcessEnvironment.toolSearchPaths {
-            #expect((lookup.command.environment["PATH"] ?? "").contains(toolPath))
-        }
+        #expect(lookup.command.environment["PATH"] == Self.shellPath)
 
         let runners = queue.runners
         #expect(runners.count == 2)
@@ -477,6 +559,7 @@ struct TunnelCommandManagerTests {
             #expect(runner.startedBinaryPath == "/usr/local/bin/aws")
             #expect(runner.startedArguments.contains("--target=i-0123456789abcdef0"))
             #expect(runner.startedArguments.contains("start-session"))
+            #expect(runner.startedEnvironment["PATH"] == Self.shellPath)
         }
         await manager.closeAllTunnels()
     }
@@ -487,7 +570,7 @@ struct TunnelCommandManagerTests {
         let resolver = SSMTargetResolverStub(.success("i-ffffffffffffffff0"))
         let manager = TunnelCommandManager(
             runnerFactory: { fake },
-            executableLookup: Self.toolLookup,
+            tools: Self.tools,
             targetResolver: { lookup, _, _ in try resolver.resolve(lookup) }
         )
 
@@ -510,7 +593,7 @@ struct TunnelCommandManagerTests {
         let resolver = SSMTargetResolverStub(.failure(notFound))
         let manager = TunnelCommandManager(
             runnerFactory: { fake },
-            executableLookup: Self.toolLookup,
+            tools: Self.tools,
             targetResolver: { lookup, _, _ in try resolver.resolve(lookup) }
         )
 
@@ -527,7 +610,7 @@ struct TunnelCommandManagerTests {
         let resolver = SSMTargetResolverStub(.success("i-0123456789abcdef0"))
         let manager = TunnelCommandManager(
             runnerFactory: { FakeTunnelCommandRunner(behavior: .ready) },
-            executableLookup: { _ in nil },
+            tools: Self.noTools,
             targetResolver: { lookup, _, _ in try resolver.resolve(lookup) }
         )
 
@@ -545,7 +628,7 @@ struct TunnelCommandManagerTests {
         let gate = AsyncGate()
         let manager = TunnelCommandManager(
             runnerFactory: { fake },
-            executableLookup: Self.toolLookup,
+            tools: Self.tools,
             targetResolver: { _, _, _ in
                 await gate.wait()
                 return "i-0123456789abcdef0"
@@ -578,7 +661,7 @@ struct TunnelCommandManagerTests {
     @Test("terminateAllProcessesSync stops the running command")
     func terminateAllStops() async throws {
         let fake = FakeTunnelCommandRunner(behavior: .ready)
-        let manager = TunnelCommandManager(runnerFactory: { fake })
+        let manager = TunnelCommandManager(runnerFactory: { fake }, tools: Self.tools)
         _ = try await manager.createTunnel(
             connectionId: UUID(), config: customConfig(), remoteHost: "h", remotePort: 1
         )
@@ -597,7 +680,7 @@ struct TunnelCommandManagerTests {
             try? JSONEncoder().encode(records), forKey: "tunnelCommandStalePids"
         )
 
-        let manager = TunnelCommandManager(runnerFactory: { FakeTunnelCommandRunner(behavior: .ready) })
+        let manager = TunnelCommandManager(runnerFactory: { FakeTunnelCommandRunner(behavior: .ready) }, tools: Self.tools)
         await manager.sweepStalePidsIfNeeded()
 
         #expect(AppStorageEnvironment.shared.defaults.data(forKey: "tunnelCommandStalePids") == nil)

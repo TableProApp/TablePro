@@ -75,6 +75,7 @@ tablepro-foreign-import.workspace = true
 tablepro-mcp.workspace = true
 tablepro-net.workspace = true
 tablepro-linux-platform.workspace = true
+tablepro-process.workspace = true
 tablepro-session.workspace = true
 tablepro-ssh.workspace = true
 tablepro-storage.workspace = true

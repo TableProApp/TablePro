@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_methods, reason = "a test makes its FIFO with mkfifo")]
+
 use std::error::Error;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};

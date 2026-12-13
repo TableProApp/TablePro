@@ -33,6 +33,7 @@ mod highlight;
 mod history;
 mod history_filter;
 mod host;
+mod host_env;
 mod host_key;
 mod host_result;
 mod host_stores;
@@ -155,6 +156,10 @@ pub use history_filter::{
 pub use host::{
     HostConfig, HostSecretError, HostSecretStore, HostSecrets, ProfileKindTag, SecretDeletionTag, SecretItemTag,
     SecretKindTag,
+};
+pub use host_env::{
+    LocatedTool, ShellEnvironmentState, ToolEnvironmentInfo, ToolFamilyKind, ToolLookup, ToolSource, ToolchainVariable,
+    locate_tool, locate_tools, refresh_tool_environment, tool_environment,
 };
 pub use host_stores::{
     FavouriteDatabaseKey, FavouriteDatabaseRecord, FavouriteDigestsRecord, FavouriteRecordWrite,

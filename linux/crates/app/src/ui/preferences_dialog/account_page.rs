@@ -1201,6 +1201,11 @@ fn dim_label(text: &str) -> gtk4::Label {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::disallowed_methods,
+        reason = "a test runs the account stack's browser step with node"
+    )]
+
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;

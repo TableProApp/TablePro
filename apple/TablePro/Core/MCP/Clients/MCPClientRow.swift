@@ -128,17 +128,18 @@ struct MCPClientScanner: Sendable {
     let catalog: MCPClientCatalog
     let context: MCPClientSetupContext
 
-    func scan() -> [MCPClientRow] {
-        catalog.clients.compactMap(row(for:))
+    func scan() async -> [MCPClientRow] {
+        let executables = await locate(commandNames(of: catalog.clients))
+        return catalog.clients.compactMap { row(for: $0, executables: executables) }
     }
 
-    func row(for client: MCPClientDefinition) -> MCPClientRow? {
+    private func row(for client: MCPClientDefinition, executables: [String: URL]) -> MCPClientRow? {
         guard let spec = client.spec(for: .macos) else { return nil }
         let location = catalog.location(for: client, platform: .macos)
         let configPath = location.map { context.expand($0.path) }
         let fileExists = configPath.map { FileManager.default.fileExists(atPath: $0) } ?? false
         let config = configState(location: location, path: configPath, fileExists: fileExists)
-        let detected = spec.detect.contains(where: isDetected)
+        let detected = spec.detect.contains { isDetected($0, executables: executables) }
         let isInstalled = detected || config.hasEntry || config == .otherScope
         let isWritable = location.map { $0.isWritable && $0.format != .yaml } ?? false
 
@@ -146,7 +147,7 @@ struct MCPClientScanner: Sendable {
         let unsupported = spec.unsupported.map(Self.unsupported)
         let entry = unsupported == nil ? try? renderer.entry(spec) : nil
 
-        let available = unsupported == nil ? availableRoutes(spec, isWritable: isWritable) : []
+        let available = unsupported == nil ? availableRoutes(spec, isWritable: isWritable, executables: executables) : []
         let installRoute = isInstalled ? (available.first ?? .copy) : .copy
         // Update merges into the file and keeps the user's own keys; a client's add command replaces the whole entry.
         let updateRoute = isInstalled
@@ -154,7 +155,7 @@ struct MCPClientScanner: Sendable {
             : .copy
         // A shadowed row's user entry works; Remove would take it out and leave the project's old one in charge.
         let removeRoute = config.hasEntry && !config.isShadowed && unsupported == nil
-            ? removalRoute(spec, isWritable: isWritable, fileExists: fileExists)
+            ? removalRoute(spec, isWritable: isWritable, fileExists: fileExists, executables: executables)
             : nil
 
         return MCPClientRow(
@@ -178,15 +179,39 @@ struct MCPClientScanner: Sendable {
         )
     }
 
-    func executable(named binary: String) -> URL? {
-        context.executable(named: binary, catalogPaths: catalogPaths(forBinary: binary))
+    func executable(named binary: String) async -> URL? {
+        await context.executable(named: binary, catalogPaths: catalogPaths(forBinary: binary))
     }
 
-    func detectedIDs(among ids: Set<String>) -> Set<String> {
-        let found = catalog.clients.filter { client in
-            ids.contains(client.id) && client.spec(for: .macos)?.detect.contains(where: isDetected) == true
+    func detectedIDs(among ids: Set<String>) async -> Set<String> {
+        let clients = catalog.clients.filter { ids.contains($0.id) }
+        let executables = await locate(commandNames(of: clients))
+        let found = clients.filter { client in
+            client.spec(for: .macos)?.detect.contains { isDetected($0, executables: executables) } == true
         }
         return Set(found.map(\.id))
+    }
+
+    // Each command a row detects or runs is looked up once per scan, not once per rule and route.
+    private func commandNames(of clients: [MCPClientDefinition]) -> Set<String> {
+        var names = Set<String>()
+        for spec in clients.compactMap({ $0.spec(for: .macos) }) {
+            for rule in spec.detect {
+                if case .binary(let name, _) = rule { names.insert(name) }
+            }
+            for method in spec.install {
+                if case .cli(let cli) = method { names.insert(cli.binary) }
+            }
+        }
+        return names
+    }
+
+    private func locate(_ names: Set<String>) async -> [String: URL] {
+        var found: [String: URL] = [:]
+        for name in names {
+            found[name] = await executable(named: name)
+        }
+        return found
     }
 
     private func configState(location: MCPConfigLocation?, path: String?, fileExists: Bool) -> MCPClientConfigState {
@@ -206,34 +231,43 @@ struct MCPClientScanner: Sendable {
         return MCPClientConfigState(status, displayPath: context.displayPath)
     }
 
-    private func isDetected(_ rule: MCPClientDetectRule) -> Bool {
+    private func isDetected(_ rule: MCPClientDetectRule, executables: [String: URL]) -> Bool {
         switch rule {
         case .bundleID(let identifier):
             context.workspace.applicationURL(forBundleIdentifier: identifier) != nil
         case .binary(let name, _):
-            executable(named: name) != nil
+            executables[name] != nil
         case .path(let path):
             FileManager.default.fileExists(atPath: context.expand(path))
         }
     }
 
-    private func availableRoutes(_ spec: MCPClientPlatformSpec, isWritable: Bool) -> [MCPClientRoute] {
+    private func availableRoutes(
+        _ spec: MCPClientPlatformSpec,
+        isWritable: Bool,
+        executables: [String: URL]
+    ) -> [MCPClientRoute] {
         spec.install.compactMap { method -> MCPClientRoute? in
             switch method {
             case .deeplink(let scheme, _):
                 hasHandler(forScheme: scheme) ? .deeplink(scheme: scheme) : nil
             case .cli(let cli):
-                executable(named: cli.binary) != nil ? .cli(binary: cli.binary) : nil
+                executables[cli.binary] != nil ? .cli(binary: cli.binary) : nil
             case .file:
                 isWritable ? .file : nil
             }
         }
     }
 
-    private func removalRoute(_ spec: MCPClientPlatformSpec, isWritable: Bool, fileExists: Bool) -> MCPClientRoute? {
+    private func removalRoute(
+        _ spec: MCPClientPlatformSpec,
+        isWritable: Bool,
+        fileExists: Bool,
+        executables: [String: URL]
+    ) -> MCPClientRoute? {
         for method in spec.install {
             switch method {
-            case .cli(let cli) where cli.remove != nil && executable(named: cli.binary) != nil:
+            case .cli(let cli) where cli.remove != nil && executables[cli.binary] != nil:
                 return .cli(binary: cli.binary)
             case .file where isWritable && fileExists:
                 return .file

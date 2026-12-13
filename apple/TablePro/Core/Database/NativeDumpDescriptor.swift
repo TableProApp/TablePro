@@ -135,9 +135,12 @@ struct NativeDumpDescriptor: Sendable {
 
         internal let requiresUntranslatedMessages: Bool
 
+        // Which install layouts the lookup scans after the shell's PATH, such as keg-only Homebrew clients.
+        let toolFamily: ToolFamily
+
         // Picks the binary to run for a known server version, when the engine's tools refuse
-        // some servers. Nil leaves the plain PATH lookup in place.
-        let toolForServer: (@Sendable (_ binary: String, _ serverVersion: String?) -> NativeDumpToolSelection)?
+        // some servers. Nil takes the lookup's first hit.
+        let toolForServer: (@Sendable (_ binary: String, _ serverVersion: String?, _ installed: [NativeDumpToolCandidate]) -> NativeDumpToolSelection)?
 
         // Says what the resolved binary actually is, for an engine whose tools forked their
         // options. It runs a process, so it runs once per resolution rather than once per
@@ -166,7 +169,8 @@ struct NativeDumpDescriptor: Sendable {
             exposesPasswordInArguments: Bool = false,
             restoreExitPolicy: NativeDumpExitPolicy = .zeroExitOnly,
             requiresUntranslatedMessages: Bool = false,
-            toolForServer: (@Sendable (_ binary: String, _ serverVersion: String?) -> NativeDumpToolSelection)? = nil,
+            toolFamily: ToolFamily = .other,
+            toolForServer: (@Sendable (_ binary: String, _ serverVersion: String?, _ installed: [NativeDumpToolCandidate]) -> NativeDumpToolSelection)? = nil,
             identifyExecutable: (@Sendable (_ name: String, _ path: String) -> NativeDumpResolvedTool)? = nil,
             backupArguments: @escaping @Sendable (Request, NativeDumpResolvedTool) throws -> [String],
             restoreArguments: @escaping @Sendable (Request, NativeDumpResolvedTool) throws -> [String],
@@ -184,6 +188,7 @@ struct NativeDumpDescriptor: Sendable {
             self.exposesPasswordInArguments = exposesPasswordInArguments
             self.restoreExitPolicy = restoreExitPolicy
             self.requiresUntranslatedMessages = requiresUntranslatedMessages
+            self.toolFamily = toolFamily
             self.toolForServer = toolForServer
             self.identifyExecutable = identifyExecutable
             self.backupArguments = backupArguments

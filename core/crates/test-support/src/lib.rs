@@ -4,6 +4,11 @@
 //! link, one run at a time) so code under test sees what a real driver
 //! would do, and `conformance` holds the suites every driver runs.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "test support runs host tools such as install; shipped code goes through tablepro_process"
+)]
+
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 mod call_counters;

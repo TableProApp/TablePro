@@ -47,13 +47,19 @@ internal struct GitProcessRunner: Sendable {
     let executableURL: URL
     var timeout: TimeInterval = defaultTimeout
     var outputLimit: Int = defaultOutputLimit
+    var tools: any ToolEnvironmentProviding = ShellEnvironmentService.shared
 
     func run(_ command: GitCommand) async throws -> GitProcessResult {
+        // Only a write runs hooks, so a read never waits for the login shell to be read.
+        let toolEnvironment = command.access == .write ? await tools.environment() : nil
+        try Task.checkCancellation()
         let handle = RunningProcess()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .utility).async {
-                    continuation.resume(with: Result { try runSynchronously(command, handle: handle) })
+                    continuation.resume(with: Result {
+                        try runSynchronously(command, toolEnvironment: toolEnvironment, handle: handle)
+                    })
                 }
             }
         } onCancel: {
@@ -61,14 +67,18 @@ internal struct GitProcessRunner: Sendable {
         }
     }
 
-    private func runSynchronously(_ command: GitCommand, handle: RunningProcess) throws -> GitProcessResult {
+    private func runSynchronously(
+        _ command: GitCommand,
+        toolEnvironment: ToolEnvironment?,
+        handle: RunningProcess
+    ) throws -> GitProcessResult {
         let process: Process
         do {
             process = try ProcessLauncher.process(
                 for: ProcessCommand(
                     executable: executableURL,
                     arguments: command.processArguments,
-                    environment: command.environment(base: ProcessInfo.processInfo.environment),
+                    environment: command.environment(base: ProcessInfo.processInfo.environment, toolEnvironment: toolEnvironment),
                     currentDirectory: command.workingDirectory
                 )
             )

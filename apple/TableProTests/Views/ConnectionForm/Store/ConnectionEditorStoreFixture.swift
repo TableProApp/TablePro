@@ -174,6 +174,7 @@ final class ConnectionEditorStoreFixture {
             services: services,
             recentConnections: recents,
             listPreferences: listPreferences,
+            tools: ToolEnvironmentStub.nothingInstalled,
             managedPolicy: NoManagedPolicy(),
             approvalStores: [envVarApprovals, localCredentialApprovals],
             scope: scope,

@@ -250,13 +250,13 @@ impl AppServices {
         services
     }
 
-    /// The work only the primary instance does, from its startup.
-    ///
-    /// A missing askpass helper is logged rather than fatal: only SSH
-    /// needs it, and the connect that tries says so in its own error. The
-    /// sweep ends masters a crashed instance left behind, which would
-    /// otherwise keep their tunnels open until the next reboot.
+    // Primary instance only. A missing askpass helper is logged, since the SSH connect that needs it says so;
+    // the sweep ends masters a crashed instance left holding tunnels open.
     pub(crate) fn start(&self) {
+        // The first tool lookup waits for the login shell; reading it now keeps that wait off later launches.
+        drop(self.tasks.spawn_blocking_task(|| {
+            drop(tablepro_process::HostEnvironment::shared().current());
+        }));
         self.start_snippets(self.history());
         self.start_telemetry();
         self.follow_policy();
@@ -616,6 +616,11 @@ impl std::fmt::Debug for AppServices {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::disallowed_methods,
+        reason = "a test reruns its own binary with locale variables it cannot set on itself"
+    )]
+
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Instant;
 

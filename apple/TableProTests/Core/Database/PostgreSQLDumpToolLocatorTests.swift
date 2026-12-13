@@ -8,63 +8,19 @@ import Foundation
 import Testing
 
 struct PostgreSQLDumpToolLocatorTests {
-    private func makeInstall(root: URL, name: String, binary: String, fileManager: FileManager) throws {
-        let bin = root.appendingPathComponent("\(name)/bin", isDirectory: true)
-        try fileManager.createDirectory(at: bin, withIntermediateDirectories: true)
-        let tool = bin.appendingPathComponent(binary)
-        try Data("#!/bin/sh\n".utf8).write(to: tool)
-        try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+    private func onPath(_ path: String) -> NativeDumpToolCandidate {
+        NativeDumpToolCandidate(path: path, source: .shellPath)
     }
 
-    private func temporaryRoot() throws -> URL {
-        let root = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("pg-locator-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        return root
+    private func fallback(_ path: String) -> NativeDumpToolCandidate {
+        NativeDumpToolCandidate(path: path, source: .fallback)
     }
 
-    @Test("Only postgresql and libpq installs count under an opt root")
-    func filtersOptRootEntries() throws {
-        let base = try temporaryRoot()
-        defer { try? FileManager.default.removeItem(at: base) }
-        let optRoot = base.appendingPathComponent("opt", isDirectory: true)
-        for name in ["postgresql@14", "libpq", "libpq@18", "mysql-client", "redis"] {
-            try makeInstall(root: optRoot, name: name, binary: "pg_dump", fileManager: .default)
+    private func probe(_ versions: [String: Int]) -> (String) -> PostgreSQLDumpToolLocator.ProbedVersion {
+        { path in
+            guard let number = versions[path] else { return .unknown }
+            return .known(PostgreSQLServerVersion(number: number))
         }
-
-        let found = PostgreSQLDumpToolLocator.installedPaths(binary: "pg_dump", roots: [optRoot.path])
-        #expect(found.map { URL(fileURLWithPath: $0).pathComponents.dropLast(2).last } == ["libpq", "libpq@18", "postgresql@14"])
-    }
-
-    @Test("Every entry counts under a versioned root that is not an opt directory")
-    func keepsVersionedRootEntries() throws {
-        let base = try temporaryRoot()
-        defer { try? FileManager.default.removeItem(at: base) }
-        let versions = base.appendingPathComponent("Versions", isDirectory: true)
-        for name in ["13", "17"] {
-            try makeInstall(root: versions, name: name, binary: "pg_dump", fileManager: .default)
-        }
-
-        let found = PostgreSQLDumpToolLocator.installedPaths(binary: "pg_dump", roots: [versions.path])
-        #expect(found.count == 2)
-    }
-
-    @Test("Roots are searched in order and a symlinked duplicate is listed once")
-    func dedupesSymlinkedInstall() throws {
-        let base = try temporaryRoot()
-        defer { try? FileManager.default.removeItem(at: base) }
-        let first = base.appendingPathComponent("opt", isDirectory: true)
-        let second = base.appendingPathComponent("Versions", isDirectory: true)
-        try makeInstall(root: first, name: "postgresql@17", binary: "pg_dump", fileManager: .default)
-        try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
-        try FileManager.default.createSymbolicLink(
-            at: second.appendingPathComponent("latest"),
-            withDestinationURL: first.appendingPathComponent("postgresql@17")
-        )
-
-        let found = PostgreSQLDumpToolLocator.installedPaths(binary: "pg_dump", roots: [first.path, second.path])
-        #expect(found.count == 1)
-        #expect(found.first?.hasPrefix(first.path) == true)
     }
 
     @Test("With no server version the PATH binary is taken as it always was")
@@ -72,11 +28,24 @@ struct PostgreSQLDumpToolLocatorTests {
         let selection = PostgreSQLDumpToolLocator.select(
             binary: "pg_dump",
             serverVersion: nil,
-            roots: [],
-            pathBinary: { _ in "/usr/bin/pg_dump" },
+            installed: [onPath("/usr/bin/pg_dump"), fallback("/opt/homebrew/opt/libpq/bin/pg_dump")],
             probe: { _ in .known(PostgreSQLServerVersion(number: 170_011)) }
         )
         #expect(selection == .found(path: "/usr/bin/pg_dump"))
+    }
+
+    @Test("With no server version and nothing on PATH the first keg is taken")
+    func unknownServerTakesFirstFallback() {
+        let selection = PostgreSQLDumpToolLocator.select(
+            binary: "pg_dump",
+            serverVersion: nil,
+            installed: [
+                fallback("/opt/homebrew/opt/libpq/bin/pg_dump"),
+                fallback("/opt/homebrew/opt/postgresql@14/bin/pg_dump")
+            ],
+            probe: { _ in .unknown }
+        )
+        #expect(selection == .found(path: "/opt/homebrew/opt/libpq/bin/pg_dump"))
     }
 
     @Test("Nothing installed is missing, not incompatible")
@@ -84,8 +53,7 @@ struct PostgreSQLDumpToolLocatorTests {
         let selection = PostgreSQLDumpToolLocator.select(
             binary: "pg_dump",
             serverVersion: "9.1.24",
-            roots: [],
-            pathBinary: { _ in nil },
+            installed: [],
             probe: { _ in .unknown }
         )
         #expect(selection == .missing)
@@ -96,8 +64,7 @@ struct PostgreSQLDumpToolLocatorTests {
         let selection = PostgreSQLDumpToolLocator.select(
             binary: "pg_dump",
             serverVersion: "9.1.24",
-            roots: [],
-            pathBinary: { _ in "/opt/homebrew/bin/pg_dump" },
+            installed: [onPath("/opt/homebrew/bin/pg_dump")],
             probe: { _ in .known(PostgreSQLServerVersion(number: 170_011)) }
         )
         guard case .incompatible(let message) = selection else {
@@ -114,33 +81,64 @@ struct PostgreSQLDumpToolLocatorTests {
         let selection = PostgreSQLDumpToolLocator.select(
             binary: "pg_dump",
             serverVersion: "9.1.24",
-            roots: [],
-            pathBinary: { _ in "/usr/local/bin/pg_dump" },
+            installed: [onPath("/usr/local/bin/pg_dump")],
             probe: { _ in .unknown }
         )
         #expect(selection == .found(path: "/usr/local/bin/pg_dump"))
     }
 
     @Test("A compatible install beats both the PATH binary and an unreadable one")
-    func compatibleInstallWins() throws {
-        let base = try temporaryRoot()
-        defer { try? FileManager.default.removeItem(at: base) }
-        let optRoot = base.appendingPathComponent("opt", isDirectory: true)
-        try makeInstall(root: optRoot, name: "postgresql@14", binary: "pg_dump", fileManager: .default)
-        try makeInstall(root: optRoot, name: "postgresql@12", binary: "pg_dump", fileManager: .default)
-
+    func compatibleInstallWins() {
         let selection = PostgreSQLDumpToolLocator.select(
             binary: "pg_dump",
             serverVersion: "9.1.24",
-            roots: [optRoot.path],
-            pathBinary: { _ in "/opt/homebrew/bin/pg_dump" },
-            probe: { path in
-                if path.contains("postgresql@14") { return .known(PostgreSQLServerVersion(number: 140_013)) }
-                if path.contains("postgresql@12") { return .known(PostgreSQLServerVersion(number: 120_022)) }
-                return .known(PostgreSQLServerVersion(number: 170_011))
-            }
+            installed: [
+                onPath("/opt/homebrew/bin/pg_dump"),
+                fallback("/opt/homebrew/opt/postgresql@14/bin/pg_dump"),
+                fallback("/opt/homebrew/opt/postgresql@12/bin/pg_dump"),
+                fallback("/Library/PostgreSQL/13/bin/pg_dump")
+            ],
+            probe: probe([
+                "/opt/homebrew/bin/pg_dump": 170_011,
+                "/opt/homebrew/opt/postgresql@14/bin/pg_dump": 140_013,
+                "/opt/homebrew/opt/postgresql@12/bin/pg_dump": 120_022
+            ])
         )
-        #expect(selection == .found(path: "\(optRoot.path)/postgresql@14/bin/pg_dump"))
+        #expect(selection == .found(path: "/opt/homebrew/opt/postgresql@14/bin/pg_dump"))
+    }
+
+    @Test("With nothing on PATH the newest compatible keg wins, whatever the lookup's order")
+    func newestCompatibleKegWithoutPathHit() {
+        let selection = PostgreSQLDumpToolLocator.select(
+            binary: "pg_dump",
+            serverVersion: "12.22",
+            installed: [
+                fallback("/opt/homebrew/opt/libpq/bin/pg_dump"),
+                fallback("/opt/homebrew/opt/postgresql@17/bin/pg_dump")
+            ],
+            probe: probe([
+                "/opt/homebrew/opt/libpq/bin/pg_dump": 160_004,
+                "/opt/homebrew/opt/postgresql@17/bin/pg_dump": 170_011
+            ])
+        )
+        #expect(selection == .found(path: "/opt/homebrew/opt/postgresql@17/bin/pg_dump"))
+    }
+
+    @Test("A keg listed first is never the preferred tool; the shell's pick still wins when it can dump")
+    func onlyAShellPathHitIsPreferred() {
+        let selection = PostgreSQLDumpToolLocator.select(
+            binary: "pg_dump",
+            serverVersion: "12.22",
+            installed: [
+                fallback("/opt/homebrew/opt/libpq/bin/pg_dump"),
+                onPath("/usr/local/bin/pg_dump")
+            ],
+            probe: probe([
+                "/opt/homebrew/opt/libpq/bin/pg_dump": 180_006,
+                "/usr/local/bin/pg_dump": 170_011
+            ])
+        )
+        #expect(selection == .found(path: "/usr/local/bin/pg_dump"))
     }
 
     @Test("pg_restore is matched to the server by the same rule as pg_dump")
@@ -148,8 +146,7 @@ struct PostgreSQLDumpToolLocatorTests {
         let selection = PostgreSQLDumpToolLocator.select(
             binary: "pg_restore",
             serverVersion: "9.1.24",
-            roots: [],
-            pathBinary: { _ in "/opt/homebrew/bin/pg_restore" },
+            installed: [onPath("/opt/homebrew/bin/pg_restore")],
             probe: { _ in .known(PostgreSQLServerVersion(number: 170_011)) }
         )
         guard case .incompatible(let message) = selection else {
@@ -162,7 +159,9 @@ struct PostgreSQLDumpToolLocatorTests {
 
     @Test("A probe that never answers is abandoned rather than left to hang")
     func versionProbeTimesOut() throws {
-        let base = try temporaryRoot()
+        let base = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("pg-locator-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: base) }
         let script = base.appendingPathComponent("hang.sh")
         try Data("#!/bin/sh\nsleep 30\n".utf8).write(to: script)

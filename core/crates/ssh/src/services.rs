@@ -1,8 +1,11 @@
+use std::io;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use tablepro_core::SshFailure;
+use tablepro_process::{Inherit, Program, ProgramError, ToolFamily};
+use tokio::process::Command;
 
 use crate::SshRuntimeCell;
 
@@ -22,8 +25,7 @@ pub struct SshServices {
 }
 
 impl SshServices {
-    /// The system OpenSSH client from `PATH`, with control sockets under
-    /// `runtime_dir` and the askpass helper found from `libexecdir`.
+    // ssh and ssh-keygen stay names: each launch looks them up on the login shell's PATH.
     pub fn system(runtime_dir: PathBuf, libexecdir: &Path) -> Self {
         let executable_dir = std::env::current_exe()
             .ok()
@@ -67,8 +69,49 @@ fn is_executable_file(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
 }
 
+// The first lookup of a bare name waits on the login shell, so it runs off the runtime's threads.
+pub(crate) async fn program(path: &Path) -> io::Result<Program> {
+    let found = match bare_name(path) {
+        Some(name) => tokio::task::spawn_blocking(move || Program::find(&[name.as_str()], ToolFamily::Other))
+            .await
+            .map_err(io::Error::other)?,
+        None => Program::absolute(path),
+    };
+    found.map_err(launch_error)
+}
+
+pub(crate) async fn command(path: &Path) -> io::Result<Command> {
+    let program = program(path).await?;
+    Ok(tablepro_process::tokio_command(&program, Inherit::All))
+}
+
+fn bare_name(path: &Path) -> Option<String> {
+    let mut components = path.components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(name)), None) => name.to_str().map(str::to_owned),
+        _ => None,
+    }
+}
+
+// The kind a spawn would have failed with, so spawn_failure reports it as before.
+fn launch_error(error: ProgramError) -> io::Error {
+    let kind = match &error {
+        ProgramError::NotFound(_) => io::ErrorKind::NotFound,
+        ProgramError::NotAbsolute { .. } => io::ErrorKind::InvalidInput,
+        ProgramError::NotExecutable { path } => {
+            std::fs::metadata(path).map_or_else(|missing| missing.kind(), |_| io::ErrorKind::PermissionDenied)
+        }
+    };
+    io::Error::new(kind, error)
+}
+
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::disallowed_methods,
+        reason = "a test reruns its own binary with a PATH it cannot set on itself"
+    )]
+
     use super::*;
 
     fn services(askpass_program: PathBuf) -> SshServices {
@@ -148,5 +191,52 @@ mod tests {
         assert_eq!(services.ssh_program, Path::new("ssh"));
         assert_eq!(services.ssh_keygen_program, Path::new("ssh-keygen"));
         assert_eq!(services.askpass_program, installed);
+    }
+
+    // An empty PATH entry is the working folder, where a cloned repository can hold its own ssh.
+    #[test]
+    fn an_empty_path_entry_never_runs_the_ssh_in_the_working_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let mark = folder.path().join("ran");
+        tablepro_test_support::write_executable(
+            &folder.path().join("ssh"),
+            format!("#!/bin/sh\n: > '{}'\n", mark.display()).as_bytes(),
+            0o755,
+        )
+        .unwrap();
+        let module = module_path!().split_once("::").map_or("", |(_, path)| path);
+        let name = format!("{module}::start_the_system_ssh");
+
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name.as_str(), "--ignored", "--test-threads=1"])
+            .env("PATH", ":/nonexistent")
+            .current_dir(folder.path())
+            .output()
+            .unwrap();
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "{stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(stdout.contains("1 passed"), "{stdout}");
+        assert!(!mark.exists(), "the ssh in the working folder ran");
+    }
+
+    #[tokio::test]
+    #[ignore = "an_empty_path_entry_never_runs_the_ssh_in_the_working_folder runs it with the PATH it sets"]
+    async fn start_the_system_ssh() {
+        let services = SshServices::system(PathBuf::from("/nonexistent"), Path::new("/nonexistent"));
+        if let Ok(mut ssh) = command(&services.ssh_program).await {
+            let _ = ssh.arg("-V").output().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_relative_program_with_a_folder_is_refused() {
+        let refused = program(Path::new("bin/ssh")).await.err().map(|error| error.kind());
+
+        assert_eq!(refused, Some(io::ErrorKind::InvalidInput));
     }
 }

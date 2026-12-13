@@ -1,6 +1,6 @@
 # 0023: Both apps set up MCP clients from one catalog
 
-- **Status**: Accepted
+- **Status**: Accepted; running a CLI through a login shell amended by 0131
 - **Date**: 2026-11-12
 
 ## Context

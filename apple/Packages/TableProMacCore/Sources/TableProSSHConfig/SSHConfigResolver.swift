@@ -11,8 +11,7 @@ public struct ResolverEnvironment: Sendable {
     var runShell: @Sendable (String) -> Bool
     var canonicalize: @Sendable (String, SSHCanonicalizationOptions) -> String?
     var currentLocalUser: @Sendable () -> String
-    /// `%l` and `%L`, and through them `%C`. Injected because the real value is whatever this Mac
-    /// is called, which no test can predict.
+    // `%l`, `%L` and through them `%C`; injected because no test can predict what this Mac is called.
     var localHostname: @Sendable () -> String
     var localAddresses: @Sendable () -> [String]
 
@@ -39,6 +38,19 @@ public struct ResolverEnvironment: Sendable {
         localHostname: { SSHTokenContext.systemHostname() },
         localAddresses: { SSHLocalNetwork.interfaceAddresses() }
     )
+
+    // This package cannot see the app's login shell environment, so the app hands it in, read at each Match exec.
+    public static func live(matchExecEnvironment: @escaping @Sendable () -> [String: String]) -> ResolverEnvironment {
+        var environment = live
+        environment.runShell = { command in
+            SSHMatchExecutor.evaluate(
+                command: command,
+                timeout: SSHMatchExecutor.timeoutSeconds,
+                environment: matchExecEnvironment()
+            )
+        }
+        return environment
+    }
 }
 
 public enum SSHConfigResolver {
@@ -271,9 +283,7 @@ public enum SSHConfigResolver {
 
     // MARK: - Token expansion
 
-    /// Expands one directive value, keeping the first failure so the connect path can report which
-    /// keyword and token stopped it. ssh refuses to start at all on one of these, and passing the
-    /// raw value through instead is what sent the two characters `%h` to `getaddrinfo`.
+    // ssh refuses to start on a bad token; passing the raw value through once sent a literal `%h` to getaddrinfo.
     private static func expand(
         _ value: String,
         scope: SSHTokenScope,
@@ -309,9 +319,7 @@ public enum SSHConfigResolver {
         case second
     }
 
-    /// Everything a block is matched against. The two host values are deliberately separate:
-    /// `Host` patterns are compared to the host the connection named, `Match host` to the one a
-    /// `HostName` substituted.
+    // `Host` patterns compare to the host the connection named, `Match host` to the one a `HostName` substituted.
     private struct MatchInputs {
         let originalHost: String
         let hostForHostPatterns: String
@@ -325,9 +333,7 @@ public enum SSHConfigResolver {
         let canonicalizing: Bool
         let tag: String?
 
-        /// What the connection would use if resolution stopped here. `Match exec` reads the port
-        /// and user the way every other keyword does, so an implicit 22 has to be a 22: leaving
-        /// `%p` empty made `test x%p = x22` fail and silently drop the block's directives.
+        // An implicit 22 has to be a 22: an empty `%p` made `test x%p = x22` fail and drop the block's directives.
         var effectivePort: Int { formPort ?? resolvedPort ?? 22 }
         var effectiveUser: String? {
             let user = !formUser.isEmpty ? formUser : (resolvedUser ?? "")
@@ -335,7 +341,6 @@ public enum SSHConfigResolver {
         }
     }
 
-    /// The values a pass is evaluated against that do not change while it runs.
     private struct PassInputs {
         let originalHost: String
         let currentHost: String
@@ -388,9 +393,7 @@ public enum SSHConfigResolver {
         }
     }
 
-    /// Reports a directive that decides how the connection reaches the server and that TablePro
-    /// cannot honour. Dropping one without a word leaves a connection that works in Terminal and
-    /// fails here, with nothing pointing at `~/.ssh/config`.
+    // Dropping a routing directive silently left a connection that worked in Terminal and failed here with no hint.
     private static func warnIfRoutingDirectiveIgnored(_ directive: SSHDirective) {
         guard case .unrecognized(let key, _) = directive,
               SSHUnsupportedDirective.changesRouting(key: key) else { return }
@@ -455,8 +458,7 @@ public enum SSHConfigResolver {
         return true
     }
 
-    /// Returns nil when the criterion could not be evaluated at all, which is not the same as it
-    /// not holding.
+    // nil means the criterion could not be evaluated, which is not the same as it not holding.
     private static func conditionHolds(
         _ test: MatchTest,
         inputs: MatchInputs,
@@ -645,11 +647,7 @@ private struct ResolutionState {
         }
     }
 
-    /// Fold the second pass into the first. ssh keeps the first value it obtained for a keyword,
-    /// and that holds across both passes: a `Match final` block supplies a default for something no
-    /// earlier block set, it does not override one. Letting the second pass win made a `Match final`
-    /// fallback discard every per-host `User` and `Port`. `IdentityFile` accumulates across the
-    /// whole parse rather than being replaced, so a shared key added late joins the per-host ones.
+    // ssh keeps a keyword's first value across both passes, so `Match final` only fills gaps; IdentityFile accumulates.
     func merging(_ other: ResolutionState) -> ResolutionState {
         var result = self
         // `hostName` is deliberately absent: the connect host is settled from the first pass before

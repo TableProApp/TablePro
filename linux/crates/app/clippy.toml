@@ -42,4 +42,8 @@ disallowed-methods = [
     # under it skips the shutdown that flushes pending writes.
     { path = "gtk4::glib::MainContext::block_on", reason = "await in glib::spawn_future_local instead of blocking the main loop" },
     { path = "gio::prelude::ApplicationExt::quit", reason = "use TableProApplication::request_quit, which closes each window through its prompts" },
+
+    # A bare name runs whatever an empty or relative PATH entry points at, so a child starts only from tablepro_process.
+    { path = "std::process::Command::new", reason = "use tablepro_process::command with a Program and an Inherit policy" },
+    { path = "tokio::process::Command::new", reason = "use tablepro_process::tokio_command with a Program and an Inherit policy" },
 ]
