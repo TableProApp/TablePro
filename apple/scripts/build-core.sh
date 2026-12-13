@@ -6,8 +6,8 @@
 #   --no-lto               no LTO and 16 codegen units, for a build only tests run: the shipped fat LTO with one codegen
 #                          unit took 19 to 25 minutes of a hosted runner on its own
 #   arm64, x86_64, both    the macOS slice for that architecture; both is the universal one the app ships
-#   ios                    the iOS slice, for the iPhone and iPad
-#   ios-simulator          the iOS Simulator slice, Apple silicon only like the other iOS libraries
+#   ios                    the iOS slice, for the iPhone and iPad, optimized for size
+#   ios-simulator          the iOS Simulator slice, Apple silicon only like the other iOS libraries, optimized for size
 # With no slice it builds both. Each run replaces the XCFramework, so name every slice this checkout builds.
 set -euo pipefail
 
@@ -71,12 +71,14 @@ rustup target add "${TRIPLES[@]}"
 
 for triple in "${TRIPLES[@]}"; do
     # rustc and the cc crate read the minimum OS from these, IPHONEOS_ for the device and the Simulator alike.
+    # opt-level s takes the core in the iOS app from 40 MB to 27 MB, and the iOS app runs only its library, account and
+    # sync. The Mac slice keeps opt-level 3: the Mac app stores query results through the core.
     case "$triple" in
-        *-apple-darwin) minimum=(MACOSX_DEPLOYMENT_TARGET="$DEPLOY_TARGET") ;;
-        *) minimum=(IPHONEOS_DEPLOYMENT_TARGET="$IOS_TARGET") ;;
+        *-apple-darwin) triple_env=(MACOSX_DEPLOYMENT_TARGET="$DEPLOY_TARGET") ;;
+        *) triple_env=(IPHONEOS_DEPLOYMENT_TARGET="$IOS_TARGET" CARGO_PROFILE_RELEASE_OPT_LEVEL=s) ;;
     esac
     # The crate is a cdylib for Windows; the Apple apps link a static library, without the engines no slice moves yet.
-    env "${minimum[@]}" ${PROFILE[@]+"${PROFILE[@]}"} cargo rustc --locked -p tablepro-ffi --lib --release \
+    env "${triple_env[@]}" ${PROFILE[@]+"${PROFILE[@]}"} cargo rustc --locked -p tablepro-ffi --lib --release \
         --no-default-features --target "$triple" --crate-type staticlib
 done
 
