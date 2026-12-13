@@ -7687,6 +7687,7 @@ dependencies = [
  "tablepro-linux-platform",
  "tablepro-mcp",
  "tablepro-net",
+ "tablepro-process",
  "tablepro-session",
  "tablepro-ssh",
  "tablepro-storage",
@@ -7940,6 +7941,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tablepro-core",
+ "tablepro-process",
  "tokio",
  "tokio-util",
 ]
@@ -8111,6 +8113,7 @@ dependencies = [
  "tablepro-keys",
  "tablepro-mcp",
  "tablepro-net",
+ "tablepro-process",
  "tablepro-records",
  "tablepro-session",
  "tablepro-ssh",
@@ -8263,6 +8266,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "tablepro-process"
+version = "0.0.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "libc",
+ "rustix",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "tablepro-records"
 version = "0.0.0"
 dependencies = [
@@ -8315,6 +8331,7 @@ dependencies = [
  "secrecy",
  "tablepro-core",
  "tablepro-net",
+ "tablepro-process",
  "tablepro-test-fixtures",
  "tablepro-test-support",
  "tempfile",

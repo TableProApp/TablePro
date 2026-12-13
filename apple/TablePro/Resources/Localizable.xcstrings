@@ -24881,6 +24881,9 @@
         }
       }
     },
+    "A shared connection cannot name its path, so put its folder on your login shell's PATH." : {
+
+    },
     "A shared SSM target must be an instance ID such as i-0123456789abcdef0, or start with mi-, ecs: or sagemaker-cluster:" : {
       "localizations" : {
         "fr" : {
@@ -53951,6 +53954,9 @@
       }
     },
     "Check the license key and try again." : {
+
+    },
+    "Check the path in the connection." : {
 
     },
     "Check the principal spelling and realm, for example user@REALM.COM with the realm in uppercase." : {
@@ -122381,6 +122387,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Give its full path in the connection, or put its folder on your login shell's PATH." : {
+
+    },
     "Give its full path in the connection. Apps launched from the Dock do not inherit your shell's PATH." : {
       "localizations" : {
         "fr" : {
@@ -133602,6 +133611,9 @@
         }
       }
     },
+    "Install it with “brew install mongodb/brew/mongodb-database-tools”." : {
+
+    },
     "Install it with “brew install mysql-client” and link it." : {
       "localizations" : {
         "fr" : {
@@ -133612,6 +133624,9 @@
         }
       }
     },
+    "Install it with “brew install mysql-client”." : {
+
+    },
     "Install it with “brew install sqlite” and link it." : {
       "localizations" : {
         "fr" : {
@@ -133621,6 +133636,12 @@
           }
         }
       }
+    },
+    "Install it with “brew install sqlite”." : {
+
+    },
+    "Install it with “dotnet tool install -g microsoft.sqlpackage”, or download SqlPackage from Microsoft and add its folder to your shell's PATH." : {
+
     },
     "Install one from PostgreSQL %@ or earlier." : {
       "localizations" : {
@@ -141291,6 +141312,9 @@
         }
       }
     },
+    "Leave blank to find it on your login shell's PATH. A tool outside that PATH needs its full path here." : {
+
+    },
     "Leave blank to find it on your PATH. Apps launched from the Dock do not inherit your shell's PATH, so a tool installed somewhere unusual needs its full path here." : {
       "localizations" : {
         "fr" : {
@@ -147875,6 +147899,9 @@
 
     },
     "Longest" : {
+
+    },
+    "Looked for it in %@." : {
 
     },
     "Looked up in ~/.pgpass by the host, port, database and username of the PostgreSQL-family connection that is opening. Other connections ask for the password." : {

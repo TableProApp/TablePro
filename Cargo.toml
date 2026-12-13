@@ -12,6 +12,7 @@ members = [
     "core/crates/keys",
     "core/crates/mcp",
     "core/crates/net",
+    "core/crates/process",
     "core/crates/records",
     "core/crates/session",
     "core/crates/ssh",
@@ -61,6 +62,7 @@ tablepro-foreign-import = { path = "core/crates/foreign-import" }
 tablepro-keys = { path = "core/crates/keys" }
 tablepro-mcp = { path = "core/crates/mcp" }
 tablepro-net = { path = "core/crates/net" }
+tablepro-process = { path = "core/crates/process" }
 tablepro-records = { path = "core/crates/records" }
 tablepro-linux-platform = { path = "linux/crates/platform" }
 tablepro-session = { path = "core/crates/session" }

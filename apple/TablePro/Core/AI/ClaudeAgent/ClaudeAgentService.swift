@@ -29,7 +29,12 @@ final class ClaudeAgentService: ObservableObject {
     @Published private(set) var state: InstallState = .unknown
     @Published private(set) var isRefreshing = false
 
+    private let cli: ClaudeAgentCLI
     private var refreshTask: Task<Void, Never>?
+
+    init(cli: ClaudeAgentCLI = ClaudeAgentCLI()) {
+        self.cli = cli
+    }
 
     func refreshStatus() {
         refreshTask?.cancel()
@@ -40,8 +45,8 @@ final class ClaudeAgentService: ObservableObject {
         isRefreshing = true
         defer { isRefreshing = false }
 
-        let cli = ClaudeAgentCLI()
-        guard cli.isInstalled else {
+        // The first lookup waits for the login shell to be read, so it suspends rather than hold the main actor.
+        guard await cli.isInstalled() else {
             state = .notInstalled
             return
         }

@@ -81,7 +81,7 @@ jobs:
           cargo check --locked --target "$TARGET" --features "$FEATURES" --features "$IN_PROCESS_SSH" \
             -p tablepro-core -p tablepro-net -p tablepro-storage -p tablepro-ssh -p tablepro-session \
             -p tablepro-foreign-import -p tablepro-ai -p tablepro-mcp -p tablepro-cloud-api -p tablepro-account -p tablepro-keys \
-            -p tablepro-records -p tablepro-sync -p tablepro-sync-host -p tablepro-cli \
+            -p tablepro-records -p tablepro-sync -p tablepro-sync-host -p tablepro-cli -p tablepro-process \
             -p tablepro-test-support -p tablepro-test-fixtures -p tablepro-sync-testing \
             -p tablepro-driver-cassandra -p tablepro-driver-clickhouse -p tablepro-driver-duckdb \
             -p tablepro-driver-mongodb -p tablepro-driver-mssql -p tablepro-driver-mysql \
@@ -89,6 +89,10 @@ jobs:
       # The SQL Server driver's own: integrated login differs on every platform.
       - name: Core unit tests
         run: cargo test --locked --target "$TARGET" --features "$FEATURES" -p tablepro-core -p tablepro-driver-mssql --lib
+      # The login shell's environment and the launch boundary: Unix runs /bin/sh, and zsh where the runner has it,
+      # against a temporary HOME; Windows keeps the process's own environment.
+      - name: Process unit tests
+        run: cargo test --locked --target "$TARGET" --features tablepro-process/tokio -p tablepro-process
       # The transports and the drivers' relays each have a split per platform.
       - name: Transport unit tests
         run: |

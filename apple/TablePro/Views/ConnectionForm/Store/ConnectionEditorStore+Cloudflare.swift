@@ -16,13 +16,18 @@ final class CloudflareAccessLogin {
 
     var isRunning: Bool { process?.isRunning == true }
 
-    func start(binaryPath: String, hostname: String, onFinish: @escaping @MainActor (String?) -> Void) -> String? {
+    func start(
+        binaryPath: String,
+        hostname: String,
+        environment: [String: String],
+        onFinish: @escaping @MainActor (String?) -> Void
+    ) -> String? {
         let launched: Process
         do {
             launched = try ProcessLauncher.process(for: ProcessCommand(
                 executable: URL(fileURLWithPath: binaryPath),
                 arguments: ["access", "login", hostname],
-                environment: ProcessEnvironment.inherited()
+                environment: environment
             ))
         } catch {
             return error.localizedDescription
@@ -66,7 +71,7 @@ extension ConnectionEditorStore {
         cloudflareSignInError = nil
         let login = cloudflareLogin ?? CloudflareAccessLogin()
         cloudflareLogin = login
-        guard !login.isRunning else { return }
+        guard !login.isRunning, !isCloudflareSignInRunning else { return }
 
         let hostname = draft.cloudflare.accessHostname.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !hostname.isEmpty else { return }
@@ -83,12 +88,18 @@ extension ConnectionEditorStore {
             return
         }
         isCloudflareSignInRunning = true
-        if let failure = login.start(binaryPath: path, hostname: hostname, onFinish: { [weak self] error in
-            self?.isCloudflareSignInRunning = false
-            self?.cloudflareSignInError = error
-        }) {
-            isCloudflareSignInRunning = false
-            cloudflareSignInError = failure
+        let tools = self.tools
+        Task { [weak self] in
+            let environment = await tools.environment().applying(to: ProcessEnvironment.inherited())
+            guard let self, !isClosing else { return }
+            let failure = login.start(binaryPath: path, hostname: hostname, environment: environment) { [weak self] error in
+                self?.isCloudflareSignInRunning = false
+                self?.cloudflareSignInError = error
+            }
+            if let failure {
+                isCloudflareSignInRunning = false
+                cloudflareSignInError = failure
+            }
         }
     }
 }

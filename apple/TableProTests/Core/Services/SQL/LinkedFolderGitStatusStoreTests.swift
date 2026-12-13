@@ -7,7 +7,8 @@ import Testing
 struct LinkedFolderGitStatusStoreTests {
     @Test("Switching back asks Git only about folders outside a repository, once each")
     func activationAsksOnlyFoldersOutsideARepository() async throws {
-        let real = try #require(GitClient.make())
+        let shell = ToolEnvironmentStub(path: "/usr/bin:/bin")
+        let real = try #require(GitClient.make(tools: shell))
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("LinkedFolderGitStatusStoreTests-\(UUID().uuidString)", isDirectory: true)
             .resolvingSymlinksInPath()
@@ -26,7 +27,7 @@ struct LinkedFolderGitStatusStoreTests {
         let script = "#!/bin/sh\npwd -P >> '\(log.path)'\nexec '\(real.runner.executableURL.path)' \"$@\"\n"
         try Data(script.utf8).write(to: wrapper)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wrapper.path)
-        let client = GitClient(runner: GitProcessRunner(executableURL: wrapper))
+        let client = GitClient(runner: GitProcessRunner(executableURL: wrapper, tools: shell))
         let folders = [LinkedSQLFolder(path: repository.path), LinkedSQLFolder(path: plain.path)]
         let store = LinkedFolderGitStatusStore(clientFactory: { client }, foldersProvider: { folders })
 

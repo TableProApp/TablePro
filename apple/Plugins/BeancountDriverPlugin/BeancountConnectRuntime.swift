@@ -7,6 +7,7 @@ import Darwin
 import Dispatch
 import Foundation
 import SQLite3
+import TableProPluginKit
 import TableProProcess
 
 enum BeancountConnectStopReason {
@@ -227,7 +228,8 @@ final class BeancountRunningProcess: @unchecked Sendable {
         process = try ProcessLauncher.process(for: ProcessCommand(
             executable: URL(fileURLWithPath: executablePath),
             arguments: arguments,
-            environment: ProcessEnvironment.minimal().merging(environment) { _, override in override },
+            environment: PluginToolEnvironment.applying(to: ProcessEnvironment.minimal())
+                .merging(environment) { _, override in override },
             // rledger looks up a module plugin name with the host python3's find_spec, which imports from here.
             currentDirectory: URL(fileURLWithPath: "/", isDirectory: true)
         ))

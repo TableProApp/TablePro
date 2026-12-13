@@ -37,7 +37,7 @@ enum NativeDumpState: Equatable {
 }
 
 enum NativeDumpError: LocalizedError, Equatable {
-    case binaryNotFound(name: String, installHint: String)
+    case binaryNotFound(name: String, installHint: String, searched: [String])
     case unsupportedDatabase
     case noSession
     case alreadyRunning
@@ -51,12 +51,17 @@ enum NativeDumpError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .binaryNotFound(let name, let installHint):
-            return String(
+        case .binaryNotFound(let name, let installHint, let searched):
+            let missing = String(
                 format: String(localized: "%1$@ was not found on this system. %2$@"),
                 name,
                 installHint
             )
+            guard !searched.isEmpty else { return missing }
+            let folders = searched
+                .map { ($0 as NSString).abbreviatingWithTildeInPath }
+                .formatted(.list(type: .and))
+            return "\(missing) \(String(format: String(localized: "Looked for it in %@."), folders))"
         case .unsupportedDatabase:
             return String(localized: "This database type has no dump TablePro can drive.")
         case .noSession:
@@ -221,6 +226,32 @@ extension NativeDumpRunner {
     var bytesRead: Int64? { nil }
 }
 
+struct NativeDumpToolCandidate: Equatable, Sendable {
+    let path: String
+    let source: ToolLocation.Source
+}
+
+// Injected so a test never reads the user's login shell.
+struct NativeDumpToolLookup: Sendable {
+    let locate: @Sendable (_ names: [String], _ family: ToolFamily) async -> ToolLocation
+    let locateAll: @Sendable (_ name: String, _ family: ToolFamily) async -> [NativeDumpToolCandidate]
+    let environment: @Sendable () async -> ToolEnvironment
+
+    static let live = NativeDumpToolLookup(
+        locate: { names, family in
+            await ShellEnvironmentService.shared.locate(names, family: family)
+        },
+        locateAll: { name, family in
+            await ShellEnvironmentService.shared.locateAll([name], family: family).map {
+                NativeDumpToolCandidate(path: $0.path, source: $0.source)
+            }
+        },
+        environment: {
+            await ShellEnvironmentService.shared.environment()
+        }
+    )
+}
+
 // MARK: - Service
 
 @MainActor
@@ -244,6 +275,7 @@ final class NativeDumpService: ObservableObject {
     private var systemTrustAnchors: SystemTrustAnchorFile?
     private let runningWork: RunningWorkRegistry
     private let reportCompletion: @MainActor (OperationCompletion) -> Void
+    private let toolLookup: NativeDumpToolLookup
     private var trackedRestore: TrackedRestore?
 
     private struct TrackedRestore {
@@ -304,11 +336,13 @@ final class NativeDumpService: ObservableObject {
         reportCompletion: @escaping @MainActor (OperationCompletion) -> Void = {
             _ = OperationCompletionReporter.shared.report($0)
         },
+        toolLookup: NativeDumpToolLookup = .live,
         runnerFactory: @escaping @MainActor (NativeDumpJob) -> any NativeDumpRunner
     ) {
         self.kind = kind
         self.runningWork = runningWork
         self.reportCompletion = reportCompletion
+        self.toolLookup = toolLookup
         self.runnerFactory = runnerFactory
     }
 
@@ -455,7 +489,8 @@ final class NativeDumpService: ObservableObject {
             let resolved = try await Self.resolveExecutable(
                 tool: tool,
                 kind: kind,
-                serverVersion: serverVersion
+                serverVersion: serverVersion,
+                lookup: toolLookup
             )
             toolName = resolved.name
             guard let prepared = try await prepare(request, with: { try await tool.prepare($0, resolved) }) else {
@@ -463,11 +498,13 @@ final class NativeDumpService: ObservableObject {
             }
             request = prepared
             request.systemTrustAnchorsFile = try await holdSystemTrustAnchors(for: request, tool: tool)
+            let toolEnvironment = await toolLookup.environment()
             let command = try Self.buildCommand(
                 kind: kind,
                 tool: tool,
                 resolved: resolved,
-                request: request
+                request: request,
+                toolEnvironment: toolEnvironment
             )
             try run(job: .process(command), database: database, fileURL: fileURL, totalBytesEstimate: totalBytesEstimate)
 
@@ -610,52 +647,70 @@ final class NativeDumpService: ObservableObject {
 
     // MARK: - Resolution
 
-    // Off the main actor: the lookup reads the disk and identifying what it found spawns the tool itself.
-    private static func resolveExecutable(
+    nonisolated static func resolveExecutable(
         tool: NativeDumpDescriptor.CommandLineTool,
         kind: NativeDumpKind,
-        serverVersion: String?
+        serverVersion: String?,
+        lookup: NativeDumpToolLookup
     ) async throws -> NativeDumpResolvedTool {
-        let candidates = tool.binaries(for: kind)
-        let selector = tool.toolForServer
-        let resolved = await Task.detached {
-            resolve(candidates: candidates, serverVersion: serverVersion, selector: selector)
-        }.value
-        switch resolved {
+        switch await resolve(tool: tool, kind: kind, serverVersion: serverVersion, lookup: lookup) {
         case .found(let name, let path):
+            // Identifying what was found spawns the tool itself.
             return await Task.detached { tool.identify(name: name, path: path) }.value
         case .incompatible(let message):
             throw NativeDumpError.incompatibleTool(message: message)
-        case .missing:
+        case .missing(let searched):
             throw NativeDumpError.binaryNotFound(
-                name: candidates.formatted(.list(type: .or)),
-                installHint: tool.installHint
+                name: tool.binaries(for: kind).formatted(.list(type: .or)),
+                installHint: tool.installHint,
+                searched: searched
             )
         }
     }
 
-    private enum ExecutableResolution: Sendable {
+    enum ExecutableResolution: Equatable, Sendable {
         case found(name: String, path: String)
         case incompatible(String)
-        case missing
+        case missing(searched: [String])
     }
 
-    nonisolated private static func resolve(
-        candidates: [String],
+    // Concurrent because a server-matched pick probes each candidate's version, which spawns it.
+    @concurrent
+    nonisolated static func resolve(
+        tool: NativeDumpDescriptor.CommandLineTool,
+        kind: NativeDumpKind,
         serverVersion: String?,
-        selector: (@Sendable (String, String?) -> NativeDumpToolSelection)?
-    ) -> ExecutableResolution {
-        guard let selector else {
-            for name in candidates {
-                guard let path = CLIExecutableFinder.findExecutable(name) else { continue }
-                return .found(name: name, path: path)
+        lookup: NativeDumpToolLookup
+    ) async -> ExecutableResolution {
+        let candidates = tool.binaries(for: kind)
+        guard let selector = tool.toolForServer else {
+            switch await lookup.locate(candidates, tool.toolFamily) {
+            case .found(let path, _):
+                return .found(name: (path as NSString).lastPathComponent, path: path)
+            case .notFound(let searched):
+                return .missing(searched: searched)
+            case .overrideNotExecutable:
+                return .missing(searched: [])
             }
-            return .missing
         }
 
         var refusal: String?
+        var searched: [String] = []
         for name in candidates {
-            switch selector(name, serverVersion) {
+            let first: NativeDumpToolCandidate
+            switch await lookup.locate([name], tool.toolFamily) {
+            case .found(let path, let source):
+                first = NativeDumpToolCandidate(path: path, source: source)
+            case .notFound(let folders):
+                for folder in folders where !searched.contains(folder) {
+                    searched.append(folder)
+                }
+                continue
+            case .overrideNotExecutable:
+                continue
+            }
+            let installed = await lookup.locateAll(name, tool.toolFamily)
+            switch selector(name, serverVersion, installed.isEmpty ? [first] : installed) {
             case .found(let path):
                 return .found(name: name, path: path)
             case .incompatible(let message):
@@ -664,7 +719,7 @@ final class NativeDumpService: ObservableObject {
                 continue
             }
         }
-        return refusal.map { .incompatible($0) } ?? .missing
+        return refusal.map { .incompatible($0) } ?? .missing(searched: searched)
     }
 
     // SQLite uses `database`; DuckDB and libSQL use a plugin-declared additional field.
@@ -762,7 +817,8 @@ final class NativeDumpService: ObservableObject {
         kind: NativeDumpKind,
         tool: NativeDumpDescriptor.CommandLineTool,
         resolved: NativeDumpResolvedTool,
-        request: NativeDumpDescriptor.Request
+        request: NativeDumpDescriptor.Request,
+        toolEnvironment: ToolEnvironment = ShellEnvironmentService.shared.lastKnown ?? .fallback
     ) throws -> NativeDumpCommand {
         var request = request
         let pluginFolder = try tool.clientPluginFolder(request, resolved)
@@ -774,7 +830,11 @@ final class NativeDumpService: ObservableObject {
             if let pluginFolder { try? FileManager.default.removeItem(at: pluginFolder.url) }
             throw error
         }
-        var environment = ProcessEnvironment.minimal()
+        var environment = toolEnvironment.applying(to: ProcessEnvironment.minimal())
+        if tool.toolFamily == .dotnet {
+            // A dotnet tool's launcher finds a Homebrew or per-user .NET only through DOTNET_ROOT.
+            environment.merge(toolEnvironment.toolchain) { _, new in new }
+        }
         environment.merge(tool.environment(request)) { _, new in new }
         if tool.requiresUntranslatedMessages {
             environment = untranslatedMessagesEnvironment(environment)

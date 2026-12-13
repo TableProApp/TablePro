@@ -166,7 +166,7 @@ struct TunnelCreationRaceTests {
         let older = HeldReadinessRunner(held: true, portInArguments: HeldReadinessRunner.port(after: "--listen"))
         let newer = HeldReadinessRunner(held: false, portInArguments: HeldReadinessRunner.port(after: "--listen"))
         let runners = RunnerQueue([older, newer])
-        let manager = TunnelCommandManager(runnerFactory: { runners.next() })
+        let manager = TunnelCommandManager(runnerFactory: { runners.next() }, tools: ToolEnvironmentStub.nothingInstalled)
         let config = TunnelCommandConfiguration(method: .custom, command: "/bin/echo --listen {port}")
         let id = UUID()
 
@@ -191,7 +191,7 @@ struct TunnelCreationRaceTests {
         let older = HeldReadinessRunner(held: true, portInArguments: HeldReadinessRunner.port(after: "--url"))
         let newer = HeldReadinessRunner(held: false, portInArguments: HeldReadinessRunner.port(after: "--url"))
         let runners = RunnerQueue([older, newer])
-        let manager = CloudflareTunnelManager(runnerFactory: { runners.next() })
+        let manager = CloudflareTunnelManager(runnerFactory: { runners.next() }, tools: ToolEnvironmentStub.nothingInstalled)
         let config = CloudflareConfiguration(accessHostname: "db.example.com", binaryPath: "/bin/echo")
         let id = UUID()
 
@@ -212,7 +212,11 @@ struct TunnelCreationRaceTests {
         let older = HeldReadinessRunner(held: true, portInArguments: HeldReadinessRunner.port(after: "--port"))
         let newer = HeldReadinessRunner(held: false, portInArguments: HeldReadinessRunner.port(after: "--port"))
         let runners = RunnerQueue([older, newer])
-        let manager = CloudSQLProxyManager(runnerFactory: { runners.next() }, ownsListener: { _, _ in true })
+        let manager = CloudSQLProxyManager(
+            runnerFactory: { runners.next() },
+            tools: ToolEnvironmentStub.nothingInstalled,
+            ownsListener: { _, _ in true }
+        )
         let config = CloudSQLProxyConfiguration(
             instanceConnectionName: "proj:region:inst",
             authMode: .serviceAccountKey,
@@ -285,7 +289,7 @@ struct TunnelCloseDuringCreationTests {
     @Test("Closing a tunnel command that is still dialing stops its process and adopts nothing")
     func tunnelCommandClose() async throws {
         let held = HeldReadinessRunner(held: true, portInArguments: HeldReadinessRunner.port(after: "--listen"))
-        let manager = TunnelCommandManager(runnerFactory: { held })
+        let manager = TunnelCommandManager(runnerFactory: { held }, tools: ToolEnvironmentStub.nothingInstalled)
         let config = TunnelCommandConfiguration(method: .custom, command: "/bin/echo --listen {port}")
         let id = UUID()
 
@@ -304,7 +308,7 @@ struct TunnelCloseDuringCreationTests {
     @Test("Closing every Cloudflare tunnel also ends one that is still dialing")
     func cloudflareCloseAll() async throws {
         let held = HeldReadinessRunner(held: true, portInArguments: HeldReadinessRunner.port(after: "--url"))
-        let manager = CloudflareTunnelManager(runnerFactory: { held })
+        let manager = CloudflareTunnelManager(runnerFactory: { held }, tools: ToolEnvironmentStub.nothingInstalled)
         let config = CloudflareConfiguration(accessHostname: "db.example.com", binaryPath: "/bin/echo")
         let id = UUID()
 
@@ -321,7 +325,11 @@ struct TunnelCloseDuringCreationTests {
     @Test("Closing a Cloud SQL proxy that is still dialing stops it and removes its key file")
     func cloudSQLClose() async throws {
         let held = HeldReadinessRunner(held: true, portInArguments: HeldReadinessRunner.port(after: "--port"))
-        let manager = CloudSQLProxyManager(runnerFactory: { held }, ownsListener: { _, _ in true })
+        let manager = CloudSQLProxyManager(
+            runnerFactory: { held },
+            tools: ToolEnvironmentStub.nothingInstalled,
+            ownsListener: { _, _ in true }
+        )
         let config = CloudSQLProxyConfiguration(
             instanceConnectionName: "proj:region:inst",
             authMode: .serviceAccountKey,
@@ -346,7 +354,11 @@ struct TunnelCloseDuringCreationTests {
     @Test("A newer Cloud SQL attempt that fails before writing its key leaves no key file behind")
     func cloudSQLNewerFailureLeavesNoKey() async throws {
         let held = HeldReadinessRunner(held: true, portInArguments: HeldReadinessRunner.port(after: "--port"))
-        let manager = CloudSQLProxyManager(runnerFactory: { held }, ownsListener: { _, _ in true })
+        let manager = CloudSQLProxyManager(
+            runnerFactory: { held },
+            tools: ToolEnvironmentStub.nothingInstalled,
+            ownsListener: { _, _ in true }
+        )
         let config = CloudSQLProxyConfiguration(
             instanceConnectionName: "proj:region:inst",
             authMode: .serviceAccountKey,

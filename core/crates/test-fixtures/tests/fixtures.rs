@@ -1,3 +1,8 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test checks its fixtures with the system OpenSSH tools"
+)]
+
 use std::error::Error;
 use std::path::Path;
 use std::sync::Arc;

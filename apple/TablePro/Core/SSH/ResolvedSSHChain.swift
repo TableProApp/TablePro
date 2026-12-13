@@ -5,6 +5,7 @@
 
 import Foundation
 
+import TableProProcess
 import TableProSSHConfig
 
 // An SSH configuration with every hop as `~/.ssh/config` resolved it, read once. A dial signs in to these hops and
@@ -14,7 +15,7 @@ internal struct ResolvedSSHChain: Sendable {
     // A chain that did not resolve fails at the dial with the error it gave here.
     let resolution: Result<LibSSH2TunnelFactory.ResolvedChainConfiguration, SSHTunnelError>
 
-    init(config: SSHConfiguration, document: SSHConfigDocument, env: ResolverEnvironment = .live) {
+    init(config: SSHConfiguration, document: SSHConfigDocument, env: ResolverEnvironment = .withLoginShellPath) {
         self.config = config
         do {
             resolution = .success(
@@ -25,15 +26,23 @@ internal struct ResolvedSSHChain: Sendable {
         }
     }
 
-    // It may run `Match exec` or look a name up, so it runs off the caller's actor.
+    // It may run `Match exec` or look a name up, so it runs off the caller's actor, once the login shell's PATH is read.
     @concurrent
-    static func resolving(_ config: SSHConfiguration, document: SSHConfigDocument) async -> ResolvedSSHChain {
-        ResolvedSSHChain(config: config, document: document)
+    static func resolving(
+        _ config: SSHConfiguration,
+        document: SSHConfigDocument,
+        tools: any ToolEnvironmentProviding = ShellEnvironmentService.shared
+    ) async -> ResolvedSSHChain {
+        let environment = await tools.environment()
+        return ResolvedSSHChain(config: config, document: document, env: .matchExec(in: environment))
     }
 
     @concurrent
-    static func current(_ config: SSHConfiguration) async -> ResolvedSSHChain {
-        ResolvedSSHChain(config: config, document: await SSHConfigCache.shared.current())
+    static func current(
+        _ config: SSHConfiguration,
+        tools: any ToolEnvironmentProviding = ShellEnvironmentService.shared
+    ) async -> ResolvedSSHChain {
+        await resolving(config, document: await SSHConfigCache.shared.current(), tools: tools)
     }
 
     // Every hop as it signs in, nil when the chain did not resolve.
@@ -45,6 +54,17 @@ internal struct ResolvedSSHChain: Sendable {
     var failure: SSHTunnelError? {
         guard case .failure(let error) = resolution else { return nil }
         return error
+    }
+}
+
+extension ResolverEnvironment {
+    // Match exec runs synchronously inside the resolver, so it takes the last resolved PATH and never waits for one.
+    static let withLoginShellPath = ResolverEnvironment.live(matchExecEnvironment: {
+        (ShellEnvironmentService.shared.lastKnown ?? .fallback).applying(to: ProcessEnvironment.inherited())
+    })
+
+    static func matchExec(in environment: ToolEnvironment) -> ResolverEnvironment {
+        .live(matchExecEnvironment: { environment.applying(to: ProcessEnvironment.inherited()) })
     }
 }
 

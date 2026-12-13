@@ -2,6 +2,11 @@
 //! is, replace atomically when asked, and keep one database per file in the
 //! process.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test holds a file open in a child of its own binary and makes FIFOs with mkfifo"
+)]
+
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};

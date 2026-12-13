@@ -2399,6 +2399,14 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -9328,6 +9336,50 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_func_locate_tool(RustBuffer @names,RustBuffer @family,RustBuffer @overridePath
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_func_locate_tools(RustBuffer @names,RustBuffer @family
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_func_refresh_tool_environment(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_func_tool_environment(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_func_value_kind_from_byte(byte @byte,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -10660,6 +10712,50 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_history_pane_search(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_locate_tool(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_locate_tools(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_refresh_tool_environment(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_tool_environment(
     );
 
     #if NET8_0_OR_GREATER
@@ -17015,6 +17111,30 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_history_pane_search();
             if (checksum != 10877) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_history_pane_search` checksum `10877`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_locate_tool();
+            if (checksum != 9015) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_locate_tool` checksum `9015`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_locate_tools();
+            if (checksum != 25413) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_locate_tools` checksum `25413`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_refresh_tool_environment();
+            if (checksum != 46651) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_refresh_tool_environment` checksum `46651`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_tool_environment();
+            if (checksum != 26453) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_tool_environment` checksum `26453`, library returned `{checksum}`");
             }
         }
         {
@@ -41144,6 +41264,40 @@ class FfiConverterTypeLineSpan: FfiConverterRustBuffer<LineSpan> {
 
 
 
+internal record LocatedTool (
+    string Path, 
+    string Name, 
+    ToolSource Source
+) {
+}
+
+class FfiConverterTypeLocatedTool: FfiConverterRustBuffer<LocatedTool> {
+    public static FfiConverterTypeLocatedTool INSTANCE = new FfiConverterTypeLocatedTool();
+
+    public override LocatedTool Read(BigEndianStream stream) {
+        return new LocatedTool(
+            Path: FfiConverterString.INSTANCE.Read(stream),
+            Name: FfiConverterString.INSTANCE.Read(stream),
+            Source: FfiConverterTypeToolSource.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(LocatedTool value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Path)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Name)
+            + FfiConverterTypeToolSource.INSTANCE.AllocationSize(value.Source);
+    }
+
+    public override void Write(LocatedTool value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Path, stream);
+            FfiConverterString.INSTANCE.Write(value.Name, stream);
+            FfiConverterTypeToolSource.INSTANCE.Write(value.Source, stream);
+    }
+}
+
+
+
 internal record ManagedPolicyValues (
     string? AccountServerUrl, 
     bool? AllowOtherAccountServers, 
@@ -46969,6 +47123,78 @@ class FfiConverterTypeTlsSettings: FfiConverterRustBuffer<TlsSettings> {
             FfiConverterOptionalString.INSTANCE.Write(value.ClientCertificate, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.ClientKey, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.ServerName, stream);
+    }
+}
+
+
+
+internal record ToolEnvironmentInfo (
+    ShellEnvironmentState State, 
+    string? FailureCode, 
+    string Path, 
+    ToolchainVariable[] Toolchain, 
+    ulong Generation
+) {
+}
+
+class FfiConverterTypeToolEnvironmentInfo: FfiConverterRustBuffer<ToolEnvironmentInfo> {
+    public static FfiConverterTypeToolEnvironmentInfo INSTANCE = new FfiConverterTypeToolEnvironmentInfo();
+
+    public override ToolEnvironmentInfo Read(BigEndianStream stream) {
+        return new ToolEnvironmentInfo(
+            State: FfiConverterTypeShellEnvironmentState.INSTANCE.Read(stream),
+            FailureCode: FfiConverterOptionalString.INSTANCE.Read(stream),
+            Path: FfiConverterString.INSTANCE.Read(stream),
+            Toolchain: FfiConverterSequenceTypeToolchainVariable.INSTANCE.Read(stream),
+            Generation: FfiConverterUInt64.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ToolEnvironmentInfo value) {
+        return 0
+            + FfiConverterTypeShellEnvironmentState.INSTANCE.AllocationSize(value.State)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.FailureCode)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Path)
+            + FfiConverterSequenceTypeToolchainVariable.INSTANCE.AllocationSize(value.Toolchain)
+            + FfiConverterUInt64.INSTANCE.AllocationSize(value.Generation);
+    }
+
+    public override void Write(ToolEnvironmentInfo value, BigEndianStream stream) {
+            FfiConverterTypeShellEnvironmentState.INSTANCE.Write(value.State, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.FailureCode, stream);
+            FfiConverterString.INSTANCE.Write(value.Path, stream);
+            FfiConverterSequenceTypeToolchainVariable.INSTANCE.Write(value.Toolchain, stream);
+            FfiConverterUInt64.INSTANCE.Write(value.Generation, stream);
+    }
+}
+
+
+
+internal record ToolchainVariable (
+    string Name, 
+    string Value
+) {
+}
+
+class FfiConverterTypeToolchainVariable: FfiConverterRustBuffer<ToolchainVariable> {
+    public static FfiConverterTypeToolchainVariable INSTANCE = new FfiConverterTypeToolchainVariable();
+
+    public override ToolchainVariable Read(BigEndianStream stream) {
+        return new ToolchainVariable(
+            Name: FfiConverterString.INSTANCE.Read(stream),
+            Value: FfiConverterString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ToolchainVariable value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Name)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Value);
+    }
+
+    public override void Write(ToolchainVariable value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Name, stream);
+            FfiConverterString.INSTANCE.Write(value.Value, stream);
     }
 }
 
@@ -58404,6 +58630,51 @@ class FfiConverterTypeShareRefusal : FfiConverterRustBuffer<ShareRefusal>{
 
 
 
+internal enum ShellEnvironmentState: int {
+    Resolved,
+    Inherited,
+    Sandboxed,
+    Unsupported,
+    Failed
+}
+
+class FfiConverterTypeShellEnvironmentState: FfiConverterRustBuffer<ShellEnvironmentState> {
+    public static FfiConverterTypeShellEnvironmentState INSTANCE = new FfiConverterTypeShellEnvironmentState();
+
+    public override ShellEnvironmentState Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return ShellEnvironmentState.Resolved;
+            case 2: return ShellEnvironmentState.Inherited;
+            case 3: return ShellEnvironmentState.Sandboxed;
+            case 4: return ShellEnvironmentState.Unsupported;
+            case 5: return ShellEnvironmentState.Failed;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeShellEnvironmentState.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(ShellEnvironmentState value) {
+        return 4;
+    }
+
+    public override void Write(ShellEnvironmentState value, BigEndianStream stream) {
+        switch (value) {
+            case ShellEnvironmentState.Resolved: stream.WriteInt(1); break;
+            case ShellEnvironmentState.Inherited: stream.WriteInt(2); break;
+            case ShellEnvironmentState.Sandboxed: stream.WriteInt(3); break;
+            case ShellEnvironmentState.Unsupported: stream.WriteInt(4); break;
+            case ShellEnvironmentState.Failed: stream.WriteInt(5); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeShellEnvironmentState.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
 internal enum SignInMethodTag: int {
     Interactive,
     LicenseKey,
@@ -60168,6 +60439,183 @@ class FfiConverterTypeTlsModeTag: FfiConverterRustBuffer<TlsModeTag> {
             case TlsModeTag.VerifyFull: stream.WriteInt(5); break;
             case TlsModeTag.Strict: stream.WriteInt(6); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTlsModeTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum ToolFamilyKind: int {
+    Postgres,
+    MySql,
+    Sqlite,
+    Mongo,
+    Node,
+    Dotnet,
+    Other
+}
+
+class FfiConverterTypeToolFamilyKind: FfiConverterRustBuffer<ToolFamilyKind> {
+    public static FfiConverterTypeToolFamilyKind INSTANCE = new FfiConverterTypeToolFamilyKind();
+
+    public override ToolFamilyKind Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return ToolFamilyKind.Postgres;
+            case 2: return ToolFamilyKind.MySql;
+            case 3: return ToolFamilyKind.Sqlite;
+            case 4: return ToolFamilyKind.Mongo;
+            case 5: return ToolFamilyKind.Node;
+            case 6: return ToolFamilyKind.Dotnet;
+            case 7: return ToolFamilyKind.Other;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeToolFamilyKind.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(ToolFamilyKind value) {
+        return 4;
+    }
+
+    public override void Write(ToolFamilyKind value, BigEndianStream stream) {
+        switch (value) {
+            case ToolFamilyKind.Postgres: stream.WriteInt(1); break;
+            case ToolFamilyKind.MySql: stream.WriteInt(2); break;
+            case ToolFamilyKind.Sqlite: stream.WriteInt(3); break;
+            case ToolFamilyKind.Mongo: stream.WriteInt(4); break;
+            case ToolFamilyKind.Node: stream.WriteInt(5); break;
+            case ToolFamilyKind.Dotnet: stream.WriteInt(6); break;
+            case ToolFamilyKind.Other: stream.WriteInt(7); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeToolFamilyKind.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal record ToolLookup {
+    
+    public record Found (
+        LocatedTool Tool
+    ) : ToolLookup {}
+    
+    public record NotFound (
+        string[] Searched,
+        string? EnvironmentCode
+    ) : ToolLookup {}
+    
+    public record OverrideNotExecutable (
+        string Path
+    ) : ToolLookup {}
+    
+
+    
+}
+
+class FfiConverterTypeToolLookup : FfiConverterRustBuffer<ToolLookup>{
+    public static FfiConverterRustBuffer<ToolLookup> INSTANCE = new FfiConverterTypeToolLookup();
+
+    public override ToolLookup Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new ToolLookup.Found(
+                    FfiConverterTypeLocatedTool.INSTANCE.Read(stream)
+                );
+            case 2:
+                return new ToolLookup.NotFound(
+                    FfiConverterSequenceString.INSTANCE.Read(stream),
+                    FfiConverterOptionalString.INSTANCE.Read(stream)
+                );
+            case 3:
+                return new ToolLookup.OverrideNotExecutable(
+                    FfiConverterString.INSTANCE.Read(stream)
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeToolLookup.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(ToolLookup value) {
+        switch (value) {
+            case ToolLookup.Found variant_value:
+                return 4
+                    + FfiConverterTypeLocatedTool.INSTANCE.AllocationSize(variant_value.Tool);
+            case ToolLookup.NotFound variant_value:
+                return 4
+                    + FfiConverterSequenceString.INSTANCE.AllocationSize(variant_value.Searched)
+                    + FfiConverterOptionalString.INSTANCE.AllocationSize(variant_value.EnvironmentCode);
+            case ToolLookup.OverrideNotExecutable variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Path);
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeToolLookup.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(ToolLookup value, BigEndianStream stream) {
+        switch (value) {
+            case ToolLookup.Found variant_value:
+                stream.WriteInt(1);
+                FfiConverterTypeLocatedTool.INSTANCE.Write(variant_value.Tool, stream);
+                break;
+            case ToolLookup.NotFound variant_value:
+                stream.WriteInt(2);
+                FfiConverterSequenceString.INSTANCE.Write(variant_value.Searched, stream);
+                FfiConverterOptionalString.INSTANCE.Write(variant_value.EnvironmentCode, stream);
+                break;
+            case ToolLookup.OverrideNotExecutable variant_value:
+                stream.WriteInt(3);
+                FfiConverterString.INSTANCE.Write(variant_value.Path, stream);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeToolLookup.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum ToolSource: int {
+    Override,
+    ShellPath,
+    Fallback
+}
+
+class FfiConverterTypeToolSource: FfiConverterRustBuffer<ToolSource> {
+    public static FfiConverterTypeToolSource INSTANCE = new FfiConverterTypeToolSource();
+
+    public override ToolSource Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return ToolSource.Override;
+            case 2: return ToolSource.ShellPath;
+            case 3: return ToolSource.Fallback;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeToolSource.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(ToolSource value) {
+        return 4;
+    }
+
+    public override void Write(ToolSource value, BigEndianStream stream) {
+        switch (value) {
+            case ToolSource.Override: stream.WriteInt(1); break;
+            case ToolSource.ShellPath: stream.WriteInt(2); break;
+            case ToolSource.Fallback: stream.WriteInt(3); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeToolSource.Write()", value));
         }
     }
 }
@@ -70293,6 +70741,52 @@ class FfiConverterSequenceTypeLicenseInfo: FfiConverterRustBuffer<LicenseInfo[]>
 
 
 
+class FfiConverterSequenceTypeLocatedTool: FfiConverterRustBuffer<LocatedTool[]> {
+    public static FfiConverterSequenceTypeLocatedTool INSTANCE = new FfiConverterSequenceTypeLocatedTool();
+
+    public override LocatedTool[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new LocatedTool[length];
+        var readFn = FfiConverterTypeLocatedTool.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(LocatedTool[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeLocatedTool.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(LocatedTool[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeLocatedTool.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
 class FfiConverterSequenceTypeMatchedSpan: FfiConverterRustBuffer<MatchedSpan[]> {
     public static FfiConverterSequenceTypeMatchedSpan INSTANCE = new FfiConverterSequenceTypeMatchedSpan();
 
@@ -73375,6 +73869,52 @@ class FfiConverterSequenceTypeTeamWaitingInfo: FfiConverterRustBuffer<TeamWaitin
 
 
 
+class FfiConverterSequenceTypeToolchainVariable: FfiConverterRustBuffer<ToolchainVariable[]> {
+    public static FfiConverterSequenceTypeToolchainVariable INSTANCE = new FfiConverterSequenceTypeToolchainVariable();
+
+    public override ToolchainVariable[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new ToolchainVariable[length];
+        var readFn = FfiConverterTypeToolchainVariable.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(ToolchainVariable[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeToolchainVariable.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(ToolchainVariable[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeToolchainVariable.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
 class FfiConverterSequenceTypeUnsentTeamEditInfo: FfiConverterRustBuffer<UnsentTeamEditInfo[]> {
     public static FfiConverterSequenceTypeUnsentTeamEditInfo INSTANCE = new FfiConverterSequenceTypeUnsentTeamEditInfo();
 
@@ -75437,6 +75977,86 @@ internal static class CoreMethods {
     }
 
 
+    /// <exception cref="CoreException"></exception>
+   public static async Task<ToolLookup> LocateTool(string[] @names, ToolFamilyKind @family, string? @overridePath) 
+   {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        _UniFFILib.uniffi_tablepro_ffi_fn_func_locate_tool(FfiConverterSequenceString.INSTANCE.Lower(@names), FfiConverterTypeToolFamilyKind.INSTANCE.Lower(@family), FfiConverterOptionalString.INSTANCE.Lower(@overridePath)),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterTypeToolLookup.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+   }
+    /// <exception cref="CoreException"></exception>
+   public static async Task<LocatedTool[]> LocateTools(string[] @names, ToolFamilyKind @family) 
+   {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        _UniFFILib.uniffi_tablepro_ffi_fn_func_locate_tools(FfiConverterSequenceString.INSTANCE.Lower(@names), FfiConverterTypeToolFamilyKind.INSTANCE.Lower(@family)),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterSequenceTypeLocatedTool.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+   }
+    /// <exception cref="CoreException"></exception>
+   public static async Task<ToolEnvironmentInfo> RefreshToolEnvironment() 
+   {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        _UniFFILib.uniffi_tablepro_ffi_fn_func_refresh_tool_environment(),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterTypeToolEnvironmentInfo.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+   }
+    /// <exception cref="CoreException"></exception>
+   public static async Task<ToolEnvironmentInfo> ToolEnvironment() 
+   {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        _UniFFILib.uniffi_tablepro_ffi_fn_func_tool_environment(),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterTypeToolEnvironmentInfo.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+   }
     public static ValueKind ValueKindFromByte(byte @byte) {
         return FfiConverterTypeValueKind.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>

@@ -194,6 +194,8 @@ final class BeancountPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     func connect() async throws {
+        await PluginToolEnvironment.resolve()
+        try Task.checkCancellation()
         let connectTimeoutMilliseconds = PluginConnectTimeout.milliseconds(
             in: config.additionalFields,
             default: 30_000

@@ -11,34 +11,24 @@ enum PostgreSQLDumpToolLocator {
 
     static let versionProbeTimeout: TimeInterval = 3
 
-    static let searchRoots = [
-        "/opt/homebrew/opt",
-        "/usr/local/opt",
-        "/Applications/Postgres.app/Contents/Versions",
-        "/Library/PostgreSQL"
-    ]
-
-    /// What a probed binary reported. A binary whose `--version` cannot be read or parsed is
-    /// `unknown`: it is used when nothing better is found, because refusing it would hide a tool
-    /// that worked before any of this existed.
+    // An unreadable version is still used when nothing better is found: refusing it would hide a tool that worked before.
     enum ProbedVersion: Equatable, Sendable {
         case known(PostgreSQLServerVersion)
         case unknown
     }
 
+    // Only the shell's own pick may be preferred, so a keg the shell cannot see never beats it.
     static func select(
         binary: String,
         serverVersion: String?,
-        roots: [String] = searchRoots,
-        fileManager: FileManager = .default,
-        pathBinary: (String) -> String? = { CLIExecutableFinder.findExecutable($0) },
+        installed: [NativeDumpToolCandidate],
         probe: (String) -> ProbedVersion = { probeVersion(of: $0) }
     ) -> NativeDumpToolSelection {
-        let preferredPath = pathBinary(binary)
         guard let server = PostgreSQLServerVersion(serverVersion) else {
-            return preferredPath.map { .found(path: $0) } ?? .missing
+            return installed.first.map { .found(path: $0.path) } ?? .missing
         }
 
+        let preferredPath = installed.first { $0.source == .shellPath }?.path
         var preferred: PostgreSQLDumpToolCompatibility.Candidate?
         var unknownVersionPaths: [String] = []
         if let preferredPath {
@@ -53,15 +43,13 @@ enum PostgreSQLDumpToolLocator {
             return chosen(path: preferred.path, version: preferred.version, server: server, binary: binary)
         }
 
-        let preferredResolved = preferredPath.map { resolvedPath($0) }
         var others: [PostgreSQLDumpToolCompatibility.Candidate] = []
-        for path in installedPaths(binary: binary, roots: roots, fileManager: fileManager)
-        where resolvedPath(path) != preferredResolved {
-            switch probe(path) {
+        for candidate in installed where candidate.path != preferredPath {
+            switch probe(candidate.path) {
             case .known(let version):
-                others.append(.init(path: path, version: version))
+                others.append(.init(path: candidate.path, version: version))
             case .unknown:
-                unknownVersionPaths.append(path)
+                unknownVersionPaths.append(candidate.path)
             }
         }
 
@@ -85,25 +73,6 @@ enum PostgreSQLDumpToolLocator {
         )
     }
 
-    static func installedPaths(
-        binary: String,
-        roots: [String] = searchRoots,
-        fileManager: FileManager = .default
-    ) -> [String] {
-        var paths: [String] = []
-        var seen = Set<String>()
-        for root in roots {
-            guard let entries = try? fileManager.contentsOfDirectory(atPath: root) else { continue }
-            for entry in entries.sorted() where isPostgreSQLInstall(entry, under: root) {
-                let path = "\(root)/\(entry)/bin/\(binary)"
-                guard fileManager.isExecutableFile(atPath: path) else { continue }
-                guard seen.insert(resolvedPath(path)).inserted else { continue }
-                paths.append(path)
-            }
-        }
-        return paths
-    }
-
     static func probeVersion(of path: String, timeout: TimeInterval = versionProbeTimeout) -> ProbedVersion {
         guard let output = CLIToolVersionProbe.versionOutput(of: path, timeout: timeout),
               let version = PostgreSQLServerVersion(output) else {
@@ -125,14 +94,5 @@ enum PostgreSQLDumpToolLocator {
             """
         )
         return .found(path: path)
-    }
-
-    private static func isPostgreSQLInstall(_ entry: String, under root: String) -> Bool {
-        guard root.hasSuffix("/opt") else { return true }
-        return entry.hasPrefix("postgresql") || entry.hasPrefix("libpq")
-    }
-
-    private static func resolvedPath(_ path: String) -> String {
-        URL(fileURLWithPath: path).resolvingSymlinksInPath().path
     }
 }

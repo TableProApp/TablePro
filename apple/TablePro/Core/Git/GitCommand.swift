@@ -78,14 +78,14 @@ internal struct GitCommand: Equatable, Sendable {
     }
 
     // A parent's GIT_* or XDG_CONFIG_HOME can swap a read's config, exec path or pathspec mode; a write runs as Terminal git.
-    func environment(base: [String: String]) -> [String: String] {
+    func environment(base: [String: String], toolEnvironment: ToolEnvironment?) -> [String: String] {
         var environment: [String: String]
         switch access {
         case .read:
             environment = ProcessEnvironment.minimal(from: base)
             environment.merge(Self.readOnlyEnvironment) { _, override in override }
         case .write:
-            environment = ProcessEnvironment.addingToolSearchPaths(
+            environment = (toolEnvironment ?? .fallback).applying(
                 to: ProcessEnvironment.inherited(removing: Self.inheritedRepositoryVariables, from: base)
             )
         }

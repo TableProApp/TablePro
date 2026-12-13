@@ -1,6 +1,7 @@
 //! The windows open when TablePro quits open again at the next launch,
 //! and a window the user closed first does not.
 
+#![allow(clippy::disallowed_methods, reason = "a test runs the app in a child process")]
 #![expect(
     clippy::print_stderr,
     reason = "a harness-free test binary reports its own failures on stderr"

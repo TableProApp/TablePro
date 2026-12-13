@@ -1,0 +1,28 @@
+[package]
+name = "tablepro-process"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# tokio_command, for a caller that awaits its child.
+tokio = ["dep:tokio"]
+
+[dependencies]
+thiserror.workspace = true
+tokio = { workspace = true, optional = true }
+tracing.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# The markers around the shell's output, from the OS generator.
+getrandom = "0.3"
+# getpwuid_r: the login shell and home in the user database, which rustix does not read.
+libc = "0.2"
+rustix = { workspace = true, features = ["event", "fs", "process"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

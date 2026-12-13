@@ -128,7 +128,7 @@ final class MCPClientSetupService: ObservableObject {
 
     @concurrent
     nonisolated private static func scan(_ scanner: MCPClientScanner) async -> [MCPClientRow] {
-        scanner.scan()
+        await scanner.scan()
     }
 
     @discardableResult
@@ -264,7 +264,7 @@ final class MCPClientSetupService: ObservableObject {
         case .cli(let binary):
             guard let cli = spec.cliInstall(binary: binary) else { return .unavailable }
             let scanner = MCPClientScanner(catalog: catalog, context: context)
-            guard let executable = scanner.executable(named: binary) else {
+            guard let executable = await scanner.executable(named: binary) else {
                 throw MCPClientActionFailure(
                     message: String(format: String(localized: "The %@ command is no longer installed."), binary),
                     output: nil
@@ -318,7 +318,7 @@ final class MCPClientSetupService: ObservableObject {
         let result = try await runner.run(
             executable: executable,
             arguments: arguments,
-            environment: context.processEnvironment()
+            environment: await context.processEnvironment(for: executable)
         )
         guard result.exitCode != 0 else { return }
         // claude exits 1 for a server it does not have; for a removal that is the goal already reached.

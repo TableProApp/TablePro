@@ -137,6 +137,8 @@ fn certificate_problem(error: pem::Error) -> CertificateFileProblem {
 
 #[cfg(all(test, unix))]
 mod tests {
+    #![allow(clippy::disallowed_methods, reason = "a test makes its FIFO with mkfifo")]
+
     use super::*;
 
     #[test]
