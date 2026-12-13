@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use oo7::AsAttributes;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, MutexGuard};
 
 use super::portal;
 
@@ -65,7 +65,7 @@ impl Backend {
     }
 
     pub(super) async fn find_secret(&self, attributes: &impl AsAttributes) -> Result<Option<oo7::Secret>> {
-        self.refuse_if_stale()?;
+        let _turn = self.take_turn().await?;
         let Some(item) = self.keyring.search_items(attributes).await?.into_iter().next() else {
             return Ok(None);
         };
@@ -99,24 +99,28 @@ impl Backend {
     }
 
     async fn write(&self, operation: impl AsyncFnOnce(&oo7::Keyring) -> Result<()>) -> Result<()> {
-        let Some(file) = &self.file else {
-            return operation(&self.keyring).await;
-        };
-        let _turn = file.turn.lock().await;
-        self.refuse_if_stale()?;
+        let _turn = self.take_turn().await?;
         let result = operation(&self.keyring).await;
-        if result.is_err() {
+        if result.is_err()
+            && let Some(file) = &self.file
+        {
             file.stale.store(true, Ordering::Release);
         }
         result
     }
 
-    // A call that took this handle before a write failed on it; the store reopens the keyring for the next.
-    fn refuse_if_stale(&self) -> Result<()> {
-        if !self.is_stale() {
-            return Ok(());
+    // Reads take turns too. One queued behind a write that fails would find memory without the item the
+    // write replaced, while the disk still holds its password.
+    async fn take_turn(&self) -> Result<Option<MutexGuard<'_, ()>>> {
+        let Some(file) = &self.file else {
+            return Ok(None);
+        };
+        let turn = file.turn.lock().await;
+        if file.stale.load(Ordering::Acquire) {
+            // The store reopens the keyring for the next call.
+            let error = std::io::Error::other("an earlier write to the keyring file failed");
+            return Err(Box::new(oo7::file::Error::Io(error).into()));
         }
-        let error = std::io::Error::other("an earlier write to the keyring file failed");
-        Err(Box::new(oo7::file::Error::Io(error).into()))
+        Ok(Some(turn))
     }
 }

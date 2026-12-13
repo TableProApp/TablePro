@@ -533,6 +533,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_lookup_queued_behind_a_failed_write_is_an_error_not_a_missing_password() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let keys = dir.path().join("keyrings");
+        let away = dir.path().join("keyrings-away");
+        let path = keys.join("default.keyring");
+        let id = Uuid::new_v4();
+        let store = file_store(&path).await;
+        store
+            .store(id, SecretKind::DatabasePassword, &SecretString::from("old"), "first")
+            .await
+            .expect("the store saves the item");
+
+        std::fs::rename(&keys, &away).expect("the directory moves away");
+        std::fs::write(&keys, b"").expect("a file takes its place");
+        let (relabelled, looked_up) = tokio::join!(
+            store.relabel(id, SecretKind::DatabasePassword, "second"),
+            store.load(id, SecretKind::DatabasePassword),
+        );
+        std::fs::remove_file(&keys).expect("the file goes");
+        std::fs::rename(&away, &keys).expect("the directory comes back");
+
+        assert!(relabelled.is_err(), "the relabel wrote to a missing directory");
+        assert!(
+            looked_up.is_err(),
+            "the lookup read the memory the failed write left: {looked_up:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn callers_waiting_on_an_open_share_its_failure_and_a_later_call_retries() {
         let store = SecretStore::new(SCHEMA);
         let opens = AtomicUsize::new(0);
