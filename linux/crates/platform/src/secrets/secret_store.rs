@@ -170,7 +170,7 @@ impl SecretStore {
         match operation(&backend).await {
             Ok(value) => Ok(value),
             Err(error) => {
-                if invalidates_handle(&error) {
+                if invalidates_handle(&error) || backend.is_stale() {
                     self.forget(&backend).await;
                 }
                 Err(map_error(*error, Stage::Use))
@@ -449,7 +449,7 @@ mod tests {
             .await
             .expect("the store saves the item");
         let backend = store.handle.lock().await.backend.clone().expect("an open keyring");
-        let writing = backend.writes.lock().await;
+        let writing = backend.file.as_ref().expect("the file keyring").turn.lock().await;
         let relabel = tokio::time::timeout(
             Duration::from_millis(100),
             store.relabel(id, SecretKind::DatabasePassword, "second"),
@@ -488,6 +488,48 @@ mod tests {
             panic!("the password was lost: {found:?}");
         };
         assert_eq!(secret.expose_secret(), "new");
+    }
+
+    // A file where the keyring's directory was fails the write even for root, and moving the directory
+    // back makes the disk writable again.
+    #[tokio::test]
+    async fn a_failed_write_never_lets_a_later_one_delete_the_saved_password() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let keys = dir.path().join("keyrings");
+        let away = dir.path().join("keyrings-away");
+        let path = keys.join("default.keyring");
+        let id = Uuid::new_v4();
+        let store = file_store(&path).await;
+        store
+            .store(id, SecretKind::DatabasePassword, &SecretString::from("old"), "first")
+            .await
+            .expect("the store saves the item");
+        let backend = store.handle.lock().await.backend.clone().expect("an open keyring");
+
+        std::fs::rename(&keys, &away).expect("the directory moves away");
+        std::fs::write(&keys, b"").expect("a file takes its place");
+        let relabelled = store.relabel(id, SecretKind::DatabasePassword, "second").await;
+        std::fs::remove_file(&keys).expect("the file goes");
+        std::fs::rename(&away, &keys).expect("the directory comes back");
+
+        assert!(relabelled.is_err(), "the relabel wrote to a missing directory");
+        assert!(
+            store.handle.lock().await.backend.is_none(),
+            "the store kept the handle that failed"
+        );
+        let other = secret_attributes::for_secret(SCHEMA, Uuid::new_v4(), SecretKind::DatabasePassword);
+        let later = backend.store("other", &other, oo7::Secret::text("x")).await;
+        assert!(later.is_err(), "a write ran on the handle that lost the item");
+
+        let found = file_store(&path)
+            .await
+            .load(id, SecretKind::DatabasePassword)
+            .await
+            .expect("the store reads the keyring");
+        let SecretLookup::Found(secret) = found else {
+            panic!("the password was lost: {found:?}");
+        };
+        assert_eq!(secret.expose_secret(), "old");
     }
 
     #[tokio::test]

@@ -65,18 +65,22 @@ Gained:
 
 **Per-connection encrypted blob with a master password the user enters once per session.** Considered, rejected as YAGNI for the spike's user base. Revisit if a user explicitly requests it; the storage layer's variant model can absorb it.
 
-## How oo7 reaches the keyring (2026-12-12)
+## How oo7 reaches the keyring (2026-12-13)
 
 Outside Flatpak, oo7 talks to the host Secret Service over D-Bus.
 
-Inside Flatpak, oo7 0.7's `Keyring::new` retrieves the key from the Secret
-portal and opens the encrypted keyring file under the sandbox's data
-directory. If the portal is absent, oo7 falls back to the host Secret
-Service. The manifest still grants no `org.freedesktop.secrets` talk-name.
+Inside Flatpak, the store asks the Secret portal for the app's key itself
+and opens oo7's file keyring with it (`Keyring::sandboxed_with_path`, at
+`file::api::Keyring::default_path`). It does not use oo7 0.7's
+`Keyring::new` there, for three reasons:
 
-ashpd now checks the portal response before reading the key, so a refused
-request no longer leaves the store waiting on the socket. TablePro no longer
-reads the key itself or limits the wait for a portal response to five minutes.
+- Without the portal, `Keyring::new` falls back to the host Secret Service.
+  The manifest carries no `org.freedesktop.secrets` talk-name, so that call
+  fails and reads as a missing keyring rather than a missing portal.
+- ashpd 0.14.3's `retrieve` checks the Response before reading, but it
+  waits on the backend and reads the socket with no limit, on a blocking
+  thread that a timeout cannot stop.
+- It reads the key into a buffer it frees without zeroing.
 
 ## Rules this store follows
 
@@ -84,7 +88,7 @@ reads the key itself or limits the wait for a portal response to five minutes.
   same for the item, because a locked keyring otherwise returns nothing
   and the app cannot tell that from "no password saved".
 - **Typed failures.** `SecretError` separates a dismissed prompt, a locked
-  keyring, a missing service, a portal failure and a bad encoding, because
+  keyring, a missing service, a missing portal and a bad encoding, because
   the user's next step differs in each case. `is_retryable` marks the two
   that clear once the keyring is unlocked.
 - **`NotStored` is not an error.** A connection may legitimately have no

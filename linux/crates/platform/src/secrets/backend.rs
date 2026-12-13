@@ -1,30 +1,59 @@
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use oo7::AsAttributes;
 use tokio::sync::Mutex;
 
+use super::portal;
+
+// Boxed: oo7::Error is large enough that clippy refuses it as an Err variant.
 pub(super) type Result<T> = std::result::Result<T, Box<oo7::Error>>;
 
 pub(super) struct Backend {
     keyring: oo7::Keyring,
-    // A file item relabel rewrites the secret it read. A store or delete in between would be undone.
-    pub(super) writes: Mutex<()>,
+    // Only the sandbox's file keyring, which every write rewrites whole from memory.
+    pub(super) file: Option<FileWrites>,
+}
+
+#[derive(Default)]
+pub(super) struct FileWrites {
+    // A relabel rewrites the item with the secret it read, so a store landing in between would be undone.
+    // The file is local, so holding this never waits on the user.
+    pub(super) turn: Mutex<()>,
+    // oo7 0.7's create_item drops the replaced item from memory when the file write fails, and the next
+    // write of any item would then delete it from disk.
+    stale: AtomicBool,
 }
 
 impl Backend {
-    fn new(keyring: oo7::Keyring) -> Self {
-        Self {
-            keyring,
-            writes: Mutex::new(()),
-        }
-    }
-
     pub(super) async fn open() -> Result<Self> {
-        // Keeping the portal request inline exceeds the compiler's layout depth in callers.
-        Ok(Self::new(Box::pin(oo7::Keyring::new()).await?))
+        if !oo7::ashpd::is_sandboxed() {
+            return Ok(Self {
+                keyring: oo7::Keyring::host().await?,
+                file: None,
+            });
+        }
+        // Not oo7's Keyring::new: without the portal it falls back to the host Secret Service, which the
+        // sandbox cannot reach, and it reads the key with no time limit.
+        let secret = portal::retrieve_secret()
+            .await
+            .map_err(|error| Box::new(oo7::file::Error::from(error).into()))?;
+        // The same file and key oo7's Keyring::new opens, so the passwords earlier builds saved still read.
+        let path = oo7::file::api::Keyring::default_path().map_err(|error| Box::new(error.into()))?;
+        Self::open_file(path, secret).await
     }
 
-    #[cfg(test)]
-    pub(super) async fn open_file(path: impl AsRef<std::path::Path>, secret: oo7::Secret) -> Result<Self> {
-        Ok(Self::new(oo7::Keyring::sandboxed_with_path(path, secret).await?))
+    pub(super) async fn open_file(path: impl AsRef<Path>, secret: oo7::Secret) -> Result<Self> {
+        Ok(Self {
+            keyring: oo7::Keyring::sandboxed_with_path(path, secret).await?,
+            file: Some(FileWrites::default()),
+        })
+    }
+
+    pub(super) fn is_stale(&self) -> bool {
+        self.file
+            .as_ref()
+            .is_some_and(|file| file.stale.load(Ordering::Acquire))
     }
 
     // Unlocking before the read is what turns a silent empty result into a prompt the user can answer.
@@ -36,6 +65,7 @@ impl Backend {
     }
 
     pub(super) async fn find_secret(&self, attributes: &impl AsAttributes) -> Result<Option<oo7::Secret>> {
+        self.refuse_if_stale()?;
         let Some(item) = self.keyring.search_items(attributes).await?.into_iter().next() else {
             return Ok(None);
         };
@@ -47,20 +77,46 @@ impl Backend {
     }
 
     pub(super) async fn store(&self, label: &str, attributes: &impl AsAttributes, secret: oo7::Secret) -> Result<()> {
-        let _writing = self.writes.lock().await;
-        Ok(self.keyring.create_item(label, attributes, secret, true).await?)
+        self.write(async |keyring| {
+            keyring.create_item(label, attributes, secret, true).await?;
+            Ok(())
+        })
+        .await
     }
 
     pub(super) async fn relabel(&self, attributes: &impl AsAttributes, label: &str) -> Result<()> {
-        let _writing = self.writes.lock().await;
-        for item in self.keyring.search_items(attributes).await? {
-            item.set_label(label).await?;
-        }
-        Ok(())
+        self.write(async |keyring| {
+            for item in keyring.search_items(attributes).await? {
+                item.set_label(label).await?;
+            }
+            Ok(())
+        })
+        .await
     }
 
     pub(super) async fn delete(&self, attributes: &impl AsAttributes) -> Result<()> {
-        let _writing = self.writes.lock().await;
-        Ok(self.keyring.delete(attributes).await?)
+        self.write(async |keyring| Ok(keyring.delete(attributes).await?)).await
+    }
+
+    async fn write(&self, operation: impl AsyncFnOnce(&oo7::Keyring) -> Result<()>) -> Result<()> {
+        let Some(file) = &self.file else {
+            return operation(&self.keyring).await;
+        };
+        let _turn = file.turn.lock().await;
+        self.refuse_if_stale()?;
+        let result = operation(&self.keyring).await;
+        if result.is_err() {
+            file.stale.store(true, Ordering::Release);
+        }
+        result
+    }
+
+    // A call that took this handle before a write failed on it; the store reopens the keyring for the next.
+    fn refuse_if_stale(&self) -> Result<()> {
+        if !self.is_stale() {
+            return Ok(());
+        }
+        let error = std::io::Error::other("an earlier write to the keyring file failed");
+        Err(Box::new(oo7::file::Error::Io(error).into()))
     }
 }
