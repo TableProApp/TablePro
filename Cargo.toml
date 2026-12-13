@@ -232,7 +232,7 @@ winapi-util = "0.1"
 tempfile = "3"
 testcontainers = { version = "0.27", default-features = false, features = ["aws-lc-rs"] }
 testcontainers-modules = { version = "0.15", default-features = false, features = ["aws-lc-rs"] }
-oo7 = { version = "0.6", default-features = false, features = ["tokio", "native_crypto", "unstable"] }
+oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto", "unstable"] }
 
 # TablePro's fork of rust-postgres, pinned by revision: the tokio-postgres-v0.7.18 tag plus the
 # copy_in fix in rust-postgres/rust-postgres#1402, without which a COPY the server refuses before

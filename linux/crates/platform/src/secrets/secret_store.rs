@@ -327,15 +327,10 @@ mod tests {
     // The length GNOME Keyring's portal hands out.
     const PORTAL_KEY: [u8; 64] = [0x5a; 64];
 
-    // What oo7 0.6's Keyring::new builds inside the sandbox, minus the portal call: the keyring
-    // beta.1 and beta.2 saved passwords through.
     async fn oo7_keyring(path: &Path) -> oo7::Keyring {
-        let file = oo7::file::UnlockedKeyring::load(path, oo7::Secret::from(PORTAL_KEY.to_vec()))
+        oo7::Keyring::sandboxed_with_path(path, oo7::Secret::from(PORTAL_KEY.to_vec()))
             .await
-            .expect("oo7 opens the file keyring");
-        oo7::Keyring::File(Arc::new(tokio::sync::RwLock::new(Some(oo7::file::Keyring::Unlocked(
-            file,
-        )))))
+            .expect("oo7 opens the file keyring")
     }
 
     async fn file_store(path: &Path) -> SecretStore {
@@ -454,11 +449,7 @@ mod tests {
             .await
             .expect("the store saves the item");
         let backend = store.handle.lock().await.backend.clone().expect("an open keyring");
-        let Backend::File { writes, .. } = &*backend else {
-            panic!("expected the file keyring");
-        };
-
-        let writing = writes.lock().await;
+        let writing = backend.writes.lock().await;
         let relabel = tokio::time::timeout(
             Duration::from_millis(100),
             store.relabel(id, SecretKind::DatabasePassword, "second"),
@@ -473,7 +464,8 @@ mod tests {
     async fn a_relabel_beside_a_store_keeps_the_new_password() {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let id = Uuid::new_v4();
-        let store = file_store(&dir.path().join("default.keyring")).await;
+        let path = dir.path().join("default.keyring");
+        let store = file_store(&path).await;
         store
             .store(id, SecretKind::DatabasePassword, &SecretString::from("old"), "first")
             .await
@@ -487,7 +479,8 @@ mod tests {
         relabelled.expect("the relabel");
         stored.expect("the store");
 
-        let found = store
+        let found = file_store(&path)
+            .await
             .load(id, SecretKind::DatabasePassword)
             .await
             .expect("the store reads the keyring");

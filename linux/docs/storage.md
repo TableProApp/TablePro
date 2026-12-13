@@ -83,7 +83,9 @@ SSH passwords and key passphrases sit in the keyring next to database passwords.
 
 `SecretStore` (`tablepro_linux_platform`) is the app's `SecretVault`: `store`, `load`, `relabel`, `delete_kind` and `delete_connection`, keyed by connection id and `SecretKind`, with the secret as a `SecretString`. It is also the app's `SecretItems`, which holds the MCP access token and the AI providers' API keys and labels them through the app's `SecretItemLabeler`.
 
-Backed by the [`oo7`](https://crates.io/crates/oo7) crate ([ADR 0004](decisions/0004-libsecret-secret-storage.md)). Outside Flatpak it talks to the host's Secret Service over D-Bus, which GNOME Keyring and KWallet both implement. Inside Flatpak it keeps the items in oo7's encrypted file keyring in the sandbox, at the path and with the key oo7's own `Keyring::new` uses, so items saved by earlier builds still read. The store asks the Secret portal for that key itself, because ashpd's `secret::retrieve` ignores the request's Response and waits for good on a refused request. A refused request is `Locked`, a cancelled one `UnlockDismissed`; the Response gives no reason, so a missing login keyring also reads as locked. The unlock prompt the portal's backend shows has no time limit, and the store waits up to five minutes for an answer. Without the portal, the store reports `PortalUnavailable` rather than trying the Secret Service, which the sandbox cannot reach anyway.
+[`oo7`](https://crates.io/crates/oo7) 0.7 talks to the host's Secret Service over D-Bus outside Flatpak ([ADR 0004](decisions/0004-libsecret-secret-storage.md)). Inside Flatpak, oo7 asks the Secret portal for the key and opens the same encrypted keyring file that earlier builds used. If the portal is absent, oo7 falls back to the host's Secret Service.
+
+The portal response is checked before the key is read, so a refusal returns `Locked` and a cancellation returns `UnlockDismissed` without waiting on the socket. A missing login keyring also reads as locked because the portal gives no reason for a refusal. TablePro no longer sets a five-minute limit on the wait for a portal response.
 
 Notes:
 
@@ -93,8 +95,8 @@ Notes:
 - Each sign-in's refresh token is one item, with `xdg:schema`, `kind` `account_sign_in_token`, `sign_in` the core's 16-hex `SignInKey` of the server and the account file, and no `connection-id`, so a company server's token never lands in tablepro.app's ([ADR 0051](decisions/0051-company-server-sign-in-and-the-policy-file.md)). The server rotates it on every refresh, and each one replaces the item. Sign-out deletes it. Builds before 0051 kept one item, `kind` `account_refresh_token`; tablepro.app's sign-in moves it to its own item on its first load and deletes it. When no keyring takes it, it lives in memory until the app quits and the next launch starts signed out; the item the keyring held before is deleted then, since the server refuses a rotated token.
 - Labels name the kind and the target, for example `TablePro database password for app@db.example.com:5432/shop`, so the item is identifiable in Seahorse on a host install. Under Flatpak the items sit in the app's own file keyring.
 - The store unlocks the keyring and the item before reading. A locked keyring otherwise looks exactly like a connection with no saved password.
-- Failures are typed (`SecretError`): a dismissed prompt, a locked keyring, a missing service, a missing portal and a bad encoding each get their own message and their own next step.
-- With no Secret Service on the host, or no Secret portal inside Flatpak, the store reports `ServiceUnavailable` or `PortalUnavailable` and the UI prompts at connect time. The app never writes passwords to a plain file as a fallback.
+- Failures are typed (`SecretError`): a dismissed prompt, a locked keyring, a missing service, a portal failure and a bad encoding each get their own message and their own next step.
+- If the store reports `ServiceUnavailable` or `PortalUnavailable`, the UI prompts at connect time. The app never writes passwords to a plain file as a fallback.
 - Never log a password, ever. Wrap them in `secrecy::SecretString` from the `secrecy` crate before they leave the storage layer.
 
 ### When the keyring cannot supply a secret

@@ -65,18 +65,18 @@ Gained:
 
 **Per-connection encrypted blob with a master password the user enters once per session.** Considered, rejected as YAGNI for the spike's user base. Revisit if a user explicitly requests it; the storage layer's variant model can absorb it.
 
-## How oo7 reaches the keyring (2026-09-15)
+## How oo7 reaches the keyring (2026-12-12)
 
 Outside Flatpak, oo7 talks to the host Secret Service over D-Bus.
 
-Inside Flatpak, `Keyring::new` first calls the Secret portal's `retrieve`
-(oo7 0.6.0, `keyring.rs:30-37`, with `?`). A missing or failing portal
-therefore returns `File(Portal(_))` straight away, which the store maps to
-`SecretError::PortalUnavailable`. With the portal's key, oo7 opens its own
-keyring file under the sandbox's data directory. The D-Bus path is only
-reached when `retrieve` succeeds and the file load reports
-`PortalNotFound`. The manifest carries no `org.freedesktop.secrets`
-talk-name.
+Inside Flatpak, oo7 0.7's `Keyring::new` retrieves the key from the Secret
+portal and opens the encrypted keyring file under the sandbox's data
+directory. If the portal is absent, oo7 falls back to the host Secret
+Service. The manifest still grants no `org.freedesktop.secrets` talk-name.
+
+ashpd now checks the portal response before reading the key, so a refused
+request no longer leaves the store waiting on the socket. TablePro no longer
+reads the key itself or limits the wait for a portal response to five minutes.
 
 ## Rules this store follows
 
@@ -84,7 +84,7 @@ talk-name.
   same for the item, because a locked keyring otherwise returns nothing
   and the app cannot tell that from "no password saved".
 - **Typed failures.** `SecretError` separates a dismissed prompt, a locked
-  keyring, a missing service, a missing portal and a bad encoding, because
+  keyring, a missing service, a portal failure and a bad encoding, because
   the user's next step differs in each case. `is_retryable` marks the two
   that clear once the keyring is unlocked.
 - **`NotStored` is not an error.** A connection may legitimately have no
