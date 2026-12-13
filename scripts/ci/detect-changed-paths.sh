@@ -115,7 +115,9 @@ case "$SUITE" in
         # The Linux app builds the shared core in the Cargo workspace whose files are at the top.
         PATTERNS=('linux/' 'core/' 'Cargo\.(toml|lock)$' '(rust-toolchain|rustfmt|clippy|deny)\.toml$'
             '\.config/nextest\.toml$' 'scripts/ci/detect-changed-paths\.sh$'
-            '\.github/workflows/(ci|build-linux)\.yml$')
+            '\.github/workflows/(ci|build-linux)\.yml$'
+            # The library ghostty-vt-sys links, built once per job.
+            '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/fetch\.sh$')
         # linux-docs decides the docs links job, which reads every path. The other Linux jobs skip
         # Markdown, except the files a Meson test reads and the notices the build installs.
         if [ "$SUITE" = linux ]; then
@@ -146,6 +148,7 @@ case "$SUITE" in
             'scripts/ci/(detect-changed-paths\.sh|start-windows-sshd\.ps1)$'
             'apple/project\.yml$' 'apple/Packages/TableProFFI/' 'apple/scripts/build-core\.sh$'
             'apple/scripts/lib/(deployment-target|system-sqlite)\.sh$' '\.github/workflows/(ci|core)\.yml$'
+            '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/fetch\.(sh|ps1)$'
             # The notices of the crates the macOS app's core links.
             'apple/scripts/(update-core-licenses\.sh|about/)' 'linux/about\.toml$'
             'linux/build-aux/about/(fallbacks|third-party\.json)\.hbs$' 'linux/build-aux/packaging/crate_notices\.py$'

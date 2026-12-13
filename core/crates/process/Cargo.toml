@@ -19,7 +19,16 @@ tracing.workspace = true
 getrandom = "0.3"
 # getpwuid_r: the login shell and home in the user database, which rustix does not read.
 libc = "0.2"
-rustix = { workspace = true, features = ["event", "fs", "process"] }
+rustix = { workspace = true, features = ["event", "fs", "process", "termios"] }
+
+[target.'cfg(all(unix, not(target_os = "ios")))'.dependencies]
+# The terminal's pseudo-terminal: opens the pair and starts a std Command on it as a session leader with the
+# terminal as its controlling one.
+pty-process = "0.5.4"
+
+[target.'cfg(windows)'.dependencies]
+# ConPTY, the pipes and the job a terminal's shell runs in.
+windows-sys.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

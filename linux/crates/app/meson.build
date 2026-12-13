@@ -64,10 +64,13 @@ test_env.set('TABLEPRO_POSTHOG_KEY', '')
 # features, so the tests then built DuckDB's C++ again.
 # Both tests select the same packages: Cargo unifies features over the selected packages, and a
 # selection of the app alone built 244 crates again on a package builder.
+# The terminal's crates need Zig, which no package builder has until the app links them; build-linux.yml tests them.
 test_packages = [
   '--workspace',
   '--exclude', 'tablepro-ffi',
   '--exclude', 'tablepro-bindgen',
+  '--exclude', 'ghostty-vt-sys',
+  '--exclude', 'tablepro-terminal',
 ]
 
 # A test's timeout runs from the start of its command, and a package build

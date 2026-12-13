@@ -1,0 +1,97 @@
+name: Setup libghostty-vt
+description: Builds libghostty-vt once per target through core/crates/ghostty-vt-sys, caches the prefix and exports GHOSTTY_VT_LIB_DIR, so later cargo steps link it instead of building it again.
+
+inputs:
+  target:
+    description: The Rust target triple the library is built for.
+    required: true
+  cargo:
+    description: The Cargo command, such as cargo-1.97 where the toolchain comes from Ubuntu's packages.
+    required: false
+    default: cargo
+
+runs:
+  using: composite
+  steps:
+    # Keyed on what decides the build: the pinned tarballs and Zig, build.rs's flags and the target. Saved on every
+    # ref, like uniffi-bindgen-cs in windows.yml: about 11 to 24 MB, against a build of about 5 minutes per job.
+    # The path is relative to the workspace, which a job container sees at a path of its own.
+    - name: Restore libghostty-vt
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .cache/ghostty-vt-lib/${{ inputs.target }}
+        key: ghostty-vt-${{ inputs.target }}-${{ hashFiles('core/crates/ghostty-vt-sys/ghostty-vt.lock', 'core/crates/ghostty-vt-sys/build.rs') }}
+
+    # Cargo compiles build.rs again for each feature set, and each copy would rebuild the library without this prefix.
+    - name: Build libghostty-vt
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        CARGO_COMMAND: ${{ inputs.cargo }}
+        CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
+      run: | # zizmor: ignore[github-env] the path is in the workspace
+        set -euo pipefail
+        cd "$GITHUB_WORKSPACE"
+        lib="$GITHUB_WORKSPACE/.cache/ghostty-vt-lib/$TARGET"
+        if [ "$CACHE_HIT" != true ]; then
+          # The Ubuntu job containers start without them: fetch.sh downloads with curl and unpacks Zig with xz.
+          if ! command -v curl > /dev/null || ! command -v xz > /dev/null; then
+            apt-get update
+            apt-get install -y --no-install-recommends ca-certificates curl xz-utils
+          fi
+          # Into .cache/ghostty-vt, where build.rs finds the tarballs and Zig with no variable set.
+          scripts/ghostty-vt/fetch.sh > /dev/null
+          messages="$RUNNER_TEMP/ghostty-vt-build.json"
+          # A target folder of its own, so the job's Cargo cache keeps no second copy of the library.
+          env -u GHOSTTY_VT_LIB_DIR CARGO_TARGET_DIR="$RUNNER_TEMP/ghostty-vt-target" \
+            "$CARGO_COMMAND" build --locked -p ghostty-vt-sys --target "$TARGET" --message-format=json > "$messages"
+          out_dir="$(grep '"reason":"build-script-executed"' "$messages" | grep '"package_id":"[^"]*ghostty-vt-sys' \
+            | sed -n 's/.*"out_dir":"\([^"]*\)".*/\1/p')" || true
+          if [ -z "$out_dir" ] || [ ! -f "$out_dir/prefix/lib/libghostty-vt.a" ]; then
+            echo "::error::cargo build -p ghostty-vt-sys left no prefix/lib/libghostty-vt.a in its out_dir '$out_dir'"
+            exit 1
+          fi
+          rm -rf "$lib"
+          mkdir -p "$(dirname "$lib")"
+          cp -R "$out_dir/prefix" "$lib"
+        fi
+        echo "GHOSTTY_VT_LIB_DIR=$lib" >> "$GITHUB_ENV"
+
+    - name: Build libghostty-vt
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        TARGET: ${{ inputs.target }}
+        CARGO_COMMAND: ${{ inputs.cargo }}
+        CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
+      run: | # zizmor: ignore[github-env] the path is in the workspace
+        $ErrorActionPreference = 'Stop'
+        Set-Location $env:GITHUB_WORKSPACE
+        $lib = Join-Path $env:GITHUB_WORKSPACE ".cache\ghostty-vt-lib\$env:TARGET"
+        if ($env:CACHE_HIT -ne 'true') {
+          & (Join-Path $env:GITHUB_WORKSPACE 'scripts\ghostty-vt\fetch.ps1') | Out-Null
+          Remove-Item Env:GHOSTTY_VT_LIB_DIR -ErrorAction SilentlyContinue
+          $env:CARGO_TARGET_DIR = Join-Path $env:RUNNER_TEMP 'ghostty-vt-target'
+          $messages = & $env:CARGO_COMMAND build --locked -p ghostty-vt-sys --target $env:TARGET --message-format=json
+          if ($LASTEXITCODE -ne 0) { throw "cargo build -p ghostty-vt-sys failed with exit code $LASTEXITCODE" }
+          $built = @($messages | ForEach-Object { ConvertFrom-Json -InputObject $_ } | Where-Object {
+              $_.reason -eq 'build-script-executed' -and $_.package_id -match 'ghostty-vt-sys'
+            })
+          $outDir = if ($built.Count -eq 1) { $built[0].out_dir } else { '' }
+          if (-not $outDir -or -not (Test-Path (Join-Path $outDir 'prefix\lib\ghostty-vt-static.lib'))) {
+            throw "cargo build -p ghostty-vt-sys left no prefix\lib\ghostty-vt-static.lib in its out_dir '$outDir'"
+          }
+          if (Test-Path $lib) { Remove-Item -Recurse -Force $lib }
+          New-Item -ItemType Directory -Force (Split-Path $lib) | Out-Null
+          Copy-Item -Recurse (Join-Path $outDir 'prefix') $lib
+        }
+        "GHOSTTY_VT_LIB_DIR=$lib" | Add-Content -Encoding utf8 $env:GITHUB_ENV
+
+    - name: Save libghostty-vt
+      if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .cache/ghostty-vt-lib/${{ inputs.target }}
+        key: ${{ steps.restore.outputs.cache-primary-key }}

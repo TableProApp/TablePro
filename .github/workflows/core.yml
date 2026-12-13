@@ -42,6 +42,8 @@ jobs:
             target: aarch64-apple-darwin
             # GSSAPI from the system's GSS framework, as the macOS app links it.
             features: tablepro-driver-mssql/kerberos
+            # The Apple build leaves the engines out (apple/scripts/build-core.sh); the Windows app keeps them.
+            ffi-no-default-features: true
             swift: true
     runs-on: ${{ matrix.runner }}
     # DuckDB's C++ takes most of it, and MSVC builds it slowly.
@@ -49,6 +51,7 @@ jobs:
     env:
       TARGET: ${{ matrix.target }}
       FEATURES: ${{ matrix.features }}
+      FFI_NO_DEFAULT_FEATURES: ${{ matrix.ffi-no-default-features }}
       RUSTFLAGS: -D warnings
       # aws-lc-sys assembles x64 with NASM, which the Windows runner lacks;
       # its prebuilt objects stand in.
@@ -74,6 +77,10 @@ jobs:
       # rust-cache restores DuckDB's unpacked sources as empty folders, which its build script cannot unpack over.
       - name: Drop the emptied DuckDB sources
         run: rm -rf "target/$TARGET/duckdb-sources"
+      # Before any step that builds ghostty-vt-sys, which then links this one build.
+      - uses: ./.github/actions/setup-ghostty-vt
+        with:
+          target: ${{ matrix.target }}
       # Named packages: the workspace also holds the GTK app, which builds
       # on Linux alone.
       - name: Check the core crates
@@ -82,10 +89,17 @@ jobs:
             -p tablepro-core -p tablepro-net -p tablepro-storage -p tablepro-ssh -p tablepro-session \
             -p tablepro-foreign-import -p tablepro-ai -p tablepro-mcp -p tablepro-cloud-api -p tablepro-account -p tablepro-keys \
             -p tablepro-records -p tablepro-sync -p tablepro-sync-host -p tablepro-cli -p tablepro-process \
+            -p tablepro-terminal -p ghostty-vt-sys \
             -p tablepro-test-support -p tablepro-test-fixtures -p tablepro-sync-testing \
             -p tablepro-driver-cassandra -p tablepro-driver-clickhouse -p tablepro-driver-duckdb \
             -p tablepro-driver-mongodb -p tablepro-driver-mssql -p tablepro-driver-mysql \
             -p tablepro-driver-postgres -p tablepro-driver-redis -p tablepro-driver-sqlite
+      # No app turns the terminal on yet, so its bodies build only here: with the Windows app's features and the
+      # Apple build's.
+      - name: Check the FFI with the terminal
+        run: |
+          cargo check --locked --target "$TARGET" -p tablepro-ffi ${FFI_NO_DEFAULT_FEATURES:+--no-default-features} \
+            --features tablepro-ffi/terminal
       # The SQL Server driver's own: integrated login differs on every platform.
       - name: Core unit tests
         run: cargo test --locked --target "$TARGET" --features "$FEATURES" -p tablepro-core -p tablepro-driver-mssql --lib
@@ -93,6 +107,9 @@ jobs:
       # against a temporary HOME; Windows keeps the process's own environment.
       - name: Process unit tests
         run: cargo test --locked --target "$TARGET" --features tablepro-process/tokio -p tablepro-process
+      # libghostty-vt as each platform links it, and the terminal's sessions, credential files and CLI plans.
+      - name: Terminal unit tests
+        run: cargo test --locked --target "$TARGET" -p ghostty-vt-sys -p tablepro-terminal
       # The transports and the drivers' relays each have a split per platform.
       - name: Transport unit tests
         run: |

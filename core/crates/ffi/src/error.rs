@@ -50,6 +50,9 @@ pub struct ErrorInfo {
     pub category: Option<ErrorCategoryTag>,
     #[uniffi(default = [])]
     pub recovery: Vec<RecoveryTag>,
+    // What a `cli.*` or `terminal.*` refusal names: the field at fault, the client, a limit.
+    #[uniffi(default = None)]
+    pub terminal: Option<crate::terminal::TerminalFailureInfo>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -189,6 +192,7 @@ impl CoreError {
                 step_up: None,
                 category: None,
                 recovery: Vec::new(),
+                terminal: None,
             }),
         }
     }
@@ -244,6 +248,7 @@ impl ErrorInfo {
             step_up: None,
             category: Some(category.into()),
             recovery: category.recovery().iter().copied().map(RecoveryTag::from).collect(),
+            terminal: None,
         }
     }
 
@@ -262,6 +267,7 @@ impl ErrorInfo {
             step_up: None,
             category: None,
             recovery: Vec::new(),
+            terminal: None,
         }
     }
 }

@@ -1,0 +1,131 @@
+use std::sync::PoisonError;
+
+use super::{Session, SessionError, TermSize};
+use crate::vt::{CellPoint, Mode, ScrollTarget, SearchDirection, SearchMatch, SearchState, TextRange, Theme, VtError};
+
+// Every call that changes what the view shows queues a Redraw, so the owner has one trigger to draw on.
+impl Session {
+    // The terminal reflows first, then the program hears of the new size. An unchanged size does nothing.
+    pub fn resize(&self, size: TermSize) -> Result<(), SessionError> {
+        if size.cols == 0 || size.rows == 0 {
+            return Err(VtError::InvalidSize {
+                cols: size.cols,
+                rows: size.rows,
+            }
+            .into());
+        }
+        let inner = self.inner();
+        let mut current = inner.size.lock().unwrap_or_else(PoisonError::into_inner);
+        if *current == size {
+            return Ok(());
+        }
+        let (resized, effects) = {
+            let mut screen = inner.screen();
+            let resized = screen
+                .terminal
+                .resize(size.cols, size.rows, size.cell_width_px, size.cell_height_px);
+            (resized, inner.take_effects(&mut screen))
+        };
+        if let Err(error) = resized {
+            drop(current);
+            inner.apply(effects, false);
+            return Err(error.into());
+        }
+        *current = size;
+        // A program that has ended has no terminal left to resize, while the view still shows its last screen.
+        let result = match self.is_closed() || self.exit_status().is_some() {
+            true => Ok(()),
+            false => inner.control.resize(size.pty()).map_err(SessionError::ResizeFailed),
+        };
+        drop(current);
+        // After the size lock too: the wake can run the owner's code.
+        inner.apply(effects, true);
+        result
+    }
+
+    pub fn size(&self) -> TermSize {
+        *self.inner().size.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn scroll(&self, target: ScrollTarget) -> Result<(), SessionError> {
+        Ok(self
+            .inner()
+            .locked(true, |screen| screen.terminal.scroll_viewport(target))?)
+    }
+
+    pub fn set_theme(&self, theme: &Theme) -> Result<(), SessionError> {
+        Ok(self.inner().locked(true, |screen| screen.terminal.set_theme(theme))?)
+    }
+
+    pub fn mode(&self, mode: Mode) -> bool {
+        self.inner().screen().terminal.mode(mode)
+    }
+
+    // When true, a click or drag goes to the program through mouse() instead of selecting text.
+    pub fn mouse_tracking(&self) -> bool {
+        self.inner().screen().terminal.mouse_tracking()
+    }
+
+    pub fn title(&self) -> String {
+        self.inner().screen().terminal.title()
+    }
+
+    pub fn working_directory(&self) -> String {
+        self.inner().screen().terminal.working_directory()
+    }
+
+    pub fn select(&self, start: CellPoint, end: CellPoint, rectangle: bool) -> Result<(), SessionError> {
+        Ok(self
+            .inner()
+            .locked(true, |screen| screen.terminal.select(start, end, rectangle))?)
+    }
+
+    pub fn select_word(&self, at: CellPoint) -> Result<bool, SessionError> {
+        Ok(self.inner().locked(true, |screen| screen.terminal.select_word(at))?)
+    }
+
+    pub fn select_line(&self, at: CellPoint) -> Result<bool, SessionError> {
+        Ok(self.inner().locked(true, |screen| screen.terminal.select_line(at))?)
+    }
+
+    pub fn select_all(&self) -> Result<bool, SessionError> {
+        Ok(self.inner().locked(true, |screen| screen.terminal.select_all())?)
+    }
+
+    pub fn clear_selection(&self) {
+        self.inner().locked(true, |screen| screen.terminal.clear_selection());
+    }
+
+    pub fn has_selection(&self) -> bool {
+        self.inner().screen().terminal.has_selection()
+    }
+
+    // The text a copy puts on the clipboard.
+    pub fn selection_text(&self) -> Option<String> {
+        self.inner().screen().terminal.selection_text()
+    }
+
+    // Runs to the end under the terminal lock, so output waits for it; a long scrollback makes it slow.
+    pub fn search(&self, needle: &str) -> Result<SearchState, SessionError> {
+        Ok(self.inner().locked(true, |screen| screen.terminal.search(needle))?)
+    }
+
+    pub fn search_state(&self) -> SearchState {
+        self.inner().screen().terminal.search_state()
+    }
+
+    pub fn search_step(&self, direction: SearchDirection) -> Result<Option<SearchMatch>, SessionError> {
+        Ok(self
+            .inner()
+            .locked(true, |screen| screen.terminal.search_step(direction))?)
+    }
+
+    pub fn clear_search(&self) {
+        self.inner().locked(true, |screen| screen.terminal.clear_search());
+    }
+
+    // Formatted under the terminal lock; the whole scrollback takes as long as it is.
+    pub fn text(&self, range: TextRange) -> String {
+        self.inner().screen().terminal.text(range)
+    }
+}

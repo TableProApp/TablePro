@@ -11,6 +11,22 @@ SPEC = importlib.util.spec_from_file_location(
 check = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(check)
 
+# A terminal's shell on ConPTY, the one launch std cannot make.
+CONPTY_SPAWN = """use windows_sys::Win32::System::Threading::{CreateProcessW, STARTUPINFOEXW};
+
+fn start(application: &[u16], line: &mut [u16]) -> BOOL {
+    unsafe { CreateProcessW(application.as_ptr(), line.as_mut_ptr(), null(), null(), 0, 0, null(), null(), &startup, &mut info) }
+}
+"""
+
+# pty-process takes a command the boundary made.
+PTY_FROM_THE_BOUNDARY = """use tablepro_process::{Inherit, command};
+
+fn start(program: &Program, pts: Pts) -> io::Result<Child> {
+    pty_process::blocking::Command::from(command(program, Inherit::All)).spawn(pts)
+}
+"""
+
 # The ssh launch as it shipped: a bare name, run from whatever PATH the app inherited.
 RAW_COMMAND = """use std::process::Stdio;
 
@@ -34,10 +50,11 @@ pub(crate) async fn run_control() -> io::Result<Output> {
 
 NOT_A_LAUNCH = r'''use tiberius::{Command, CommandItem};
 
-// Command::new would bypass the boundary.
+// Command::new would bypass the boundary, and so would CreateProcessW.
 /* std::process::Command::new("ssh") /* nested */ Command::new */
 const NOTE: &str = "std::process::Command::new(\"ssh\")";
 const RAW: &str = r#"Command::new("ssh") "quoted""#;
+const API: &str = "CreateProcessAsUserW";
 const QUOTE: char = '"';
 
 fn sp_executesql<'a>(sql: &'a str) -> Command<'a> {
@@ -81,6 +98,15 @@ BYPASS_FORMS = [
     '#[cfg(target_os = "macos")]\nfn f() { Command::new(path); }',
     "#[cfg(not(test))]\nfn f() { Command::new(path); }",
     '#[cfg(any(test, feature = "fakes"))]\nfn f() { Command::new(path); }',
+    'pty_process::Command::new("sh");',
+    'pty_process::blocking::Command::new("sh");',
+    "use pty_process::blocking::Command;\nfn f() { Command::new(path); }",
+    "use pty_process::blocking;\nfn f() { blocking::Command::new(path); }",
+    "use pty_process::{blocking::Command as Pty};\nfn f() { Pty::new(path); }",
+    "use pty_process::blocking::*;\nfn f() { Command::new(path); }",
+    "use pty_process as pp;\nfn f() { pp::blocking::Command::new(path); }",
+    "fn f() { unsafe { CreateProcessW(app, line, a, t, 0, flags, env, cwd, &startup, &mut info) }; }",
+    "fn f() { unsafe { windows_sys::Win32::System::Threading::CreateProcessAsUserW(token, app, line) }; }",
 ]
 
 
@@ -106,6 +132,27 @@ class CheckRustProcessLaunchesTests(unittest.TestCase):
 
     def test_the_launcher_may_make_a_command(self):
         self.assertEqual(self.scan({check.LAUNCHER: RAW_COMMAND}), [])
+
+    def test_only_the_conpty_file_may_start_a_process_through_windows(self):
+        self.assertEqual(self.scan({check.CONPTY_LAUNCHER: CONPTY_SPAWN}), [])
+        self.assertEqual(
+            self.scan({"core/crates/process/src/pty/unix.rs": CONPTY_SPAWN}),
+            [
+                "core/crates/process/src/pty/unix.rs:1: starts a process outside tablepro_process::pty",
+                "core/crates/process/src/pty/unix.rs:4: starts a process outside tablepro_process::pty",
+            ],
+        )
+        self.assertEqual(len(self.scan({check.LAUNCHER: CONPTY_SPAWN})), 2)
+
+    def test_the_conpty_file_may_not_make_a_command(self):
+        found = self.scan({check.CONPTY_LAUNCHER: RAW_COMMAND})
+        self.assertEqual(
+            found,
+            [f"{check.CONPTY_LAUNCHER}:6: makes a process Command outside tablepro_process::command"],
+        )
+
+    def test_pty_process_from_a_boundary_command_passes(self):
+        self.assertEqual(self.scan({"core/crates/process/src/pty/unix.rs": PTY_FROM_THE_BOUNDARY}), [])
 
     def test_comments_strings_and_other_command_types_pass(self):
         self.assertEqual(self.scan({"core/crates/drivers/mssql/src/write_batch.rs": NOT_A_LAUNCH}), [])
@@ -141,6 +188,19 @@ class CheckRustProcessLaunchesTests(unittest.TestCase):
 
     def test_a_file_marked_test_only_passes(self):
         self.assertEqual(self.scan({"core/crates/net/src/x.rs": "#![cfg(test)]\n" + RAW_COMMAND}), [])
+
+    def test_a_crate_build_script_is_not_scanned_but_a_source_file_of_that_name_is(self):
+        found = self.scan(
+            {
+                "core/crates/ghostty-vt-sys/Cargo.toml": "[package]\n",
+                "core/crates/ghostty-vt-sys/build.rs": RAW_COMMAND,
+                "core/crates/net/src/build.rs": RAW_COMMAND,
+            }
+        )
+        self.assertEqual(
+            found,
+            ["core/crates/net/src/build.rs:6: makes a process Command outside tablepro_process::command"],
+        )
 
     def test_tests_and_test_crates_are_not_scanned(self):
         root = Path("/repo")

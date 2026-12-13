@@ -1,0 +1,214 @@
+use std::ffi::c_void;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::ptr::{null, null_mut};
+
+use ghostty_vt_sys::{
+    GHOSTTY_FORMATTER_FORMAT_PLAIN, GHOSTTY_FORMATTER_OPT_EMIT, GHOSTTY_FORMATTER_OPT_SELECTION,
+    GHOSTTY_FORMATTER_OPT_TRIM, GHOSTTY_FORMATTER_OPT_UNWRAP, GHOSTTY_NO_VALUE, GHOSTTY_POINT_TAG_VIEWPORT,
+    GHOSTTY_SUCCESS, GHOSTTY_TERMINAL_DATA_SELECTION, GHOSTTY_TERMINAL_OPT_SELECTION, GhosttyFormatterOption,
+    GhosttyGridRef, GhosttyPoint, GhosttyPointCoordinate, GhosttyPointValue, GhosttyResult, GhosttySelection,
+    GhosttyTerminalSelectLineOptions, GhosttyTerminalSelectWordOptions, GhosttyWriter, ghostty_formatter_format,
+    ghostty_formatter_set, ghostty_terminal_get, ghostty_terminal_grid_ref, ghostty_terminal_select_all,
+    ghostty_terminal_select_line, ghostty_terminal_select_word, sized_init,
+};
+
+use super::Terminal;
+use super::error::{VtError, check};
+
+// A cell in viewport coordinates: column x, row y from the top of what is on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct CellPoint {
+    pub x: u16,
+    pub y: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextRange {
+    // One line per screen row, as an accessibility client reads the screen.
+    Viewport,
+    // The whole buffer, scrollback and the active area, with wrapped lines joined.
+    Scrollback,
+    // The active selection with wrapped lines joined, the text a copy puts on the clipboard.
+    Selection,
+}
+
+pub(super) const EMPTY_REF: GhosttyGridRef = GhosttyGridRef {
+    node: null_mut(),
+    x: 0,
+    y: 0,
+};
+pub(super) const EMPTY_SELECTION: GhosttySelection = GhosttySelection {
+    start: EMPTY_REF,
+    end: EMPTY_REF,
+    rectangle: false,
+};
+
+impl Terminal {
+    fn grid_ref(&self, at: CellPoint) -> Result<GhosttyGridRef, VtError> {
+        let point = GhosttyPoint {
+            tag: GHOSTTY_POINT_TAG_VIEWPORT,
+            value: GhosttyPointValue {
+                coordinate: GhosttyPointCoordinate { x: at.x, y: at.y },
+            },
+        };
+        let mut grid_ref = EMPTY_REF;
+        // SAFETY: the terminal is live and the out pointer is valid; the ref is used before any mutating call.
+        let result = unsafe { ghostty_terminal_grid_ref(self.raw, point, &mut grid_ref) };
+        match result {
+            GHOSTTY_SUCCESS => Ok(grid_ref),
+            _ => Err(VtError::InvalidPoint { x: at.x, y: at.y }),
+        }
+    }
+
+    fn install(&mut self, selection: &GhosttySelection) -> Result<(), VtError> {
+        self.set_option(GHOSTTY_TERMINAL_OPT_SELECTION, std::ptr::from_ref(selection).cast())
+    }
+
+    fn install_derived(
+        &mut self,
+        call: &'static str,
+        result: GhosttyResult,
+        selection: &GhosttySelection,
+    ) -> Result<bool, VtError> {
+        match result {
+            GHOSTTY_NO_VALUE => Ok(false),
+            result => {
+                check(call, result)?;
+                self.install(selection)?;
+                Ok(true)
+            }
+        }
+    }
+
+    pub fn select(&mut self, start: CellPoint, end: CellPoint, rectangle: bool) -> Result<(), VtError> {
+        let selection = GhosttySelection {
+            start: self.grid_ref(start)?,
+            end: self.grid_ref(end)?,
+            rectangle,
+        };
+        self.install(&selection)
+    }
+
+    pub fn select_word(&mut self, at: CellPoint) -> Result<bool, VtError> {
+        let mut options: GhosttyTerminalSelectWordOptions = sized_init();
+        options.ref_ = self.grid_ref(at)?;
+        let mut selection = EMPTY_SELECTION;
+        // SAFETY: the options hold a fresh ref and default boundaries; the out pointer is valid.
+        let result = unsafe { ghostty_terminal_select_word(self.raw, &raw const options, &mut selection) };
+        self.install_derived("ghostty_terminal_select_word", result, &selection)
+    }
+
+    pub fn select_line(&mut self, at: CellPoint) -> Result<bool, VtError> {
+        let mut options: GhosttyTerminalSelectLineOptions = sized_init();
+        options.ref_ = self.grid_ref(at)?;
+        let mut selection = EMPTY_SELECTION;
+        // SAFETY: the options hold a fresh ref and default whitespace; the out pointer is valid.
+        let result = unsafe { ghostty_terminal_select_line(self.raw, &raw const options, &mut selection) };
+        self.install_derived("ghostty_terminal_select_line", result, &selection)
+    }
+
+    pub fn select_all(&mut self) -> Result<bool, VtError> {
+        let mut selection = EMPTY_SELECTION;
+        // SAFETY: the terminal is live and the out pointer is valid.
+        let result = unsafe { ghostty_terminal_select_all(self.raw, &mut selection) };
+        self.install_derived("ghostty_terminal_select_all", result, &selection)
+    }
+
+    pub fn clear_selection(&mut self) {
+        if let Err(error) = self.set_option(GHOSTTY_TERMINAL_OPT_SELECTION, null()) {
+            tracing::warn!(code = error.code(), "clearing the selection failed");
+        }
+    }
+
+    pub fn has_selection(&self) -> bool {
+        self.active_selection().is_some()
+    }
+
+    fn active_selection(&self) -> Option<GhosttySelection> {
+        let mut selection = EMPTY_SELECTION;
+        // SAFETY: SELECTION writes a GhosttySelection snapshot, used before any mutating call.
+        let result =
+            unsafe { ghostty_terminal_get(self.raw, GHOSTTY_TERMINAL_DATA_SELECTION, (&raw mut selection).cast()) };
+        (result == GHOSTTY_SUCCESS).then_some(selection)
+    }
+
+    pub fn selection_text(&mut self) -> Option<String> {
+        let selection = self.active_selection()?;
+        Some(self.format(Some(&selection), true))
+    }
+
+    pub fn text(&mut self, range: TextRange) -> String {
+        match range {
+            TextRange::Viewport => {
+                let (cols, rows) = self.size();
+                let corners = (
+                    self.grid_ref(CellPoint { x: 0, y: 0 }),
+                    self.grid_ref(CellPoint {
+                        x: cols.saturating_sub(1),
+                        y: u32::from(rows.saturating_sub(1)),
+                    }),
+                );
+                match corners {
+                    (Ok(start), Ok(end)) => self.format(
+                        Some(&GhosttySelection {
+                            start,
+                            end,
+                            rectangle: false,
+                        }),
+                        false,
+                    ),
+                    _ => String::new(),
+                }
+            }
+            TextRange::Scrollback => self.format(None, true),
+            TextRange::Selection => self.selection_text().unwrap_or_default(),
+        }
+    }
+
+    fn format(&mut self, selection: Option<&GhosttySelection>, unwrap: bool) -> String {
+        let emit = GHOSTTY_FORMATTER_FORMAT_PLAIN;
+        let trim = true;
+        let selection_ptr = selection.map_or(null(), |selection| std::ptr::from_ref(selection).cast());
+        let options: [(GhosttyFormatterOption, *const c_void); 4] = [
+            (GHOSTTY_FORMATTER_OPT_EMIT, (&raw const emit).cast()),
+            (GHOSTTY_FORMATTER_OPT_UNWRAP, (&raw const unwrap).cast()),
+            (GHOSTTY_FORMATTER_OPT_TRIM, (&raw const trim).cast()),
+            (GHOSTTY_FORMATTER_OPT_SELECTION, selection_ptr),
+        ];
+        for (option, value) in options {
+            // SAFETY: the formatter is live and each value has the type its option names; the formatter copies it.
+            if unsafe { ghostty_formatter_set(self.formatter, option, value) } != GHOSTTY_SUCCESS {
+                return String::new();
+            }
+        }
+        let mut out: Vec<u8> = Vec::new();
+        let writer = GhosttyWriter {
+            write: Some(append),
+            userdata: (&raw mut out).cast(),
+        };
+        // SAFETY: the formatter borrows a live terminal, and the writer's Vec outlives the call.
+        let result = unsafe { ghostty_formatter_format(self.formatter, writer) };
+        // SAFETY: a null selection puts the formatter back to the whole screen, so no stale refs stay inside it.
+        unsafe { ghostty_formatter_set(self.formatter, GHOSTTY_FORMATTER_OPT_SELECTION, null()) };
+        if result != GHOSTTY_SUCCESS {
+            return String::new();
+        }
+        String::from_utf8(out).unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
+    }
+}
+
+unsafe extern "C" fn append(userdata: *mut c_void, data: *const u8, len: usize) -> bool {
+    if userdata.is_null() || (data.is_null() && len > 0) {
+        return false;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: userdata is the Vec format() lent for the duration of the call.
+        let out = unsafe { &mut *userdata.cast::<Vec<u8>>() };
+        if len > 0 {
+            // SAFETY: the library vouches for data and len for the duration of the call.
+            out.extend_from_slice(unsafe { std::slice::from_raw_parts(data, len) });
+        }
+        true
+    }))
+    .unwrap_or(false)
+}

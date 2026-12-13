@@ -78,3 +78,31 @@ sqlx takes MySQL CA certificates only as PEM bytes and has no hook for a rustls 
 The `tablepro` command prints rows as csv, tsv, json, jsonl and a padded table, from the JSON values the MCP server sends ([core ADR 0018](../../../core/docs/decisions/0018-command-line.md)). The `csv` crate quotes per writer, not per field, so it cannot write NULL as an empty field and an empty string as `""` in one record, which the format promises on every platform. `tablepro_core::export` renders typed driver values, which the command never holds. `unicode-width` measures the table's columns.
 
 **Watch list**: a `csv` writer option that quotes an empty field.
+
+### libghostty-vt bindings (`ghostty-vt-sys`)
+
+`ghostty-vt-sys` builds libghostty-vt 1.1.0 and links it statically for `tablepro-terminal` ([core ADR 0132](../../../core/docs/decisions/0132-the-core-s-terminal-runs-on-libghostty-vt-built-from-source.md)). The crates.io `libghostty-vt-sys` clones a pre-1.0 commit of the library's git tree in its build script, so its build needs network, which Launchpad and COPR builds do not have, and builds neither the release nor its signed tarballs. Ours checks the release's source and deps tarballs against the sha256 in `ghostty-vt.lock` and runs Zig 0.17.x offline. `bindings.rs` comes from `scripts/ghostty-vt/bindgen.sh` and is committed. `tests/layout` compares each struct with the library's own `ghostty_type_json()`, and `tests/smoke.rs` writes to a terminal and reads it back.
+
+**Watch list**: a crates.io sys crate that builds a tagged libghostty-vt release from local, checksummed sources without network. The crate is deleted in the commit that adopts it.
+
+### ConPTY spawn (`tablepro_process::pty`, Windows)
+
+std cannot start a child on a pseudo console: `spawn_with_attributes` is nightly-only (rust-lang/rust #114854). portable-pty 0.9.0, the crate that wraps ConPTY, was read on 2026-12-13:
+
+1. It hardcodes the flags `INHERIT_CURSOR`, `RESIZE_QUIRK` and `WIN32_INPUT_MODE`. With `INHERIT_CURSOR` the inbox console host waits for a cursor report that may never come, and a test shell hung on it.
+2. It loads `conpty.dll` by bare name through the DLL search order and looks up `CreatePseudoConsole`, a name the ConPTY package's DLL does not export: its functions are `ConptyCreatePseudoConsole` and the rest.
+3. Its last release was 2025-02-11, and it brings a third `nix`, `winapi` 0.3, `winreg` 0.10 and `serial2`.
+
+`pty/windows.rs` calls windows-sys directly: two pipes, a pseudo console with flags 0, `CreateProcessW` with the attribute list and no inherited handles, and a kill-on-close job. `conpty.dll` loads by absolute path, and only when `OpenConsole.exe` sits beside it, since the DLL quietly uses the inbox host without it. `ReleasePseudoConsole`, which windows-sys lacks, is looked up by name. core.yml runs the tests on Windows x64 and Arm64.
+
+**Watch list**: std's `spawn_with_attributes` reaching stable, which moves the spawn into `command`; or a ConPTY crate that takes the flags and the DLL's path from its caller.
+
+### pty-process glue (`tablepro_process::pty`, Unix)
+
+pty-process 0.5.4 opens the pseudo-terminal and makes the child a session leader with it as the controlling terminal. Three pieces around it are written here:
+
+1. **Signal reset**: a `pre_exec` hook gives the child an empty signal mask and the job signals at their defaults. std keeps the parent's mask and resets only SIGPIPE.
+2. **Descriptors**: pty-process opens the master without `O_CLOEXEC` and sets the flag with `fcntl` after, so a child another thread starts between the two inherits the master. On Linux the hook marks every descriptor from 3 up close-on-exec with `close_range` (kernel 5.11 and later), which covers the children started here and not the ones `command` starts. macOS's `posix_openpt` has no close-on-exec flag.
+3. **Reader and close**: the crate has no kill or wait. The reader polls the master and a wake pipe, so a process outside the group that holds the terminal open cannot keep it blocked. Close signals the group through rustix and reaps the leader under a lock, so a reused pid never gets a signal.
+
+**Watch list**: pty-process opening the master with `O_CLOEXEC` where the platform takes it, as rustix's `OpenptFlags::CLOEXEC` does on Linux. The fix goes upstream, and the `close_range` hook stays for descriptors other libraries open.

@@ -1,0 +1,230 @@
+// A build without the terminal: opening one fails, so no session or view can exist and their bodies never run.
+
+use super::{
+    TerminalCellPoint, TerminalCliFlavour, TerminalCliGate, TerminalCliRoute, TerminalEvent, TerminalKeyEvent,
+    TerminalListener, TerminalMouseEvent, TerminalOptionAsAlt, TerminalRequest, TerminalScroll, TerminalSearchMatch,
+    TerminalSearchState, TerminalSize, TerminalSurface, TerminalTextRange, TerminalTheme,
+};
+use crate::error::CoreError;
+use crate::library::SafeModeTag;
+
+fn unavailable() -> CoreError {
+    CoreError::failed("terminal.unavailable", "this build of the core has no terminal")
+}
+
+pub(crate) enum Live {}
+
+pub(crate) enum TermView {}
+
+pub(crate) async fn open(_request: TerminalRequest, _listener: Box<dyn TerminalListener>) -> Result<Live, CoreError> {
+    Err(unavailable())
+}
+
+pub(crate) fn cli_gate(_level: SafeModeTag) -> Result<TerminalCliGate, CoreError> {
+    Err(unavailable())
+}
+
+pub(crate) fn cli_route(_route: TerminalCliRoute) -> Result<(), CoreError> {
+    Err(unavailable())
+}
+
+pub(crate) async fn cli_flavour(_tool_path: String) -> Result<TerminalCliFlavour, CoreError> {
+    Err(unavailable())
+}
+
+pub(crate) async fn sweep_credentials(_root: String, _min_age_ms: u64) -> Result<u32, CoreError> {
+    Err(unavailable())
+}
+
+impl Live {
+    pub(crate) fn drain_events(&self) -> Vec<TerminalEvent> {
+        match *self {}
+    }
+
+    pub(crate) fn write_text(&self, _text: &str) -> bool {
+        match *self {}
+    }
+
+    pub(crate) fn key(&self, _event: &TerminalKeyEvent) -> bool {
+        match *self {}
+    }
+
+    pub(crate) fn mouse(&self, _event: TerminalMouseEvent, _surface: TerminalSurface) -> bool {
+        match *self {}
+    }
+
+    pub(crate) fn focus(&self, _gained: bool) -> bool {
+        match *self {}
+    }
+
+    pub(crate) fn paste(&self, _text: &str, _allow_unsafe: bool) -> Result<(), CoreError> {
+        match *self {}
+    }
+
+    pub(crate) fn resize(&self, _size: TerminalSize) -> Result<(), CoreError> {
+        match *self {}
+    }
+
+    pub(crate) fn scroll(&self, _target: TerminalScroll) -> Result<(), CoreError> {
+        match *self {}
+    }
+
+    pub(crate) fn set_theme(&self, _theme: &TerminalTheme) -> Result<(), CoreError> {
+        match *self {}
+    }
+
+    pub(crate) fn set_option_as_alt(&self, _option_as_alt: TerminalOptionAsAlt) {
+        match *self {}
+    }
+
+    pub(crate) fn mouse_tracking(&self) -> bool {
+        match *self {}
+    }
+
+    pub(crate) fn select(
+        &self,
+        _start: TerminalCellPoint,
+        _end: TerminalCellPoint,
+        _rectangle: bool,
+    ) -> Result<(), CoreError> {
+        match *self {}
+    }
+
+    pub(crate) fn select_word(&self, _at: TerminalCellPoint) -> Result<bool, CoreError> {
+        match *self {}
+    }
+
+    pub(crate) fn select_line(&self, _at: TerminalCellPoint) -> Result<bool, CoreError> {
+        match *self {}
+    }
+
+    pub(crate) fn select_all(&self) -> Result<bool, CoreError> {
+        match *self {}
+    }
+
+    pub(crate) fn clear_selection(&self) {
+        match *self {}
+    }
+
+    pub(crate) fn has_selection(&self) -> bool {
+        match *self {}
+    }
+
+    pub(crate) fn selection_text(&self) -> Option<String> {
+        match *self {}
+    }
+
+    pub(crate) async fn search(&self, _needle: String) -> Result<TerminalSearchState, CoreError> {
+        match *self {}
+    }
+
+    pub(crate) fn search_step(&self, _older: bool) -> Result<Option<TerminalSearchMatch>, CoreError> {
+        match *self {}
+    }
+
+    pub(crate) fn clear_search(&self) {
+        match *self {}
+    }
+
+    pub(crate) async fn text(&self, _range: TerminalTextRange) -> Result<String, CoreError> {
+        match *self {}
+    }
+
+    pub(crate) fn title(&self) -> String {
+        match *self {}
+    }
+
+    pub(crate) fn working_directory(&self) -> String {
+        match *self {}
+    }
+
+    pub(crate) fn pid(&self) -> u32 {
+        match *self {}
+    }
+
+    pub(crate) fn close(&self) {
+        match *self {}
+    }
+
+    pub(crate) fn is_closed(&self) -> bool {
+        match *self {}
+    }
+
+    pub(crate) fn open_view(&self) -> u64 {
+        match *self {}
+    }
+}
+
+impl TermView {
+    pub(crate) fn fetch(&mut self) -> Option<&crate::terminal_abi::TpTermFrame> {
+        match *self {}
+    }
+
+    pub(crate) fn announcement(&mut self) -> Option<&[u8]> {
+        match *self {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::*;
+    use crate::library::TlsModeTag;
+
+    struct Silent;
+
+    impl TerminalListener for Silent {
+        fn events_pending(&self) {}
+    }
+
+    fn code<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
+        result.expect_err("no terminal in this build").code().to_owned()
+    }
+
+    #[tokio::test]
+    async fn every_call_answers_that_the_terminal_is_unavailable() {
+        let cli = TerminalCommand::Cli {
+            target: TerminalCliTarget {
+                engine: TerminalCliEngine::Sqlite,
+                host: String::new(),
+                port: 0,
+                database: "/tmp/tp.sqlite".into(),
+                user: String::new(),
+                tls: TerminalCliTls {
+                    mode: TlsModeTag::Disable,
+                    ca_file: None,
+                    client_cert: None,
+                    client_key: None,
+                    server_name: None,
+                },
+                redis_database: None,
+            },
+            route: TerminalCliRoute::Direct,
+            secret: None,
+            tool_path: "/usr/bin/sqlite3".into(),
+            roots_file: None,
+            credential_root: "/tmp".into(),
+        };
+
+        assert_eq!(
+            code(open_terminal(sample_request(TerminalCommand::LoginShell), Box::new(Silent)).await),
+            "terminal.unavailable"
+        );
+        assert_eq!(
+            code(open_terminal(sample_request(cli), Box::new(Silent)).await),
+            "terminal.unavailable"
+        );
+        assert_eq!(code(terminal_cli_gate(SafeModeTag::Silent)), "terminal.unavailable");
+        assert_eq!(
+            code(terminal_cli_route(TerminalCliRoute::Direct)),
+            "terminal.unavailable"
+        );
+        assert_eq!(
+            code(terminal_cli_flavour("/bin/sh".into()).await),
+            "terminal.unavailable"
+        );
+        assert_eq!(
+            code(terminal_sweep_credentials("/tmp".into(), 0).await),
+            "terminal.unavailable"
+        );
+    }
+}

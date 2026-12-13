@@ -1,5 +1,6 @@
 // The one place in core/ and linux/ a process is built: an absolute, checked program, an environment the caller names,
-// PATH from the login shell and stdin closed. scripts/ci/check-rust-process-launches.py holds every other file to it.
+// PATH from the login shell and stdin closed. pty/ starts a terminal's shell from here, and on Windows builds the same
+// environment for CreateProcessW. scripts/ci/check-rust-process-launches.py holds every other file to it.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -103,6 +104,20 @@ pub fn command(program: &Program, inherit: Inherit) -> std::process::Command {
     }
     command.env("PATH", host::effective_path_now()).stdin(Stdio::null());
     command
+}
+
+// What `command` gives its child, as a list, for the ConPTY spawn that std cannot make.
+#[cfg(windows)]
+pub(crate) fn environment(inherit: Inherit) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    let mut variables: Vec<_> = std::env::vars_os()
+        .filter(|(name, _)| match inherit {
+            Inherit::All => true,
+            Inherit::Minimal(names) => kept(name.to_str(), names),
+        })
+        .filter(|(name, _)| !name.to_str().is_some_and(|name| same_name(name, "PATH")))
+        .collect();
+    variables.push(("PATH".into(), host::effective_path_now()));
+    variables
 }
 
 #[cfg(feature = "tokio")]
