@@ -114,6 +114,21 @@ fn search_counts_matches_and_marks_them_in_the_frame() {
 }
 
 #[test]
+fn a_wrapped_match_whose_start_scrolled_away_stays_marked_where_it_shows() {
+    let mut terminal = terminal(10, 3);
+    terminal.write(b"1234567needle\r\nx\r\ny");
+    let mut view = RenderView::new(&terminal).expect("view");
+
+    assert_eq!(terminal.search("needle").expect("search").total, 1);
+
+    let frame = view.fetch(&mut terminal).expect("frame");
+    assert_eq!(frame.row_string(0).trim_end(), "dle");
+    let marked = |frame: &Frame, x, y| cell(frame, x, y).flags & FrameCell::SEARCH_MATCH != 0;
+    assert!((0..3).all(|x| marked(frame, x, 0)));
+    assert!(!marked(frame, 3, 0));
+}
+
+#[test]
 fn stepping_to_a_match_in_scrollback_scrolls_it_into_view() {
     let mut terminal = terminal(20, 4);
     for line in 0..50 {

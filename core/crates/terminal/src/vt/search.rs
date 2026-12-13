@@ -216,10 +216,24 @@ impl Terminal {
         }
     }
 
+    // A viewport match crosses the viewport, so an end that has no viewport point lies above it or below it: a wrapped
+    // match keeps the part still on screen.
     fn ends(&self, selection: &GhosttySelection) -> Option<(CellPoint, CellPoint)> {
-        let a = self.viewport_point(&selection.start)?;
-        let b = self.viewport_point(&selection.end)?;
-        Some(if (a.y, a.x) <= (b.y, b.x) { (a, b) } else { (b, a) })
+        let (cols, rows) = self.size();
+        let first = CellPoint { x: 0, y: 0 };
+        let last = CellPoint {
+            x: cols.saturating_sub(1),
+            y: u32::from(rows.saturating_sub(1)),
+        };
+        match (
+            self.viewport_point(&selection.start),
+            self.viewport_point(&selection.end),
+        ) {
+            (Some(a), Some(b)) => Some(if (a.y, a.x) <= (b.y, b.x) { (a, b) } else { (b, a) }),
+            (None, Some(b)) => Some((first, b)),
+            (Some(a), None) => Some((a, last)),
+            (None, None) => Some((first, last)),
+        }
     }
 }
 
