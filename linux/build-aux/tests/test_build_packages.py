@@ -5,6 +5,10 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent.parent / "packaging" / "build-packages.sh"
+# build-packages.sh builds from the committed tree, which a source tarball's build has no Git repository for.
+CHECKOUT = subprocess.run(
+    ["git", "-C", str(SCRIPT.parent), "rev-parse", "--git-dir"], capture_output=True, check=False
+).returncode == 0
 
 # The engine keeps the arguments of every call, and makes the folders the next steps read: the tarballs' and, for
 # the source packages, one for resolute.
@@ -23,6 +27,7 @@ done
 """
 
 
+@unittest.skipUnless(CHECKOUT, "requires a Git checkout")
 class BuildPackagesTest(unittest.TestCase):
     def build(self, work, environment=None):
         engine = work / "engine"

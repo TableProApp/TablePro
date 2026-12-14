@@ -23,7 +23,8 @@ class BuildDebTest(unittest.TestCase):
         dsc.write_text("Source: tablepro\n")
         (source / "tablepro_0.1.0-1_source.changes").write_text("Distribution: resolute\n")
         calls = work / "calls"
-        environment = dict(os.environ, CONTAINER_ENGINE=str(engine), ENGINE_CALLS=str(calls), **(environment or {}))
+        inherited = {name: value for name, value in os.environ.items() if name != "ZIG_PACKAGES"}
+        environment = dict(inherited, CONTAINER_ENGINE=str(engine), ENGINE_CALLS=str(calls), **(environment or {}))
 
         result = subprocess.run(
             ["sh", str(SCRIPT), str(dsc), str(work / "output")],

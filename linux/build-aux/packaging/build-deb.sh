@@ -25,8 +25,8 @@
 # CONTAINER_ENGINE picks docker (the default) or podman. UBUNTU_IMAGE names
 # the image the steps run in, ubuntu by default, tagged with the series.
 # ZIG_PACKAGES names a folder of zig0.17 .debs (linux/build-aux/zig): the
-# build then takes zig0.17 from it and builds TablePro's terminal, with the
-# pkg.tablepro.terminal profile.
+# build then takes the one for its series from it and builds TablePro's
+# terminal, with the pkg.tablepro.terminal profile.
 set -eu
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -39,10 +39,13 @@ download() {
     else
         apt-get update
     fi
-    # copy:, unlike file:, puts the packages in the archives folder the build installs from.
+    # copy:, unlike file:, puts the packages in the archives folder the build installs from. Only this series'
+    # zig0.17, whose version ends in ~YY.MM: apt would take a later series' over it.
     if [ -d /zig ]; then
+        # shellcheck source=/dev/null
+        . /etc/os-release
         mkdir -p /build/zig-repo
-        cp /zig/zig0.17_*.deb /build/zig-repo/
+        cp /zig/zig0.17_*~"$VERSION_ID"_*.deb /build/zig-repo/
         apt-get install -y --no-install-recommends apt-utils
         (cd /build/zig-repo && apt-ftparchive packages . > Packages && apt-ftparchive release . > Release)
         echo 'deb [trusted=yes] copy:/build/zig-repo ./' > /etc/apt/sources.list.d/zig.list

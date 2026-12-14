@@ -63,7 +63,7 @@ class BuildRpmTest(unittest.TestCase):
             archive.addfile(entry, io.BytesIO(spec))
         vendor.touch()
         environment = dict(
-            os.environ,
+            {name: value for name, value in os.environ.items() if name != "ZIG_PACKAGES"},
             PATH=f"{tools}:{os.environ['PATH']}",
             MOCK_CALLS=str(work / "calls"),
             MOCK_CONFIG=str(work / "mock.cfg"),

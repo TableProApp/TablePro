@@ -73,7 +73,8 @@ done
                 archive.addfile(entry, io.BytesIO(spec))
             vendor.touch()
             output = work / "output"
-            environment = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}", TMPDIR=str(temporary))
+            inherited = {name: value for name, value in os.environ.items() if name != "ZIG_PACKAGES"}
+            environment = dict(inherited, PATH=f"{tools}:{os.environ['PATH']}", TMPDIR=str(temporary))
 
             # An orphan sampler holds the captured pipes open after the build exits.
             result = subprocess.run(
