@@ -4,8 +4,9 @@ use tablepro_core::ddl::{
     BuildDdlError, CatalogCapabilities, CatalogOption, CollationName, ColumnAlteration, ColumnAttributes,
     ColumnCapabilities, ColumnCompression, ColumnDefinition, ColumnStorage, DatabaseDraft, DatabaseFields,
     DatabaseNoun, DdlCapabilities, DdlDialect, DdlOperation, DdlPlan, DraftColumn, DropDatabaseOptions,
-    GeneratedStorage, IdentityStyle, NameLimit, Permission, RefusalReason, ResolvedType, TableChanges, TableDefinition,
-    TableDraft, catalog_name, check_database_draft, named, refuse_drop_options,
+    GeneratedStorage, IdentityStyle, MaintenanceInfo, MaintenanceOptions, MaintenanceTarget, NameLimit, Permission,
+    RefusalReason, ResolvedType, TableChanges, TableDefinition, TableDraft, catalog_name, check_database_draft,
+    named, refuse_drop_options,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::TableRef;
@@ -305,6 +306,19 @@ impl DdlDialect for PgDialect {
             "DROP DATABASE {}{force}",
             self.quote_identifier(catalog_name(CatalogOption::Name, database)?)
         )]))
+    }
+
+    fn maintenance_operations(&self) -> Vec<MaintenanceInfo> {
+        crate::maintenance::operations(self.server_version_num())
+    }
+
+    fn plan_maintenance(
+        &self,
+        operation: DdlOperation,
+        options: &MaintenanceOptions,
+        target: &MaintenanceTarget,
+    ) -> Result<DdlPlan, BuildDdlError> {
+        crate::maintenance::plan(self, operation, options, target)
     }
 }
 

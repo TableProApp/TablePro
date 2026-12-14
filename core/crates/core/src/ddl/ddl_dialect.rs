@@ -1,4 +1,5 @@
 use super::catalog_plans::{catalog_name, check_database_draft, named, refuse_drop_options, refuse_options};
+use super::maintenance::{MaintenanceInfo, MaintenanceOptions, MaintenanceTarget};
 use super::{
     BuildDdlError, CatalogCapabilities, CatalogOption, ColumnCapabilities, ColumnDefinition, DatabaseDraft,
     DdlCapabilities, DdlOperation, DdlPlan, DropDatabaseOptions, DropSchemaOptions, DropTableOptions, DroppableObject,
@@ -205,5 +206,24 @@ pub trait DdlDialect: Send + Sync + std::fmt::Debug {
         let stated = DdlPlan::from_sql(stated.into_iter().filter_map(|index| index.definition));
         plan.statements.extend(stated.statements);
         Ok(plan)
+    }
+
+    /// The maintenance operations the engine offers, in the order the
+    /// app lists them. An engine that offers none lists none, and the
+    /// planner below refuses every operation.
+    fn maintenance_operations(&self) -> Vec<MaintenanceInfo> {
+        Vec::new()
+    }
+
+    /// The statements one maintenance operation runs. Refuses an
+    /// operation the engine does not offer, a target the engine has no
+    /// statement form for, and an option the operation does not take.
+    fn plan_maintenance(
+        &self,
+        operation: DdlOperation,
+        _options: &MaintenanceOptions,
+        _target: &MaintenanceTarget,
+    ) -> Result<DdlPlan, BuildDdlError> {
+        Err(BuildDdlError::Unsupported(operation))
     }
 }

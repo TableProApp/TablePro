@@ -51,4 +51,13 @@ pub enum BuildDdlError {
     /// letters, digits and underscores.
     #[error("{value:?} is not a {option} this engine takes")]
     InvalidOption { option: CatalogOption, value: String },
+    /// A maintenance option the operation does not take, or a value it
+    /// does not hold: an option a caller outside the app sent, or one
+    /// whose choices the value is not among.
+    #[error("{operation} takes no {key} of {value:?}")]
+    InvalidMaintenanceOption {
+        operation: DdlOperation,
+        key: String,
+        value: String,
+    },
 }

@@ -43,6 +43,7 @@ mod keymap;
 mod library;
 mod library_contents;
 mod library_details;
+mod maintenance;
 mod library_writes;
 mod masking;
 mod mcp;
@@ -98,8 +99,7 @@ pub use catalog::{ColumnEntry, ObjectEntry, ObjectKindTag, ObjectScopeArg, Schem
 pub use catalog_change::{
     CatalogAbilities, CatalogChange, CatalogChangeOutcome, CatalogOperation, CharacterSetInfo, DataCenterReplicas,
     DatabaseChoicesInfo, DatabaseDraftArg, DatabaseFieldsInfo, DroppableObjectTag, ReplicationArg,
-};
-pub use cloud::{CloudConnectionFields, CloudGroupFields, CloudLibraryPull, CloudLibraryRecords};
+};pub use cloud::{CloudConnectionFields, CloudGroupFields, CloudLibraryPull, CloudLibraryRecords};
 pub use completion::{
     CompletionItem, CompletionKindTag, CompletionList, CompletionPage, FormattedSql, MatchedSpan, format_sql,
     format_sql_selection,
@@ -194,6 +194,10 @@ pub use library_details::{
     DeviceSettingsRecord, LocalPasswordSourceRecord, SocksProxyRecord, SshProfileRecord, SshRouteHopRecord,
     SshRouteRecord, SshRouteTargetRecord, TunnelCommandMethodTag, TunnelCommandRecord, VaultAuthRecord,
     connection_details_with_connect_timeout,
+};
+pub use maintenance::{
+    MaintenanceOpInfo, MaintenanceOperationTag, MaintenanceOptionInfo, MaintenanceOutcome, MaintenancePlan,
+    MaintenanceScopeTag, MaintenanceTargetArg,
 };
 pub use library_writes::LibraryWriteReport;
 pub use masking::{
