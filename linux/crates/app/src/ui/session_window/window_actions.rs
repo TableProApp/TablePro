@@ -169,6 +169,61 @@ fn session_action(
         .build()
 }
 
+pub(super) const NEW_TERMINAL: &str = "new-terminal";
+pub(super) const OPEN_CLI: &str = "open-cli";
+// The connection tree's Open in item, for the session its row names.
+pub(super) const OPEN_CLI_IN: &str = "open-cli-in";
+
+// The terminal's actions exist only while its module is on, so its menu items and Ctrl+` go with it.
+pub(super) fn show_terminal(window: &adw::ApplicationWindow, input: &InputSender<SessionWindowInput>, on: bool) {
+    if !on {
+        window.remove_action(NEW_TERMINAL);
+        window.remove_action(OPEN_CLI);
+        window.remove_action(OPEN_CLI_IN);
+        return;
+    }
+    if window.lookup_action(NEW_TERMINAL).is_some() {
+        return;
+    }
+    // The session in front when the key or menu item was used, not whichever is in front once the input is read.
+    let entries: [(&str, SessionInput); 2] = [
+        (NEW_TERMINAL, SessionWindowInput::NewTerminal),
+        (OPEN_CLI, SessionWindowInput::OpenCli),
+    ];
+    window.add_action_entries(entries.map(|(name, message)| {
+        let input = input.clone();
+        gio::ActionEntry::<adw::ApplicationWindow>::builder(name)
+            .activate(move |window: &adw::ApplicationWindow, _, _| {
+                if let Some((key, _)) = window
+                    .downcast_ref::<SessionWindow>()
+                    .and_then(SessionWindow::front_session)
+                {
+                    input.deliver(message(key));
+                }
+            })
+            .build()
+    }));
+    let named = input.clone();
+    window.add_action_entries([gio::ActionEntry::<adw::ApplicationWindow>::builder(OPEN_CLI_IN)
+        .parameter_type(Some(&<(String, String)>::static_variant_type()))
+        .activate(move |_, _, target| {
+            if let Some((key, client)) = target.and_then(crate::ui::session_target::client_from_variant) {
+                named.deliver(SessionWindowInput::OpenCliIn(key, client));
+            }
+        })
+        .build()]);
+}
+
+// Open in Client is off where the session in front has no client to offer or Safe Mode refuses one, as Export
+// Database is where it has no dump.
+#[cfg(feature = "terminal")]
+pub(super) fn sync_terminal(window: &adw::ApplicationWindow, front: Option<&tablepro_session::Session>) {
+    let Some(action) = window.lookup_action(OPEN_CLI).and_downcast::<gio::SimpleAction>() else {
+        return;
+    };
+    action.set_enabled(front.and_then(crate::services::terminal::openable_client).is_some());
+}
+
 /// Stateful, so the main menu shows the levels as radio items with the
 /// session's own ticked. The state moves only once a level applies.
 fn safe_mode(input: InputSender<SessionWindowInput>) -> gio::ActionEntry<adw::ApplicationWindow> {
@@ -284,6 +339,40 @@ mod tests {
     }
 
     #[gtk4::test]
+    fn a_terminal_brings_its_actions_and_takes_them_away() {
+        let window = crate::test_support::OwnedWindow::new(adw::ApplicationWindow::builder().build());
+        let (input, mut receiver) = crate::runtime::input_queue::<SessionWindowInput>();
+
+        show_terminal(&window, &input, false);
+        assert!(window.lookup_action(NEW_TERMINAL).is_none());
+        assert!(window.lookup_action(OPEN_CLI).is_none());
+
+        show_terminal(&window, &input, true);
+        assert!(window.lookup_action(NEW_TERMINAL).is_some());
+        assert!(window.lookup_action(OPEN_CLI).is_some());
+        // A plain window has no session in front, so neither names one to open in.
+        WidgetExt::activate_action(&*window, "win.new-terminal", None).expect("win.new-terminal");
+        assert!(receiver.try_recv().is_err());
+        // A tree row names its own session, whichever is in front.
+        let key = SessionKey::File("file:///srv/app.db".to_owned());
+        WidgetExt::activate_action(
+            &*window,
+            "win.open-cli-in",
+            Some(&crate::ui::session_target::with_client(&key, "sqlite3")),
+        )
+        .expect("win.open-cli-in");
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(SessionWindowInput::OpenCliIn(sent, client)) if sent == key && client == "sqlite3"
+        ));
+
+        show_terminal(&window, &input, false);
+        assert!(window.lookup_action(NEW_TERMINAL).is_none());
+        assert!(window.lookup_action(OPEN_CLI).is_none());
+        assert!(window.lookup_action(OPEN_CLI_IN).is_none());
+    }
+
+    #[gtk4::test]
     fn a_session_action_sends_the_session_it_names() {
         let window = crate::test_support::OwnedWindow::new(adw::ApplicationWindow::builder().build());
         let (input, mut receiver) = crate::runtime::input_queue::<SessionWindowInput>();
@@ -337,6 +426,10 @@ mod tests {
             .iter()
             .filter(|entry| entry.scope == AcceleratorScope::Application)
         {
+            // It exists only while the terminal is on; a_terminal_brings_its_actions_and_takes_them_away covers it.
+            if entry.action == "win.new-terminal" {
+                continue;
+            }
             let found = match entry.action.split_once('.') {
                 Some(("win", name)) => test.window.lookup_action(name).is_some(),
                 Some(("app", name)) => test.app.lookup_action(name).is_some(),

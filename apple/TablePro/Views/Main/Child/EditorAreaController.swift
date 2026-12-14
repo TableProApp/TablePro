@@ -10,7 +10,14 @@ import SwiftUI
 enum EditorAreaContent {
     case query(QueryTabInput)
     case tableTab(TableTabInput)
+    case terminal(TerminalTabInput)
     case view(AnyView)
+}
+
+struct TerminalTabInput {
+    let session: TerminalTabSession
+    let onReopen: @MainActor () -> Void
+    let onClose: @MainActor () -> Void
 }
 
 struct QueryTabInput {
@@ -70,6 +77,7 @@ final class EditorAreaController {
     private var querySplit: QueryTabSplitController?
     private(set) var tableTab: TableTabController?
     private var otherContent: NSHostingController<AnyView>?
+    private var terminal: TerminalTabController?
 
     init(input: EditorAreaInput) {
         show(input.content)
@@ -83,6 +91,7 @@ final class EditorAreaController {
     func teardown() {
         tearDownEditor()
         tearDownTableTab()
+        tearDownTerminal()
         root.show(nil)
         otherContent = nil
     }
@@ -98,6 +107,7 @@ final class EditorAreaController {
             root.show(querySplit?.split)
             otherContent = nil
             tearDownTableTab()
+            tearDownTerminal()
         case .tableTab(let input):
             // Kept only across consecutive table tabs: it reuses one grid controller (#4873) and holds the bars
             // still, so switching between tables neither rebuilds the chrome nor remounts the grid. A switch to any
@@ -110,6 +120,18 @@ final class EditorAreaController {
             }
             root.show(tableTab)
             tearDownEditor()
+            tearDownTerminal()
+            otherContent = nil
+        case .terminal(let input):
+            // A tab switch frees the controller and its frame reader; the session keeps running and the next view
+            // draws a full frame.
+            if terminal?.session !== input.session {
+                tearDownTerminal()
+                terminal = TerminalTabController(session: input.session, onReopen: input.onReopen, onClose: input.onClose)
+            }
+            root.show(terminal)
+            tearDownEditor()
+            tearDownTableTab()
             otherContent = nil
         case .view(let view):
             if let otherContent {
@@ -122,6 +144,7 @@ final class EditorAreaController {
             root.show(otherContent)
             tearDownEditor()
             tearDownTableTab()
+            tearDownTerminal()
         }
     }
 
@@ -137,6 +160,11 @@ final class EditorAreaController {
     private func tearDownTableTab() {
         tableTab?.teardown()
         tableTab = nil
+    }
+
+    private func tearDownTerminal() {
+        terminal?.teardown()
+        terminal = nil
     }
 }
 

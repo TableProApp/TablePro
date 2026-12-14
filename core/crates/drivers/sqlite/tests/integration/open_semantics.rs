@@ -1,6 +1,8 @@
 //! What opening a path does: open what is there, create only where
 //! nothing is, and replace atomically when asked.
 
+#![allow(clippy::disallowed_methods, reason = "a test makes its FIFO with mkfifo")]
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 

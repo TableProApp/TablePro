@@ -664,6 +664,19 @@ enum CommandRegistry {
             debug(action, String(localized: "Step Out"), key: .special(.f8))
         case .toggleBreakpoint:
             debug(action, String(localized: "Toggle Breakpoint"), key: nil)
+
+        // Control with Command: a bare Control chord would be the program's, and Control-digit switches Spaces.
+        case .newTerminalTab:
+            Command(
+                action, String(localized: "New Terminal Tab"), .navigation,
+                key: .character("t", command: true, control: true), module: .terminal
+            )
+        // Named for what the core does: the scrollback goes and every row but the cursor's, which moves to the top.
+        case .clearTerminal:
+            Command(
+                action, String(localized: "Clear to Start"), .editor,
+                key: .character("k", command: true, option: true), module: .terminal
+            )
         }
     }
 

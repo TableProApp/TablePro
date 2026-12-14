@@ -327,6 +327,21 @@ dependencies = [
 
 [[package]]
 name = "ashpd"
+version = "0.13.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fb8421aaa9644a5faf26735f258b669b15f063313ef8f8e2bdb28912a1a6f111"
+dependencies = [
+ "enumflags2",
+ "futures-util",
+ "getrandom 0.4.3",
+ "serde",
+ "serde_repr",
+ "tokio",
+ "zbus 5.19.0",
+]
+
+[[package]]
+name = "ashpd"
 version = "0.14.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b60a01f4fbcba6a522ec4d285893bd0ce36f5987a8b3bf636e6aeb2d2acdf8ac"
@@ -2848,6 +2863,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ghostty-vt-sys"
+version = "0.0.0"
+dependencies = [
+ "cc",
+ "flate2",
+ "serde_json",
+ "sha2 0.11.0",
+ "tar",
+]
+
+[[package]]
 name = "gio"
 version = "0.22.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4997,7 +5023,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ec8290d90d67eebc9b4cbd26536f222c52a4ef99c449ee4d462057e70af2fc8"
 dependencies = [
  "aes 0.9.4",
- "ashpd",
+ "ashpd 0.14.3",
  "cbc 0.2.1",
  "endi",
  "futures-util",
@@ -5679,6 +5705,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f94967dc7688f3054c7fac87473ffae4cc4c3904800e2d9f5b857246d8963b0a"
 dependencies = [
  "prost",
+]
+
+[[package]]
+name = "pty-process"
+version = "0.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f0cff49b5194f464ce14bfaef7d6dba180889934e9bfa37ca5f2528ea515c0b"
+dependencies = [
+ "rustix",
 ]
 
 [[package]]
@@ -7643,9 +7678,11 @@ dependencies = [
  "tablepro-linux-platform",
  "tablepro-mcp",
  "tablepro-net",
+ "tablepro-process",
  "tablepro-session",
  "tablepro-ssh",
  "tablepro-storage",
+ "tablepro-terminal",
  "tablepro-test-fixtures",
  "tablepro-test-support",
  "tempfile",
@@ -7896,6 +7933,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tablepro-core",
+ "tablepro-process",
  "tokio",
  "tokio-util",
 ]
@@ -8067,6 +8105,7 @@ dependencies = [
  "tablepro-keys",
  "tablepro-mcp",
  "tablepro-net",
+ "tablepro-process",
  "tablepro-records",
  "tablepro-session",
  "tablepro-ssh",
@@ -8074,6 +8113,7 @@ dependencies = [
  "tablepro-sync",
  "tablepro-sync-host",
  "tablepro-sync-testing",
+ "tablepro-terminal",
  "tablepro-test-support",
  "tempfile",
  "thiserror 2.0.20",
@@ -8219,6 +8259,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "tablepro-process"
+version = "0.0.0"
+dependencies = [
+ "ashpd 0.13.13",
+ "futures-util",
+ "getrandom 0.3.4",
+ "libc",
+ "pty-process",
+ "rustix",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tokio",
+ "tracing",
+ "windows-sys 0.61.2",
+ "zbus 5.19.0",
+]
+
+[[package]]
 name = "tablepro-records"
 version = "0.0.0"
 dependencies = [
@@ -8271,6 +8329,7 @@ dependencies = [
  "secrecy",
  "tablepro-core",
  "tablepro-net",
+ "tablepro-process",
  "tablepro-test-fixtures",
  "tablepro-test-support",
  "tempfile",
@@ -8376,6 +8435,22 @@ dependencies = [
  "tablepro-sync",
  "tokio",
  "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "tablepro-terminal"
+version = "0.0.0"
+dependencies = [
+ "ghostty-vt-sys",
+ "rustix",
+ "tablepro-core",
+ "tablepro-process",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tracing",
+ "uuid",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

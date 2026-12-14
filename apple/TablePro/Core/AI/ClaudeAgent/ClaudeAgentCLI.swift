@@ -46,33 +46,23 @@ struct ClaudeAgentCLI: Sendable {
     private let process: AgentCLIProcess
     private let executableOverride: String?
 
-    init(executableOverride: String? = nil, discovery: AgentCLIDiscovery = ClaudeAgentCLI.defaultDiscovery) {
+    init(executableOverride: String? = nil, tools: any ToolEnvironmentProviding = ShellEnvironmentService.shared) {
         self.executableOverride = executableOverride
-        self.discovery = discovery
+        self.discovery = AgentCLIDiscovery(toolNames: [Self.toolName], tools: tools)
         self.process = AgentCLIProcess(label: Self.toolName)
     }
 
-    static var defaultDiscovery: AgentCLIDiscovery {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        return AgentCLIDiscovery(candidatePaths: [
-            "\(home)/.local/bin/claude",
-            "\(home)/.claude/local/claude",
-            "\(home)/.claude/bin/claude",
-            "/opt/homebrew/bin/claude",
-            "/usr/local/bin/claude",
-            "\(home)/.npm-global/bin/claude",
-            "/usr/bin/claude"
-        ])
+    func executableURL() async -> URL? {
+        await discovery.resolveExecutable(override: executableOverride)
     }
 
-    func executableURL() -> URL? {
-        discovery.resolveExecutable(override: executableOverride)
+    func isInstalled() async -> Bool {
+        await executableURL() != nil
     }
 
-    var isInstalled: Bool { executableURL() != nil }
-
-    func environment(additional: [String: String] = [:]) -> [String: String] {
-        discovery.makeEnvironment(
+    func environment(for executable: URL, additional: [String: String] = [:]) async -> [String: String] {
+        await discovery.makeEnvironment(
+            for: executable,
             removingKeys: Self.subscriptionOverridingKeys,
             adding: additional
         )
@@ -82,14 +72,14 @@ struct ClaudeAgentCLI: Sendable {
         arguments: [String],
         additionalEnvironment: [String: String] = [:],
         currentDirectory: URL? = nil
-    ) throws -> AgentCLILaunch {
-        guard let executable = executableURL() else {
+    ) async throws -> AgentCLILaunch {
+        guard let executable = await executableURL() else {
             throw AgentCLIError.notInstalled(Self.toolName)
         }
         return AgentCLILaunch(
             executable: executable,
             arguments: arguments,
-            environment: environment(additional: additionalEnvironment),
+            environment: await environment(for: executable, additional: additionalEnvironment),
             currentDirectory: currentDirectory
         )
     }
@@ -98,8 +88,8 @@ struct ClaudeAgentCLI: Sendable {
         arguments: [String],
         additionalEnvironment: [String: String] = [:],
         currentDirectory: URL? = nil
-    ) throws -> AsyncThrowingStream<String, Error> {
-        let launch = try launch(
+    ) async throws -> AsyncThrowingStream<String, Error> {
+        let launch = try await launch(
             arguments: arguments,
             additionalEnvironment: additionalEnvironment,
             currentDirectory: currentDirectory
@@ -108,13 +98,13 @@ struct ClaudeAgentCLI: Sendable {
     }
 
     func authStatus() async throws -> ClaudeAgentAuthStatus {
-        let result = try await process.run(try launch(arguments: ["auth", "status", "--json"]))
+        let result = try await process.run(try await launch(arguments: ["auth", "status", "--json"]))
         guard result.code == 0 else { return .signedOut }
         return Self.decodeAuthStatus(result.output) ?? .signedOut
     }
 
     func version() async throws -> String? {
-        let result = try await process.run(try launch(arguments: ["--version"]))
+        let result = try await process.run(try await launch(arguments: ["--version"]))
         guard result.code == 0 else { return nil }
         return Self.parseVersion(result.output)
     }

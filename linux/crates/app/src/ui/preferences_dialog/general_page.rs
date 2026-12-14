@@ -27,6 +27,10 @@ mod imp {
         #[template_child]
         pub restore_session_row: TemplateChild<adw::SwitchRow>,
         #[template_child]
+        pub terminal_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub terminal_row: TemplateChild<adw::SwitchRow>,
+        #[template_child]
         pub history_group: TemplateChild<HistoryGroup>,
         #[template_child]
         pub privacy_group: TemplateChild<adw::PreferencesGroup>,
@@ -90,6 +94,12 @@ impl GeneralPage {
             .gio()
             .bind(keys::RESTORE_SESSION, &imp.restore_session_row.get(), "active")
             .build();
+        settings
+            .gio()
+            .bind(keys::TERMINAL_ENABLED, &imp.terminal_row.get(), "active")
+            .build();
+        // A build without the terminal has nothing for the switch to turn on.
+        imp.terminal_group.set_visible(cfg!(feature = "terminal"));
         imp.privacy_group.set_visible(can_share_usage_data);
         self.usage_data_allowed(settings, policy.borrow_and_update().usage_data_allowed());
         let (page, settings_for_policy) = (self.downgrade(), settings.clone());
@@ -244,7 +254,12 @@ mod tests {
         let page = bound_page(&settings, &storage, &root, &runtime.tasks());
 
         let titles: Vec<String> = groups(&page).iter().map(|group| group.title().to_string()).collect();
-        assert_eq!(titles, ["Startup", "Query History"]);
+        let expected: &[&str] = if cfg!(feature = "terminal") {
+            &["Startup", "Terminal", "Query History"]
+        } else {
+            &["Startup", "Query History"]
+        };
+        assert_eq!(titles, expected);
     }
 
     #[gtk4::test]
@@ -259,8 +274,28 @@ mod tests {
         let titles: Vec<String> = groups.iter().map(|group| group.title().to_string()).collect();
 
         assert_eq!(page.title(), "General");
-        assert_eq!(titles, ["Startup", "Query History"]);
-        assert!(groups[1].is::<HistoryGroup>());
+        let expected: &[&str] = if cfg!(feature = "terminal") {
+            &["Startup", "Terminal", "Query History"]
+        } else {
+            &["Startup", "Query History"]
+        };
+        assert_eq!(titles, expected);
+        assert!(groups.last().is_some_and(|group| group.is::<HistoryGroup>()));
+    }
+
+    #[gtk4::test]
+    fn the_terminal_row_is_bound_and_starts_off() {
+        let settings = MemorySettings::new();
+        let runtime = test_runtime();
+        let storage = test_storage(&runtime.tasks());
+        let root = tempfile::tempdir().expect("tempdir");
+        let page = bound_page(&settings, &storage, &root, &runtime.tasks());
+        let row = page.imp().terminal_row.get();
+        assert!(!row.is_active(), "the terminal is on before anyone turned it on");
+
+        row.set_active(true);
+        assert!(settings.get().terminal_enabled());
+        assert_eq!(page.imp().terminal_group.is_visible(), cfg!(feature = "terminal"));
     }
 
     #[gtk4::test]

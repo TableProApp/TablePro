@@ -34,9 +34,9 @@ enum NativeDumpRegistry {
     ) -> NativeDumpDescriptor? {
         switch type {
         case .postgresql:
-            return postgres(toolForServer: postgresToolForServer)
+            return postgres(matchingServer: true)
         case .redshift:
-            return postgres(toolForServer: nil)
+            return postgres(matchingServer: false)
         case .mysql, .mariadb:
             return mysql
         case .mongodb:
@@ -72,38 +72,46 @@ enum NativeDumpRegistry {
 
     // Redshift reports 8.0.2, which no `pg_dump` release claims to support, so only PostgreSQL
     // itself is matched to the server.
-    static let postgresToolForServer: @Sendable (String, String?) -> NativeDumpToolSelection = { binary, serverVersion in
-        PostgreSQLDumpToolLocator.select(binary: binary, serverVersion: serverVersion)
+    private static func postgresToolSelector(matchingServer: Bool) -> NativeDumpToolSelector {
+        { binary, serverVersion, archive, installed in
+            let server = matchingServer ? serverVersion : nil
+            guard let archive else {
+                return PostgreSQLDumpToolLocator.select(binary: binary, serverVersion: server, installed: installed)
+            }
+            return PostgreSQLDumpToolLocator.selectForRestore(
+                binary: binary,
+                serverVersion: server,
+                archiveMinor: PostgreSQLDumpToolCompatibility.archiveFormatMinor(at: archive),
+                installed: installed
+            )
+        }
     }
 
-    private static func postgres(
-        toolForServer: (@Sendable (String, String?) -> NativeDumpToolSelection)?
-    ) -> NativeDumpDescriptor {
+    private static func postgres(matchingServer: Bool) -> NativeDumpDescriptor {
         NativeDumpDescriptor(
             mechanism: .commandLineTool(
                 NativeDumpDescriptor.CommandLineTool(
                     backupBinaries: ["pg_dump"],
                     restoreBinaries: ["pg_restore"],
-                    installHint: String(localized: "Install it with “brew install libpq” and link it."),
+                    installHint: String(localized: "Install it with “brew install libpq”."),
                     backupDelivery: .toolWritesFile,
                     restoreDelivery: .toolWritesFile,
                     restoreExitPolicy: .toleratesUnrecognizedSessionSettings,
                     requiresUntranslatedMessages: true,
-                    toolForServer: toolForServer,
+                    toolFamily: .postgres,
+                    selectTool: postgresToolSelector(matchingServer: matchingServer),
                     backupArguments: { request, _ in
                         try connectionFlags(request)
                             + ["-Fc", "-d", NativeDumpArgumentQuoting.postgresDatabase(request.database)]
                             + postgresTableFlags(request)
                             + ["-f", request.fileURL.path]
                     },
-                    restoreArguments: { request, _ in
-                        try connectionFlags(request) + [
-                            "--no-owner",
-                            "--no-acl",
-                            "-d",
-                            NativeDumpArgumentQuoting.postgresDatabase(request.database),
-                            request.fileURL.path
-                        ]
+                    // Owners, grants, tablespaces and replication are the source server's; each fails a restore elsewhere.
+                    restoreArguments: { request, resolved in
+                        try connectionFlags(request)
+                            + ["--no-owner", "--no-acl", "--no-tablespaces"]
+                            + postgresReplicationFlags(resolved)
+                            + ["-d", NativeDumpArgumentQuoting.postgresDatabase(request.database), request.fileURL.path]
                     },
                     environment: { request in
                         var environment: [String: String] = [:]
@@ -141,6 +149,15 @@ enum NativeDumpRegistry {
             ),
             restoreSemantics: .addsToExistingObjects
         )
+    }
+
+    // Only a release known to predate them goes without: an unread one before 10 stops on the switch before it connects.
+    private static func postgresReplicationFlags(_ tool: NativeDumpResolvedTool) -> [String] {
+        if let version = PostgreSQLServerVersion(tool.versionText),
+           version < PostgreSQLDumpToolCompatibility.replicationSwitchesRelease {
+            return []
+        }
+        return ["--no-publications", "--no-subscriptions"]
     }
 
     // Measured with pg_dump 17.11: `-t 'app.Orders'` matches nothing and `-t '"app"."Orders"'` exactly one table.
@@ -246,10 +263,11 @@ enum NativeDumpRegistry {
                 NativeDumpDescriptor.CommandLineTool(
                     backupBinaries: ["mysqldump", "mariadb-dump"],
                     restoreBinaries: ["mysql", "mariadb"],
-                    installHint: String(localized: "Install it with “brew install mysql-client” and link it."),
+                    installHint: String(localized: "Install it with “brew install mysql-client”."),
                     backupDelivery: .standardOutput,
                     restoreDelivery: .standardOutput,
-                    identifyExecutable: { name, path in
+                    toolFamily: .mySQL,
+                    identifyExecutable: { name, path, _ in
                         MySQLDumpToolIdentifier.identify(name: name, path: path)
                     },
                     backupArguments: { request, resolved in
@@ -427,9 +445,10 @@ enum NativeDumpRegistry {
                 NativeDumpDescriptor.CommandLineTool(
                     backupBinaries: ["mongodump"],
                     restoreBinaries: ["mongorestore"],
-                    installHint: String(localized: "Install it with “brew install mongodb-database-tools”."),
+                    installHint: String(localized: "Install it with “brew install mongodb/brew/mongodb-database-tools”."),
                     backupDelivery: .toolWritesFile,
                     restoreDelivery: .toolWritesFile,
+                    toolFamily: .mongo,
                     backupArguments: { request, resolved in
                         try refuseUncheckedThroughTunnel(
                             request, mode: request.connection.sslConfig.mode, toolPath: resolved.path,
@@ -498,10 +517,14 @@ enum NativeDumpRegistry {
                 NativeDumpDescriptor.CommandLineTool(
                     backupBinaries: ["sqlpackage"],
                     restoreBinaries: ["sqlpackage"],
-                    installHint: String(localized: "Download SqlPackage from Microsoft and put it on your PATH."),
+                    installHint: String(localized: """
+                        Install it with “dotnet tool install -g microsoft.sqlpackage”, or download SqlPackage from \
+                        Microsoft and add its folder to your shell's PATH.
+                        """),
                     backupDelivery: .toolWritesFile,
                     restoreDelivery: .toolWritesFile,
                     exposesPasswordInArguments: true,
+                    toolFamily: .dotnet,
                     backupArguments: { request, resolved in
                         try refuseUncheckedThroughTunnel(
                             request, mode: request.connection.sslConfig.mode, toolPath: resolved.path,
@@ -597,9 +620,10 @@ enum NativeDumpRegistry {
                 NativeDumpDescriptor.CommandLineTool(
                     backupBinaries: ["sqlite3"],
                     restoreBinaries: ["sqlite3"],
-                    installHint: String(localized: "Install it with “brew install sqlite” and link it."),
+                    installHint: String(localized: "Install it with “brew install sqlite”."),
                     backupDelivery: .standardOutput,
                     restoreDelivery: .standardOutput,
+                    toolFamily: .sqlite,
                     // `.shell`, `.system` and writefile() run from a dump read on stdin unless `-safe`
                     // is given. Not `-readonly`: it cannot open a WAL database whose -wal and -shm are gone.
                     backupArguments: { request, _ in

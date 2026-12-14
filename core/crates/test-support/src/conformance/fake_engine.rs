@@ -2,7 +2,6 @@
 //! tested: each scenario scripts one way a driver can break a rule.
 
 use std::marker::PhantomData;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -54,7 +53,7 @@ impl<S: FakeScenario> ConformanceEngine for FakeEngine<S> {
 
     fn connect_options(&self, settings: WorkspaceSettings, liveness: LivenessPolicy) -> ConnectOptions {
         ConnectOptions {
-            target: ConnectTarget::File(FileEndpoint::open_existing(PathBuf::from("/fake.db")).unwrap()),
+            target: ConnectTarget::File(FileEndpoint::open_existing(crate::fake_db_path()).unwrap()),
             workspace_settings: settings,
             liveness,
             environment: ConnectEnvironment::new("test"),

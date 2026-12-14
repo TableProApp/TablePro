@@ -10,8 +10,18 @@ else
   cargo_profile_dir = 'release'
 endif
 
-if not get_option('kerberos')
+# Each option turns off one of the app's default features.
+app_features = []
+foreach feature : ['kerberos', 'terminal']
+  if get_option(feature)
+    app_features += 'tablepro/' + feature
+  endif
+endforeach
+if app_features.length() < 2
   cargo_options += ['--no-default-features']
+  if app_features.length() > 0
+    cargo_options += ['--features', ','.join(app_features)]
+  endif
 endif
 
 cargo_built = cargo_target_dir / cargo_profile_dir
@@ -69,6 +79,11 @@ test_packages = [
   '--exclude', 'tablepro-ffi',
   '--exclude', 'tablepro-bindgen',
 ]
+# Built without the terminal, as the deb and rpm are until the PPA and COPR carry zig0.17 (Linux ADR 0056), nothing
+# else links libghostty-vt.
+if not get_option('terminal')
+  test_packages += ['--exclude', 'ghostty-vt-sys', '--exclude', 'tablepro-terminal']
+endif
 
 # A test's timeout runs from the start of its command, and a package build
 # compiles the tests in the release profile: more than an hour on a

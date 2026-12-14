@@ -1,5 +1,4 @@
 use std::collections::VecDeque;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -121,7 +120,7 @@ impl FakeConnector {
                 &FakeDriver::FILE_CAPABILITIES,
                 ConnectionScript::default(),
             )),
-            target: RequestTarget::File(FileEndpoint::open_existing(PathBuf::from("/fake.db"))?),
+            target: RequestTarget::File(FileEndpoint::open_existing(tablepro_test_support::fake_db_path())?),
             workspace_settings: WorkspaceSettings::workspace(false),
             safe_mode: tablepro_core::SafeModeLevel::Silent,
         })

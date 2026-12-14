@@ -15,7 +15,7 @@ This is the guide for work under `core/`. The root `AGENTS.md` holds the rules e
 
 ## Map
 
-- `crates/core`, `crates/net`, `crates/ssh`, `crates/storage`, `crates/session`, `crates/ai`, `crates/mcp`, `crates/cloud-api`, `crates/account`, `crates/keys`, `crates/records`, `crates/sync`, `crates/sync-host`, `crates/cli`: the libraries. `crates/drivers/*`: one crate per engine. `crates/ffi`: the library the Windows and Apple apps load (`ARCHITECTURE.md`, Bindings). `crates/bindgen`: the Swift binding generator. `crates/test-fixtures`, `crates/test-support` and `crates/sync/testing`: test-only.
+- `crates/core`, `crates/net`, `crates/ssh`, `crates/storage`, `crates/session`, `crates/ai`, `crates/mcp`, `crates/cloud-api`, `crates/account`, `crates/keys`, `crates/records`, `crates/sync`, `crates/sync-host`, `crates/cli`, `crates/terminal`: the libraries. `crates/ghostty-vt-sys`: libghostty-vt, which the terminal links ([ADR 0132](docs/decisions/0132-the-core-s-terminal-runs-on-libghostty-vt-built-from-source.md)). `crates/drivers/*`: one crate per engine. `crates/ffi`: the library the Windows and Apple apps load (`ARCHITECTURE.md`, Bindings). `crates/bindgen`: the Swift binding generator. `crates/test-fixtures`, `crates/test-support` and `crates/sync/testing`: test-only.
 - `ARCHITECTURE.md`: the crates, the graph, the platform seams and the driver layer. `docs/decisions/`: the cross-platform decisions.
 - The Cargo workspace and its tool settings are at the top of the repository: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `deny.toml`, `.config/nextest.toml`.
 - Until another app builds the core, the Linux docs hold its contracts: `linux/docs/adding-drivers.md`, `linux/docs/drivers/`, `linux/docs/error-handling.md`, `linux/docs/testing.md` and `linux/docs/storage.md`.
@@ -30,6 +30,14 @@ cargo test --locked -p tablepro-core --lib
 ```
 
 From macOS, `cargo xwin check` with LLVM's `clang-cl` on `PATH` checks the Windows targets. `.github/workflows/core.yml` runs the same on Windows and macOS runners, with the package list.
+
+`ghostty-vt-sys` builds libghostty-vt with Zig 0.17.x and never downloads, and a workspace build includes it. Once per clone, and after a change to `core/crates/ghostty-vt-sys/ghostty-vt.lock`:
+
+```bash
+scripts/ghostty-vt/fetch.sh    # Windows: scripts\ghostty-vt\fetch.ps1
+```
+
+It puts the checked tarballs and this host's Zig in `.cache/ghostty-vt`, where `build.rs` finds them. The first build of the crate takes about 3 to 5 minutes per target. `GHOSTTY_VT_LIB_DIR` names a prefix already built, such as `prefix` in a build's `OUT_DIR` or the one CI caches, and skips Zig. A Windows target builds the library only on Windows, so a check from macOS leaves out `-p tablepro-terminal -p ghostty-vt-sys` or sets `GHOSTTY_VT_LIB_DIR`.
 
 ## Every change
 

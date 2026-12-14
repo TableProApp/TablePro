@@ -106,6 +106,11 @@ fn plain_shell_word(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::disallowed_methods,
+        reason = "a test asks the system ssh how it reads a pinned configuration"
+    )]
+
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;

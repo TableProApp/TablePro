@@ -23,11 +23,14 @@ enum ConnectionScriptRunner {
         _ script: String,
         environment: [String: String],
         timeoutSeconds: Int,
+        tools: any ToolEnvironmentProviding = ShellEnvironmentService.shared,
         clock: any Clock<Duration> = ContinuousClock()
     ) async throws -> ConnectionScriptOutcome {
         try Task.checkCancellation()
 
-        let inherited = ProcessEnvironment.addingToolSearchPaths(to: ProcessEnvironment.inherited())
+        // The user's own script, so it finds what their login shell would.
+        let inherited = await tools.environment().applying(to: ProcessEnvironment.inherited())
+        try Task.checkCancellation()
         let process = try ProcessLauncher.process(for: .userShell(
             script,
             shell: .bash,

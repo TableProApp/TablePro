@@ -1,0 +1,278 @@
+import AppKit
+import Foundation
+@testable import TablePro
+import TableProFFI
+import TableProPluginKit
+import TableProUIModels
+import Testing
+
+// Every refusal comes before the Keychain: the route, the tool, the target and Safe Mode each stop the launch with no
+// secret read (core ADR 0133).
+@MainActor
+struct TerminalCLILauncherTests {
+    private final class Calls {
+        var log: [String] = []
+        var located: [String] = []
+        var level: SafeModeLevel = .silent
+        var levelAfterSecret: SafeModeLevel?
+        // Answers in order; nil allows as the gate would.
+        var decisions: [OperationDecision?] = []
+        var environment: [String: String] = [:]
+        var request: TerminalRequest?
+    }
+
+    private enum Opened: Error {
+        case reached
+    }
+
+    private func session(_ type: DatabaseType, mode: SSLMode = .disabled) -> ConnectionSession {
+        var connection = TestFixtures.makeConnection(database: "shop", type: type)
+        connection.host = "db.test"
+        connection.username = "tp"
+        connection.sslConfig = SSLConfiguration(mode: mode)
+        var session = ConnectionSession(connection: connection)
+        session.status = .connected
+        return session
+    }
+
+    private func dependencies(
+        _ calls: Calls,
+        route: @escaping (TerminalCliRoute) throws -> Void = { _ in },
+        found: Bool = true,
+        decision: OperationDecision? = nil,
+        detected: TerminalCliFlavour = .mySql
+    ) -> TerminalCLILauncher.Dependencies {
+        TerminalCLILauncher.Dependencies(
+            checkRoute: { calls.log.append("route"); try route($0) },
+            locate: { names, _ in
+                calls.log.append("locate")
+                calls.located = names
+                return found ? .found(path: "/usr/local/bin/\(names[0])", source: .shellPath) : .notFound(searched: names)
+            },
+            detectFlavour: { _ in calls.log.append("flavour"); return detected },
+            checkTarget: { calls.log.append("check"); try terminalCliCheck(target: $0, flavour: $1) },
+            authorize: { request in
+                calls.log.append("authorize")
+                if !calls.decisions.isEmpty, let next = calls.decisions.removeFirst() {
+                    return next
+                }
+                if let decision {
+                    return decision
+                }
+                return await AlwaysAllowGate().authorize(request)
+            },
+            safeModeLevel: { _ in calls.level },
+            readSecret: { _ in
+                calls.log.append("secret")
+                if let next = calls.levelAfterSecret {
+                    calls.level = next
+                }
+                return "s3cret"
+            },
+            trustAnchors: { calls.log.append("roots"); return nil },
+            credentialRoot: { calls.log.append("root"); return FileManager.default.temporaryDirectory },
+            open: { request, _ in
+                calls.log.append("open")
+                calls.request = request
+                throw Opened.reached
+            },
+            environment: { calls.environment }
+        )
+    }
+
+    private func launch(
+        _ dependencies: TerminalCLILauncher.Dependencies,
+        _ session: ConnectionSession,
+        only: TerminalCLIRegistry.Client? = nil,
+        stillWanted: @escaping @MainActor () -> Bool = { true }
+    ) async -> Error? {
+        do {
+            _ = try await TerminalCLILauncher(dependencies: dependencies).launch(
+                session: session,
+                size: TerminalLaunch.size(fitting: nil, scale: 2),
+                appearance: NSApp.effectiveAppearance,
+                only: only,
+                stillWanted: stillWanted
+            )
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    @Test("Each tunnel the app relays is refused before the Keychain is read", arguments: [
+        TerminalCliRoute.sshTunnel, .socks, .cloudSql, .cloudflare, .tunnelCommand, .remoteFile,
+    ])
+    func tunnelsComeBeforeTheKeychain(route: TerminalCliRoute) async {
+        let calls = Calls()
+        let error = await launch(dependencies(calls, route: { _ in try terminalCliRoute(route: route) }), session(.postgresql))
+
+        guard case .refused(let info) = error as? TerminalLaunchFailure else {
+            Issue.record("expected a refusal, got \(String(describing: error))")
+            return
+        }
+        #expect(info.code == "cli.route_unsupported")
+        #expect(calls.log == ["route"])
+    }
+
+    @Test("A target no client takes is refused before Safe Mode and the Keychain, naming its TLS mode")
+    func checkRefusalComesBeforeTheKeychain() async {
+        let calls = Calls()
+        let error = await launch(dependencies(calls), session(.redis, mode: .verifyIdentity))
+
+        guard case .refused(let info) = error as? TerminalLaunchFailure else {
+            Issue.record("expected a refusal, got \(String(describing: error))")
+            return
+        }
+        #expect(info.code == "cli.tls_mode_unsupported")
+        #expect(info.terminal?.tlsMode == .verifyFull)
+        #expect(calls.log == ["route", "check"])
+        #expect(!calls.log.contains("secret"))
+    }
+
+    @Test("A missing client is reported with the names looked for, before the Keychain")
+    func missingTool() async {
+        let calls = Calls()
+        let error = await launch(dependencies(calls, found: false), session(.mysql))
+
+        guard case .toolNotFound(let names) = error as? TerminalLaunchFailure else {
+            Issue.record("expected a missing tool, got \(String(describing: error))")
+            return
+        }
+        #expect(names == ["mysql", "mariadb"])
+        #expect(calls.log == ["route", "check", "check", "locate"])
+    }
+
+    @Test("Read-Only Safe Mode refuses before the Keychain, and offers to change the level")
+    func readOnlyComesBeforeTheKeychain() async {
+        let calls = Calls()
+        let deny = OperationDecision.denied(reason: "read-only", cause: .readOnly)
+        let error = await launch(dependencies(calls, decision: deny), session(.postgresql))
+
+        guard case .denied(_, let readOnly) = error as? TerminalLaunchFailure else {
+            Issue.record("expected a denial, got \(String(describing: error))")
+            return
+        }
+        #expect(readOnly)
+        #expect(calls.log == ["route", "check", "locate", "authorize"])
+        let presentation = (error as? TerminalLaunchFailure)?.presentation(for: TerminalCLIRegistry.psql)
+        #expect(presentation?.actions == [.changeSafeMode])
+    }
+
+    @Test("A MySQL-family client's flavour is read before the check, and the secret only after Safe Mode")
+    func orderOfALaunchThatGetsThrough() async {
+        let calls = Calls()
+        let error = await launch(dependencies(calls), session(.mysql))
+
+        #expect(error is Opened)
+        #expect(calls.log == ["route", "check", "check", "locate", "flavour", "authorize", "secret", "root", "open"])
+    }
+
+    @Test("A name whose plan refuses the target is never looked for: MariaDB's client on Preferred")
+    func refusedNamesAreNotLocated() async {
+        let calls = Calls()
+        _ = await launch(dependencies(calls), session(.mariadb, mode: .preferred))
+
+        #expect(calls.located == ["mysql"])
+    }
+
+    @Test("A launch the tab, the connection or the module withdrew reads no secret and starts nothing")
+    func withdrawnLaunchStops() async {
+        let calls = Calls()
+        let error = await launch(dependencies(calls), session(.postgresql), stillWanted: { false })
+
+        guard case .cancelled = error as? TerminalLaunchFailure else {
+            Issue.record("expected a cancel, got \(String(describing: error))")
+            return
+        }
+        #expect(!calls.log.contains("secret"))
+        #expect(!calls.log.contains("open"))
+    }
+
+    @Test("A client whose --version names no family is checked as such before Safe Mode, and refused on Required")
+    func unidentifiedFlavourIsChecked() async {
+        let calls = Calls()
+        let error = await launch(dependencies(calls, detected: .unidentified), session(.mysql, mode: .required))
+
+        guard case .refused = error as? TerminalLaunchFailure else {
+            Issue.record("expected a refusal, got \(String(describing: error))")
+            return
+        }
+        #expect(!calls.log.contains("authorize"))
+        #expect(!calls.log.contains("secret"))
+    }
+
+    @Test("Safe Mode turned stricter while the Keychain answers decides again, and its refusal stops the client")
+    func safeModeChangedDuringSecretRead() async {
+        let calls = Calls()
+        calls.levelAfterSecret = .readOnly
+        calls.decisions = [nil, .denied(reason: "Read-Only", cause: .readOnly)]
+        let error = await launch(dependencies(calls), session(.postgresql))
+
+        guard case .denied(_, readOnly: true) = error as? TerminalLaunchFailure else {
+            Issue.record("expected a Read-Only refusal, got \(String(describing: error))")
+            return
+        }
+        #expect(calls.log.filter { $0 == "authorize" }.count == 2)
+        #expect(!calls.log.contains("open"))
+    }
+
+    @Test("A launch withdrawn while the Keychain answers writes no roots and opens nothing")
+    func withdrawnDuringSecretRead() async {
+        let calls = Calls()
+        let error = await launch(
+            dependencies(calls), session(.postgresql, mode: .verifyIdentity),
+            stillWanted: { !calls.log.contains("secret") }
+        )
+
+        guard case .cancelled = error as? TerminalLaunchFailure else {
+            Issue.record("expected a cancel, got \(String(describing: error))")
+            return
+        }
+        #expect(!calls.log.contains("roots"))
+        #expect(!calls.log.contains("open"))
+    }
+
+    @Test("psql gets the root file libpq reads, and no system roots, when the connection names no CA file")
+    func psqlGetsLibpqRootFile() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let folder = home.appendingPathComponent(".postgresql", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let rootFile = folder.appendingPathComponent("root.crt")
+        try Data("roots".utf8).write(to: rootFile)
+        let calls = Calls()
+        calls.environment = ["HOME": home.path]
+        _ = await launch(dependencies(calls), session(.postgresql, mode: .verifyIdentity))
+
+        guard case .cli(let target, _, _, _, let rootsFile, _)? = calls.request?.command else {
+            Issue.record("expected a client request, got \(String(describing: calls.request))")
+            return
+        }
+        #expect(target.tls.caFile == rootFile.path)
+        #expect(rootsFile == nil)
+        #expect(!calls.log.contains("roots"))
+    }
+
+    @Test("An unchanged level asks once")
+    func safeModeAsksOnce() async {
+        let calls = Calls()
+        _ = await launch(dependencies(calls), session(.postgresql))
+
+        #expect(calls.log.filter { $0 == "authorize" }.count == 1)
+        #expect(calls.log.contains("open"))
+    }
+
+    @Test("A Reopen looks only for the client the tab ran")
+    func reopenKeepsItsClient() async {
+        let calls = Calls()
+        _ = await launch(dependencies(calls, detected: .mariaDb), session(.mysql), only: TerminalCLIRegistry.mariadb)
+
+        #expect(calls.located == ["mariadb"])
+    }
+
+    @Test("A Safe Mode cancel shows nothing")
+    func cancelShowsNothing() {
+        #expect(TerminalLaunchFailure.cancelled.presentation(for: TerminalCLIRegistry.psql) == nil)
+    }
+}

@@ -1,3 +1,8 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test compiles its settings schema with glib-compile-schemas"
+)]
+
 use std::path::Path;
 use std::process::Command;
 

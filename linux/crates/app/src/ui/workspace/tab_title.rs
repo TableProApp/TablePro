@@ -140,6 +140,19 @@ fn name_place(title: TabTitle, place: &str) -> TabTitle {
     }
 }
 
+// A program's own title wins; until it sets one, the tab says what it runs.
+fn terminal_title(title: &str, open: &super::tab_spec::TerminalOpen) -> TabTitle {
+    let fallback = match open {
+        super::tab_spec::TerminalOpen::Client { name: Some(name) } => name.clone(),
+        _ => crate::i18n::gettext("Terminal"),
+    };
+    let title = title.trim();
+    TabTitle {
+        label: if title.is_empty() { fallback } else { title.to_owned() },
+        tooltip: None,
+    }
+}
+
 /// The one place a tab's title is made. Unsaved changes never change it;
 /// the page's icon says so.
 pub(crate) fn resolve_tab_title(identity: &TabIdentity, naming: TableNaming) -> TabTitle {
@@ -149,6 +162,7 @@ pub(crate) fn resolve_tab_title(identity: &TabIdentity, naming: TableNaming) -> 
             label: key.clone(),
             tooltip: None,
         },
+        TabIdentity::Terminal { title, open } => terminal_title(title, open),
         TabIdentity::Structure(StructureTarget::Existing(table)) => {
             let structure = |name: &str| crate::i18n::gettext_f("{table} · Structure", &[("table", name)]);
             let base = table_title(table, naming);

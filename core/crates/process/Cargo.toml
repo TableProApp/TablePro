@@ -1,0 +1,44 @@
+[package]
+name = "tablepro-process"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# tokio_command, for a caller that awaits its child.
+tokio = ["dep:tokio"]
+
+[dependencies]
+thiserror.workspace = true
+tokio = { workspace = true, optional = true }
+tracing.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# The markers around the shell's output, from the OS generator.
+getrandom = "0.3"
+# getpwuid_r: the login shell and home in the user database, which rustix does not read.
+libc = "0.2"
+rustix = { workspace = true, features = ["event", "fs", "process", "termios"] }
+
+[target.'cfg(all(unix, not(target_os = "ios")))'.dependencies]
+# The terminal's pseudo-terminal: opens the pair and starts a std Command on it as a session leader with the
+# terminal as its controlling one.
+pty-process = "0.5.4"
+
+# HostCommand on the Flatpak session helper (core ADR 0134), on a connection of its own.
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { workspace = true, features = ["flatpak"] }
+futures-util.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "macros"] }
+zbus.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# ConPTY, the pipes and the job a terminal's shell runs in.
+windows-sys.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

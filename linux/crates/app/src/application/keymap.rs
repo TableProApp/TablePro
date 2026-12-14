@@ -13,7 +13,7 @@ use libadwaita::prelude::ComboRowExt;
 use tablepro_core::keymap::{self, Chord, KeymapAction, Platform, ResolvedBinding};
 use tablepro_linux_platform::settings::keys;
 
-use super::{ACCELERATORS, Accelerator, AcceleratorScope, ShortcutOwner};
+use super::{ACCELERATORS, Accelerator, AcceleratorScope, ShortcutListing, ShortcutOwner};
 use crate::i18n::gettext;
 
 pub(crate) const TABLEPRO: &str = "tablepro";
@@ -411,6 +411,7 @@ pub(crate) fn linux_actions(action: KeymapAction) -> &'static [&'static str] {
         KeymapAction::CancelQuery => &["editor.cancel"],
         KeymapAction::CommitTransaction => &["editor.commit"],
         KeymapAction::ShowSettings => &["app.preferences"],
+        KeymapAction::NewTerminalTab => &["win.new-terminal"],
     }
 }
 
@@ -580,10 +581,12 @@ pub(crate) fn install_application_keys(app: &impl IsA<gtk::Application>, table: 
         let accels: Vec<&str> = entry.triggers.iter().map(String::as_str).collect();
         app.set_accels_for_action(entry.action, &accels);
     }
+    #[cfg(feature = "terminal")]
+    super::key_yield::keys_reinstalled();
 }
 
 // The file lists a Local key as text, so the dialog built from it is given the keys in force.
-pub(crate) fn fill_shortcuts_dialog(builder: &gtk::Builder) {
+pub(crate) fn fill_shortcuts_dialog(builder: &gtk::Builder, terminal_on: bool) {
     let table = current();
     for entry in table.entries() {
         let id = entry.action.replace('.', "-");
@@ -593,12 +596,31 @@ pub(crate) fn fill_shortcuts_dialog(builder: &gtk::Builder) {
             }
             continue;
         }
-        let Some((section, title)) = keyless_listing(entry.action).filter(|_| !entry.triggers.is_empty()) else {
+        let listing = ACCELERATORS
+            .iter()
+            .find(|accelerator| accelerator.action == entry.action)
+            .map(|accelerator| accelerator.listing);
+        let listed = match listing {
+            Some(ShortcutListing::WhileTerminalOn(section)) => terminal_on
+                .then(|| terminal_listing(entry.action))
+                .flatten()
+                .map(|title| (section.dialog_id(), title)),
+            _ => keyless_listing(entry.action),
+        };
+        let Some((section, title)) = listed.filter(|_| !entry.triggers.is_empty()) else {
             continue;
         };
         if let Some(section) = builder.object::<adw::ShortcutsSection>(section) {
             section.add(adw::ShortcutsItem::new(&title, &entry.triggers.join(" ")));
         }
+    }
+}
+
+// The terminal's commands, whose rows the dialog adds only while the module is on.
+fn terminal_listing(action: &str) -> Option<String> {
+    match action {
+        "win.new-terminal" => Some(gettext("New Terminal Tab")),
+        _ => None,
     }
 }
 
@@ -880,6 +902,7 @@ mod tests {
                     ("win.show-history", &["<Primary><Alt>e"]),
                     ("win.quick-open", &["<Primary>n"]),
                     ("win.new-editor-tab", &["<Primary><Shift>q"]),
+                    ("win.new-terminal", &["<Alt>F12"]),
                     ("win.close-current", &["<Primary>F4"]),
                     ("win.refresh-page", &["<Primary>F5"]),
                     ("browse.filter", &["<Primary><Shift><Alt>f"]),
@@ -1037,6 +1060,50 @@ mod tests {
 
         assert_eq!(installed("win.new-editor-tab"), [pressed("<Primary>t")]);
         assert!(!controller_keys(&editor).contains(&pressed("<Primary>t")));
+    }
+
+    fn terminal_rows(terminal_on: bool) -> Vec<(String, String)> {
+        adw::init().expect("libadwaita initialises under the test backend");
+        crate::register_test_resources();
+        let builder = gtk::Builder::from_resource(&format!(
+            "{}/builder/shortcuts-dialog.ui",
+            crate::config::RESOURCE_BASE_PATH
+        ));
+        fill_shortcuts_dialog(&builder, terminal_on);
+        let tabs = builder
+            .object::<adw::ShortcutsSection>(super::super::ShortcutSection::Tabs.dialog_id())
+            .expect("the Tabs section");
+        (0..tabs.n_items())
+            .filter_map(|position| tabs.item(position).and_downcast::<adw::ShortcutsItem>())
+            .filter(|item| item.title() == "New Terminal Tab")
+            .map(|item| (item.accelerator().to_string(), item.action_name().to_string()))
+            .collect()
+    }
+
+    #[gtk4::test]
+    fn the_terminal_row_is_listed_only_while_the_module_is_on() {
+        let _back = BackToTablePro;
+
+        assert!(terminal_rows(false).is_empty(), "listed while the module is off");
+        assert_eq!(terminal_rows(true), [("<Primary>grave".to_owned(), String::new())]);
+
+        let moved = linux_presets()
+            .into_iter()
+            .map(|id| EffectiveTable::for_preset(&id))
+            .find(|table| table.triggers_for("win.new-terminal") != ["<Primary>grave"])
+            .expect("a preset that moves the terminal's key");
+        let keys = moved.triggers_for("win.new-terminal").join(" ");
+        show(Rc::new(moved));
+        assert_eq!(terminal_rows(true), [(keys, String::new())]);
+    }
+
+    #[test]
+    fn every_terminal_command_has_its_row_title() {
+        for entry in ACCELERATORS {
+            if let ShortcutListing::WhileTerminalOn(_) = entry.listing {
+                assert!(terminal_listing(entry.action).is_some(), "{}", entry.action);
+            }
+        }
     }
 
     #[test]

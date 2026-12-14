@@ -42,6 +42,24 @@ pub(crate) enum TabSpec {
     Key {
         key: String,
     },
+    #[cfg_attr(
+        not(feature = "terminal"),
+        expect(dead_code, reason = "a build without the terminal never opens one")
+    )]
+    Terminal {
+        open: TerminalOpen,
+    },
+}
+
+// The account's shell, or the session's own client by name; None is the first client the session offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(
+    not(feature = "terminal"),
+    expect(dead_code, reason = "a build without the terminal never opens one")
+)]
+pub(crate) enum TerminalOpen {
+    Shell,
+    Client { name: Option<String> },
 }
 
 impl TabSpec {

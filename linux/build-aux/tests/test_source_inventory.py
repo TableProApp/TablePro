@@ -280,6 +280,38 @@ class InventoryTests(unittest.TestCase):
         archive = rendered.split("Files: vendor/libduckdb-sys-1.20000.1/duckdb.tar.gz\n", 1)[1]
         self.assertTrue(archive.startswith("Copyright: 2009 The RE2 Authors\n 2018 DuckDB\nLicense: BSD-3-Clause and MIT\n"))
 
+    # make-sources.sh puts the tarballs a workspace crate builds from in the vendor tarball, outside any crate.
+    def test_a_workspace_crates_tarballs_are_one_unit_after_the_crates(self):
+        self.add_crate("serde", "1.0.0")
+        bundle = self.dir / "bundled" / "ghostty-vt-sys"
+        bundle.mkdir()
+        (bundle / "vt.txt").write_text("MIT text\n", encoding="utf-8")
+        (bundle / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "crate": "ghostty-vt-sys",
+                    "version": "0.0.0",
+                    "workspace": True,
+                    "files": "vendor/ghostty-vt/*",
+                    "components": [
+                        {"name": "libghostty-vt", "file": "vt.txt", "license": "MIT", "copyright": ["2024 Ghostty"]},
+                        {"name": "a copy with no text of its own", "provides": "simdutf"},
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        _, crates, nested = self.inventory()
+
+        self.assertEqual([unit["files"] for unit in crates], [["vendor/serde-1.0.0/*"]])
+        self.assertEqual(
+            nested,
+            [{"files": ["vendor/ghostty-vt/*"], "expression": "(MIT)", "texts": ["MIT text\n"], "copyright": ["2024 Ghostty"]}],
+        )
+        self.assertEqual(source_inventory.load_bundles(self.dir / "bundled"), {})
+        self.assertEqual(list(source_inventory.load_workspace_bundles(self.dir / "bundled")), [("ghostty-vt-sys", "0.0.0")])
+
     def test_a_dist_file_entry_must_match_a_file(self):
         (self.dir / "root" / "core" / "fixtures").mkdir(parents=True)
         (self.dir / "root" / "core" / "fixtures" / "chinook.sqlite").write_text("db\n", encoding="utf-8")

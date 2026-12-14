@@ -1,3 +1,8 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test drives the system OpenSSH tools against its fixtures"
+)]
+
 use std::collections::HashSet;
 use std::error::Error;
 use std::os::unix::fs::PermissionsExt;

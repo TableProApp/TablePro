@@ -1,3 +1,8 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "test fixtures run host tools such as ssh-keygen and ssh-agent; shipped code goes through tablepro_process"
+)]
+
 mod cassandra_fixture;
 mod cassandra_flavour;
 mod cassandra_tls;

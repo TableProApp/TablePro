@@ -3,8 +3,8 @@ set -euo pipefail
 
 # Prints "true" when a suite has to run for the changes from <base> to <head>, "false" when it can skip.
 # Usage: detect-changed-paths.sh [--base <sha>] [--head <rev>] <suite>
-# Suites: macos, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages, core,
-# windows.
+# Suites: macos, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages,
+# zig-packages, core, windows.
 # No suite reads apple/CHANGELOG.md or apple/changelog.d/, so a release PR runs Lint only and its tag takes
 # the tests of an earlier commit on the line (apple/scripts/release/version.py, untested_errors).
 
@@ -39,8 +39,10 @@ case "$SUITE" in
             'apple/scripts/localization\.py$' 'scripts/ci/detect-changed-paths\.sh$'
             'apple/scripts/check-pluginkit-abi\.sh$' 'apple/scripts/release/notes\.py$'
             '\.github/actions/(setup-xcode(gen)?|prepare-build)/' '\.github/workflows/(ci|macos-tests)\.yml$'
-            # The app links the core's FFI crate without the engines (apple/scripts/build-core.sh).
-            'core/' 'Cargo\.(toml|lock)$' 'rust-toolchain\.toml$' 'apple/scripts/build-core\.sh$')
+            # The app links the core's FFI crate without the engines (apple/scripts/build-core.sh), and its macOS slices
+            # link the terminal on libghostty-vt.
+            'core/' 'Cargo\.(toml|lock)$' 'rust-toolchain\.toml$' 'apple/scripts/build-core\.sh$'
+            '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/(fetch|build-prefix)\.sh$')
         # No driver, test or doc of the core is in the app's library. The app's tests run the script corpus, the
         # model merge cases and the source list cases the core's tests run.
         SKIP="core/crates/drivers/|core/crates/[^/]+/tests/|core/.*\\.md\$|$CORE_TEST_ONLY"
@@ -53,6 +55,8 @@ case "$SUITE" in
             'apple/scripts/(generate-project|download-libs|create-openssl-dylibs|build-dameng|build-hana)\.sh$'
             'apple/scripts/lib/' 'apple/scripts/ci/verify-plugin-loads\.sh$' 'apple/scripts/check-pluginkit-abi\.sh$'
             '\.github/actions/(setup-xcode(gen)?|prepare-build)/' '\.github/workflows/(ci|macos-tests)\.yml$'
+            # prepare-build builds the core, and its macOS slice links the terminal.
+            '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/(fetch|build-prefix)\.sh$'
             # The Unit plan compares every built plugin with the app's curated entries.
             'apple/TablePro/Core/Plugins/PluginMetadataRegistry[^/]*\.swift$'
             'apple/TableProTests/Core/Plugins/PluginMetadataCuratedParityTests\.swift$') ;;
@@ -94,8 +98,9 @@ case "$SUITE" in
             'apple/scripts/lib/' 'apple/scripts/release/(build|package|dmg)\.sh$'
             'apple/scripts/release/dmg\.DS_Store$' 'apple/scripts/release/(notes|registry|version)\.py$'
             'apple/scripts/ci/verify-plugin-loads\.sh$' 'scripts/ci/detect-changed-paths\.sh$'
-            '\.github/actions/(setup-xcode(gen)?|prepare-build)/' '\.github/workflows/(ci|nightly)\.yml$'
-            'core/' 'Cargo\.(toml|lock)$' 'rust-toolchain\.toml$' 'apple/scripts/build-core\.sh$')
+            '\.github/actions/(setup-xcode(gen)?|prepare-build|setup-ghostty-vt)/' '\.github/workflows/(ci|nightly)\.yml$'
+            'core/' 'Cargo\.(toml|lock)$' 'rust-toolchain\.toml$' 'apple/scripts/build-core\.sh$'
+            'scripts/ghostty-vt/(fetch|build-prefix)\.sh$')
         SKIP="apple/Plugins/[^/]+Tests/|apple/Packages/[^/]+/Tests/|core/crates/drivers/|core/crates/[^/]+/tests/|core/.*\\.md\$|$CORE_TEST_ONLY"
         # shipped is what an X.Y.0 may not change after its newest beta: the release build minus its CI.
         if [ "$SUITE" = shipped ]; then
@@ -115,7 +120,9 @@ case "$SUITE" in
         # The Linux app builds the shared core in the Cargo workspace whose files are at the top.
         PATTERNS=('linux/' 'core/' 'Cargo\.(toml|lock)$' '(rust-toolchain|rustfmt|clippy|deny)\.toml$'
             '\.config/nextest\.toml$' 'scripts/ci/detect-changed-paths\.sh$'
-            '\.github/workflows/(ci|build-linux)\.yml$')
+            '\.github/workflows/(ci|build-linux)\.yml$'
+            # The library ghostty-vt-sys links, built once per job.
+            '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/(fetch|build-prefix)\.sh$')
         # linux-docs decides the docs links job, which reads every path. The other Linux jobs skip
         # Markdown, except the files a Meson test reads and the notices the build installs.
         if [ "$SUITE" = linux ]; then
@@ -128,7 +135,9 @@ case "$SUITE" in
         PATTERNS=('Cargo\.(toml|lock)$' '(linux|core)/(.*/)?Cargo\.toml$' '(rust-toolchain|deny)\.toml$'
             'linux/build-aux/flatpak/' 'linux/build-aux/debian/control$'
             'linux/build-aux/packaging/add-rust-toolchain-ppa\.sh$' 'scripts/ci/detect-changed-paths\.sh$'
-            '\.github/workflows/(ci|build-linux)\.yml$')
+            '\.github/workflows/(ci|build-linux)\.yml$'
+            # The Flatpak builds libghostty-vt from the tarballs and Zig the lock pins.
+            'core/crates/ghostty-vt-sys/ghostty-vt\.lock$')
         SKIP="$FUZZ" ;;
     packages)
         # The clean distribution builds: what declares a build or runtime dependency, how the build runs and installs,
@@ -137,8 +146,18 @@ case "$SUITE" in
             'linux/build-aux/(debian|rpm|packaging|flatpak|about)/' 'linux/build-aux/[^/]+$' 'linux/about\.toml$'
             'linux/meson\.(build|options)$' 'linux/(.*/)?meson\.build$' 'linux/po/LINGUAS$'
             'scripts/ci/detect-changed-paths\.sh$' '\.github/workflows/(ci|linux-packages)\.yml$'
-            '\.github/actions/linux-package-disk/')
+            '\.github/actions/linux-package-disk/' 'core/crates/ghostty-vt-sys/ghostty-vt\.lock$')
         SKIP="linux/.*\\.md\$|$FUZZ" ;;
+    zig-packages)
+        # The zig0.17 packages and what decides whether and how the .deb and .rpm build the terminal: the packaging
+        # folders whole, the app's features and the Meson option, and the manifests and build inputs of the terminal's
+        # crates. Anything else, such as their sources, the workspace's manifest and Cargo.lock, waits for Sunday's
+        # nightly.
+        PATTERNS=('linux/build-aux/(zig|packaging|debian|rpm)/' '\.github/actions/linux-package-disk/'
+            'linux/crates/app/(meson\.build|Cargo\.toml)$' 'linux/meson\.options$' 'core/crates/terminal/Cargo\.toml$'
+            'core/crates/ghostty-vt-sys/(Cargo\.toml|ghostty-vt\.lock|build\.rs)$'
+            'scripts/ci/detect-changed-paths\.sh$' '\.github/workflows/(ci|linux-zig-packages|linux-packages)\.yml$')
+        SKIP='linux/.*\.md$' ;;
     core)
         # core.yml: the core on Windows and macOS, and its Swift bindings, which take the deployment target from
         # apple/project.yml. A change to linux/ alone runs none of it.
@@ -146,18 +165,21 @@ case "$SUITE" in
             'scripts/ci/(detect-changed-paths\.sh|start-windows-sshd\.ps1)$'
             'apple/project\.yml$' 'apple/Packages/TableProFFI/' 'apple/scripts/build-core\.sh$'
             'apple/scripts/lib/(deployment-target|system-sqlite)\.sh$' '\.github/workflows/(ci|core)\.yml$'
+            '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/(fetch\.(sh|ps1)|build-prefix\.sh)$'
             # The notices of the crates the macOS app's core links.
             'apple/scripts/(update-core-licenses\.sh|about/)' 'linux/about\.toml$'
             'linux/build-aux/about/(fallbacks|third-party\.json)\.hbs$' 'linux/build-aux/packaging/crate_notices\.py$'
             'apple/TablePro/Resources/ThirdPartyLicenses/texts/tablepro-core-crates\.txt$')
         SKIP='core/.*\.md$' ;;
     windows)
-        # The .NET tests run the whole core through its FFI crate, so any core or workspace change runs them.
+        # The .NET tests run the whole core through its FFI crate, so any core or workspace change runs them. The core
+        # they build links the terminal on libghostty-vt.
         PATTERNS=('windows/' 'core/' 'Cargo\.(toml|lock)$' 'rust-toolchain\.toml$'
-            'scripts/ci/(detect-changed-paths\.sh|start-windows-sshd\.ps1)$' '\.github/workflows/(ci|windows)\.yml$')
+            'scripts/ci/(detect-changed-paths\.sh|start-windows-sshd\.ps1)$' '\.github/workflows/(ci|windows)\.yml$'
+            '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/(fetch\.(sh|ps1)|build-prefix\.sh)$')
         SKIP='(windows|core)/.*\.md$' ;;
     *)
-        echo "detect-changed-paths.sh: expected macos, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages, core or windows, got '$SUITE'" >&2
+        echo "detect-changed-paths.sh: expected macos, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages, zig-packages, core or windows, got '$SUITE'" >&2
         exit 2 ;;
 esac
 

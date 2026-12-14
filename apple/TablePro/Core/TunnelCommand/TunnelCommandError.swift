@@ -95,20 +95,14 @@ enum TunnelCommandError: Error, LocalizedError, Equatable {
 
     var recoverySuggestion: String? {
         switch self {
-        case .executableNotFound:
-            return String(localized: """
-                Give its full path in the connection. Apps launched from the Dock do not inherit \
-                your shell's PATH.
-                """)
+        case .executableNotFound(let name):
+            guard !name.contains("/") else { return String(localized: "Check the path in the connection.") }
+            return Self.naming(
+                String(localized: "Give its full path in the connection, or put its folder on your login shell's PATH.")
+            )
         case .sharedRowExecutableNotFound:
-            return String(
-                format: String(localized: """
-                    TablePro looks for it on its own PATH and in %@. A shared connection cannot name its path, \
-                    so install it in one of these folders.
-                    """),
-                CLIExecutableFinder.searchFolders
-                    .map { ($0 as NSString).abbreviatingWithTildeInPath }
-                    .joined(separator: ", ")
+            return Self.naming(
+                String(localized: "A shared connection cannot name its path, so put its folder on your login shell's PATH.")
             )
         case .startupFailed, .readinessTimeout, .ssmLookupFailed:
             return String(localized: "Run the command in Terminal to see what it reports.")
@@ -124,5 +118,14 @@ enum TunnelCommandError: Error, LocalizedError, Equatable {
         default:
             return nil
         }
+    }
+
+    // The folders a lookup reads, once the login shell's PATH is known; a message never waits for it.
+    private static func naming(_ advice: String) -> String {
+        guard let path = ShellEnvironmentService.shared.lastKnown?.path, !path.isEmpty else { return advice }
+        let folders = path.split(separator: ":")
+            .map { (String($0) as NSString).abbreviatingWithTildeInPath }
+            .formatted(.list(type: .and))
+        return String(format: String(localized: "Looked for it in %@."), folders) + " " + advice
     }
 }

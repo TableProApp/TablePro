@@ -1,4 +1,8 @@
 #![cfg(unix)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test makes its keys with the system ssh-keygen"
+)]
 // The in-process transport against the OpenSSH server the system transport's tests use. The ssh-agent and
 // ssh-keygen fixtures run on the host, so this runs where they do.
 

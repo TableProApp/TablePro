@@ -9,9 +9,11 @@ members = [
     "core/crates/core",
     "core/crates/ffi",
     "core/crates/foreign-import",
+    "core/crates/ghostty-vt-sys",
     "core/crates/keys",
     "core/crates/mcp",
     "core/crates/net",
+    "core/crates/process",
     "core/crates/records",
     "core/crates/session",
     "core/crates/ssh",
@@ -19,6 +21,7 @@ members = [
     "core/crates/sync",
     "core/crates/sync-host",
     "core/crates/sync/testing",
+    "core/crates/terminal",
     "core/crates/test-fixtures",
     "core/crates/test-support",
     "core/crates/drivers/cassandra",
@@ -61,6 +64,7 @@ tablepro-foreign-import = { path = "core/crates/foreign-import" }
 tablepro-keys = { path = "core/crates/keys" }
 tablepro-mcp = { path = "core/crates/mcp" }
 tablepro-net = { path = "core/crates/net" }
+tablepro-process = { path = "core/crates/process" }
 tablepro-records = { path = "core/crates/records" }
 tablepro-linux-platform = { path = "linux/crates/platform" }
 tablepro-session = { path = "core/crates/session" }
@@ -69,6 +73,7 @@ tablepro-storage = { path = "core/crates/storage" }
 tablepro-sync = { path = "core/crates/sync" }
 tablepro-sync-host = { path = "core/crates/sync-host" }
 tablepro-sync-testing = { path = "core/crates/sync/testing" }
+tablepro-terminal = { path = "core/crates/terminal" }
 tablepro-test-fixtures = { path = "core/crates/test-fixtures" }
 tablepro-test-support = { path = "core/crates/test-support" }
 async-trait = "0.1"
@@ -206,6 +211,10 @@ windows-sys = { version = "0.61", features = [
     "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
     "Win32_Storage_Packaging_Appx",
+    "Win32_System_Console",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
     "Win32_System_Registry",
     "Win32_System_Threading",
 ] }
@@ -232,7 +241,9 @@ winapi-util = "0.1"
 tempfile = "3"
 testcontainers = { version = "0.27", default-features = false, features = ["aws-lc-rs"] }
 testcontainers-modules = { version = "0.15", default-features = false, features = ["aws-lc-rs"] }
+ashpd = { version = "0.13.13", default-features = false, features = ["tokio"] }
 oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto", "unstable"] }
+zbus = { version = "5.19", default-features = false, features = ["tokio"] }
 
 # TablePro's fork of rust-postgres, pinned by revision: the tokio-postgres-v0.7.18 tag plus the
 # copy_in fix in rust-postgres/rust-postgres#1402, without which a COPY the server refuses before

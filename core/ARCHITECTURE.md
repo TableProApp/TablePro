@@ -10,6 +10,8 @@ Cargo.toml, Cargo.lock             the workspace, at the top of the repository, 
 core/crates/
 ├── core/                          domain types and the driver contract, no GUI deps
 ├── net/                           direct TCP transport and rustls client configs
+├── process/                       the login shell's environment, tool lookup, pseudo-terminals and the one place a
+│                                  process starts
 ├── ssh/                           system OpenSSH transport and askpass helper (Unix); in-process transport on russh
 ├── session/                       connect, sessions, health monitor, operation runner
 ├── storage/                       saved connections, history, drafts, credentials, file persistence
@@ -24,7 +26,9 @@ core/crates/
 ├── sync-host/                     one app's running sync over its stores: the engines, routing, moves, secrets, Team Library
 ├── mcp/                           the MCP server: transport, token and tools
 ├── cli/                           the tablepro command line: parsing, the MCP client and the output formats
-├── ffi/                           the library C# and Swift load: one UniFFI API and the grid's C ABI
+├── terminal/                      the terminal engine: VT state, sessions, frames and a connection's own client
+├── ghostty-vt-sys/                libghostty-vt built with Zig from sha256-locked sources, and its bindings
+├── ffi/                           the library C# and Swift load: one UniFFI API, the grid's and the terminal's C ABI
 ├── bindgen/                       uniffi-bindgen-swift, which writes the Swift bindings from a built ffi
 ├── test-fixtures/                 dev-only container fixtures with a generated PKI
 ├── test-support/                  dev-only fakes and the conformance suites
@@ -46,7 +50,8 @@ core/crates/
 |---|---|
 | `core` | no workspace crate |
 | `net`, `storage` | `core` |
-| `ssh` | `core`, and `net` with its `in-process` feature |
+| `process` | no workspace crate |
+| `ssh` | `core`, `process`, and `net` with its `in-process` feature |
 | `foreign-import` | `core`, `storage` |
 | `records` | `core`, `storage` |
 | `drivers/postgres`, `drivers/mysql`, `drivers/mssql`, `drivers/clickhouse`, `drivers/cassandra`, `drivers/redis`, `drivers/mongodb` | `core`, `net` |
@@ -54,6 +59,8 @@ core/crates/
 | `session` | `core`, `net`, `ssh`, `storage` |
 | `mcp` | `core`, `session`, `storage`; `net` on Windows |
 | `cli` | no workspace crate |
+| `ghostty-vt-sys` | no workspace crate |
+| `terminal` | `core`, `process`; `ghostty-vt-sys` on macOS, Linux and Windows |
 | `ai` | `core`, `net` |
 | `cloud-api` | no workspace crate |
 | `account` | `cloud-api`, `core`, `storage` |
@@ -61,19 +68,22 @@ core/crates/
 | `sync` | `account`, `cloud-api`, `core`, `keys`, `records`, `storage` |
 | `sync/testing` (`tablepro-sync-testing`) | `keys`, `records`, `sync` |
 | `sync-host` | `account`, `core`, `keys`, `records`, `session`, `ssh`, `storage`, `sync` |
-| `ffi` | `account`, `ai`, `cli`, `core`, `foreign-import`, `keys`, `mcp`, `net`, `records`, `session`, `ssh`, `storage`, `sync`, `sync-host`, and every driver behind its default `engines` feature |
+| `ffi` | `account`, `ai`, `cli`, `core`, `foreign-import`, `keys`, `mcp`, `net`, `process`, `records`, `session`, `ssh`, `storage`, `sync`, `sync-host`, every driver behind its default `engines` feature, and `terminal` behind its `terminal` feature |
 | An app, such as `linux/crates/app` | every crate above, and its platform crate |
 
 Rules, enforced by review:
 
 - `core` depends on **no other workspace crate**. It holds the domain types and the driver contract, and no I/O beyond the traits and the file identity the file engines share.
-- `net` and `storage` depend on `core` only, and `ssh` on `core` and, for the in-process transport's first dial, `net`.
+- `net` and `storage` depend on `core` only, and `ssh` on `core`, `process` and, for the in-process transport's first dial, `net`.
+- `process` depends on no workspace crate. It reads the user's login-shell environment once per process, finds a tool on that PATH and then in the folders installers leave off it, and is the one place in `core/` and `linux/` that makes a `std` or `tokio` `Command`: `Program` is an absolute, checked file, and `command` sets the PATH and the environment the caller names. `pty::spawn` starts a program on a pseudo-terminal under the same rules: through pty-process from `command` on Unix, and through the one `CreateProcessW` call in `pty/windows.rs` on Windows ([0132](docs/decisions/0132-the-core-s-terminal-runs-on-libghostty-vt-built-from-source.md)). Clippy's `disallowed-methods` and `scripts/ci/check-rust-process-launches.py` hold every other file to it ([0131](docs/decisions/0131-tools-are-found-through-the-login-shell-environment.md)).
 - `foreign-import` depends on `core` and `storage`. It reads other apps' files and never a platform service: a keychain, Credential Manager, the Secret Service, DPAPI or an installed-app lookup comes in through `ForeignHost`.
 - `records` depends on `core` and `storage`. It holds what a synced record is ([0051](docs/decisions/0051-sync-protocol-and-record-rules.md), [0052](docs/decisions/0052-synced-records-have-canonical-ids.md), [0054](docs/decisions/0054-one-sync-engine-in-the-core-for-tablepro-sync-and-icloud.md)) and no transport: CloudKit's operations stay the host's, and the service's are `tablepro-sync`'s.
-- Each `drivers/<engine>` crate depends on `core`, and on `net` when it speaks TLS or dials TCP. **Drivers never depend on each other, on `session` or on `ssh`.**
+- Each `drivers/<engine>` crate depends on `core`, on `net` when it speaks TLS or dials TCP, and on `process` when it starts a program. **Drivers never depend on each other, on `session` or on `ssh`.**
 - `session` depends on `core`, `net`, `ssh` and `storage`, and on no driver outside its tests: it reaches drivers through `DriverRegistry`, and SSH through the `SshTunnels` the app passes in. Its Docker tests take `tablepro-driver-postgres`, `tablepro-driver-redis` and `tablepro-driver-mongodb` as dev-dependencies.
 - `mcp` depends on `core`, `session` and `storage`, on `net` on Windows for a peer's user, and on no driver outside its tests. It reaches the windows and the user through the `McpHost` trait the app implements.
 - `cli` depends on no workspace crate: it speaks to the app's MCP server over HTTP and reaches the port, the token and the app's state through the `Host` trait the app implements ([0018](docs/decisions/0018-command-line.md)).
+- `terminal` depends on `core` and `process`, and on `ghostty-vt-sys` where a terminal runs: macOS, Linux and Windows, not iOS. It owns the sessions' reader and writer threads and wakes its owner through a callback; an app draws the frames a view fetches, sends keys, mouse and paste, and clears the terminal through the session. `a11y::TextModel` gives a screen reader a frame's text with offsets in Unicode scalars and UTF-16 units, built by the view from the frame it shows, and a frame carries its cells' OSC 8 links. `cli` plans a connection's own client, from a request's `tablepro-core` types through `target_from_request` and `prepare`, so the crate needs no `session`, and `credentials` keeps that client's secret files in a folder only the user can open ([0132](docs/decisions/0132-the-core-s-terminal-runs-on-libghostty-vt-built-from-source.md), [0133](docs/decisions/0133-a-session-opens-its-own-client-in-a-terminal.md)).
+- `ghostty-vt-sys` depends on no workspace crate. Its `build.rs` never downloads: it builds the tarballs `ghostty-vt.lock` pins with Zig 0.17.x, or links the prefix `GHOSTTY_VT_LIB_DIR` names.
 - `ai` depends on `core` and `net`. It speaks the providers' protocols and builds the prompts from what the app hands it; the app decides what a prompt may carry.
 - `cloud-api` depends on no workspace crate. It holds the `/v2` client `build.rs` generates from `openapi/v2.openapi-3.0.json`, what a call's problem or 429 answer means, and the one HTTP client a TablePro server is called through; the caller brings the token. `core/scripts/update-cloud-api.sh` refreshes the document.
 - `keys` depends on no workspace crate and does no I/O: no tokio, network or SQLite. It holds ADR 0056's encodings, key objects and checks over aws-lc-rs, and HPKE from rustls's aws-lc-rs module ([0056](docs/decisions/0056-end-to-end-keys-per-account-and-device.md), Libraries), and the fingerprint QR code's modules over `qrcode` ([0110](docs/decisions/0110-the-core-encodes-the-fingerprint-qr-code.md)); the flows and the state file build on it.
@@ -91,7 +101,7 @@ Consequences:
 
 ## Platforms
 
-Every core crate builds for Linux, Windows (x64 and Arm64) and macOS; `.github/workflows/core.yml` checks them and runs `tablepro-core`'s tests on Windows and macOS. What a platform does its own way reaches the core in one of two forms.
+Every core crate builds for Linux, Windows (x64 and Arm64) and macOS; `.github/workflows/core.yml` checks them and runs `tablepro-core`'s, `tablepro-process`'s and the terminal's tests on Windows and macOS. What a platform does its own way reaches the core in one of two forms.
 
 A value or a trait the app passes in:
 
@@ -129,6 +139,10 @@ A `cfg` split inside a crate:
 | MySQL's and MongoDB's relay for an in-process route (`tablepro_net::PrivateListener`) | a Unix socket in a 0700 directory | the same | a loopback port that serves this process, from `GetExtendedTcpTable` |
 | Cassandra's loopback relay | serves this user, from `/proc/net/tcp` | serves no one | serves this process, from `GetExtendedTcpTable` |
 | The MCP server's peer (`tablepro-mcp`) | this user's, from `/proc/net/tcp` and `/proc/net/tcp6` | any | this user's, the owning process's token user from `GetExtendedTcpTable` |
+| A pseudo-terminal (`tablepro-process`) | pty-process; the child's descriptors from 3 up marked close-on-exec | pty-process; iOS has none | ConPTY: `conpty.dll` by absolute path beside `OpenConsole.exe`, else kernel32's, in a kill-on-close job |
+| libghostty-vt (`ghostty-vt-sys`) | static, glibc 2.43 floor, plus `libm` | static, macOS 13.0 floor; not built for iOS | `ghostty-vt-static.lib` plus `ntdll`, built with MSVC |
+| A client's credential files (`tablepro-terminal`) | 0600 files in a per-session folder under a 0700 root the user owns | the same | the same layout, each folder and file made with a protected DACL that allows this account alone |
+| The tool environment (`tablepro-process`) | the login shell's from the user database, read once through a fixed probe; a Flatpak without the `org.freedesktop.Flatpak` talk-name reads none and searches the sandbox's PATH | the same; iOS has none | the process's own |
 
 Each boundary error has a stable `code()`, such as `driver.timeout` or `ssh.host_key_changed`, so a UI outside Rust can word it from the code and the variant's fields. The core holds no translation; `linux/docs/error-handling.md` has the error types and how the Linux app words them.
 
@@ -146,6 +160,9 @@ Each boundary error has a stable `code()`, such as `driver.timeout` or `ssh.host
 - `Core::mcp_server` gives an `McpService` that runs the MCP server on the sessions `connect_saved` opened, keeps its token in the Core's secret store, and asks the app to open a connection or approve a write through `McpAppHost`; `McpListener` only signals that `status()` or `seen_clients()` changed. The package also builds `tablepro-cli`, the Windows package's command ([0036](docs/decisions/0036-mcp-and-the-command-line-through-the-ffi.md)).
 - `Core::foreign_sources(dirs, depth)` lists the other apps over `tablepro_foreign_import::sources_blocking`, each with its availability (`Unreadable` with a code when its data is there and cannot be read), password offer, and whether it starts ticked or preselected; `ScanDepthTag::Presence` reads no count. `ForeignImportReview::apply` returns the ids it wrote in `ForeignImportOutcome.connection_ids` ([0057](docs/decisions/0057-a-setup-guide-shows-on-an-empty-library.md)). `keymap_preset(id, platform)` and `keymap_presets(platform)` read `tablepro_core::keymap` for the platform named, never the build target ([0058](docs/decisions/0058-shortcut-presets-from-one-file.md)).
 - The grid reads a `ResultSet` through the C ABI in `src/window_abi.rs`: `tablepro_cursor_fetch` packs the display text of one visible range, and `tablepro_cursor_free` ends the cursor. The editor reads SQL there from its own UTF-16 text: `tablepro_syntax_tokens` gives the highlight tokens, and `tablepro_script_statements` every statement as `ScriptPlan` splits the text for `statement_at` and the drivers.
+- `open_terminal` starts a shell or a saved connection's own client as a `TerminalSession`, with `terminal_cli_gate`, `terminal_cli_route`, `terminal_cli_flavour` and `terminal_sweep_credentials` beside it. They exist on every slice; without the `terminal` feature each answers `terminal.unavailable`. The session's wake hops to the runtime before `TerminalListener` runs, and no call reaches the listener once the session drops. Its one view at a time, from `open_view`, is read through `src/terminal_abi.rs`: `tablepro_terminal_view_fetch` packs the viewport, `tablepro_terminal_view_announcement` gives the text a screen reader speaks, and `tablepro_terminal_view_free` ends the view ([0132](docs/decisions/0132-the-core-s-terminal-runs-on-libghostty-vt-built-from-source.md)).
+- A `DatabaseSession` opens its own client: `terminal_client` names the engine, the tools to locate, the route and the gate at the session's level, and `open_cli_terminal` refuses what the gate or the route refuses before the keyring is read, then plans the client with the stored secret, which never crosses. `TerminalSession` also clears (`clear`) ([0133](docs/decisions/0133-a-session-opens-its-own-client-in-a-terminal.md)).
+- `tool_environment`, `refresh_tool_environment`, `locate_tool` and `locate_tools` give the app the login shell's PATH, its toolchain variables and the tools found on it, over `tablepro_process::HostEnvironment` ([0131](docs/decisions/0131-tools-are-found-through-the-login-shell-environment.md)). The app starts the program itself.
 - The library owns one tokio runtime. Each async export runs on it and is aborted when the foreign side drops the call; a `CancelToken` stops it sooner, since UniFFI cannot cancel.
 - A result set keeps each `ResultBatch` as the driver built it, a chunk of typed column lanes with the columns its rows arrived under, and joins small batches into the last chunk. A window, a copy and an export write each cell's kind byte, `raw` and the exact text `tablepro_core::export::value_text` writes as they read it. A sort orders the store's own cells off its lock and can be cancelled ([ADR 0096](docs/decisions/0096-results-travel-and-are-kept-as-typed-columns-and-the-byte-limit-charges-what-the-store-keeps.md)).
 - A `CoreError` carries the `code()` of each error from the outermost in; the innermost decides. A driver's error also carries its `ErrorCategory` and that category's recovery steps.

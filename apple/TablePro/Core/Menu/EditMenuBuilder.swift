@@ -13,6 +13,25 @@ enum EditMenuBuilder {
         String(localized: "menu.edit", defaultValue: "Edit", comment: "The Edit menu in the menu bar")
     }
 
+    // Clear to Start follows Clear Selection, and exists only while the Terminal module is on.
+    static func applyModules(_ modules: Set<AppModule>, keyboard: KeyboardSettings, to menu: NSMenu) {
+        let existing = menu.items.first { $0.identifier == MenuItemFactory.identifier(for: .clearTerminal) }
+        switch (modules.contains(.terminal), existing) {
+        case (true, nil):
+            let anchor = menu.items.firstIndex { $0.identifier == MenuItemFactory.identifier(for: .clearSelection) }
+            let item = MenuItemFactory.item(
+                .clearTerminal,
+                action: #selector(MainSplitViewController.clearTerminal(_:)),
+                keyboard: keyboard
+            )
+            menu.insertItem(item, at: anchor.map { $0 + 1 } ?? menu.items.count)
+        case (false, let item?):
+            menu.removeItem(item)
+        default:
+            return
+        }
+    }
+
     static func build(keyboard: KeyboardSettings) -> NSMenuItem {
         MenuItemFactory.menu(title, items: [
             MenuItemFactory.item(.undo, action: Selector(("undo:")), keyboard: keyboard),

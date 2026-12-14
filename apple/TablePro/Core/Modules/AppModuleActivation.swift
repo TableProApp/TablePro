@@ -18,6 +18,8 @@ enum AppModuleActivation {
         MainWindowToolbar.applyModuleChange()
         if !enabled {
             stopWork(of: module)
+        } else if module == .terminal {
+            Task { await TerminalCredentialRoot.sweep() }
         }
     }
 
@@ -35,6 +37,8 @@ enum AppModuleActivation {
             LiveMessageSessions.shared.endAll(closingTabs: true)
         case .compareSync:
             CompareSyncRunRegistry.shared.endAll()
+        case .terminal:
+            TerminalSessions.shared.endAll(closingTabs: true)
         }
     }
 }

@@ -7,6 +7,7 @@ This file governs the Linux subproject only. [AGENTS.md](AGENTS.md) is the short
 Install the system packages listed in [README.md](README.md#quickstart). After that, work happens entirely from the `linux/` directory.
 
 ```bash
+scripts/ghostty-vt/fetch.sh    # once per clone: libghostty-vt's sources and Zig, for the terminal
 cd linux
 meson setup _build -Dprofile=development
 meson compile -C _build        # builds tablepro and tablepro-askpass

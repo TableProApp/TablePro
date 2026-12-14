@@ -1146,7 +1146,7 @@ internal final class MainSplitViewController: NSSplitViewController {
         case .tableHealth:
             return TableHealthLayoutMetrics.tabMinimumWidth
         case .query, .table, .createTable, .erDiagram, .serverDashboard, .insights, .objectSource,
-             .versionHistory, .tableListing, .routineDebug, .liveMessages:
+             .versionHistory, .tableListing, .routineDebug, .liveMessages, .terminal:
             return defaultDetailMinThickness
         }
     }

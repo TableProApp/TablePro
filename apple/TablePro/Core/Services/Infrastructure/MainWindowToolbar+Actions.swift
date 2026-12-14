@@ -5,9 +5,15 @@
 
 import AppKit
 import Combine
+import TableProFFI
 import TableProPluginKit
 
 extension MainWindowToolbar {
+    // The main window's standing link, under the code the site counted when it sat in the sidebar.
+    @objc func performShowSupport(_ sender: Any?) {
+        SupportWindowController.present(from: .sidebar)
+    }
+
     @objc func performRun(_ sender: Any?) {
         coordinator?.commandActions?.runQuery()
     }

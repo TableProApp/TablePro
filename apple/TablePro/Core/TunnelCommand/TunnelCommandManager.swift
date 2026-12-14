@@ -8,12 +8,7 @@ import Foundation
 import os
 import TableProProcess
 
-/// Runs the process that forwards a local port to the database, and holds it for the life of the
-/// connection.
-///
-/// The subprocess shape is the one `CloudSQLProxyManager` established: allocate a loopback port,
-/// start the process, wait for the port to answer or for the process to give up, then watch it so
-/// a death becomes a reconnect rather than a session that quietly stops working.
+// Watches the forward it started, so its death becomes a reconnect rather than a session that quietly stops working.
 actor TunnelCommandManager: TunnelManaging {
     static let shared = TunnelCommandManager()
     private static let logger = Logger(subsystem: "com.TablePro", category: "TunnelCommandManager")
@@ -31,7 +26,7 @@ actor TunnelCommandManager: TunnelManaging {
     private var creations = TunnelCreationGenerations()
     private var pidRecords: [UUID: TunnelCommandPidRecord] = [:]
     private let runnerFactory: () -> any SupervisedProcessRunner
-    private let executableLookup: (String) -> String?
+    private let tools: any ToolEnvironmentProviding
     private let targetResolver: SSMTargetResolving
     private var staleSweep: Task<Void, Never>?
     private let reaperTimings: StaleProcessReaper.Timings
@@ -40,14 +35,14 @@ actor TunnelCommandManager: TunnelManaging {
 
     init(
         runnerFactory: @escaping () -> any SupervisedProcessRunner = { ProcessSupervisedRunner() },
-        executableLookup: @escaping (String) -> String? = { CLIExecutableFinder.findExecutable($0) },
+        tools: any ToolEnvironmentProviding = ShellEnvironmentService.shared,
         targetResolver: @escaping SSMTargetResolving = {
             try await SSMTargetResolver().resolve($0, deadline: $1, timeoutEndpoint: $2)
         },
         reaperTimings: StaleProcessReaper.Timings = .production
     ) {
         self.runnerFactory = runnerFactory
-        self.executableLookup = executableLookup
+        self.tools = tools
         self.targetResolver = targetResolver
         self.reaperTimings = reaperTimings
     }
@@ -70,11 +65,11 @@ actor TunnelCommandManager: TunnelManaging {
             try await discardTunnel(connectionId: connectionId)
         }
 
-        let environment = ProcessEnvironment.addingToolSearchPaths(to: ProcessEnvironment.inherited())
         // Once per start, not per port: a replaced instance is found on the next start, a reconnect included.
         let launched = try await resolvingTagTarget(
             of: config,
-            environment: environment,
+            for: connectionId,
+            generation: generation,
             deadline: deadline,
             timeoutEndpoint: timeoutEndpoint
         )
@@ -94,7 +89,12 @@ actor TunnelCommandManager: TunnelManaging {
                 remoteHost: remoteHost,
                 remotePort: remotePort
             )
-            let binaryPath = try resolveExecutablePath(invocation.executable)
+            let binaryPath = try await resolveExecutablePath(invocation.executable)
+            let environment = await childEnvironment()
+            // The lookup and the environment can wait on the login shell; a close or a newer start may have come meanwhile.
+            try deadline.check(endpoint: timeoutEndpoint)
+            try Task.checkCancellation()
+            guard creations.isNewest(generation, for: connectionId) else { throw CancellationError() }
             let executable = URL(fileURLWithPath: binaryPath)
             let arguments = invocation.arguments
             let command = launched.method == .custom
@@ -199,8 +199,7 @@ actor TunnelCommandManager: TunnelManaging {
         tunnels[connectionId]?.localPort
     }
 
-    /// Runs at most once per process, and `createTunnel` awaits it so a forward a crashed session
-    /// left behind has released its port before a replacement asks for one.
+    // createTunnel awaits it, so a forward a crashed session left behind has released its port before a new one asks.
     func sweepStalePidsIfNeeded() async {
         if let staleSweep {
             await staleSweep.value
@@ -236,9 +235,7 @@ actor TunnelCommandManager: TunnelManaging {
         }
     }
 
-    /// A forwarding command can outlive its own process: `aws ssm start-session` runs
-    /// `session-manager-plugin` beside it, and that is what actually holds the port. Every child
-    /// inherits the process group Foundation gives the command, so the group is what has to go.
+    // `aws ssm start-session` leaves `session-manager-plugin` holding the port, so the whole process group goes.
     nonisolated private static func signalProcessGroup(_ pid: pid_t, _ signalNumber: Int32) {
         guard pid > 1 else { return }
         if kill(-pid, signalNumber) != 0 {
@@ -320,7 +317,8 @@ actor TunnelCommandManager: TunnelManaging {
 
     private func resolvingTagTarget(
         of config: TunnelCommandConfiguration,
-        environment: [String: String],
+        for connectionId: UUID,
+        generation: UInt64,
         deadline: ConnectionDeadline,
         timeoutEndpoint: ConnectionTimeoutEndpoint
     ) async throws -> TunnelCommandConfiguration {
@@ -330,7 +328,12 @@ actor TunnelCommandManager: TunnelManaging {
         guard let lookup = TunnelCommandBuilder.ssmTagLookup(for: config) else {
             throw TunnelCommandError.ssmLookupFailed(tagKey: tagKey, tagValue: tagValue, detail: "")
         }
-        let binaryPath = try resolveExecutablePath(lookup.executable)
+        let binaryPath = try await resolveExecutablePath(lookup.executable)
+        let environment = await childEnvironment()
+        // The AWS lookup can run a credential_process, so a close during the shell read must stop it here.
+        try deadline.check(endpoint: timeoutEndpoint)
+        try Task.checkCancellation()
+        guard creations.isNewest(generation, for: connectionId) else { throw CancellationError() }
         // AWS CLI v2 would page the JSON through `less`; v1 has no pager and refuses `--no-cli-pager`.
         var lookupEnvironment = environment
         lookupEnvironment["AWS_PAGER"] = ""
@@ -356,7 +359,7 @@ actor TunnelCommandManager: TunnelManaging {
 
     // MARK: - Private: executable
 
-    private func resolveExecutablePath(_ executable: String) throws -> String {
+    private func resolveExecutablePath(_ executable: String) async throws -> String {
         guard !executable.isEmpty else { throw TunnelCommandError.commandEmpty }
         if executable.contains("/") {
             let expanded = (executable as NSString).expandingTildeInPath
@@ -365,10 +368,15 @@ actor TunnelCommandManager: TunnelManaging {
             }
             return expanded
         }
-        guard let resolved = executableLookup(executable) else {
+        guard let resolved = await tools.executablePath(executable) else {
             throw TunnelCommandError.executableNotFound(executable)
         }
         return resolved
+    }
+
+    // Read after the lookup, so the child gets the PATH the lookup searched, even one the lookup refreshed.
+    private func childEnvironment() async -> [String: String] {
+        await tools.environment().applying(to: ProcessEnvironment.inherited())
     }
 
     // MARK: - Private: stale PID persistence

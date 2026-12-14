@@ -875,6 +875,7 @@ extension DatabaseManager {
         await RoutineDebugSessions.shared.stopAll(connectionId: sessionId, tabsCloseAfter: true)
         defer { RoutineDebugSessions.shared.reopenAdmission(for: sessionId) }
         LiveMessageSessions.shared.end(connectionId: sessionId)
+        TerminalSessions.shared.end(connectionId: sessionId)
 
         tabStatePersister?.persistTabState(for: sessionId)
         if origin == .userRequested {

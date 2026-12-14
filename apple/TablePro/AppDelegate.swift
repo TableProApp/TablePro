@@ -90,6 +90,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         )
         DatabaseManager.shared.startObservingSystemEvents()
         DatabaseManager.shared.tabStatePersister = SessionTabStatePersister()
+        ShellEnvironmentService.shared.start()
 
         // Not deferred: a launching notification's action arrives as soon as this returns, and these services own its categories.
         UNUserNotificationCenter.current().delegate = self
@@ -123,6 +124,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Before any intent routes: a launch with `open -g` reaches the gates and may never activate.
         AccountServices.shared.loadStoredState()
+
+        // A client's credential folder outlives an app that stopped before the client exited.
+        if AppModuleSettings.shared.isEnabled(.terminal) {
+            Task { await TerminalCredentialRoot.sweep() }
+        }
 
         LaunchTracer.shared.mark(.didFinishLaunchingEnded)
         AppLaunchCoordinator.shared.didFinishLaunching()

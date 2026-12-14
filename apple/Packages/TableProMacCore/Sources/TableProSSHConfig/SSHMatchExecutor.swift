@@ -15,7 +15,11 @@ enum SSHMatchExecutor {
         evaluate(command: command, timeout: timeoutSeconds)
     }
 
-    static func evaluate(command: String, timeout: TimeInterval) -> Bool {
+    static func evaluate(
+        command: String,
+        timeout: TimeInterval,
+        environment: [String: String] = ProcessEnvironment.inherited()
+    ) -> Bool {
         let trimmed = command.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return false }
 
@@ -25,7 +29,7 @@ enum SSHMatchExecutor {
         do {
             // ssh runs it in the user's environment. A value the launcher refuses never ran, so it did not match.
             process = try ProcessLauncher.process(
-                for: .userShell(trimmed, shell: .sh, environment: ProcessEnvironment.inherited())
+                for: .userShell(trimmed, shell: .sh, environment: environment)
             )
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice

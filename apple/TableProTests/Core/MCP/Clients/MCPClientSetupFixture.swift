@@ -142,13 +142,18 @@ final class MCPClientTestHome {
         try FileManager.default.removeItem(at: url(relative))
     }
 
-    func context(workspace: FakeMCPClientWorkspace) -> MCPClientSetupContext {
+    // The login shell's PATH here is the home's own .local/bin, so nothing outside the home is found.
+    func context(
+        workspace: FakeMCPClientWorkspace,
+        tools: (any ToolEnvironmentProviding)? = nil
+    ) -> MCPClientSetupContext {
         let home = path
         return MCPClientSetupContext(
             home: home,
             environment: [:],
             bridgePath: bridge.path,
             workspace: workspace,
+            tools: tools ?? ToolEnvironmentStub(path: home + "/.local/bin"),
             isExecutable: { $0.hasPrefix(home + "/") && FileManager.default.isExecutableFile(atPath: $0) }
         )
     }

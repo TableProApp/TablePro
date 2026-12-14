@@ -584,12 +584,12 @@
     brew has installed (UNVERIFIED at build time; the shipped dylibs are the pinned 3.5.9).
 - id: oracle-nio
   name: OracleNIO
-  version: rev:3f594c31b5f936bb8c79994058b8028bf1149284
+  version: rev:458421af20cd2c809898054d34048145c1a99e34
   spdx: Apache-2.0
   copyrights:
   - Copyright (c) 2023 Timo Zacherl
   homepageURL: https://github.com/TableProApp/oracle-nio
-  licenseTextURL: https://github.com/TableProApp/oracle-nio/blob/3f594c31b5f936bb8c79994058b8028bf1149284/LICENSE
+  licenseTextURL: https://github.com/TableProApp/oracle-nio/blob/458421af20cd2c809898054d34048145c1a99e34/LICENSE
   textFile: texts/oracle-nio.txt
   source: spm:oracle-nio
   patched: false
@@ -760,6 +760,81 @@
     SQLite and libSQL driver plugins, with its symbols hidden. The app itself still uses the macOS
     libsqlite3 for its own storage. Public domain; the SPDX id "blessing" names the notice the sources
     carry in place of a license.'
+- id: libghostty-vt
+  name: libghostty-vt
+  version: 1.1.0
+  spdx: MIT
+  copyrights:
+  - Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors
+  homepageURL: https://ghostty.org
+  licenseTextURL: https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/LICENSE
+  textFile: texts/libghostty-vt.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: The terminal's engine, built from the sha256-pinned source tarball in core/crates/ghostty-vt-sys/ghostty-vt.lock
+    with Zig and linked statically into the core's macOS slices (core ADR 0132). cargo-about reads crates only, so this
+    entry and the four below are the C, C++ and Zig code the library carries, read from nm of libghostty-vt.a; Wuffs,
+    which the deps tarball also holds, has no object in it.
+- id: simdutf
+  name: simdutf
+  version: 9.0.0
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright 2021 The simdutf authors
+  homepageURL: https://github.com/simdutf/simdutf
+  licenseTextURL: https://github.com/simdutf/simdutf/blob/v9.0.0/LICENSE-MIT
+  textFile: texts/simdutf.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: Vendored in libghostty-vt 1.1.0 at pkg/simdutf/vendor (SIMDUTF_VERSION 9.0.0) and compiled into
+    libghostty-vt.a as simdutf.o. Taken under the MIT license.
+- id: highway
+  name: Highway
+  version: 1.2.0
+  spdx: Apache-2.0 OR BSD-3-Clause
+  copyrights:
+  - Copyright (c) The Highway Project Authors
+  homepageURL: https://github.com/google/highway
+  licenseTextURL: https://github.com/google/highway/blob/1.2.0/LICENSE-BSD3
+  textFile: texts/highway.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: From libghostty-vt 1.1.0's deps tarball (CMakeLists.txt project version 1.2.0), compiled into libghostty-vt.a
+    as highway_zcu.o, targets.o, per_target.o and abort.o. Taken under the BSD 3-Clause license.
+- id: uucode
+  name: uucode
+  version: 0.2.0
+  spdx: MIT AND Unicode-3.0
+  copyrights:
+  - Copyright (c) 2026 Jacob Sandlund
+  - Copyright (c) 2008-2010 Bjoern Hoehrmann
+  - Copyright (c) 1991-2023 Unicode, Inc.
+  homepageURL: https://github.com/jacobsandlund/uucode
+  licenseTextURL: https://github.com/jacobsandlund/uucode/blob/v0.2.0/LICENSE.md
+  textFile: texts/uucode.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: The Zig Unicode tables libghostty-vt 1.1.0 compiles in, from its deps tarball (build.zig.zon version 0.2.0).
+    The tarball leaves out the licenses folder LICENSE.md names, so the decoder's MIT notice and the Unicode License
+    v3 of the Unicode Character Database tables are written out after it.
+- id: zig-std
+  name: Zig standard library and compiler-rt
+  version: 0.17.1
+  spdx: MIT
+  copyrights:
+  - Copyright (c) Zig contributors
+  homepageURL: https://ziglang.org
+  licenseTextURL: https://codeberg.org/ziglang/zig/src/tag/0.17.1/LICENSE
+  textFile: texts/zig-std.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: The Zig that builds libghostty-vt (core/crates/ghostty-vt-sys/ghostty-vt.lock) compiles its standard library
+    into ghostty-vt-static_zcu.o and its compiler-rt into compiler_rt.o, both in libghostty-vt.a.
 - id: tablepro-core-crates
   name: TablePro core's Rust crates
   version: Cargo.lock
@@ -772,8 +847,9 @@
   source: manual
   patched: false
   platforms: [macos, ios]
-  notes: The crates the core library links in both apps (scripts/build-core.sh, no engines). scripts/update-core-licenses.sh
-    writes the text from Cargo.lock with cargo-about, and core.yml fails while it is out of date.
+  notes: The crates the core library links in both apps (scripts/build-core.sh, no engines, the terminal on macOS only).
+    scripts/update-core-licenses.sh writes the text from Cargo.lock with cargo-about, and core.yml fails while it is out
+    of date.
 - id: swift-argument-parser
   name: swift-argument-parser
   version: 1.8.2

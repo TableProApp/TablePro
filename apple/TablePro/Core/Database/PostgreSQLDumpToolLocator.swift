@@ -11,62 +11,55 @@ enum PostgreSQLDumpToolLocator {
 
     static let versionProbeTimeout: TimeInterval = 3
 
-    static let searchRoots = [
-        "/opt/homebrew/opt",
-        "/usr/local/opt",
-        "/Applications/Postgres.app/Contents/Versions",
-        "/Library/PostgreSQL"
-    ]
-
-    /// What a probed binary reported. A binary whose `--version` cannot be read or parsed is
-    /// `unknown`: it is used when nothing better is found, because refusing it would hide a tool
-    /// that worked before any of this existed.
+    // An unreadable version is still used when nothing better is found: refusing it would hide a tool that worked before.
     enum ProbedVersion: Equatable, Sendable {
-        case known(PostgreSQLServerVersion)
+        case known(PostgreSQLServerVersion, output: String)
         case unknown
     }
 
+    // Only the shell's own pick may be preferred, so a keg the shell cannot see never beats it.
     static func select(
         binary: String,
         serverVersion: String?,
-        roots: [String] = searchRoots,
-        fileManager: FileManager = .default,
-        pathBinary: (String) -> String? = { CLIExecutableFinder.findExecutable($0) },
+        installed: [NativeDumpToolCandidate],
         probe: (String) -> ProbedVersion = { probeVersion(of: $0) }
     ) -> NativeDumpToolSelection {
-        let preferredPath = pathBinary(binary)
         guard let server = PostgreSQLServerVersion(serverVersion) else {
-            return preferredPath.map { .found(path: $0) } ?? .missing
+            return installed.first.map { .found(path: $0.path, versionText: nil) } ?? .missing
         }
 
+        var outputs: [String: String] = [:]
+        let preferredPath = installed.first { $0.source == .shellPath }?.path
         var preferred: PostgreSQLDumpToolCompatibility.Candidate?
         var unknownVersionPaths: [String] = []
         if let preferredPath {
             switch probe(preferredPath) {
-            case .known(let version):
+            case .known(let version, let output):
                 preferred = .init(path: preferredPath, version: version)
+                outputs[preferredPath] = output
             case .unknown:
                 unknownVersionPaths.append(preferredPath)
             }
         }
         if let preferred, PostgreSQLDumpToolCompatibility.canDump(server: server, with: preferred.version) {
-            return chosen(path: preferred.path, version: preferred.version, server: server, binary: binary)
+            return chosen(
+                path: preferred.path, version: preferred.version, output: outputs[preferred.path], server: server, binary: binary
+            )
         }
 
-        let preferredResolved = preferredPath.map { resolvedPath($0) }
         var others: [PostgreSQLDumpToolCompatibility.Candidate] = []
-        for path in installedPaths(binary: binary, roots: roots, fileManager: fileManager)
-        where resolvedPath(path) != preferredResolved {
-            switch probe(path) {
-            case .known(let version):
-                others.append(.init(path: path, version: version))
+        for candidate in installed where candidate.path != preferredPath {
+            switch probe(candidate.path) {
+            case .known(let version, let output):
+                others.append(.init(path: candidate.path, version: version))
+                outputs[candidate.path] = output
             case .unknown:
-                unknownVersionPaths.append(path)
+                unknownVersionPaths.append(candidate.path)
             }
         }
 
         if let choice = PostgreSQLDumpToolCompatibility.choose(for: server, preferred: nil, others: others) {
-            return chosen(path: choice.path, version: choice.version, server: server, binary: binary)
+            return chosen(path: choice.path, version: choice.version, output: outputs[choice.path], server: server, binary: binary)
         }
         if let fallback = unknownVersionPaths.first {
             logger.warning(
@@ -75,7 +68,7 @@ enum PostgreSQLDumpToolLocator {
                 using it for a \(server.majorReleaseName, privacy: .public) server
                 """
             )
-            return .found(path: fallback)
+            return .found(path: fallback, versionText: nil)
         }
 
         let found = ([preferred].compactMap { $0 }) + others
@@ -85,54 +78,86 @@ enum PostgreSQLDumpToolLocator {
         )
     }
 
-    static func installedPaths(
+    // pg_restore checks no server version, but leaves out only the replication entries its own release knows, so a
+    // server from 10 needs its own major release or a newer one, and an unknown server one from 10, the first with
+    // the switch. A newer one sets session settings the server may not know (17 adds `transaction_timeout`), so the
+    // closest release at or above the server's wins, newest minor first, then the newest that reads the archive.
+    static func selectForRestore(
         binary: String,
-        roots: [String] = searchRoots,
-        fileManager: FileManager = .default
-    ) -> [String] {
-        var paths: [String] = []
-        var seen = Set<String>()
-        for root in roots {
-            guard let entries = try? fileManager.contentsOfDirectory(atPath: root) else { continue }
-            for entry in entries.sorted() where isPostgreSQLInstall(entry, under: root) {
-                let path = "\(root)/\(entry)/bin/\(binary)"
-                guard fileManager.isExecutableFile(atPath: path) else { continue }
-                guard seen.insert(resolvedPath(path)).inserted else { continue }
-                paths.append(path)
+        serverVersion: String?,
+        archiveMinor: Int?,
+        installed: [NativeDumpToolCandidate],
+        probe: (String) -> ProbedVersion = { probeVersion(of: $0) }
+    ) -> NativeDumpToolSelection {
+        let server = PostgreSQLServerVersion(serverVersion)
+        let replication = PostgreSQLDumpToolCompatibility.replicationSwitchesRelease
+        let floor: PostgreSQLServerVersion = switch server {
+        case .some(let server) where server < replication: PostgreSQLDumpToolCompatibility.oldestUsableTool
+        case .some(let server): PostgreSQLServerVersion(number: server.majorReleaseNumber * 100)
+        case nil: replication
+        }
+        let archive = archiveMinor.flatMap { $0 <= PostgreSQLDumpToolCompatibility.newestKnownArchiveMinor ? $0 : nil }
+
+        var found: [PostgreSQLDumpToolCompatibility.Candidate] = []
+        var outputs: [String: String] = [:]
+        var unknownVersionPaths: [String] = []
+        for candidate in installed {
+            switch probe(candidate.path) {
+            case .known(let version, let output):
+                found.append(.init(path: candidate.path, version: version))
+                outputs[candidate.path] = output
+            case .unknown:
+                unknownVersionPaths.append(candidate.path)
             }
         }
-        return paths
+        let usable = found.filter { candidate in
+            candidate.version >= floor
+                && (archive.map { PostgreSQLDumpToolCompatibility.reads(archiveMinor: $0, with: candidate.version) } ?? true)
+        }
+        let atOrAbove = usable.filter { candidate in
+            server.map { candidate.version.majorReleaseNumber >= $0.majorReleaseNumber } ?? false
+        }
+        let closest = atOrAbove.map(\.version.majorReleaseNumber).min()
+        let pool = closest.map { major in atOrAbove.filter { $0.version.majorReleaseNumber == major } } ?? usable
+        if let pick = pool.max(by: { $0.version < $1.version }) {
+            return chosen(path: pick.path, version: pick.version, output: outputs[pick.path], server: server, binary: binary)
+        }
+        if let fallback = unknownVersionPaths.first {
+            logger.warning(
+                "\(binary, privacy: .public) at \(fallback, privacy: .private(mask: .hash)) reports no readable version; using it"
+            )
+            return .found(path: fallback, versionText: nil)
+        }
+        guard !found.isEmpty else { return .missing }
+        return .incompatible(PostgreSQLDumpToolCompatibility.restoreRefusal(
+            found: found,
+            required: PostgreSQLDumpToolCompatibility.oldestReader(ofArchiveMinor: archive, from: floor),
+            toolName: binary
+        ))
     }
 
     static func probeVersion(of path: String, timeout: TimeInterval = versionProbeTimeout) -> ProbedVersion {
-        guard let output = CLIToolVersionProbe.versionOutput(of: path, timeout: timeout),
+        guard let output = CLIToolVersionProbe.versionOutput(of: path, timeout: timeout)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
               let version = PostgreSQLServerVersion(output) else {
             return .unknown
         }
-        return .known(version)
+        return .known(version, output: output)
     }
 
     private static func chosen(
         path: String,
         version: PostgreSQLServerVersion,
-        server: PostgreSQLServerVersion,
+        output: String?,
+        server: PostgreSQLServerVersion?,
         binary: String
     ) -> NativeDumpToolSelection {
         logger.info(
             """
             \(binary, privacy: .public) \(version.fullName, privacy: .public) at \(path, privacy: .private(mask: .hash)) \
-            for a PostgreSQL \(server.fullName, privacy: .public) server
+            for a PostgreSQL \(server?.fullName ?? "unknown", privacy: .public) server
             """
         )
-        return .found(path: path)
-    }
-
-    private static func isPostgreSQLInstall(_ entry: String, under root: String) -> Bool {
-        guard root.hasSuffix("/opt") else { return true }
-        return entry.hasPrefix("postgresql") || entry.hasPrefix("libpq")
-    }
-
-    private static func resolvedPath(_ path: String) -> String {
-        URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        return .found(path: path, versionText: output)
     }
 }

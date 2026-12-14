@@ -146,6 +146,7 @@ impl WorkspaceShell {
             move |_| shell.on_scope_changed()
         ));
         shell.connect_sidebar_bar();
+        shell.follow_support_prompt(services.shows_support_prompt());
         tree.follow_search(&imp.table_search);
         let _ = imp.tree.set(tree);
         crate::ui::picker::install_picker_actions(&shell, services.saved_connections.clone(), sender.clone());
@@ -153,6 +154,8 @@ impl WorkspaceShell {
 
         let app = window.application();
         imp.sidebar_header.pack_end(&primary_menu_button(app.as_ref()));
+        // pack_end prepends, so packing it after the menu puts it on the menu's left.
+        imp.sidebar_header.pack_end(&imp.support_button.get());
         let session_menu = gtk::MenuButton::builder()
             .icon_name(crate::ui::icons::VIEW_MORE)
             .build();
@@ -497,7 +500,10 @@ impl WorkspaceShell {
             all.append(list);
         }
         if let (Some(tree), Some(key), Some(sidebar)) = (imp.tree.get(), workspace.key(), workspace.sidebar_view()) {
-            tree.add_session(&key, &workspace.connection_name(), &sidebar);
+            let held = workspace.downgrade();
+            let client: super::sidebar::ClientName =
+                std::rc::Rc::new(move || held.upgrade().and_then(|workspace| workspace.client_to_open()));
+            tree.add_session(&key, &workspace.connection_name(), &sidebar, client);
         }
         imp.sessions.borrow_mut().push(HeldSession {
             workspace: workspace.clone(),
@@ -777,6 +783,14 @@ impl WorkspaceShell {
                 button.set_popover(chooser.as_ref());
             }
         ));
+    }
+
+    fn follow_support_prompt(&self, shows: tokio::sync::watch::Receiver<bool>) {
+        let imp = self.imp();
+        imp.support_prompt.replace(Some(crate::ui::shell::follow_support_prompt(
+            &imp.support_button,
+            shows,
+        )));
     }
 
     // Its controls act on the tree, which the Favorites scope does not list.
@@ -1164,6 +1178,7 @@ impl WorkspaceShell {
             .set(imp.favorites_generation.get().wrapping_add(1));
         imp.favorites_watch.take();
         imp.favorites_availability.take();
+        imp.support_prompt.take();
         for watch in imp.watches.take() {
             watch.unwatch();
         }

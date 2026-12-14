@@ -30,7 +30,8 @@ struct ConnectionEditorStoreTransportTests {
             services: fixture.services,
             recentConnections: fixture.recents,
             listPreferences: fixture.listPreferences,
-            cloudSQLProxyDownload: download
+            cloudSQLProxyDownload: download,
+            tools: ToolEnvironmentStub.nothingInstalled
         )
     }
 
@@ -201,10 +202,7 @@ struct ConnectionEditorStoreTransportTests {
         try await waitUntil { record.wasCancelled }
     }
 
-    @Test(
-        "Only a managed binary that passes its checksum shows as detected",
-        .enabled(if: CLIExecutableFinder.findExecutable("cloud-sql-proxy") == nil, "a system cloud-sql-proxy wins over the managed one")
-    )
+    @Test("Only a managed binary that passes its checksum shows as detected")
     func detectedNeedsACurrentManagedBinary() async throws {
         let fixture = try ConnectionEditorStoreFixture()
         let dir = try TestProxyDownload.temporaryDirectory()
@@ -250,7 +248,7 @@ struct ConnectionEditorStoreTransportTests {
     }
 
     @Test("Browser sign-in starts for a plain hostname")
-    func signInStartsForPlainHostname() throws {
+    func signInStartsForPlainHostname() async throws {
         let fixture = try ConnectionEditorStoreFixture()
         let store = fixture.makeStore(.new(type: .postgresql, parsedURL: nil))
         store.update {
@@ -259,7 +257,28 @@ struct ConnectionEditorStoreTransportTests {
         }
 
         store.signInWithCloudflare()
+        #expect(store.isCloudflareSignInRunning)
 
+        try await waitUntil { !store.isCloudflareSignInRunning }
         #expect(store.cloudflareSignInError == nil)
+    }
+
+    @Test("cloudflared on the login shell's PATH is detected")
+    func detectsCloudflaredOnShellPath() async throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let tools = ToolEnvironmentStub(path: "/opt/shell/bin") { names, _, _ in
+            names == ["cloudflared"] ? .found(path: "/opt/shell/bin/cloudflared", source: .shellPath) : .notFound(searched: [])
+        }
+        let store = ConnectionEditorStore(
+            request: .new(type: .postgresql, parsedURL: nil),
+            services: fixture.services,
+            recentConnections: fixture.recents,
+            listPreferences: fixture.listPreferences,
+            tools: tools
+        )
+
+        store.detectCloudflared()
+        try await waitUntil { store.cloudflaredDetection != .checking }
+        #expect(store.cloudflaredDetection == .found("/opt/shell/bin/cloudflared"))
     }
 }

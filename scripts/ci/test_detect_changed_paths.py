@@ -74,6 +74,8 @@ class DetectChangedPathsTests(unittest.TestCase):
             "linux/crates/app/src/main.rs",
             "linux/meson.build",
             ".github/workflows/build-linux.yml",
+            ".github/actions/setup-ghostty-vt/action.yml",
+            "scripts/ghostty-vt/fetch.sh",
         ]:
             with self.subTest(path=path):
                 self.assertEqual(self.verdict_after("linux", path), "true")
@@ -104,6 +106,7 @@ class DetectChangedPathsTests(unittest.TestCase):
             "linux/po/LINGUAS",
             ".github/workflows/linux-packages.yml",
             ".github/actions/linux-package-disk/action.yml",
+            "core/crates/ghostty-vt-sys/ghostty-vt.lock",
         ]:
             with self.subTest(path=path):
                 self.assertEqual(self.verdict_after("packages", path), "true")
@@ -122,6 +125,46 @@ class DetectChangedPathsTests(unittest.TestCase):
         ]:
             with self.subTest(path=path):
                 self.assertEqual(self.verdict_after("packages", path), "false")
+
+    def test_zig_packages_run_on_the_zig_packaging_and_what_builds_with_it(self):
+        for path in [
+            "linux/build-aux/zig/zig0.17.spec",
+            "linux/build-aux/zig/debian/rules",
+            "linux/build-aux/zig/zig.lock",
+            "linux/build-aux/packaging/build-deb.sh",
+            "linux/build-aux/packaging/build-rpm.sh",
+            "linux/build-aux/packaging/smoke-test.sh",
+            "linux/build-aux/packaging/release-matrix.json",
+            "linux/build-aux/packaging/make-sources.sh",
+            "linux/build-aux/packaging/make-dist.sh",
+            "linux/build-aux/packaging/build-source.sh",
+            ".github/actions/linux-package-disk/action.yml",
+            "linux/build-aux/debian/control",
+            "linux/build-aux/debian/rules",
+            "linux/build-aux/rpm/tablepro.spec",
+            "linux/crates/app/meson.build",
+            "linux/crates/app/Cargo.toml",
+            "linux/meson.options",
+            ".github/workflows/linux-zig-packages.yml",
+            ".github/workflows/linux-packages.yml",
+            "core/crates/ghostty-vt-sys/ghostty-vt.lock",
+            "core/crates/ghostty-vt-sys/build.rs",
+            "core/crates/ghostty-vt-sys/Cargo.toml",
+            "core/crates/terminal/Cargo.toml",
+        ]:
+            with self.subTest(path=path):
+                self.assertEqual(self.verdict_after("zig-packages", path), "true")
+        for path in [
+            "linux/build-aux/flatpak/app.tablepro.TablePro.json",
+            "linux/build-aux/about/bundled/ghostty-vt-sys/manifest.json",
+            "linux/build-aux/zig/README.md",
+            "core/crates/terminal/src/lib.rs",
+            "Cargo.lock",
+            "Cargo.toml",
+            ".github/workflows/build-linux.yml",
+        ]:
+            with self.subTest(path=path):
+                self.assertEqual(self.verdict_after("zig-packages", path), "false")
 
     def test_linux_deps_run_on_toolchain_dependency_and_manifest_changes(self):
         for path in [
@@ -163,6 +206,10 @@ class DetectChangedPathsTests(unittest.TestCase):
             "apple/project.yml",
             "scripts/ci/start-windows-sshd.ps1",
             ".github/workflows/core.yml",
+            ".github/actions/setup-ghostty-vt/action.yml",
+            "scripts/ghostty-vt/fetch.sh",
+            "scripts/ghostty-vt/fetch.ps1",
+            "scripts/ghostty-vt/build-prefix.sh",
         ]:
             with self.subTest(path=path):
                 self.assertEqual(self.verdict_after("core", path), "true")
@@ -275,6 +322,16 @@ class DetectChangedPathsTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.verdict_after("windows", path), "true")
 
+    def test_windows_runs_on_the_terminal_library_s_build(self):
+        for path in [
+            ".github/actions/setup-ghostty-vt/action.yml",
+            "scripts/ghostty-vt/fetch.sh",
+            "scripts/ghostty-vt/fetch.ps1",
+            "scripts/ghostty-vt/build-prefix.sh",
+        ]:
+            with self.subTest(path=path):
+                self.assertEqual(self.verdict_after("windows", path), "true")
+
     def test_windows_runs_on_every_core_crate_and_the_workspace_files(self):
         for path in [
             "core/crates/session/src/lib.rs",
@@ -330,7 +387,7 @@ class DetectChangedPathsTests(unittest.TestCase):
         self.seed = self.commit([])
         for suite in [
             "macos", "plugins", "ios", "oracle", "hana", "release", "swiftlint", "linux", "linux-docs", "linux-deps",
-            "packages", "core", "windows",
+            "packages", "zig-packages", "core", "windows",
         ]:
             with self.subTest(suite=suite):
                 self.assertEqual(self.verdict_after(suite, ".github/workflows/ci.yml"), "true")
@@ -594,6 +651,24 @@ class DetectChangedPathsTests(unittest.TestCase):
                 self.assertEqual(self.verdict_after(suite, cases), "true")
         self.assertEqual(self.verdict_after("release", cases), "false")
         self.assertEqual(self.verdict_after("macos", "core/crates/foreign-import/tests/fixtures/other.json"), "false")
+
+    def test_the_apple_builds_that_link_the_mac_core_run_on_the_terminal_library_s_build(self):
+        spec = self.repo / "apple/TableProMobile/project.yml"
+        spec.parent.mkdir(parents=True)
+        spec.write_text("sources:\n  - path: ../Packages/TableProCore\n", encoding="utf-8")
+        self.seed = self.commit([])
+        for suite in ["macos", "plugins", "release", "shipped"]:
+            for path in ["scripts/ghostty-vt/build-prefix.sh", "scripts/ghostty-vt/fetch.sh"]:
+                with self.subTest(suite=suite, path=path):
+                    self.assertEqual(self.verdict_after(suite, path), "true")
+        for suite in ["macos", "plugins", "release"]:
+            with self.subTest(suite=suite):
+                self.assertEqual(self.verdict_after(suite, ".github/actions/setup-ghostty-vt/action.yml"), "true")
+        self.assertEqual(self.verdict_after("shipped", ".github/actions/setup-ghostty-vt/action.yml"), "false")
+        for path in ["scripts/ghostty-vt/build-prefix.sh", ".github/actions/setup-ghostty-vt/action.yml"]:
+            with self.subTest(path=path):
+                self.assertEqual(self.verdict_after("ios", path), "false")
+                self.assertEqual(self.verdict_after("linux", path), "true")
 
     def test_macos_runs_on_the_build_setup_action(self):
         self.assertEqual(self.verdict_after("macos", ".github/actions/prepare-build/action.yml"), "true")

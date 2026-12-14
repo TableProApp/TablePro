@@ -1,0 +1,381 @@
+import AppKit
+import Foundation
+import os
+import TableProFFI
+import TableProPluginKit
+import TableProTLSClientIdentity
+import TableProUIModels
+
+// Why a client did not open. A Safe Mode cancel is no failure: the user answered.
+enum TerminalLaunchFailure: Error {
+    case unsupported
+    case notConnected
+    case toolNotFound(names: [String])
+    case refused(ErrorInfo)
+    case denied(reason: String, readOnly: Bool)
+    case cancelled
+    case failed(String)
+}
+
+// Opens a connection's own client in a terminal, each check before the next costs more and every check before the
+// Keychain: the route, the tool, its flavour, the target, then Safe Mode. Only then the secret, the trusted roots and
+// the credential folder, and the core plans the client (core ADR 0133).
+@MainActor
+struct TerminalCLILauncher {
+    struct Dependencies {
+        var checkRoute: (TerminalCliRoute) throws -> Void
+        var locate: ([String], ToolFamily) async -> ToolLocation
+        var detectFlavour: (String) async -> TerminalCliFlavour
+        var checkTarget: (TerminalCliTarget, TerminalCliFlavour) throws -> Void
+        var authorize: (OperationRequest) async -> OperationDecision
+        var safeModeLevel: @MainActor (UUID) -> SafeModeLevel
+        var readSecret: (ConnectionSession) async -> String?
+        var trustAnchors: () async throws -> SystemTrustAnchorFile?
+        var credentialRoot: () throws -> URL
+        var open: (TerminalRequest, TerminalWake) async throws -> TerminalSession
+        // The environment the client starts in: the login shell's tool variables over the app's.
+        var environment: @MainActor () -> [String: String] = {
+            let own = ProcessInfo.processInfo.environment
+            return ShellEnvironmentService.shared.lastKnown?.applying(to: own) ?? own
+        }
+
+        static func live(gate: any ExecutionGate) -> Dependencies {
+            Dependencies(
+                checkRoute: { try terminalCliRoute(route: $0) },
+                locate: { await ShellEnvironmentService.shared.locate($0, family: $1) },
+                detectFlavour: { (try? await terminalCliFlavour(toolPath: $0)) ?? .unidentified },
+                checkTarget: { try terminalCliCheck(target: $0, flavour: $1) },
+                authorize: { await gate.authorize($0) },
+                safeModeLevel: { ExecutionGateProvider.effectiveSafeModeLevel(for: $0) },
+                readSecret: { await TerminalCLILauncher.storedSecret(of: $0) },
+                trustAnchors: {
+                    try await Task.detached { try SystemTrustAnchors.shared.writeFile() }.value
+                },
+                credentialRoot: { try TerminalCredentialRoot.prepare() },
+                open: { try await openTerminal(request: $0, listener: $1) }
+            )
+        }
+    }
+
+    struct Launch {
+        let client: TerminalCLIRegistry.Client
+        let session: TerminalSession
+        let wake: TerminalWake
+        let trustAnchors: SystemTrustAnchorFile?
+    }
+
+    private static let logger = Logger(subsystem: "com.TablePro", category: "Terminal")
+
+    let dependencies: Dependencies
+
+    // `stillWanted` is asked before the Keychain and again right before the core starts the client. A close, a disconnect
+    // or the module going off after that last check leaves the started client to the caller, which closes it when the
+    // result arrives, as the core's own open returns a client its late cancel did not stop (core ADR 0133).
+    func launch(
+        session: ConnectionSession,
+        size: TerminalSize,
+        appearance: NSAppearance,
+        only reopened: TerminalCLIRegistry.Client? = nil,
+        database shown: String? = nil,
+        stillWanted: @MainActor () -> Bool = { true }
+    ) async throws -> Launch {
+        guard session.reportedStatus.isConnected else { throw TerminalLaunchFailure.notConnected }
+        let saved = session.connection
+        guard let entry = TerminalCLIRegistry.entry(for: saved, serverVersion: session.driver?.serverVersion) else {
+            throw TerminalLaunchFailure.unsupported
+        }
+        try refusing { try dependencies.checkRoute(TerminalCLIRegistry.route(for: saved.enabledTunnelKinds)) }
+
+        // Only the names whose plan takes the target are looked for, as the menu offers them; a target none takes
+        // is refused with the first one's reason.
+        var target = TerminalCLIRegistry.target(for: session, engine: entry.engine, database: shown)
+        let environment = dependencies.environment()
+        if target.engine == .postgres, target.tls.caFile?.isEmpty ?? true {
+            target.tls.caFile = Self.libpqRootFile(environment: environment)
+        }
+        var candidates: [TerminalCLIRegistry.Client] = []
+        var firstRefusal: Error?
+        // A Reopen runs the client the tab ran, never another the PATH offers now.
+        for client in entry.clients where client.name == (reopened?.name ?? client.name) {
+            do {
+                try refusing { try dependencies.checkTarget(target, client.flavour) }
+                candidates.append(client)
+            } catch {
+                firstRefusal = firstRefusal ?? error
+            }
+        }
+        guard !candidates.isEmpty else { throw firstRefusal ?? TerminalLaunchFailure.unsupported }
+        let names = candidates.map(\.name)
+        let location = await dependencies.locate(names, entry.family)
+        guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
+        guard case .found(let path, _) = location else {
+            throw TerminalLaunchFailure.toolNotFound(names: names)
+        }
+        let client = TerminalCLIRegistry.client(named: (path as NSString).lastPathComponent) ?? candidates[0]
+        if entry.family == .mySQL {
+            // A `mysql` that is MariaDB's client, or the other way round, is checked as what its --version says.
+            let detected = await dependencies.detectFlavour(path)
+            guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
+            if detected != client.flavour {
+                try refusing { try dependencies.checkTarget(target, detected) }
+            }
+        }
+
+        var approvedLevel = try await authorize(client, on: saved)
+        guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
+        let secret = await dependencies.readSecret(session)
+        guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
+        let anchors = Self.needsSystemRoots(target, environment: environment) ? try await dependencies.trustAnchors() : nil
+        do {
+            guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
+            // A level changed while the Keychain answered decides again, so a switch to Read-Only stops the client.
+            approvedLevel = try await reconfirm(approvedLevel, client: client, on: saved, stillWanted: stillWanted)
+            let root = try dependencies.credentialRoot()
+            let command = TerminalCommand.cli(
+                target: target,
+                route: .direct,
+                secret: secret,
+                toolPath: path,
+                rootsFile: anchors?.url.path,
+                credentialRoot: root.path
+            )
+            guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
+            let wake = TerminalWake()
+            let opened = try await refusing {
+                try await dependencies.open(TerminalLaunch.request(command, size: size, appearance: appearance), wake)
+            }
+            // The core's open probes the client's version before it spawns, so a level changed in that time decides
+            // again too, and a refusal closes the client it started.
+            do {
+                guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
+                _ = try await reconfirm(approvedLevel, client: client, on: saved, stillWanted: stillWanted)
+            } catch {
+                opened.close()
+                throw error
+            }
+            return Launch(client: client, session: opened, wake: wake, trustAnchors: anchors)
+        } catch {
+            anchors?.remove()
+            throw error
+        }
+    }
+
+    private func reconfirm(
+        _ approved: SafeModeLevel,
+        client: TerminalCLIRegistry.Client,
+        on connection: DatabaseConnection,
+        stillWanted: @MainActor () -> Bool
+    ) async throws -> SafeModeLevel {
+        var level = approved
+        while dependencies.safeModeLevel(connection.id) != level {
+            guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
+            level = try await authorize(client, on: connection)
+            guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
+        }
+        return level
+    }
+
+    // The level the gate decided at, read before it asks, as the gate reads it.
+    private func authorize(_ client: TerminalCLIRegistry.Client, on connection: DatabaseConnection) async throws -> SafeModeLevel {
+        let level = dependencies.safeModeLevel(connection.id)
+        let decision = await dependencies.authorize(OperationRequest(
+            connectionId: connection.id,
+            databaseType: connection.type,
+            sql: nil,
+            kind: .writeQuery,
+            caller: .userInterface,
+            capabilities: .interactiveUser,
+            operationDescription: TerminalCLIRegistry.openTitle(for: client)
+        ))
+        switch decision {
+        case .authorized:
+            return level
+        case .denied(_, .cancelledByUser):
+            throw TerminalLaunchFailure.cancelled
+        case .denied(let reason, let cause):
+            throw TerminalLaunchFailure.denied(reason: reason, readOnly: cause == .readOnly)
+        }
+    }
+
+    // A verifying mode with no CA file of its own checks the server against the system's roots, written as PEM. psql
+    // follows the driver's rule instead, so a PGSSLROOTCERT or ~/.postgresql/root.crt the session trusts stays the one.
+    static func needsSystemRoots(
+        _ target: TerminalCliTarget,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    ) -> Bool {
+        if target.engine == .postgres {
+            if environment["PGSSLROOTCERT"] == "system" {
+                return target.tls.mode != .disable && target.tls.mode != .prefer && target.tls.mode != .require
+                    && (target.tls.caFile?.isEmpty ?? true)
+            }
+            return LibPQSystemTrustRule.usesSystemTrustAnchors(
+                verifiesHostname: target.tls.mode == .verifyFull,
+                caCertificatePath: target.tls.caFile ?? "",
+                host: target.host,
+                environment: environment,
+                fileExists: fileExists
+            )
+        }
+        switch target.tls.mode {
+        case .verifyCa, .verifyFull, .strict: return target.tls.caFile?.isEmpty ?? true
+        case .disable, .prefer, .require: return false
+        }
+    }
+
+    // The root file libpq reads when the connection names none, which the client is given as its CA file: an absolute
+    // PGSSLROOTCERT that exists, else ~/.postgresql/root.crt when it is there. `system` is the system's roots.
+    static func libpqRootFile(
+        environment: [String: String],
+        fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    ) -> String? {
+        if let named = environment["PGSSLROOTCERT"], !named.isEmpty {
+            return named.hasPrefix("/") && fileExists(named) ? named : nil
+        }
+        let path = LibPQSystemTrustRule.defaultRootCertificatePath(environment: environment)
+        return fileExists(path) ? path : nil
+    }
+
+    // The secret the Keychain holds for the connection, else the one the session signed in with. Never
+    // ConnectionCredentialResolver.resolveSignIn: a password source runs a command that may ask for Touch ID, a Vault
+    // role leases a database user and IAM mints a token, none of which opening a terminal asked for. The data
+    // protection Keychain read never shows UI.
+    static func storedSecret(of session: ConnectionSession) async -> String? {
+        let connection = session.connection
+        guard !connection.usesIAMToken else { return nil }
+        let storage = ConnectionStorage.shared
+        var read = storage.passwordRead(for: connection.id)
+        if case .profile(let profileId) = connection.credentialMode {
+            guard let profile = CredentialProfileStorage.shared.profile(for: profileId),
+                  profile.passwordMode == .stored
+            else { return session.cachedPassword?.nilIfEmpty }
+            read = CredentialProfileStorage.shared.passwordRead(for: profileId)
+        }
+        let stored = await DialedSecrets.$source.withValue(connection) {
+            await DialedSecrets.read([read], for: session.effectiveConnection ?? connection)[read.key]
+        }
+        return stored?.nilIfEmpty ?? session.cachedPassword?.nilIfEmpty
+    }
+
+    private func refusing<T>(_ body: () async throws -> T) async throws -> T {
+        do {
+            return try await body()
+        } catch let error as CoreError {
+            throw Self.failure(error)
+        }
+    }
+
+    private func refusing(_ body: () throws -> Void) throws {
+        do {
+            try body()
+        } catch let error as CoreError {
+            throw Self.failure(error)
+        }
+    }
+
+    private static func failure(_ error: CoreError) -> TerminalLaunchFailure {
+        switch error {
+        case .Cancelled: return .cancelled
+        case .Failed(let info):
+            logger.error("A terminal client was refused: \(info.code, privacy: .public)")
+            return .refused(info)
+        }
+    }
+}
+
+extension TerminalLaunchFailure {
+    // Nil for a cancel, which shows nothing.
+    func presentation(for client: TerminalCLIRegistry.Client?) -> ErrorPresentation? {
+        let title = client.map(TerminalCLIRegistry.failureTitle(for:)) ?? String(localized: "Couldn't Open the Terminal")
+        switch self {
+        case .cancelled:
+            return nil
+        case .unsupported:
+            return ErrorPresentation(
+                title: title,
+                message: String(localized: "TablePro opens no command-line client for this kind of database.")
+            )
+        case .notConnected:
+            return ErrorPresentation(
+                title: title,
+                message: String(localized: "Connect first. The client opens on the connection's own settings."),
+                actions: [.retry]
+            )
+        case .toolNotFound(let names):
+            return ErrorPresentation(
+                title: title,
+                message: String(localized: "TablePro looked in your login shell's PATH and the usual install folders, and found no client."),
+                recoverySuggestion: String(format: String(localized: "Install one of these, then try again: %@"), names.joined(separator: ", ")),
+                actions: [.retry]
+            )
+        case .denied(let reason, let readOnly):
+            return ErrorPresentation(
+                title: title,
+                message: readOnly
+                    ? String(localized: "Safe Mode is set to Read-Only for this connection, and a client can write anything.")
+                    : reason,
+                actions: readOnly ? [.changeSafeMode] : []
+            )
+        case .failed(let message):
+            return ErrorPresentation(title: title, message: message)
+        case .refused(let info):
+            return Self.refusal(info, title: title)
+        }
+    }
+
+    private static func refusal(_ info: ErrorInfo, title: String) -> ErrorPresentation {
+        let details = ([info.code] + info.codes.filter { $0 != info.code }).joined(separator: "\n")
+        let mode = info.terminal?.tlsMode.map(Self.modeName)
+        switch info.code {
+        case "cli.route_unsupported":
+            return ErrorPresentation(
+                title: title,
+                message: String(localized: "This connection goes through a tunnel or proxy only TablePro opens, so a client here would not reach the same server."),
+                details: details
+            )
+        case "cli.tls_mode_unsupported":
+            return ErrorPresentation(
+                title: title,
+                message: String(format: String(localized: "The client cannot connect in this connection's TLS mode, %@."), mode ?? "?"),
+                recoverySuggestion: String(localized: "Change the connection's TLS mode, or connect in the query editor."),
+                details: details,
+                actions: [.editConnection]
+            )
+        case "cli.trust_roots_missing":
+            return ErrorPresentation(
+                title: title,
+                message: String(format: String(localized: "No trusted root certificate was found to check the server in %@ mode."), mode ?? "?"),
+                recoverySuggestion: String(localized: "Choose the server's CA file in the connection's TLS settings."),
+                details: details,
+                actions: [.editConnection]
+            )
+        case "cli.server_name_unsupported", "cli.host_list_unsupported", "cli.control_character", "cli.missing_field",
+             "cli.not_absolute", "cli.missing_file":
+            return ErrorPresentation(
+                title: title,
+                message: String(localized: "The client cannot take one of this connection's settings as it is."),
+                recoverySuggestion: info.path.map { String(format: String(localized: "Check %@."), $0) },
+                details: details,
+                actions: [.editConnection]
+            )
+        default:
+            return ErrorPresentation(
+                title: title,
+                message: String(localized: "The client could not be started."),
+                details: details,
+                actions: [.retry]
+            )
+        }
+    }
+
+    private static func modeName(_ mode: TlsModeTag) -> String {
+        switch mode {
+        case .disable: String(localized: "Disabled")
+        case .prefer: String(localized: "Preferred")
+        case .require: String(localized: "Required")
+        case .verifyCa: String(localized: "Verify CA")
+        case .verifyFull: String(localized: "Verify Identity")
+        case .strict: String(localized: "Strict")
+        }
+    }
+}

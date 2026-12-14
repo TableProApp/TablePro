@@ -12,7 +12,6 @@ import TableProProcess
 import TableProSSHConfig
 import TableProSSHTransport
 
-/// Credentials needed for SSH tunnel creation
 internal struct SSHTunnelCredentials: Sendable {
     let sshPassword: String?
     let keyPassphrase: String?
@@ -25,7 +24,6 @@ internal struct LocalTunnelListener: Sendable {
     let descriptor: Int32
 }
 
-/// Creates fully-connected and authenticated SSH tunnels using libssh2.
 internal enum LibSSH2TunnelFactory {
     internal static let logger = Logger(subsystem: "com.TablePro", category: "LibSSH2TunnelFactory")
 
@@ -36,8 +34,7 @@ internal enum LibSSH2TunnelFactory {
 
     // MARK: - Global Init
 
-    /// libssh2's own header says `libssh2_init` uses global state and must not be called
-    /// concurrently, so every entry point in the process goes through this one lazy static.
+    // libssh2_init touches global state and must not run concurrently, so every entry point goes through this static.
     internal static let initialized: Bool = {
         libssh2_init(0)
         return true
@@ -89,8 +86,6 @@ internal enum LibSSH2TunnelFactory {
         }
     }
 
-    /// Test SSH connectivity without creating a full tunnel.
-    /// Connects, performs handshake, verifies host key, authenticates, then cleans up.
     static func testConnection(
         config: SSHConfiguration,
         credentials: SSHTunnelCredentials,
@@ -125,7 +120,6 @@ internal enum LibSSH2TunnelFactory {
 
     // MARK: - Shared Chain Builder
 
-    /// Result of building an authenticated SSH chain (possibly through jump hosts).
     internal struct AuthenticatedChain {
         let session: OpaquePointer
         let socketFD: Int32
@@ -141,8 +135,7 @@ internal enum LibSSH2TunnelFactory {
         }
     }
 
-    /// The depth ssh itself stops at, so a `Host a / ProxyJump b` plus `Host b / ProxyJump a` pair
-    /// ends rather than recursing until the stack runs out.
+    // The depth ssh stops at, so a `ProxyJump` loop between two hosts ends rather than exhausting the stack.
     private static let maxJumpChainDepth = 10
 
     internal struct ResolvedJump: Sendable {
@@ -159,7 +152,7 @@ internal enum LibSSH2TunnelFactory {
         _ jumpHosts: [SSHJumpHost],
         fromForm: Bool,
         document: SSHConfigDocument,
-        env: ResolverEnvironment = .live,
+        env: ResolverEnvironment = .withLoginShellPath,
         depth: Int = 0
     ) -> [ResolvedJump] {
         guard depth < maxJumpChainDepth else {
@@ -416,7 +409,7 @@ internal enum LibSSH2TunnelFactory {
         }
     }
 
-    /// The host this Mac opens its TCP connection to; every later hop is dialed from the one before it.
+    // The host this Mac opens its TCP connection to; every later hop is dialed from the one before it.
     internal static func firstHop(
         of config: SSHConfiguration,
         document: SSHConfigDocument
@@ -428,7 +421,7 @@ internal enum LibSSH2TunnelFactory {
     internal static func resolveChainConfiguration(
         config: SSHConfiguration,
         document: SSHConfigDocument,
-        env: ResolverEnvironment = .live
+        env: ResolverEnvironment = .withLoginShellPath
     ) throws(SSHTunnelError) -> ResolvedChainConfiguration {
         let primary = SSHConfigResolver.resolve(config, document: document, env: env)
         let formJumps = config.jumpHosts
@@ -562,7 +555,6 @@ internal enum LibSSH2TunnelFactory {
         )
     }
 
-    /// Clean up all resources in an authenticated chain.
     internal static func cleanupChain(_ chain: AuthenticatedChain, reason: String) {
         tablepro_libssh2_session_disconnect(chain.session, reason)
         libssh2_session_free(chain.session)
@@ -857,8 +849,7 @@ internal enum LibSSH2TunnelFactory {
             .filter { FileManager.default.isReadableFile(atPath: $0) }
     }
 
-    /// Passphrase resolution is deferred to auth time (not build time) so that a key later in
-    /// the chain only prompts once the ones before it have actually been refused.
+    // The passphrase is asked at auth time, so a later key prompts only once the earlier ones were refused.
     private static func buildKeyFileAuthenticator(
         keyPath: String,
         providedPassphrase: String?,
@@ -951,7 +942,6 @@ internal enum LibSSH2TunnelFactory {
             )
             try retryAuth.authenticate(session: session, username: username)
 
-            // Auth succeeded — save to Keychain if user opted in
             if promptResult.saveToKeychain && useKeychain {
                 SSHKeychainLookup.savePassphrase(promptResult.passphrase, forKeyAt: expandedPath)
             }

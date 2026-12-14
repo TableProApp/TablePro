@@ -142,7 +142,7 @@ final class FakeCloudSQLProxyRunner: SupervisedProcessRunner, @unchecked Sendabl
 // The fake runner's listener stands in for the proxy's, so these managers take it as the proxy's own.
 private extension CloudSQLProxyManager {
     init(testRunner: @escaping () -> any SupervisedProcessRunner) {
-        self.init(runnerFactory: testRunner, ownsListener: { _, _ in true })
+        self.init(runnerFactory: testRunner, tools: ToolEnvironmentStub.nothingInstalled, ownsListener: { _, _ in true })
     }
 }
 
@@ -178,7 +178,7 @@ struct CloudSQLProxyManagerTests {
                 return FakeCloudSQLProxyRunner(behavior: .ready)
             },
             managedBinary: { try await binaryManager.ensureBinary() },
-            systemBinaryLookup: { _ in nil },
+            tools: ToolEnvironmentStub.nothingInstalled,
             ownsListener: { _, _ in true }
         )
 
@@ -212,7 +212,7 @@ struct CloudSQLProxyManagerTests {
         let manager = CloudSQLProxyManager(
             runnerFactory: { FakeCloudSQLProxyRunner(behavior: .ready) },
             managedBinary: { try await binaryManager.ensureBinary() },
-            systemBinaryLookup: { _ in nil },
+            tools: ToolEnvironmentStub.nothingInstalled,
             ownsListener: { _, _ in true }
         )
 
@@ -245,6 +245,24 @@ struct CloudSQLProxyManagerTests {
         #expect(!(await manager.hasTunnel(connectionId: id)))
     }
 
+    @Test("A close while the login shell is still being read never starts the proxy")
+    func closeDuringEnvironmentReadNeverStarts() async throws {
+        let fake = FakeCloudSQLProxyRunner(behavior: .ready)
+        let tools = PendingToolEnvironment()
+        let manager = CloudSQLProxyManager(runnerFactory: { fake }, tools: tools)
+        let id = UUID()
+        let config = config()
+        let creating = Task { try await manager.createTunnel(connectionId: id, config: config) }
+
+        await tools.gate.arrived(1)
+        try await manager.closeTunnel(connectionId: id)
+        await tools.gate.open()
+
+        await #expect(throws: CancellationError.self) { _ = try await creating.value }
+        #expect(fake.startCallCount == 0)
+        #expect(!(await manager.hasTunnel(connectionId: id)))
+    }
+
     @Test("A configured port another program already listens on is refused before the proxy starts")
     func occupiedPortIsRefused() async throws {
         let port = try #require(LoopbackPort.allocateFree())
@@ -262,7 +280,7 @@ struct CloudSQLProxyManagerTests {
     @Test("A listener the proxy process does not own is never taken for the proxy")
     func listenerTheProxyDoesNotOwnIsRefused() async throws {
         let fake = FakeCloudSQLProxyRunner(behavior: .squatted)
-        let manager = CloudSQLProxyManager(runnerFactory: { fake })
+        let manager = CloudSQLProxyManager(runnerFactory: { fake }, tools: ToolEnvironmentStub.nothingInstalled)
         let deadline = ConnectionDeadline(
             configuredSeconds: 30,
             instant: ContinuousClock.now.advanced(by: .milliseconds(800))

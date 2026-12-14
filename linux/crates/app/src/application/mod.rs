@@ -11,6 +11,8 @@ mod app_services;
 mod app_window_host;
 mod debug_info;
 mod imp;
+#[cfg(feature = "terminal")]
+pub(crate) mod key_yield;
 pub(crate) mod keymap;
 mod launch_notice;
 mod legal_section;
