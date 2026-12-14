@@ -1,3 +1,4 @@
+mod clear;
 mod events;
 #[cfg(unix)]
 mod unix;

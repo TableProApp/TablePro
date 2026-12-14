@@ -5,33 +5,40 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, ThreadId};
 use std::time::Duration;
 
-use secrecy::ExposeSecret;
+use secrecy::{ExposeSecret, SecretString};
+use tablepro_core::{Credentials, SafeModeLevel, TlsConfig, TlsMode};
+use tablepro_net::tls::ca_bundle_pem;
 use tablepro_process::{Program, ProgramError};
 use tablepro_session::runtime::Tasks;
+use tablepro_session::{ConnectRequest, RequestTarget, Session as DbSession};
 use tablepro_terminal::{
-    CellPoint, CliClient, CliEngine, CliField, CliFlavour, CliGate, CliRefusal, CliRoute, CliTarget, CliTls, CliTool,
-    CredentialError, CredentialRoot, Frame, Key, KeyAction, KeyEvent, KeyOptions, Mods, MouseAction, MouseButton,
-    MouseEvent, OptionAsAlt, Rgb, ScrollTarget, SearchDirection, SearchMatch, SearchState, Session, SessionCommand,
-    SessionConfig, SessionError, SessionEvent, SessionView, SurfaceSize, TermSize, TextRange, Theme, Win32Key,
-    cli_gate as gate_of, cli_route as route_of, detect_flavour, plan_cli, sweep_stale,
+    CellPoint, CliClient, CliEngine, CliField, CliFlavour, CliGate, CliOpen, CliPrepareError, CliRefusal, CliRoute,
+    CliSource, CliTarget, CliTls, CredentialError, CredentialRoot, Frame, Key, KeyAction, KeyEvent, KeyOptions, Mods,
+    MouseAction, MouseButton, MouseEvent, OptionAsAlt, Rgb, ScrollTarget, SearchDirection, SearchMatch, SearchState,
+    Session, SessionCommand, SessionConfig, SessionDir, SessionError, SessionEvent, SessionView, SurfaceSize, TermSize,
+    TextRange, Theme, Win32Key, cli_gate as gate_of, cli_route as route_of, detect_flavour, flavour_keeps_tls_mode,
+    prepare, sweep_stale, target_from_request,
 };
 
 use super::{
     TerminalCellPoint, TerminalCliClient, TerminalCliEngine, TerminalCliField, TerminalCliFlavour, TerminalCliGate,
-    TerminalCliRoute, TerminalCliTarget, TerminalCliTls, TerminalColor, TerminalCommand, TerminalEvent,
-    TerminalFailureInfo, TerminalKeyAction, TerminalKeyEvent, TerminalListener, TerminalMouseAction,
-    TerminalMouseButton, TerminalMouseEvent, TerminalOptionAsAlt, TerminalRequest, TerminalScroll, TerminalSearchMatch,
-    TerminalSearchState, TerminalSize, TerminalSurface, TerminalTextRange, TerminalTheme,
+    TerminalCliOffer, TerminalCliOpen, TerminalCliRoute, TerminalCliTarget, TerminalCliTls, TerminalColor,
+    TerminalCommand, TerminalEnvVar, TerminalEvent, TerminalFailureInfo, TerminalKeyAction, TerminalKeyEvent,
+    TerminalListener, TerminalMouseAction, TerminalMouseButton, TerminalMouseEvent, TerminalOptionAsAlt,
+    TerminalRequest, TerminalScroll, TerminalSearchMatch, TerminalSearchState, TerminalSize, TerminalSurface,
+    TerminalTextRange, TerminalTheme,
 };
 use crate::error::{CoreError, ErrorInfo};
+use crate::host_env::ToolFamilyKind;
 use crate::library::SafeModeTag;
 use crate::masking::off_the_caller;
 use crate::terminal_abi::{
-    TP_TERM_CURSOR_BLINKING, TP_TERM_CURSOR_IN_VIEWPORT, TP_TERM_CURSOR_PASSWORD_INPUT, TP_TERM_CURSOR_VISIBLE,
-    TpTermCell, TpTermFrame, TpTermRow, TpTermView,
+    TP_TERM_CURSOR_BLINKING, TP_TERM_CURSOR_IN_VIEWPORT, TP_TERM_CURSOR_PASSWORD_INPUT, TP_TERM_CURSOR_PENDING_WRAP,
+    TP_TERM_CURSOR_VISIBLE, TpTermCell, TpTermFrame, TpTermRow, TpTermView,
 };
 
 const PALETTE_LEN: usize = 16;
+const ROOTS_FILE: &str = "roots.pem";
 
 pub(crate) struct Live {
     session: Session,
@@ -66,11 +73,7 @@ pub(super) fn start(
 }
 
 pub(crate) fn cli_gate(level: SafeModeTag) -> Result<TerminalCliGate, CoreError> {
-    Ok(match gate_of(level.into()) {
-        CliGate::Run => TerminalCliGate::Run,
-        CliGate::Confirm { asks_for_proof } => TerminalCliGate::Confirm { asks_for_proof },
-        CliGate::Refuse => TerminalCliGate::Refuse,
-    })
+    Ok(gate_of(level.into()).into())
 }
 
 pub(crate) fn cli_route(route: TerminalCliRoute) -> Result<(), CoreError> {
@@ -97,32 +100,40 @@ pub(crate) async fn sweep_credentials(root: String, min_age_ms: u64) -> Result<u
     .await
 }
 
+// Where a terminal opens, the same for a shell and a client.
+struct Setup {
+    size: TerminalSize,
+    scrollback_lines: u32,
+    theme: TerminalTheme,
+    option_as_alt: TerminalOptionAsAlt,
+    cwd: Option<String>,
+    env: Vec<TerminalEnvVar>,
+    env_remove: Vec<String>,
+    app_version: String,
+}
+
 fn config(request: TerminalRequest) -> Result<SessionConfig, CoreError> {
     let TerminalRequest {
         command,
         size,
         scrollback_lines,
-        theme: colors,
+        theme,
         option_as_alt,
         cwd,
         env,
         env_remove,
         app_version,
     } = request;
-    let mut config = SessionConfig::new(SessionCommand::LoginShell, size.into());
-    config.scrollback_lines = usize::try_from(scrollback_lines).unwrap_or(usize::MAX);
-    config.theme = theme(&colors)?;
-    config.key_options = KeyOptions {
-        option_as_alt: option_as_alt.into(),
-        win32_input: false,
-    };
-    config.cwd = cwd.filter(|cwd| !cwd.is_empty()).map(PathBuf::from);
-    config.env = env
-        .into_iter()
-        .map(|variable| (OsString::from(variable.name), OsString::from(variable.value)))
-        .collect();
-    config.env_remove = env_remove.into_iter().map(OsString::from).collect();
-    config.app_version = app_version;
+    let mut config = shell_config(Setup {
+        size,
+        scrollback_lines,
+        theme,
+        option_as_alt,
+        cwd,
+        env,
+        env_remove,
+        app_version,
+    })?;
     if let TerminalCommand::Cli {
         target,
         route,
@@ -132,25 +143,279 @@ fn config(request: TerminalRequest) -> Result<SessionConfig, CoreError> {
         credential_root,
     } = command
     {
-        route_of(route.into()).map_err(|refused| refusal(&refused))?;
-        let program = Program::absolute(tool_path).map_err(|error| program_error(&error))?;
-        let flavour = match target.engine {
-            TerminalCliEngine::MySql | TerminalCliEngine::MariaDb => detect_flavour(&program),
-            _ => CliFlavour::Unidentified,
-        };
-        let root = CredentialRoot::acquire(Path::new(&credential_root)).map_err(|error| credential_error(&error))?;
-        let credentials = root.session_dir().map_err(|error| credential_error(&error))?;
-        let plan = plan_cli(
-            &target.into(),
-            secret.as_ref().map(|secret| secret.expose_secret()),
-            &CliTool { program, flavour },
-            given_path(roots_file).as_deref(),
-            credentials.path(),
-        )
-        .map_err(|refused| refusal(&refused))?;
-        config.apply_cli(&plan, credentials).map_err(session_error)?;
+        let roots_file = given_path(roots_file);
+        let launch = prepare(&CliOpen {
+            target: &target.into(),
+            route: route.into(),
+            secret: secret.as_ref().map(ExposeSecret::expose_secret),
+            tool: Path::new(&tool_path),
+            roots_file: roots_file.as_deref(),
+            credential_root: Path::new(&credential_root),
+        })
+        .map_err(|error| prepare_error(&error))?;
+        config
+            .apply_cli(&launch.plan, launch.credentials)
+            .map_err(session_error)?;
     }
     Ok(config)
+}
+
+fn shell_config(setup: Setup) -> Result<SessionConfig, CoreError> {
+    let mut config = SessionConfig::new(SessionCommand::LoginShell, setup.size.into());
+    config.scrollback_lines = usize::try_from(setup.scrollback_lines).unwrap_or(usize::MAX);
+    config.theme = theme(&setup.theme)?;
+    config.key_options = KeyOptions {
+        option_as_alt: setup.option_as_alt.into(),
+        win32_input: false,
+    };
+    config.cwd = setup.cwd.filter(|cwd| !cwd.is_empty()).map(PathBuf::from);
+    config.env = setup
+        .env
+        .into_iter()
+        .map(|variable| (OsString::from(variable.name), OsString::from(variable.value)))
+        .collect();
+    config.env_remove = setup.env_remove.into_iter().map(OsString::from).collect();
+    config.app_version = setup.app_version;
+    Ok(config)
+}
+
+pub(crate) fn cli_offer(session: &DbSession) -> Result<Option<TerminalCliOffer>, CoreError> {
+    let Some(engine) = client_engine(session) else {
+        return Ok(None);
+    };
+    let mode = session.tls_config().map_or(TlsMode::Disable, |tls| tls.mode);
+    let (names, family) = client_names(engine, mode);
+    Ok(Some(TerminalCliOffer {
+        engine: engine.into(),
+        names: names.into_iter().map(str::to_owned).collect(),
+        family,
+        route: session_route(session).into(),
+        gate: gate_of(session.safe_mode()).into(),
+    }))
+}
+
+// The gate and the route come before the keyring, so a refusal reads no secret. A closed session opens no client.
+pub(crate) async fn open_cli(
+    session: Arc<DbSession>,
+    open: TerminalCliOpen,
+    listener: Box<dyn TerminalListener>,
+) -> Result<Live, CoreError> {
+    if session.shutdown_signal().is_cancelled() {
+        return Err(session_closed());
+    }
+    pass_gate(session.safe_mode(), open.confirmed)?;
+    let engine = client_engine(&session).ok_or_else(no_client)?;
+    route_of(session_route(&session)).map_err(|refused| refusal(&refused))?;
+    let request = session.client_request().await?;
+    let (mut target, route) = client_target(&request).ok_or_else(no_client)?;
+    target.engine = engine;
+    let secret = request_secret(&request);
+    drop(request);
+    let tasks = crate::runtime::tasks()?;
+    let job = CliJob {
+        session,
+        open,
+        target,
+        route,
+        secret,
+    };
+    off_the_caller(move || launch_cli(job, listener, tasks)).await
+}
+
+fn pass_gate(level: SafeModeLevel, confirmed: bool) -> Result<(), CoreError> {
+    match gate_of(level) {
+        CliGate::Refuse => Err(CoreError::failed(
+            "terminal.read_only_connection",
+            "the connection is read-only, and a client can write",
+        )),
+        CliGate::Confirm { .. } if !confirmed => Err(CoreError::failed(
+            "terminal.not_confirmed",
+            "Safe Mode asks before a client opens, and it was not answered",
+        )),
+        CliGate::Run | CliGate::Confirm { .. } => Ok(()),
+    }
+}
+
+struct CliJob {
+    session: Arc<DbSession>,
+    open: TerminalCliOpen,
+    target: CliTarget,
+    route: CliRoute,
+    secret: Option<SecretString>,
+}
+
+// Runs the client's --version, so it runs off the caller. Just before the client starts, a closed session or a Safe
+// Mode level saved meanwhile refuses it, as an import is checked before it writes. A close after that leaves the client
+// running on its own connection, as one the user started by hand.
+fn launch_cli(job: CliJob, listener: Box<dyn TerminalListener>, tasks: Tasks) -> Result<Live, CoreError> {
+    let CliJob {
+        session,
+        open,
+        mut target,
+        route,
+        secret,
+    } = job;
+    let TerminalCliOpen {
+        size,
+        scrollback_lines,
+        theme,
+        option_as_alt,
+        cwd,
+        env,
+        env_remove,
+        app_version,
+        tool_path,
+        credential_root,
+        confirmed,
+    } = open;
+    let credential_root = PathBuf::from(credential_root);
+    let roots = trusted_roots(&target.tls, &credential_root, || core_roots(session.tls_config()))?;
+    // The bundle holds the CA file too, so the client reads it in place of the file alone.
+    if let Some(roots) = &roots {
+        target.tls.ca_file = Some(roots.path.clone());
+    }
+    let launch = prepare(&CliOpen {
+        target: &target,
+        route,
+        secret: secret.as_ref().map(ExposeSecret::expose_secret),
+        tool: Path::new(&tool_path),
+        roots_file: None,
+        credential_root: &credential_root,
+    })
+    .map_err(|error| prepare_error(&error))?;
+    let mut config = shell_config(Setup {
+        size,
+        scrollback_lines,
+        theme,
+        option_as_alt,
+        cwd,
+        env,
+        env_remove,
+        app_version,
+    })?;
+    config
+        .apply_cli(&launch.plan, launch.credentials)
+        .map_err(session_error)?;
+    if let Some(roots) = roots {
+        config.hold_until_exit(roots.dir);
+    }
+    if session.shutdown_signal().is_cancelled() {
+        return Err(session_closed());
+    }
+    pass_gate(session.safe_mode(), confirmed)?;
+    start(config, listener, tasks)
+}
+
+fn session_closed() -> CoreError {
+    CoreError::failed("ffi.session_closed", "the session was closed")
+}
+
+// MySQL's driver serves MariaDB too, and only the server's own name tells them apart.
+fn client_engine(session: &DbSession) -> Option<CliEngine> {
+    match CliEngine::from_driver_id(&session.metadata().driver_id)? {
+        CliEngine::MySql
+            if session
+                .server_info()
+                .is_some_and(|server| server.product.eq_ignore_ascii_case("MariaDB")) =>
+        {
+            Some(CliEngine::MariaDb)
+        }
+        engine => Some(engine),
+    }
+}
+
+// A client that would refuse the session's TLS mode goes after one that keeps it; the sort is stable, so the server's
+// own family stays first where both keep it. A `mysql` binary is taken for MySQL's until its --version says otherwise.
+fn client_names(engine: CliEngine, mode: TlsMode) -> (Vec<&'static str>, ToolFamilyKind) {
+    let mut names = match engine {
+        CliEngine::Postgres => return (vec!["psql"], ToolFamilyKind::Postgres),
+        CliEngine::Sqlite => return (vec!["sqlite3"], ToolFamilyKind::Sqlite),
+        CliEngine::Redis => return (vec!["redis-cli"], ToolFamilyKind::Other),
+        CliEngine::MySql => vec!["mysql", "mariadb"],
+        CliEngine::MariaDb => vec!["mariadb", "mysql"],
+    };
+    let flavour = |name: &str| match name {
+        "mariadb" => CliFlavour::MariaDb,
+        _ => CliFlavour::MySql,
+    };
+    names.sort_by_key(|name| !flavour_keeps_tls_mode(flavour(name), mode));
+    (names, ToolFamilyKind::MySql)
+}
+
+fn session_route(session: &DbSession) -> CliRoute {
+    match session.ssh_config() {
+        Some(_) => CliRoute::SshTunnel,
+        None => CliRoute::Direct,
+    }
+}
+
+fn client_target(request: &ConnectRequest) -> Option<(CliTarget, CliRoute)> {
+    let source = match &request.target {
+        RequestTarget::Network {
+            endpoint,
+            ssh,
+            credentials,
+            database,
+            tls,
+            options,
+        } => CliSource::Network {
+            endpoint,
+            ssh_tunnel: ssh.is_some(),
+            credentials,
+            database: database.as_deref(),
+            tls,
+            channel_binding: options.channel_binding,
+        },
+        RequestTarget::File(file) => CliSource::File(file),
+    };
+    target_from_request(&request.metadata.driver_id, source)
+}
+
+fn request_secret(request: &ConnectRequest) -> Option<SecretString> {
+    match &request.target {
+        RequestTarget::Network {
+            credentials: Credentials::Password { password, .. },
+            ..
+        } => Some(password.clone()),
+        RequestTarget::Network { .. } | RequestTarget::File(_) => None,
+    }
+}
+
+fn no_client() -> CoreError {
+    CoreError::failed("terminal.no_client", "the connection has no client the terminal opens")
+}
+
+struct RootsFile {
+    dir: SessionDir,
+    path: PathBuf,
+}
+
+// Written into a private folder, since a file another account could replace would vouch for any server.
+fn trusted_roots(
+    tls: &CliTls,
+    credential_root: &Path,
+    read: impl FnOnce() -> Result<Vec<u8>, CoreError>,
+) -> Result<Option<RootsFile>, CoreError> {
+    if !tls.mode.verifies_certificate() {
+        return Ok(None);
+    }
+    let pem = read()?;
+    // With no roots plan_cli refuses the mode, which says more than a client failing to check.
+    if pem.is_empty() {
+        return Ok(None);
+    }
+    let dir = CredentialRoot::acquire(credential_root)
+        .and_then(|root| root.session_dir())
+        .map_err(|error| credential_error(&error))?;
+    let path = dir.write(ROOTS_FILE, &pem).map_err(|error| credential_error(&error))?;
+    Ok(Some(RootsFile { dir, path }))
+}
+
+// What the core's own connection checks against: the platform's store, plus the connection's CA file, never in place
+// of it (ARCHITECTURE.md, TLS).
+fn core_roots(tls: Option<&TlsConfig>) -> Result<Vec<u8>, CoreError> {
+    let none = TlsConfig::disabled();
+    ca_bundle_pem(tls.unwrap_or(&none)).map_err(|error| CoreError::from(&error))
 }
 
 // What the session's notify hands to the runtime, so the app's listener never runs on a session thread or under its
@@ -372,6 +637,10 @@ impl Live {
         off_the_caller(move || Ok(session.text(range.into()))).await
     }
 
+    pub(crate) fn clear(&self) {
+        self.session.clear();
+    }
+
     pub(crate) fn title(&self) -> String {
         self.session.title()
     }
@@ -457,7 +726,8 @@ fn packed(frame: &Frame) -> Option<TpTermFrame> {
         cursor_flags: flag(cursor.visible, TP_TERM_CURSOR_VISIBLE)
             | flag(cursor.blinking, TP_TERM_CURSOR_BLINKING)
             | flag(cursor.in_viewport, TP_TERM_CURSOR_IN_VIEWPORT)
-            | flag(cursor.password_input, TP_TERM_CURSOR_PASSWORD_INPUT),
+            | flag(cursor.password_input, TP_TERM_CURSOR_PASSWORD_INPUT)
+            | flag(cursor.pending_wrap, TP_TERM_CURSOR_PENDING_WRAP),
         full_redraw: u32::from(frame.full_redraw),
         row_count: u32::try_from(frame.row_data().len()).ok()?,
         cell_count: u32::try_from(frame.cells().len()).ok()?,
@@ -537,6 +807,14 @@ fn refusal(refusal: &CliRefusal) -> CoreError {
         CliRefusal::RouteUnsupported { .. } | CliRefusal::TrustRootsMissing { .. } => {}
     }
     failure(&[refusal.code()], refusal.to_string(), path, detail)
+}
+
+fn prepare_error(error: &CliPrepareError) -> CoreError {
+    match error {
+        CliPrepareError::Refused(refused) => refusal(refused),
+        CliPrepareError::Program(error) => program_error(error),
+        CliPrepareError::Credentials(error) => credential_error(error),
+    }
 }
 
 fn program_error(error: &ProgramError) -> CoreError {
@@ -751,6 +1029,8 @@ impl From<TerminalCliTls> for CliTls {
             client_cert: given_path(tls.client_cert),
             client_key: given_path(tls.client_key),
             server_name: tls.server_name.filter(|name| !name.is_empty()),
+            // The macOS app's sessions are its own, and its target has no field for it.
+            channel_binding: false,
         }
     }
 }
@@ -777,6 +1057,42 @@ impl From<TerminalCliRoute> for CliRoute {
             TerminalCliRoute::Cloudflare => Self::Cloudflare,
             TerminalCliRoute::TunnelCommand => Self::TunnelCommand,
             TerminalCliRoute::RemoteFile => Self::RemoteFile,
+        }
+    }
+}
+
+impl From<CliEngine> for TerminalCliEngine {
+    fn from(engine: CliEngine) -> Self {
+        match engine {
+            CliEngine::Postgres => Self::Postgres,
+            CliEngine::MySql => Self::MySql,
+            CliEngine::MariaDb => Self::MariaDb,
+            CliEngine::Sqlite => Self::Sqlite,
+            CliEngine::Redis => Self::Redis,
+        }
+    }
+}
+
+impl From<CliRoute> for TerminalCliRoute {
+    fn from(route: CliRoute) -> Self {
+        match route {
+            CliRoute::Direct => Self::Direct,
+            CliRoute::SshTunnel => Self::SshTunnel,
+            CliRoute::Socks => Self::Socks,
+            CliRoute::CloudSql => Self::CloudSql,
+            CliRoute::Cloudflare => Self::Cloudflare,
+            CliRoute::TunnelCommand => Self::TunnelCommand,
+            CliRoute::RemoteFile => Self::RemoteFile,
+        }
+    }
+}
+
+impl From<CliGate> for TerminalCliGate {
+    fn from(gate: CliGate) -> Self {
+        match gate {
+            CliGate::Run => Self::Run,
+            CliGate::Confirm { asks_for_proof } => Self::Confirm { asks_for_proof },
+            CliGate::Refuse => Self::Refuse,
         }
     }
 }
@@ -826,6 +1142,8 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{OnceLock, Weak, mpsc};
 
+    use tablepro_core::TlsMode;
+
     use super::*;
 
     const WAIT: Duration = Duration::from_secs(5);
@@ -845,6 +1163,134 @@ mod tests {
             gate: Mutex::new(Gate::default()),
             idle: Condvar::new(),
         })
+    }
+
+    #[cfg(unix)]
+    fn database(read_only: bool) -> Arc<DbSession> {
+        let request = tablepro_session::fakes::FakeConnector::network_request("db.example", 5432).unwrap();
+        let script = tablepro_test_support::ConnectionScript {
+            read_only,
+            ..tablepro_test_support::ConnectionScript::default()
+        };
+        let credentials = Arc::new(tablepro_session::fakes::FakeCredentialSource::new());
+        crate::test_session::started_with(request, script, credentials).0
+    }
+
+    // sh stands in for sqlite3, on a file that only sleeps.
+    #[cfg(unix)]
+    fn launch(folder: &Path, session: &Arc<DbSession>, confirmed: bool) -> Result<Live, CoreError> {
+        let path = folder.join("tp.sqlite");
+        std::fs::write(&path, "sleep 0.2\n").unwrap();
+        let job = CliJob {
+            session: Arc::clone(session),
+            open: super::super::sample_open("/bin/sh", folder.join("credentials").to_str().unwrap(), confirmed),
+            target: CliTarget {
+                engine: CliEngine::Sqlite,
+                host: String::new(),
+                port: 0,
+                database: path.display().to_string(),
+                user: String::new(),
+                tls: CliTls::disabled(),
+                redis_database: None,
+            },
+            route: CliRoute::Direct,
+            secret: None,
+        };
+        launch_cli(job, Box::new(Calls(Box::new(|| {}))), crate::runtime::tasks().unwrap())
+    }
+
+    #[cfg(unix)]
+    fn code(result: Result<Live, CoreError>) -> Option<String> {
+        result.err().map(|error| error.code().to_owned())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_launch_that_finds_its_session_closed_starts_no_client() {
+        let folder = tempfile::tempdir().unwrap();
+        let (open, closed) = (database(false), database(false));
+        closed.begin_shutdown().await.unwrap();
+
+        let refused = launch(folder.path(), &closed, false);
+        let opened = launch(folder.path(), &open, false).unwrap();
+
+        assert_eq!(code(refused).as_deref(), Some("ffi.session_closed"));
+        assert!(opened.pid() > 0);
+        opened.close();
+    }
+
+    // The level the session has when the client starts decides, as a level saved while an import waits does.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_launch_asks_the_safe_mode_level_the_session_has_when_the_client_starts() {
+        let folder = tempfile::tempdir().unwrap();
+        let alert = database(false);
+        let read_only = database(true);
+        assert!(alert.set_safe_mode(SafeModeLevel::Alert));
+        assert!(read_only.set_safe_mode(SafeModeLevel::ReadOnly));
+
+        let unanswered = launch(folder.path(), &alert, false);
+        let refused = launch(folder.path(), &read_only, true);
+        let answered = launch(folder.path(), &alert, true).unwrap();
+
+        assert_eq!(code(unanswered).as_deref(), Some("terminal.not_confirmed"));
+        assert_eq!(code(refused).as_deref(), Some("terminal.read_only_connection"));
+        answered.close();
+    }
+
+    #[test]
+    fn a_ca_file_the_core_cannot_read_names_the_file_and_why() {
+        let folder = tempfile::tempdir().unwrap();
+        let missing = folder.path().join("missing-ca.pem");
+        let tls = TlsConfig {
+            ca_file: Some(missing.clone()),
+            ..TlsConfig::verify_full()
+        };
+
+        let refused = core_roots(Some(&tls)).unwrap_err();
+
+        let CoreError::Failed { info } = refused else {
+            panic!("a failure, not a cancel")
+        };
+        assert_eq!(
+            info.codes,
+            ["tls_setup.config", "config.ca_file", "certificate_file.unreadable"]
+        );
+        assert_eq!(info.code, "certificate_file.unreadable");
+        assert_eq!(info.path, Some(missing.display().to_string()));
+    }
+
+    #[test]
+    fn the_roots_the_core_trusts_are_written_for_a_verifying_mode_with_or_without_a_ca_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("credentials");
+        let tls = |mode, ca_file: Option<&str>| CliTls {
+            mode,
+            ca_file: ca_file.map(PathBuf::from),
+            ..CliTls::disabled()
+        };
+        let unread = || -> Result<Vec<u8>, CoreError> { panic!("the roots were read") };
+
+        let verifying = trusted_roots(&tls(TlsMode::VerifyFull, None), &root, || Ok(b"tp-roots".to_vec()))
+            .unwrap()
+            .expect("a roots file");
+        let named = trusted_roots(&tls(TlsMode::VerifyCa, Some("/etc/tp/ca.pem")), &root, || {
+            Ok(b"tp-roots tp-ca".to_vec())
+        })
+        .unwrap()
+        .expect("a bundle beside the CA file");
+        let encrypting = trusted_roots(&tls(TlsMode::Require, None), &root, unread).unwrap();
+        let empty = trusted_roots(&tls(TlsMode::VerifyFull, None), &root, || Ok(Vec::new())).unwrap();
+
+        assert_eq!(std::fs::read(&verifying.path).unwrap(), b"tp-roots");
+        assert_eq!(verifying.path.parent(), Some(verifying.dir.path()));
+        assert!(verifying.path.starts_with(&root));
+        assert_eq!(std::fs::read(&named.path).unwrap(), b"tp-roots tp-ca");
+        assert!(encrypting.is_none());
+        assert!(empty.is_none());
+        let kept_in = verifying.dir.path().to_owned();
+        drop(verifying);
+        assert!(!kept_in.exists());
     }
 
     #[test]

@@ -20,6 +20,7 @@ const INHERITED_TLS: &[&str] = &[
     "PGSSLMAXPROTOCOLVERSION",
     "PGREQUIRESSL",
     "PGGSSENCMODE",
+    "PGCHANNELBINDING",
 ];
 
 pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
@@ -41,8 +42,8 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     if !target.user.is_empty() {
         args.push(joined("--username=", &target.user));
     }
-    if !target.database.is_empty() {
-        args.push(joined("--dbname=", dbname(&target.database).as_str()));
+    if let Some(dbname) = dbname(&target.database, target.tls.channel_binding) {
+        args.push(joined("--dbname=", dbname));
     }
 
     let mut env = vec![plain("PGSSLMODE", ssl_mode)];
@@ -61,6 +62,14 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     match host_address {
         Some(address) => env.push(plain("PGHOSTADDR", address)),
         None => env_remove.push("PGHOSTADDR"),
+    }
+    // Either would stand in for a login or a database the connection leaves empty. Without PGDATABASE libpq opens the
+    // database named after the user, as the driver does.
+    if target.user.is_empty() {
+        env_remove.push("PGUSER");
+    }
+    if target.database.is_empty() {
+        env_remove.push("PGDATABASE");
     }
     // A TLS variable the app inherited would apply to this server where the saved connection names none; the session
     // removes after it sets, so only the ones the plan leaves unset go.
@@ -115,23 +124,33 @@ fn pgpass_host(host: &str) -> &str {
 }
 
 // libpq reads a database name holding `=`, or starting with a URI scheme, as a whole connection string, which could
-// name another host or turn TLS off. Quoted as one `dbname` value it stays a name.
-fn dbname(database: &str) -> String {
+// name another host or turn TLS off. Quoted as one `dbname` value it stays a name. Channel binding rides in the same
+// connection string, since a libpq older than 13 refuses the option there where it ignores PGCHANNELBINDING.
+fn dbname(database: &str, channel_binding: bool) -> Option<String> {
     let expands =
         database.contains('=') || database.starts_with("postgresql://") || database.starts_with("postgres://");
-    if !expands {
-        return database.to_owned();
-    }
-    let mut quoted = String::with_capacity(database.len() * 2 + 9);
-    quoted.push_str("dbname='");
-    for character in database.chars() {
-        if matches!(character, '\\' | '\'') {
-            quoted.push('\\');
+    let mut conninfo = String::with_capacity(database.len() * 2 + 34);
+    match (database.is_empty(), expands || channel_binding) {
+        (true, _) => {}
+        (false, false) => conninfo.push_str(database),
+        (false, true) => {
+            conninfo.push_str("dbname='");
+            for character in database.chars() {
+                if matches!(character, '\\' | '\'') {
+                    conninfo.push('\\');
+                }
+                conninfo.push(character);
+            }
+            conninfo.push('\'');
         }
-        quoted.push(character);
     }
-    quoted.push('\'');
-    quoted
+    if channel_binding {
+        if !conninfo.is_empty() {
+            conninfo.push(' ');
+        }
+        conninfo.push_str("channel_binding=require");
+    }
+    (!conninfo.is_empty()).then_some(conninfo)
 }
 
 // One line, `host:port:*:user:password`, with `\` and `:` escaped (postgresql.org, libpq-pgpass). The database is any,

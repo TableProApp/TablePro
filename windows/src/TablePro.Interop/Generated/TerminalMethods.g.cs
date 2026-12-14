@@ -18,6 +18,7 @@ namespace TablePro.Interop.Native
         internal const uint TP_TERM_CURSOR_BLINKING = 2;
         internal const uint TP_TERM_CURSOR_IN_VIEWPORT = 4;
         internal const uint TP_TERM_CURSOR_PASSWORD_INPUT = 8;
+        internal const uint TP_TERM_CURSOR_PENDING_WRAP = 16;
         internal const uint TP_TERM_ROW_DIRTY = 1;
         internal const uint TP_TERM_ROW_SELECTED = 2;
         internal const ushort TP_TERM_CELL_BOLD = 1;

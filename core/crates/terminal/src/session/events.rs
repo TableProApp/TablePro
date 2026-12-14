@@ -44,38 +44,52 @@ impl Events {
     }
 
     pub(super) fn push(&self, events: impl IntoIterator<Item = SessionEvent>) {
-        let mut queued = false;
-        {
-            let mut queue = self.queue();
-            if queue.finished {
-                return;
-            }
-            for event in events {
-                if event == SessionEvent::Redraw {
-                    if queue.redraw_queued {
-                        continue;
-                    }
-                    queue.redraw_queued = true;
-                }
-                queue.events.push(event);
-                queued = true;
-            }
-        }
-        if queued {
+        if self.enqueue(events) {
             self.wake();
         }
     }
 
-    pub(super) fn finish(&self, exited: SessionEvent) {
-        {
-            let mut queue = self.queue();
-            if queue.finished {
-                return;
-            }
-            queue.finished = true;
-            queue.events.push(exited);
+    // Queues without the wake, for a caller under the terminal lock, where the owner's code must not run: it calls
+    // `wake` once the lock is released. True when anything new was queued.
+    pub(super) fn enqueue(&self, events: impl IntoIterator<Item = SessionEvent>) -> bool {
+        let mut queue = self.queue();
+        if queue.finished {
+            return false;
         }
-        self.wake();
+        let mut queued = false;
+        for event in events {
+            if event == SessionEvent::Redraw {
+                if queue.redraw_queued {
+                    continue;
+                }
+                queue.redraw_queued = true;
+            }
+            queue.events.push(event);
+            queued = true;
+        }
+        queued
+    }
+
+    #[cfg(test)]
+    pub(super) fn finish(&self, exited: SessionEvent) {
+        if self.enqueue_exit(exited) {
+            self.wake();
+        }
+    }
+
+    // Exited, last and once, queued as `enqueue` queues.
+    pub(super) fn enqueue_exit(&self, exited: SessionEvent) -> bool {
+        let mut queue = self.queue();
+        if queue.finished {
+            return false;
+        }
+        queue.finished = true;
+        queue.events.push(exited);
+        true
+    }
+
+    pub(super) fn is_finished(&self) -> bool {
+        self.queue().finished
     }
 
     pub(super) fn drain(&self) -> Vec<SessionEvent> {
@@ -96,7 +110,7 @@ impl Events {
         drop(notify);
     }
 
-    fn wake(&self) {
+    pub(super) fn wake(&self) {
         if self.wake_pending.swap(true, Ordering::AcqRel) {
             return;
         }

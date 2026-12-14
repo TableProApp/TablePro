@@ -1,6 +1,7 @@
 // The terminal engine for an app (core ADR 0132): UniFFI carries control, terminal_abi.rs the frames. Every item is
 // exported on every target and with the `terminal` feature off, where each call answers terminal.unavailable.
 
+mod client;
 #[cfg(all(feature = "terminal", any(target_os = "macos", target_os = "linux", windows)))]
 mod live;
 #[cfg(not(all(feature = "terminal", any(target_os = "macos", target_os = "linux", windows))))]
@@ -20,6 +21,7 @@ use std::sync::Arc;
 
 use secrecy::SecretString;
 
+pub use client::{TerminalCliOffer, TerminalCliOpen};
 pub(crate) use engine::TermView;
 
 use crate::error::CoreError;
@@ -479,6 +481,12 @@ impl TerminalSession {
         self.live.text(range).await
     }
 
+    // Erases the scrollback and every row but the cursor's, which moves to the top; the program is sent nothing. The
+    // alternate screen is left to its program.
+    pub fn clear(&self) {
+        self.live.clear();
+    }
+
     pub fn title(&self) -> String {
         self.live.title()
     }
@@ -554,5 +562,27 @@ fn sample_request(command: TerminalCommand) -> TerminalRequest {
         env: Vec::new(),
         env_remove: Vec::new(),
         app_version: String::new(),
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(
+    all(windows, feature = "terminal"),
+    expect(dead_code, reason = "the tests that use it with the terminal run on Unix")
+)]
+fn sample_open(tool_path: &str, credential_root: &str, confirmed: bool) -> TerminalCliOpen {
+    let request = sample_request(TerminalCommand::LoginShell);
+    TerminalCliOpen {
+        size: request.size,
+        scrollback_lines: request.scrollback_lines,
+        theme: request.theme,
+        option_as_alt: request.option_as_alt,
+        cwd: request.cwd,
+        env: request.env,
+        env_remove: request.env_remove,
+        app_version: request.app_version,
+        tool_path: tool_path.into(),
+        credential_root: credential_root.into(),
+        confirmed,
     }
 }

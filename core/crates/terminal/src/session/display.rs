@@ -1,6 +1,6 @@
 use std::sync::PoisonError;
 
-use super::{Session, SessionError, TermSize};
+use super::{Session, SessionError, SessionEvent, TermSize};
 use crate::vt::{CellPoint, Mode, ScrollTarget, SearchDirection, SearchMatch, SearchState, TextRange, Theme, VtError};
 
 // Every call that changes what the view shows queues a Redraw, so the owner has one trigger to draw on.
@@ -127,5 +127,22 @@ impl Session {
     // Formatted under the terminal lock; the whole scrollback takes as long as it is.
     pub fn text(&self, range: TextRange) -> String {
         self.inner().screen().terminal.text(range)
+    }
+
+    // Leaves the alternate screen to its program, and waits for a sequence the output stopped inside to end. Nothing
+    // once Exited is queued, since no Redraw may follow it; finish queues Exited under the terminal lock too, so a
+    // clear and its Redraw come wholly before it.
+    pub fn clear(&self) {
+        let inner = self.inner();
+        let queued = inner.locked(false, |screen| {
+            if inner.events.is_finished() {
+                return false;
+            }
+            screen.clear();
+            inner.events.enqueue([SessionEvent::Redraw])
+        });
+        if queued {
+            inner.events.wake();
+        }
     }
 }

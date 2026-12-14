@@ -1,3 +1,4 @@
+mod clear;
 mod effects;
 mod frame;
 mod input;

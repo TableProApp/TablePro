@@ -60,6 +60,7 @@ pub struct SessionConfig {
     pub env: Vec<(OsString, OsString)>,
     pub env_remove: Vec<OsString>,
     pub app_version: String,
+    pub(super) held: Vec<SessionDir>,
 }
 
 impl SessionConfig {
@@ -74,7 +75,14 @@ impl SessionConfig {
             env: Vec::new(),
             env_remove: Vec::new(),
             app_version: String::new(),
+            held: Vec::new(),
         }
+    }
+
+    // A folder the client reads beside its credentials, such as its copy of the trusted roots: removed with them when
+    // the program exits, not when the terminal closes.
+    pub fn hold_until_exit(&mut self, folder: SessionDir) {
+        self.held.push(folder);
     }
 
     // The plan must come from `plan_cli` with `credentials.path()` as its folder, since its argv and environment
@@ -92,6 +100,9 @@ impl SessionConfig {
             };
             (OsString::from(variable.name), value)
         }));
+        // Removals apply last, so the caller's removal of a variable the plan sets would take the plan's value away.
+        self.env_remove
+            .retain(|name| plan.env.iter().all(|variable| !same_variable(name, variable.name)));
         self.env_remove.extend(plan.env_remove.iter().map(OsString::from));
         self.command = SessionCommand::Program {
             program: plan.program.clone(),
@@ -115,6 +126,15 @@ impl fmt::Debug for SessionConfig {
             .field("env_remove", &self.env_remove)
             .field("app_version", &self.app_version)
             .finish_non_exhaustive()
+    }
+}
+
+// Windows reads variable names without regard to case.
+fn same_variable(name: &OsStr, other: &str) -> bool {
+    if cfg!(windows) {
+        name.eq_ignore_ascii_case(other)
+    } else {
+        name == other
     }
 }
 

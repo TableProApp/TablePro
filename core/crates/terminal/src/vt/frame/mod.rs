@@ -41,6 +41,8 @@ pub struct Cursor {
     // False when the viewport is scrolled away from the cursor; x and y are then 0.
     pub in_viewport: bool,
     pub password_input: bool,
+    // The program filled the row's last cell, where the cursor stays until the next character wraps to the next row.
+    pub pending_wrap: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -212,6 +214,7 @@ pub struct RenderView {
     grapheme: Vec<u8>,
     scrollbar: Scrollbar,
     screen: u32,
+    pending_wrap: bool,
     spans: Vec<SearchSpan>,
     previous_spans: Vec<SearchSpan>,
     matches: Vec<GhosttySelection>,
@@ -241,6 +244,7 @@ impl RenderView {
             grapheme: vec![0; 64],
             scrollbar: Scrollbar::default(),
             screen: Frame::PRIMARY,
+            pending_wrap: false,
             spans: Vec::new(),
             previous_spans: Vec::new(),
             matches: Vec::new(),
@@ -278,6 +282,7 @@ impl RenderView {
         })?;
         self.phase = Phase::Begun;
         self.scrollbar = terminal.scrollbar();
+        self.pending_wrap = terminal.pending_wrap();
         self.screen = match terminal.mode(Mode::AltScreen) {
             true => Frame::ALTERNATE,
             false => Frame::PRIMARY,

@@ -9,9 +9,9 @@ use tablepro_core::meta::{ObjectInfo, ObjectScope, SchemaInfo};
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::{
     CallOptions, ColumnInfo, DriverError, EditorSession, EditorSessionOptions, SafeModeLevel, ServerInfo, TableRef,
-    UnsupportedFeature, WorkspaceSettings,
+    TlsConfig, UnsupportedFeature, WorkspaceSettings,
 };
-use tablepro_storage::CredentialDemand;
+use tablepro_storage::{CredentialDemand, KeyringError};
 use tokio::sync::watch;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use tokio_util::task::AbortOnDropHandle;
@@ -52,6 +52,9 @@ pub struct Session {
     /// What opens this connection's sessions in the server's other
     /// databases: its request and the app's parts, as a reconnect has them.
     origin: SessionOrigin,
+    // The request the last connection that succeeded was made with, which a reconnect replaces, so a client's refresh
+    // starts from the secret in use now.
+    latest_request: Arc<Mutex<ConnectRequest>>,
     runner: OperationRunner,
     mailbox: Arc<MonitorMailbox>,
     health: watch::Receiver<SessionHealth>,
@@ -86,6 +89,7 @@ impl Session {
             &parts.request,
             &parts.established,
         )));
+        let latest_request = Arc::new(Mutex::new(parts.request.for_reconnect()));
         let grammar = parts.established.connection.dialect().grammar();
         let link = Arc::new(ConnectionLink::new(parts.established));
         let last_rejection = Arc::new(Mutex::new(None));
@@ -124,6 +128,7 @@ impl Session {
             close_timeout,
             last_rejection: last_rejection.clone(),
             trusted_host_key: trusted_host_key.clone(),
+            latest_request: latest_request.clone(),
         };
         let monitor = deps.tasks.spawn_owned(run_monitor(context));
         let (ssh, database) = match &parts.request.target {
@@ -141,6 +146,7 @@ impl Session {
             ssh,
             database,
             origin,
+            latest_request,
             runner,
             mailbox,
             health,
@@ -348,6 +354,42 @@ impl Session {
         Ok(sibling)
     }
 
+    // For the session's own client in a terminal: the stored secret as a reconnect reads it, never a prompt.
+    pub async fn client_request(&self) -> Result<ConnectRequest, ConnectError> {
+        let request = self
+            .latest_request
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if matches!(request.target, RequestTarget::File(_)) {
+            return Ok(request);
+        }
+        let refreshed = self
+            .origin
+            .deps
+            .credentials
+            .refresh(
+                request.clone(),
+                CredentialInteraction::Unattended,
+                CredentialDemand::default(),
+            )
+            .await;
+        match refreshed {
+            Ok(refreshed) => Ok(refreshed.request),
+            // The secret in use, if any: with none the session logged in without one, and so does its client.
+            Err(ConnectError::Keyring(KeyringError::SecretNotStored { .. })) => Ok(request),
+            Err(error) => Err(error),
+        }
+    }
+
+    // The TLS the connection asked for; None for a file.
+    pub fn tls_config(&self) -> Option<&TlsConfig> {
+        match &self.origin.request.target {
+            RequestTarget::Network { tls, .. } => Some(tls),
+            RequestTarget::File(_) => None,
+        }
+    }
+
     /// The SSH tunnel the connection was made through, if any.
     pub fn ssh_config(&self) -> Option<&tablepro_ssh::SshConfig> {
         self.ssh.as_ref()
@@ -449,14 +491,18 @@ impl std::fmt::Debug for Session {
 mod tests {
     use std::sync::Weak;
 
+    use secrecy::{ExposeSecret, SecretString};
     use tablepro_core::column::{ColumnType, ResultColumn};
+    use tablepro_core::credentials::{PromptReply, SecretError, SecretKind, SecretVault};
     use tablepro_core::value::Value;
     use tablepro_core::{
-        ByteLimit, DriverError, LivenessPolicy, ResultBatch, ResultEvent, ResultSink, RunEnd, RunOptions, SinkFlow,
-        Truncation, UserSql,
+        AiPolicy, AuthMode, ByteLimit, Credentials, DriverError, ExternalAccess, LivenessPolicy, ResultBatch,
+        ResultEvent, ResultSink, RunEnd, RunOptions, SinkFlow, TlsConfig, Truncation, UserSql,
     };
+    use tablepro_storage::{KeyringCredentials, SavedConnection};
     use tablepro_test_support::{
-        CallCounters, CloseBehaviour, ConnectionScript, FakeConnection, FakeEditorSession, FakeReply, FakeRun, Replies,
+        CallCounters, CloseBehaviour, ConnectionScript, FakeConnection, FakeEditorSession, FakePrompter, FakeReply,
+        FakeRun, FakeSecretVault, Replies,
     };
 
     use super::*;
@@ -611,6 +657,204 @@ mod tests {
                 feature: UnsupportedFeature::NetworkConnection
             }))
         ));
+    }
+
+    fn saved_for(request: &ConnectRequest) -> SavedConnection {
+        SavedConnection {
+            id: request.metadata.id,
+            name: "Prod".to_owned(),
+            driver_id: "fake".to_owned(),
+            host: "db.example".to_owned(),
+            port: 5432,
+            database: "shop".to_owned(),
+            username: "app".to_owned(),
+            tls: TlsConfig::disabled(),
+            safe_mode: SafeModeLevel::Silent,
+            external_access: ExternalAccess::ReadOnly,
+            ai_policy: AiPolicy::Ask,
+            query_timeout_secs: None,
+            auth_mode: AuthMode::Password,
+            ssh: None,
+            last_opened_at: None,
+            color: None,
+            group_id: None,
+            project_id: None,
+            order: 0,
+            tags: Vec::new(),
+            icon: None,
+            options: Default::default(),
+            details: Default::default(),
+            device: Default::default(),
+            unknown: Default::default(),
+        }
+    }
+
+    // A session over the keyring, whose prompter would answer "typed" if anything asked it.
+    async fn keyring_session(stored: Option<&str>, in_use: &str) -> (Arc<Session>, Arc<FakePrompter>) {
+        let mut request = FakeConnector::network_request("db.example", 5432).unwrap();
+        if let RequestTarget::Network {
+            credentials: Credentials::Password { password, .. },
+            database,
+            ..
+        } = &mut request.target
+        {
+            *password = SecretString::from(in_use);
+            *database = Some("shop".to_owned());
+        }
+        let vault = Arc::new(FakeSecretVault::new());
+        if let Some(stored) = stored {
+            vault
+                .store(
+                    request.metadata.id,
+                    SecretKind::DatabasePassword,
+                    &SecretString::from(stored),
+                    "label",
+                )
+                .await
+                .unwrap();
+        }
+        let credentials = KeyringCredentials::for_saved(vault, &saved_for(&request));
+        let prompter = Arc::new(FakePrompter::new([PromptReply::Submitted {
+            values: vec![SecretString::from("typed")],
+            remember: false,
+        }]));
+        let (pending, _) = FakeConnector::pending_session(request, ConnectionScript::default());
+        let session = Session::start(
+            pending,
+            SessionDeps {
+                credentials: Arc::new(credentials),
+                prompter: Some(prompter.clone()),
+                ..deps(Arc::new(FakeCredentialSource::new()))
+            },
+        );
+        (session, prompter)
+    }
+
+    fn password(request: &ConnectRequest) -> String {
+        let RequestTarget::Network {
+            credentials: Credentials::Password { password, .. },
+            ..
+        } = &request.target
+        else {
+            panic!("expected a network target with a password");
+        };
+        password.expose_secret().to_owned()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_client_request_carries_the_stored_secret() {
+        let (session, prompter) = keyring_session(Some("stored"), "at-connect").await;
+
+        let request = session.client_request().await.expect("the client's request");
+
+        assert_eq!(password(&request), "stored");
+        assert_eq!(request.metadata.id, session.id());
+        let RequestTarget::Network { database, .. } = &request.target else {
+            panic!("expected a network target");
+        };
+        assert_eq!(database.as_deref(), Some("shop"));
+        assert!(
+            prompter.requests().is_empty(),
+            "the client's request asked for a secret"
+        );
+    }
+
+    // The secret stored when the reconnect ran is the one in use after it, even once the keyring no longer holds it.
+    #[tokio::test(start_paused = true)]
+    async fn after_a_reconnect_the_client_request_carries_the_secret_in_use_now() {
+        let mut request = FakeConnector::network_request("db.example", 5432).unwrap();
+        if let RequestTarget::Network {
+            credentials: Credentials::Password { password, .. },
+            ..
+        } = &mut request.target
+        {
+            *password = SecretString::from("at-connect");
+        }
+        let id = request.metadata.id;
+        let vault = Arc::new(FakeSecretVault::new());
+        vault
+            .store(
+                id,
+                SecretKind::DatabasePassword,
+                &SecretString::from("changed"),
+                "label",
+            )
+            .await
+            .unwrap();
+        let credentials = KeyringCredentials::for_saved(vault.clone(), &saved_for(&request));
+        let mut first = ConnectionScript::default();
+        first.probe.always(FakeReply::ok(()));
+        let mut again = ConnectionScript::default();
+        again.probe.always(FakeReply::ok(()));
+        let (pending, _) = FakeConnector::pending_session(request, first);
+        let session = Session::start(
+            pending,
+            SessionDeps {
+                connector: Arc::new(FakeConnector::new([FakeEstablish::Connect(again)])),
+                credentials: Arc::new(credentials),
+                ..deps(Arc::new(FakeCredentialSource::new()))
+            },
+        );
+        session.signal(MonitorSignal::ConnectionLost {
+            generation: LinkGeneration::FIRST,
+        });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(session.link_changes().borrow().get(), 1);
+        vault.delete_kind(id, SecretKind::DatabasePassword).await.unwrap();
+
+        let request = session.client_request().await.expect("the client's request");
+
+        assert_eq!(password(&request), "changed");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn with_no_stored_secret_the_client_request_has_none_and_nobody_is_asked() {
+        let (session, prompter) = keyring_session(None, "").await;
+
+        let request = session.client_request().await.expect("the client's request");
+
+        assert_eq!(password(&request), "");
+        assert!(
+            prompter.requests().is_empty(),
+            "the client's request asked for a secret"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_keyring_that_cannot_be_read_refuses_the_client_request_unattended() {
+        let credentials = Arc::new(FakeCredentialSource::new());
+        let locked = ConnectError::Keyring(KeyringError::Secret {
+            kind: SecretKind::DatabasePassword,
+            error: SecretError::Locked,
+        });
+        credentials.fail_next(locked.clone());
+        let (pending, _) = FakeConnector::pending_session(
+            FakeConnector::network_request("db.example", 5432).unwrap(),
+            ConnectionScript::default(),
+        );
+        let session = Session::start(pending, deps(credentials.clone()));
+
+        let refused = session.client_request().await;
+
+        assert_eq!(refused.map(|request| request.metadata.id), Err(locked));
+        assert_eq!(credentials.refreshes(), [false], "the refresh could have prompted");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_file_s_client_request_is_its_own_request() {
+        let credentials = Arc::new(FakeCredentialSource::new());
+        let (pending, _) =
+            FakeConnector::pending_session(FakeConnector::request().unwrap(), ConnectionScript::default());
+        let session = Session::start(pending, deps(credentials.clone()));
+
+        let request = session.client_request().await.expect("the file's request");
+
+        let RequestTarget::File(endpoint) = &request.target else {
+            panic!("expected a file target");
+        };
+        assert_eq!(endpoint.path(), tablepro_test_support::fake_db_path());
+        assert_eq!(request.metadata.id, session.id());
+        assert!(credentials.refreshes().is_empty(), "a file has no secret to read");
     }
 
     #[tokio::test(start_paused = true)]

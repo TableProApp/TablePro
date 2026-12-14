@@ -13,6 +13,8 @@ pub const TP_TERM_CURSOR_BLINKING: u32 = 0x2;
 // Clear when the viewport is scrolled away from the cursor; x and y are then 0.
 pub const TP_TERM_CURSOR_IN_VIEWPORT: u32 = 0x4;
 pub const TP_TERM_CURSOR_PASSWORD_INPUT: u32 = 0x8;
+// The program filled the row's last cell, and the next character wraps to the next row first.
+pub const TP_TERM_CURSOR_PENDING_WRAP: u32 = 0x10;
 
 // Bits of TpTermRow's flags.
 pub const TP_TERM_ROW_DIRTY: u32 = 0x1;

@@ -112,6 +112,7 @@ fn cursor_of(raw: &GhosttyRenderStateCursor, colors: &GhosttyRenderStateColors) 
         blinking: raw.blinking,
         in_viewport: raw.viewport_has_value,
         password_input: raw.password_input,
+        pending_wrap: false,
     }
 }
 
@@ -149,7 +150,8 @@ impl RenderView {
             bg: rgba(colors.background),
             colors: &colors.palette,
         };
-        let cursor = cursor_of(&cursor, &colors);
+        let mut cursor = cursor_of(&cursor, &colors);
+        cursor.pending_wrap = cursor.in_viewport && self.pending_wrap;
         let spans_changed = self.spans != self.previous_spans;
         let changed = full
             || dirty != GHOSTTY_RENDER_STATE_DIRTY_FALSE

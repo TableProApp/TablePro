@@ -1,6 +1,6 @@
 # 0132: The core's terminal runs on libghostty-vt, built from source
 
-- **Status**: Accepted; amends 0131
+- **Status**: Accepted; amends 0131; a session's own client, clear and screen-reader text amended by 0133
 - **Date**: 2026-12-13
 
 ## Context

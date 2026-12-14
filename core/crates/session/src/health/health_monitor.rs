@@ -11,7 +11,7 @@ use super::{
     FailureCause, HealthPolicy, LinkGeneration, MonitorAction, MonitorMailbox, MonitorSignal, PendingSignals,
     ProbeOutcome, ReachabilityTarget, ReconnectPlan, ReconnectResult, ReviewedHostKey, SessionHealth,
 };
-use crate::connect::{ConnectError, PendingSession};
+use crate::connect::{ConnectError, ConnectRequest, PendingSession};
 use crate::link::{ConnectionLease, ConnectionLink};
 use crate::operation::{DeadlinePolicy, OperationKind};
 use crate::runtime::{Tasks, catch_panic};
@@ -34,6 +34,8 @@ pub(crate) struct MonitorContext {
     pub last_rejection: Arc<Mutex<Option<Arc<ConnectError>>>>,
     /// A host key the user reviewed and trusted for their next retry.
     pub trusted_host_key: Arc<Mutex<Option<ReviewedHostKey>>>,
+    // The request of the last connection that succeeded, for the session's client.
+    pub latest_request: Arc<Mutex<ConnectRequest>>,
 }
 
 enum Wakeup {
@@ -239,6 +241,7 @@ async fn reconnect(ctx: &MonitorContext, user_asked: bool) -> Option<ReconnectRe
         return None;
     }
     *lock(&ctx.reachability) = reachability;
+    *lock(&ctx.latest_request) = parts.request.for_reconnect();
     *lock(&ctx.last_rejection) = None;
     ctx.catalog.commit(parts.schemas, parts.objects);
     if !remember.is_empty() {

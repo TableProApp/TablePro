@@ -1,7 +1,10 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use tablepro_core::ClientIdentity;
+use tablepro_core::{ClientIdentity, Credentials, FileEndpoint, NetworkEndpoint};
+use tablepro_process::ProgramError;
+
+use crate::credentials::CredentialError;
 
 use super::mysql::option_file;
 use super::postgres::pgpass_line;
@@ -164,13 +167,14 @@ fn psql_clears_each_inherited_tls_variable_the_connection_leaves_unset() {
         assert_eq!(env(&unset, name), None);
     }
 
+    let roots = absolute("roots.pem");
     let pinned = plan_with(
         &target(CliEngine::Postgres, TlsMode::VerifyFull),
         None,
         CliFlavour::Unidentified,
-        Some(Path::new("/private/roots.pem")),
+        Some(&roots),
     );
-    assert_eq!(env(&pinned, "PGSSLROOTCERT").as_deref(), Some("/private/roots.pem"));
+    assert_eq!(env(&pinned, "PGSSLROOTCERT"), Some(roots.display().to_string()));
     assert!(!pinned.env_remove.contains(&"PGSSLROOTCERT"));
     assert!(pinned.env_remove.contains(&"PGSSLKEY"));
 }
@@ -191,6 +195,63 @@ fn psql_without_a_password_names_a_password_file_that_is_never_written() {
     );
     assert_eq!(env(&plan, "PGSSLMODE").as_deref(), Some("disable"));
     assert!(plan.env_remove.contains(&"PGPASSWORD"));
+}
+
+// A libpq older than 13 refuses an option it does not know in the connection string, where it ignores the variable.
+#[test]
+fn psql_requires_channel_binding_in_its_connection_string_and_never_from_an_inherited_variable() {
+    let left = plan_with(
+        &target(CliEngine::Postgres, TlsMode::Require),
+        None,
+        CliFlavour::Unidentified,
+        None,
+    );
+    let mut binding = target(CliEngine::Postgres, TlsMode::Require);
+    binding.tls.channel_binding = true;
+    for (database, expected) in [
+        ("sales", "--dbname=dbname='sales' channel_binding=require"),
+        ("", "--dbname=channel_binding=require"),
+        ("a=b'c\\d", "--dbname=dbname='a=b\\'c\\\\d' channel_binding=require"),
+    ] {
+        binding.database = database.into();
+        let required = plan_with(&binding, None, CliFlavour::Unidentified, None);
+
+        assert_eq!(
+            args(&required).last().map(String::as_str),
+            Some(expected),
+            "{database:?}"
+        );
+        assert_eq!(
+            args(&required).iter().filter(|arg| arg.starts_with("--dbname")).count(),
+            1
+        );
+        assert_eq!(env(&required, "PGCHANNELBINDING"), None);
+        assert!(required.env_remove.contains(&"PGCHANNELBINDING"));
+    }
+    assert_eq!(args(&left).last().map(String::as_str), Some("--dbname=sales"));
+    assert_eq!(env(&left, "PGCHANNELBINDING"), None);
+    assert!(left.env_remove.contains(&"PGCHANNELBINDING"));
+}
+
+#[test]
+fn psql_drops_an_inherited_user_or_database_the_connection_leaves_empty() {
+    let mut empty = target(CliEngine::Postgres, TlsMode::Disable);
+    empty.user.clear();
+    empty.database.clear();
+
+    let unnamed = plan_with(&empty, None, CliFlavour::Unidentified, None);
+    let named = plan_with(
+        &target(CliEngine::Postgres, TlsMode::Disable),
+        None,
+        CliFlavour::Unidentified,
+        None,
+    );
+
+    assert_eq!(args(&unnamed), ["--host=db.example.com", "--port=5432"]);
+    assert!(unnamed.env_remove.contains(&"PGUSER"), "{:?}", unnamed.env_remove);
+    assert!(unnamed.env_remove.contains(&"PGDATABASE"), "{:?}", unnamed.env_remove);
+    assert!(!named.env_remove.contains(&"PGUSER"));
+    assert!(!named.env_remove.contains(&"PGDATABASE"));
 }
 
 #[test]
@@ -595,6 +656,23 @@ fn redis_cli_without_a_password_drops_one_the_user_exported() {
 }
 
 #[test]
+fn redis_cli_logs_a_named_user_without_a_password_in_with_an_empty_one() {
+    let connection = target(CliEngine::Redis, TlsMode::Disable);
+
+    for secret in [None, Some("")] {
+        let plan = plan_with(&connection, secret, CliFlavour::Unidentified, None);
+
+        assert_eq!(
+            args(&plan),
+            ["-h", "db.example.com", "-p", "6379", "--user", "app"],
+            "{secret:?}"
+        );
+        assert_eq!(env(&plan, "REDISCLI_AUTH").as_deref(), Some(""), "{secret:?}");
+        assert!(plan.env_remove.is_empty(), "{secret:?}");
+    }
+}
+
+#[test]
 fn redis_cli_tls_flags_follow_the_mode() {
     let roots = absolute("roots.pem");
     let tls_args = |connection: &CliTarget| {
@@ -868,10 +946,21 @@ fn a_plan_never_prints_its_secrets() {
         CliFlavour::Unidentified,
         None,
     );
+    let connection = target(CliEngine::Postgres, TlsMode::Disable);
+    let tool = absolute("psql");
+    let open = CliOpen {
+        target: &connection,
+        route: CliRoute::Direct,
+        secret: Some(PASSWORD),
+        tool: &tool,
+        roots_file: None,
+        credential_root: &session_dir(),
+    };
 
-    for printed in [format!("{postgres:?}"), format!("{redis:?}")] {
+    for printed in [format!("{postgres:?}"), format!("{redis:?}"), format!("{open:?}")] {
         assert!(!printed.contains("s3cr"), "{printed}");
     }
+    assert!(format!("{open:?}").contains("db.example.com"));
 }
 
 #[test]
@@ -892,6 +981,436 @@ fn a_saved_tls_config_maps_onto_the_clients_settings() {
             client_cert: Some(absolute("client.crt")),
             client_key: Some(absolute("client.key")),
             server_name: Some("db.internal".into()),
+            channel_binding: false,
         }
+    );
+}
+
+#[test]
+fn a_mysql_socket_is_named_as_the_socket_and_never_dialled() {
+    for flavour in [CliFlavour::MySql, CliFlavour::MariaDb] {
+        let socket = CliTarget {
+            host: "/run/mysqld/mysqld.sock".into(),
+            ..target(CliEngine::MySql, TlsMode::Disable)
+        };
+
+        let plan = plan_with(&socket, None, flavour, None);
+
+        let args = args(&plan);
+        assert_eq!(
+            args[..3],
+            ["--no-defaults", "--protocol=SOCKET", "--socket=/run/mysqld/mysqld.sock"],
+            "{flavour:?}"
+        );
+        assert!(
+            !args
+                .iter()
+                .any(|arg| arg.starts_with("--host") || arg.starts_with("--port")),
+            "{args:?}"
+        );
+        assert!(args.contains(&"--database=sales".to_owned()), "{args:?}");
+        assert_eq!(
+            plan.env_remove,
+            ["MYSQL_PWD", "MYSQL_HOST", "MARIADB_HOST"],
+            "{flavour:?}"
+        );
+    }
+}
+
+fn opening<'a>(target: &'a CliTarget, route: CliRoute, tool: &'a Path, root: &'a Path) -> CliOpen<'a> {
+    CliOpen {
+        target,
+        route,
+        secret: None,
+        tool,
+        roots_file: None,
+        credential_root: root,
+    }
+}
+
+#[test]
+fn prepare_plans_the_client_in_a_fresh_folder_under_the_root_that_goes_with_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("credentials");
+    let tool = std::env::current_exe().unwrap();
+    let connection = target(CliEngine::Postgres, TlsMode::Require);
+    let mut open = opening(&connection, CliRoute::Direct, &tool, &root);
+    open.secret = Some(PASSWORD);
+
+    let launch = prepare(&open).unwrap();
+
+    let dir = launch.credentials.path().to_owned();
+    assert_eq!(dir.parent(), Some(root.as_path()));
+    assert_eq!(launch.plan.program.path(), tool);
+    assert_eq!(
+        env(&launch.plan, "PGPASSFILE"),
+        Some(dir.join("pgpass").display().to_string())
+    );
+    assert_eq!(
+        file_text(&launch.plan, "pgpass"),
+        "db.example.com:5432:*:app:s3cr\\:et\\\\pw\n"
+    );
+    drop(launch);
+    assert!(!dir.exists());
+}
+
+#[test]
+fn prepare_refuses_a_route_tool_root_or_target_it_cannot_start_and_leaves_no_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("credentials");
+    let tool = std::env::current_exe().unwrap();
+    let postgres = |host: &str| CliTarget {
+        host: host.into(),
+        ..target(CliEngine::Postgres, TlsMode::Disable)
+    };
+    let (db, no_host) = (postgres("db"), postgres(""));
+    let refused = |open: CliOpen<'_>| prepare(&open).err();
+
+    let tunnelled = refused(opening(&db, CliRoute::SshTunnel, &tool, &root));
+    let hostless = refused(opening(&no_host, CliRoute::Direct, &tool, &root));
+    let relative_tool = refused(opening(&db, CliRoute::Direct, Path::new("psql"), &root));
+    let relative_root = refused(opening(&db, CliRoute::Direct, &tool, Path::new("tp")));
+
+    assert_eq!(
+        tunnelled,
+        Some(CliPrepareError::Refused(CliRefusal::RouteUnsupported {
+            route: CliRoute::SshTunnel
+        }))
+    );
+    assert_eq!(
+        hostless,
+        Some(CliPrepareError::Refused(CliRefusal::MissingField {
+            field: CliField::Host
+        }))
+    );
+    assert_eq!(
+        relative_tool,
+        Some(CliPrepareError::Program(ProgramError::NotAbsolute {
+            path: PathBuf::from("psql")
+        }))
+    );
+    assert_eq!(
+        relative_root,
+        Some(CliPrepareError::Credentials(CredentialError::NotAbsolute {
+            path: PathBuf::from("tp")
+        }))
+    );
+    let codes: Vec<&str> = [tunnelled, hostless, relative_tool, relative_root]
+        .iter()
+        .flatten()
+        .map(CliPrepareError::code)
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            "cli.route_unsupported",
+            "cli.missing_field",
+            "launch.not_absolute",
+            "credential.not_absolute"
+        ]
+    );
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+}
+
+fn password(username: &str) -> Credentials {
+    Credentials::Password {
+        username: username.into(),
+        password: "unused".into(),
+    }
+}
+
+fn network<'a>(
+    endpoint: &'a NetworkEndpoint,
+    credentials: &'a Credentials,
+    database: Option<&'a str>,
+    tls: &'a TlsConfig,
+) -> CliSource<'a> {
+    CliSource::Network {
+        endpoint,
+        ssh_tunnel: false,
+        credentials,
+        database,
+        tls,
+        channel_binding: false,
+    }
+}
+
+#[test]
+fn a_direct_request_gives_its_host_port_user_database_and_tls() {
+    let endpoint = NetworkEndpoint::new("db.example.com", 5433).unwrap();
+    let login = password("app");
+    let tls = TlsConfig {
+        mode: TlsMode::VerifyFull,
+        ca_file: Some(absolute("ca.pem")),
+        client_identity: Some(ClientIdentity {
+            certificate: absolute("client.pem"),
+            key: absolute("client.key"),
+        }),
+        server_name: Some("db.internal".into()),
+        ..TlsConfig::verify_full()
+    };
+
+    let mapped = target_from_request("postgres", network(&endpoint, &login, Some("sales"), &tls));
+
+    assert_eq!(
+        mapped,
+        Some((
+            CliTarget {
+                engine: CliEngine::Postgres,
+                host: "db.example.com".into(),
+                port: 5433,
+                database: "sales".into(),
+                user: "app".into(),
+                tls: CliTls {
+                    mode: TlsMode::VerifyFull,
+                    ca_file: Some(absolute("ca.pem")),
+                    client_cert: Some(absolute("client.pem")),
+                    client_key: Some(absolute("client.key")),
+                    server_name: Some("db.internal".into()),
+                    channel_binding: false,
+                },
+                redis_database: None,
+            },
+            CliRoute::Direct
+        ))
+    );
+}
+
+#[test]
+fn a_socket_request_names_the_socket_as_its_host_on_a_direct_route() {
+    let tls = TlsConfig::disabled();
+    let login = password("app");
+    let folder = NetworkEndpoint::new("/run/postgresql", 5432).unwrap();
+    let file = NetworkEndpoint::new("/run/mysqld/mysqld.sock", 3306).unwrap();
+
+    let postgres = target_from_request("postgres", network(&folder, &login, None, &tls)).unwrap();
+    let mysql = target_from_request("mysql", network(&file, &login, Some("shop"), &tls)).unwrap();
+
+    assert_eq!(
+        (postgres.0.host.as_str(), postgres.0.port, postgres.1),
+        ("/run/postgresql", 5432, CliRoute::Direct)
+    );
+    assert_eq!(postgres.0.database, "");
+    assert_eq!(
+        (mysql.0.engine, mysql.0.host.as_str(), mysql.1),
+        (CliEngine::MySql, "/run/mysqld/mysqld.sock", CliRoute::Direct)
+    );
+    let plan = plan_with(&mysql.0, None, CliFlavour::MySql, None);
+    assert_eq!(
+        args(&plan)[1..3],
+        ["--protocol=SOCKET", "--socket=/run/mysqld/mysqld.sock"]
+    );
+}
+
+// The MySQL driver checks a socket's server as `localhost` when no name is given.
+#[test]
+fn a_mysql_socket_named_localhost_for_tls_plans_as_one_with_no_name() {
+    let login = password("app");
+    let socket = NetworkEndpoint::new("/run/mysqld/mysqld.sock", 3306).unwrap();
+    let tls = |server_name: Option<&str>| TlsConfig {
+        mode: TlsMode::Require,
+        server_name: server_name.map(str::to_owned),
+        ..TlsConfig::disabled()
+    };
+    let (named, unnamed) = (tls(Some("LocalHost")), tls(None));
+
+    let (localhost, _) = target_from_request("mysql", network(&socket, &login, Some("shop"), &named)).unwrap();
+    let (none, _) = target_from_request("mysql", network(&socket, &login, Some("shop"), &unnamed)).unwrap();
+    let (elsewhere, _) = target_from_request(
+        "mysql",
+        network(&socket, &login, Some("shop"), &tls(Some("db.internal"))),
+    )
+    .unwrap();
+
+    assert_eq!(localhost, none);
+    assert_eq!(
+        plan_with(&localhost, None, CliFlavour::MySql, None),
+        plan_with(&none, None, CliFlavour::MySql, None)
+    );
+    assert_eq!(elsewhere.tls.server_name.as_deref(), Some("db.internal"));
+}
+
+#[test]
+fn a_sqlite_request_opens_its_file_on_a_direct_route() {
+    let path = absolute("tp-request.sqlite");
+    let file = FileEndpoint::open_existing(path.clone()).unwrap();
+
+    let mapped = target_from_request("sqlite", CliSource::File(&file));
+
+    assert_eq!(
+        mapped,
+        Some((
+            CliTarget {
+                engine: CliEngine::Sqlite,
+                host: String::new(),
+                port: 0,
+                database: path.display().to_string(),
+                user: String::new(),
+                tls: CliTls::disabled(),
+                redis_database: None,
+            },
+            CliRoute::Direct
+        ))
+    );
+}
+
+#[test]
+fn a_request_through_an_ssh_tunnel_maps_to_a_route_the_client_cannot_take() {
+    let endpoint = NetworkEndpoint::new("10.0.0.5", 3306).unwrap();
+    let login = password("app");
+    let tls = TlsConfig::disabled();
+    let tunnelled = CliSource::Network {
+        endpoint: &endpoint,
+        ssh_tunnel: true,
+        credentials: &login,
+        database: Some("shop"),
+        tls: &tls,
+        channel_binding: false,
+    };
+
+    let (target, route) = target_from_request("mysql", tunnelled).unwrap();
+
+    assert_eq!((target.host.as_str(), route), ("10.0.0.5", CliRoute::SshTunnel));
+    assert_eq!(cli_route(route), Err(CliRefusal::RouteUnsupported { route }));
+}
+
+#[test]
+fn a_redis_request_carries_its_database_number_and_kerberos_carries_no_user() {
+    let endpoint = NetworkEndpoint::new("cache.example.com", 6380).unwrap();
+    let login = password("worker");
+    let tls = TlsConfig::disabled();
+
+    let numbered = target_from_request("redis", network(&endpoint, &login, Some(" 3 "), &tls)).unwrap();
+    let first = target_from_request("redis", network(&endpoint, &login, None, &tls)).unwrap();
+    let kerberos = target_from_request(
+        "postgres",
+        network(&endpoint, &Credentials::Integrated, Some("app"), &tls),
+    )
+    .unwrap();
+
+    assert_eq!(
+        (numbered.0.engine, numbered.0.redis_database, numbered.0.user.as_str()),
+        (CliEngine::Redis, Some(3), "worker")
+    );
+    assert_eq!(numbered.0.database, "");
+    assert_eq!(first.0.redis_database, None);
+    assert_eq!(kerberos.0.user, "");
+}
+
+#[test]
+// A target from a request and one the app built itself both reach the planner, so the trim lives there.
+fn a_redis_user_is_trimmed_as_the_driver_trims_it_and_one_of_blanks_is_none() {
+    let endpoint = NetworkEndpoint::new("cache.example.com", 6379).unwrap();
+    let tls = TlsConfig::disabled();
+    let mapped = |username: &str| {
+        let login = password(username);
+        target_from_request("redis", network(&endpoint, &login, None, &tls))
+            .unwrap()
+            .0
+    };
+    let direct = |username: &str| CliTarget {
+        user: username.into(),
+        ..target(CliEngine::Redis, TlsMode::Disable)
+    };
+
+    for blank in [mapped("   "), direct("   ")] {
+        let plan = plan_with(&blank, None, CliFlavour::Unidentified, None);
+        assert!(!args(&plan).contains(&"--user".to_owned()), "{:?}", args(&plan));
+        assert_eq!(env(&plan, "REDISCLI_AUTH"), None);
+        assert_eq!(plan.env_remove, ["REDISCLI_AUTH"]);
+    }
+    for padded in [mapped(" worker "), direct(" worker ")] {
+        let plan = plan_with(&padded, None, CliFlavour::Unidentified, None);
+        let args = args(&plan);
+        assert_eq!(args[args.len() - 2..], ["--user", "worker"], "{args:?}");
+        assert_eq!(env(&plan, "REDISCLI_AUTH").as_deref(), Some(""));
+    }
+    let postgres = target_from_request("postgres", network(&endpoint, &password(" app "), None, &tls))
+        .unwrap()
+        .0;
+    assert_eq!(postgres.user, " app ");
+}
+
+#[test]
+fn a_redis_database_number_the_driver_refuses_maps_to_no_target() {
+    let endpoint = NetworkEndpoint::new("cache.example.com", 6379).unwrap();
+    let login = password("worker");
+    let tls = TlsConfig::disabled();
+
+    for bad in ["-1", "two", "1.5"] {
+        assert_eq!(
+            target_from_request("redis", network(&endpoint, &login, Some(bad), &tls)),
+            None,
+            "{bad}"
+        );
+    }
+    let (empty, _) = target_from_request("redis", network(&endpoint, &login, Some(" "), &tls)).unwrap();
+    assert_eq!(empty.redis_database, None);
+    let plan = plan_with(&empty, Some(PASSWORD), CliFlavour::Unidentified, None);
+    assert!(!args(&plan).contains(&"-n".to_owned()), "{:?}", args(&plan));
+}
+
+#[test]
+fn a_request_that_requires_channel_binding_carries_it_to_psql() {
+    let endpoint = NetworkEndpoint::new("db.example.com", 5432).unwrap();
+    let login = password("app");
+    let tls = TlsConfig {
+        mode: TlsMode::Require,
+        ..TlsConfig::disabled()
+    };
+    let binding = CliSource::Network {
+        endpoint: &endpoint,
+        ssh_tunnel: false,
+        credentials: &login,
+        database: Some("sales"),
+        tls: &tls,
+        channel_binding: true,
+    };
+
+    let (bound, _) = target_from_request("postgres", binding).unwrap();
+    let (unbound, _) = target_from_request("postgres", network(&endpoint, &login, Some("sales"), &tls)).unwrap();
+
+    assert!(bound.tls.channel_binding);
+    assert!(!unbound.tls.channel_binding);
+    let plan = plan_with(&bound, None, CliFlavour::Unidentified, None);
+    assert!(
+        args(&plan).contains(&"--dbname=dbname='sales' channel_binding=require".to_owned()),
+        "{:?}",
+        args(&plan)
+    );
+}
+
+#[test]
+fn an_engine_without_a_client_or_a_request_of_the_wrong_kind_maps_to_none() {
+    let endpoint = NetworkEndpoint::new("db.example.com", 27017).unwrap();
+    let login = password("app");
+    let tls = TlsConfig::disabled();
+    let file = FileEndpoint::open_existing(absolute("tp.duckdb")).unwrap();
+
+    assert_eq!(
+        target_from_request("mongodb", network(&endpoint, &login, None, &tls)),
+        None
+    );
+    assert_eq!(target_from_request("duckdb", CliSource::File(&file)), None);
+    assert_eq!(target_from_request("postgres", CliSource::File(&file)), None);
+    assert_eq!(
+        target_from_request("sqlite", network(&endpoint, &login, None, &tls)),
+        None
+    );
+    assert_eq!(
+        [
+            CliEngine::from_driver_id("postgres"),
+            CliEngine::from_driver_id("mysql"),
+            CliEngine::from_driver_id("mariadb"),
+            CliEngine::from_driver_id("sqlite"),
+            CliEngine::from_driver_id("redis"),
+        ],
+        [
+            Some(CliEngine::Postgres),
+            Some(CliEngine::MySql),
+            Some(CliEngine::MariaDb),
+            Some(CliEngine::Sqlite),
+            Some(CliEngine::Redis),
+        ]
     );
 }

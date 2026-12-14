@@ -3,7 +3,10 @@ use std::sync::Arc;
 
 use tablepro_account::AccountError;
 use tablepro_ai::AiError;
-use tablepro_core::{DriverError, ErrorCategory, Recovery, ServerDiagnostics, SshFailure, TlsFailure, TransportError};
+use tablepro_core::{
+    ConfigError, DriverError, ErrorCategory, Recovery, ServerDiagnostics, SshFailure, TlsFailure, TransportError,
+};
+use tablepro_net::tls::TlsSetupError;
 use tablepro_session::{ConnectError, OperationError};
 
 use crate::ai::AiFailureInfo;
@@ -399,6 +402,29 @@ impl From<OperationError> for CoreError {
 impl From<Arc<OperationError>> for CoreError {
     fn from(error: Arc<OperationError>) -> Self {
         Self::from(error.as_ref())
+    }
+}
+
+// The codes from the outermost in, and for a CA or client certificate file its path, so the app names the file.
+impl From<&TlsSetupError> for CoreError {
+    fn from(error: &TlsSetupError) -> Self {
+        let mut codes = vec![error.code()];
+        let mut path = None;
+        if let TlsSetupError::Config(config) = error {
+            codes.push(config.code());
+            if let ConfigError::CaFile { path: file, problem }
+            | ConfigError::ClientIdentityFile { path: file, problem } = config
+            {
+                codes.push(problem.code());
+                path = Some(file.display().to_string());
+            }
+        }
+        Self::Failed {
+            info: Box::new(ErrorInfo {
+                path,
+                ..ErrorInfo::plain(&codes, error.to_string())
+            }),
+        }
     }
 }
 

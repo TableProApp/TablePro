@@ -61,6 +61,7 @@ impl Session {
             env,
             env_remove,
             app_version,
+            held,
         } = config;
         if size.cols == 0 || size.rows == 0 {
             return Err(VtError::InvalidSize {
@@ -80,12 +81,12 @@ impl Session {
         } = pty::spawn(command, size.pty()).map_err(SessionError::SpawnFailed)?;
         let (input, queue) = mpsc::channel();
         let inner = Arc::new(Inner::new(
-            Screen { terminal, key_options },
+            Screen::new(terminal, key_options),
             size,
             Events::new(notify),
             input,
             control,
-            credentials,
+            credentials.into_iter().chain(held).collect(),
         ));
         let closed = Arc::clone(&inner.closed);
         let queued = Arc::clone(&inner.queued);

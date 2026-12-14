@@ -29,6 +29,12 @@ const HOMEBREW_PREFIXES: &[&str] = &["/opt/homebrew", "/usr/local"];
 #[cfg(not(target_os = "macos"))]
 const HOMEBREW_PREFIXES: &[&str] = &[];
 
+// A 32-bit process reads Program Files (x86) as ProgramFiles; ProgramW6432 is the 64-bit folder either way.
+#[cfg(windows)]
+const PROGRAM_FILES_VARIABLES: &[&str] = &["ProgramFiles", "ProgramW6432"];
+#[cfg(not(windows))]
+const PROGRAM_FILES_VARIABLES: &[&str] = &[];
+
 const NVM_ALIAS_DEPTH: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -129,6 +135,7 @@ struct Roots {
     usr_local: PathBuf,
     etc: PathBuf,
     system: Vec<PathBuf>,
+    program_files: Vec<PathBuf>,
     inherited_path: Option<OsString>,
 }
 
@@ -161,6 +168,16 @@ impl Roots {
                 homebrew.push(prefix);
             }
         }
+        let mut program_files: Vec<PathBuf> = Vec::new();
+        for root in PROGRAM_FILES_VARIABLES
+            .iter()
+            .filter_map(std::env::var_os)
+            .map(PathBuf::from)
+        {
+            if root.is_absolute() && !program_files.contains(&root) {
+                program_files.push(root);
+            }
+        }
         Self {
             home: environment
                 .and_then(|environment| environment.home.clone())
@@ -173,6 +190,7 @@ impl Roots {
             usr_local: PathBuf::from("/usr/local"),
             etc: PathBuf::from("/etc"),
             system: system_dirs(),
+            program_files,
             inherited_path: std::env::var_os("PATH"),
         }
     }
@@ -352,10 +370,16 @@ impl Roots {
                     &self.applications.join("Postgres.app/Contents/Versions"),
                 ));
                 dirs.extend(versioned_dirs(&self.library.join("PostgreSQL")));
+                dirs.extend(installer_dirs(&self.program_files, Some("PostgreSQL"), ""));
+            }
+            // MySQL's before MariaDB's, as the kegs are: a MariaDB folder also holds a mysql.exe.
+            ToolFamily::MySql => {
+                dirs.extend(installer_dirs(&self.program_files, Some("MySQL"), "MySQL Server "));
+                dirs.extend(installer_dirs(&self.program_files, None, "MariaDB "));
             }
             ToolFamily::Node => dirs.extend(self.node_dirs()),
             ToolFamily::Dotnet => dirs.extend(self.home.iter().map(|home| home.join(".dotnet/tools"))),
-            ToolFamily::MySql | ToolFamily::Sqlite | ToolFamily::Mongo | ToolFamily::Other => {}
+            ToolFamily::Sqlite | ToolFamily::Mongo | ToolFamily::Other => {}
         }
         dirs
     }
@@ -456,16 +480,37 @@ fn keg_dirs(opt: &Path, family: ToolFamily) -> Vec<PathBuf> {
 
 // Folders named by a version number, as Postgres.app and the EDB installer lay them out, newest first.
 fn versioned_dirs(root: &Path) -> Vec<PathBuf> {
-    let mut versions: Vec<(Vec<u64>, String)> = entry_names(root)
+    newest_first(versions_in(root, ""))
+}
+
+// `<root>\<parent>\<prefix><version>\bin` as the Windows installers lay them out, newest first over every root.
+fn installer_dirs(roots: &[PathBuf], parent: Option<&str>, prefix: &str) -> Vec<PathBuf> {
+    newest_first(
+        roots
+            .iter()
+            .flat_map(|root| versions_in(&parent.map_or_else(|| root.clone(), |parent| root.join(parent)), prefix))
+            .collect(),
+    )
+}
+
+fn versions_in(root: &Path, prefix: &str) -> Vec<(Vec<u64>, String, PathBuf)> {
+    entry_names(root)
         .into_iter()
-        .filter(|name| name.starts_with(|first: char| first.is_ascii_digit()))
-        .map(|name| (version_key(&name), name))
-        .collect();
-    versions.sort_by(|left, right| right.cmp(left));
-    versions
-        .into_iter()
-        .map(|(_, name)| root.join(name).join("bin"))
+        .filter_map(|name| {
+            let version = name.strip_prefix(prefix)?;
+            let key = version
+                .starts_with(|first: char| first.is_ascii_digit())
+                .then(|| version_key(version))?;
+            let dir = root.join(&name).join("bin");
+            Some((key, name, dir))
+        })
         .collect()
+}
+
+// A version in two roots keeps the roots' order.
+fn newest_first(mut versions: Vec<(Vec<u64>, String, PathBuf)>) -> Vec<PathBuf> {
+    versions.sort_by(|left, right| (&right.0, &right.1).cmp(&(&left.0, &left.1)));
+    versions.into_iter().map(|(_, _, dir)| dir).collect()
 }
 
 fn entry_names(dir: &Path) -> Vec<String> {
@@ -601,6 +646,7 @@ mod tests {
                 usr_local: self.path("usr-local"),
                 etc: self.path("etc"),
                 system: Vec::new(),
+                program_files: Vec::new(),
                 inherited_path: None,
             }
         }
@@ -880,5 +926,204 @@ mod tests {
             usable_names(&["", ".", "..", "../ssh", "a/b", "nul\0", "psql"]),
             vec!["psql"]
         );
+    }
+}
+
+#[cfg(test)]
+mod installer_tests {
+    use std::fs;
+
+    use super::*;
+    use crate::environment::EnvironmentOrigin;
+
+    struct Tree {
+        root: tempfile::TempDir,
+    }
+
+    impl Tree {
+        fn new() -> Self {
+            Self {
+                root: tempfile::tempdir().expect("a temp folder"),
+            }
+        }
+
+        fn path(&self, relative: &str) -> PathBuf {
+            relative
+                .split('/')
+                .fold(self.root.path().to_path_buf(), |path, part| path.join(part))
+        }
+
+        fn tool(&self, relative: &str) -> PathBuf {
+            let path = self.path(relative);
+            fs::create_dir_all(path.parent().expect("a parent")).expect("its folders");
+            fs::write(&path, "").expect("the file");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("an executable mode");
+            }
+            path
+        }
+
+        fn roots(&self, program_files: &[&str]) -> Roots {
+            Roots {
+                home: None,
+                homebrew: Vec::new(),
+                nvm: None,
+                fnm: None,
+                applications: self.path("Applications"),
+                library: self.path("Library"),
+                usr_local: self.path("usr-local"),
+                etc: self.path("etc"),
+                system: Vec::new(),
+                program_files: program_files.iter().map(|root| self.path(root)).collect(),
+                inherited_path: None,
+            }
+        }
+
+        fn path_of(&self, entries: &[&str]) -> Result<ResolvedEnvironment, EnvironmentError> {
+            let path = std::env::join_paths(entries.iter().map(|entry| self.path(entry))).expect("a PATH");
+            Ok(ResolvedEnvironment::from_variables(
+                [(OsString::from("PATH"), path)],
+                EnvironmentOrigin::Inherited,
+                None,
+            ))
+        }
+    }
+
+    fn query<'a>(names: &'a [&'a str], family: ToolFamily) -> ToolQuery<'a> {
+        ToolQuery {
+            names,
+            family,
+            override_path: None,
+        }
+    }
+
+    fn found(set: LocatedSet) -> Vec<(PathBuf, LocatedVia)> {
+        set.found
+            .into_iter()
+            .map(|located| (located.path, located.via))
+            .collect()
+    }
+
+    #[test]
+    fn postgres_installer_folders_come_after_path_newest_version_first() {
+        let tree = Tree::new();
+        let on_path = tree.tool("bin/psql.exe");
+        let nine = tree.tool("Program Files/PostgreSQL/9.6/bin/psql.exe");
+        let seventeen = tree.tool("Program Files/PostgreSQL/17/bin/psql.exe");
+        let sixteen = tree.tool("Program Files/PostgreSQL/16/bin/psql.exe");
+        tree.tool("Program Files/PostgreSQL/pgAdmin 4/bin/psql.exe");
+        let environment = tree.path_of(&["bin"]);
+
+        let set = tree
+            .roots(&["Program Files"])
+            .locate_all(&query(&["psql.exe"], ToolFamily::Postgres), &environment);
+
+        assert_eq!(
+            found(set),
+            vec![
+                (on_path, LocatedVia::Path { index: 0 }),
+                (seventeen, LocatedVia::Fallback),
+                (sixteen, LocatedVia::Fallback),
+                (nine, LocatedVia::Fallback),
+            ]
+        );
+    }
+
+    #[test]
+    fn psql_off_path_is_found_in_the_newest_installer_folder() {
+        let tree = Tree::new();
+        tree.tool("Program Files/PostgreSQL/16/bin/psql.exe");
+        let seventeen = tree.tool("Program Files/PostgreSQL/17/bin/psql.exe");
+        fs::create_dir_all(tree.path("bin")).expect("the PATH folder");
+        let environment = tree.path_of(&["bin"]);
+
+        let located = tree
+            .roots(&["Program Files"])
+            .locate(&query(&["psql.exe"], ToolFamily::Postgres), &environment)
+            .expect("the installer's psql");
+
+        assert_eq!((located.path, located.via), (seventeen, LocatedVia::Fallback));
+    }
+
+    #[test]
+    fn mysql_server_folders_come_before_mariadb_s_each_newest_first() {
+        let tree = Tree::new();
+        let mysql_eight = tree.tool("Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe");
+        let mysql_nine = tree.tool("Program Files/MySQL/MySQL Server 9.1/bin/mysql.exe");
+        let mysql_eight_four = tree.tool("Program Files/MySQL/MySQL Server 8.4/bin/mysql.exe");
+        tree.tool("Program Files/MySQL/MySQL Router 9.1/bin/mysql.exe");
+        let mariadb_ten = tree.tool("Program Files/MariaDB 10.11/bin/mysql.exe");
+        let mariadb_eleven = tree.tool("Program Files/MariaDB 11.4/bin/mysql.exe");
+        tree.tool("Program Files/MariaDB Connector C 64-bit/bin/mysql.exe");
+        let environment = tree.path_of(&[]);
+
+        let set = tree
+            .roots(&["Program Files"])
+            .locate_all(&query(&["mysql.exe"], ToolFamily::MySql), &environment);
+
+        let paths: Vec<PathBuf> = found(set).into_iter().map(|(path, _)| path).collect();
+        assert_eq!(
+            paths,
+            vec![mysql_nine, mysql_eight_four, mysql_eight, mariadb_eleven, mariadb_ten]
+        );
+    }
+
+    #[test]
+    fn the_first_name_wins_across_the_installer_folders() {
+        let tree = Tree::new();
+        tree.tool("Program Files/MySQL/MySQL Server 8.4/bin/mysql.exe");
+        let mariadb = tree.tool("Program Files/MariaDB 11.4/bin/mariadb.exe");
+        tree.tool("Program Files/MariaDB 11.4/bin/mysql.exe");
+        let environment = tree.path_of(&[]);
+
+        let located = tree
+            .roots(&["Program Files"])
+            .locate(&query(&["mariadb.exe", "mysql.exe"], ToolFamily::MySql), &environment)
+            .expect("mariadb");
+
+        assert_eq!(located.path, mariadb);
+    }
+
+    #[test]
+    fn the_newest_version_wins_across_both_program_files_folders() {
+        let tree = Tree::new();
+        let old = tree.tool("Program Files (x86)/PostgreSQL/9.6/bin/psql.exe");
+        let new = tree.tool("Program Files/PostgreSQL/17/bin/psql.exe");
+        let environment = tree.path_of(&[]);
+
+        let set = tree
+            .roots(&["Program Files (x86)", "Program Files"])
+            .locate_all(&query(&["psql.exe"], ToolFamily::Postgres), &environment);
+
+        let paths: Vec<PathBuf> = found(set).into_iter().map(|(path, _)| path).collect();
+        assert_eq!(paths, vec![new, old]);
+    }
+
+    #[test]
+    fn installer_folders_are_only_searched_for_their_own_family() {
+        let tree = Tree::new();
+        tree.tool("Program Files/PostgreSQL/17/bin/mysql.exe");
+        tree.tool("Program Files/MySQL/MySQL Server 8.4/bin/psql.exe");
+        let environment = tree.path_of(&[]);
+        let roots = tree.roots(&["Program Files"]);
+
+        let mysql = roots.locate(&query(&["mysql.exe"], ToolFamily::MySql), &environment);
+        let psql = roots.locate(&query(&["psql.exe"], ToolFamily::Postgres), &environment);
+
+        assert_eq!(mysql.map_err(|error| error.code()), Err("tool.not_found"));
+        assert_eq!(psql.map_err(|error| error.code()), Err("tool.not_found"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn program_files_is_read_first_and_each_folder_once() {
+        let roots = Roots::system(None).program_files;
+
+        let first = std::env::var_os("ProgramFiles").map(PathBuf::from);
+        assert_eq!(roots.first(), first.as_ref());
+        let unique: HashSet<&PathBuf> = roots.iter().collect();
+        assert_eq!(unique.len(), roots.len(), "{roots:?}");
     }
 }

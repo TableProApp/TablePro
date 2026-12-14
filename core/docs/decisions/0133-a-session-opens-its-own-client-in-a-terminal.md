@@ -1,0 +1,73 @@
+# 0133: A session opens its own client in a terminal
+
+- **Status**: Accepted; amends 0131 and 0132
+- **Date**: 2026-12-14
+
+## Context
+
+In [0132](0132-the-core-s-terminal-runs-on-libghostty-vt-built-from-source.md), `open_terminal` takes a client's target, route and secret from the app. The Windows app's sessions live in the core, which reads their secrets from Credential Manager, so the app has no secret to pass. The macOS app's sessions are Swift's, and it holds its own.
+
+The macOS, Linux and Windows terminal views each asked the core for the same calls: clear the terminal, the link under the pointer, the screen's text for a screen reader with offsets in the toolkit's unit, and a client planned from an open session.
+
+## Decision
+
+- **A session plans its own client.**
+  - `tablepro_session::Session::client_request` returns the request of the session's latest connection, which a reconnect replaces, with the stored secret read unattended, as `open_in_database` reads it: never a prompt. With no secret stored it returns the request as it is, with the secret in use. A file's request is returned without a read.
+  - With nothing stored and nothing in use, the session logged in without a password. Its client gets none: no credential file, and no flag that would make it ask. psql still asks if the server wants one; the MySQL-family clients and `redis-cli` do not.
+  - A Redis login that names a user and has no password gets an empty `REDISCLI_AUTH`, so `redis-cli` sends `AUTH <user> ""`, as the driver logs in a `nopass` user. With no user it sends no AUTH. The Redis planner trims the user, as the driver does, for a target from a request and one the app built alike, so a name of blanks is no user.
+  - `cli::target_from_request(driver_id, CliSource)` maps the request's endpoint, login, database, TLS and channel binding to a `CliTarget`, with the route Direct, or SshTunnel when SSH is in front. SQLite takes the file's path. A Redis database number the driver refuses maps to no target, not to database 0. A MySQL-family socket with `localhost` as its TLS name maps to no name, since the driver checks a socket's server as `localhost` when none is given. `CliSource` holds `tablepro-core` types, so `tablepro-terminal` does not depend on `tablepro-session`.
+  - `cli::prepare` is the client half of the FFI's `config`: the route check, the checked program, the MySQL-family flavour from `--version`, a credential folder and `plan_cli`. `open_terminal` goes through it too, and keeps its secret field for the macOS app. Its target carries no channel binding.
+- **What the client inherits.** An inherited variable never fills in what the plan leaves unset.
+  - When the connection requires channel binding, as its driver does, psql gets `channel_binding=require` in the connection string its `--dbname` holds: `dbname='<name>' channel_binding=require`, or the option alone with no database. An inherited `PGCHANNELBINDING` is always removed.
+  - psql loses `PGUSER` when the login has no user and `PGDATABASE` when the connection names no database. libpq then opens the database named after the user, as the driver does.
+  - A MySQL-family client on a socket gets no `--host`, so it loses `MYSQL_HOST` and `MARIADB_HOST`. MariaDB's client would dial that host over TCP with the password.
+  - The app's own removals apply last, so `SessionConfig::apply_cli` drops those that name a variable the plan sets, for `open_terminal` and `open_cli_terminal` alike.
+- **Through the FFI.**
+  - `DatabaseSession.terminal_client()` gives the engine, the names to pass `locate_tool` with their family, the route, and `terminal_cli_gate` at the session's Safe Mode level now. It is None for an engine with no client, and reads no secret. MySQL's driver serves both servers, so a server that names itself MariaDB lists `mariadb` before `mysql`. A client whose plan would refuse the session's TLS mode comes after one that keeps it, so Prefer, which MariaDB's client refuses, lists `mysql` first.
+  - `DatabaseSession.open_cli_terminal(open, listener)` refuses a closed session with `ffi.session_closed`, Read-Only with `terminal.read_only_connection`, an unanswered Confirm with `terminal.not_confirmed` and an SSH route with `cli.route_unsupported`, all before the keyring is read. It then runs `client_request`, `target_from_request` and `prepare`. The secret never crosses the FFI.
+  - Just before the client starts, the launch checks again: a closed session refuses with `ffi.session_closed`, and the gate at the session's level then refuses with the same codes as before, as an import checks before it writes. A close after that does not stop the client: it runs on its own connection, as a client the user opened by hand would. A client that started is never reported as a failure.
+  - A verifying TLS mode gets one PEM bundle of what the core's own connection trusts: the platform's store, plus the connection's CA file when there is one (`ca_bundle_pem`). It is written into a private folder of its own under the credential root, and the client reads it in place of the CA file alone, so psql, the MySQL-family clients and `redis-cli` trust exactly what the core does. The session removes that folder with the client's credentials when the client exits, through `SessionConfig::hold_until_exit`. An empty bundle leaves `plan_cli` to refuse with `cli.trust_roots_missing`.
+- **Clear.** `Session::clear` erases the scrollback and every row but the cursor's, which moves to the top. The program is sent nothing, and a Redraw follows. Once `Exited` is queued it does nothing, since no Redraw may follow `Exited`. The clear queues its Redraw under the terminal lock, and `Exited` is queued under it too, so the clear and its Redraw come before `Exited` or not at all.
+  - The alternate screen belongs to its program, so a clear there does nothing. This is checked first, even inside an escape sequence: that sequence could be the program leaving the alternate screen.
+  - A clear asked while the output stopped inside an escape sequence waits for the sequence to end, or for the output to end, and is then decided again.
+  - The rows move as written only with no origin mode, no left and right margins, no pending wrap, and a scrolling region over the whole screen. Otherwise only the scrollback goes, and the screen and the cursor stay (`Clear::ScrollbackOnly`).
+  - The rows above and below the cursor's go through DL. libghostty-vt 1.1.0's ED keeps text the program protected with SPA and EPA, and DL does not, so a region that stops above the bottom row keeps the screen too.
+  - libghostty-vt 1.1.0 has no getter for the scrolling region, so the clear reads the DECSTBM its formatter writes for one cell.
+  - The bundled ConPTY host keeps its own copy of the screen, so the Windows view PR decides how a clear reaches it, and tests that on a real host.
+- **Text for screen readers.** `a11y::TextModel` holds a frame's text as lines, and each view builds it from the frame it shows:
+  - Each line's start in Unicode scalars and in UTF-16 units. A wide character is one character over two cells, and a combining mark joins its base.
+  - Cell to offset and offset to cell, the caret, the selection, and cell rects in cells. With a wrap pending, which the frame's cursor carries and the C ABI passes as `TP_TERM_CURSOR_PENDING_WRAP`, the caret is past the last cell the program filled, and a blank typed there stays in the text. A selection ends past its last character, so one that ends on a wide character's first cell holds it, as the terminal's does. An offset inside a character, such as between a surrogate pair's halves, counts as the character's start, in slices and rects alike.
+  - Concealed text (SGR 8) reads as blanks, since the screen hides it.
+  - `diff(old, new)` as one edit in both units. A row's trailing blanks are left out, except those before the caret, so a typed key is one insert.
+  - Linux reads scalars for AT-SPI. macOS and Windows read UTF-16 for AppKit and UI Automation. `TextModel::from_text` gives the scrollback and screen as lines, with no cells.
+- **Finding a client on Windows.** `locate` searches the installers' folders after PATH, each only for its own family and newest version first: `PostgreSQL\<n>\bin`, then `MySQL\MySQL Server <n>\bin` before `MariaDB <n>\bin`, under `ProgramFiles` and `ProgramW6432`. This adds a tier to 0131's.
+
+## Rationale
+
+- The core holds the Windows app's sessions and their secrets, so it is the one place that can plan their clients without handing a secret to C#.
+- Unattended, as a sibling session opens: opening a terminal must not raise a prompt the user did not ask for. A session with no secret logged in without one, so its client needs none.
+- A variable the user exported for another server must not fill in a login, a database or a host this connection does not have.
+- In any other screen state the clear's sequence would erase or move rows the program still shows, or drop a pending wrap, so there it keeps the screen.
+- The gate and the route come before the keyring, so a refusal reads nothing.
+- Offsets in each toolkit's unit spare each app its own conversion.
+- The roots and the credentials serve the same client, so they go when it exits, not when the app closes its terminal.
+- The client checks the server as the core does, so it accepts the servers the core accepts and no others.
+- A client holds its own connection, so a close that comes once it started leaves it running, as closing the app's session would leave a client opened by hand.
+- A roots file another account could replace would vouch for any server.
+- The EDB installer leaves `psql` off PATH.
+
+## Consequences
+
+- The Windows bindings gain `DatabaseSession.terminal_client`, `open_cli_terminal` and `TerminalSession.clear`.
+- A request carries no SOCKS, Cloud SQL or Cloudflare relay, so such a connection reads as Direct to `terminal_client`. The app that holds the saved connection refuses it through `terminal_cli_route`. A tunnel command never opens a session ([0126](0126-a-team-connection-carries-its-kubectl-or-aws-ssm-tunnel-preset-each-member-approved.md)), and nor does a file on an SSH host.
+- A secret typed at connect and kept by the session counts as the one in use, so its client gets it.
+- A clear under a scrolling region, origin mode, left and right margins or a pending wrap leaves the screen as it was.
+- psql from PostgreSQL 12 or before refuses a connection that requires channel binding with `invalid connection option`, where it would ignore `PGCHANNELBINDING` and log in without it.
+
+## Alternatives considered
+
+- **The app passes the secret through `open_terminal`.** The Windows app holds none, and reading Credential Manager in C# would repeat the core's lookup and put the secret on the managed heap.
+- **An attended refresh.** The core would prompt when the user only opened a terminal.
+- **`target_from_request(&ConnectRequest)`.** `tablepro-terminal` would depend on `tablepro-session`, pulling sqlx, rustls and the SSH crates into the terminal and changing the crate graph.
+- **Links and the text model read from the session.** A lookup on the live terminal can read content the view does not show yet, so both are read from the frame the view shows, and the view PRs wire them.
+- **The roots in the client's own credential folder.** `prepare` makes that folder and plans in one step, so its path is not known before the plan names the file.

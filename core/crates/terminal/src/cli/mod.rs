@@ -15,9 +15,12 @@ use zeroize::Zeroizing;
 
 mod mysql;
 mod postgres;
+mod prepare;
 mod probe;
 mod redis;
 
+pub use mysql::flavour_keeps_tls_mode;
+pub use prepare::{CliLaunch, CliOpen, CliPrepareError, CliSource, prepare, target_from_request};
 pub use probe::{classify_flavour, detect_flavour};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -48,6 +51,8 @@ pub struct CliTls {
     pub client_cert: Option<PathBuf>,
     pub client_key: Option<PathBuf>,
     pub server_name: Option<String>,
+    // Refuse a login the server does not bind to the TLS session, as the connection's driver does.
+    pub channel_binding: bool,
 }
 
 impl CliTls {
@@ -58,6 +63,7 @@ impl CliTls {
             client_cert: None,
             client_key: None,
             server_name: None,
+            channel_binding: false,
         }
     }
 }
@@ -73,6 +79,7 @@ impl From<&TlsConfig> for CliTls {
                 .map(|identity| identity.certificate.clone()),
             client_key: config.client_identity.as_ref().map(|identity| identity.key.clone()),
             server_name: config.server_name.clone(),
+            channel_binding: false,
         }
     }
 }

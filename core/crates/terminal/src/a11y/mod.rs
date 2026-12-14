@@ -4,8 +4,11 @@
 
 #[cfg(test)]
 mod tests;
+mod text;
 
 use std::collections::{HashMap, VecDeque};
+
+pub use text::{CellRect, TextEdit, TextModel, TextOffset, TextUnit};
 
 use crate::vt::Frame;
 

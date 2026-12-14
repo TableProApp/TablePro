@@ -13,9 +13,11 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
         "-p".into(),
         target.port.to_string().into(),
     ];
-    if !target.user.is_empty() {
+    // The driver trims the name before it decides whether one is named, whichever way the target came.
+    let user = target.user.trim();
+    if !user.is_empty() {
         args.push("--user".into());
-        args.push(target.user.as_str().into());
+        args.push(user.into());
     }
     if let Some(database) = target.redis_database {
         args.push("-n".into());
@@ -24,8 +26,14 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     args.extend(tls_args(inputs)?);
 
     // redis-cli reads REDISCLI_AUTH when no password is on its command line, so one the user exported for another
-    // server would go to this one.
-    let (env, env_remove) = match inputs.secret {
+    // server would go to this one. It sends AUTH only with a password, even an empty one, so a named user without
+    // one gets `AUTH <user> ""`, as the driver logs in a `nopass` user.
+    let auth = match (inputs.secret, user.is_empty()) {
+        (Some(secret), _) => Some(secret),
+        (None, false) => Some(""),
+        (None, true) => None,
+    };
+    let (env, env_remove) = match auth {
         Some(secret) => (
             vec![CliEnvVar {
                 name: "REDISCLI_AUTH",
