@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use tablepro_core::TlsMode;
 use zeroize::Zeroizing;
 
@@ -78,10 +76,10 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     env.push(plain("PGPASSFILE", inputs.credential_path(PGPASS)));
     let mut files = Vec::new();
     if let Some(secret) = inputs.secret {
-        let mut line = pgpass_line(pgpass_host(host), target.port, &target.user, secret)?;
+        let mut lines = pgpass_lines(&pgpass_hosts(host), target.port, &target.user, secret)?;
         files.push(CredentialFile {
             name: PGPASS,
-            contents: Zeroizing::new(std::mem::take(&mut *line).into_bytes()),
+            contents: Zeroizing::new(std::mem::take(&mut *lines).into_bytes()),
         });
     }
 
@@ -131,11 +129,16 @@ fn ssl_mode(mode: TlsMode) -> Result<&'static str, CliRefusal> {
     }
 }
 
-// libpq matches a socket directory's connection to a `localhost` line, never to the directory itself.
-fn pgpass_host(host: &str) -> &str {
-    match host.starts_with('/') || host.starts_with('\\') || Path::new(host).is_absolute() {
-        true => "localhost",
-        false => host,
+// libpq looks a socket folder up as `localhost` only when it is the one its build defaults to, `/tmp` upstream and
+// `/var/run/postgresql` or `/run/postgresql` as distributions build it, and by its own path otherwise (fe-connect.c,
+// passwordFromFile). The client's build is not known, so such a folder gets both lines; any other host gets only its
+// own, so a `\connect` to another server finds no password.
+const DEFAULT_SOCKET_FOLDERS: &[&str] = &["/tmp", "/var/run/postgresql", "/run/postgresql"];
+
+fn pgpass_hosts(host: &str) -> Vec<&str> {
+    match DEFAULT_SOCKET_FOLDERS.contains(&host) {
+        true => vec!["localhost", host],
+        false => vec![host],
     }
 }
 
@@ -169,35 +172,44 @@ fn dbname(database: &str, channel_binding: bool) -> Option<String> {
     (!conninfo.is_empty()).then_some(conninfo)
 }
 
-// One line, `host:port:*:user:password`, with `\` and `:` escaped (postgresql.org, libpq-pgpass). The database is any,
-// and the host is exact, so a `\connect` to another server finds no password.
-pub(super) fn pgpass_line(host: &str, port: u16, user: &str, password: &str) -> Result<Zeroizing<String>, CliRefusal> {
-    for (field, text) in [
-        (CliField::Host, host),
-        (CliField::User, user),
-        (CliField::Password, password),
-    ] {
+// One line per host, `host:port:*:user:password`, with `\` and `:` escaped (postgresql.org, libpq-pgpass). The
+// database is any, and each host is exact, so a `\connect` to another server finds no password.
+pub(super) fn pgpass_lines(
+    hosts: &[&str],
+    port: u16,
+    user: &str,
+    password: &str,
+) -> Result<Zeroizing<String>, CliRefusal> {
+    let fields = hosts
+        .iter()
+        .map(|host| (CliField::Host, *host))
+        .chain([(CliField::User, user), (CliField::Password, password)]);
+    for (field, text) in fields {
         if text.contains(['\0', '\r', '\n']) {
             return Err(CliRefusal::ControlCharacter { field });
         }
     }
     let user = if user.is_empty() { "*" } else { user };
     // Room for every character escaped, so the buffer never moves and leaves a copy of the password behind.
-    let mut line = Zeroizing::new(String::with_capacity(
-        2 * (host.len() + user.len() + password.len()) + 16,
-    ));
-    push_escaped(&mut line, host);
-    line.push(':');
-    line.push_str(&port.to_string());
-    line.push_str(":*:");
-    match user {
-        "*" => line.push('*'),
-        user => push_escaped(&mut line, user),
+    let room = hosts
+        .iter()
+        .map(|host| 2 * (host.len() + user.len() + password.len()) + 16)
+        .sum();
+    let mut lines = Zeroizing::new(String::with_capacity(room));
+    for host in hosts {
+        push_escaped(&mut lines, host);
+        lines.push(':');
+        lines.push_str(&port.to_string());
+        lines.push_str(":*:");
+        match user {
+            "*" => lines.push('*'),
+            user => push_escaped(&mut lines, user),
+        }
+        lines.push(':');
+        push_escaped(&mut lines, password);
+        lines.push('\n');
     }
-    line.push(':');
-    push_escaped(&mut line, password);
-    line.push('\n');
-    Ok(line)
+    Ok(lines)
 }
 
 fn push_escaped(line: &mut String, field: &str) {

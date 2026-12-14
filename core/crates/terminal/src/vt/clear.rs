@@ -2,9 +2,9 @@ use std::fmt::Write;
 
 use ghostty_vt_sys::{
     GHOSTTY_FORMATTER_EXTRA_SCROLLING_REGION, GHOSTTY_FORMATTER_EXTRAS_NONE, GHOSTTY_FORMATTER_FORMAT_VT,
-    GHOSTTY_NO_VALUE, GHOSTTY_SUCCESS, GHOSTTY_TERMINAL_BOUNDARY_GROUND, GHOSTTY_TERMINAL_DATA_CURSOR_PENDING_WRAP,
-    GHOSTTY_TERMINAL_DATA_CURSOR_X, GHOSTTY_TERMINAL_DATA_CURSOR_Y, GHOSTTY_TERMINAL_DATA_VT_GROUND, GhosttySelection,
-    GhosttyTerminalWriteStop, ghostty_terminal_vt_write_until, sized_init,
+    GHOSTTY_NO_VALUE, GHOSTTY_SUCCESS, GHOSTTY_TERMINAL_BOUNDARY_GROUND, GHOSTTY_TERMINAL_DATA_CURSOR_X,
+    GHOSTTY_TERMINAL_DATA_CURSOR_Y, GHOSTTY_TERMINAL_DATA_VT_GROUND, GhosttySelection, GhosttyTerminalWriteStop,
+    ghostty_terminal_vt_write_until, sized_init,
 };
 
 use super::{CellPoint, Mode, ScrollTarget, Terminal};
@@ -69,11 +69,9 @@ impl Terminal {
     // CUP counts from the screen's corner, and DL reaches every row, only with no origin mode, no left and right
     // margins, and a scrolling region over the whole screen: rows below a shorter one only ED reaches, and it keeps
     // protected text. The last CUP would also drop a pending wrap, so the next character would overwrite the row's
-    // last cell.
+    // last cell; with autowrap off it overwrites that cell either way.
     fn moves_rows_as_written(&mut self) -> bool {
-        // SAFETY: CURSOR_PENDING_WRAP writes a bool.
-        let pending_wrap = unsafe { self.get_or(GHOSTTY_TERMINAL_DATA_CURSOR_PENDING_WRAP, true) };
-        if pending_wrap || self.mode(Mode::Origin) || self.mode(Mode::LeftRightMargins) {
+        if self.pending_wrap_or(true) || self.mode(Mode::Origin) || self.mode(Mode::LeftRightMargins) {
             return false;
         }
         let (_, rows) = self.size();

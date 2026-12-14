@@ -234,20 +234,6 @@ fn the_selection_is_one_range_from_its_first_cell_to_past_its_last() {
 }
 
 #[test]
-fn any_text_has_lines_and_offsets_but_no_cells_or_caret() {
-    let model = TextModel::from_text("one\ntwo😀");
-
-    assert_eq!(model.line_count(), 2);
-    assert_eq!(model.line_start(1), Some(at(4, 4)));
-    assert_eq!(model.len(), at(8, 9));
-    assert_eq!(model.cell_offset(cell(0, 0)), None);
-    assert_eq!(model.cell_at(0, TextUnit::Scalar), None);
-    assert_eq!(model.caret(), None);
-    assert_eq!(model.selection(), None);
-    assert_eq!(TextModel::from_text("").line_count(), 1);
-}
-
-#[test]
 fn an_offset_between_a_surrogate_pair_s_halves_counts_as_the_character_s_start_everywhere() {
     let mut screen = Screen::new(20, 4);
     let model = screen.write("a😀b");
@@ -284,8 +270,12 @@ fn a_selection_of_a_wide_character_s_first_cell_holds_the_character_as_the_termi
 fn a_default_model_is_the_model_of_no_text() {
     let model = TextModel::default();
 
-    assert_eq!(model, TextModel::from_text(""));
+    assert!(model.is_empty());
+    assert_eq!(model.text(), "");
     assert_eq!(model.line_count(), 1);
+    assert_eq!(model.line_end(0), Some(at(0, 0)));
+    assert_eq!(model.caret(), None);
+    assert_eq!(model.cell_offset(cell(0, 0)), None);
     assert_eq!(model.line_start(0), Some(at(0, 0)));
     assert_eq!(model.offset(0, TextUnit::Utf16), Some(at(0, 0)));
     assert_eq!(model.slice(0, 0, TextUnit::Scalar), Some(""));
@@ -313,6 +303,17 @@ fn with_a_wrap_pending_the_caret_is_past_the_last_cell_the_program_filled() {
 
     assert_eq!(model.text(), "abcd");
     assert_eq!(model.caret(), Some(at(4, 4)));
+}
+
+// With autowrap off the next character overwrites the last cell, so the caret stays on it.
+#[test]
+fn with_autowrap_off_the_caret_stays_on_the_last_cell_the_next_character_overwrites() {
+    let mut screen = Screen::new(4, 3);
+
+    let model = screen.write("\x1b[?7labcd");
+
+    assert_eq!(model.text(), "abcd");
+    assert_eq!(model.caret(), Some(at(3, 3)));
 }
 
 #[test]

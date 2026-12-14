@@ -198,6 +198,19 @@ fn a_clear_with_a_wrap_pending_at_the_right_margin_keeps_the_row_and_the_wrap() 
     assert_eq!(lines[lines.len() - 2..], ["abcdefghijklmnopqrst", "x"]);
 }
 
+// With autowrap off the next character overwrites the last cell whether or not the clear moved the cursor.
+#[test]
+fn a_clear_with_autowrap_off_at_the_right_margin_clears_the_screen() {
+    let mut terminal = terminal(20, 5);
+    with_history(&mut terminal);
+    terminal.write(b"\x1b[?7labcdefghijklmnopqrst");
+
+    assert_eq!(terminal.clear(), Clear::Done);
+
+    terminal.write(b"x");
+    assert_eq!(viewport_lines(&mut terminal), ["abcdefghijklmnopqrsx"]);
+}
+
 // Only ED reaches the rows below a region that stops short, and it keeps text protected with SPA and EPA.
 #[test]
 fn a_clear_under_a_scrolling_region_that_stops_above_the_bottom_row_drops_only_the_scrollback() {

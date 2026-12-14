@@ -7,7 +7,7 @@ use tablepro_process::ProgramError;
 use crate::credentials::CredentialError;
 
 use super::mysql::option_file;
-use super::postgres::pgpass_line;
+use super::postgres::pgpass_lines;
 use super::*;
 
 const PASSWORD: &str = "s3cr:et\\pw";
@@ -83,14 +83,14 @@ fn file_text(plan: &CliPlan, name: &str) -> String {
 
 #[test]
 fn a_pgpass_line_escapes_backslash_and_colon_in_every_field() {
-    let line = pgpass_line("db:1", 5432, "app\\x", "pa:ss\\word").unwrap();
+    let line = pgpass_lines(&["db:1"], 5432, "app\\x", "pa:ss\\word").unwrap();
 
     assert_eq!(line.as_str(), "db\\:1:5432:*:app\\\\x:pa\\:ss\\\\word\n");
 }
 
 #[test]
 fn a_pgpass_line_without_a_user_matches_any() {
-    let line = pgpass_line("db", 5432, "", "pw").unwrap();
+    let line = pgpass_lines(&["db"], 5432, "", "pw").unwrap();
 
     assert_eq!(line.as_str(), "db:5432:*:*:pw\n");
 }
@@ -99,15 +99,15 @@ fn a_pgpass_line_without_a_user_matches_any() {
 fn a_pgpass_line_refuses_a_line_break_or_nul_and_names_the_field() {
     for bad in ["a\rb", "a\nb", "a\0b"] {
         assert_eq!(
-            pgpass_line(bad, 5432, "app", "pw").unwrap_err(),
+            pgpass_lines(&[bad], 5432, "app", "pw").unwrap_err(),
             CliRefusal::ControlCharacter { field: CliField::Host }
         );
         assert_eq!(
-            pgpass_line("db", 5432, bad, "pw").unwrap_err(),
+            pgpass_lines(&["db"], 5432, bad, "pw").unwrap_err(),
             CliRefusal::ControlCharacter { field: CliField::User }
         );
         assert_eq!(
-            pgpass_line("db", 5432, "app", bad).unwrap_err(),
+            pgpass_lines(&["db"], 5432, "app", bad).unwrap_err(),
             CliRefusal::ControlCharacter {
                 field: CliField::Password
             }
@@ -391,13 +391,33 @@ fn a_database_name_libpq_would_expand_stays_a_name() {
 }
 
 #[test]
-fn a_socket_directory_matches_the_localhost_pgpass_line() {
+fn a_socket_folder_a_build_defaults_to_gets_a_localhost_line_and_its_own() {
     let mut connection = target(CliEngine::Postgres, TlsMode::Disable);
     connection.host = "/var/run/postgresql".into();
 
     let plan = plan_with(&connection, Some("pw"), CliFlavour::Unidentified, None);
 
-    assert_eq!(file_text(&plan, "pgpass"), "localhost:5432:*:app:pw\n");
+    assert_eq!(
+        file_text(&plan, "pgpass"),
+        "localhost:5432:*:app:pw\n/var/run/postgresql:5432:*:app:pw\n"
+    );
+}
+
+// libpq compares the folder with its default byte for byte, so `/tmp/` is looked up as itself.
+#[test]
+fn any_other_socket_folder_gets_only_its_own_line_escaped() {
+    let socket = |host: &str| {
+        let mut connection = target(CliEngine::Postgres, TlsMode::Disable);
+        connection.host = host.into();
+        file_text(
+            &plan_with(&connection, Some("pw"), CliFlavour::Unidentified, None),
+            "pgpass",
+        )
+    };
+
+    assert_eq!(socket("/srv/pg:sock\\1"), "/srv/pg\\:sock\\\\1:5432:*:app:pw\n");
+    assert_eq!(socket("/tmp/"), "/tmp/:5432:*:app:pw\n");
+    assert_eq!(socket("db.example.com"), "db.example.com:5432:*:app:pw\n");
 }
 
 #[test]

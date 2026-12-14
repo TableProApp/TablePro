@@ -81,17 +81,25 @@ pub struct TextModel {
     text: String,
     lines: Vec<Line>,
     clusters: Vec<Cluster>,
-    // 0 for a model of plain text, which has no cells.
+    // 0 for the default model, which has no cells.
     cols: u16,
     rows: u16,
     caret: Option<TextOffset>,
     selection: Option<(TextOffset, TextOffset)>,
 }
 
-// One empty line, as `from_text("")` gives, so line 0 and offset 0 exist.
+// One empty line, so line 0 and offset 0 exist.
 impl Default for TextModel {
     fn default() -> Self {
-        Self::from_text("")
+        Self {
+            lines: vec![Line {
+                start: TextOffset::default(),
+                end: TextOffset::default(),
+                bytes: (0, 0),
+                clusters: (0, 0),
+            }],
+            ..Self::empty()
+        }
     }
 }
 
@@ -152,34 +160,6 @@ impl TextModel {
             }),
         });
         model.selection = model.frame_selection(frame);
-        model
-    }
-
-    pub fn from_text(text: &str) -> Self {
-        let mut model = Self {
-            text: text.to_owned(),
-            ..Self::empty()
-        };
-        let mut offset = TextOffset::default();
-        let mut byte = 0;
-        for (index, line) in text.split('\n').enumerate() {
-            if index > 0 {
-                offset = offset.after('\n');
-                byte += 1;
-            }
-            let start = offset;
-            offset = TextOffset {
-                scalars: offset.scalars + line.chars().count(),
-                utf16: offset.utf16 + line.encode_utf16().count(),
-            };
-            model.lines.push(Line {
-                start,
-                end: offset,
-                bytes: (byte, byte + line.len()),
-                clusters: (0, 0),
-            });
-            byte += line.len();
-        }
         model
     }
 

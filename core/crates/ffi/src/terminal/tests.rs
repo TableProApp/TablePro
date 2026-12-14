@@ -1051,6 +1051,44 @@ async fn a_cancel_during_the_probe_outranks_the_refusal_the_probe_leads_to() {
     assert!(!client.spawned.exists());
 }
 
+// libpq looks a socket folder no build defaults to up by its own path, so the password file names that path and no
+// `localhost` line another server could match.
+#[tokio::test]
+async fn a_session_on_a_socket_folder_of_its_own_gives_its_client_a_password_line_for_that_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    let tool = folder.path().join("psql");
+    std::fs::write(
+        &tool,
+        "#!/bin/sh\nprintf 'tp-args %s\\n' \"$*\"\nsed 's/^/tp-pass /' \"$PGPASSFILE\"\nsleep 0.2\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let root = folder.path().join("credentials");
+    let mut request = FakeConnector::network_request("/srv/tp-sockets", 5432).unwrap();
+    request.metadata.driver_id = "postgres".into();
+    let (session, _) = database(request, SafeModeLevel::Silent);
+    let (wake, wakes) = listener();
+
+    let opened = session
+        .open_cli_terminal(
+            sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false),
+            wake,
+            None,
+        )
+        .await
+        .unwrap();
+    until_exit(&opened, &wakes);
+    let shown = opened.text(TerminalTextRange::Viewport).await.unwrap();
+    let passwords: Vec<&str> = shown
+        .lines()
+        .map(str::trim_end)
+        .filter(|line| line.starts_with("tp-pass "))
+        .collect();
+
+    assert!(shown.contains("--host=/srv/tp-sockets"), "{shown:?}");
+    assert_eq!(passwords, ["tp-pass /srv/tp-sockets:5432:*:app:secret"]);
+}
+
 // A stand-in psql that shows what it was given: its argv and the password file the plan names.
 #[tokio::test]
 async fn a_direct_session_s_client_reads_the_stored_secret_from_its_password_file_and_never_from_argv() {
