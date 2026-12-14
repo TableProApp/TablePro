@@ -29,8 +29,8 @@ final class TerminalSessions {
     // Opens still running: a tab close, a disconnect or the module going off withdraws them and cancels their open,
     // and a result that arrives after is closed at once.
     private var launches: [UUID: PendingLaunch] = [:]
-    // Withdrawn opens whose task has not finished: the core can still return a client it started, which goes to
-    // discard, so a quit waits for these too.
+    // Withdrawn launches whose core open was under way: the core can still return a client it started, which goes to
+    // discard, so a quit waits for these too. One still at its Safe Mode question has no open to wait for.
     private var withdrawn: Set<UUID> = []
     private var statusChanges: AnyCancellable?
     private let events: AppEvents
@@ -85,7 +85,9 @@ final class TerminalSessions {
     private func withdraw(where matches: (PendingLaunch) -> Bool) {
         for (ticket, launch) in launches where matches(launch) {
             launches.removeValue(forKey: ticket)
-            withdrawn.insert(ticket)
+            if !launch.tokens.isEmpty {
+                withdrawn.insert(ticket)
+            }
             for token in launch.tokens {
                 token.cancel()
             }

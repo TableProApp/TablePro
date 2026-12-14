@@ -107,11 +107,14 @@ extension TerminalSurfaceView {
         guard let location = selectionDragLocation else { return }
         let cell = cell(at: location)
         let end = TerminalCellPoint(x: UInt16(clamping: cell.x), y: UInt32(clamping: cell.y))
-        let extended = try? session.core.extendSelection(to: end, rectangle: NSEvent.modifierFlags.contains(.option))
-        if extended != true {
-            // The core cleared the selection, and mouseUp no longer sees a drag to report.
-            endSelectionDrag()
-            selectionChangePending = true
+        do {
+            if try !session.core.extendSelection(to: end, rectangle: NSEvent.modifierFlags.contains(.option)) {
+                // The core cleared the selection, and mouseUp no longer sees a drag to report.
+                endSelectionDrag()
+                selectionChangePending = true
+            }
+        } catch {
+            // A cell a resize took before the frame showed it; the drag goes on from the next event.
         }
         requestFrame()
     }

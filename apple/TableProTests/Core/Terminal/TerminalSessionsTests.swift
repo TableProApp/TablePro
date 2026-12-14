@@ -138,7 +138,7 @@ struct TerminalSessionsTests {
             appearance: NSApp.effectiveAppearance
         )
         let sessions = TerminalSessions(events: AppEvents())
-        guard let ticket = sessions.beginLaunch() else {
+        guard let ticket = sessions.beginLaunch(), sessions.cancelToken(for: ticket) != nil else {
             Issue.record("a launch was refused")
             return
         }
@@ -160,6 +160,20 @@ struct TerminalSessionsTests {
         #expect(pid > 0)
         #expect(kill(pid, 0) != 0, "the discarded client has gone when the quit returns")
         #expect((finished.at ?? handedBack) >= handedBack)
+    }
+
+    @Test("A quit waits for no launch still at its Safe Mode question, which has no core open to return")
+    func quitSkipsALaunchBeforeItsOpen() async {
+        let sessions = TerminalSessions(events: AppEvents())
+        guard sessions.beginLaunch() != nil else {
+            Issue.record("a launch was refused")
+            return
+        }
+        let started = ContinuousClock.now
+
+        await sessions.endAllAndWait(limit: .seconds(5))
+
+        #expect(ContinuousClock.now - started < .seconds(2))
     }
 
     @Test("Ending a session breaks what its callbacks hold, so a closed terminal frees its core")
