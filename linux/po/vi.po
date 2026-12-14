@@ -14930,3 +14930,7 @@ msgstr "Một tab có thể chạy shell của bạn, hoặc mở một kết n�
 msgid "{count} match"
 msgid_plural "{count} matches"
 msgstr[0] "{count} kết quả"
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "The database file is inside the sandbox, where {client} on your computer cannot open it. Open a file in your home folder or on a mounted drive."
+msgstr "Tệp cơ sở dữ liệu nằm trong sandbox, nơi {client} trên máy tính của bạn không mở được. Hãy mở một tệp trong thư mục home hoặc trên một ổ đĩa đã gắn."

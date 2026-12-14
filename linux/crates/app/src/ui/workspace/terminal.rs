@@ -26,6 +26,7 @@ pub(crate) enum TerminalInput {
     },
     Prepared {
         tab: Uuid,
+        launch: u64,
         client: &'static str,
         prepared: Result<Box<SessionConfig>, OpenRefusal>,
     },
@@ -54,8 +55,16 @@ impl WorkspaceModel {
     pub(super) fn on_terminal_input(&mut self, input: TerminalInput) {
         match input {
             TerminalInput::Open(open) => self.open_terminal(open),
-            TerminalInput::Confirmed { checked, into } => self.launch_client(checked, into),
-            TerminalInput::Prepared { tab, client, prepared } => self.on_prepared(tab, client, prepared),
+            TerminalInput::Confirmed { mut checked, into } => {
+                checked.confirmed = true;
+                self.launch_client(checked, into);
+            }
+            TerminalInput::Prepared {
+                tab,
+                launch,
+                client,
+                prepared,
+            } => self.on_prepared(tab, launch, client, prepared),
             TerminalInput::Title { tab, title } => {
                 if let Some(WorkspaceTab::Terminal(slot)) = self.workspace_tabs.borrow_mut().get_mut(&tab) {
                     slot.title = title;
@@ -109,6 +118,9 @@ impl WorkspaceModel {
         let Some(slot) = self.terminal_slot(id) else {
             return;
         };
+        if slot.tab.is_busy() {
+            return;
+        }
         if tablepro_process::flatpak::is_flatpak() && !tablepro_process::flatpak::host_access() {
             slot.tab.show_state(TerminalState::NoHostAccess);
             return;
@@ -121,10 +133,14 @@ impl WorkspaceModel {
         });
     }
 
+    // A Reopen pressed again while the last one prepares or starts does nothing.
     fn reopen_terminal(&mut self, id: Uuid) {
         let Some(slot) = self.terminal_slot(id) else {
             return;
         };
+        if slot.tab.is_busy() {
+            return;
+        }
         match slot.open {
             TerminalOpen::Shell => self.start_shell(id),
             TerminalOpen::Client { name } => self.open_client(name.as_deref(), Some(id)),
@@ -175,13 +191,17 @@ impl WorkspaceModel {
         let id = match into {
             Some(id) => id,
             None => match self.new_terminal_tab(TerminalOpen::Client {
-                name: Some(client.to_owned()),
+                name: checked.requested.clone(),
             }) {
                 Some(id) => id,
                 None => return,
             },
         };
         let Some(slot) = self.terminal_slot(id) else {
+            return;
+        };
+        // The newest open of a tab wins; one that finishes after it lets its plan go.
+        let Some(launch) = slot.tab.begin_preparing() else {
             return;
         };
         let input = self.input.clone();
@@ -196,16 +216,26 @@ impl WorkspaceModel {
                 .map(Box::new);
             input.deliver(WorkspaceInput::Terminal(TerminalInput::Prepared {
                 tab: id,
+                launch,
                 client,
                 prepared,
             }));
         });
     }
 
-    fn on_prepared(&self, id: Uuid, client: &'static str, prepared: Result<Box<SessionConfig>, OpenRefusal>) {
+    fn on_prepared(
+        &self,
+        id: Uuid,
+        launch: u64,
+        client: &'static str,
+        prepared: Result<Box<SessionConfig>, OpenRefusal>,
+    ) {
         let Some(slot) = self.terminal_slot(id) else {
             return;
         };
+        if !slot.tab.finish_preparing(launch) {
+            return;
+        }
         let config = match prepared {
             Ok(config) => config,
             Err(refusal) => {
@@ -218,10 +248,30 @@ impl WorkspaceModel {
                 return;
             }
         };
+        // Until the program sets a title, the tab names the client it found.
+        if let tablepro_terminal::SessionCommand::Program { program, .. } = &config.command
+            && let Some(name) = program.path().file_name().and_then(std::ffi::OsStr::to_str)
+        {
+            if let Some(WorkspaceTab::Terminal(slot)) = self.workspace_tabs.borrow_mut().get_mut(&id)
+                && slot.title.is_empty()
+            {
+                slot.title = name.to_owned();
+            }
+            self.retitle_tab(id);
+        }
         let shown = slot.tab.clone();
+        let session = self.context.active.get();
         slot.tab.start(*config, move |started| {
             if let Err(error) = started {
                 shown.show_state(failed_state(&error, Some(client)));
+                return;
+            }
+            // The connection may have gone between the last check and the attach, with no health change left to
+            // end the client.
+            let gone = |health: &SessionHealth| matches!(health, SessionHealth::Offline | SessionHealth::Failed { .. });
+            if session.is_some_and(|session| gone(&session.health().borrow())) {
+                shown.end_session();
+                shown.show_state(TerminalState::ConnectionLost);
             }
         });
     }

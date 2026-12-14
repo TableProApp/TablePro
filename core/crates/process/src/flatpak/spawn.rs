@@ -61,6 +61,7 @@ pub(crate) fn start(command: PtyCommand, slave: &impl AsFd, wake: Wake) -> Resul
     let reported = Arc::clone(&shared);
     let pid = link
         .spawn(Spawn {
+            abandoned: Arc::default(),
             cwd: cwd(&command),
             argv: argv(&command),
             fds,

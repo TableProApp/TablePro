@@ -280,7 +280,7 @@ mod tests {
             &["Startup", "Query History"]
         };
         assert_eq!(titles, expected);
-        assert!(groups[1].is::<HistoryGroup>());
+        assert!(groups.last().is_some_and(|group| group.is::<HistoryGroup>()));
     }
 
     #[gtk4::test]

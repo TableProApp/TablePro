@@ -267,7 +267,8 @@ impl Painter<'_> {
         let index = usize::from(y) * usize::from(frame.cols) + usize::from(x);
         let cell = frame.cells().get(index)?;
         let text = frame.cell_text(index);
-        if text.is_empty() || text == " " {
+        // SGR 8 keeps the text but hides it, and a cursor must not show what the row does not.
+        if text.is_empty() || text == " " || cell.flags & FrameCell::INVISIBLE != 0 {
             return None;
         }
         self.styled(text, Style::of(cell), x, color, cell.width)

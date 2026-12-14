@@ -1,5 +1,7 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::{Rc, Weak};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use futures::channel::oneshot;
 use gtk4 as gtk;
@@ -106,8 +108,11 @@ mod imp {
         pub(super) handlers: RefCell<Handlers>,
         pub(super) running: Cell<bool>,
         pub(super) starting: Cell<bool>,
+        pub(super) preparing: Cell<bool>,
+        pub(super) launch: Cell<u64>,
         pub(super) shut: Cell<bool>,
-        pub(super) search_generation: Cell<u64>,
+        pub(super) search_generation: Arc<AtomicU64>,
+        pub(super) search_lock: Arc<Mutex<()>>,
     }
 
     #[glib::object_subclass]
@@ -427,6 +432,7 @@ impl TerminalTab {
         {
             view.share_selection();
         }
+        view.refresh_soon();
     }
 
     fn paste(&self, source: Source) {
@@ -448,36 +454,64 @@ impl TerminalTab {
         let imp = self.imp();
         imp.search_bar.set_search_mode(false);
         imp.search_entry.set_text("");
-        if let Some(session) = imp.view.session() {
-            session.clear_search();
-        }
         imp.matches.set_text("");
+        self.on_searcher(true, |session| {
+            session.clear_search();
+            None
+        });
         imp.view.grab_focus();
     }
 
-    // The whole scrollback is searched under the terminal's lock, so it runs off the GTK thread; a newer search
-    // makes an older result stale.
+    // The whole scrollback is searched under the terminal's lock, so it runs off the GTK thread. Every search, step
+    // and clear goes through one lock in the order asked, and one a newer search made stale changes nothing.
     fn search(&self, needle: String) {
+        self.on_searcher(true, move |session| {
+            let state = session.search(&needle).ok()?;
+            if state.total == 0 {
+                return Some((state, !needle.is_empty()));
+            }
+            let first = session.search_step(SearchDirection::Older).ok().flatten();
+            let state = first.map_or(state, |found| SearchState {
+                total: found.total,
+                selected: Some(found.index),
+            });
+            Some((state, true))
+        });
+    }
+
+    fn step(&self, direction: SearchDirection) {
+        self.on_searcher(false, move |session| {
+            let found = session.search_step(direction).ok().flatten()?;
+            Some((
+                SearchState {
+                    total: found.total,
+                    selected: Some(found.index),
+                },
+                true,
+            ))
+        });
+    }
+
+    // A new search or a clear makes what was asked before it stale; a step moves within the search in force.
+    fn on_searcher(&self, fresh: bool, work: impl FnOnce(&Session) -> Option<(SearchState, bool)> + Send + 'static) {
         let imp = self.imp();
-        let generation = imp.search_generation.get() + 1;
-        imp.search_generation.set(generation);
+        let generation = match fresh {
+            true => imp.search_generation.fetch_add(1, Ordering::AcqRel) + 1,
+            false => imp.search_generation.load(Ordering::Acquire),
+        };
         let Some(session) = imp.view.session() else {
             return;
         };
+        let (lock, current) = (Arc::clone(&imp.search_lock), Arc::clone(&imp.search_generation));
         let (sender, receiver) = oneshot::channel();
         let spawned = std::thread::Builder::new()
             .name("tablepro-term-find".to_owned())
             .spawn(move || {
-                let found = session.search(&needle).map(|state| {
-                    let first = (state.total > 0)
-                        .then(|| session.search_step(SearchDirection::Older).ok().flatten())
-                        .flatten();
-                    first.map_or(state, |found| SearchState {
-                        total: found.total,
-                        selected: Some(found.index),
-                    })
-                });
-                let _ = sender.send(found);
+                let _held = lock.lock().unwrap_or_else(PoisonError::into_inner);
+                let shown = (current.load(Ordering::Acquire) == generation)
+                    .then(|| work(&session))
+                    .flatten();
+                let _ = sender.send(shown);
             });
         if let Err(error) = spawned {
             tracing::warn!(%error, "no thread to search the terminal");
@@ -485,38 +519,21 @@ impl TerminalTab {
         }
         let tab = self.downgrade();
         glib::spawn_future_local(async move {
-            let Ok(found) = receiver.await else {
+            let Ok(shown) = receiver.await else {
                 return;
             };
             let Some(tab) = tab.upgrade() else {
                 return;
             };
-            if tab.imp().search_generation.get() != generation {
+            let imp = tab.imp();
+            imp.view.refresh_soon();
+            if imp.search_generation.load(Ordering::Acquire) != generation {
                 return;
             }
-            match found {
-                Ok(state) => tab.show_matches(state, !tab.imp().search_entry.text().is_empty()),
-                Err(error) => tracing::debug!(code = error.code(), "the search did not run"),
+            if let Some((state, searched)) = shown {
+                tab.show_matches(state, searched);
             }
         });
-    }
-
-    fn step(&self, direction: SearchDirection) {
-        let imp = self.imp();
-        let Some(session) = imp.view.session() else {
-            return;
-        };
-        match session.search_step(direction) {
-            Ok(Some(found)) => self.show_matches(
-                SearchState {
-                    total: found.total,
-                    selected: Some(found.index),
-                },
-                true,
-            ),
-            Ok(None) => {}
-            Err(error) => tracing::debug!(code = error.code(), "no match to move to"),
-        }
     }
 
     fn show_matches(&self, state: SearchState, searched: bool) {
@@ -612,13 +629,15 @@ impl TerminalTab {
                     return;
                 }
             };
+            // Before the attach, whose drain can bring the Exited of a program that already ended.
+            imp.running.set(true);
             match imp.view.attach(session.clone()) {
                 Ok(()) => {
-                    imp.running.set(true);
                     imp.view.grab_focus();
                     done(Ok(()));
                 }
                 Err(error) => {
+                    imp.running.set(false);
                     session.close();
                     view::drop_off_thread(session);
                     done(Err(error));
@@ -672,6 +691,33 @@ impl TerminalTab {
 
     pub(crate) fn is_running(&self) -> bool {
         self.imp().running.get()
+    }
+
+    // A client's plan being made, or a program starting.
+    pub(crate) fn is_busy(&self) -> bool {
+        let imp = self.imp();
+        imp.preparing.get() || imp.starting.get()
+    }
+
+    // None while busy; otherwise the number of this open, which only the newest keeps.
+    pub(crate) fn begin_preparing(&self) -> Option<u64> {
+        let imp = self.imp();
+        if self.is_busy() || imp.shut.get() {
+            return None;
+        }
+        imp.preparing.set(true);
+        imp.launch.set(imp.launch.get() + 1);
+        Some(imp.launch.get())
+    }
+
+    // False for an open a newer one or the tab's close made stale.
+    pub(crate) fn finish_preparing(&self, launch: u64) -> bool {
+        let imp = self.imp();
+        if imp.launch.get() != launch || imp.shut.get() {
+            return false;
+        }
+        imp.preparing.set(false);
+        true
     }
 
     // Closes the program and lets the session go off the GTK thread; the screen stays.

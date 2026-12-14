@@ -88,6 +88,7 @@ pub struct TerminalView {
     pub(super) focused: Cell<bool>,
     pub(super) anchor: Cell<Option<CellPoint>>,
     pub(super) held: Cell<Option<MouseButton>>,
+    pub(super) pointer: Cell<Option<(f64, f64)>>,
     pub(super) handlers: RefCell<Handlers>,
     pub(super) a11y: A11yState,
     syncing: Cell<bool>,
@@ -120,6 +121,7 @@ impl Default for TerminalView {
             focused: Cell::default(),
             anchor: Cell::default(),
             held: Cell::default(),
+            pointer: Cell::default(),
             handlers: RefCell::default(),
             a11y: A11yState::default(),
             syncing: Cell::default(),
@@ -312,6 +314,8 @@ impl TerminalView {
         if let Err(error) = session.scroll(ScrollTarget::Row(row)) {
             tracing::debug!(code = error.code(), "the terminal did not scroll");
         }
+        // Once the program exited no Redraw follows, and the last screen still scrolls.
+        self.schedule_refresh();
     }
 
     fn sync_adjustment(&self, bar: Scrollbar) {

@@ -122,6 +122,7 @@ pub fn host_output(program: &Program, args: &[&str], timeout: Duration) -> Resul
 }
 
 // A name the fixed lookup script passes as an argument, never as script text; still only plain program names.
+#[cfg(target_os = "linux")]
 pub(crate) fn plain_name(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('-')

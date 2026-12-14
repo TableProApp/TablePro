@@ -148,6 +148,7 @@ impl ResolvedEnvironment {
             .map(|(_, value)| value.as_os_str())
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn variables(&self) -> &[(OsString, OsString)] {
         &self.variables
     }

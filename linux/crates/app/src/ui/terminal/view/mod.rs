@@ -87,6 +87,11 @@ impl TerminalView {
         input::share_selection(self);
     }
 
+    // For a change to what the screen shows that queues no Redraw, as after the program exited.
+    pub(crate) fn refresh_soon(&self) {
+        self.imp().schedule_refresh();
+    }
+
     #[cfg(test)]
     pub(crate) fn accessible_text(&self) -> String {
         self.imp().a11y.model().text().to_owned()

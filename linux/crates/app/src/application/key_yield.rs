@@ -1,32 +1,69 @@
-// A terminal takes Ctrl plus a letter, which shells and their programs read as control characters, so while one
-// has focus the window's actions on those keys stand aside (Linux ADR 0052). Application accelerators run before the
-// focused widget, so standing aside means disabled. app.* actions and the tab view's keys stay the app's.
+// A terminal takes Ctrl plus a letter, which shells and their programs read as control characters. Application
+// accelerators run before the focused widget, so while a terminal has focus in the active window its window's
+// actions give up those keys, and get them back when it loses focus or the window stops being active (Linux ADR
+// 0052). Only the keys move: each action stays as enabled as the rest of the app makes it, and the menus still run
+// it. app.* actions and the tab view's keys stay the app's.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use gtk4 as gtk;
 use gtk4::prelude::*;
-use gtk4::{gdk, gio, glib};
+use gtk4::{gdk, glib};
 
-struct Held {
-    action: gio::SimpleAction,
-    // What the action would be had the terminal not taken its key: followed while held, put back on release.
-    wanted: Rc<Cell<bool>>,
-    handler: glib::SignalHandlerId,
-}
+// An action and the keys it had before the terminal took some.
+type Held = Vec<(String, Vec<String>)>;
 
 #[derive(Default)]
 struct Yielded {
-    held: Vec<Held>,
+    held: Held,
+    application: glib::WeakRef<gtk::Application>,
+    window: Option<(glib::WeakRef<gtk::ApplicationWindow>, glib::SignalHandlerId)>,
 }
 
 impl Yielded {
     fn release(&mut self) {
-        for held in self.held.drain(..) {
-            held.action.disconnect(held.handler);
-            held.action.set_enabled(held.wanted.get());
+        if let Some(application) = self.application.upgrade() {
+            give_back(std::mem::take(&mut self.held), |action, accels| {
+                application.set_accels_for_action(action, accels);
+            });
         }
+        self.held.clear();
+    }
+
+    fn take(&mut self, window: &gtk::ApplicationWindow) {
+        self.release();
+        let Some(application) = window.application() else {
+            return;
+        };
+        let names: Vec<String> = window.list_actions().iter().map(|name| format!("win.{name}")).collect();
+        self.held = take(
+            &names,
+            |action| {
+                application
+                    .accels_for_action(action)
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect()
+            },
+            |action, accels| application.set_accels_for_action(action, accels),
+        );
+        self.application = application.downgrade();
+    }
+
+    fn forget_window(&mut self) {
+        if let Some((window, handler)) = self.window.take()
+            && let Some(window) = window.upgrade()
+        {
+            window.disconnect(handler);
+        }
+    }
+}
+
+impl Drop for Yielded {
+    fn drop(&mut self) {
+        self.release();
+        self.forget_window();
     }
 }
 
@@ -36,67 +73,82 @@ pub(crate) fn yield_window_keys(terminal: &impl IsA<gtk::Widget>) {
     let focus = gtk::EventControllerFocus::new();
     let taking = Rc::clone(&yielded);
     focus.connect_enter(move |controller| {
-        let Some(window) = controller
-            .widget()
-            .and_then(|widget| widget.root())
-            .and_downcast::<gtk::ApplicationWindow>()
-        else {
+        let Some(widget) = controller.widget() else {
             return;
         };
-        let Some(application) = window.application() else {
+        let Some(window) = widget.root().and_downcast::<gtk::ApplicationWindow>() else {
             return;
         };
-        let mut yielded = taking.borrow_mut();
-        yielded.release();
-        yielded.held = take(&window, |name| {
-            application
-                .accels_for_action(&format!("win.{name}"))
-                .iter()
-                .map(ToString::to_string)
-                .collect()
-        });
+        follow_window(&taking, &window, &widget);
+        if window.is_active() {
+            taking.borrow_mut().take(&window);
+        }
     });
     let leaving = Rc::clone(&yielded);
     focus.connect_leave(move |_| leaving.borrow_mut().release());
     terminal.add_controller(focus);
     let unmapping = Rc::clone(&yielded);
-    terminal.connect_unmap(move |_| unmapping.borrow_mut().release());
-    terminal.connect_destroy(move |_| yielded.borrow_mut().release());
+    terminal.connect_unmap(move |_| {
+        let mut yielded = unmapping.borrow_mut();
+        yielded.release();
+        yielded.forget_window();
+    });
+    terminal.connect_destroy(move |_| {
+        let mut yielded = yielded.borrow_mut();
+        yielded.release();
+        yielded.forget_window();
+    });
 }
 
-fn take(
-    actions: &(impl IsA<gio::ActionMap> + IsA<gio::ActionGroup>),
-    accels: impl Fn(&str) -> Vec<String>,
-) -> Vec<Held> {
+// Another window, or another app, gets its keys back while this one is not in front.
+fn follow_window(yielded: &Rc<RefCell<Yielded>>, window: &gtk::ApplicationWindow, terminal: &gtk::Widget) {
+    let mut state = yielded.borrow_mut();
+    if state
+        .window
+        .as_ref()
+        .is_some_and(|(followed, _)| followed.upgrade().as_ref() == Some(window))
+    {
+        return;
+    }
+    state.forget_window();
+    let (weak, widget) = (Rc::downgrade(yielded), terminal.downgrade());
+    let handler = window.connect_is_active_notify(move |window| {
+        let (Some(yielded), Some(widget)) = (weak.upgrade(), widget.upgrade()) else {
+            return;
+        };
+        let mut yielded = yielded.borrow_mut();
+        if window.is_active() && widget.has_focus() {
+            yielded.take(window);
+        } else {
+            yielded.release();
+        }
+    });
+    state.window = Some((window.downgrade(), handler));
+}
+
+fn take(actions: &[String], accels: impl Fn(&str) -> Vec<String>, set: impl Fn(&str, &[&str])) -> Held {
     let mut held = Vec::new();
-    for name in actions.list_actions() {
-        if !accels(&name).iter().any(|accel| is_ctrl_letter(accel)) {
+    for action in actions {
+        let all = accels(action);
+        if !all.iter().any(|accel| is_ctrl_letter(accel)) {
             continue;
         }
-        let Some(action) = actions.lookup_action(&name).and_downcast::<gio::SimpleAction>() else {
-            continue;
-        };
-        let wanted = Rc::new(Cell::new(action.is_enabled()));
-        let ours = Rc::new(Cell::new(true));
-        action.set_enabled(false);
-        ours.set(false);
-        let following = Rc::clone(&wanted);
-        let handler = action.connect_enabled_notify(move |action| {
-            if ours.get() || !action.is_enabled() {
-                return;
-            }
-            following.set(true);
-            ours.set(true);
-            action.set_enabled(false);
-            ours.set(false);
-        });
-        held.push(Held {
-            action,
-            wanted,
-            handler,
-        });
+        let kept: Vec<&str> = all
+            .iter()
+            .filter(|accel| !is_ctrl_letter(accel))
+            .map(String::as_str)
+            .collect();
+        set(action, &kept);
+        held.push((action.clone(), all));
     }
     held
+}
+
+fn give_back(held: Held, set: impl Fn(&str, &[&str])) {
+    for (action, accels) in held {
+        let accels: Vec<&str> = accels.iter().map(String::as_str).collect();
+        set(&action, &accels);
+    }
 }
 
 fn is_ctrl_letter(accel: &str) -> bool {
@@ -111,84 +163,59 @@ fn is_ctrl_letter(accel: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
 
-    fn actions(names: &[(&str, bool)]) -> gio::SimpleActionGroup {
-        let group = gio::SimpleActionGroup::new();
-        for (name, enabled) in names {
-            let action = gio::SimpleAction::new(name, None);
-            action.set_enabled(*enabled);
-            group.add_action(&action);
-        }
-        group
+    fn table() -> RefCell<HashMap<String, Vec<String>>> {
+        RefCell::new(
+            [
+                ("win.new-editor-tab", vec!["<Primary>t"]),
+                ("win.close-current", vec!["<Primary>w"]),
+                ("win.switch-recent-tab", vec!["<Primary>e"]),
+                ("win.reopen-closed-tab", vec!["<Primary><Shift>t"]),
+                ("win.refresh-page", vec!["F5", "<Primary>r"]),
+                ("win.show-assistant", vec!["<Primary><Alt>a"]),
+            ]
+            .into_iter()
+            .map(|(action, accels)| (action.to_owned(), accels.into_iter().map(str::to_owned).collect()))
+            .collect(),
+        )
     }
 
-    fn enabled(group: &gio::SimpleActionGroup, name: &str) -> bool {
-        group.lookup_action(name).is_some_and(|action| action.is_enabled())
-    }
-
-    fn accels(name: &str) -> Vec<String> {
-        match name {
-            "new-editor-tab" => vec!["<Primary>t".to_owned()],
-            "close-current" => vec!["<Primary>w".to_owned()],
-            "switch-recent-tab" => vec!["<Primary>e".to_owned()],
-            "reopen-closed-tab" => vec!["<Primary><Shift>t".to_owned()],
-            "show-sidebar" => vec!["F9".to_owned()],
-            "show-assistant" => vec!["<Primary><Alt>a".to_owned()],
-            _ => Vec::new(),
-        }
+    fn actions(table: &RefCell<HashMap<String, Vec<String>>>) -> Vec<String> {
+        let mut names: Vec<String> = table.borrow().keys().cloned().collect();
+        names.sort();
+        names
     }
 
     #[gtk4::test]
     fn ctrl_t_w_and_e_stand_aside_and_come_back() {
-        let group = actions(&[
-            ("new-editor-tab", true),
-            ("close-current", true),
-            ("switch-recent-tab", false),
-            ("reopen-closed-tab", true),
-            ("show-sidebar", true),
-            ("show-assistant", true),
-        ]);
-
-        let mut yielded = Yielded {
-            held: take(&group, accels),
+        let table = table();
+        let get = |action: &str| table.borrow().get(action).cloned().unwrap_or_default();
+        let set = |action: &str, accels: &[&str]| {
+            table.borrow_mut().insert(
+                action.to_owned(),
+                accels.iter().map(|accel| (*accel).to_owned()).collect(),
+            );
         };
+        let before = table.borrow().clone();
 
-        for name in ["new-editor-tab", "close-current", "switch-recent-tab"] {
-            assert!(!enabled(&group, name), "{name} still takes its key");
+        let held = take(&actions(&table), get, set);
+
+        for action in ["win.new-editor-tab", "win.close-current", "win.switch-recent-tab"] {
+            assert!(table.borrow()[action].is_empty(), "{action} still takes its key");
         }
-        for name in ["reopen-closed-tab", "show-sidebar", "show-assistant"] {
-            assert!(enabled(&group, name), "{name} is not a Ctrl plus letter key");
-        }
-
-        yielded.release();
-        assert!(enabled(&group, "new-editor-tab"));
-        assert!(enabled(&group, "close-current"));
-        assert!(
-            !enabled(&group, "switch-recent-tab"),
-            "a disabled action comes back disabled"
+        assert_eq!(
+            table.borrow()["win.refresh-page"],
+            ["F5"],
+            "F5 is not a Ctrl plus letter key"
         );
-    }
+        assert_eq!(table.borrow()["win.reopen-closed-tab"], ["<Primary><Shift>t"]);
+        assert_eq!(table.borrow()["win.show-assistant"], ["<Primary><Alt>a"]);
 
-    #[gtk4::test]
-    fn an_action_enabled_while_held_stays_off_until_release() {
-        let group = actions(&[("switch-recent-tab", false)]);
-        let mut yielded = Yielded {
-            held: take(&group, accels),
-        };
-        let action = group
-            .lookup_action("switch-recent-tab")
-            .and_downcast::<gio::SimpleAction>()
-            .expect("the action");
-
-        action.set_enabled(true);
-
-        assert!(
-            !action.is_enabled(),
-            "a binding re-enabled the key while the terminal had it"
-        );
-        yielded.release();
-        assert!(action.is_enabled(), "the state it reached meanwhile comes back");
+        give_back(held, set);
+        assert_eq!(*table.borrow(), before);
     }
 
     #[gtk4::test]

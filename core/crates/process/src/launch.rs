@@ -72,6 +72,7 @@ impl Program {
         Ok(Self { path, host: false })
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn host(path: impl Into<PathBuf>) -> Self {
         Self {
             path: path.into(),

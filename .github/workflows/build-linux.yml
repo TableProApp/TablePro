@@ -795,6 +795,10 @@ jobs:
       # As in the fast job: the cache restores DuckDB's sources without files.
       - name: Drop the emptied DuckDB sources
         run: rm -rf ../target/duckdb-sources
+      # The app links libghostty-vt by default, through its terminal feature.
+      - uses: ./.github/actions/setup-ghostty-vt
+        with:
+          target: x86_64-unknown-linux-gnu
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-nextest@${{ env.CARGO_NEXTEST_VERSION }}

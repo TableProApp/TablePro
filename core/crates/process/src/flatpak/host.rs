@@ -46,6 +46,7 @@ pub(super) fn run(
     let null = || File::open("/dev/null").map(OwnedFd::from).map_err(|_| io_failed());
     let (exit, exited) = mpsc::channel();
     let pid = link.spawn(Spawn {
+        abandoned: Arc::default(),
         cwd,
         argv,
         fds: vec![(0, null()?), (1, OwnedFd::from(writer)), (2, null()?)],

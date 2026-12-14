@@ -368,6 +368,7 @@ fn install_drag(view: &TerminalView) {
         {
             tracing::debug!(code = error.code(), "the selection did not move");
         }
+        view.imp().schedule_refresh();
     });
     let weak = view.downgrade();
     drag.connect_drag_end(move |_, _, _| {
@@ -387,9 +388,16 @@ fn install_motion(view: &TerminalView) {
         let Some(view) = weak.upgrade() else {
             return;
         };
+        view.imp().pointer.set(Some((x, y)));
         let state = controller.current_event_state();
         if program_takes_mouse(&view, state) {
             send_mouse(&view, MouseAction::Motion, view.imp().held.get(), x, y, state);
+        }
+    });
+    let weak = view.downgrade();
+    motion.connect_leave(move |_| {
+        if let Some(view) = weak.upgrade() {
+            view.imp().pointer.set(None);
         }
     });
     view.add_controller(motion);
@@ -426,11 +434,13 @@ fn select_by_clicks(view: &TerminalView, presses: i32, x: f64, y: f64) {
     let selected = match presses {
         1 => {
             session.clear_selection();
+            imp.schedule_refresh();
             return;
         }
         2 => session.select_word(at),
         _ => session.select_line(at),
     };
+    imp.schedule_refresh();
     match selected {
         Ok(true) => share_selection(view),
         Ok(false) => {}
@@ -449,9 +459,12 @@ pub(super) fn share_selection(view: &TerminalView) {
 }
 
 impl super::imp::TerminalView {
+    // A wheel event carries no place, so it goes where the pointer last moved.
     fn pointer_or_middle(&self) -> (f64, f64) {
         let view = self.obj();
-        (f64::from(view.width()) / 2.0, f64::from(view.height()) / 2.0)
+        self.pointer
+            .get()
+            .unwrap_or((f64::from(view.width()) / 2.0, f64::from(view.height()) / 2.0))
     }
 }
 

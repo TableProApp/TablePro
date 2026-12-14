@@ -32,6 +32,7 @@ pub(crate) enum OpenRefusal {
     Prepare(CliPrepareError),
     Credentials(CredentialError),
     Session(&'static str),
+    SandboxedFile,
 }
 
 impl OpenRefusal {
@@ -47,6 +48,7 @@ impl OpenRefusal {
             Self::Keyring(code) | Self::Roots(code) | Self::Session(code) => code,
             Self::Prepare(error) => error.code(),
             Self::Credentials(error) => error.code(),
+            Self::SandboxedFile => "terminal.sandboxed_file",
         }
     }
 
@@ -79,6 +81,11 @@ impl OpenRefusal {
                 crate::i18n::gettext("The client's login files could not be written.")
             }
             Self::Session(_) => crate::i18n::gettext("The terminal could not start the client."),
+            Self::SandboxedFile => crate::i18n::gettext_f(
+                "The database file is inside the sandbox, where {client} on your computer cannot open it. Open a file \
+                 in your home folder or on a mounted drive.",
+                &[("client", client)],
+            ),
         };
         (title, text)
     }
@@ -145,6 +152,10 @@ pub(crate) struct Prechecked {
     pub names: Vec<&'static str>,
     pub family: ToolFamily,
     pub gate: CliGate,
+    // The name asked for; None lets each open pick among `names` again, as Reopen does.
+    pub requested: Option<String>,
+    // The user answered a Confirm level's question for this open.
+    pub confirmed: bool,
 }
 
 impl Prechecked {
@@ -189,6 +200,8 @@ pub(crate) fn precheck(session: &Session, client: Option<&str>) -> Result<Preche
         names,
         family,
         gate,
+        requested: client.map(str::to_owned),
+        confirmed: false,
     })
 }
 
@@ -228,6 +241,7 @@ pub(crate) async fn prepare_client(
     tab_closed: Arc<AtomicBool>,
     root: PathBuf,
 ) -> Result<SessionConfig, OpenRefusal> {
+    let confirmed = checked.confirmed || checked.gate == CliGate::Run;
     let request = session
         .client_request()
         .await
@@ -263,10 +277,19 @@ pub(crate) async fn prepare_client(
         let refused = tab_closed.load(Ordering::Acquire)
             || guarded.is_shut_down()
             || !online
-            || gate_of(guarded.safe_mode()) == CliGate::Refuse;
+            || !passes(gate_of(guarded.safe_mode()), confirmed);
         if refused { Err(LaunchRefused) } else { Ok(()) }
     });
     Ok(config)
+}
+
+// A level saved while the open waited counts too: Read-Only refuses, and a Confirm nobody answered refuses.
+pub(crate) fn passes(gate: CliGate, confirmed: bool) -> bool {
+    match gate {
+        CliGate::Run => true,
+        CliGate::Confirm { .. } => confirmed,
+        CliGate::Refuse => false,
+    }
 }
 
 fn sweep_once() {
@@ -323,6 +346,9 @@ fn plan(inputs: PlanInputs<'_>) -> Result<SessionConfig, OpenRefusal> {
         .map_err(OpenRefusal::Prepare)?,
         ToolLookup::Host(tool) => {
             cli_route(route).map_err(|_| OpenRefusal::Route(route))?;
+            if target.engine == CliEngine::Sqlite && !host_sees(Path::new(&target.database)) {
+                return Err(OpenRefusal::SandboxedFile);
+            }
             let credentials = CredentialRoot::acquire(root)
                 .and_then(|root| root.session_dir())
                 .map_err(OpenRefusal::Credentials)?;
@@ -340,6 +366,29 @@ fn plan(inputs: PlanInputs<'_>) -> Result<SessionConfig, OpenRefusal> {
         config.hold_until_exit(roots.dir);
     }
     Ok(config)
+}
+
+// The folders the Flatpak shares with the host at the same path (Linux ADR 0008 and the document portal); a file
+// anywhere else is the sandbox's own, and sqlite3 on the host would open or make another file of that name.
+fn host_sees(path: &Path) -> bool {
+    let shared = [
+        gtk4::glib::home_dir(),
+        PathBuf::from("/media"),
+        PathBuf::from("/run/media"),
+        PathBuf::from("/mnt"),
+        gtk4::glib::user_runtime_dir().join("doc"),
+    ];
+    shared_path(path, &shared)
+}
+
+fn shared_path(path: &Path, shared: &[PathBuf]) -> bool {
+    let normal = path
+        .components()
+        .all(|part| !matches!(part, std::path::Component::ParentDir));
+    normal
+        && shared
+            .iter()
+            .any(|folder| folder.is_absolute() && path.starts_with(folder) && path != folder)
 }
 
 struct RootsFile {
@@ -503,6 +552,28 @@ mod tests {
         let (fake, _runtime) = session("sqlite", None, tablepro_core::SafeModeLevel::Silent);
 
         assert!(precheck(&fake.session, Some("psql")).is_err());
+    }
+
+    #[test]
+    fn only_a_folder_the_host_shares_holds_a_file_its_client_can_open() {
+        let shared = [PathBuf::from("/home/me"), PathBuf::from("/media")];
+
+        assert!(shared_path(Path::new("/home/me/shop.db"), &shared));
+        assert!(shared_path(Path::new("/media/disk/shop.db"), &shared));
+        assert!(!shared_path(Path::new("/tmp/shop.db"), &shared));
+        assert!(!shared_path(Path::new("/var/app/shop.db"), &shared));
+        assert!(!shared_path(Path::new("/home/me/../other/shop.db"), &shared));
+        assert!(!shared_path(Path::new("/home/me"), &shared));
+    }
+
+    #[test]
+    fn an_unanswered_confirm_refuses_at_the_spawn() {
+        let confirm = CliGate::Confirm { asks_for_proof: false };
+
+        assert!(passes(CliGate::Run, false));
+        assert!(passes(confirm, true));
+        assert!(!passes(confirm, false));
+        assert!(!passes(CliGate::Refuse, true));
     }
 
     #[test]

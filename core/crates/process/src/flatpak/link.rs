@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
-use std::sync::{OnceLock, mpsc};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -15,10 +16,13 @@ use super::FlatpakError;
 const ANSWER: Duration = Duration::from_secs(10);
 // Exits of ours reported before their spawn's reply was read; a bound so a stray stream cannot grow it.
 const EARLY_LIMIT: usize = 256;
+const KILL: u32 = libc::SIGKILL.unsigned_abs();
 
 pub(crate) type Exited = Box<dyn FnOnce(u32) + Send>;
 
 pub(crate) struct Spawn {
+    // Set by a caller that stopped waiting: a queued request is dropped, and one already started is killed.
+    pub(crate) abandoned: Arc<AtomicBool>,
     pub(crate) cwd: PathBuf,
     pub(crate) argv: Vec<PathBuf>,
     // Sent as handles, then closed here once the helper holds its own copies.
@@ -83,8 +87,12 @@ impl HostLink {
 
     pub(crate) fn spawn(&self, spawn: Spawn) -> Result<u32, FlatpakError> {
         let (reply, answer) = mpsc::channel();
+        let abandoned = Arc::clone(&spawn.abandoned);
         self.requests.send(Request::Spawn(spawn, reply)).map_err(|_| gone())?;
-        answer.recv_timeout(ANSWER).map_err(|_| gone())?
+        answer.recv_timeout(ANSWER).map_err(|_| {
+            abandoned.store(true, Ordering::Release);
+            gone()
+        })?
     }
 
     pub(crate) fn signal(&self, pid: u32, signal: i32, group: bool) -> Result<(), FlatpakError> {
@@ -135,7 +143,10 @@ async fn serve(mut requests: queue::UnboundedReceiver<Request>, ready: mpsc::Sen
             request = requests.recv() => match request {
                 None => return,
                 Some(Request::Spawn(spawn, reply)) => {
-                    let Spawn { cwd, argv, fds, env, exited } = spawn;
+                    let Spawn { abandoned, cwd, argv, fds, env, exited } = spawn;
+                    if abandoned.load(Ordering::Acquire) {
+                        continue;
+                    }
                     let handles: HashMap<u32, &OwnedFd> = fds.iter().map(|(target, fd)| (*target, fd)).collect();
                     let variables: HashMap<&str, &str> =
                         env.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
@@ -143,15 +154,17 @@ async fn serve(mut requests: queue::UnboundedReceiver<Request>, ready: mpsc::Sen
                     let started = development.host_command(&cwd, &argv, handles, variables, flags).await;
                     drop(fds);
                     match started {
-                        Ok(pid) => {
-                            match early.remove(&pid) {
-                                Some(status) => exited(status),
-                                None => {
-                                    waiting.insert(pid, exited);
-                                }
-                            }
-                            let _ = reply.send(Ok(pid));
+                        // A caller that gave up holds no handle to close it with, so nothing may outlive that.
+                        Ok(pid) if abandoned.load(Ordering::Acquire) || reply.send(Ok(pid)).is_err() => {
+                            let _ = development.host_command_signal(pid, KILL, true).await;
+                            early.remove(&pid);
                         }
+                        Ok(pid) => match early.remove(&pid) {
+                            Some(status) => exited(status),
+                            None => {
+                                waiting.insert(pid, exited);
+                            }
+                        },
                         Err(error) => {
                             let _ = reply.send(Err(mapped(&error)));
                         }
