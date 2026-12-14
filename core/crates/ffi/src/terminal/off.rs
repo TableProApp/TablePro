@@ -1,9 +1,16 @@
 // A build without the terminal: opening one fails, so no session or view can exist and their bodies never run.
 
+use std::ffi::OsString;
+use std::sync::Arc;
+
+use tablepro_session::Session;
+use tokio_util::sync::CancellationToken;
+
 use super::{
-    TerminalCellPoint, TerminalCliFlavour, TerminalCliGate, TerminalCliRoute, TerminalEvent, TerminalKeyEvent,
-    TerminalListener, TerminalMouseEvent, TerminalOptionAsAlt, TerminalRequest, TerminalScroll, TerminalSearchMatch,
-    TerminalSearchState, TerminalSize, TerminalSurface, TerminalTextRange, TerminalTheme,
+    TerminalCellPoint, TerminalCliFlavour, TerminalCliGate, TerminalCliOffer, TerminalCliOpen, TerminalCliRoute,
+    TerminalEvent, TerminalKeyEvent, TerminalListener, TerminalMouseEvent, TerminalOptionAsAlt, TerminalRequest,
+    TerminalScroll, TerminalSearchMatch, TerminalSearchState, TerminalSize, TerminalSurface, TerminalTextRange,
+    TerminalTheme,
 };
 use crate::error::CoreError;
 use crate::library::SafeModeTag;
@@ -34,6 +41,24 @@ pub(crate) async fn cli_flavour(_tool_path: String) -> Result<TerminalCliFlavour
 
 pub(crate) async fn sweep_credentials(_root: String, _min_age_ms: u64) -> Result<u32, CoreError> {
     Err(unavailable())
+}
+
+pub(crate) fn cli_offer(_session: &Session) -> Result<Option<TerminalCliOffer>, CoreError> {
+    Err(unavailable())
+}
+
+pub(crate) async fn open_cli(
+    _session: Arc<Session>,
+    _open: TerminalCliOpen,
+    _listener: Box<dyn TerminalListener>,
+    _abandoned: CancellationToken,
+    _env: fn(&str) -> Option<OsString>,
+) -> Result<Live, CoreError> {
+    Err(unavailable())
+}
+
+pub(crate) fn process_env(name: &str) -> Option<OsString> {
+    std::env::var_os(name)
 }
 
 impl Live {
@@ -127,6 +152,10 @@ impl Live {
     }
 
     pub(crate) async fn text(&self, _range: TerminalTextRange) -> Result<String, CoreError> {
+        match *self {}
+    }
+
+    pub(crate) fn clear(&self) {
         match *self {}
     }
 
@@ -224,6 +253,22 @@ mod tests {
         );
         assert_eq!(
             code(terminal_sweep_credentials("/tmp".into(), 0).await),
+            "terminal.unavailable"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_database_session_s_client_answers_that_the_terminal_is_unavailable() {
+        let (session, tasks) = crate::test_session::started(tablepro_test_support::ConnectionScript::default());
+        let session = crate::session::DatabaseSession::new(session, tasks);
+
+        assert_eq!(code(session.terminal_client()), "terminal.unavailable");
+        assert_eq!(
+            code(
+                session
+                    .open_cli_terminal(sample_open("/usr/bin/psql", "/tmp", true), Box::new(Silent), None)
+                    .await
+            ),
             "terminal.unavailable"
         );
     }

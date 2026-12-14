@@ -7,14 +7,18 @@
 #include <stdint.h>
 
 // Bits of TpTermFrame.cursor_flags. IN_VIEWPORT is clear when the viewport is scrolled away from the cursor.
+// PENDING_WRAP is set when the program filled the row's last cell and the next character wraps to the next row first.
 #define TP_TERM_CURSOR_VISIBLE (1u << 0)
 #define TP_TERM_CURSOR_BLINKING (1u << 1)
 #define TP_TERM_CURSOR_IN_VIEWPORT (1u << 2)
 #define TP_TERM_CURSOR_PASSWORD_INPUT (1u << 3)
+#define TP_TERM_CURSOR_PENDING_WRAP (1u << 4)
 
-// Bits of TpTermRow.flags. A selected row has selection_start to selection_end, exclusive, selected.
+// Bits of TpTermRow.flags. A selected row has selection_start to selection_end, exclusive, selected. A wrapped row
+// soft-wraps into the next.
 #define TP_TERM_ROW_DIRTY (1u << 0)
 #define TP_TERM_ROW_SELECTED (1u << 1)
+#define TP_TERM_ROW_WRAPPED (1u << 2)
 
 // Bits of TpTermCell.flags. Bits 8 to 10 hold the underline: 0 none, 1 single, 2 double, 3 curly, 4 dotted, 5 dashed.
 #define TP_TERM_CELL_BOLD (1u << 0)

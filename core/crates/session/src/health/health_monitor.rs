@@ -11,7 +11,7 @@ use super::{
     FailureCause, HealthPolicy, LinkGeneration, MonitorAction, MonitorMailbox, MonitorSignal, PendingSignals,
     ProbeOutcome, ReachabilityTarget, ReconnectPlan, ReconnectResult, ReviewedHostKey, SessionHealth,
 };
-use crate::connect::{ConnectError, PendingSession};
+use crate::connect::{ConnectError, ConnectRequest, PendingSession};
 use crate::link::{ConnectionLease, ConnectionLink};
 use crate::operation::{DeadlinePolicy, OperationKind};
 use crate::runtime::{Tasks, catch_panic};
@@ -34,6 +34,33 @@ pub(crate) struct MonitorContext {
     pub last_rejection: Arc<Mutex<Option<Arc<ConnectError>>>>,
     /// A host key the user reviewed and trusted for their next retry.
     pub trusted_host_key: Arc<Mutex<Option<ReviewedHostKey>>>,
+    // The request of the last connection that succeeded, for the session's client.
+    pub latest_request: Arc<Mutex<LatestRequest>>,
+}
+
+// A reconnect replaces the request; the count tells a client's refresh that it started from one replaced since.
+pub(crate) struct LatestRequest {
+    request: ConnectRequest,
+    replaced: u64,
+}
+
+impl LatestRequest {
+    pub(crate) fn new(request: ConnectRequest) -> Self {
+        Self { request, replaced: 0 }
+    }
+
+    pub(crate) fn replace(&mut self, request: ConnectRequest) {
+        self.request = request;
+        self.replaced = self.replaced.wrapping_add(1);
+    }
+
+    pub(crate) fn request(&self) -> &ConnectRequest {
+        &self.request
+    }
+
+    pub(crate) fn replaced(&self) -> u64 {
+        self.replaced
+    }
 }
 
 enum Wakeup {
@@ -225,6 +252,8 @@ async fn reconnect(ctx: &MonitorContext, user_asked: bool) -> Option<ReconnectRe
     }
     let parts = pending.into_parts();
     let reachability = ReachabilityTarget::for_established(&parts.request, &parts.established);
+    // Before the new generation goes out, so whoever it wakes reads the request it was made with.
+    lock(&ctx.latest_request).replace(parts.request.for_reconnect());
     let (generation, retired) = ctx.link.replace(parts.established);
     if let Some(retired) = retired {
         let close_timeout = ctx.close_timeout;

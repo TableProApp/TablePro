@@ -84,6 +84,26 @@ fn a_vietnamese_line_keeps_its_combining_marks_in_one_cell() {
     assert_eq!(viewport_lines(&mut terminal), [line]);
 }
 
+// With autowrap off (`CSI ? 7 l`) the next character overwrites the row's last cell, so no wrap is pending there.
+#[test]
+fn a_full_row_leaves_a_wrap_pending_only_with_autowrap_on() {
+    let cursor = |terminal: &mut Terminal| {
+        let mut view = RenderView::new(terminal).expect("view");
+        view.fetch(terminal).expect("frame").cursor
+    };
+    let mut wrapping = terminal(4, 3);
+    wrapping.write(b"abcd");
+    let mut overwriting = terminal(4, 3);
+    overwriting.write(b"\x1b[?7labcd");
+
+    let (wraps, overwrites) = (cursor(&mut wrapping), cursor(&mut overwriting));
+
+    assert_eq!((wraps.x, wraps.pending_wrap), (3, true));
+    assert_eq!((overwrites.x, overwrites.pending_wrap), (3, false));
+    overwriting.write(b"e");
+    assert_eq!(viewport_lines(&mut overwriting), ["abce"]);
+}
+
 #[test]
 fn the_cursor_follows_position_and_decscusr() {
     let mut terminal = terminal(20, 5);

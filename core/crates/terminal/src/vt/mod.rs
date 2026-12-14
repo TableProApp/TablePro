@@ -1,3 +1,4 @@
+mod clear;
 mod color;
 mod effects;
 mod error;
@@ -19,15 +20,17 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use ghostty_vt_sys::{
-    GHOSTTY_MODE_BRACKETED_PASTE, GHOSTTY_MODE_CURSOR_KEYS, GHOSTTY_MODE_CURSOR_VISIBLE, GHOSTTY_MODE_FOCUS_EVENT,
-    GHOSTTY_MODE_IN_BAND_SIZE_REPORTS, GHOSTTY_MODE_KEYPAD_KEYS, GHOSTTY_MODE_MOUSE_EVENT_ANY,
-    GHOSTTY_MODE_MOUSE_EVENT_BUTTON, GHOSTTY_MODE_MOUSE_EVENT_NORMAL, GHOSTTY_MODE_MOUSE_EVENT_X10,
-    GHOSTTY_MODE_MOUSE_FORMAT_SGR, GHOSTTY_MODE_SYNCHRONIZED_OUTPUT, GHOSTTY_MODE_WIN32_INPUT,
+    GHOSTTY_MODE_BRACKETED_PASTE, GHOSTTY_MODE_CURSOR_KEYS, GHOSTTY_MODE_CURSOR_VISIBLE,
+    GHOSTTY_MODE_ENABLE_LEFT_AND_RIGHT_MARGIN, GHOSTTY_MODE_FOCUS_EVENT, GHOSTTY_MODE_IN_BAND_SIZE_REPORTS,
+    GHOSTTY_MODE_KEYPAD_KEYS, GHOSTTY_MODE_MOUSE_EVENT_ANY, GHOSTTY_MODE_MOUSE_EVENT_BUTTON,
+    GHOSTTY_MODE_MOUSE_EVENT_NORMAL, GHOSTTY_MODE_MOUSE_EVENT_X10, GHOSTTY_MODE_MOUSE_FORMAT_SGR, GHOSTTY_MODE_ORIGIN,
+    GHOSTTY_MODE_SYNCHRONIZED_OUTPUT, GHOSTTY_MODE_WIN32_INPUT, GHOSTTY_MODE_WRAPAROUND,
     GHOSTTY_MOUSE_ENCODER_OPT_TRACK_LAST_CELL, GHOSTTY_SUCCESS, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN,
-    GHOSTTY_TERMINAL_DATA_COLS, GHOSTTY_TERMINAL_DATA_MODE, GHOSTTY_TERMINAL_DATA_PWD, GHOSTTY_TERMINAL_DATA_ROWS,
-    GHOSTTY_TERMINAL_DATA_SCROLLBAR, GHOSTTY_TERMINAL_DATA_TITLE, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND,
-    GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE,
-    GHOSTTY_TERMINAL_OPT_MODE, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES,
+    GHOSTTY_TERMINAL_DATA_COLS, GHOSTTY_TERMINAL_DATA_CURSOR_PENDING_WRAP, GHOSTTY_TERMINAL_DATA_MODE,
+    GHOSTTY_TERMINAL_DATA_PWD, GHOSTTY_TERMINAL_DATA_ROWS, GHOSTTY_TERMINAL_DATA_SCROLLBAR,
+    GHOSTTY_TERMINAL_DATA_TITLE, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR,
+    GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, GHOSTTY_TERMINAL_OPT_MODE,
+    GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES,
     GHOSTTY_TERMINAL_SCREEN_ALTERNATE, GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM, GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA,
     GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA_PROMPT, GHOSTTY_TERMINAL_SCROLL_VIEWPORT_ROW,
     GHOSTTY_TERMINAL_SCROLL_VIEWPORT_TOP, GhosttyFormatter, GhosttyKeyEncoder, GhosttyKeyEvent, GhosttyMode,
@@ -41,6 +44,7 @@ use ghostty_vt_sys::{
     ghostty_terminal_scroll_viewport, ghostty_terminal_set, ghostty_terminal_vt_write,
 };
 
+pub use clear::Clear;
 pub use color::{Rgb, Theme};
 pub use effects::Effect;
 pub use error::{Failure, PasteRefusal, VtError};
@@ -87,6 +91,9 @@ pub enum Mode {
     CursorVisible,
     InBandSizeReports,
     Win32Input,
+    Origin,
+    LeftRightMargins,
+    Wraparound,
 }
 
 impl Mode {
@@ -105,6 +112,9 @@ impl Mode {
             Self::CursorVisible => GHOSTTY_MODE_CURSOR_VISIBLE,
             Self::InBandSizeReports => GHOSTTY_MODE_IN_BAND_SIZE_REPORTS,
             Self::Win32Input => GHOSTTY_MODE_WIN32_INPUT,
+            Self::Origin => GHOSTTY_MODE_ORIGIN,
+            Self::LeftRightMargins => GHOSTTY_MODE_ENABLE_LEFT_AND_RIGHT_MARGIN,
+            Self::Wraparound => GHOSTTY_MODE_WRAPAROUND,
             // Modes 47, 1047 and 1049 all switch screens, so the active screen answers instead.
             Self::AltScreen => return None,
         })
@@ -327,6 +337,20 @@ impl Terminal {
         };
         // SAFETY: MODE reads the mode field and writes the value field of a GhosttyTerminalModeConfig.
         unsafe { self.get_or(GHOSTTY_TERMINAL_DATA_MODE, config) }.value
+    }
+
+    // The cursor on the row's last cell, with the next character to go to the next row.
+    pub(crate) fn pending_wrap(&self) -> bool {
+        self.pending_wrap_or(false)
+    }
+
+    // libghostty sets the bit at the last cell with autowrap off too (`CSI ? 7 l`), where the next character
+    // overwrites that cell instead of wrapping, so only with autowrap on is a wrap pending. `unknown` answers when the
+    // bit cannot be read.
+    pub(super) fn pending_wrap_or(&self, unknown: bool) -> bool {
+        // SAFETY: CURSOR_PENDING_WRAP writes a bool.
+        let bit = unsafe { self.get_or(GHOSTTY_TERMINAL_DATA_CURSOR_PENDING_WRAP, unknown) };
+        bit && self.mode(Mode::Wraparound)
     }
 
     pub fn title(&self) -> String {

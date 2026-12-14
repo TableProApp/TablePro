@@ -21,7 +21,7 @@ use tablepro_process::pty::{self, PtyChild, PtyExit};
 pub use error::SessionError;
 pub use events::{Notify, SessionEvent};
 pub use input::PASTE_LIMIT;
-pub use launch::{SessionCommand, SessionConfig, TermSize};
+pub use launch::{LaunchGuard, LaunchRefused, SessionCommand, SessionConfig, TermSize};
 pub use view::SessionView;
 
 use events::Events;
@@ -61,6 +61,8 @@ impl Session {
             env,
             env_remove,
             app_version,
+            held,
+            guard,
         } = config;
         if size.cols == 0 || size.rows == 0 {
             return Err(VtError::InvalidSize {
@@ -73,6 +75,9 @@ impl Session {
         terminal.set_theme(&theme)?;
         terminal.resize(size.cols, size.rows, size.cell_width_px, size.cell_height_px)?;
         let Launch { command, credentials } = launch::launch(command, cwd, env, env_remove, &app_version)?;
+        if let Some(guard) = guard {
+            guard().map_err(|LaunchRefused| SessionError::LaunchRefused)?;
+        }
         let PtyChild {
             reader,
             writer,
@@ -80,12 +85,12 @@ impl Session {
         } = pty::spawn(command, size.pty()).map_err(SessionError::SpawnFailed)?;
         let (input, queue) = mpsc::channel();
         let inner = Arc::new(Inner::new(
-            Screen { terminal, key_options },
+            Screen::new(terminal, key_options),
             size,
             Events::new(notify),
             input,
             control,
-            credentials,
+            credentials.into_iter().chain(held).collect(),
         ));
         let closed = Arc::clone(&inner.closed);
         let queued = Arc::clone(&inner.queued);

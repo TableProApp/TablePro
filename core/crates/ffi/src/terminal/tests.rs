@@ -1,17 +1,31 @@
 use std::ffi::OsString;
 use std::mem::offset_of;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use std::ptr::with_exposed_provenance_mut;
 use std::slice;
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
+use futures::future::BoxFuture;
+use tablepro_core::credentials::CredentialInteraction;
+use tablepro_core::{FileEndpoint, SafeModeLevel, ServerInfo, TlsConfig, TlsMode};
 use tablepro_process::Program;
+use tablepro_session::fakes::{FakeConnector, FakeCredentialSource};
+use tablepro_session::{ConnectError, ConnectRequest, CredentialSource, RefreshedRequest, RequestTarget};
+use tablepro_ssh::{SshAuth, SshConfig, SshDestination};
+use tablepro_storage::CredentialDemand;
 use tablepro_terminal::{FrameCell, FrameRow, Key, SessionCommand, SessionConfig, TermSize};
+use tablepro_test_support::ConnectionScript;
 
 use super::live;
 use super::*;
+use crate::cancel_token::CancelToken;
+use crate::host_env::ToolFamilyKind;
+use crate::session::DatabaseSession;
 use crate::terminal_abi::*;
+use crate::test_session::started_with;
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -112,7 +126,8 @@ fn lines(frame: &TpTermFrame) -> Vec<String> {
 
 #[test]
 fn output_reaches_the_frame_and_exited_comes_last_on_runtime_wakes() {
-    let (session, wakes) = sh("read line; printf 'tp-ffi-%s\\n' \"$line\"");
+    // The last row fills all 80 columns, so the cursor ends with a wrap pending.
+    let (session, wakes) = sh("read line; printf 'tp-ffi-%s\\n' \"$line\"; printf '%080d' 0; sleep 0.2");
 
     assert!(session.write_text("ok".into()));
     assert!(session.key(enter()));
@@ -146,6 +161,7 @@ fn output_reaches_the_frame_and_exited_comes_last_on_runtime_wakes() {
     assert_eq!((frame.row_count, frame.cell_count), (24, 80 * 24));
     assert_eq!(frame.screen, 0);
     assert_eq!(frame.full_redraw, 1);
+    assert_ne!(frame.cursor_flags & TP_TERM_CURSOR_PENDING_WRAP, 0);
     assert!(
         lines(frame).iter().any(|line| line == "tp-ffi-ok"),
         "{:?}",
@@ -250,8 +266,8 @@ fn the_frame_mirrors_keep_the_terminal_crate_s_layout_and_flags() {
     assert_eq!(offset_of!(TpTermCell, width), offset_of!(FrameCell, width));
 
     assert_eq!(
-        [TP_TERM_ROW_DIRTY, TP_TERM_ROW_SELECTED],
-        [FrameRow::DIRTY, FrameRow::SELECTED]
+        [TP_TERM_ROW_DIRTY, TP_TERM_ROW_SELECTED, TP_TERM_ROW_WRAPPED],
+        [FrameRow::DIRTY, FrameRow::SELECTED, FrameRow::WRAPPED]
     );
     assert_eq!(
         [
@@ -393,6 +409,63 @@ async fn a_client_the_core_cannot_start_is_refused_with_the_refusal_s_code() {
     assert_eq!(std::fs::read_dir(&credentials).unwrap().count(), 0);
 }
 
+// The MySQL driver checks a socket's server as `localhost` when no name is given, so a target that says so opens, as
+// one from the session's own request does; any other name the client cannot check is refused.
+#[tokio::test]
+async fn a_mysql_socket_target_named_localhost_opens_and_one_named_otherwise_is_refused() {
+    let folder = tempfile::tempdir().unwrap();
+    let tool = folder.path().join("mysql");
+    std::fs::write(
+        &tool,
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'mysql  Ver 8.4.0'; exit 0; fi\nprintf 'tp-args %s\\n' \"$*\"\n\
+         sleep 0.2\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let credentials = folder.path().join("credentials");
+    let socket = |name: &str| {
+        let mut target = target(TerminalCliEngine::MySql, "/var/run/mysqld/mysqld.sock", "shop");
+        target.tls.mode = TlsModeTag::Require;
+        target.tls.server_name = Some(name.into());
+        cli(
+            target,
+            TerminalCliRoute::Direct,
+            tool.to_str().unwrap(),
+            credentials.to_str().unwrap(),
+        )
+    };
+    let (listener, wakes) = listener();
+
+    let session = open_terminal(sample_request(socket("LocalHost")), listener)
+        .await
+        .unwrap();
+    let (events, _) = until_exit(&session, &wakes);
+    let refused = failure_of(open_terminal(sample_request(socket("db.example")), self::listener().0).await);
+
+    assert!(matches!(
+        events.last(),
+        Some(TerminalEvent::Exited { exit_code: Some(0), .. })
+    ));
+    assert!(
+        session
+            .text(TerminalTextRange::Viewport)
+            .await
+            .unwrap()
+            .contains("--socket=/var/run/mysqld/mysqld.sock")
+    );
+    assert_eq!(refused.0, "cli.server_name_unsupported");
+}
+
+#[tokio::test]
+async fn a_closed_session_offers_no_client() {
+    let (session, _) = database(network("postgres"), SafeModeLevel::Silent);
+    assert!(session.terminal_client().unwrap().is_some());
+
+    session.close().await.unwrap();
+
+    assert_eq!(session.terminal_client().unwrap(), None);
+}
+
 #[tokio::test]
 async fn the_gates_route_and_sweep_answer_as_the_engine_does() {
     let credentials = tempfile::tempdir().unwrap();
@@ -420,4 +493,821 @@ async fn the_gates_route_and_sweep_answer_as_the_engine_does() {
         failure_of(terminal_sweep_credentials("tp".into(), 0).await).0,
         "credential.not_absolute"
     );
+}
+
+// Drains after each wake, as an app does, until the viewport shows `needle`.
+async fn shown(session: &TerminalSession, wakes: &Receiver<String>, needle: &str) {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        session.drain_events();
+        let viewport = session.text(TerminalTextRange::Viewport).await.unwrap();
+        if viewport.contains(needle) {
+            return;
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        wakes
+            .recv_timeout(left)
+            .unwrap_or_else(|_| panic!("{needle:?} before the deadline, not {viewport:?}"));
+    }
+}
+
+#[tokio::test]
+async fn a_clear_leaves_the_cursor_s_row_alone_and_sends_the_program_nothing() {
+    let (session, wakes) = sh(
+        "i=0; while [ $i -lt 40 ]; do echo tp-old-$i; i=$((i+1)); done; printf 'tp-prompt '; read line; \
+            printf 'tp-got-%s\\n' \"$line\"; sleep 0.2",
+    );
+    shown(&session, &wakes, "tp-prompt").await;
+
+    session.clear();
+    let viewport = session.text(TerminalTextRange::Viewport).await.unwrap();
+    let scrollback = session.text(TerminalTextRange::Scrollback).await.unwrap();
+    assert!(session.write_text("ok".into()));
+    assert!(session.key(enter()));
+    until_exit(&session, &wakes);
+
+    assert_eq!(viewport.lines().next().map(str::trim_end), Some("tp-prompt"));
+    assert!(!scrollback.contains("tp-old"), "{scrollback:?}");
+    assert!(
+        session
+            .text(TerminalTextRange::Viewport)
+            .await
+            .unwrap()
+            .contains("tp-got-ok")
+    );
+}
+
+fn network(driver_id: &str) -> ConnectRequest {
+    let mut request = FakeConnector::network_request("db.example", 5432).unwrap();
+    request.metadata.driver_id = driver_id.into();
+    request
+}
+
+fn tunnelled(driver_id: &str) -> ConnectRequest {
+    let mut request = network(driver_id);
+    let RequestTarget::Network { ssh, .. } = &mut request.target else {
+        panic!("a network request")
+    };
+    *ssh = Some(SshConfig {
+        destination: SshDestination::new("bastion.example", Some(22), Some("tp".into())).unwrap(),
+        jump_hosts: Vec::new(),
+        auth: SshAuth::Agent,
+    });
+    request
+}
+
+fn file(driver_id: &str, path: &Path) -> ConnectRequest {
+    let mut request = FakeConnector::request().unwrap();
+    request.metadata.driver_id = driver_id.into();
+    request.target = RequestTarget::File(FileEndpoint::open_existing(path.to_path_buf()).unwrap());
+    request
+}
+
+fn database_with(
+    request: ConnectRequest,
+    script: ConnectionScript,
+    level: SafeModeLevel,
+) -> (DatabaseSession, Arc<FakeCredentialSource>) {
+    let script = ConnectionScript {
+        read_only: level.blocks_writes(),
+        ..script
+    };
+    let credentials = Arc::new(FakeCredentialSource::new());
+    let (session, tasks) = started_with(request, script, credentials.clone());
+    assert!(session.set_safe_mode(level));
+    (DatabaseSession::new(session, tasks), credentials)
+}
+
+fn database(request: ConnectRequest, level: SafeModeLevel) -> (DatabaseSession, Arc<FakeCredentialSource>) {
+    database_with(request, ConnectionScript::default(), level)
+}
+
+fn offer(request: ConnectRequest, level: SafeModeLevel) -> Option<TerminalCliOffer> {
+    database(request, level).0.terminal_client().unwrap()
+}
+
+#[tokio::test]
+async fn a_session_offers_its_engine_s_client_with_its_route_and_its_gate() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("tp.sqlite");
+    std::fs::write(&path, "").unwrap();
+    let mariadb = ConnectionScript {
+        server_info: ServerInfo::new("MariaDB", "11.4.5-MariaDB-ubu2404", 11, 4, 5),
+        ..ConnectionScript::default()
+    };
+
+    let postgres = offer(network("postgres"), SafeModeLevel::Silent).unwrap();
+    let mysql = offer(network("mysql"), SafeModeLevel::Alert).unwrap();
+    let maria = database_with(network("mysql"), mariadb, SafeModeLevel::Silent)
+        .0
+        .terminal_client()
+        .unwrap()
+        .unwrap();
+    let redis = offer(tunnelled("redis"), SafeModeLevel::ReadOnly).unwrap();
+    let sqlite = offer(file("sqlite", &path), SafeModeLevel::Silent).unwrap();
+
+    assert_eq!(
+        postgres,
+        TerminalCliOffer {
+            engine: TerminalCliEngine::Postgres,
+            names: vec!["psql".to_owned()],
+            family: ToolFamilyKind::Postgres,
+            route: TerminalCliRoute::Direct,
+            gate: TerminalCliGate::Run,
+        }
+    );
+    assert_eq!(
+        (mysql.engine, mysql.names.as_slice(), mysql.family, mysql.gate),
+        (
+            TerminalCliEngine::MySql,
+            ["mysql".to_owned(), "mariadb".to_owned()].as_slice(),
+            ToolFamilyKind::MySql,
+            TerminalCliGate::Confirm { asks_for_proof: false }
+        )
+    );
+    assert_eq!(
+        (maria.engine, maria.names.as_slice()),
+        (
+            TerminalCliEngine::MariaDb,
+            ["mariadb".to_owned(), "mysql".to_owned()].as_slice()
+        )
+    );
+    assert_eq!(
+        (redis.names.as_slice(), redis.family, redis.route, redis.gate),
+        (
+            ["redis-cli".to_owned()].as_slice(),
+            ToolFamilyKind::Other,
+            TerminalCliRoute::SshTunnel,
+            TerminalCliGate::Refuse
+        )
+    );
+    assert_eq!(
+        (sqlite.engine, sqlite.names.as_slice(), sqlite.family),
+        (
+            TerminalCliEngine::Sqlite,
+            ["sqlite3".to_owned()].as_slice(),
+            ToolFamilyKind::Sqlite
+        )
+    );
+    assert_eq!(offer(network("mongodb"), SafeModeLevel::Silent), None);
+}
+
+// MariaDB's client refuses Prefer, since `--ssl` alone falls back to the clear, and MySQL's keeps it. Neither keeps
+// Strict. locate_tool searches every name on PATH first, so a client that would refuse is not offered at all.
+#[tokio::test]
+async fn an_offer_lists_only_the_clients_whose_plan_takes_the_session_s_target() {
+    let mariadb = || ConnectionScript {
+        server_info: ServerInfo::new("MariaDB", "11.4.5-MariaDB-ubu2404", 11, 4, 5),
+        ..ConnectionScript::default()
+    };
+    let named = |driver_id: &str, host: &str, mode: TlsMode, server_name: Option<&str>| {
+        let mut request = FakeConnector::network_request(host, 5432).unwrap();
+        request.metadata.driver_id = driver_id.into();
+        let RequestTarget::Network { tls, .. } = &mut request.target else {
+            panic!("a network request")
+        };
+        tls.mode = mode;
+        tls.server_name = server_name.map(str::to_owned);
+        request
+    };
+    let with_mode = |driver_id: &str, mode: TlsMode| named(driver_id, "db.example", mode, None);
+    let offer = |request: ConnectRequest, script: ConnectionScript| {
+        database_with(request, script, SafeModeLevel::Silent)
+            .0
+            .terminal_client()
+            .unwrap()
+            .map(|offer| offer.names)
+    };
+
+    let maria_prefer = offer(with_mode("mysql", TlsMode::Prefer), mariadb());
+    let mysql_prefer = offer(with_mode("mysql", TlsMode::Prefer), ConnectionScript::default());
+    let maria_require = offer(with_mode("mysql", TlsMode::Require), mariadb());
+    let strict = offer(with_mode("mysql", TlsMode::Strict), ConnectionScript::default());
+    let redis_verify_ca = offer(with_mode("redis", TlsMode::VerifyCa), ConnectionScript::default());
+    let redis_verify_full = offer(with_mode("redis", TlsMode::VerifyFull), ConnectionScript::default());
+    let psql_strict = offer(with_mode("postgres", TlsMode::Strict), ConnectionScript::default());
+    let renamed = |driver_id: &str, host: &str, name: &str| {
+        offer(
+            named(driver_id, host, TlsMode::Require, Some(name)),
+            ConnectionScript::default(),
+        )
+    };
+    let psql_named_host = renamed("postgres", "db.example", "other.example");
+    let psql_named_address = renamed("postgres", "10.0.0.5", "other.example");
+    let socket_named = renamed("mysql", "/var/run/mysqld/mysqld.sock", "db.example");
+    let socket_localhost = renamed("mysql", "/var/run/mysqld/mysqld.sock", "localhost");
+
+    assert_eq!(maria_prefer.as_deref(), Some(&["mysql".to_owned()][..]));
+    assert_eq!(mysql_prefer.as_deref(), Some(&["mysql".to_owned()][..]));
+    assert_eq!(
+        maria_require.as_deref(),
+        Some(&["mariadb".to_owned(), "mysql".to_owned()][..])
+    );
+    assert_eq!(strict, None);
+    assert_eq!(redis_verify_ca.as_deref(), Some(&["redis-cli".to_owned()][..]));
+    assert_eq!(redis_verify_full, None);
+    assert_eq!(psql_strict, None);
+    assert_eq!(psql_named_host, None);
+    assert_eq!(psql_named_address.as_deref(), Some(&["psql".to_owned()][..]));
+    assert_eq!(socket_named, None);
+    assert_eq!(
+        socket_localhost.as_deref(),
+        Some(&["mysql".to_owned(), "mariadb".to_owned()][..])
+    );
+}
+
+#[tokio::test]
+async fn a_read_only_session_refuses_its_client_before_the_keyring_is_read() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("credentials");
+    let (session, credentials) = database(network("postgres"), SafeModeLevel::ReadOnly);
+
+    let refused = session
+        .open_cli_terminal(
+            sample_open("/bin/cat", root.to_str().unwrap(), true),
+            listener().0,
+            None,
+        )
+        .await;
+
+    assert_eq!(failure_of(refused).0, "terminal.read_only_connection");
+    assert!(credentials.refreshes().is_empty());
+    assert!(!root.exists());
+}
+
+// sh stands in for sqlite3, as in the export's own test above.
+#[tokio::test]
+async fn a_session_that_asks_before_a_write_opens_its_client_only_once_confirmed() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("tp.sqlite");
+    std::fs::write(&path, "printf 'tp-cli-%s\\n' ok; sleep 0.2\n").unwrap();
+    let credentials = folder.path().join("credentials");
+    let root = credentials.to_str().unwrap();
+    let (session, _) = database(file("sqlite", &path), SafeModeLevel::Alert);
+    let (wake, wakes) = listener();
+
+    let unconfirmed = session
+        .open_cli_terminal(sample_open("/bin/sh", root, false), listener().0, None)
+        .await;
+    let opened = session
+        .open_cli_terminal(sample_open("/bin/sh", root, true), wake, None)
+        .await
+        .unwrap();
+    let (events, _) = until_exit(&opened, &wakes);
+
+    assert_eq!(failure_of(unconfirmed).0, "terminal.not_confirmed");
+    assert_eq!(
+        events.last(),
+        Some(&TerminalEvent::Exited {
+            exit_code: Some(0),
+            exit_signal: None
+        })
+    );
+    assert!(
+        opened
+            .text(TerminalTextRange::Viewport)
+            .await
+            .unwrap()
+            .contains("tp-cli-ok")
+    );
+    assert_eq!(std::fs::read_dir(&credentials).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn a_tunnelled_session_s_client_is_refused_before_the_keyring_is_read() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("credentials");
+    let (session, credentials) = database(tunnelled("postgres"), SafeModeLevel::Silent);
+
+    let refused = session
+        .open_cli_terminal(
+            sample_open("/bin/cat", root.to_str().unwrap(), false),
+            listener().0,
+            None,
+        )
+        .await;
+
+    assert_eq!(failure_of(refused).0, "cli.route_unsupported");
+    assert!(credentials.refreshes().is_empty());
+    assert!(!root.exists());
+}
+
+#[tokio::test]
+async fn a_closed_session_opens_no_client_and_reads_no_secret() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("credentials");
+    let (session, credentials) = database(network("postgres"), SafeModeLevel::Silent);
+    session.close().await.unwrap();
+
+    let refused = session
+        .open_cli_terminal(
+            sample_open("/bin/cat", root.to_str().unwrap(), false),
+            listener().0,
+            None,
+        )
+        .await;
+
+    assert_eq!(failure_of(refused).0, "ffi.session_closed");
+    assert!(credentials.refreshes().is_empty());
+    assert!(!root.exists());
+}
+
+#[tokio::test]
+async fn a_call_cancelled_before_it_starts_returns_cancelled_and_reads_no_secret() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("credentials");
+    let missing = folder.path().join("psql");
+    let (session, credentials) = database(network("postgres"), SafeModeLevel::Silent);
+    let cancel = CancelToken::new();
+    cancel.cancel();
+
+    let opened = session
+        .open_cli_terminal(
+            sample_open(missing.to_str().unwrap(), root.to_str().unwrap(), false),
+            listener().0,
+            Some(cancel),
+        )
+        .await;
+
+    assert!(matches!(opened, Err(CoreError::Cancelled)), "{:?}", opened.err());
+    assert!(credentials.refreshes().is_empty());
+    assert!(!root.exists());
+}
+
+// A keyring that never answers, and says when it was asked.
+#[derive(Default)]
+struct SilentKeyring {
+    asked: tokio::sync::Notify,
+}
+
+impl CredentialSource for SilentKeyring {
+    fn refresh(
+        &self,
+        _request: ConnectRequest,
+        _interaction: CredentialInteraction,
+        _demand: CredentialDemand,
+    ) -> BoxFuture<'static, Result<RefreshedRequest, ConnectError>> {
+        self.asked.notify_one();
+        Box::pin(std::future::pending())
+    }
+}
+
+#[tokio::test]
+async fn a_cancel_while_the_keyring_is_read_returns_cancelled_at_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("credentials");
+    let keyring = Arc::new(SilentKeyring::default());
+    let (session, tasks) = started_with(network("postgres"), ConnectionScript::default(), keyring.clone());
+    let session = DatabaseSession::new(session, tasks);
+    let cancel = CancelToken::new();
+
+    let opening = session.open_cli_terminal(
+        sample_open("/bin/cat", root.to_str().unwrap(), false),
+        listener().0,
+        Some(cancel.clone()),
+    );
+    let cancelling = async {
+        keyring.asked.notified().await;
+        cancel.cancel();
+    };
+    let joined = tokio::time::timeout(WAIT, async { tokio::join!(opening, cancelling) }).await;
+
+    let (opened, ()) = joined.expect("the keyring was asked and the call returned once cancelled");
+    assert!(matches!(opened, Err(CoreError::Cancelled)), "{:?}", opened.err());
+    assert!(!root.exists());
+}
+
+#[tokio::test]
+async fn a_close_while_the_keyring_is_read_returns_session_closed_at_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("credentials");
+    let keyring = Arc::new(SilentKeyring::default());
+    let (session, tasks) = started_with(network("postgres"), ConnectionScript::default(), keyring.clone());
+    let session = DatabaseSession::new(session, tasks);
+
+    let opening = session.open_cli_terminal(
+        sample_open("/bin/cat", root.to_str().unwrap(), false),
+        listener().0,
+        None,
+    );
+    let closing = async {
+        keyring.asked.notified().await;
+        session.close().await.unwrap();
+    };
+    let joined = tokio::time::timeout(WAIT, async { tokio::join!(opening, closing) }).await;
+
+    let (opened, ()) = joined.expect("the keyring was asked and the call returned once the session closed");
+    assert_eq!(failure_of(opened).0, "ffi.session_closed");
+    assert!(!root.exists());
+}
+
+// A stand-in mysql whose --version takes a second, and the markers it leaves: asked for --version, answered, started.
+struct SlowClient {
+    tool: std::path::PathBuf,
+    probing: std::path::PathBuf,
+    probed: std::path::PathBuf,
+    spawned: std::path::PathBuf,
+}
+
+impl SlowClient {
+    fn new(folder: &Path) -> Self {
+        Self::answering(folder, "mysql  Ver 8.4.0")
+    }
+
+    fn answering(folder: &Path, version: &str) -> Self {
+        let client = Self {
+            tool: folder.join("mysql"),
+            probing: folder.join("probing"),
+            probed: folder.join("probed"),
+            spawned: folder.join("spawned"),
+        };
+        std::fs::write(
+            &client.tool,
+            format!(
+                "#!/bin/sh\nif [ \"$1\" = --version ]; then : > '{}'; /bin/sleep 1; : > '{}'; \
+                 echo '{version}'; exit 0; fi\n: > '{}'\n/bin/sleep 0.2\n",
+                client.probing.display(),
+                client.probed.display(),
+                client.spawned.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&client.tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        client
+    }
+
+    async fn wait_for(path: &Path, what: &str) {
+        let deadline = Instant::now() + WAIT;
+        while !path.exists() {
+            assert!(Instant::now() < deadline, "{what} before the deadline");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    // The launch the probe held goes on to start the client next, unless something stops it.
+    async fn after_the_probe(&self) {
+        Self::wait_for(&self.probed, "--version answered").await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_session_closed_while_its_client_launches_never_starts_the_client() {
+    let folder = tempfile::tempdir().unwrap();
+    let client = SlowClient::new(folder.path());
+    let root = folder.path().join("credentials");
+    let (session, _) = database(network("mysql"), SafeModeLevel::Silent);
+
+    let opening = session.open_cli_terminal(
+        sample_open(client.tool.to_str().unwrap(), root.to_str().unwrap(), false),
+        listener().0,
+        None,
+    );
+    let closing = async {
+        SlowClient::wait_for(&client.probing, "the launch asked for --version").await;
+        session.close().await.unwrap();
+    };
+    let (opened, ()) = tokio::join!(opening, closing);
+    client.after_the_probe().await;
+
+    assert_eq!(failure_of(opened).0, "ffi.session_closed");
+    assert!(!client.spawned.exists());
+}
+
+// The app dropped the call, as when its view closed while --version ran: the launch off the caller starts nothing.
+#[tokio::test]
+async fn a_launch_whose_call_the_app_dropped_starts_no_client() {
+    let folder = tempfile::tempdir().unwrap();
+    let client = SlowClient::new(folder.path());
+    let root = folder.path().join("credentials");
+    let (session, _) = database(network("mysql"), SafeModeLevel::Silent);
+
+    let opening = session.open_cli_terminal(
+        sample_open(client.tool.to_str().unwrap(), root.to_str().unwrap(), false),
+        listener().0,
+        None,
+    );
+    tokio::select! {
+        opened = opening => panic!("the call finished before it was dropped: {}", opened.is_ok()),
+        () = SlowClient::wait_for(&client.probing, "the launch asked for --version") => {}
+    }
+    client.after_the_probe().await;
+
+    assert!(!client.spawned.exists());
+}
+
+// The Windows app cannot drop the Rust future, so it cancels the token it passed.
+#[tokio::test]
+async fn a_launch_whose_cancel_token_the_app_cancelled_starts_no_client_and_returns_cancelled() {
+    let folder = tempfile::tempdir().unwrap();
+    let client = SlowClient::new(folder.path());
+    let root = folder.path().join("credentials");
+    let (session, _) = database(network("mysql"), SafeModeLevel::Silent);
+    let cancel = CancelToken::new();
+
+    let opening = session.open_cli_terminal(
+        sample_open(client.tool.to_str().unwrap(), root.to_str().unwrap(), false),
+        listener().0,
+        Some(cancel.clone()),
+    );
+    let cancelling = async {
+        SlowClient::wait_for(&client.probing, "the launch asked for --version").await;
+        cancel.cancel();
+    };
+    let (opened, ()) = tokio::join!(opening, cancelling);
+    client.after_the_probe().await;
+
+    assert!(matches!(opened, Err(CoreError::Cancelled)), "{:?}", opened.err());
+    assert!(!client.spawned.exists());
+}
+
+// The probe finds MariaDB's client, which refuses Prefer: the cancel that came first is what the call returns.
+#[tokio::test]
+async fn a_cancel_during_the_probe_outranks_the_refusal_the_probe_leads_to() {
+    let folder = tempfile::tempdir().unwrap();
+    let client = SlowClient::answering(folder.path(), "mariadb from 11.4.5-MariaDB, client 15.2");
+    let root = folder.path().join("credentials");
+    let mut request = network("mysql");
+    let RequestTarget::Network { tls, .. } = &mut request.target else {
+        panic!("a network request")
+    };
+    tls.mode = TlsMode::Prefer;
+    let (session, _) = database(request, SafeModeLevel::Silent);
+    let cancel = CancelToken::new();
+
+    let opening = session.open_cli_terminal(
+        sample_open(client.tool.to_str().unwrap(), root.to_str().unwrap(), false),
+        listener().0,
+        Some(cancel.clone()),
+    );
+    let cancelling = async {
+        SlowClient::wait_for(&client.probing, "the launch asked for --version").await;
+        cancel.cancel();
+    };
+    let (opened, ()) = tokio::join!(opening, cancelling);
+    client.after_the_probe().await;
+
+    assert!(matches!(opened, Err(CoreError::Cancelled)), "{:?}", opened.err());
+    assert!(!client.spawned.exists());
+}
+
+// libpq looks a socket folder no build defaults to up by its own path, so the password file names that path and no
+// `localhost` line another server could match.
+#[tokio::test]
+async fn a_session_on_a_socket_folder_of_its_own_gives_its_client_a_password_line_for_that_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    let tool = folder.path().join("psql");
+    std::fs::write(
+        &tool,
+        "#!/bin/sh\nprintf 'tp-args %s\\n' \"$*\"\nsed 's/^/tp-pass /' \"$PGPASSFILE\"\nsleep 0.2\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let root = folder.path().join("credentials");
+    let mut request = FakeConnector::network_request("/srv/tp-sockets", 5432).unwrap();
+    request.metadata.driver_id = "postgres".into();
+    let (session, _) = database(request, SafeModeLevel::Silent);
+    let (wake, wakes) = listener();
+
+    let opened = session
+        .open_cli_terminal(
+            sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false),
+            wake,
+            None,
+        )
+        .await
+        .unwrap();
+    until_exit(&opened, &wakes);
+    let shown = opened.text(TerminalTextRange::Viewport).await.unwrap();
+    let passwords: Vec<&str> = shown
+        .lines()
+        .map(str::trim_end)
+        .filter(|line| line.starts_with("tp-pass "))
+        .collect();
+
+    assert!(shown.contains("--host=/srv/tp-sockets"), "{shown:?}");
+    assert_eq!(passwords, ["tp-pass /srv/tp-sockets:5432:*:app:secret"]);
+}
+
+// A stand-in psql that shows what it was given: its argv and the password file the plan names.
+#[tokio::test]
+async fn a_direct_session_s_client_reads_the_stored_secret_from_its_password_file_and_never_from_argv() {
+    let folder = tempfile::tempdir().unwrap();
+    let tool = folder.path().join("psql");
+    std::fs::write(
+        &tool,
+        "#!/bin/sh\nprintf 'tp-args %s\\n' \"$*\"\nprintf 'tp-pass %s\\n' \"$(cat \"$PGPASSFILE\")\"\nsleep 0.2\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let root = folder.path().join("credentials");
+    let (session, credentials) = database(network("postgres"), SafeModeLevel::Silent);
+    let (wake, wakes) = listener();
+
+    let opened = session
+        .open_cli_terminal(
+            sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false),
+            wake,
+            None,
+        )
+        .await
+        .unwrap();
+    let (events, _) = until_exit(&opened, &wakes);
+    let shown = opened.text(TerminalTextRange::Viewport).await.unwrap();
+    let lines: Vec<&str> = shown.lines().map(str::trim_end).collect();
+
+    assert_eq!(
+        events.last(),
+        Some(&TerminalEvent::Exited {
+            exit_code: Some(0),
+            exit_signal: None
+        })
+    );
+    assert!(
+        lines.contains(&"tp-args --host=db.example --port=5432 --username=app"),
+        "{lines:?}"
+    );
+    assert!(lines.contains(&"tp-pass db.example:5432:*:app:secret"), "{lines:?}");
+    assert_eq!(
+        credentials.refreshes(),
+        [false],
+        "the client's secret could have prompted"
+    );
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+}
+
+// A stand-in psql that writes the variables the plan set and the roots it was told to check against.
+fn stand_in_psql(folder: &Path) -> std::path::PathBuf {
+    let tool = folder.join("psql");
+    std::fs::write(
+        &tool,
+        "#!/bin/sh\nprintf 'tp-ssl[%s]\\n' \"${PGSSLMODE-unset}\"\n\
+         [ -f \"$PGSSLROOTCERT\" ] && printf 'tp-roots-read\\n'\nsleep 0.2\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    tool
+}
+
+#[tokio::test]
+async fn a_caller_s_removal_never_takes_a_variable_the_client_s_plan_sets() {
+    let folder = tempfile::tempdir().unwrap();
+    let tool = stand_in_psql(folder.path());
+    let root = folder.path().join("credentials");
+    let (session, _) = database(network("postgres"), SafeModeLevel::Silent);
+    let mut open = sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false);
+    open.env_remove = vec!["PGSSLMODE".into()];
+    let (wake, wakes) = listener();
+
+    let opened = session.open_cli_terminal(open, wake, None).await.unwrap();
+    until_exit(&opened, &wakes);
+    let shown = opened.text(TerminalTextRange::Viewport).await.unwrap();
+
+    assert!(
+        shown
+            .lines()
+            .any(|line| line.starts_with("tp-ssl[") && line.trim_end() != "tp-ssl[unset]"),
+        "{shown:?}"
+    );
+}
+
+// The roots tests read the platform's store; a dev box's SSL_CERT_FILE or SSL_CERT_DIR must not refuse them, which
+// a_store_the_environment_replaces_refuses_psql_and_redis_cli_where_the_verifier_asks_the_system covers on its own.
+fn no_cert_env(_: &str) -> Option<OsString> {
+    None
+}
+
+// A test CA whose key was never kept; only its certificate is read.
+const TEST_CA: &str = "-----BEGIN CERTIFICATE-----\nMIIBZDCCAQqgAwIBAgIJAIagx/UIL47yMAoGCCqGSM49BAMCMCQxIjAgBgNVBAMM\nGVRhYmxlUHJvIHRlcm1pbmFsIHRlc3QgQ0EwIBcNMjYxMjEzMjM1NzMzWhgPMjEy\nNjExMTkyMzU3MzNaMCQxIjAgBgNVBAMMGVRhYmxlUHJvIHRlcm1pbmFsIHRlc3Qg\nQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAT/HVccSFHDoBKH10GwuMNmUwJx\nUTJtVzBoUf4EW8AaNrgaSUdM+HUet2416q5F4qa56JqlUSZT78yjM9Ntq0htoyMw\nITAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwICBDAKBggqhkjOPQQDAgNI\nADBFAiAodaMLIV7e7MxC0sZ3x+aM7IMC3PYDC6PdVg4mqLwy2gIhAJfyWLvS+8rc\nLFKtUxxLcQaca8yyX3HqCBIUS2KbWlJd\n-----END CERTIFICATE-----\n";
+
+// A stand-in psql that copies the roots it was told to check against, since they go when it exits.
+#[tokio::test]
+async fn a_client_trusts_what_the_core_trusts_the_platform_s_store_and_the_ca_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let ca = folder.path().join("ca.pem");
+    std::fs::write(&ca, TEST_CA).unwrap();
+    let seen = folder.path().join("seen.pem");
+    let tool = folder.path().join("psql");
+    std::fs::write(
+        &tool,
+        format!("#!/bin/sh\ncp \"$PGSSLROOTCERT\" '{}'\nsleep 0.2\n", seen.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let root = folder.path().join("credentials");
+    let mut request = network("postgres");
+    let RequestTarget::Network { tls, .. } = &mut request.target else {
+        panic!("a network request")
+    };
+    *tls = TlsConfig {
+        ca_file: Some(ca),
+        ..TlsConfig::verify_full()
+    };
+    let trusted = tablepro_net::tls::ca_bundle_pem(tls).unwrap();
+    let (session, _) = database(request, SafeModeLevel::Silent);
+    let (wake, wakes) = listener();
+
+    let opened = session
+        .open_cli_with(
+            sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false),
+            wake,
+            None,
+            no_cert_env,
+        )
+        .await
+        .unwrap();
+    until_exit(&opened, &wakes);
+    let read = std::fs::read(&seen).unwrap();
+    // The platform's store comes back in no fixed order, so the bundles are compared certificate by certificate.
+    let certificates = |pem: &[u8]| {
+        let mut blocks: Vec<String> = String::from_utf8_lossy(pem)
+            .split_inclusive("-----END CERTIFICATE-----\n")
+            .map(str::to_owned)
+            .collect();
+        blocks.sort();
+        blocks
+    };
+
+    assert_eq!(certificates(&read), certificates(&trusted));
+    let ca_line = TEST_CA.lines().nth(1).unwrap();
+    assert!(
+        String::from_utf8_lossy(&read).contains(ca_line),
+        "the CA file is missing"
+    );
+}
+
+// With a CA file the bundle is never empty, so the launch needs nothing from this machine's store.
+#[tokio::test]
+async fn a_client_s_copy_of_the_roots_goes_when_the_client_exits() {
+    let folder = tempfile::tempdir().unwrap();
+    let tool = stand_in_psql(folder.path());
+    let ca = folder.path().join("ca.pem");
+    std::fs::write(&ca, TEST_CA).unwrap();
+    let root = folder.path().join("credentials");
+    let mut request = network("postgres");
+    let RequestTarget::Network { tls, .. } = &mut request.target else {
+        panic!("a network request")
+    };
+    *tls = TlsConfig {
+        ca_file: Some(ca),
+        ..TlsConfig::verify_full()
+    };
+    let (session, _) = database(request, SafeModeLevel::Silent);
+    let (wake, wakes) = listener();
+
+    let opened = session
+        .open_cli_with(
+            sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false),
+            wake,
+            None,
+            no_cert_env,
+        )
+        .await
+        .unwrap();
+    until_exit(&opened, &wakes);
+    let shown = opened.text(TerminalTextRange::Viewport).await.unwrap();
+
+    assert!(shown.contains("tp-roots-read"), "{shown:?}");
+    assert_eq!(
+        std::fs::read_dir(&root).unwrap().count(),
+        0,
+        "the session still holds a folder"
+    );
+    drop(opened);
+}
+
+// A stand-in psql that shows its argv and the variable an older libpq would ignore.
+#[tokio::test]
+async fn a_session_that_requires_channel_binding_has_its_client_require_it_too() {
+    let folder = tempfile::tempdir().unwrap();
+    let tool = folder.path().join("psql");
+    std::fs::write(
+        &tool,
+        "#!/bin/sh\nprintf 'tp-arg %s\\n' \"$@\"\nprintf 'tp-binding %s\\n' \"${PGCHANNELBINDING-none}\"\nsleep 0.2\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let root = folder.path().join("credentials");
+    let mut request = network("postgres");
+    let RequestTarget::Network { options, .. } = &mut request.target else {
+        panic!("a network request")
+    };
+    options.channel_binding = true;
+    let (session, _) = database(request, SafeModeLevel::Silent);
+    let (wake, wakes) = listener();
+
+    let opened = session
+        .open_cli_terminal(
+            sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false),
+            wake,
+            None,
+        )
+        .await
+        .unwrap();
+    until_exit(&opened, &wakes);
+    let shown = opened.text(TerminalTextRange::Viewport).await.unwrap();
+    let lines: Vec<&str> = shown.lines().map(str::trim_end).collect();
+
+    assert!(lines.contains(&"tp-arg --dbname=channel_binding=require"), "{lines:?}");
+    assert!(lines.contains(&"tp-binding none"), "{lines:?}");
 }

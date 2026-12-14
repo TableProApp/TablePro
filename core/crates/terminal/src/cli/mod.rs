@@ -15,9 +15,11 @@ use zeroize::Zeroizing;
 
 mod mysql;
 mod postgres;
+mod prepare;
 mod probe;
 mod redis;
 
+pub use prepare::{CliLaunch, CliOpen, CliPrepareError, CliSource, prepare, target_from_request};
 pub use probe::{classify_flavour, detect_flavour};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -48,6 +50,18 @@ pub struct CliTls {
     pub client_cert: Option<PathBuf>,
     pub client_key: Option<PathBuf>,
     pub server_name: Option<String>,
+    // Refuse a login the server does not bind to the TLS session, as the connection's driver does.
+    pub channel_binding: bool,
+}
+
+impl CliTarget {
+    // A name to check that differs from the host dialled; with TLS off there is no certificate to check it against.
+    fn server_name_override(&self) -> Option<&str> {
+        let tls = &self.tls;
+        tls.server_name
+            .as_deref()
+            .filter(|name| tls.mode.encrypts() && !name.is_empty() && !name.eq_ignore_ascii_case(&self.host))
+    }
 }
 
 impl CliTls {
@@ -58,6 +72,7 @@ impl CliTls {
             client_cert: None,
             client_key: None,
             server_name: None,
+            channel_binding: false,
         }
     }
 }
@@ -73,6 +88,7 @@ impl From<&TlsConfig> for CliTls {
                 .map(|identity| identity.certificate.clone()),
             client_key: config.client_identity.as_ref().map(|identity| identity.key.clone()),
             server_name: config.server_name.clone(),
+            channel_binding: false,
         }
     }
 }
@@ -215,6 +231,9 @@ pub enum CliRefusal {
 
     #[error("TLS mode {mode:?} checks the certificate and no trusted roots were given")]
     TrustRootsMissing { mode: TlsMode },
+
+    #[error("{client:?} would read the comma in the host as a list of hosts")]
+    HostListUnsupported { client: CliClient },
 }
 
 impl CliRefusal {
@@ -228,6 +247,7 @@ impl CliRefusal {
             Self::TlsModeUnsupported { .. } => "cli.tls_mode_unsupported",
             Self::ServerNameUnsupported { .. } => "cli.server_name_unsupported",
             Self::TrustRootsMissing { .. } => "cli.trust_roots_missing",
+            Self::HostListUnsupported { .. } => "cli.host_list_unsupported",
         }
     }
 }
@@ -258,6 +278,43 @@ pub fn cli_route(route: CliRoute) -> Result<(), CliRefusal> {
     }
 }
 
+// What plan_cli refuses from the target alone, before a secret, a tool or a file: an offer lists only a client this
+// accepts, and plan_cli runs it first. It never touches the file system, since the offer runs on the app's UI thread.
+pub fn check_cli(target: &CliTarget, flavour: CliFlavour) -> Result<(), CliRefusal> {
+    let tls = &target.tls;
+    // The Redis driver trims the name before it logs in, and so does the plan, so only what is left must be one line.
+    let user = match target.engine {
+        CliEngine::Redis => target.user.trim(),
+        _ => target.user.as_str(),
+    };
+    for (field, text) in [
+        (CliField::Host, target.host.as_str()),
+        (CliField::User, user),
+        (CliField::Database, target.database.as_str()),
+        (CliField::ServerName, tls.server_name.as_deref().unwrap_or_default()),
+    ] {
+        refuse_line_breaks(field, text.as_bytes())?;
+    }
+    for (field, path) in [
+        (CliField::CaFile, tls.ca_file.as_deref()),
+        (CliField::ClientCert, tls.client_cert.as_deref()),
+        (CliField::ClientKey, tls.client_key.as_deref()),
+    ] {
+        if let Some(path) = path {
+            check_path(field, path)?;
+        }
+    }
+    if target.engine != CliEngine::Sqlite && target.host.is_empty() {
+        return Err(CliRefusal::MissingField { field: CliField::Host });
+    }
+    match target.engine {
+        CliEngine::Postgres => postgres::check(target),
+        CliEngine::MySql | CliEngine::MariaDb => mysql::check(target, flavour),
+        CliEngine::Redis => redis::check(target),
+        CliEngine::Sqlite => sqlite_database(target).map(drop),
+    }
+}
+
 pub fn plan_cli(
     target: &CliTarget,
     secret: Option<&str>,
@@ -265,6 +322,7 @@ pub fn plan_cli(
     roots_file: Option<&Path>,
     credential_dir: &Path,
 ) -> Result<CliPlan, CliRefusal> {
+    check_cli(target, tool.flavour)?;
     let inputs = Inputs {
         target,
         secret: secret.filter(|secret| !secret.is_empty()),
@@ -291,36 +349,15 @@ struct Inputs<'a> {
 
 impl Inputs<'_> {
     fn check(&self) -> Result<(), CliRefusal> {
-        let target = self.target;
-        let tls = &target.tls;
-        for (field, text) in [
-            (CliField::Host, target.host.as_str()),
-            (CliField::User, target.user.as_str()),
-            (CliField::Database, target.database.as_str()),
-            (CliField::ServerName, tls.server_name.as_deref().unwrap_or_default()),
-        ] {
-            refuse_line_breaks(field, text.as_bytes())?;
-        }
         if self.secret.is_some_and(|secret| secret.contains('\0')) {
             return Err(CliRefusal::ControlCharacter {
                 field: CliField::Password,
             });
         }
-        for (field, path) in [
-            (CliField::CaFile, tls.ca_file.as_deref()),
-            (CliField::ClientCert, tls.client_cert.as_deref()),
-            (CliField::ClientKey, tls.client_key.as_deref()),
-            (CliField::RootsFile, self.roots_file),
-            (CliField::CredentialDir, Some(self.credential_dir)),
-        ] {
-            if let Some(path) = path {
-                check_path(field, path)?;
-            }
+        if let Some(roots) = self.roots_file {
+            check_path(CliField::RootsFile, roots)?;
         }
-        if target.engine != CliEngine::Sqlite && target.host.is_empty() {
-            return Err(CliRefusal::MissingField { field: CliField::Host });
-        }
-        Ok(())
+        check_path(CliField::CredentialDir, self.credential_dir)
     }
 
     // The certificate the client checks the server's against: the connection's own CA file, else the platform's roots
@@ -347,14 +384,6 @@ impl Inputs<'_> {
         }
     }
 
-    // A name to check that differs from the host dialled; with TLS off there is no certificate to check it against.
-    fn server_name_override(&self) -> Option<&str> {
-        let tls = &self.target.tls;
-        tls.server_name
-            .as_deref()
-            .filter(|name| tls.mode.encrypts() && !name.is_empty() && !name.eq_ignore_ascii_case(&self.target.host))
-    }
-
     fn credential_path(&self, name: &str) -> OsString {
         self.credential_dir.join(name).into_os_string()
     }
@@ -366,7 +395,22 @@ struct Identity<'a> {
 }
 
 fn sqlite(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
-    let database = &inputs.target.database;
+    let path = sqlite_database(inputs.target)?;
+    // sqlite3 creates a missing file, which would open an empty database in its place.
+    if !path.is_file() {
+        return Err(CliRefusal::MissingFile { path: path.to_owned() });
+    }
+    Ok(CliPlan {
+        program: inputs.tool.program.clone(),
+        args: vec![path.as_os_str().to_owned()],
+        env_remove: Vec::new(),
+        env: Vec::new(),
+        files: Vec::new(),
+    })
+}
+
+fn sqlite_database(target: &CliTarget) -> Result<&Path, CliRefusal> {
+    let database = &target.database;
     if database.is_empty() {
         return Err(CliRefusal::MissingField {
             field: CliField::Database,
@@ -379,17 +423,7 @@ fn sqlite(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
             field: CliField::Database,
         });
     }
-    // sqlite3 creates a missing file, which would open an empty database in its place.
-    if !path.is_file() {
-        return Err(CliRefusal::MissingFile { path: path.to_owned() });
-    }
-    Ok(CliPlan {
-        program: inputs.tool.program.clone(),
-        args: vec![path.as_os_str().to_owned()],
-        env_remove: Vec::new(),
-        env: Vec::new(),
-        files: Vec::new(),
-    })
+    Ok(path)
 }
 
 fn refuse_line_breaks(field: CliField, bytes: &[u8]) -> Result<(), CliRefusal> {

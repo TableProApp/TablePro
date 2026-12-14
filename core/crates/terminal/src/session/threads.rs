@@ -11,6 +11,7 @@ use tablepro_process::pty::{PtyExit, PtyReader, PtyWriter};
 use super::SessionError;
 use super::events::SessionEvent;
 use super::inner::Inner;
+use crate::vt::Clear;
 
 const READ_BUFFER: usize = 64 * 1024;
 // A program can close its terminal and keep running; past this it is closed like any other.
@@ -52,7 +53,7 @@ fn drain(inner: &Inner, reader: &mut PtyReader) {
             Ok(0) => return,
             Ok(read) => {
                 let bytes = buf.get(..read).unwrap_or_default();
-                inner.locked(true, |screen| screen.terminal.write(bytes));
+                inner.locked(true, |screen| screen.output(bytes));
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => {
@@ -72,13 +73,26 @@ fn finish(inner: &Inner) {
     inner.drop_credentials();
     inner.stop_input();
     // No one is left to end a synchronized update, so the last screen shows now rather than after the limit.
-    inner.locked(false, |screen| screen.terminal.release_render_hold());
+    let outcome = inner.locked(false, |screen| {
+        screen.terminal.release_render_hold();
+        screen.end_output()
+    });
+    if matches!(outcome, Some(Clear::Done | Clear::ScrollbackOnly)) {
+        inner.events.push([SessionEvent::Redraw]);
+    }
     inner.holds.stop();
     let PtyExit { code, signal } = exit.unwrap_or(PtyExit {
         code: None,
         signal: None,
     });
-    inner.events.finish(SessionEvent::Exited { code, signal });
+    // Under the terminal lock, as a clear queues its Redraw, so the two never interleave.
+    let queued = {
+        let _screen = inner.screen();
+        inner.events.enqueue_exit(SessionEvent::Exited { code, signal })
+    };
+    if queued {
+        inner.events.wake();
+    }
 }
 
 pub(super) fn time_holds(inner: &Inner) {

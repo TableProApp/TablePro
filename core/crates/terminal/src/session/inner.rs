@@ -10,7 +10,7 @@ use super::hold::Holds;
 use super::input::PASTE_LIMIT;
 use super::launch::TermSize;
 use crate::credentials::SessionDir;
-use crate::vt::{Effect, KeyOptions, Terminal};
+use crate::vt::{Clear, Effect, KeyOptions, Terminal};
 
 // Each queued write is at most this long, so a closed session drops the rest of a long paste between two of them.
 const CHUNK: usize = 16 * 1024;
@@ -27,6 +27,48 @@ enum Refused {
 pub(super) struct Screen {
     pub(super) terminal: Terminal,
     pub(super) key_options: KeyOptions,
+    // A clear asked for while the output stopped inside a sequence, run as soon as that sequence ends.
+    clear_waiting: bool,
+    output_ended: bool,
+}
+
+impl Screen {
+    pub(super) fn new(terminal: Terminal, key_options: KeyOptions) -> Self {
+        Self {
+            terminal,
+            key_options,
+            clear_waiting: false,
+            output_ended: false,
+        }
+    }
+
+    pub(super) fn clear(&mut self) -> Clear {
+        let mut outcome = self.terminal.clear();
+        if outcome == Clear::MidSequence && self.output_ended {
+            // No more output will end the sequence, so CAN does.
+            self.terminal.write(b"\x18");
+            outcome = self.terminal.clear();
+        }
+        self.clear_waiting = outcome == Clear::MidSequence;
+        outcome
+    }
+
+    // The program's output, and the outcome of a clear that waited for its sequence to end, when one ran on the way.
+    pub(super) fn output(&mut self, bytes: &[u8]) -> Option<Clear> {
+        if !self.clear_waiting {
+            self.terminal.write(bytes);
+            return None;
+        }
+        let taken = self.terminal.write_to_ground(bytes);
+        let outcome = self.clear();
+        self.terminal.write(bytes.get(taken..).unwrap_or_default());
+        Some(outcome)
+    }
+
+    pub(super) fn end_output(&mut self) -> Option<Clear> {
+        self.output_ended = true;
+        self.clear_waiting.then(|| self.clear())
+    }
 }
 
 pub(super) struct Inner {
@@ -42,7 +84,8 @@ pub(super) struct Inner {
     pub(super) inputs: AtomicU64,
     pub(super) closed: Arc<AtomicBool>,
     pub(super) control: Arc<PtyControl>,
-    credentials: Mutex<Option<SessionDir>>,
+    // The client's credential folder and the folders held with it, removed when it exits.
+    credentials: Mutex<Vec<SessionDir>>,
 }
 
 impl Inner {
@@ -52,7 +95,7 @@ impl Inner {
         events: Events,
         input: Sender<Vec<u8>>,
         control: Arc<PtyControl>,
-        credentials: Option<SessionDir>,
+        credentials: Vec<SessionDir>,
     ) -> Self {
         Self {
             screen: Mutex::new(screen),
@@ -185,14 +228,15 @@ impl Inner {
     // The folder is removed under the lock, so whichever thread comes second waits until it is gone.
     pub(super) fn drop_credentials(&self) {
         let mut credentials = self.credentials.lock().unwrap_or_else(PoisonError::into_inner);
-        drop(credentials.take());
+        drop(std::mem::take(&mut *credentials));
     }
 
     pub(super) fn has_credentials(&self) -> bool {
-        self.credentials
+        !self
+            .credentials
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .is_some()
+            .is_empty()
     }
 
     pub(super) fn close(&self) {

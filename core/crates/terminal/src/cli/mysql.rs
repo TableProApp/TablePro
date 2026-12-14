@@ -3,10 +3,10 @@
 
 use std::ffi::OsString;
 
-use tablepro_core::TlsMode;
+use tablepro_core::{TlsMode, is_local_socket_host};
 use zeroize::Zeroizing;
 
-use super::{CliClient, CliField, CliFlavour, CliPlan, CliRefusal, CredentialFile, Inputs, joined, plain};
+use super::{CliClient, CliField, CliFlavour, CliPlan, CliRefusal, CliTarget, CredentialFile, Inputs, joined, plain};
 
 pub(super) const OPTION_FILE: &str = "my.cnf";
 const NO_LOGIN_FILE: &str = "mylogin.cnf";
@@ -14,12 +14,6 @@ const NO_LOGIN_FILE: &str = "mylogin.cnf";
 pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     let target = inputs.target;
     let flavour = inputs.tool.flavour;
-    // MySQL's client checks the name it dials and has no option naming another; MariaDB's has none either.
-    if inputs.server_name_override().is_some() {
-        return Err(CliRefusal::ServerNameUnsupported {
-            client: client(flavour),
-        });
-    }
     let tls = tls_args(inputs, flavour)?;
 
     let mut args = Vec::new();
@@ -37,10 +31,23 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
         }
         None => args.push("--no-defaults".into()),
     }
-    // Both families read a host spelled `localhost` as their default socket unless told to dial TCP.
-    args.push("--protocol=TCP".into());
-    args.push(joined("--host=", &target.host));
-    args.push(joined("--port=", target.port.to_string()));
+    let mut env_remove = vec!["MYSQL_PWD"];
+    // A host that is a path names the server's socket file, as the core's driver reads it.
+    match is_local_socket_host(&target.host) {
+        true => {
+            // With no --host either client takes the host from these, and MariaDB's then dials it over TCP and sends it
+            // the password.
+            env_remove.extend(["MYSQL_HOST", "MARIADB_HOST"]);
+            args.push("--protocol=SOCKET".into());
+            args.push(joined("--socket=", &target.host));
+        }
+        false => {
+            // Both families read a host spelled `localhost` as their default socket unless told to dial TCP.
+            args.push("--protocol=TCP".into());
+            args.push(joined("--host=", &target.host));
+            args.push(joined("--port=", target.port.to_string()));
+        }
+    }
     if !target.user.is_empty() {
         args.push(joined("--user=", &target.user));
     }
@@ -57,10 +64,27 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     Ok(CliPlan {
         program: inputs.tool.program.clone(),
         args,
-        env_remove: vec!["MYSQL_PWD"],
+        env_remove,
         env,
         files,
     })
+}
+
+pub(super) fn check(target: &CliTarget, flavour: CliFlavour) -> Result<(), CliRefusal> {
+    // MySQL's client checks the name it dials and has no option naming another; MariaDB's has none either. The driver
+    // checks a socket's server as `localhost` when no name is given, so that name asks for nothing the client misses.
+    let socket_localhost = is_local_socket_host(&target.host)
+        && target
+            .tls
+            .server_name
+            .as_deref()
+            .is_some_and(|name| name.eq_ignore_ascii_case("localhost"));
+    if target.server_name_override().is_some() && !socket_localhost {
+        return Err(CliRefusal::ServerNameUnsupported {
+            client: client(flavour),
+        });
+    }
+    tls_mode_args(flavour, target.tls.mode).map(drop)
 }
 
 fn client(flavour: CliFlavour) -> CliClient {
@@ -73,23 +97,7 @@ fn client(flavour: CliFlavour) -> CliClient {
 
 fn tls_args(inputs: &Inputs<'_>, flavour: CliFlavour) -> Result<Vec<OsString>, CliRefusal> {
     let mode = inputs.target.tls.mode;
-    let unsupported = CliRefusal::TlsModeUnsupported {
-        client: client(flavour),
-        mode,
-    };
-    let mut args: Vec<OsString> = match (flavour, mode) {
-        (_, TlsMode::Strict) => return Err(unsupported),
-        (CliFlavour::MySql, mode) => vec![mysql_ssl_mode(mode).ok_or(unsupported)?.into()],
-        (CliFlavour::MariaDb, TlsMode::Disable) => vec!["--skip-ssl".into()],
-        // `--ssl` against a server without TLS falls back to the clear and still sends the typed password to
-        // caching_sha2_password, and only reading the server's greeting first tells the two apart.
-        (CliFlavour::MariaDb, TlsMode::Prefer) => return Err(unsupported),
-        // MariaDB has no option that encrypts without checking: `--ssl` alone falls back to the clear.
-        (CliFlavour::MariaDb, _) => vec!["--ssl".into(), "--ssl-verify-server-cert".into()],
-        // Picking the wrong family's spelling either fails or, for the one MariaDB ignores, sends in the clear.
-        (CliFlavour::Unidentified, TlsMode::Disable | TlsMode::Prefer) => Vec::new(),
-        (CliFlavour::Unidentified, _) => return Err(unsupported),
-    };
+    let mut args = tls_mode_args(flavour, mode)?;
     if !mode.encrypts() {
         return Ok(args);
     }
@@ -104,6 +112,29 @@ fn tls_args(inputs: &Inputs<'_>, flavour: CliFlavour) -> Result<Vec<OsString>, C
         args.push(joined("--ssl-key=", key));
     }
     Ok(args)
+}
+
+fn tls_mode_args(flavour: CliFlavour, mode: TlsMode) -> Result<Vec<OsString>, CliRefusal> {
+    mode_flags(flavour, mode).ok_or(CliRefusal::TlsModeUnsupported {
+        client: client(flavour),
+        mode,
+    })
+}
+
+fn mode_flags(flavour: CliFlavour, mode: TlsMode) -> Option<Vec<OsString>> {
+    Some(match (flavour, mode) {
+        (_, TlsMode::Strict) => return None,
+        (CliFlavour::MySql, mode) => vec![mysql_ssl_mode(mode)?.into()],
+        (CliFlavour::MariaDb, TlsMode::Disable) => vec!["--skip-ssl".into()],
+        // `--ssl` against a server without TLS falls back to the clear and still sends the typed password to
+        // caching_sha2_password, and only reading the server's greeting first tells the two apart.
+        (CliFlavour::MariaDb, TlsMode::Prefer) => return None,
+        // MariaDB has no option that encrypts without checking: `--ssl` alone falls back to the clear.
+        (CliFlavour::MariaDb, _) => vec!["--ssl".into(), "--ssl-verify-server-cert".into()],
+        // Picking the wrong family's spelling either fails or, for the one MariaDB ignores, sends in the clear.
+        (CliFlavour::Unidentified, TlsMode::Disable | TlsMode::Prefer) => Vec::new(),
+        (CliFlavour::Unidentified, _) => return None,
+    })
 }
 
 fn mysql_ssl_mode(mode: TlsMode) -> Option<&'static str> {
