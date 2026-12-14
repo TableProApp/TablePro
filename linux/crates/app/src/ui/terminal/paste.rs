@@ -65,9 +65,12 @@ async fn send(view: &TerminalView, session: &Session, text: String, toast: impl 
 
 fn refused(error: &SessionError, toast: &impl Fn(String)) {
     match error {
-        SessionError::PasteTooLarge { .. } | SessionError::InputFull { .. } => toast(crate::i18n::gettext_f(
+        SessionError::PasteTooLarge { .. } => toast(crate::i18n::gettext_f(
             "The text is over {limit} MB, too much to paste at once",
             &[("limit", &(PASTE_LIMIT / (1024 * 1024)).to_string())],
+        )),
+        SessionError::InputFull { .. } => toast(crate::i18n::gettext(
+            "The program has not read what was sent before. Wait, then paste again",
         )),
         SessionError::Closed => {}
         other => tracing::debug!(code = other.code(), "the paste did not reach the program"),

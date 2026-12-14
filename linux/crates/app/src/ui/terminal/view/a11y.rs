@@ -106,8 +106,9 @@ fn word_bounds(model: &TextModel, at: usize) -> (usize, usize) {
     let index = at.saturating_sub(start).min(chars.len());
     let is_word = |character: &char| character.is_alphanumeric() || *character == '_';
     // A blank or a mark is a unit of its own, so the range always holds the character asked about.
+    // A line's \n belongs to it but sits past its end, so the range is clamped to the whole text.
     if !chars.get(index).is_some_and(is_word) {
-        return (at, (at + 1).min(end));
+        return (at, (at + 1).min(model.len().scalars));
     }
     let mut from = index;
     while from > 0 && chars.get(from - 1).is_some_and(is_word) {

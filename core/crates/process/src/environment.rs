@@ -801,6 +801,10 @@ mod probe {
             })
         }
 
+        pub(crate) fn end_marker(&self) -> &[u8] {
+            self.markers.end.as_bytes()
+        }
+
         pub(crate) fn read(
             self,
             output: &[u8],

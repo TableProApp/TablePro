@@ -128,8 +128,15 @@ impl WorkspaceModel {
             slot.tab.show_state(TerminalState::NoHostAccess);
             return;
         }
+        // The host's shell can take a moment to find; a tab closed meanwhile starts none.
+        let mut config = shell_config();
+        let closed = Arc::clone(&slot.closed);
+        config.guard_launch(move || match closed.load(Ordering::Acquire) {
+            true => Err(tablepro_terminal::LaunchRefused),
+            false => Ok(()),
+        });
         let shown = slot.tab.clone();
-        slot.tab.start(shell_config(), move |started| {
+        slot.tab.start(config, move |started| {
             if let Err(error) = started {
                 shown.show_state(failed_state(&error, None));
             }

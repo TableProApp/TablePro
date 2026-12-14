@@ -94,6 +94,7 @@ pub struct TerminalView {
     syncing: Cell<bool>,
     scrollbar: Cell<Scrollbar>,
     adjustment_handler: RefCell<Option<(gtk::Adjustment, glib::SignalHandlerId)>>,
+    surface_handler: RefCell<Option<(gdk::Surface, glib::SignalHandlerId)>>,
 }
 
 impl Default for TerminalView {
@@ -127,6 +128,7 @@ impl Default for TerminalView {
             syncing: Cell::default(),
             scrollbar: Cell::default(),
             adjustment_handler: RefCell::default(),
+            surface_handler: RefCell::default(),
         }
     }
 }
@@ -189,7 +191,24 @@ impl ObjectImpl for TerminalView {
 impl WidgetImpl for TerminalView {
     fn realize(&self) {
         self.parent_realize();
+        // A fractional scale, such as 125%, changes the surface's scale and can leave the integer factor as it was.
+        if let Some(surface) = self.obj().native().and_then(|native| native.surface()) {
+            let weak = self.obj().downgrade();
+            let handler = surface.connect_scale_notify(move |_| {
+                if let Some(view) = weak.upgrade() {
+                    view.imp().remeasure();
+                }
+            });
+            self.surface_handler.replace(Some((surface, handler)));
+        }
         self.remeasure();
+    }
+
+    fn unrealize(&self) {
+        if let Some((surface, handler)) = self.surface_handler.take() {
+            surface.disconnect(handler);
+        }
+        self.parent_unrealize();
     }
 
     fn map(&self) {
@@ -622,7 +641,7 @@ impl TerminalView {
 
     pub(super) fn remeasure(&self) {
         let view = self.obj();
-        let scale = f64::from(view.scale_factor());
+        let scale = self.scale();
         let metrics = CellMetrics::measure(&view.pango_context(), &self.font.borrow(), scale);
         if metrics != self.metrics.get() {
             self.metrics.set(metrics);
@@ -648,9 +667,17 @@ impl TerminalView {
         self.remeasure();
     }
 
+    // The surface's own scale, fractional on a 125% or 150% display, where the widget's factor rounds up.
+    pub(super) fn scale(&self) -> f64 {
+        let view = self.obj();
+        view.native()
+            .and_then(|native| native.surface())
+            .map_or_else(|| f64::from(view.scale_factor()), |surface| surface.scale())
+    }
+
     pub(super) fn term_size(&self) -> TermSize {
         let (cols, rows) = self.grid.get();
-        let (cell_width_px, cell_height_px) = self.metrics.get().device_px(f64::from(self.obj().scale_factor()));
+        let (cell_width_px, cell_height_px) = self.metrics.get().device_px(self.scale());
         TermSize {
             cols,
             rows,
@@ -672,7 +699,7 @@ impl TerminalView {
 
     pub(super) fn surface(&self) -> SurfaceSize {
         let view = self.obj();
-        let scale = f64::from(view.scale_factor());
+        let scale = self.scale();
         let (cell_width_px, cell_height_px) = self.metrics.get().device_px(scale);
         let px = |logical: i32| (f64::from(logical) * scale).round().max(0.0) as u32;
         SurfaceSize {
@@ -695,7 +722,7 @@ impl TerminalView {
         y: f64,
         state: gdk::ModifierType,
     ) -> MouseEvent {
-        let scale = f64::from(self.obj().scale_factor());
+        let scale = self.scale();
         MouseEvent {
             action,
             button,

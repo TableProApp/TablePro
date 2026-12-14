@@ -243,6 +243,10 @@ pub(crate) async fn prepare_client(
 ) -> Result<SessionConfig, OpenRefusal> {
     // Only an answer counts: an open begun at Off that finds Confirm Writes at the spawn has none.
     let confirmed = checked.confirmed;
+    // A Flatpak that may not reach the host cannot run the client, so it says that rather than read the keyring.
+    if tablepro_process::flatpak::is_flatpak() && !tablepro_process::flatpak::host_access() {
+        return Err(OpenRefusal::HostUnavailable);
+    }
     let request = session
         .client_request()
         .await

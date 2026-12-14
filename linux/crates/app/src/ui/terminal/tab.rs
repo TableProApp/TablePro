@@ -245,13 +245,13 @@ impl TerminalTab {
             "go-up-symbolic",
             crate::i18n::gettext("Previous Match"),
             crate::i18n::gettext("Previous match"),
-            SearchDirection::Newer,
+            SearchDirection::Older,
         );
         let next = button(
             "go-down-symbolic",
             crate::i18n::gettext("Next Match"),
             crate::i18n::gettext("Next match"),
-            SearchDirection::Older,
+            SearchDirection::Newer,
         );
         imp.matches.add_css_class("dim-label");
         imp.matches.add_css_class("numeric");
@@ -282,8 +282,9 @@ impl TerminalTab {
             }
         };
         entry.connect_activate(stepper(SearchDirection::Older));
-        entry.connect_next_match(stepper(SearchDirection::Older));
-        entry.connect_previous_match(stepper(SearchDirection::Newer));
+        // Older is up, into the history the search starts from; the arrows go the way their matches lie.
+        entry.connect_next_match(stepper(SearchDirection::Newer));
+        entry.connect_previous_match(stepper(SearchDirection::Older));
         let tab = self.downgrade();
         entry.connect_stop_search(move |_| {
             if let Some(tab) = tab.upgrade() {

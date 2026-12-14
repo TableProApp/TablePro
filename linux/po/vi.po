@@ -14934,3 +14934,7 @@ msgstr[0] "{count} kết quả"
 #: crates/app/src/services/terminal/launch.rs
 msgid "A file the connection uses is inside the sandbox, where {client} on your computer cannot open it. Keep it in your home folder or on a mounted drive."
 msgstr "Một tệp mà kết nối dùng nằm trong sandbox, nơi {client} trên máy tính của bạn không mở được. Hãy để nó trong thư mục home hoặc trên một ổ đĩa đã gắn."
+
+#: crates/app/src/ui/terminal/paste.rs
+msgid "The program has not read what was sent before. Wait, then paste again"
+msgstr "Chương trình chưa đọc những gì đã gửi trước đó. Hãy đợi, rồi dán lại"
