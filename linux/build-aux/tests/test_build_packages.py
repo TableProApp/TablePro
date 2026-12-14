@@ -68,8 +68,8 @@ class BuildPackagesTest(unittest.TestCase):
 
             rpm = [call for call in calls if "build-rpm.sh" in call]
             self.assertEqual(len(rpm), 1)
-            self.assertIn(f"-e ZIG_PACKAGES={zig}", rpm[0])
-            self.assertIn(f"-v {zig}:{zig}:ro", rpm[0])
+            self.assertIn("-e ZIG_PACKAGES=/zig", rpm[0])
+            self.assertIn(f"-v {zig}:/zig:ro", rpm[0])
             smoke = [call for call in calls if "smoke-test.sh" in call]
             self.assertEqual(len(smoke), 2)
             for call in smoke:

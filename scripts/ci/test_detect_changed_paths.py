@@ -148,6 +148,8 @@ class DetectChangedPathsTests(unittest.TestCase):
             ".github/workflows/linux-packages.yml",
             "core/crates/ghostty-vt-sys/ghostty-vt.lock",
             "core/crates/ghostty-vt-sys/build.rs",
+            "core/crates/ghostty-vt-sys/Cargo.toml",
+            "core/crates/terminal/Cargo.toml",
         ]:
             with self.subTest(path=path):
                 self.assertEqual(self.verdict_after("zig-packages", path), "true")
@@ -156,6 +158,7 @@ class DetectChangedPathsTests(unittest.TestCase):
             "linux/build-aux/about/bundled/ghostty-vt-sys/manifest.json",
             "linux/build-aux/zig/README.md",
             "core/crates/terminal/src/lib.rs",
+            "Cargo.lock",
             ".github/workflows/build-linux.yml",
         ]:
             with self.subTest(path=path):

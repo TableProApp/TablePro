@@ -52,7 +52,8 @@ trap '"$engine" volume rm -f "$volume" >/dev/null' EXIT
 
 # Paths stay the same inside the containers, so a worktree's .git file
 # still points at its repository. Not read-only: make-dist.sh's status
-# check refreshes the index.
+# check refreshes the index. The Zig packages go to /zig, since they may
+# sit in the output folder.
 # run [--privileged] <image> <command>...
 run() {
     privileged=""
@@ -64,7 +65,7 @@ run() {
     shift
     "$engine" run --rm ${privileged:+--privileged} -e TMPDIR=/build -v "$volume:/build" \
         -v "$repo:$repo" -v "$git_dir:$git_dir" -v "$out:$out" \
-        ${zig:+-v "$zig:$zig:ro" -e ZIG_PACKAGES="$zig"} -w "$root" "$image" "$@"
+        ${zig:+-v "$zig:/zig:ro" -e ZIG_PACKAGES=/zig} -w "$root" "$image" "$@"
 }
 
 run ubuntu:26.04 "$here/make-sources.sh" --install-deps "$out/sources"

@@ -91,22 +91,7 @@ mkdir "$work/vendor-root"
     cargo vendor --locked --versioned-dirs --manifest-path "$workspace/Cargo.toml" vendor
 ) > "$work/cargo-config.toml"
 mv "$work/cargo-config.toml" "$work/vendor-root/vendor/cargo-config.toml"
-
-lock="$workspace/core/crates/ghostty-vt-sys/ghostty-vt.lock"
-awk '$1 == "ghostty-vt-source" || $1 == "ghostty-vt-deps" { print $2, $3, $4 }' "$lock" > "$work/ghostty-vt"
-if [ "$(wc -l < "$work/ghostty-vt")" -ne 2 ]; then
-    echo "make-sources.sh: $lock lacks the ghostty-vt-source or ghostty-vt-deps record" >&2
-    exit 1
-fi
-mkdir "$work/vendor-root/vendor/ghostty-vt"
-while read -r file sha256 url; do
-    target="$work/vendor-root/vendor/ghostty-vt/$file"
-    curl -fsSL --retry 3 --proto '=https' -o "$target" "$url"
-    if [ "$(sha256sum "$target" | cut -d ' ' -f 1)" != "$sha256" ]; then
-        echo "make-sources.sh: $url does not have the sha256 $lock pins" >&2
-        exit 1
-    fi
-done < "$work/ghostty-vt"
+"$here/fetch-ghostty-vt.sh" "$workspace/core/crates/ghostty-vt-sys/ghostty-vt.lock" "$work/vendor-root/vendor/ghostty-vt"
 if [ -n "$posthog_key" ]; then
     printf '%s\n' "$posthog_key" > "$work/vendor-root/vendor/posthog-key"
 fi

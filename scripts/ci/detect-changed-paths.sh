@@ -149,12 +149,13 @@ case "$SUITE" in
             '\.github/actions/linux-package-disk/' 'core/crates/ghostty-vt-sys/ghostty-vt\.lock$')
         SKIP="linux/.*\\.md\$|$FUZZ" ;;
     zig-packages)
-        # The zig0.17 packages and every folder the .deb and .rpm build from, whole, since the workflow builds them
-        # with the terminal: the packaging and its scripts, the app's features, the Zig and libghostty-vt.
+        # The zig0.17 packages and what decides whether and how the .deb and .rpm build the terminal: the packaging
+        # folders whole, the app's features, and the manifests and build inputs of the terminal's crates. Their sources
+        # and Cargo.lock alone run the ordinary package builds, which leave the terminal out.
         PATTERNS=('linux/build-aux/(zig|packaging|debian|rpm)/' '\.github/actions/linux-package-disk/'
-            'linux/crates/app/(meson\.build|Cargo\.toml)$' 'scripts/ci/detect-changed-paths\.sh$'
-            '\.github/workflows/(ci|linux-zig-packages|linux-packages)\.yml$'
-            'core/crates/ghostty-vt-sys/(ghostty-vt\.lock|build\.rs)$')
+            'linux/crates/app/(meson\.build|Cargo\.toml)$' 'core/crates/terminal/Cargo\.toml$'
+            'core/crates/ghostty-vt-sys/(Cargo\.toml|ghostty-vt\.lock|build\.rs)$'
+            'scripts/ci/detect-changed-paths\.sh$' '\.github/workflows/(ci|linux-zig-packages|linux-packages)\.yml$')
         SKIP='linux/.*\.md$' ;;
     core)
         # core.yml: the core on Windows and macOS, and its Swift bindings, which take the deployment target from
