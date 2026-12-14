@@ -21,17 +21,30 @@ struct TerminalSessionsTests {
         let sessions = TerminalSessions(events: AppEvents())
         let connection = UUID()
         let tab = UUID()
-        let client = sessions.beginLaunch(connectionId: connection)
-        let reopen = sessions.beginLaunch(connectionId: connection, tabId: tab)
-        let shell = sessions.beginLaunch()
-        let other = sessions.beginLaunch(connectionId: UUID())
+        let owner = UUID()
+        guard let client = sessions.beginLaunch(owner: owner, connectionId: connection),
+              let reopen = sessions.beginLaunch(connectionId: connection, tabId: tab),
+              let shell = sessions.beginLaunch(),
+              let other = sessions.beginLaunch(connectionId: UUID()),
+              let windowShell = sessions.beginLaunch(owner: owner)
+        else {
+            Issue.record("a launch was refused")
+            return
+        }
+        #expect(sessions.beginLaunch(tabId: tab) == nil, "one Reopen at a time per tab")
+
+        sessions.withdrawLaunches(owner: owner)
+        #expect(!sessions.isLaunchCurrent(windowShell))
+        #expect(!sessions.isLaunchCurrent(client))
+        #expect(sessions.isLaunchCurrent(reopen))
 
         sessions.end(tabId: tab)
         #expect(!sessions.isLaunchCurrent(reopen))
-        #expect(sessions.isLaunchCurrent(client))
+        #expect(sessions.beginLaunch(tabId: tab) != nil, "the tab's next Reopen may start")
 
+        let connected = sessions.beginLaunch(connectionId: connection)
         sessions.end(connectionId: connection)
-        #expect(!sessions.isLaunchCurrent(client))
+        #expect(connected.map(sessions.isLaunchCurrent) == false)
         #expect(sessions.isLaunchCurrent(shell))
         #expect(sessions.isLaunchCurrent(other))
 

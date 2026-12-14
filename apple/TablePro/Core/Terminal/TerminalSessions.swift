@@ -9,6 +9,7 @@ final class TerminalSessions {
     static let shared = TerminalSessions()
 
     private struct PendingLaunch {
+        let owner: UUID?
         let connectionId: UUID?
         let tabId: UUID?
     }
@@ -32,10 +33,19 @@ final class TerminalSessions {
         statusChanges != nil
     }
 
-    func beginLaunch(connectionId: UUID? = nil, tabId: UUID? = nil) -> UUID {
+    // Nil while the tab already has a Reopen running: one at a time, so a second cannot close the first's program.
+    func beginLaunch(owner: UUID? = nil, connectionId: UUID? = nil, tabId: UUID? = nil) -> UUID? {
+        if let tabId, launches.values.contains(where: { $0.tabId == tabId }) {
+            return nil
+        }
         let ticket = UUID()
-        launches[ticket] = PendingLaunch(connectionId: connectionId, tabId: tabId)
+        launches[ticket] = PendingLaunch(owner: owner, connectionId: connectionId, tabId: tabId)
         return ticket
+    }
+
+    // The window that asked closed, so nothing it started may land after.
+    func withdrawLaunches(owner: UUID) {
+        launches = launches.filter { $0.value.owner != owner }
     }
 
     func isLaunchCurrent(_ ticket: UUID) -> Bool {

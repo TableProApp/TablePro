@@ -34,12 +34,12 @@ extension MainContentCoordinator {
     func openTerminalShell() {
         guard isTerminalAvailable else { return }
         let (size, appearance) = terminalLaunchGeometry()
-        let ticket = TerminalSessions.shared.beginLaunch()
+        guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId) else { return }
         Task { [weak self] in
             defer { TerminalSessions.shared.finishLaunch(ticket) }
             do {
                 let (core, wake) = try await TerminalLaunch.openShell(size: size, appearance: appearance)
-                guard let self, self.isTerminalAvailable, TerminalSessions.shared.isLaunchCurrent(ticket) else {
+                guard let self, self.acceptsTerminalLaunch(ticket) else {
                     core.close()
                     return
                 }
@@ -57,7 +57,7 @@ extension MainContentCoordinator {
             return
         }
         let offered = terminalClientOffer()
-        let ticket = TerminalSessions.shared.beginLaunch(connectionId: connectionId)
+        guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, connectionId: connectionId) else { return }
         launchTerminalClient(session: session, ticket: ticket, client: offered) { [weak self] launch in
             guard let self else { return false }
             self.addTerminalTab(TerminalTabSession(
@@ -72,19 +72,24 @@ extension MainContentCoordinator {
     }
 
     // The same program again in the same tab, its checks and Safe Mode included.
+    // Only from an ended program, and only the revision it ended at: a result for a tab reopened since is closed.
     func reopenTerminal(tabId: UUID) {
-        guard isTerminalAvailable, let tabSession = TerminalSessions.shared.session(forTab: tabId) else { return }
+        guard isTerminalAvailable, let tabSession = TerminalSessions.shared.session(forTab: tabId), !tabSession.isRunning
+        else { return }
+        let revision = tabSession.revision
+        let stillEnded: @MainActor () -> Bool = {
+            TerminalSessions.shared.session(forTab: tabId) === tabSession && tabSession.revision == revision
+                && !tabSession.isRunning
+        }
         switch tabSession.kind {
         case .shell:
             let (size, appearance) = terminalLaunchGeometry()
-            let ticket = TerminalSessions.shared.beginLaunch(tabId: tabId)
+            guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, tabId: tabId) else { return }
             Task { [weak self] in
                 defer { TerminalSessions.shared.finishLaunch(ticket) }
                 do {
                     let (core, wake) = try await TerminalLaunch.openShell(size: size, appearance: appearance)
-                    guard self?.isTerminalAvailable == true, TerminalSessions.shared.isLaunchCurrent(ticket),
-                          TerminalSessions.shared.session(forTab: tabId) === tabSession
-                    else {
+                    guard self?.acceptsTerminalLaunch(ticket) == true, stillEnded() else {
                         core.close()
                         return
                     }
@@ -98,9 +103,10 @@ extension MainContentCoordinator {
                 presentTerminalFailure(.notConnected, client: client)
                 return
             }
-            let ticket = TerminalSessions.shared.beginLaunch(connectionId: connectionId, tabId: tabId)
+            guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, connectionId: connectionId, tabId: tabId)
+            else { return }
             launchTerminalClient(session: session, ticket: ticket, client: client) { launch in
-                guard TerminalSessions.shared.session(forTab: tabId) === tabSession else { return false }
+                guard stillEnded() else { return false }
                 tabSession.replace(core: launch.session, wake: launch.wake, trustAnchors: launch.trustAnchors)
                 return true
             }
@@ -120,7 +126,7 @@ extension MainContentCoordinator {
         let connectionId = connectionId
         let generation = session.driverGeneration
         let stillWanted: @MainActor () -> Bool = { [weak self] in
-            guard let self, self.isTerminalAvailable, TerminalSessions.shared.isLaunchCurrent(ticket),
+            guard let self, self.acceptsTerminalLaunch(ticket),
                   let current = self.services.databaseManager.session(for: connectionId)
             else { return false }
             return current.driverGeneration == generation && current.reportedStatus.isConnected
@@ -142,6 +148,11 @@ extension MainContentCoordinator {
                 self?.presentTerminalFailure(.failed(error.localizedDescription), client: client)
             }
         }
+    }
+
+    // The module is on, the window has not begun closing and nothing withdrew the launch.
+    private func acceptsTerminalLaunch(_ ticket: UUID) -> Bool {
+        isTerminalAvailable && !isTearingDown && TerminalSessions.shared.isLaunchCurrent(ticket)
     }
 
     private func terminalLaunchGeometry() -> (TerminalSize, NSAppearance) {
