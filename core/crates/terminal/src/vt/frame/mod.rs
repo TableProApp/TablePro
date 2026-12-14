@@ -1,3 +1,4 @@
+mod links;
 mod pack;
 
 use std::ptr::{null, null_mut};
@@ -12,6 +13,7 @@ use ghostty_vt_sys::{
     ghostty_render_state_row_iterator_free, ghostty_render_state_row_iterator_new,
 };
 
+use self::links::LinkScan;
 use super::error::{check, check_create};
 use super::search::SearchSpan;
 use super::{Mode, Scrollbar, Terminal, VtError};
@@ -151,6 +153,8 @@ pub struct Frame {
     row_data: Vec<FrameRow>,
     cells: Vec<FrameCell>,
     text: String,
+    links: Vec<u32>,
+    link_uris: Vec<String>,
 }
 
 impl Frame {
@@ -169,6 +173,30 @@ impl Frame {
 
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    // The OSC 8 link of each cell, row major, 0 for none; empty when no cell of the frame holds one. A wide character's
+    // two cells share its link.
+    pub fn links(&self) -> &[u32] {
+        &self.links
+    }
+
+    pub fn link_at(&self, x: u16, y: u16) -> u32 {
+        let index = usize::from(y) * usize::from(self.cols) + usize::from(x);
+        match x < self.cols {
+            true => self.links.get(index).copied().unwrap_or(0),
+            false => 0,
+        }
+    }
+
+    // The URI of a link id this frame's cells carry, from 1. Each URI has one id per frame.
+    pub fn link_uri(&self, id: u32) -> Option<&str> {
+        let index = usize::try_from(id).ok()?.checked_sub(1)?;
+        self.link_uris.get(index).map(String::as_str)
+    }
+
+    pub fn link_count(&self) -> usize {
+        self.link_uris.len()
     }
 
     pub fn row_cells(&self, y: u16) -> &[FrameCell] {
@@ -224,6 +252,7 @@ pub struct RenderView {
     spans: Vec<SearchSpan>,
     previous_spans: Vec<SearchSpan>,
     matches: Vec<GhosttySelection>,
+    scan: LinkScan,
 }
 
 // SAFETY: the render state and its iterators own their memory and never reach the terminal outside update().
@@ -254,6 +283,7 @@ impl RenderView {
             spans: Vec::new(),
             previous_spans: Vec::new(),
             matches: Vec::new(),
+            scan: LinkScan::default(),
         };
         // SAFETY: the out pointers are fields of view, and Drop frees whatever was created when a later step fails.
         unsafe {
@@ -294,7 +324,13 @@ impl RenderView {
             false => Frame::PRIMARY,
         };
         terminal.search_spans(&mut self.spans, &mut self.matches);
+        self.scan.read(terminal);
         Ok(())
+    }
+
+    // The frame the last fetch packed, read again without the terminal; None before the first.
+    pub fn last(&self) -> Option<&Frame> {
+        self.packed.then_some(&self.frame)
     }
 
     // Needs no lock. The frame stays valid until the next call on this view.

@@ -140,6 +140,15 @@ struct MainEditorContentView: View {
         if tab.tabType == .table {
             return .tableTab(tableTabInput(tab: tab))
         }
+        if tab.tabType == .terminal, let session = TerminalSessions.shared.session(forTab: tab.id) {
+            let owner = coordinator
+            let tabId = tab.id
+            return .terminal(TerminalTabInput(
+                session: session,
+                onReopen: { owner.reopenTerminal(tabId: tabId) },
+                onClose: { owner.closeTabsByUser(ids: [tabId]) }
+            ))
+        }
         return .view(AnyView(tabContent(for: tab)))
     }
 
@@ -173,6 +182,9 @@ struct MainEditorContentView: View {
                 .id(tab.id)
         case .liveMessages:
             liveMessagesContent(tab: tab)
+        case .terminal:
+            // Reached only when the module went off under the tab, which then closes.
+            EmptyView()
         }
     }
 

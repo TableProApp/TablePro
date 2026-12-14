@@ -11,6 +11,7 @@ enum AppModuleTermination {
     static func stopModuleWork() async {
         hasBegun = true
         LiveMessageSessions.shared.endAll()
+        TerminalSessions.shared.endAll()
         guard RoutineDebugSessions.shared.hasActiveSessions else { return }
         await RoutineDebugSessions.shared.stopAll(timeout: stopLimit)
     }

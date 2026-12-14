@@ -759,8 +759,24 @@ internal final class WorkspaceRailViewController: NSViewController {
 
     private static func serverTools(for connectionId: UUID) -> [WorkspaceRailServerTool] {
         let host = WindowManager.shared.window(for: connectionId)?.contentViewController as? MainSplitViewController
-        guard let context = host?.menuValidationContext(forHosted: connectionId) else { return [] }
-        return serverTools(offeredWith: context)
+        guard let host, let context = host.menuValidationContext(forHosted: connectionId) else { return [] }
+        var tools = serverTools(offeredWith: context)
+        if let client = host.terminalClientOffer {
+            tools.append(WorkspaceRailServerTool(
+                title: TerminalCLIRegistry.openTitle(for: client),
+                command: #selector(MainSplitViewController.openTerminalClient(_:)),
+                railAction: #selector(openWorkspaceTerminalClient(_:))
+            ))
+        }
+        return tools
+    }
+
+    // The terminal module's tool: the host checks the offer again when it runs.
+    @objc
+    private func openWorkspaceTerminalClient(_ sender: NSMenuItem) {
+        guard let workspace = sender.representedObject as? WorkspaceID, let shown = show(workspace) else { return }
+        applySelection()
+        NSApp.sendAction(#selector(MainSplitViewController.openTerminalClient(_:)), to: shown.host, from: sender)
     }
 
     @objc

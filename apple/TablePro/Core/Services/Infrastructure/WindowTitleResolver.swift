@@ -155,6 +155,11 @@ enum WindowTitleResolver {
                 return explicitTitle
             }
             return String(localized: "Live Messages")
+        case .terminal:
+            if let explicitTitle, !explicitTitle.isBlank {
+                return explicitTitle
+            }
+            return String(localized: "Terminal")
         default:
             break
         }

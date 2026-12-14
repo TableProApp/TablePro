@@ -283,3 +283,66 @@ fn row_and_cell_records_have_no_padding() {
     assert_eq!(std::mem::offset_of!(FrameCell, flags), 16);
     assert_eq!(std::mem::offset_of!(FrameCell, width), 18);
 }
+
+#[test]
+fn one_osc_8_link_has_one_id_on_each_of_its_cells_and_names_its_uri() {
+    let mut terminal = terminal(20, 3);
+    let mut view = RenderView::new(&terminal).expect("view");
+
+    terminal.write(
+        "a\x1b]8;;https://one.test\x1b\\bc\x1b]8;;\x1b\\d\x1b]8;id=x;mailto:tp@one.test\x1b\\中\x1b]8;;\x1b\\\r\n\
+         \x1b]8;;https://one.test\x1b\\e\x1b]8;;\x1b\\"
+            .as_bytes(),
+    );
+    let frame = view.fetch(&mut terminal).expect("frame");
+
+    assert_eq!(frame.links().len(), frame.cells().len());
+    let first = frame.link_at(1, 0);
+    assert_ne!(first, 0);
+    assert_eq!(frame.link_at(2, 0), first);
+    assert_eq!(frame.link_at(0, 1), first);
+    assert_eq!(frame.link_uri(first), Some("https://one.test"));
+    let second = frame.link_at(4, 0);
+    assert_ne!(second, 0);
+    assert_ne!(second, first);
+    assert_eq!(frame.link_at(5, 0), second, "the wide character's right half");
+    assert_eq!(frame.link_uri(second), Some("mailto:tp@one.test"));
+    assert_eq!(frame.link_count(), 2);
+    for (x, y) in [(0, 0), (3, 0), (6, 0), (1, 1), (0, 2)] {
+        assert_eq!(frame.link_at(x, y), 0, "({x}, {y})");
+    }
+    assert_eq!(frame.link_at(20, 0), 0);
+    assert_eq!(frame.link_uri(0), None);
+    assert_eq!(frame.link_uri(3), None);
+}
+
+#[test]
+fn a_frame_with_no_link_carries_none_and_a_link_written_later_moves_the_generation() {
+    let mut terminal = terminal(20, 3);
+    let mut view = RenderView::new(&terminal).expect("view");
+
+    terminal.write(b"plain");
+    let before = view.fetch(&mut terminal).expect("frame").generation;
+    assert!(view.last().expect("packed").links().is_empty());
+    assert_eq!(view.last().expect("packed").link_count(), 0);
+
+    terminal.write(b"\x1b]8;;https://two.test\x1b\\x\x1b]8;;\x1b\\");
+    let frame = view.fetch(&mut terminal).expect("frame");
+
+    assert!(frame.generation > before);
+    assert_eq!(frame.link_uri(frame.link_at(5, 0)), Some("https://two.test"));
+}
+
+#[test]
+fn a_render_view_has_no_last_frame_until_it_packs_one() {
+    let mut terminal = terminal(20, 3);
+    let mut view = RenderView::new(&terminal).expect("view");
+    assert!(view.last().is_none());
+
+    terminal.write(b"seen");
+    let generation = view.fetch(&mut terminal).expect("frame").generation;
+
+    let last = view.last().expect("packed");
+    assert_eq!(last.generation, generation);
+    assert_eq!(last.row_string(0).trim_end(), "seen");
+}

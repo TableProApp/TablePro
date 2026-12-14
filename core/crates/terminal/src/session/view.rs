@@ -44,6 +44,12 @@ impl SessionView {
         Ok(frame)
     }
 
+    // The frame the last fetch returned, which the view shows, read with no lock: a text model or a link lookup built
+    // from it never holds output the view has not drawn. None before the first fetch.
+    pub fn last_frame(&self) -> Option<&Frame> {
+        self.view.last()
+    }
+
     // The text that reached the screen since the last call, for a screen reader to speak.
     pub fn announcement(&mut self) -> Option<String> {
         self.announcer.take()

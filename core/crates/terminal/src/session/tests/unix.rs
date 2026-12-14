@@ -632,3 +632,23 @@ fn a_caller_s_removal_never_takes_a_variable_the_client_s_plan_sets() {
     let shown = probe.session.text(TextRange::Viewport);
     assert!(shown.contains("tp-auth[tp-secret]"), "{shown:?}");
 }
+
+#[test]
+fn the_last_frame_is_the_one_fetched_and_later_output_waits_for_the_next_fetch() {
+    let mut probe = Probe::start(sh("printf 'tp-first\\n'; read line; printf 'tp-later\\n'; sleep 5"));
+    assert!(probe.shows("tp-first"));
+    let fetched = probe.view.last_frame().expect("a frame").generation;
+
+    assert!(probe.session.write_text("go"));
+    assert!(probe.session.key(&enter()));
+    let deadline = Instant::now() + WAIT;
+    while !probe.session.text(TextRange::Viewport).contains("tp-later") {
+        assert!(Instant::now() < deadline, "tp-later before the deadline");
+        probe.pump(deadline);
+    }
+
+    let last = probe.view.last_frame().expect("a frame");
+    assert_eq!(last.generation, fetched);
+    assert!(!visible_text(last).contains("tp-later"));
+    assert!(probe.screen().contains("tp-later"));
+}

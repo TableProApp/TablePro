@@ -11,7 +11,7 @@ struct ToolbarContextResolverTests {
     // `TabType` is not `CaseIterable`; a new kind fails the exhaustive switches in the resolver first.
     private static let tabKinds: [TabType] = [
         .query, .table, .createTable, .erDiagram, .serverDashboard, .usersRoles, .insights, .tableHealth,
-        .objectSource, .versionHistory, .tableListing, .routineDebug, .liveMessages,
+        .objectSource, .versionHistory, .tableListing, .routineDebug, .liveMessages, .terminal,
     ]
 
     // The default items that take a click. Spaces and tracking separators are not counted.

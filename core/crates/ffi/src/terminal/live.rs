@@ -16,8 +16,8 @@ use tablepro_terminal::{
     CliSource, CliTarget, CliTls, CredentialError, CredentialRoot, Frame, Key, KeyAction, KeyEvent, KeyOptions,
     LaunchRefused, Mods, MouseAction, MouseButton, MouseEvent, OptionAsAlt, Rgb, ScrollTarget, SearchDirection,
     SearchMatch, SearchState, Session, SessionCommand, SessionConfig, SessionDir, SessionError, SessionEvent,
-    SessionView, SurfaceSize, TermSize, TextRange, Theme, Win32Key, check_cli, cli_gate as gate_of,
-    cli_route as route_of, detect_flavour, prepare, sweep_stale, target_from_request,
+    SessionView, SurfaceSize, TermSize, TextModel, TextRange, TextUnit, Theme, Win32Key, check_cli,
+    cli_gate as gate_of, cli_route as route_of, detect_flavour, prepare, sweep_stale, target_from_request,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -35,7 +35,7 @@ use crate::library::{SafeModeTag, TlsModeTag};
 use crate::masking::off_the_caller;
 use crate::terminal_abi::{
     TP_TERM_CURSOR_BLINKING, TP_TERM_CURSOR_IN_VIEWPORT, TP_TERM_CURSOR_PASSWORD_INPUT, TP_TERM_CURSOR_PENDING_WRAP,
-    TP_TERM_CURSOR_VISIBLE, TpTermCell, TpTermFrame, TpTermRow, TpTermView,
+    TP_TERM_CURSOR_VISIBLE, TpTermCell, TpTermCellRect, TpTermFrame, TpTermRow, TpTermView,
 };
 
 const PALETTE_LEN: usize = 16;
@@ -79,6 +79,10 @@ pub(crate) fn cli_gate(level: SafeModeTag) -> Result<TerminalCliGate, CoreError>
 
 pub(crate) fn cli_route(route: TerminalCliRoute) -> Result<(), CoreError> {
     route_of(route.into()).map_err(|refused| refusal(&refused))
+}
+
+pub(crate) fn cli_check(target: TerminalCliTarget, flavour: TerminalCliFlavour) -> Result<(), CoreError> {
+    check_cli(&target.into(), flavour.into()).map_err(|refused| refusal(&refused))
 }
 
 pub(crate) async fn cli_flavour(tool_path: String) -> Result<TerminalCliFlavour, CoreError> {
@@ -808,6 +812,8 @@ impl Live {
                     view,
                     frame: None,
                     announcement: String::new(),
+                    model: TextModel::default(),
+                    model_generation: None,
                 })));
                 view.expose_provenance() as u64
             }
@@ -819,11 +825,14 @@ impl Live {
     }
 }
 
-// The session's one view, with the frame header and the announcement the C side reads.
+// The session's one view, with the frame header and the announcement the C side reads. The text model is built from
+// the frame the view last fetched, once per generation, so it never holds output the view has not drawn.
 pub(crate) struct TermView {
     view: SessionView,
     frame: Option<TpTermFrame>,
     announcement: String,
+    model: TextModel,
+    model_generation: Option<u64>,
 }
 
 impl TermView {
@@ -842,6 +851,92 @@ impl TermView {
     pub(crate) fn announcement(&mut self) -> Option<&[u8]> {
         self.announcement = self.view.announcement()?;
         Some(self.announcement.as_bytes())
+    }
+
+    // One empty line before the first fetch.
+    fn model(&mut self) -> &TextModel {
+        if let Some(frame) = self.view.last_frame()
+            && self.model_generation != Some(frame.generation)
+        {
+            self.model = TextModel::from_frame(frame);
+            self.model_generation = Some(frame.generation);
+        }
+        &self.model
+    }
+
+    pub(crate) fn text(&mut self) -> (&[u8], u64) {
+        let model = self.model();
+        (model.text().as_bytes(), utf16(model.len().utf16))
+    }
+
+    pub(crate) fn line_count(&mut self) -> u64 {
+        u64::try_from(self.model().line_count()).unwrap_or(u64::MAX)
+    }
+
+    pub(crate) fn line_range(&mut self, line: u64) -> Option<(u64, u64)> {
+        let line = usize::try_from(line).ok()?;
+        let model = self.model();
+        Some((utf16(model.line_start(line)?.utf16), utf16(model.line_end(line)?.utf16)))
+    }
+
+    pub(crate) fn line_at(&mut self, offset: u64) -> Option<u64> {
+        let line = self.model().line_at(usize::try_from(offset).ok()?, TextUnit::Utf16)?;
+        u64::try_from(line).ok()
+    }
+
+    pub(crate) fn slice(&mut self, start: u64, end: u64) -> Option<&[u8]> {
+        let (start, end) = (usize::try_from(start).ok()?, usize::try_from(end).ok()?);
+        self.model().slice(start, end, TextUnit::Utf16).map(str::as_bytes)
+    }
+
+    pub(crate) fn cell_offset(&mut self, x: u32, y: u32) -> Option<u64> {
+        let at = CellPoint {
+            x: u16::try_from(x).ok()?,
+            y,
+        };
+        Some(utf16(self.model().cell_offset(at)?.utf16))
+    }
+
+    pub(crate) fn offset_cell(&mut self, offset: u64) -> Option<TpTermCellRect> {
+        let rect = self.model().cell_at(usize::try_from(offset).ok()?, TextUnit::Utf16)?;
+        Some(cell_rect(rect))
+    }
+
+    pub(crate) fn range_rects(&mut self, start: u64, end: u64) -> Vec<TpTermCellRect> {
+        let (Ok(start), Ok(end)) = (usize::try_from(start), usize::try_from(end)) else {
+            return Vec::new();
+        };
+        self.model()
+            .rects(start, end, TextUnit::Utf16)
+            .into_iter()
+            .map(cell_rect)
+            .collect()
+    }
+
+    pub(crate) fn caret(&mut self) -> Option<u64> {
+        self.model().caret().map(|caret| utf16(caret.utf16))
+    }
+
+    pub(crate) fn selection(&mut self) -> Option<(u64, u64)> {
+        let (start, end) = self.model().selection()?;
+        Some((utf16(start.utf16), utf16(end.utf16)))
+    }
+
+    pub(crate) fn link_uri(&mut self, id: u32) -> Option<&[u8]> {
+        self.view.last_frame()?.link_uri(id).map(str::as_bytes)
+    }
+}
+
+fn utf16(offset: usize) -> u64 {
+    u64::try_from(offset).unwrap_or(u64::MAX)
+}
+
+fn cell_rect(rect: tablepro_terminal::CellRect) -> TpTermCellRect {
+    TpTermCellRect {
+        x: rect.x.into(),
+        y: rect.y,
+        width: rect.width.into(),
+        height: rect.height.into(),
     }
 }
 
@@ -875,6 +970,12 @@ fn packed(frame: &Frame) -> Option<TpTermFrame> {
         row_data: frame.row_data().as_ptr().cast::<TpTermRow>(),
         cells: frame.cells().as_ptr().cast::<TpTermCell>(),
         text: frame.text().as_ptr(),
+        links: match frame.links().is_empty() {
+            true => std::ptr::null(),
+            false => frame.links().as_ptr(),
+        },
+        link_count: u32::try_from(frame.links().len()).ok()?,
+        link_id_count: u32::try_from(frame.link_count()).ok()?,
     })
 }
 
@@ -1238,6 +1339,16 @@ impl From<CliGate> for TerminalCliGate {
             CliGate::Run => Self::Run,
             CliGate::Confirm { asks_for_proof } => Self::Confirm { asks_for_proof },
             CliGate::Refuse => Self::Refuse,
+        }
+    }
+}
+
+impl From<TerminalCliFlavour> for CliFlavour {
+    fn from(flavour: TerminalCliFlavour) -> Self {
+        match flavour {
+            TerminalCliFlavour::MySql => Self::MySql,
+            TerminalCliFlavour::MariaDb => Self::MariaDb,
+            TerminalCliFlavour::Unidentified => Self::Unidentified,
         }
     }
 }

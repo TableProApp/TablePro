@@ -983,6 +983,7 @@ final class MainContentCoordinator: ObservableObject {
         if !debugTabIds.isEmpty {
             RoutineDebugSessions.shared.endSessions(forTabs: debugTabIds, window: contentWindow)
             LiveMessageSessions.shared.end(tabIds: debugTabIds)
+            TerminalSessions.shared.end(tabIds: debugTabIds)
         }
         tabManager.tabs.removeAll()
         tabManager.selectedTabId = nil

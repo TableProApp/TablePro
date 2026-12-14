@@ -39,8 +39,10 @@ case "$SUITE" in
             'apple/scripts/localization\.py$' 'scripts/ci/detect-changed-paths\.sh$'
             'apple/scripts/check-pluginkit-abi\.sh$' 'apple/scripts/release/notes\.py$'
             '\.github/actions/(setup-xcode(gen)?|prepare-build)/' '\.github/workflows/(ci|macos-tests)\.yml$'
-            # The app links the core's FFI crate without the engines (apple/scripts/build-core.sh).
-            'core/' 'Cargo\.(toml|lock)$' 'rust-toolchain\.toml$' 'apple/scripts/build-core\.sh$')
+            # The app links the core's FFI crate without the engines (apple/scripts/build-core.sh), and its macOS slices
+            # link the terminal on libghostty-vt.
+            'core/' 'Cargo\.(toml|lock)$' 'rust-toolchain\.toml$' 'apple/scripts/build-core\.sh$'
+            '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/(fetch|build-prefix)\.sh$')
         # No driver, test or doc of the core is in the app's library. The app's tests run the script corpus, the
         # model merge cases and the source list cases the core's tests run.
         SKIP="core/crates/drivers/|core/crates/[^/]+/tests/|core/.*\\.md\$|$CORE_TEST_ONLY"
@@ -53,6 +55,8 @@ case "$SUITE" in
             'apple/scripts/(generate-project|download-libs|create-openssl-dylibs|build-dameng|build-hana)\.sh$'
             'apple/scripts/lib/' 'apple/scripts/ci/verify-plugin-loads\.sh$' 'apple/scripts/check-pluginkit-abi\.sh$'
             '\.github/actions/(setup-xcode(gen)?|prepare-build)/' '\.github/workflows/(ci|macos-tests)\.yml$'
+            # prepare-build builds the core, and its macOS slice links the terminal.
+            '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/(fetch|build-prefix)\.sh$'
             # The Unit plan compares every built plugin with the app's curated entries.
             'apple/TablePro/Core/Plugins/PluginMetadataRegistry[^/]*\.swift$'
             'apple/TableProTests/Core/Plugins/PluginMetadataCuratedParityTests\.swift$') ;;
@@ -94,8 +98,9 @@ case "$SUITE" in
             'apple/scripts/lib/' 'apple/scripts/release/(build|package|dmg)\.sh$'
             'apple/scripts/release/dmg\.DS_Store$' 'apple/scripts/release/(notes|registry|version)\.py$'
             'apple/scripts/ci/verify-plugin-loads\.sh$' 'scripts/ci/detect-changed-paths\.sh$'
-            '\.github/actions/(setup-xcode(gen)?|prepare-build)/' '\.github/workflows/(ci|nightly)\.yml$'
-            'core/' 'Cargo\.(toml|lock)$' 'rust-toolchain\.toml$' 'apple/scripts/build-core\.sh$')
+            '\.github/actions/(setup-xcode(gen)?|prepare-build|setup-ghostty-vt)/' '\.github/workflows/(ci|nightly)\.yml$'
+            'core/' 'Cargo\.(toml|lock)$' 'rust-toolchain\.toml$' 'apple/scripts/build-core\.sh$'
+            'scripts/ghostty-vt/(fetch|build-prefix)\.sh$')
         SKIP="apple/Plugins/[^/]+Tests/|apple/Packages/[^/]+/Tests/|core/crates/drivers/|core/crates/[^/]+/tests/|core/.*\\.md\$|$CORE_TEST_ONLY"
         # shipped is what an X.Y.0 may not change after its newest beta: the release build minus its CI.
         if [ "$SUITE" = shipped ]; then
@@ -117,7 +122,7 @@ case "$SUITE" in
             '\.config/nextest\.toml$' 'scripts/ci/detect-changed-paths\.sh$'
             '\.github/workflows/(ci|build-linux)\.yml$'
             # The library ghostty-vt-sys links, built once per job.
-            '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/fetch\.sh$')
+            '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/(fetch|build-prefix)\.sh$')
         # linux-docs decides the docs links job, which reads every path. The other Linux jobs skip
         # Markdown, except the files a Meson test reads and the notices the build installs.
         if [ "$SUITE" = linux ]; then
@@ -148,7 +153,7 @@ case "$SUITE" in
             'scripts/ci/(detect-changed-paths\.sh|start-windows-sshd\.ps1)$'
             'apple/project\.yml$' 'apple/Packages/TableProFFI/' 'apple/scripts/build-core\.sh$'
             'apple/scripts/lib/(deployment-target|system-sqlite)\.sh$' '\.github/workflows/(ci|core)\.yml$'
-            '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/fetch\.(sh|ps1)$'
+            '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/(fetch\.(sh|ps1)|build-prefix\.sh)$'
             # The notices of the crates the macOS app's core links.
             'apple/scripts/(update-core-licenses\.sh|about/)' 'linux/about\.toml$'
             'linux/build-aux/about/(fallbacks|third-party\.json)\.hbs$' 'linux/build-aux/packaging/crate_notices\.py$'

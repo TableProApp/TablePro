@@ -1,0 +1,131 @@
+import Foundation
+import TableProFFI
+import TableProPluginKit
+
+// Curated here rather than declared by each driver plugin, as NativeDumpRegistry is: which client opens a connection is
+// a fact about tools on this Mac, and a DriverPlugin static for it would mean an ABI change and a re-release of every
+// registry plugin for data no plugin produces. The core plans each client (core ADR 0133); this only names them.
+enum TerminalCLIRegistry {
+    struct Client: Equatable, Sendable {
+        let name: String
+        // What the name is taken for until its --version says otherwise, as the core's own offer assumes.
+        let flavour: TerminalCliFlavour
+    }
+
+    struct Entry: Equatable, Sendable {
+        let engine: TerminalCliEngine
+        // First choice first.
+        let clients: [Client]
+        let family: ToolFamily
+    }
+
+    static let psql = Client(name: "psql", flavour: .unidentified)
+    static let mysql = Client(name: "mysql", flavour: .mySql)
+    static let mariadb = Client(name: "mariadb", flavour: .mariaDb)
+    static let sqlite3 = Client(name: "sqlite3", flavour: .unidentified)
+    static let redisCli = Client(name: "redis-cli", flavour: .unidentified)
+
+    // MySQL's driver serves both servers, so one that names itself MariaDB lists its own client first.
+    static func entry(for type: DatabaseType, serverVersion: String? = nil) -> Entry? {
+        switch type {
+        case .postgresql:
+            return Entry(engine: .postgres, clients: [psql], family: .postgres)
+        case .mysql where serverVersion?.localizedCaseInsensitiveContains("mariadb") == true:
+            return Entry(engine: .mariaDb, clients: [mariadb, mysql], family: .mySQL)
+        case .mysql:
+            return Entry(engine: .mySql, clients: [mysql, mariadb], family: .mySQL)
+        case .mariadb:
+            return Entry(engine: .mariaDb, clients: [mariadb, mysql], family: .mySQL)
+        case .sqlite:
+            return Entry(engine: .sqlite, clients: [sqlite3], family: .sqlite)
+        case .redis:
+            return Entry(engine: .redis, clients: [redisCli], family: .other)
+        default:
+            return nil
+        }
+    }
+
+    static func client(named name: String) -> Client? {
+        [psql, mysql, mariadb, sqlite3, redisCli].first { $0.name == name }
+    }
+
+    // A closed set, never interpolated: System Settings binds an App Shortcut to a menu item's exact title.
+    static func openTitle(for client: Client?) -> String {
+        switch client?.name {
+        case "psql": String(localized: "Open in psql")
+        case "mysql": String(localized: "Open in mysql")
+        case "mariadb": String(localized: "Open in mariadb")
+        case "sqlite3": String(localized: "Open in sqlite3")
+        case "redis-cli": String(localized: "Open in redis-cli")
+        default: String(localized: "Open in Command-Line Client")
+        }
+    }
+
+    static func exitedTitle(for client: Client?) -> String {
+        switch client?.name {
+        case "psql": String(localized: "psql Exited")
+        case "mysql": String(localized: "mysql Exited")
+        case "mariadb": String(localized: "mariadb Exited")
+        case "sqlite3": String(localized: "sqlite3 Exited")
+        case "redis-cli": String(localized: "redis-cli Exited")
+        default: String(localized: "Shell Exited")
+        }
+    }
+
+    static func failureTitle(for client: Client) -> String {
+        switch client.name {
+        case "psql": String(localized: "Couldn't Open psql")
+        case "mysql": String(localized: "Couldn't Open mysql")
+        case "mariadb": String(localized: "Couldn't Open mariadb")
+        case "sqlite3": String(localized: "Couldn't Open sqlite3")
+        case "redis-cli": String(localized: "Couldn't Open redis-cli")
+        default: String(localized: "Couldn't Open the Command-Line Client")
+        }
+    }
+
+    // The route the app dials the connection through. Only a direct one reaches the same server from the client.
+    static func route(for kinds: [ConnectionTunnelKind]) -> TerminalCliRoute {
+        guard let kind = kinds.first else { return .direct }
+        switch kind {
+        case .ssh, .remoteDatabaseSession: return .sshTunnel
+        case .remoteFile: return .remoteFile
+        case .cloudflare: return .cloudflare
+        case .cloudSQLProxy: return .cloudSql
+        case .socksProxy: return .socks
+        case .tunnelCommand: return .tunnelCommand
+        }
+    }
+
+    static func tlsMode(_ mode: SSLMode) -> TlsModeTag {
+        switch mode {
+        case .disabled: .disable
+        case .preferred: .prefer
+        case .required: .require
+        case .verifyCa: .verifyCa
+        case .verifyIdentity: .verifyFull
+        }
+    }
+
+    // The endpoint the session dialed, so a target the client opens is the one the app reached.
+    @MainActor
+    static func target(for connection: DatabaseConnection, engine: TerminalCliEngine) -> TerminalCliTarget {
+        let ssl = connection.sslConfig
+        let tls = TerminalCliTls(
+            mode: tlsMode(ssl.mode),
+            caFile: ssl.caCertificatePath.nilIfEmpty,
+            clientCert: ssl.clientCertificatePath.nilIfEmpty,
+            clientKey: ssl.clientKeyPath.nilIfEmpty,
+            serverName: nil
+        )
+        let database = engine == .sqlite ? (connection.database as NSString).expandingTildeInPath : connection.database
+        return TerminalCliTarget(
+            engine: engine,
+            host: connection.host,
+            port: UInt16(clamping: connection.port),
+            database: database,
+            user: ConnectionCredentialResolver.resolveUsername(for: connection),
+            tls: tls,
+            redisDatabase: engine == .redis ? connection.redisDatabase.flatMap { UInt32(exactly: $0) } : nil
+        )
+    }
+}
