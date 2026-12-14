@@ -21,12 +21,14 @@ use super::byte_limited_editor::ByteLimitedEditor;
 use super::{ObjectListSnapshot, SchemaCatalog, SessionDeps};
 use crate::connect::{ConnectError, ConnectRequest, ConnectionMetadata, PendingSession, RequestTarget};
 use crate::health::{
-    LinkGeneration, MonitorContext, MonitorMailbox, MonitorSignal, ReachabilityTarget, ReconnectPlan, ReviewedHostKey,
-    SessionHealth, run_monitor,
+    LatestRequest, LinkGeneration, MonitorContext, MonitorMailbox, MonitorSignal, ReachabilityTarget, ReconnectPlan,
+    ReviewedHostKey, SessionHealth, run_monitor,
 };
 use crate::link::{CloseReport, ConnectionLease, ConnectionLink};
 use crate::operation::{OperationError, OperationKind, OperationRunner};
 use crate::runtime::{TaskResult, Tasks};
+
+const CLIENT_REFRESHES: usize = 3;
 
 /// One window's connection to one database.
 ///
@@ -54,7 +56,7 @@ pub struct Session {
     origin: SessionOrigin,
     // The request the last connection that succeeded was made with, which a reconnect replaces, so a client's refresh
     // starts from the secret in use now.
-    latest_request: Arc<Mutex<ConnectRequest>>,
+    latest_request: Arc<Mutex<LatestRequest>>,
     runner: OperationRunner,
     mailbox: Arc<MonitorMailbox>,
     health: watch::Receiver<SessionHealth>,
@@ -89,7 +91,7 @@ impl Session {
             &parts.request,
             &parts.established,
         )));
-        let latest_request = Arc::new(Mutex::new(parts.request.for_reconnect()));
+        let latest_request = Arc::new(Mutex::new(LatestRequest::new(parts.request.for_reconnect())));
         let grammar = parts.established.connection.dialect().grammar();
         let link = Arc::new(ConnectionLink::new(parts.established));
         let last_rejection = Arc::new(Mutex::new(None));
@@ -356,15 +358,32 @@ impl Session {
 
     // The request the link uses now, with the secret in use; reads no keyring.
     pub fn current_request(&self) -> ConnectRequest {
-        self.latest_request
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.latest().request().clone()
     }
 
-    // For the session's own client in a terminal: the stored secret as a reconnect reads it, never a prompt.
+    fn latest(&self) -> std::sync::MutexGuard<'_, LatestRequest> {
+        self.latest_request.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    // For the session's own client in a terminal: the stored secret as a reconnect reads it, never a prompt. A reconnect
+    // that replaces the request while the keyring is read leaves that answer to the old connection, so the refresh
+    // starts again from the new request, up to CLIENT_REFRESHES times, and the last answer stands.
     pub async fn client_request(&self) -> Result<ConnectRequest, ConnectError> {
-        let request = self.current_request();
+        let mut refreshes = 0;
+        loop {
+            let (request, replaced) = {
+                let latest = self.latest();
+                (latest.request().clone(), latest.replaced())
+            };
+            let answer = self.refresh_for_client(request).await;
+            refreshes += 1;
+            if refreshes == CLIENT_REFRESHES || self.latest().replaced() == replaced {
+                return answer;
+            }
+        }
+    }
+
+    async fn refresh_for_client(&self, request: ConnectRequest) -> Result<ConnectRequest, ConnectError> {
         if matches!(request.target, RequestTarget::File(_)) {
             return Ok(request);
         }
@@ -761,6 +780,99 @@ mod tests {
             prompter.requests().is_empty(),
             "the client's request asked for a secret"
         );
+    }
+
+    // Each refresh swaps in the next request it holds, as a reconnect that lands while the keyring is read would.
+    #[derive(Default)]
+    struct SwappingKeyring {
+        latest: std::sync::OnceLock<Arc<Mutex<LatestRequest>>>,
+        swaps: Mutex<Vec<ConnectRequest>>,
+        refreshes: std::sync::atomic::AtomicUsize,
+    }
+
+    impl SwappingKeyring {
+        fn arm(&self, session: &Session, passwords: &[&str]) {
+            let _ = self.latest.set(session.latest_request.clone());
+            let base = session.current_request();
+            *self.swaps.lock().unwrap() = passwords
+                .iter()
+                .rev()
+                .map(|secret| with_password(&base, secret))
+                .collect();
+        }
+
+        fn refreshes(&self) -> usize {
+            self.refreshes.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    impl crate::connect::CredentialSource for SwappingKeyring {
+        fn refresh(
+            &self,
+            request: ConnectRequest,
+            _interaction: CredentialInteraction,
+            _demand: CredentialDemand,
+        ) -> futures::future::BoxFuture<'static, Result<crate::connect::RefreshedRequest, ConnectError>> {
+            self.refreshes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let swap = self.swaps.lock().unwrap().pop();
+            if let (Some(latest), Some(swap)) = (self.latest.get(), swap) {
+                latest.lock().unwrap().replace(swap);
+            }
+            Box::pin(async move { Ok(crate::connect::RefreshedRequest::unchanged(request)) })
+        }
+    }
+
+    fn with_password(request: &ConnectRequest, secret: &str) -> ConnectRequest {
+        let mut request = request.clone();
+        if let RequestTarget::Network {
+            credentials: Credentials::Password { password, .. },
+            ..
+        } = &mut request.target
+        {
+            *password = SecretString::from(secret);
+        }
+        request
+    }
+
+    fn swapping_session() -> (Arc<Session>, Arc<SwappingKeyring>) {
+        let request = with_password(
+            &FakeConnector::network_request("db.example", 5432).unwrap(),
+            "at-connect",
+        );
+        let (pending, _) = FakeConnector::pending_session(request, ConnectionScript::default());
+        let keyring = Arc::new(SwappingKeyring::default());
+        let session = Session::start(
+            pending,
+            SessionDeps {
+                credentials: keyring.clone(),
+                ..deps(Arc::new(FakeCredentialSource::new()))
+            },
+        );
+        (session, keyring)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reconnect_during_the_client_s_refresh_has_it_refresh_again_from_the_new_request() {
+        let (session, keyring) = swapping_session();
+        keyring.arm(&session, &["after-reconnect"]);
+        let before = keyring.refreshes();
+
+        let request = session.client_request().await.expect("the client's request");
+
+        assert_eq!(password(&request), "after-reconnect");
+        assert_eq!(keyring.refreshes() - before, 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_request_replaced_during_every_refresh_gives_the_third_answer() {
+        let (session, keyring) = swapping_session();
+        keyring.arm(&session, &["first", "second", "third", "fourth"]);
+        let before = keyring.refreshes();
+
+        let request = session.client_request().await.expect("the client's request");
+
+        assert_eq!(password(&request), "second");
+        assert_eq!(keyring.refreshes() - before, 3);
     }
 
     // The secret stored when the reconnect ran is the one in use after it, even once the keyring no longer holds it.
