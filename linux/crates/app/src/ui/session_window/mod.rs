@@ -163,6 +163,7 @@ impl SessionWindow {
         crate::ui::picker::install_picker_actions(&welcome, list.clone(), input.clone());
         let picker = PickerPage::new(&welcome, self.application().as_ref());
         picker.set_project_menu(&services.project_menu.section());
+        picker.follow_support_prompt(services.shows_support_prompt());
         if let Some(app) = self.application() {
             services.project_menu.attach(&app);
         }

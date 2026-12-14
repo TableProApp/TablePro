@@ -93,6 +93,14 @@ public sealed partial class HomeView : UserControl
             workbench.RefreshTeamLibrary();
             await ReloadAsync().ConfigureAwait(true);
         };
+        // A payment or a sign-out while another page showed is read again as the page comes back.
+        Loaded += (_, _) =>
+        {
+            _workbench.AccountChanged -= OnAccountChanged;
+            _workbench.AccountChanged += OnAccountChanged;
+            ShowSupportLink();
+        };
+        Unloaded += (_, _) => _workbench.AccountChanged -= OnAccountChanged;
         // The tag dots take the theme's shade of their colour.
         ActualThemeChanged += (_, _) => Rebuild();
     }
@@ -1613,6 +1621,14 @@ public sealed partial class HomeView : UserControl
     private async void OnNewGroup(object sender, RoutedEventArgs e) => await NewGroupAsync(null).ConfigureAwait(true);
 
     private void OnSettings(object sender, RoutedEventArgs e) => _shell.ShowSettings();
+
+    private void OnAccountChanged(object? sender, EventArgs e) => ShowSupportLink();
+
+    private void ShowSupportLink() =>
+        SupportLink.Visibility = SupportPrompt.Shows(_workbench.HasPaid) ? Visibility.Visible : Visibility.Collapsed;
+
+    private async void OnSupportLink(object sender, RoutedEventArgs e) =>
+        await _shell.ShowSupportAsync(SupportReferrer.Welcome).ConfigureAwait(true);
 
     private static T? Descendant<T>(DependencyObject root)
         where T : DependencyObject

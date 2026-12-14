@@ -7,11 +7,9 @@ import AppKit
 import SwiftUI
 import TableProFFI
 
-/// States how TablePro is paid for and offers the two ways to pay for it. Nothing else: no
-/// counter, no progress bar, no appeal. It is only ever reached because someone went looking for
-/// it: the Help menu, or the link in the sidebar or on the Welcome window.
+// How TablePro is paid for and the two ways to pay, opened from the TablePro menu, the toolbar or the Welcome link.
 struct SupportView: View {
-    // The entry that opened the window, which its purchase link reports.
+    // The entry that opened the window, which its purchase and sponsor links report.
     let referrer: SupportReferrerArg
 
     @ObservedObject private var featureAccess = FeatureAccess.shared
@@ -85,7 +83,7 @@ struct SupportView: View {
                     .accessibilityIdentifier("support-buy-license")
             }
 
-            Link("Sponsor on GitHub", destination: SupportLinks.sponsors(.support))
+            Link("Sponsor on GitHub", destination: SupportLinks.sponsors(referrer))
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("support-sponsor")
         }
