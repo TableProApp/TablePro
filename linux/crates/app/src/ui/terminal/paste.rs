@@ -51,12 +51,15 @@ async fn read(clipboard: &gdk::Clipboard) -> Option<String> {
 // The terminal decides what could run on its own: a line break, or a control character outside bracketed paste.
 async fn send(view: &TerminalView, session: &Session, text: String, toast: impl Fn(String)) {
     match session.paste(&text, false) {
-        Ok(()) | Err(SessionError::Closed) => {}
+        Ok(()) => view.follow_input(session),
+        Err(SessionError::Closed) => {}
         Err(SessionError::Paste(_)) => {
-            if confirm(view, &text).await
-                && let Err(error) = session.paste(&text, true)
-            {
-                refused(&error, &toast);
+            if !confirm(view, &text).await {
+                return;
+            }
+            match session.paste(&text, true) {
+                Ok(()) => view.follow_input(session),
+                Err(error) => refused(&error, &toast),
             }
         }
         Err(error) => refused(&error, &toast),

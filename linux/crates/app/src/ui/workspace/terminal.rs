@@ -135,12 +135,21 @@ impl WorkspaceModel {
             true => Err(tablepro_terminal::LaunchRefused),
             false => Ok(()),
         });
+        self.name_terminal(id, String::new());
         let shown = slot.tab.clone();
         slot.tab.start(config, move |started| {
             if let Err(error) = started {
                 shown.show_state(failed_state(&error, None));
             }
         });
+    }
+
+    // A new program starts with no title of its own, whatever the last one in the tab set.
+    fn name_terminal(&self, id: Uuid, name: String) {
+        if let Some(WorkspaceTab::Terminal(slot)) = self.workspace_tabs.borrow_mut().get_mut(&id) {
+            slot.title = name;
+        }
+        self.retitle_tab(id);
     }
 
     // A Reopen pressed again while the last one prepares or starts does nothing.
@@ -259,16 +268,16 @@ impl WorkspaceModel {
             }
         };
         // Until the program sets a title, the tab names the client it found.
-        if let tablepro_terminal::SessionCommand::Program { program, .. } = &config.command
-            && let Some(name) = program.path().file_name().and_then(std::ffi::OsStr::to_str)
-        {
-            if let Some(WorkspaceTab::Terminal(slot)) = self.workspace_tabs.borrow_mut().get_mut(&id)
-                && slot.title.is_empty()
-            {
-                slot.title = name.to_owned();
-            }
-            self.retitle_tab(id);
-        }
+        let name = match &config.command {
+            tablepro_terminal::SessionCommand::Program { program, .. } => program
+                .path()
+                .file_name()
+                .and_then(std::ffi::OsStr::to_str)
+                .unwrap_or_default()
+                .to_owned(),
+            _ => String::new(),
+        };
+        self.name_terminal(id, name);
         let shown = slot.tab.clone();
         let session = self.context.active.get();
         slot.tab.start(*config, move |started| {

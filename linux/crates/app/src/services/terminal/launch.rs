@@ -366,7 +366,7 @@ fn plan(inputs: PlanInputs<'_>) -> Result<SessionConfig, OpenRefusal> {
         ToolLookup::Host(tool) => {
             cli_route(route).map_err(|_| OpenRefusal::Route(route))?;
             if target.engine == CliEngine::Sqlite {
-                target.database = host_database(&target.database)?;
+                target.database = host_text(&target.database, true)?;
             }
             // The roots bundle sits in the credential root, which the host shares; the connection's own files may not.
             for file in [
@@ -375,8 +375,12 @@ fn plan(inputs: PlanInputs<'_>) -> Result<SessionConfig, OpenRefusal> {
                 &mut target.tls.ca_file,
             ] {
                 if let Some(path) = file.as_mut() {
-                    *path = host_file(path)?;
+                    *path = host_file(path, false)?;
                 }
+            }
+            // A socket's folder or file must be the host's too: /run/postgresql and /run/mysqld are shared as they are.
+            if target.host.starts_with('/') {
+                target.host = host_text(&target.host, false)?;
             }
             let credentials = CredentialRoot::acquire(root)
                 .and_then(|root| root.session_dir())
@@ -405,6 +409,8 @@ fn host_sees(path: &Path) -> bool {
         PathBuf::from("/media"),
         PathBuf::from("/run/media"),
         PathBuf::from("/mnt"),
+        PathBuf::from("/run/postgresql"),
+        PathBuf::from("/run/mysqld"),
         gtk4::glib::user_runtime_dir().join("doc"),
     ];
     shared_path(path, &shared)
@@ -412,10 +418,10 @@ fn host_sees(path: &Path) -> bool {
 
 // The file a link names is the one the host must see: a link in the home folder can point into the sandbox's /tmp.
 // A file that is not there is left to plan_cli, which refuses it.
-fn host_file(path: &Path) -> Result<PathBuf, OpenRefusal> {
+fn host_file(path: &Path, missing_ok: bool) -> Result<PathBuf, OpenRefusal> {
     let real = match std::fs::canonicalize(path) {
         Ok(real) => real,
-        Err(_) if !path.exists() => return Ok(path.to_path_buf()),
+        Err(_) if missing_ok && !path.exists() => return Ok(path.to_path_buf()),
         Err(_) => return Err(OpenRefusal::SandboxedFile),
     };
     match host_sees(&real) || real.starts_with(super::credential_root()) {
@@ -424,8 +430,9 @@ fn host_file(path: &Path) -> Result<PathBuf, OpenRefusal> {
     }
 }
 
-fn host_database(database: &str) -> Result<String, OpenRefusal> {
-    host_file(Path::new(database))?
+// A missing database is left to plan_cli, which refuses it rather than let sqlite3 make one.
+fn host_text(path: &str, missing_ok: bool) -> Result<String, OpenRefusal> {
+    host_file(Path::new(path), missing_ok)?
         .into_os_string()
         .into_string()
         .map_err(|_| OpenRefusal::SandboxedFile)
@@ -614,6 +621,14 @@ mod tests {
         assert!(!shared_path(Path::new("/var/app/shop.db"), &shared));
         assert!(!shared_path(Path::new("/home/me/../other/shop.db"), &shared));
         assert!(!shared_path(Path::new("/home/me"), &shared));
+    }
+
+    #[test]
+    fn only_a_missing_database_goes_on_unresolved() {
+        let gone = Path::new("/nonexistent-tablepro/client.key");
+
+        assert!(matches!(host_file(gone, false), Err(OpenRefusal::SandboxedFile)));
+        assert_eq!(host_file(gone, true).ok().as_deref(), Some(gone));
     }
 
     #[test]

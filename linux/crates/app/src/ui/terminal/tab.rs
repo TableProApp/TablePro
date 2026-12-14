@@ -610,6 +610,10 @@ impl TerminalTab {
         imp.starting.set(true);
         imp.lost.set(false);
         imp.banner.set_revealed(false);
+        let focused = self
+            .root()
+            .and_then(|root| root.focus())
+            .map(|widget| widget.downgrade());
         // A new program has none of the last one's matches; whatever was asked of the old session is stale.
         imp.search_generation.fetch_add(1, Ordering::AcqRel);
         imp.search_bar.set_search_mode(false);
@@ -669,7 +673,7 @@ impl TerminalTab {
             imp.running.set(true);
             match imp.view.attach(session.clone()) {
                 Ok(()) => {
-                    if tab.focus_is_ours() {
+                    if tab.focus_is_ours(focused.and_then(|widget| widget.upgrade()).as_ref()) {
                         imp.view.grab_focus();
                     }
                     done(Ok(()));
@@ -728,16 +732,19 @@ impl TerminalTab {
         }
     }
 
-    // A start that finishes late takes the keyboard, unless the user went on typing in a field meanwhile.
-    fn focus_is_ours(&self) -> bool {
+    // A start that finishes late takes the keyboard only from where it was when the start began, or from this tab
+    // while it is in front, and never from a field the user went on typing in, Find in Terminal included.
+    fn focus_is_ours(&self, focused: Option<&gtk::Widget>) -> bool {
+        if !self.is_mapped() {
+            return false;
+        }
         let Some(focus) = self.root().and_then(|root| root.focus()) else {
             return true;
         };
-        // Find in Terminal is a field too, opened while the program was still starting.
         if focus.is::<gtk::Text>() || focus.is::<gtk::TextView>() || focus.is::<gtk::Editable>() {
             return false;
         }
-        true
+        focus.is_ancestor(self) || focused == Some(&focus)
     }
 
     pub(crate) fn is_running(&self) -> bool {
