@@ -39,6 +39,7 @@ extension TerminalSurfaceView: @preconcurrency NSTextInputClient {
         let committed = keyTextAccumulator ?? []
         if markedBefore, !committed.isEmpty {
             for text in committed where !TerminalKeyRouting.suppressesComposingControl(text, composing: composing) {
+                returnToPrompt()
                 _ = session.core.writeText(text: text)
             }
             if TerminalKeyRouting.replaysAfterCommit(keyCode: event.keyCode, flags: translation.modifierFlags) {
@@ -105,6 +106,9 @@ extension TerminalSurfaceView: @preconcurrency NSTextInputClient {
         composing: Bool,
         unshifted: UInt32?
     ) {
+        if action != .release {
+            returnToPrompt()
+        }
         let key = TerminalKeyEvent(
             key: terminalKeyCodes[event.keyCode] ?? 0,
             mods: TerminalKeyRouting.mods(event.modifierFlags),
@@ -149,6 +153,7 @@ extension TerminalSurfaceView: @preconcurrency NSTextInputClient {
             return
         }
         if !text.isEmpty, session.isRunning {
+            returnToPrompt()
             _ = session.core.writeText(text: text)
         }
     }

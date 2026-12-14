@@ -49,6 +49,13 @@ struct TerminalCLIRegistryTests {
         #expect(TerminalCLIRegistry.route(for: [.remoteFile]) == .remoteFile)
     }
 
+    private func session(_ connection: DatabaseConnection, browsing database: String? = nil) -> ConnectionSession {
+        var session = ConnectionSession(connection: connection)
+        session.status = .connected
+        session.browseDatabase = database
+        return session
+    }
+
     @Test("The target carries the dialed endpoint, the TLS mode and its files")
     func target() {
         var connection = TestFixtures.makeConnection(database: "shop", type: .postgresql)
@@ -56,7 +63,7 @@ struct TerminalCLIRegistryTests {
         connection.port = 6432
         connection.username = "tp"
         connection.sslConfig = SSLConfiguration(mode: .verifyIdentity, caCertificatePath: "/tmp/ca.pem")
-        let target = TerminalCLIRegistry.target(for: connection, engine: .postgres)
+        let target = TerminalCLIRegistry.target(for: session(connection), engine: .postgres)
 
         #expect(target.host == "db.test")
         #expect(target.port == 6432)
@@ -68,12 +75,36 @@ struct TerminalCLIRegistryTests {
         #expect(!TerminalCLILauncher.needsSystemRoots(target))
     }
 
+    @Test("A database switched in place is the one the client opens")
+    func browsedDatabase() {
+        let connection = TestFixtures.makeConnection(database: "shop", type: .mysql)
+        #expect(TerminalCLIRegistry.target(for: session(connection, browsing: "billing"), engine: .mySql).database == "billing")
+    }
+
+    @Test("A Redis index comes from the field, the database name or the browsed database, as the driver reads it")
+    func redisIndex() {
+        var connection = TestFixtures.makeConnection(database: "db7", type: .redis)
+        connection.redisDatabase = nil
+        #expect(TerminalCLIRegistry.target(for: session(connection), engine: .redis).redisDatabase == 7)
+        #expect(TerminalCLIRegistry.target(for: session(connection, browsing: "3"), engine: .redis).redisDatabase == 3)
+    }
+
+    @Test("Redis Sentinel and Cluster get no client, since one endpoint cannot follow their routing")
+    func redisTopologies() {
+        var connection = TestFixtures.makeConnection(type: .redis)
+        #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) != nil)
+        connection.additionalFields["redisMode"] = "sentinel"
+        #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) == nil)
+        connection.additionalFields["redisMode"] = "cluster"
+        #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) == nil)
+    }
+
     @Test("A verifying mode with no CA file of its own reads the system's roots")
     func systemRoots() {
         var connection = TestFixtures.makeConnection(type: .redis)
         connection.sslConfig = SSLConfiguration(mode: .verifyCa)
         connection.redisDatabase = 3
-        let target = TerminalCLIRegistry.target(for: connection, engine: .redis)
+        let target = TerminalCLIRegistry.target(for: session(connection), engine: .redis)
 
         #expect(TerminalCLILauncher.needsSystemRoots(target))
         #expect(target.redisDatabase == 3)

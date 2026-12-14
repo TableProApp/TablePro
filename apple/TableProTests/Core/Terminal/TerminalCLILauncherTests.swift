@@ -33,7 +33,8 @@ struct TerminalCLILauncherTests {
         _ calls: Calls,
         route: @escaping (TerminalCliRoute) throws -> Void = { _ in },
         found: Bool = true,
-        decision: OperationDecision? = nil
+        decision: OperationDecision? = nil,
+        detected: TerminalCliFlavour = .mySql
     ) -> TerminalCLILauncher.Dependencies {
         TerminalCLILauncher.Dependencies(
             checkRoute: { calls.log.append("route"); try route($0) },
@@ -42,7 +43,7 @@ struct TerminalCLILauncherTests {
                 calls.located = names
                 return found ? .found(path: "/usr/local/bin/\(names[0])", source: .shellPath) : .notFound(searched: names)
             },
-            detectFlavour: { _ in calls.log.append("flavour"); return .unidentified },
+            detectFlavour: { _ in calls.log.append("flavour"); return detected },
             checkTarget: { calls.log.append("check"); try terminalCliCheck(target: $0, flavour: $1) },
             authorize: { request in
                 calls.log.append("authorize")
@@ -163,6 +164,19 @@ struct TerminalCLILauncherTests {
         }
         #expect(!calls.log.contains("secret"))
         #expect(!calls.log.contains("open"))
+    }
+
+    @Test("A client whose --version names no family is checked as such before Safe Mode, and refused on Required")
+    func unidentifiedFlavourIsChecked() async {
+        let calls = Calls()
+        let error = await launch(dependencies(calls, detected: .unidentified), session(.mysql, mode: .required))
+
+        guard case .refused = error as? TerminalLaunchFailure else {
+            Issue.record("expected a refusal, got \(String(describing: error))")
+            return
+        }
+        #expect(!calls.log.contains("authorize"))
+        #expect(!calls.log.contains("secret"))
     }
 
     @Test("A Safe Mode cancel shows nothing")

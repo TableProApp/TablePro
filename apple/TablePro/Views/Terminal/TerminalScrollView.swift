@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import TableProFFI
 
 // The surface with a scroller over the core's scrollback: the scrollback lives in the core, so the knob follows the
@@ -8,6 +9,7 @@ final class TerminalScrollView: NSView {
     let surface: TerminalSurfaceView
     private let scroller = NSScroller()
     private var scrollbar: TerminalScrollbar?
+    private var styleChanges: AnyCancellable?
 
     init(surface: TerminalSurfaceView) {
         self.surface = surface
@@ -23,6 +25,10 @@ final class TerminalScrollView: NSView {
         surface.onScrollbar = { [weak self] scrollbar in
             self?.show(scrollbar)
         }
+        styleChanges = NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.needsLayout = true }
+            }
         setAccessibilityIdentifier("terminal.scrollArea")
     }
 
@@ -31,10 +37,13 @@ final class TerminalScrollView: NSView {
         nil
     }
 
+    // A legacy scroller takes its own column, so the grid gives it up; an overlay one floats over the grid.
     override func layout() {
         super.layout()
-        surface.frame = bounds
+        scroller.scrollerStyle = NSScroller.preferredScrollerStyle
         let width = NSScroller.scrollerWidth(for: .regular, scrollerStyle: scroller.scrollerStyle)
+        let reserved = scroller.scrollerStyle == .legacy && !scroller.isHidden ? width : 0
+        surface.frame = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width - reserved, height: bounds.height)
         scroller.frame = CGRect(x: bounds.maxX - width, y: bounds.minY, width: width, height: bounds.height)
     }
 
@@ -42,6 +51,9 @@ final class TerminalScrollView: NSView {
         guard scrollbar != self.scrollbar else { return }
         self.scrollbar = scrollbar
         let scrollable = scrollbar.total > scrollbar.length && scrollbar.length > 0
+        if scroller.isHidden == scrollable {
+            needsLayout = true
+        }
         scroller.isHidden = !scrollable
         scroller.isEnabled = scrollable
         guard scrollable else { return }

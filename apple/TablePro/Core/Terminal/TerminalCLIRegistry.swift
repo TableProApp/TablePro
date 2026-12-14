@@ -1,6 +1,7 @@
 import Foundation
 import TableProFFI
 import TableProPluginKit
+import TableProRedisCore
 
 // Curated here rather than declared by each driver plugin, as NativeDumpRegistry is: which client opens a connection is
 // a fact about tools on this Mac, and a DriverPlugin static for it would mean an ABI change and a re-release of every
@@ -43,6 +44,15 @@ enum TerminalCLIRegistry {
         default:
             return nil
         }
+    }
+
+    // Sentinel and Cluster route through hosts the client cannot follow from one endpoint, so they get no client.
+    static func entry(for connection: DatabaseConnection, serverVersion: String?) -> Entry? {
+        if connection.type == .redis,
+           RedisConnectionMode.resolve(additionalFields: connection.additionalFields) != .standalone {
+            return nil
+        }
+        return entry(for: connection.type, serverVersion: serverVersion)
     }
 
     static func client(named name: String) -> Client? {
@@ -106,10 +116,12 @@ enum TerminalCLIRegistry {
         }
     }
 
-    // The endpoint the session dialed, so a target the client opens is the one the app reached.
+    // The endpoint, transport and database the session reached: a local socket before the TCP host, the TLS the driver
+    // negotiates, and the database or Redis index browsed now, which an in-place switch moves.
     @MainActor
-    static func target(for connection: DatabaseConnection, engine: TerminalCliEngine) -> TerminalCliTarget {
-        let ssl = connection.sslConfig
+    static func target(for session: ConnectionSession, engine: TerminalCliEngine) -> TerminalCliTarget {
+        let connection = session.effectiveConnection ?? session.connection
+        let ssl = connection.transportSSLConfiguration
         let tls = TerminalCliTls(
             mode: tlsMode(ssl.mode),
             caFile: ssl.caCertificatePath.nilIfEmpty,
@@ -117,15 +129,27 @@ enum TerminalCLIRegistry {
             clientKey: ssl.clientKeyPath.nilIfEmpty,
             serverName: nil
         )
-        let database = engine == .sqlite ? (connection.database as NSString).expandingTildeInPath : connection.database
+        var host = connection.host
+        var port = connection.port
+        if let socket = connection.localSocketEndpoint {
+            host = socket.path
+            port = socket.port
+        }
+        let database: String
+        switch engine {
+        case .sqlite: database = (connection.database as NSString).expandingTildeInPath
+        case .redis: database = ""
+        case .postgres, .mySql, .mariaDb: database = session.browseDatabase ?? connection.database
+        }
+        let redisIndex = session.browseDatabase.flatMap(RedisDatabaseIndex.parse) ?? connection.redisDatabaseIndex
         return TerminalCliTarget(
             engine: engine,
-            host: connection.host,
-            port: UInt16(clamping: connection.port),
+            host: host,
+            port: UInt16(clamping: port),
             database: database,
             user: ConnectionCredentialResolver.resolveUsername(for: connection),
             tls: tls,
-            redisDatabase: engine == .redis ? connection.redisDatabase.flatMap { UInt32(exactly: $0) } : nil
+            redisDatabase: engine == .redis ? UInt32(exactly: redisIndex) : nil
         )
     }
 }

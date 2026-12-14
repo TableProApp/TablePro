@@ -12,6 +12,7 @@ extension TerminalSurfaceView: NSMenuItemValidation {
 
     @objc func paste(_ sender: Any?) {
         guard session.isRunning, let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return }
+        returnToPrompt()
         do {
             try session.core.paste(text: text, allowUnsafe: false)
         } catch CoreError.Failed(let info) where info.code == "terminal.paste_unsafe" {
@@ -96,20 +97,18 @@ extension TerminalSurfaceView: NSMenuItemValidation {
 
     // Bracketed paste is off and the text holds a line break or a control character: the program would run it as typed.
     private func confirmUnsafePaste(_ text: String) {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = String(localized: "Paste Text That Can Run Commands?")
-        alert.informativeText = String(
-            localized: "The text holds a line break or a control character, so the program may run it as soon as it arrives."
+        let content = AlertContent(
+            title: String(localized: "Paste Text That Can Run Commands?"),
+            message: String(
+                localized: "The text holds a line break or a control character, so the program may run it as soon as it arrives."
+            ),
+            kind: .command(String(localized: "Paste"))
         )
-        alert.addButton(withTitle: String(localized: "Paste"))
-        alert.addButton(withTitle: String(localized: "Cancel"))
-        guard let window else { return }
-        alert.beginSheetModal(for: window) { [weak self] response in
-            MainActor.assumeIsolated {
-                guard response == .alertFirstButtonReturn, let self, self.session.isRunning else { return }
-                try? self.session.core.paste(text: text, allowUnsafe: true)
-            }
+        Task { [weak self] in
+            let result = await AlertHelper.ask(content, in: self?.window)
+            guard result.answer == 0, let self, self.session.isRunning else { return }
+            self.returnToPrompt()
+            try? self.session.core.paste(text: text, allowUnsafe: true)
         }
     }
 }

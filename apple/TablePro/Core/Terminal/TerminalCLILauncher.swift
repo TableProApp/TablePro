@@ -72,14 +72,14 @@ struct TerminalCLILauncher {
     ) async throws -> Launch {
         guard session.reportedStatus.isConnected else { throw TerminalLaunchFailure.notConnected }
         let saved = session.connection
-        guard let entry = TerminalCLIRegistry.entry(for: saved.type, serverVersion: session.driver?.serverVersion) else {
+        guard let entry = TerminalCLIRegistry.entry(for: saved, serverVersion: session.driver?.serverVersion) else {
             throw TerminalLaunchFailure.unsupported
         }
         try refusing { try dependencies.checkRoute(TerminalCLIRegistry.route(for: saved.enabledTunnelKinds)) }
 
         // Only the names whose plan takes the target are looked for, as the menu offers them; a target none takes
         // is refused with the first one's reason.
-        let target = TerminalCLIRegistry.target(for: session.effectiveConnection ?? saved, engine: entry.engine)
+        let target = TerminalCLIRegistry.target(for: session, engine: entry.engine)
         var candidates: [TerminalCLIRegistry.Client] = []
         var firstRefusal: Error?
         for client in entry.clients {
@@ -92,14 +92,17 @@ struct TerminalCLILauncher {
         }
         guard !candidates.isEmpty else { throw firstRefusal ?? TerminalLaunchFailure.unsupported }
         let names = candidates.map(\.name)
-        guard case .found(let path, _) = await dependencies.locate(names, entry.family) else {
+        let location = await dependencies.locate(names, entry.family)
+        guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
+        guard case .found(let path, _) = location else {
             throw TerminalLaunchFailure.toolNotFound(names: names)
         }
         let client = TerminalCLIRegistry.client(named: (path as NSString).lastPathComponent) ?? candidates[0]
         if entry.family == .mySQL {
             // A `mysql` that is MariaDB's client, or the other way round, is checked as what its --version says.
             let detected = await dependencies.detectFlavour(path)
-            if detected != .unidentified, detected != client.flavour {
+            guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
+            if detected != client.flavour {
                 try refusing { try dependencies.checkTarget(target, detected) }
             }
         }

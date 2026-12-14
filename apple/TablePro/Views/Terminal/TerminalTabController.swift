@@ -55,6 +55,10 @@ final class TerminalTabController: NSViewController, TerminalTabSessionObserver 
 
     override func viewDidAppear() {
         super.viewDidAppear()
+        // A program that ended while another tab showed has its last line read only once the surface can fetch.
+        if !session.isRunning {
+            showState()
+        }
         surface.requestFrame()
         if session.isRunning {
             view.window?.makeFirstResponder(surface)

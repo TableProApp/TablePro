@@ -62,15 +62,23 @@ final class TerminalFindBar: NSView, NSSearchFieldDelegate {
 
     func controlTextDidChange(_ notification: Notification) {
         let needle = field.stringValue
-        search?.cancel()
+        // The core's search runs to its end once started, so each one waits for the last; a cancel only drops its
+        // answer, and the newest search, or the clear, is applied last.
+        let previous = search
+        previous?.cancel()
         guard !needle.isEmpty else {
-            session.core.clearSearch()
-            count.stringValue = ""
-            onChange?()
+            search = Task { [weak self] in
+                await previous?.value
+                guard let self else { return }
+                self.session.core.clearSearch()
+                self.count.stringValue = ""
+                self.onChange?()
+            }
             return
         }
         search = Task { [weak self] in
-            guard let self else { return }
+            await previous?.value
+            guard let self, !Task.isCancelled else { return }
             let state = try? await self.session.core.search(needle: needle)
             guard !Task.isCancelled else { return }
             self.show(state)
@@ -113,9 +121,16 @@ final class TerminalFindBar: NSView, NSSearchFieldDelegate {
 
     // The search lives in the session, which outlives the bar.
     func cancel() {
-        search?.cancel()
+        let pending = search
+        pending?.cancel()
         search = nil
         session.core.clearSearch()
+        guard let pending else { return }
+        let core = session.core
+        Task {
+            await pending.value
+            core.clearSearch()
+        }
     }
 
     private func show(_ state: TerminalSearchState?) {

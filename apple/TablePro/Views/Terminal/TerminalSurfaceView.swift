@@ -31,6 +31,8 @@ final class TerminalSurfaceView: NSView {
     private(set) var lastFrame: TerminalFrame?
     // The reader fetched a frame, so its text model has one to read even after a fetch that failed.
     private(set) var hasFrame = false
+    private(set) var lastScrollbar: TerminalScrollbar?
+    private var windowChanges: [AnyCancellable] = []
     private(set) var cols = 0
     private(set) var rows = 0
     private(set) var cursor: TerminalCursor?
@@ -43,6 +45,7 @@ final class TerminalSurfaceView: NSView {
     var linkTracking: NSTrackingArea?
     var hoveredLink: UInt32 = 0
     var accessibilityChangePending = false
+    private var focusReported: Bool?
     // A trackpad's fractions of a row, until they add up to one.
     var scrollRemainder: CGFloat = 0
 
@@ -91,9 +94,17 @@ final class TerminalSurfaceView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard window != nil else {
+        windowChanges.removeAll()
+        guard let window else {
             clock.stop()
             return
+        }
+        // A switch to another window keeps this one's first responder, so focus reports follow the key window too.
+        let center = NotificationCenter.default
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            windowChanges.append(center.publisher(for: name, object: window).sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.keyWindowChanged() }
+            })
         }
         metricsChanged()
         appearanceChanged()
@@ -121,15 +132,30 @@ final class TerminalSurfaceView: NSView {
     }
 
     override func becomeFirstResponder() -> Bool {
-        _ = session.core.focus(gained: true)
-        updateCursorAppearance()
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.keyWindowChanged() }
+        }
         return true
     }
 
     override func resignFirstResponder() -> Bool {
-        _ = session.core.focus(gained: false)
-        updateCursorAppearance()
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.keyWindowChanged() }
+        }
         return true
+    }
+
+    // The program hears focus once per change of the window's key state and this view's first responder together.
+    private func keyWindowChanged() {
+        let focused = isFirstResponderInKeyWindow
+        if focusReported != focused {
+            focusReported = focused
+            _ = session.core.focus(gained: focused)
+        }
+        if let cursor {
+            placeCursor(cursor)
+        }
+        updateCursorAppearance()
     }
 
     // MARK: Frames
@@ -190,6 +216,7 @@ final class TerminalSurfaceView: NSView {
         placePreedit()
         CATransaction.commit()
         fullRedraw = false
+        lastScrollbar = frame.scrollbar
         onScrollbar?(frame.scrollbar)
         if changed {
             scheduleAccessibilityChange()
@@ -366,6 +393,13 @@ final class TerminalSurfaceView: NSView {
         preeditLayer.backgroundColor = palette.background.cgColor
         preeditLayer.isHidden = false
         cursorLayer.isHidden = true
+    }
+
+    // Typing into history the user scrolled to would run a command they cannot see, so input brings the prompt back.
+    func returnToPrompt() {
+        guard let scrollbar = lastScrollbar, scrollbar.offset + scrollbar.length < scrollbar.total else { return }
+        try? session.core.scroll(target: .bottom)
+        requestFrame()
     }
 
     // The tab went away or the program was replaced: frames from the old reader must not be read again.

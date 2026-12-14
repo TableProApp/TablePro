@@ -19,9 +19,9 @@ extension MainContentCoordinator {
     func terminalClientOffer() -> TerminalCLIRegistry.Client? {
         guard isTerminalAvailable,
               let session = services.databaseManager.session(for: connectionId), session.reportedStatus.isConnected,
-              let entry = TerminalCLIRegistry.entry(for: connection.type, serverVersion: session.driver?.serverVersion)
+              let entry = TerminalCLIRegistry.entry(for: session.connection, serverVersion: session.driver?.serverVersion)
         else { return nil }
-        let target = TerminalCLIRegistry.target(for: session.effectiveConnection ?? session.connection, engine: entry.engine)
+        let target = TerminalCLIRegistry.target(for: session, engine: entry.engine)
         return entry.clients.first { client in
             (try? terminalCliCheck(target: target, flavour: client.flavour)) != nil
         }
@@ -143,8 +143,10 @@ extension MainContentCoordinator {
                     return
                 }
             } catch let failure as TerminalLaunchFailure {
+                guard self?.acceptsTerminalLaunch(ticket) == true else { return }
                 self?.presentTerminalFailure(failure, client: client)
             } catch {
+                guard self?.acceptsTerminalLaunch(ticket) == true else { return }
                 self?.presentTerminalFailure(.failed(error.localizedDescription), client: client)
             }
         }
