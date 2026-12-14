@@ -124,6 +124,28 @@ fn a_refusal_shows_its_page_and_no_host_access_offers_no_reopen() {
 }
 
 #[gtk4::test]
+fn a_page_in_place_of_the_terminal_keeps_the_keyboard_in_the_tab() {
+    let refused = TerminalState::Refused {
+        title: "Cannot Start the Shell".to_owned(),
+        description: "No login shell was found for your account.".to_owned(),
+    };
+    for (state, on_reopen) in [(refused, true), (TerminalState::NoHostAccess, false)] {
+        let shown = shown();
+        let view = shown.tab.view();
+        wait_until(WAIT, || view.is_mapped()).expect("the terminal on screen");
+        view.grab_focus();
+        let focused = || shown.tab.root().and_then(|root| root.focus());
+        assert_eq!(focused(), Some(view.clone().upcast::<gtk::Widget>()));
+
+        shown.tab.show_state(state);
+
+        let focus = focused().expect("a widget with the keyboard");
+        assert!(focus.is_ancestor(&shown.tab), "{focus:?} is outside the tab");
+        assert_eq!(focus.is::<gtk::Button>(), on_reopen, "{focus:?}");
+    }
+}
+
+#[gtk4::test]
 fn find_counts_the_matches_in_the_scrollback() {
     let shown = shown();
     started(&shown.tab, sh("for n in 1 2 3; do echo needle-$n; done; sleep 30"));
