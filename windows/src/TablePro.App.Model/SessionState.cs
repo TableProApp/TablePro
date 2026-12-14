@@ -16,6 +16,9 @@ public enum TabKind
 
     // The table designer on a new table in Schema, which is never written to the session file.
     NewTable,
+
+    // A shell or a connection's own client, which ends with the app and is never written or reopened.
+    Terminal,
 }
 
 public sealed record SessionTab
@@ -81,6 +84,10 @@ public sealed record SessionTab
     // The tab's own connection held a transaction, which the server rolled back as the app ended.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool HeldTransaction { get; set; }
+
+    // A terminal tab whose program goes on across a reconnect: a shell, which never used the connection.
+    [JsonIgnore]
+    public bool KeepsRunning { get; set; }
 
     // What the app ended holding without a close, which a launch brings back even with Reopen at startup off.
     [JsonIgnore]

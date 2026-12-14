@@ -32,6 +32,7 @@ internal static partial class Mapping
                 [.. challenge.AcrValues],
                 challenge.MaxAgeSecs is { } age ? TimeSpan.FromSeconds(checked((long)age)) : null)
             : null,
+        Terminal = info.Terminal is { } terminal ? TerminalFailure(terminal) : null,
     };
 
     private static TlsFailure TlsFailureKind(Native.TlsFailureTag failure) => failure switch

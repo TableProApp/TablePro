@@ -917,6 +917,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         _workbench.ScopeReadFailed += OnScopeReadFailed;
         _workbench.SettingsChanged += OnSettingsChanged;
         _workbench.LibraryChanged += OnLibraryChanged;
+        Root.KeyDown += OnRootKeyDown;
+        Root.GotFocus += OnRootGotFocus;
         _workbench.TeamLibraryChanged += OnTeamLibraryChanged;
         _workbench.TeamLibraryOwners.Discarded += OnTeamLibraryDiscarded;
         AppWindow.Closing += OnClosing;
@@ -1058,10 +1060,18 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
 
     private async void OnLibraryChanged(object? sender, EventArgs e) => await RefreshMarksAsync();
 
-    private void OnSettingsChanged(object? sender, EventArgs e)
+    private async void OnSettingsChanged(object? sender, EventArgs e)
     {
         Themes.Apply(this, _workbench.Settings.Theme);
         ShowKeys();
+        UpdateCommands();
+        if (!_workbench.Settings.TerminalEnabled)
+        {
+            foreach (var open in _open.ToList())
+            {
+                await open.View.CloseTerminalTabsAsync().ConfigureAwait(true);
+            }
+        }
     }
 
     // An accelerator sits on one element, so each window sets its own; every keyed item gets a label, a space for none.
@@ -2199,6 +2209,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         var tab = workspace?.ActiveTab;
         var front = Rail.Content is WorkspaceView ? _front : null;
         MenuNewQueryTab.IsEnabled = workspace is not null;
+        ShowTerminalCommands(workspace);
         MenuCloseTab.IsEnabled = tab is not null;
         MenuReopenTab.IsEnabled = workspace?.CanReopenTab ?? false;
         MenuMoveTab.IsEnabled = workspace?.CanMoveActiveTab ?? false;
@@ -2280,6 +2291,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         MenuAddRow.IsEnabled = table is { CanAddRow: true } || query is { CanAddRow: true };
         MenuDuplicateRow.IsEnabled = table is { CanChangeRows: true } || query is { CanChangeRows: true };
         MenuDeleteRows.IsEnabled = table is { CanChangeRows: true } || query is { CanChangeRows: true };
+        ShowTerminalEditCommands(tab);
         _primary._sessionEnd?.Update();
     }
 
@@ -2294,6 +2306,16 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     private async void OnExportConnections(object sender, RoutedEventArgs e) => await ExportConnectionsAsync();
 
     private void OnNewQueryTab(object sender, RoutedEventArgs e) => Workspace?.NewQueryTab();
+
+    private void OnNewTerminalTab(object sender, RoutedEventArgs e) => Workspace?.NewTerminalTab();
+
+    private async void OnOpenClient(object sender, RoutedEventArgs e)
+    {
+        if (Workspace is { } workspace)
+        {
+            await workspace.OpenClientTerminalAsync().ConfigureAwait(true);
+        }
+    }
 
     private void OnCommandPalette(object sender, RoutedEventArgs e) => ShowCommandPalette();
 
@@ -2506,6 +2528,9 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     {
         switch (Workspace?.ActiveTab)
         {
+            case TerminalTabView terminal:
+                terminal.Copy();
+                break;
             case { MessagesTarget: { } messages }:
                 messages.CopySelectionToClipboard();
                 break;
@@ -2524,6 +2549,12 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     private async void OnPaste(object sender, RoutedEventArgs e)
     {
         var tab = Workspace?.ActiveTab;
+        if (tab is TerminalTabView terminal)
+        {
+            await terminal.PasteAsync();
+            return;
+        }
+
         if (tab is { GridRows: { CanPaste: true } rows } && (tab.GridIsTarget || tab.Editor is null))
         {
             await rows.PasteAsync();
@@ -2567,6 +2598,12 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
 
     private void OnSelectAll(object sender, RoutedEventArgs e)
     {
+        if (Workspace?.ActiveTab is TerminalTabView terminal)
+        {
+            terminal.SelectAll();
+            return;
+        }
+
         if (Workspace?.ActiveTab?.MessagesTarget is { } messages)
         {
             messages.SelectAll();
@@ -2587,6 +2624,12 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     // Find reaches the grid's rows when the grid, not the editor, had focus last.
     private void OnFind(object sender, RoutedEventArgs e)
     {
+        if (Workspace?.ActiveTab is TerminalTabView terminal)
+        {
+            terminal.OpenFind();
+            return;
+        }
+
         if (Workspace?.ActiveTab is { GridIsTarget: true } tab && FindableResults(tab) is { CanFind: true } results)
         {
             results.OpenFind();

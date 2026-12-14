@@ -7,6 +7,8 @@
     <Project Path="src/TablePro.Editor.Model/TablePro.Editor.Model.csproj" />
     <Project Path="src/TablePro.Graphics/TablePro.Graphics.csproj" />
     <Project Path="src/TablePro.Interop/TablePro.Interop.csproj" />
+    <Project Path="src/TablePro.Terminal/TablePro.Terminal.csproj" />
+    <Project Path="src/TablePro.Terminal.Model/TablePro.Terminal.Model.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/TablePro.App.Model.Tests/TablePro.App.Model.Tests.csproj" />
@@ -15,5 +17,7 @@
     <Project Path="tests/TablePro.Editor.Model.Tests/TablePro.Editor.Model.Tests.csproj" />
     <Project Path="tests/TablePro.Editor.Tests/TablePro.Editor.Tests.csproj" />
     <Project Path="tests/TablePro.Interop.Tests/TablePro.Interop.Tests.csproj" />
+    <Project Path="tests/TablePro.Terminal.Model.Tests/TablePro.Terminal.Model.Tests.csproj" />
+    <Project Path="tests/TablePro.Terminal.Tests/TablePro.Terminal.Tests.csproj" />
   </Folder>
 </Solution>

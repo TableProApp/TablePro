@@ -306,16 +306,29 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
 
         ShowDatabase();
 
-        // Tabs merged from two windows can show one table twice; each comes back.
-        foreach (var tab in restore?.Tabs ?? [])
+        // A client ended with the session it ran on, so its tab does not come back; a shell kept running and does.
+        var (restored, selected) = SessionTabs.Reconnected(WithKeptShells(restore?.Tabs ?? []), restore?.SelectedTab ?? 0);
+
+        // Tabs merged from two windows can show one table twice; each comes back. A shell kept running takes its place.
+        foreach (var tab in restored)
         {
-            Restore(tab, null);
+            if (tab.Kind == TabKind.Terminal)
+            {
+                ReturnShell();
+            }
+            else
+            {
+                Restore(tab, null);
+            }
         }
 
-        // A definition this build cannot read again is left out, which can leave no tab at all.
+        ReturnShells();
+
+        // A definition this build cannot read again is left out, which can leave no tab at all. The index itself, not
+        // Ctrl+number's rule, which reads 9 as the last tab.
         if (Tabs.TabItems.Count > 0)
         {
-            SelectTab(Math.Clamp(restore?.SelectedTab ?? 0, 0, Tabs.TabItems.Count - 1) + 1);
+            Tabs.SelectedIndex = Math.Clamp(selected, 0, Tabs.TabItems.Count - 1);
         }
         else
         {
@@ -422,6 +435,15 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         // A pending individual close must not create a replacement while disconnect is awaiting it.
         _share = null;
         _session = null;
+        if (keepClosed)
+        {
+            KeepShells();
+        }
+        else
+        {
+            await CloseKeptShellsAsync().ConfigureAwait(true);
+        }
+
         _pending.Clear();
         EndAssistant();
         _exporting?.Cancel();
@@ -693,6 +715,9 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
                 break;
             case { Kind: TabKind.NewTable }:
                 AddNewTable(tab.Schema, index);
+                break;
+            case { Kind: TabKind.Terminal }:
+                // A terminal's program ended with the tab, so a reconnect does not start another.
                 break;
             default:
                 AddQuery(tab.Sql, tab.Title, index, tab.Database, tab.FilePath, tab.HeldTransaction, tab);
