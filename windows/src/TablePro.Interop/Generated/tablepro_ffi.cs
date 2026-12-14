@@ -8917,7 +8917,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     void uniffi_tablepro_ffi_fn_method_terminalsession_end_selection(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+     sbyte uniffi_tablepro_ffi_fn_method_terminalsession_end_selection(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -21279,8 +21279,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalsession_end_selection();
-            if (checksum != 61663) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalsession_end_selection` checksum `61663`, library returned `{checksum}`");
+            if (checksum != 440) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalsession_end_selection` checksum `440`, library returned `{checksum}`");
             }
         }
         {
@@ -36127,7 +36127,7 @@ internal interface ITerminalSession {
     void ClearSelection();
     void Close();
     TerminalEvent[] DrainEvents();
-    void EndSelection();
+    bool EndSelection();
     /// <exception cref="CoreException"></exception>
     bool ExtendSelection(TerminalCellPoint @to, bool @rectangle);
     bool Focus(bool @gained);
@@ -36310,13 +36310,12 @@ internal class TerminalSession : ITerminalSession, IDisposable {
     }
     
     
-    public void EndSelection() {
-        CallWithPointer(thisPtr =>
+    public bool EndSelection() {
+        return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_terminalsession_end_selection(thisPtr,  ref _status)
-));
+)));
     }
-    
     
     
     /// <exception cref="CoreException"></exception>
@@ -49493,7 +49492,8 @@ class FfiConverterTypeTerminalSearchMatch: FfiConverterRustBuffer<TerminalSearch
 
 internal record TerminalSearchState (
     ulong Total, 
-    ulong? Selected
+    ulong? Selected, 
+    bool Pending = false
 ) {
 }
 
@@ -49503,19 +49503,22 @@ class FfiConverterTypeTerminalSearchState: FfiConverterRustBuffer<TerminalSearch
     public override TerminalSearchState Read(BigEndianStream stream) {
         return new TerminalSearchState(
             Total: FfiConverterUInt64.INSTANCE.Read(stream),
-            Selected: FfiConverterOptionalUInt64.INSTANCE.Read(stream)
+            Selected: FfiConverterOptionalUInt64.INSTANCE.Read(stream),
+            Pending: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
 
     public override int AllocationSize(TerminalSearchState value) {
         return 0
             + FfiConverterUInt64.INSTANCE.AllocationSize(value.Total)
-            + FfiConverterOptionalUInt64.INSTANCE.AllocationSize(value.Selected);
+            + FfiConverterOptionalUInt64.INSTANCE.AllocationSize(value.Selected)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Pending);
     }
 
     public override void Write(TerminalSearchState value, BigEndianStream stream) {
             FfiConverterUInt64.INSTANCE.Write(value.Total, stream);
             FfiConverterOptionalUInt64.INSTANCE.Write(value.Selected, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Pending, stream);
     }
 }
 

@@ -771,8 +771,8 @@ impl Live {
             .map_err(session_error)
     }
 
-    pub(crate) fn end_selection(&self) {
-        self.session.end_selection();
+    pub(crate) fn end_selection(&self) -> bool {
+        self.session.end_selection()
     }
 
     pub(crate) fn select_word(&self, at: TerminalCellPoint) -> Result<bool, CoreError> {
@@ -811,7 +811,11 @@ impl Live {
     }
 
     pub(crate) fn search_state(&self) -> TerminalSearchState {
-        self.session.search_state().into()
+        let (state, pending) = self.session.search_progress();
+        TerminalSearchState {
+            pending,
+            ..state.into()
+        }
     }
 
     pub(crate) fn search_step(&self, older: bool) -> Result<Option<TerminalSearchMatch>, CoreError> {
@@ -1281,6 +1285,7 @@ impl From<SearchState> for TerminalSearchState {
         Self {
             total: count(state.total),
             selected: state.selected.map(count),
+            pending: false,
         }
     }
 }

@@ -131,7 +131,7 @@ impl Live {
         match *self {}
     }
 
-    pub(crate) fn end_selection(&self) {
+    pub(crate) fn end_selection(&self) -> bool {
         match *self {}
     }
 

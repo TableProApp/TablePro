@@ -96,10 +96,15 @@ final class TerminalFindBar: NSView, NSSearchFieldDelegate {
         }
     }
 
-    // After each frame: output adds matches and a trimmed scrollback drops them, with no step to say so.
+    // After each frame: output adds matches and a trimmed scrollback drops them, with no step to say so. A search a
+    // resize restarted reads the scrollback a part per call, so the next frame asks again until it has caught up.
     func refreshCount() {
         guard searchesRunning == 0, !field.stringValue.isEmpty else { return }
-        show(session.core.searchState())
+        let state = session.core.searchState()
+        show(state)
+        if state.pending {
+            onChange?()
+        }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -155,9 +160,10 @@ final class TerminalFindBar: NSView, NSSearchFieldDelegate {
         show(TerminalSearchState(total: match.total, selected: match.index))
     }
 
-    // Matches count from the newest, the one nearest the bottom; the bar counts from the top as a reader does.
+    // Matches count from the newest, the one nearest the bottom; the bar counts from the top as a reader does. No match
+    // yet in a scrollback still being read says nothing.
     nonisolated static func countText(_ state: TerminalSearchState) -> String {
-        guard state.total > 0 else { return String(localized: "Not found") }
+        guard state.total > 0 else { return state.pending ? "" : String(localized: "Not found") }
         guard let selected = state.selected, selected < state.total else {
             return String(format: String(localized: "%lld matches"), Int64(clamping: state.total))
         }

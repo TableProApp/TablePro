@@ -159,7 +159,7 @@ public sealed class TerminalTests : IDisposable
         var start = probe.Session.SelectionText();
         probe.Session.Scroll(new TerminalScroll.Delta(-10));
         Assert.True(probe.Session.ExtendSelection(new TerminalCell(0, 0), rectangle: false));
-        probe.Session.EndSelection();
+        Assert.True(probe.Session.EndSelection());
         var lines = probe.Session.SelectionText()?.Split('\n') ?? [];
 
         Assert.False(string.IsNullOrEmpty(start));

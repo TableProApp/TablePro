@@ -20,6 +20,8 @@ struct TerminalCLILauncherTests {
         var environment: [String: String] = [:]
         var request: TerminalRequest?
         var cancel: CancelToken?
+        var wanted = true
+        var opens = 0
     }
 
     private enum Opened: Error {
@@ -258,14 +260,88 @@ struct TerminalCLILauncherTests {
         #expect(!calls.log.contains("roots"))
     }
 
-    @Test("The launch's cancel token reaches the core's open, which stops on it during the client's --version probe")
-    func cancelTokenReachesTheOpen() async {
+    // Stands in for the core's open while its --version probe runs: `during` changes what the app holds, then the open
+    // waits for its token, as the core's checks do, and answers Cancelled once it goes.
+    private func openThatWaits(_ calls: Calls, during change: @escaping @MainActor () -> Void) -> (
+        TerminalRequest, TerminalWake, CancelToken?
+    ) async throws -> TerminalSession {
+        { _, _, token in
+            calls.log.append("open")
+            calls.cancel = token
+            change()
+            for _ in 0..<200 where token?.isCancelled() != true {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            guard token?.isCancelled() == true else { throw Opened.reached }
+            throw CoreError.Cancelled
+        }
+    }
+
+    @Test("A launch's cancel cancels the core's open while its --version probe runs")
+    func cancelReachesTheOpen() async {
         let calls = Calls()
         let cancel = CancelToken()
-        _ = await launch(dependencies(calls), session(.mysql), cancel: cancel)
+        var dependencies = dependencies(calls)
+        dependencies.open = openThatWaits(calls) { cancel.cancel() }
+        let error = await launch(dependencies, session(.mysql), cancel: cancel)
 
-        #expect(calls.log.last == "open")
-        #expect(calls.cancel === cancel)
+        guard case .cancelled = error as? TerminalLaunchFailure else {
+            Issue.record("expected a cancel, got \(String(describing: error))")
+            return
+        }
+        #expect(calls.cancel?.isCancelled() == true)
+        #expect(calls.log.filter { $0 == "open" }.count == 1)
+    }
+
+    @Test("A withdrawal while the core's open runs cancels it before the client starts")
+    func withdrawalCancelsTheOpen() async {
+        let calls = Calls()
+        var dependencies = dependencies(calls)
+        dependencies.open = openThatWaits(calls) { calls.wanted = false }
+        let error = await launch(dependencies, session(.postgresql), stillWanted: { calls.wanted })
+
+        guard case .cancelled = error as? TerminalLaunchFailure else {
+            Issue.record("expected a cancel, got \(String(describing: error))")
+            return
+        }
+        #expect(calls.cancel?.isCancelled() == true)
+    }
+
+    @Test("Safe Mode turned Read-Only while the core's open runs cancels it and refuses, opening nothing more")
+    func safeModeChangedDuringTheOpen() async {
+        let calls = Calls()
+        calls.decisions = [nil, .denied(reason: "Read-Only", cause: .readOnly)]
+        var dependencies = dependencies(calls)
+        dependencies.open = openThatWaits(calls) { calls.level = .readOnly }
+        let error = await launch(dependencies, session(.postgresql))
+
+        guard case .denied(_, readOnly: true) = error as? TerminalLaunchFailure else {
+            Issue.record("expected a Read-Only refusal, got \(String(describing: error))")
+            return
+        }
+        #expect(calls.cancel?.isCancelled() == true)
+        #expect(calls.log.filter { $0 == "open" }.count == 1)
+        #expect(calls.log.filter { $0 == "authorize" }.count == 2)
+    }
+
+    @Test("Safe Mode loosened while the core's open runs opens again at the new level")
+    func safeModeLoosenedDuringTheOpen() async {
+        let calls = Calls()
+        calls.level = .alert
+        var dependencies = dependencies(calls)
+        let waiting = openThatWaits(calls) { calls.level = .silent }
+        dependencies.open = { request, wake, token in
+            calls.opens += 1
+            guard calls.opens == 1 else {
+                calls.log.append("open")
+                throw Opened.reached
+            }
+            return try await waiting(request, wake, token)
+        }
+        let error = await launch(dependencies, session(.postgresql))
+
+        #expect(error as? Opened == .reached)
+        #expect(calls.opens == 2)
     }
 
     @Test("A cancel the core's open answers is no failure to show")

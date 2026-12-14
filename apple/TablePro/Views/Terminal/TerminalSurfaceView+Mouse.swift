@@ -157,12 +157,15 @@ extension TerminalSurfaceView {
         dragAutoscroll = nil
     }
 
-    // The selection stays as the drag left it.
+    // The selection stays as the drag left it, unless output trimmed its first cell since the pointer last moved.
     func endSelectionDrag() {
         stopDragAutoscroll()
         guard selectionDragLocation != nil else { return }
         selectionDragLocation = nil
-        session.core.endSelection()
+        if !session.core.endSelection() {
+            selectionChangePending = true
+            requestFrame()
+        }
     }
 
     override func rightMouseDown(with event: NSEvent) {

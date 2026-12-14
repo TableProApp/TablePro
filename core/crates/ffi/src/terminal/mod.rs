@@ -323,6 +323,10 @@ pub struct TerminalSearchState {
     pub total: u64,
     // 0 is the newest match, the one nearest the bottom.
     pub selected: Option<u64>,
+    // Part of the scrollback is still unread, as after a resize restarts the search, so the count can grow with no new
+    // output: ask again.
+    #[uniffi(default = false)]
+    pub pending: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
@@ -470,9 +474,10 @@ impl TerminalSession {
         self.live.extend_selection(to, rectangle)
     }
 
-    // The selection stays as the drag left it. Any other select call ends a drag too.
-    pub fn end_selection(&self) {
-        self.live.end_selection();
+    // The selection stays as the drag left it, unless its first cell left the scrollback since the last extend: false
+    // then, and the selection is cleared. Any other select call ends a drag too.
+    pub fn end_selection(&self) -> bool {
+        self.live.end_selection()
     }
 
     // False when no word or line is under the point.
@@ -504,7 +509,8 @@ impl TerminalSession {
         self.live.search(needle).await
     }
 
-    // The match count and the current match without stepping, as output adds or trims matches.
+    // The match count and the current match without stepping, as output adds or trims matches. Each call reads a bounded
+    // part of a scrollback the search has not caught up with.
     pub fn search_state(&self) -> TerminalSearchState {
         self.live.search_state()
     }

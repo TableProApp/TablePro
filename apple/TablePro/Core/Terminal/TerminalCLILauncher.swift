@@ -68,9 +68,14 @@ struct TerminalCLILauncher {
 
     let dependencies: Dependencies
 
-    // `stillWanted` is asked before the Keychain and again right before the core opens the client; `cancel` reaches the
-    // core's open, which checks it after the client's --version probe and right before the spawn. A withdrawal after
-    // that leaves the started client to the caller, which closes it when the result arrives (core ADR 0133).
+    // How often a running open rechecks what the app can change without a call into the core: the launch still wanted,
+    // and the Safe Mode level it was approved at.
+    static let openWatchInterval: Duration = .milliseconds(50)
+
+    // `stillWanted` is asked before the Keychain and around the core's open, which takes up to the client's --version
+    // probe; while the open runs, a withdrawal, `cancel` or a Safe Mode change cancels it, and the core checks that
+    // right before the spawn. A change after that check leaves the started client to the caller, which closes it when
+    // the result arrives (core ADR 0133).
     func launch(
         session: ConnectionSession,
         size: TerminalSize,
@@ -78,7 +83,7 @@ struct TerminalCLILauncher {
         only reopened: TerminalCLIRegistry.Client? = nil,
         database shown: String? = nil,
         cancel: CancelToken? = nil,
-        stillWanted: @MainActor () -> Bool = { true }
+        stillWanted: @escaping @MainActor () -> Bool = { true }
     ) async throws -> Launch {
         guard session.reportedStatus.isConnected else { throw TerminalLaunchFailure.notConnected }
         let saved = session.connection
@@ -140,25 +145,58 @@ struct TerminalCLILauncher {
                 rootsFile: anchors?.url.path,
                 credentialRoot: root.path
             )
-            guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
-            let wake = TerminalWake()
-            let opened = try await refusing {
-                try await dependencies.open(TerminalLaunch.request(command, size: size, appearance: appearance), wake, cancel)
+            let request = TerminalLaunch.request(command, size: size, appearance: appearance)
+            var opened: (session: TerminalSession, wake: TerminalWake)?
+            while opened == nil {
+                guard stillWanted(), cancel?.isCancelled() != true else { throw TerminalLaunchFailure.cancelled }
+                do {
+                    opened = try await open(request, approvedLevel: approvedLevel, on: saved, cancel: cancel, stillWanted: stillWanted)
+                } catch TerminalLaunchFailure.cancelled where stillWanted() && cancel?.isCancelled() != true {
+                    // Only a Safe Mode change cancels an open still wanted: decide again, then open anew.
+                    approvedLevel = try await reconfirm(approvedLevel, client: client, on: saved, stillWanted: stillWanted)
+                }
             }
-            // The core's open probes the client's version before it spawns, so a level changed in that time decides
-            // again too, and a refusal closes the client it started.
+            guard let opened else { throw TerminalLaunchFailure.cancelled }
+            // A change in the moment between the core's last check and its return closes the client it started.
             do {
                 guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
                 _ = try await reconfirm(approvedLevel, client: client, on: saved, stillWanted: stillWanted)
             } catch {
-                opened.close()
+                opened.session.close()
                 throw error
             }
-            return Launch(client: client, session: opened, wake: wake, trustAnchors: anchors)
+            return Launch(client: client, session: opened.session, wake: opened.wake, trustAnchors: anchors)
         } catch {
             anchors?.remove()
             throw error
         }
+    }
+
+    // One open, cancelled through a token of its own when the launch is withdrawn or the level it was approved at
+    // changes, as nothing calls into the core for either.
+    private func open(
+        _ request: TerminalRequest,
+        approvedLevel: SafeModeLevel,
+        on connection: DatabaseConnection,
+        cancel: CancelToken?,
+        stillWanted: @escaping @MainActor () -> Bool
+    ) async throws -> (session: TerminalSession, wake: TerminalWake) {
+        let attempt = CancelToken()
+        let dependencies = dependencies
+        let watch = Task { @MainActor in
+            while !Task.isCancelled {
+                if cancel?.isCancelled() == true || !stillWanted()
+                    || dependencies.safeModeLevel(connection.id) != approvedLevel {
+                    attempt.cancel()
+                    return
+                }
+                try? await Task.sleep(for: Self.openWatchInterval)
+            }
+        }
+        defer { watch.cancel() }
+        let wake = TerminalWake()
+        let session = try await refusing { try await dependencies.open(request, wake, attempt) }
+        return (session, wake)
     }
 
     private func reconfirm(

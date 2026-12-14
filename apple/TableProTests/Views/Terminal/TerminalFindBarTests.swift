@@ -22,6 +22,14 @@ struct TerminalFindBarTests {
         #expect(TerminalFindBar.countText(TerminalSearchState(total: 0, selected: nil)) == String(localized: "Not found"))
     }
 
+    @Test("No match yet in a scrollback still being read says nothing, rather than Not found")
+    func pendingSearchSaysNothingYet() {
+        #expect(TerminalFindBar.countText(TerminalSearchState(total: 0, selected: nil, pending: true)).isEmpty)
+        #expect(TerminalFindBar.countText(TerminalSearchState(total: 2, selected: nil, pending: true)) == String(
+            format: String(localized: "%lld matches"), Int64(2)
+        ))
+    }
+
     @Test("A current match the trimmed scrollback took leaves the total")
     func staleCurrentMatch() {
         #expect(TerminalFindBar.countText(TerminalSearchState(total: 2, selected: 2)) == String(

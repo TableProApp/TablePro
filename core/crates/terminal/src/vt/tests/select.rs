@@ -318,3 +318,87 @@ fn a_drag_cannot_begin_off_the_screen() {
 
     assert_eq!(error.code(), "terminal.invalid_point");
 }
+
+#[test]
+fn ending_a_drag_whose_first_cell_was_trimmed_since_the_last_extend_clears_the_selection() {
+    let mut terminal = Terminal::new(10, 3, 0).expect("terminal");
+    terminal.write(b"original");
+    terminal.begin_selection(CellPoint { x: 0, y: 0 }).expect("begin");
+    assert!(
+        terminal
+            .extend_selection(CellPoint { x: 7, y: 0 }, false)
+            .expect("extend")
+    );
+
+    numbered(&mut terminal, 1..5000);
+
+    assert!(!terminal.end_selection());
+    assert!(!terminal.has_selection());
+    assert!(terminal.end_selection(), "no drag under way leaves the selection alone");
+}
+
+#[test]
+fn a_drag_begun_on_the_primary_screen_keeps_its_content_through_a_round_trip_to_the_alternate_one() {
+    let mut terminal = terminal(10, 3);
+    terminal.write(b"one\r\ntwo");
+    terminal.begin_selection(CellPoint { x: 0, y: 0 }).expect("begin");
+
+    terminal.write(b"\x1b[?1049hfull\x1b[?1049l");
+
+    assert!(
+        terminal
+            .extend_selection(CellPoint { x: 2, y: 1 }, false)
+            .expect("extend")
+    );
+    assert!(terminal.end_selection());
+    assert_eq!(terminal.selection_text().as_deref(), Some("one\ntwo"));
+}
+
+// A program clears the alternate screen each time it enters, so a drag there starts at the cell it began on.
+#[test]
+fn a_drag_on_the_alternate_screen_starts_at_its_viewport_cell() {
+    let mut terminal = terminal(10, 3);
+    terminal.write(b"\x1b[?1049hfirst");
+    terminal.begin_selection(CellPoint { x: 0, y: 0 }).expect("begin");
+
+    terminal.write(b"\x1b[?1049l\x1b[?1049h\x1b[Hagain");
+
+    assert!(
+        terminal
+            .extend_selection(CellPoint { x: 4, y: 0 }, false)
+            .expect("extend")
+    );
+    assert_eq!(terminal.selection_text().as_deref(), Some("again"));
+    terminal.write(b"\x1b[?1049l");
+    assert!(
+        !terminal
+            .extend_selection(CellPoint { x: 4, y: 0 }, false)
+            .expect("extend")
+    );
+}
+
+// A resize restarts the search's read of the scrollback, so the count is either right or says more is to come.
+#[test]
+fn a_search_restarted_by_a_resize_says_it_is_pending_until_the_count_is_back() {
+    let mut terminal = terminal(80, 4);
+    terminal.write(b"the needle");
+    numbered(&mut terminal, 0..8500);
+    assert_eq!(terminal.search("needle").expect("search").total, 1);
+    assert!(!terminal.search_pending());
+
+    terminal.resize(79, 4, 10, 20).expect("resize");
+    let mut state = terminal.search_state();
+    assert!(
+        state.total == 1 || terminal.search_pending(),
+        "{state:?} with nothing pending"
+    );
+    for _ in 0..1000 {
+        if !terminal.search_pending() {
+            break;
+        }
+        state = terminal.search_state();
+    }
+
+    assert!(!terminal.search_pending());
+    assert_eq!(state.total, 1);
+}

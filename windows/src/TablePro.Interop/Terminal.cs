@@ -133,7 +133,8 @@ public abstract record TerminalScroll
 public readonly record struct TerminalCell(int X, int Y);
 
 // Selected 0 is the newest match, the one nearest the bottom.
-public sealed record TerminalSearchState(long Total, long? Selected);
+// Pending: part of the scrollback is still unread, as after a resize restarts the search; ask again.
+public sealed record TerminalSearchState(long Total, long? Selected, bool Pending = false);
 
 // Start and End are null where that end lies outside the viewport.
 public sealed record TerminalSearchMatch(long Index, long Total, TerminalCell? Start, TerminalCell? End);
@@ -278,14 +279,9 @@ public sealed class TerminalSession : IDisposable
     public bool ExtendSelection(TerminalCell to, bool rectangle) =>
         !_disposed && CoreCall.Run(() => _session.ExtendSelection(Mapping.TerminalPoint(to), rectangle));
 
-    // The selection stays as the drag left it.
-    public void EndSelection()
-    {
-        if (!_disposed)
-        {
-            _session.EndSelection();
-        }
-    }
+    // The selection stays as the drag left it, unless its first cell left the scrollback since the last extend: false
+    // then, and the selection is cleared.
+    public bool EndSelection() => _disposed || _session.EndSelection();
 
     // False when no word or line is under the cell.
     public bool SelectWord(TerminalCell at) =>

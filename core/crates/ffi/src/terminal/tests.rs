@@ -1419,7 +1419,8 @@ async fn the_search_state_follows_output_without_a_step() {
         session.search_state(),
         TerminalSearchState {
             total: 3,
-            selected: None
+            selected: None,
+            pending: false
         }
     );
     assert!(session.search_step(true).unwrap().is_some());

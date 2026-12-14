@@ -96,8 +96,9 @@ impl Session {
             .locked(true, |screen| screen.terminal.extend_selection(to, rectangle))?)
     }
 
-    pub fn end_selection(&self) {
-        self.inner().screen().terminal.end_selection();
+    // False when the drag's first cell had gone, which clears the selection.
+    pub fn end_selection(&self) -> bool {
+        self.inner().locked(true, |screen| screen.terminal.end_selection())
     }
 
     pub fn select_word(&self, at: CellPoint) -> Result<bool, SessionError> {
@@ -132,6 +133,13 @@ impl Session {
 
     pub fn search_state(&self) -> SearchState {
         self.inner().screen().terminal.search_state()
+    }
+
+    // The state, and whether the scrollback still has unread parts the count could grow from, under one lock.
+    pub fn search_progress(&self) -> (SearchState, bool) {
+        let mut screen = self.inner().screen();
+        let state = screen.terminal.search_state();
+        (state, screen.terminal.search_pending())
     }
 
     pub fn search_step(&self, direction: SearchDirection) -> Result<Option<SearchMatch>, SessionError> {

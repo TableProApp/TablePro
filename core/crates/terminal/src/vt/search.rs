@@ -3,10 +3,11 @@ use std::ptr::{null, null_mut};
 use ghostty_vt_sys::{
     GHOSTTY_NO_VALUE, GHOSTTY_OUT_OF_SPACE, GHOSTTY_POINT_TAG_VIEWPORT, GHOSTTY_SEARCH_DATA_SELECTED_INDEX,
     GHOSTTY_SEARCH_DATA_SELECTED_MATCH, GHOSTTY_SEARCH_DATA_TOTAL_MATCHES, GHOSTTY_SEARCH_DATA_VIEWPORT_MATCHES,
-    GHOSTTY_SEARCH_OPT_NEEDLE, GHOSTTY_SEARCH_STATUS_RUNNING, GHOSTTY_SUCCESS, GhosttyGridRef, GhosttyPointCoordinate,
-    GhosttySearchData, GhosttySearchStatus, GhosttySelection, GhosttySelectionBuffer, GhosttyString,
-    ghostty_search_feed, ghostty_search_get, ghostty_search_new, ghostty_search_run, ghostty_search_select_next,
-    ghostty_search_select_prev, ghostty_search_set, ghostty_search_tick, ghostty_terminal_point_from_grid_ref,
+    GHOSTTY_SEARCH_OPT_NEEDLE, GHOSTTY_SEARCH_STATUS_COMPLETE, GHOSTTY_SEARCH_STATUS_RUNNING, GHOSTTY_SUCCESS,
+    GhosttyGridRef, GhosttyPointCoordinate, GhosttySearchData, GhosttySearchStatus, GhosttySelection,
+    GhosttySelectionBuffer, GhosttyString, ghostty_search_feed, ghostty_search_get, ghostty_search_new,
+    ghostty_search_run, ghostty_search_select_next, ghostty_search_select_prev, ghostty_search_set,
+    ghostty_search_tick, ghostty_terminal_point_from_grid_ref,
 };
 
 use super::error::{check, check_create};
@@ -71,12 +72,19 @@ impl Terminal {
         })?;
         // SAFETY: the search and its terminal are live; &mut self serialises this with every other terminal call.
         check("ghostty_search_run", unsafe { ghostty_search_run(self.search) })?;
+        self.search_caught_up = true;
         Ok(self.search_counts())
     }
 
     pub fn search_state(&mut self) -> SearchState {
         self.feed_search();
         self.search_counts()
+    }
+
+    // True while the last feed left part of the scrollback unread, as after a resize, which restarts the search: the
+    // count can still grow with no new output, so the caller feeds again.
+    pub fn search_pending(&self) -> bool {
+        !self.search.is_null() && !self.search_caught_up
     }
 
     pub fn search_step(&mut self, direction: SearchDirection) -> Result<Option<SearchMatch>, VtError> {
@@ -113,6 +121,7 @@ impl Terminal {
     }
 
     pub fn clear_search(&mut self) {
+        self.search_caught_up = true;
         if self.search.is_null() {
             return;
         }
@@ -158,6 +167,7 @@ impl Terminal {
                 }
             }
         }
+        self.search_caught_up = status == GHOSTTY_SEARCH_STATUS_COMPLETE;
     }
 
     fn viewport_point(&self, grid_ref: &GhosttyGridRef) -> Option<CellPoint> {
