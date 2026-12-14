@@ -25,9 +25,11 @@ fn take_editor_sessions(tabs: &WorkspaceTabs) -> Vec<Arc<dyn EditorSession>> {
         .values()
         .filter_map(|tab| match tab {
             WorkspaceTab::Editor(slot) => slot.editor.take_editor_session(),
-            WorkspaceTab::Structure(_) | WorkspaceTab::Table(_) | WorkspaceTab::Key(_) | WorkspaceTab::Diagram(_) => {
-                None
-            }
+            WorkspaceTab::Structure(_)
+            | WorkspaceTab::Table(_)
+            | WorkspaceTab::Key(_)
+            | WorkspaceTab::Diagram(_)
+            | WorkspaceTab::Terminal(_) => None,
         })
         .collect()
 }
@@ -94,7 +96,8 @@ impl WorkspaceModel {
                 WorkspaceTab::Editor(_)
                 | WorkspaceTab::Structure(_)
                 | WorkspaceTab::Key(_)
-                | WorkspaceTab::Diagram(_) => None,
+                | WorkspaceTab::Diagram(_)
+                | WorkspaceTab::Terminal(_) => None,
             })
             .collect()
     }

@@ -1,6 +1,6 @@
 # 0131: Tools are found through the login shell's environment
 
-- **Status**: Accepted; amends 0023; the launch boundary amended by 0132; the Windows installers' folders amended by 0133
+- **Status**: Accepted; amends 0023; the launch boundary amended by 0132; the Windows installers' folders amended by 0133; the Flatpak's host shell amended by 0134
 - **Date**: 2026-12-13
 
 ## Context

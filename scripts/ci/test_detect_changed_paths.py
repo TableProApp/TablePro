@@ -106,6 +106,7 @@ class DetectChangedPathsTests(unittest.TestCase):
             "linux/po/LINGUAS",
             ".github/workflows/linux-packages.yml",
             ".github/actions/linux-package-disk/action.yml",
+            "core/crates/ghostty-vt-sys/ghostty-vt.lock",
         ]:
             with self.subTest(path=path):
                 self.assertEqual(self.verdict_after("packages", path), "true")

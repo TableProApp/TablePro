@@ -14725,3 +14725,212 @@ msgstr "Tìm trong tất cả kết nối"
 #: data/resources/ui/welcome-view.ui
 msgid "Add a connection, or move one here from All Connections."
 msgstr "Thêm một kết nối, hoặc chuyển một kết nối từ Tất cả kết nối vào đây."
+
+#: crates/app/src/ui/terminal/paste.rs
+msgid "The text is over {limit} MB, too much to paste at once"
+msgstr "Văn bản vượt quá {limit} MB, quá nhiều để dán một lần"
+
+#: crates/app/src/ui/terminal/paste.rs
+msgid "Paste Text That Runs Commands?"
+msgstr "Dán văn bản sẽ chạy lệnh?"
+
+#: crates/app/src/ui/terminal/paste.rs
+msgid "The text holds a line break or a control character, so the program may run it as soon as it arrives."
+msgstr "Văn bản có ký tự xuống dòng hoặc ký tự điều khiển, nên chương trình có thể chạy nó ngay khi nhận được."
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "The program exited"
+msgstr "Chương trình đã thoát"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "The program exited with code {code}"
+msgstr "Chương trình đã thoát với mã {code}"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "The program was stopped by signal {signal}"
+msgstr "Chương trình bị dừng bởi tín hiệu {signal}"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "The connection was lost"
+msgstr "Đã mất kết nối"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "No Access to the Host"
+msgstr "Không truy cập được máy chủ cục bộ"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "The terminal runs programs on your computer, outside the sandbox, and this installation is not allowed to. Run “flatpak override --user --talk-name=org.freedesktop.Flatpak {app_id}” to allow it."
+msgstr "Terminal chạy chương trình trên máy tính của bạn, bên ngoài sandbox, và bản cài đặt này không được phép làm vậy. Chạy “flatpak override --user --talk-name=org.freedesktop.Flatpak {app_id}” để cho phép."
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "Find in Terminal"
+msgstr "Tìm trong Terminal"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "Find in terminal"
+msgstr "Tìm trong terminal"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "Previous match"
+msgstr "Kết quả trước"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "Next match"
+msgstr "Kết quả sau"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "_Reopen"
+msgstr "_Mở lại"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "Select _All"
+msgstr "Chọn _tất cả"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "C_lear"
+msgstr "_Xoá màn hình"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "No matches"
+msgstr "Không có kết quả"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "{index} of {total}"
+msgstr "{index} trên {total}"
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "Cannot Open {client}"
+msgstr "Không mở được {client}"
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "The connection was closed."
+msgstr "Kết nối đã đóng."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "The connection is read-only, and a command-line client can change data. Change its Safe Mode level to open one."
+msgstr "Kết nối chỉ đọc, mà client dòng lệnh có thể thay đổi dữ liệu. Đổi mức Safe Mode của kết nối để mở client."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "This connection has no command-line client the terminal opens."
+msgstr "Kết nối này không có client dòng lệnh nào mà terminal mở được."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "{client} was not found. Install it, or add the folder it is in to PATH in your shell's startup file."
+msgstr "Không tìm thấy {client}. Hãy cài đặt nó, hoặc thêm thư mục chứa nó vào PATH trong tệp khởi động của shell."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "This installation is not allowed to run programs outside its sandbox, where the client is."
+msgstr "Bản cài đặt này không được phép chạy chương trình bên ngoài sandbox, nơi có client."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "The saved password could not be read from the keyring."
+msgstr "Không đọc được mật khẩu đã lưu từ keyring."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "The trusted certificates could not be written for the client."
+msgstr "Không ghi được các chứng chỉ tin cậy cho client."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "{client} could not be run. Check that it is installed and can be run."
+msgstr "Không chạy được {client}. Hãy kiểm tra rằng nó đã được cài đặt và chạy được."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "The client's login files could not be written."
+msgstr "Không ghi được các tệp đăng nhập của client."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "The terminal could not start the client."
+msgstr "Terminal không khởi động được client."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "The connection goes through an SSH tunnel, which the client cannot reach the server through."
+msgstr "Kết nối đi qua SSH tunnel, mà client không thể đến máy chủ qua đó."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "The connection goes through a relay, which the client cannot reach the server through."
+msgstr "Kết nối đi qua một relay, mà client không thể đến máy chủ qua đó."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "{client} cannot keep the connection's TLS mode, {mode}."
+msgstr "{client} không giữ được chế độ TLS của kết nối, {mode}."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "TLS mode {mode} checks the server's certificate, and no trusted certificates were found to check it with."
+msgstr "Chế độ TLS {mode} kiểm tra chứng chỉ của máy chủ, nhưng không tìm thấy chứng chỉ tin cậy nào để kiểm tra."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "{client} cannot check a server name other than the host it connects to."
+msgstr "{client} không kiểm tra được tên máy chủ khác với host mà nó kết nối tới."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "{client} would read the comma in the host as a list of hosts."
+msgstr "{client} sẽ đọc dấu phẩy trong host như một danh sách host."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "The database file {path} is missing."
+msgstr "Thiếu tệp cơ sở dữ liệu {path}."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "{client} cannot take the connection's settings as they are."
+msgstr "{client} không nhận được thiết lập của kết nối như hiện tại."
+
+#: crates/app/src/ui/workspace/terminal.rs
+msgid "the Client"
+msgstr "client"
+
+#: crates/app/src/ui/workspace/terminal.rs
+msgid "Open {client}?"
+msgstr "Mở {client}?"
+
+#: crates/app/src/ui/workspace/terminal.rs
+msgid "Safe Mode asks before changes to {connection}, and {client} can run any statement."
+msgstr "Safe Mode hỏi trước khi thay đổi {connection}, và {client} có thể chạy bất kỳ câu lệnh nào."
+
+#: crates/app/src/ui/workspace/terminal.rs
+msgid "Cannot Start the Shell"
+msgstr "Không khởi động được shell"
+
+#: crates/app/src/ui/workspace/terminal.rs
+msgid "The connection went offline, closed or became read-only before the client started."
+msgstr "Kết nối đã ngoại tuyến, đã đóng hoặc chuyển sang chỉ đọc trước khi client khởi động."
+
+#: crates/app/src/ui/workspace/terminal.rs
+msgid "No login shell was found for your account."
+msgstr "Không tìm thấy login shell cho tài khoản của bạn."
+
+#: crates/app/src/ui/workspace/terminal.rs
+msgid "The program did not start ({code})."
+msgstr "Chương trình không khởi động ({code})."
+
+#: data/resources/ui/preferences-general-page.ui
+msgid "Terminal Tabs"
+msgstr "Tab Terminal"
+
+#: data/resources/ui/preferences-general-page.ui
+msgid "Run your shell, or open a connection in its own command-line client, in a tab"
+msgstr "Chạy shell của bạn, hoặc mở một kết nối trong client dòng lệnh của nó, trong một tab"
+
+#: data/resources/gtk/menus.ui
+msgid "New _Terminal Tab"
+msgstr "Tab _Terminal mới"
+
+#: data/resources/gtk/menus.ui
+msgid "Open in Command-Line _Client"
+msgstr "Mở trong _client dòng lệnh"
+
+#: data/resources/builder/shortcuts-dialog.ui
+msgid "New Terminal Tab"
+msgstr "Tab Terminal mới"
+
+#: data/app.tablepro.TablePro.gschema.xml.in
+msgid "Whether a tab can run your shell, or open a connection in its own command-line client."
+msgstr "Một tab có thể chạy shell của bạn, hoặc mở một kết nối trong client dòng lệnh của nó, hay không."
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "{count} match"
+msgid_plural "{count} matches"
+msgstr[0] "{count} kết quả"
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "A file the connection uses is inside the sandbox, where {client} on your computer cannot open it. Keep it in your home folder or on a mounted drive."
+msgstr "Một tệp mà kết nối dùng nằm trong sandbox, nơi {client} trên máy tính của bạn không mở được. Hãy để nó trong thư mục home hoặc trên một ổ đĩa đã gắn."

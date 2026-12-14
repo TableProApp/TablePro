@@ -191,9 +191,10 @@ Install Rust with [rustup](https://rustup.rs). `rust-toolchain.toml` pins
 The workspace also builds on 1.97, the `rustc` the PPA packages build
 with.
 
-Build and run:
+Build and run. The terminal links libghostty-vt, which `ghostty-vt-sys` builds with Zig 0.17 from checked tarballs; `scripts/ghostty-vt/fetch.sh` downloads them and that Zig into `.cache/ghostty-vt` once per clone, or `meson setup _build -Dterminal=false` builds without the terminal:
 
 ```bash
+scripts/ghostty-vt/fetch.sh
 cd linux
 meson setup _build -Dprofile=development
 meson compile -C _build

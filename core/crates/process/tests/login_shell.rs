@@ -72,8 +72,8 @@ impl Home {
     }
 }
 
-// A Flatpak build runs the workspace's tests in a sandbox that cannot reach the host's shell, where `resolve` refuses
-// before it starts one; `grants_host_access`'s own test covers that refusal.
+// A Flatpak build runs the workspace's tests in its sandbox, where `resolve` refuses before it starts a shell: the app's
+// own children run in the sandbox, talk-name or not, and the terminal reads the host through HostCommand instead.
 fn host_shell_unreachable() -> bool {
     static UNREACHABLE: OnceLock<bool> = OnceLock::new();
     *UNREACHABLE.get_or_init(|| {

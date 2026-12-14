@@ -169,6 +169,44 @@ fn session_action(
         .build()
 }
 
+pub(super) const NEW_TERMINAL: &str = "new-terminal";
+pub(super) const OPEN_CLI: &str = "open-cli";
+
+// The terminal's actions exist only while its module is on, so its menu items and Ctrl+` go with it.
+pub(super) fn show_terminal(window: &adw::ApplicationWindow, input: &InputSender<SessionWindowInput>, on: bool) {
+    if !on {
+        window.remove_action(NEW_TERMINAL);
+        window.remove_action(OPEN_CLI);
+        return;
+    }
+    if window.lookup_action(NEW_TERMINAL).is_some() {
+        return;
+    }
+    let entries: [(&str, ActionInput); 2] = [
+        (NEW_TERMINAL, || SessionWindowInput::NewTerminal),
+        (OPEN_CLI, || SessionWindowInput::OpenCli),
+    ];
+    window.add_action_entries(entries.map(|(name, message)| {
+        let input = input.clone();
+        gio::ActionEntry::<adw::ApplicationWindow>::builder(name)
+            .activate(move |_, _, _| input.deliver(message()))
+            .build()
+    }));
+}
+
+// Open in Client is off where the session in front has no client to offer or Safe Mode refuses one, as Export
+// Database is where it has no dump.
+#[cfg(feature = "terminal")]
+pub(super) fn sync_terminal(window: &adw::ApplicationWindow, front: Option<&tablepro_session::Session>) {
+    let Some(action) = window.lookup_action(OPEN_CLI).and_downcast::<gio::SimpleAction>() else {
+        return;
+    };
+    let offered = front.and_then(crate::services::terminal::offer).is_some_and(|offer| {
+        offer.gate != tablepro_terminal::CliGate::Refuse && offer.route == tablepro_terminal::CliRoute::Direct
+    });
+    action.set_enabled(offered);
+}
+
 /// Stateful, so the main menu shows the levels as radio items with the
 /// session's own ticked. The state moves only once a level applies.
 fn safe_mode(input: InputSender<SessionWindowInput>) -> gio::ActionEntry<adw::ApplicationWindow> {
@@ -284,6 +322,26 @@ mod tests {
     }
 
     #[gtk4::test]
+    fn a_terminal_brings_its_actions_and_takes_them_away() {
+        let window = crate::test_support::OwnedWindow::new(adw::ApplicationWindow::builder().build());
+        let (input, mut receiver) = crate::runtime::input_queue::<SessionWindowInput>();
+
+        show_terminal(&window, &input, false);
+        assert!(window.lookup_action(NEW_TERMINAL).is_none());
+        assert!(window.lookup_action(OPEN_CLI).is_none());
+
+        show_terminal(&window, &input, true);
+        WidgetExt::activate_action(&*window, "win.new-terminal", None).expect("win.new-terminal");
+        assert!(matches!(receiver.try_recv(), Ok(SessionWindowInput::NewTerminal)));
+        WidgetExt::activate_action(&*window, "win.open-cli", None).expect("win.open-cli");
+        assert!(matches!(receiver.try_recv(), Ok(SessionWindowInput::OpenCli)));
+
+        show_terminal(&window, &input, false);
+        assert!(window.lookup_action(NEW_TERMINAL).is_none());
+        assert!(window.lookup_action(OPEN_CLI).is_none());
+    }
+
+    #[gtk4::test]
     fn a_session_action_sends_the_session_it_names() {
         let window = crate::test_support::OwnedWindow::new(adw::ApplicationWindow::builder().build());
         let (input, mut receiver) = crate::runtime::input_queue::<SessionWindowInput>();
@@ -337,6 +395,10 @@ mod tests {
             .iter()
             .filter(|entry| entry.scope == AcceleratorScope::Application)
         {
+            // It exists only while the terminal is on; a_terminal_brings_its_actions_and_takes_them_away covers it.
+            if entry.action == "win.new-terminal" {
+                continue;
+            }
             let found = match entry.action.split_once('.') {
                 Some(("win", name)) => test.window.lookup_action(name).is_some(),
                 Some(("app", name)) => test.app.lookup_action(name).is_some(),

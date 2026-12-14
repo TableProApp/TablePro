@@ -48,9 +48,18 @@ pub(super) struct Writer {
 pub(super) struct Control {
     master: Arc<Pty>,
     pid: u32,
-    leader: Pid,
-    shared: Arc<Shared>,
+    process: Process,
     closing: AtomicBool,
+}
+
+enum Process {
+    Local {
+        leader: Pid,
+        shared: Arc<Shared>,
+    },
+    // A Flatpak's terminal program, started on the host through HostCommand (core ADR 0134).
+    #[cfg(target_os = "linux")]
+    Host(crate::flatpak::spawn::HostChild),
 }
 
 struct Shared {
@@ -91,6 +100,10 @@ pub(super) fn spawn(command: PtyCommand, size: PtySize) -> Result<(Reader, Write
         read_end,
         write_end,
     });
+    #[cfg(target_os = "linux")]
+    if command.program.is_host() {
+        return host_spawn(command, master, &pts, wake);
+    }
     let program = command.program.path().to_path_buf();
     // pty-process closes its copy of the terminal as the spawn returns. On macOS that close, racing a short program's
     // exit, makes the kernel discard what the program wrote and no one had read yet, so ours stays open until then.
@@ -136,8 +149,37 @@ pub(super) fn spawn(command: PtyCommand, size: PtySize) -> Result<(Reader, Write
         Control {
             master,
             pid,
-            leader,
-            shared,
+            process: Process::Local { leader, shared },
+            closing: AtomicBool::new(false),
+        },
+    ))
+}
+
+// The helper takes dups of the slave and the sandbox's copy closes as this returns, so the master reads the end of the
+// output once the host program and its jobs close theirs.
+#[cfg(target_os = "linux")]
+fn host_spawn(
+    command: PtyCommand,
+    master: Pty,
+    pts: &Pts,
+    wake: Arc<Wake>,
+) -> Result<(Reader, Writer, Control), PtyError> {
+    let woken = Arc::clone(&wake);
+    let child = crate::flatpak::spawn::start(command, pts, Arc::new(move || woken.set()))?;
+    let master = Arc::new(master);
+    Ok((
+        Reader {
+            master: Arc::clone(&master),
+            wake: Arc::clone(&wake),
+        },
+        Writer {
+            master: Arc::clone(&master),
+            wake,
+        },
+        Control {
+            master,
+            pid: child.pid(),
+            process: Process::Host(child),
             closing: AtomicBool::new(false),
         },
     ))
@@ -409,24 +451,40 @@ impl Control {
         if self.closing.swap(true, Ordering::AcqRel) {
             return;
         }
-        let shared = Arc::clone(&self.shared);
-        let leader = self.leader;
+        let (leader, shared) = match &self.process {
+            Process::Local { leader, shared } => (*leader, shared),
+            #[cfg(target_os = "linux")]
+            Process::Host(child) => {
+                child.close();
+                return;
+            }
+        };
+        let hanging = Arc::clone(shared);
         let closing = thread::Builder::new()
             .name("tablepro-pty-close".to_owned())
-            .spawn(move || shared.hang_up(leader));
+            .spawn(move || hanging.hang_up(leader));
         // Without a thread the grace cannot run off the caller's thread, so the group is killed at once.
         if closing.is_err() {
-            self.shared.kill_now(self.leader);
+            shared.kill_now(leader);
         }
     }
 
     pub(super) fn exit(&self) -> Option<PtyExit> {
-        self.shared.lock().exit
+        match &self.process {
+            Process::Local { shared, .. } => shared.lock().exit,
+            #[cfg(target_os = "linux")]
+            Process::Host(child) => child.exit(),
+        }
     }
 
     pub(super) fn wait_exit(&self, timeout: Duration) -> Option<PtyExit> {
-        let state = self.shared.lock();
-        self.shared
+        let shared = match &self.process {
+            Process::Local { shared, .. } => shared,
+            #[cfg(target_os = "linux")]
+            Process::Host(child) => return child.wait_exit(timeout),
+        };
+        let state = shared.lock();
+        shared
             .changed
             .wait_timeout_while(state, timeout, |state| state.exit.is_none())
             .map_or_else(|poisoned| poisoned.into_inner().0, |(state, _)| state)
@@ -435,6 +493,14 @@ impl Control {
 }
 
 pub(super) fn default_shell() -> Result<(Program, Option<OsString>), ProgramError> {
+    // The host's own shell, or its /bin/sh when its user database cannot be read. Without the talk-name the shell is
+    // the sandbox's, as it was before the host could be reached; an app that wants the host refuses that itself.
+    #[cfg(target_os = "linux")]
+    if crate::flatpak::host_access() {
+        let (program, arg0) =
+            crate::flatpak::host_shell().unwrap_or_else(|_| (Program::host("/bin/sh"), OsString::from("-sh")));
+        return Ok((program, Some(arg0)));
+    }
     let shell = environment::login_shell().map_err(|error| match error {
         EnvironmentError::NoShell { tried } => ProgramError::NotExecutable {
             path: tried.into_iter().last().unwrap_or_default(),

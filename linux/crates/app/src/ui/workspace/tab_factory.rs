@@ -136,6 +136,7 @@ impl TabFactory {
                 },
             )?,
             TabSpec::Key { key } => self.key(id, key, first_load)?,
+            TabSpec::Terminal { open } => self.terminal(id, open)?,
         };
         Some(self.insert(id, slot))
     }
@@ -391,6 +392,47 @@ impl TabFactory {
             KeyTabEvent::Export(offer) => input.deliver(WorkspaceInput::ExportResults { tab: id, offer }),
         });
         Some(WorkspaceTab::Key(KeyTabSlot { page, tab }))
+    }
+
+    #[cfg(feature = "terminal")]
+    fn terminal(&self, id: Uuid, open: super::tab_spec::TerminalOpen) -> Option<WorkspaceTab> {
+        use super::terminal::TerminalInput;
+        use crate::ui::terminal::{TerminalTab, TerminalTabInit};
+
+        let parts = &self.parts;
+        let tab = TerminalTab::new(TerminalTabInit {
+            settings: parts.settings.clone(),
+        });
+        let page = self.append(&tab, id, None);
+        page.connect_selected_notify(|page| {
+            if page.is_selected() {
+                page.set_needs_attention(false);
+            }
+        });
+        let input = parts.input.clone();
+        tab.connect_title_changed(move |_, title| {
+            input.deliver(WorkspaceInput::Terminal(TerminalInput::Title {
+                tab: id,
+                title: title.to_owned(),
+            }));
+        });
+        let input = parts.input.clone();
+        tab.connect_bell(move |_| input.deliver(WorkspaceInput::Terminal(TerminalInput::Bell { tab: id })));
+        let input = parts.input.clone();
+        tab.connect_reopen(move |_| input.deliver(WorkspaceInput::Terminal(TerminalInput::Reopen { tab: id })));
+        Some(WorkspaceTab::Terminal(super::TerminalTabSlot {
+            page,
+            tab,
+            open,
+            title: String::new(),
+            closed: std::sync::Arc::default(),
+        }))
+    }
+
+    // A build without the terminal never offers one.
+    #[cfg(not(feature = "terminal"))]
+    fn terminal(&self, _id: Uuid, _open: super::tab_spec::TerminalOpen) -> Option<WorkspaceTab> {
+        None
     }
 
     /// The lowest number no open editor tab has, so two never share one.

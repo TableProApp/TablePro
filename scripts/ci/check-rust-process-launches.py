@@ -5,7 +5,8 @@
 calls `Command::new`: they take a checked absolute `Program` and a named environment policy. pty-process's
 `Command::new` counts as a launch too; its `Command::from` takes a command made there. std cannot start a
 child on a pseudo console, so the `CreateProcess*` calls belong to core/crates/process/src/pty/windows.rs
-alone. Clippy's disallowed-methods says the same, but only for the code Linux compiles; this scan also reads
+alone. A Flatpak's terminal starts its program on the host through the session helper's HostCommand, which
+belongs to core/crates/process/src/flatpak/ alone (core ADR 0134). Clippy's disallowed-methods says the same, but only for the code Linux compiles; this scan also reads
 the macOS, Windows and iOS `cfg` code. Tests, `#[cfg(test)]` items, the test-only crates and a crate's
 `build.rs`, which runs host tools while cargo builds and ships in no app, are not scanned.
 
@@ -23,10 +24,12 @@ DEFAULT_PATHS = [ROOT / "core", ROOT / "linux"]
 
 LAUNCHER = "core/crates/process/src/launch.rs"
 CONPTY_LAUNCHER = "core/crates/process/src/pty/windows.rs"
+HOST_LAUNCHER = "core/crates/process/src/flatpak/"
 PTY_CRATE = "pty_process"
 
 COMMAND_LAUNCH = "makes a process Command outside tablepro_process::command"
 WINDOWS_LAUNCH = "starts a process outside tablepro_process::pty"
+HOST_LAUNCH = "starts a host process outside tablepro_process::flatpak"
 
 SKIPPED_DIRS = {"target", "tests"}
 TEST_CRATES = ("core/crates/test-fixtures/", "core/crates/test-support/")
@@ -44,6 +47,7 @@ INLINE_MOD = re.compile(r"\bmod\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{")
 PATH_ATTRIBUTE = re.compile(r"#\s*\[\s*path\s*=\s*\"([^\"]*)\"\s*\]")
 OWN_COMMAND = re.compile(r"\b(?:struct|enum|type|trait|union)\s+Command\b")
 CREATE_PROCESS = re.compile(r"\bCreateProcess(?:A|W|AsUserA|AsUserW|WithLogonW|WithTokenW)\b")
+HOST_COMMAND = re.compile(r"\bhost_command(?:_signal)?\s*\(|\bflatpak\s*::\s*Development\b|\bDevelopment\s*::\s*(?:new|with_connection)\b")
 PAIRS = {"(": ")", "[": "]", "{": "}"}
 
 
@@ -317,6 +321,8 @@ def violations(parsed, root):
         checks += [(pattern, COMMAND_LAUNCH) for pattern in launch_patterns(parsed.text)]
     if relative != CONPTY_LAUNCHER:
         checks.append((CREATE_PROCESS, WINDOWS_LAUNCH))
+    if not relative.startswith(HOST_LAUNCHER):
+        checks.append((HOST_COMMAND, HOST_LAUNCH))
     found = {}
     for pattern, message in checks:
         for match in pattern.finditer(parsed.text):

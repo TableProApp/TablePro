@@ -10,8 +10,18 @@ else
   cargo_profile_dir = 'release'
 endif
 
-if not get_option('kerberos')
+# Each option turns off one of the app's default features.
+app_features = []
+foreach feature : ['kerberos', 'terminal']
+  if get_option(feature)
+    app_features += 'tablepro/' + feature
+  endif
+endforeach
+if app_features.length() < 2
   cargo_options += ['--no-default-features']
+  if app_features.length() > 0
+    cargo_options += ['--features', ','.join(app_features)]
+  endif
 endif
 
 cargo_built = cargo_target_dir / cargo_profile_dir
@@ -64,14 +74,16 @@ test_env.set('TABLEPRO_POSTHOG_KEY', '')
 # features, so the tests then built DuckDB's C++ again.
 # Both tests select the same packages: Cargo unifies features over the selected packages, and a
 # selection of the app alone built 244 crates again on a package builder.
-# The terminal's crates need Zig, which no package builder has until the app links them; build-linux.yml tests them.
 test_packages = [
   '--workspace',
   '--exclude', 'tablepro-ffi',
   '--exclude', 'tablepro-bindgen',
-  '--exclude', 'ghostty-vt-sys',
-  '--exclude', 'tablepro-terminal',
 ]
+# Built without the terminal, as the deb and rpm are until their builders have Zig 0.17 (core ADR 0132), nothing
+# else links libghostty-vt.
+if not get_option('terminal')
+  test_packages += ['--exclude', 'ghostty-vt-sys', '--exclude', 'tablepro-terminal']
+endif
 
 # A test's timeout runs from the start of its command, and a package build
 # compiles the tests in the release profile: more than an hour on a

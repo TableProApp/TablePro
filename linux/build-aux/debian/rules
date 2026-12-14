@@ -72,7 +72,7 @@ override_dh_clean:
 override_dh_auto_configure:
 	mkdir -p .cargo
 	cp vendor/cargo-config.toml .cargo/config.toml
-	dh_auto_configure -- -Dprofile=default -Dkerberos=true -Dposthog_key=$(shell cat vendor/posthog-key 2>/dev/null)
+	dh_auto_configure -- -Dprofile=default -Dkerberos=true -Dterminal=false -Dposthog_key=$(shell cat vendor/posthog-key 2>/dev/null)
 
 # The gtk suite opens windows on a display and owns D-Bus names.
 override_dh_auto_test:
