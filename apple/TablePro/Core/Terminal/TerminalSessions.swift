@@ -9,12 +9,19 @@ import TableProFFI
 final class TerminalSessions {
     static let shared = TerminalSessions()
 
-    private struct PendingLaunch {
+    private final class PendingLaunch {
         let owner: UUID?
         let connectionId: UUID?
         let tabId: UUID?
-        // The core's open stops on it, its client's --version probe included, so a withdrawn launch starts nothing.
-        let cancel: CancelToken
+        // One per open the launch makes; the core's open stops on it, its client's --version probe included, so a
+        // withdrawn launch starts nothing.
+        var tokens: [CancelToken] = []
+
+        init(owner: UUID?, connectionId: UUID?, tabId: UUID?) {
+            self.owner = owner
+            self.connectionId = connectionId
+            self.tabId = tabId
+        }
     }
 
     private var entries: [UUID: TerminalTabSession] = [:]
@@ -46,14 +53,18 @@ final class TerminalSessions {
             return nil
         }
         let ticket = UUID()
-        launches[ticket] = PendingLaunch(owner: owner, connectionId: connectionId, tabId: tabId, cancel: CancelToken())
+        launches[ticket] = PendingLaunch(owner: owner, connectionId: connectionId, tabId: tabId)
         followConnectionsWhileClientsRun()
         return ticket
     }
 
-    // Nil once the launch is withdrawn or finished.
+    // A token for one open of the launch, cancelled the moment the launch is withdrawn; nil once it is withdrawn or
+    // finished.
     func cancelToken(for ticket: UUID) -> CancelToken? {
-        launches[ticket]?.cancel
+        guard let launch = launches[ticket] else { return nil }
+        let token = CancelToken()
+        launch.tokens.append(token)
+        return token
     }
 
     // The window that asked closed, so nothing it started may land after.
@@ -75,7 +86,9 @@ final class TerminalSessions {
         for (ticket, launch) in launches where matches(launch) {
             launches.removeValue(forKey: ticket)
             withdrawn.insert(ticket)
-            launch.cancel.cancel()
+            for token in launch.tokens {
+                token.cancel()
+            }
         }
         followConnectionsWhileClientsRun()
     }

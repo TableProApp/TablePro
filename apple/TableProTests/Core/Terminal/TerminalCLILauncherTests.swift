@@ -98,7 +98,7 @@ struct TerminalCLILauncherTests {
                 size: TerminalLaunch.size(fitting: nil, scale: 2),
                 appearance: NSApp.effectiveAppearance,
                 only: only,
-                cancel: cancel,
+                cancelToken: { cancel ?? CancelToken() },
                 stillWanted: stillWanted
             )
             return nil
@@ -321,6 +321,47 @@ struct TerminalCLILauncherTests {
         #expect(calls.cancel?.isCancelled() == true)
         #expect(calls.log.filter { $0 == "open" }.count == 1)
         #expect(calls.log.filter { $0 == "authorize" }.count == 2)
+    }
+
+    // A client the core started, as its open returns one whose cancel came after its last check.
+    private func startedClient() async throws -> TerminalSession {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-late-\(UUID().uuidString)")
+        let root = folder.appendingPathComponent("credentials")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let database = folder.appendingPathComponent("tp.sqlite")
+        _ = FileManager.default.createFile(atPath: database.path, contents: Data())
+        let tls = TerminalCliTls(mode: .disable, caFile: nil, clientCert: nil, clientKey: nil, serverName: nil)
+        let target = TerminalCliTarget(engine: .sqlite, host: "", port: 0, database: database.path, user: "", tls: tls, redisDatabase: nil)
+        let request = TerminalLaunch.request(
+            .cli(target: target, route: .direct, secret: nil, toolPath: "/usr/bin/sqlite3", rootsFile: nil, credentialRoot: root.path),
+            size: TerminalSize(cols: 80, rows: 24, cellWidthPx: 16, cellHeightPx: 32),
+            appearance: NSApp.effectiveAppearance
+        )
+        return try await openTerminal(request: request, listener: TerminalWake(), cancel: nil)
+    }
+
+    @Test("A client the core started across a Safe Mode change is discarded before the launch asks again")
+    func clientStartedAcrossALevelChangeIsDiscarded() async throws {
+        let calls = Calls()
+        calls.level = .alert
+        let late = try await startedClient()
+        var dependencies = dependencies(calls)
+        dependencies.open = { _, _, _ in
+            calls.opens += 1
+            guard calls.opens == 1 else { throw Opened.reached }
+            calls.level = .silent
+            return late
+        }
+        dependencies.discard = { session in
+            calls.log.append("discard")
+            session.close()
+        }
+        let error = await launch(dependencies, session(.postgresql))
+
+        #expect(error as? Opened == .reached)
+        #expect(calls.opens == 2)
+        #expect(calls.log.filter { $0 == "discard" }.count == 1)
+        #expect(late.isClosed())
     }
 
     @Test("Safe Mode loosened while the core's open runs opens again at the new level")

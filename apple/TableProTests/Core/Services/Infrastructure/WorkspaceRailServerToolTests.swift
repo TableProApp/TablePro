@@ -92,7 +92,13 @@ struct WorkspaceRailServerToolTests {
 
     @Test("The terminal's tool takes its title from the row's client and runs on the rail, naming the workspace it opens")
     func terminalToolNamesTheRowsClient() throws {
-        let entry = Self.entry()
+        let lead = Self.entry()
+        let entry = WorkspaceRailEntry(
+            workspace: WorkspaceID(connectionId: lead.workspace.connectionId, container: "shop"),
+            connection: lead.connection,
+            status: lead.status,
+            holdsSession: lead.holdsSession
+        )
         let connectionWide = WorkspaceID(connectionId: entry.workspace.connectionId, container: "")
         #expect(WorkspaceRailViewController.terminalTool(offering: nil, for: connectionWide) == nil)
         let tool = try #require(WorkspaceRailViewController.terminalTool(

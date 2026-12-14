@@ -175,7 +175,7 @@ extension MainContentCoordinator {
             do {
                 let launch = try await launcher.launch(
                     session: session, size: size, appearance: appearance, only: only, database: database,
-                    cancel: TerminalSessions.shared.cancelToken(for: ticket), stillWanted: stillWanted
+                    cancelToken: { TerminalSessions.shared.cancelToken(for: ticket) }, stillWanted: stillWanted
                 )
                 guard stillWanted(), accept(launch) else {
                     TerminalSessions.shared.discard(launch.session)
