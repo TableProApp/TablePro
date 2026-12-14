@@ -64,10 +64,11 @@ impl TerminalState {
             Self::Refused { title, description } => (title.clone(), description.clone()),
             Self::NoHostAccess => (
                 crate::i18n::gettext("No Access to the Host"),
-                crate::i18n::gettext(
+                crate::i18n::gettext_f(
                     "The terminal runs programs on your computer, outside the sandbox, and this installation is not \
                      allowed to. Run \u{201c}flatpak override --user --talk-name=org.freedesktop.Flatpak \
-                     app.tablepro.TablePro\u{201d} to allow it.",
+                     {app_id}\u{201d} to allow it.",
+                    &[("app_id", crate::config::APP_ID)],
                 ),
             ),
             other => (other.banner(), String::new()),
@@ -588,6 +589,11 @@ impl TerminalTab {
         imp.starting.set(true);
         imp.lost.set(false);
         imp.banner.set_revealed(false);
+        // A new program has none of the last one's matches; whatever was asked of the old session is stale.
+        imp.search_generation.fetch_add(1, Ordering::AcqRel);
+        imp.search_bar.set_search_mode(false);
+        imp.search_entry.set_text("");
+        imp.matches.set_text("");
         imp.stack.set_visible_child_name(TERMINAL_PAGE);
         // Before the new wake exists: letting the last session go stops the wake it had.
         if let Some(previous) = imp.view.detach() {

@@ -24,6 +24,7 @@ pub(super) fn install(view: &TerminalView) {
         if let Some(view) = weak.upgrade()
             && let Some(session) = view.imp().session()
         {
+            view.imp().follow_input(&session);
             session.write_text(text);
         }
     });
@@ -404,7 +405,10 @@ fn install_motion(view: &TerminalView) {
 }
 
 fn install_scroll(view: &TerminalView) {
-    let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+    // Discrete, so a touchpad's pixels arrive as whole wheel steps a program can take.
+    let scroll = gtk::EventControllerScroll::new(
+        gtk::EventControllerScrollFlags::VERTICAL | gtk::EventControllerScrollFlags::DISCRETE,
+    );
     let weak = view.downgrade();
     scroll.connect_scroll(move |controller, _, dy| {
         let Some(view) = weak.upgrade() else {

@@ -14759,8 +14759,8 @@ msgid "No Access to the Host"
 msgstr "Không truy cập được máy chủ cục bộ"
 
 #: crates/app/src/ui/terminal/tab.rs
-msgid "The terminal runs programs on your computer, outside the sandbox, and this installation is not allowed to. Run “flatpak override --user --talk-name=org.freedesktop.Flatpak app.tablepro.TablePro” to allow it."
-msgstr "Terminal chạy chương trình trên máy tính của bạn, bên ngoài sandbox, và bản cài đặt này không được phép làm vậy. Chạy “flatpak override --user --talk-name=org.freedesktop.Flatpak app.tablepro.TablePro” để cho phép."
+msgid "The terminal runs programs on your computer, outside the sandbox, and this installation is not allowed to. Run “flatpak override --user --talk-name=org.freedesktop.Flatpak {app_id}” to allow it."
+msgstr "Terminal chạy chương trình trên máy tính của bạn, bên ngoài sandbox, và bản cài đặt này không được phép làm vậy. Chạy “flatpak override --user --talk-name=org.freedesktop.Flatpak {app_id}” để cho phép."
 
 #: crates/app/src/ui/terminal/tab.rs
 msgid "Find in Terminal"

@@ -347,8 +347,8 @@ fn plan(inputs: PlanInputs<'_>) -> Result<SessionConfig, OpenRefusal> {
         .map_err(OpenRefusal::Prepare)?,
         ToolLookup::Host(tool) => {
             cli_route(route).map_err(|_| OpenRefusal::Route(route))?;
-            if target.engine == CliEngine::Sqlite && !host_sees(Path::new(&target.database)) {
-                return Err(OpenRefusal::SandboxedFile);
+            if target.engine == CliEngine::Sqlite {
+                target.database = host_database(&target.database)?;
             }
             let credentials = CredentialRoot::acquire(root)
                 .and_then(|root| root.session_dir())
@@ -380,6 +380,24 @@ fn host_sees(path: &Path) -> bool {
         gtk4::glib::user_runtime_dir().join("doc"),
     ];
     shared_path(path, &shared)
+}
+
+// The file a link names is the one the host must see: a link in the home folder can point into the sandbox's /tmp.
+// A file that is not there is left to plan_cli, which refuses it.
+fn host_database(database: &str) -> Result<String, OpenRefusal> {
+    let path = Path::new(database);
+    let real = match std::fs::canonicalize(path) {
+        Ok(real) => real,
+        Err(_) if !path.exists() => return Ok(database.to_owned()),
+        Err(_) => return Err(OpenRefusal::SandboxedFile),
+    };
+    match host_sees(&real) {
+        true => real
+            .into_os_string()
+            .into_string()
+            .map_err(|_| OpenRefusal::SandboxedFile),
+        false => Err(OpenRefusal::SandboxedFile),
+    }
 }
 
 fn shared_path(path: &Path, shared: &[PathBuf]) -> bool {

@@ -183,10 +183,13 @@ pub(super) fn shell() -> Result<(Program, OsString), FlatpakError> {
     Ok((Program::host(shell), arg0))
 }
 
-pub(super) fn environment() -> Arc<Snapshot> {
+fn cache() -> &'static HostEnvironment {
     static HOST: OnceLock<HostEnvironment> = OnceLock::new();
     HOST.get_or_init(|| HostEnvironment::with_resolver(HostPolicy::default(), resolve))
-        .current()
+}
+
+pub(super) fn environment() -> Arc<Snapshot> {
+    cache().current()
 }
 
 // The same fixed probe the app runs where it has a login shell, run on the host through HostCommand.
@@ -220,7 +223,10 @@ fn resolve() -> Result<ResolvedEnvironment, EnvironmentError> {
 
 // The host's PATH as its login shell sets it, else the base one.
 pub(super) fn host_path() -> String {
-    let snapshot = environment();
+    path_of(&environment())
+}
+
+fn path_of(snapshot: &Snapshot) -> String {
     snapshot
         .environment
         .as_ref()
@@ -237,9 +243,19 @@ pub(super) fn locate(names: &[&str]) -> Result<Vec<(String, Program)>, FlatpakEr
             name: (*bad).to_owned(),
         });
     }
+    let found = lookup(names, host_path())?;
+    if !found.is_empty() {
+        return Ok(found);
+    }
+    // A folder added to a startup file since the last reading is found once the reading is old enough, as the
+    // local lookup does.
+    lookup(names, path_of(&cache().refresh_after_miss()))
+}
+
+fn lookup(names: &[&str], path: String) -> Result<Vec<(String, Program)>, FlatpakError> {
     let ran = run(
         sh(LOOKUP, names),
-        vec![("PATH".to_owned(), host_path())],
+        vec![("PATH".to_owned(), path)],
         PathBuf::from("/"),
         LOOKUP_DEADLINE,
         SMALL_LIMIT,

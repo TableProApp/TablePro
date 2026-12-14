@@ -237,6 +237,10 @@ platform_step() {
             STEP_DETAIL=""
             prepare
             log="$(new_log setup)"
+            # The terminal's libghostty-vt builds from tarballs and a Zig that fetch.sh puts in .cache/ghostty-vt.
+            if [ -z "${GHOSTTY_VT_LIB_DIR:-}" ] && ! is_offline; then
+                "$REPO_ROOT/scripts/ghostty-vt/fetch.sh" > /dev/null 2>> "$log" || true
+            fi
             if [ -f "$BUILD_DIR/build.ninja" ]; then
                 (cd "$LINUX_DIR" && meson setup --reconfigure _build -Dprofile=development) > "$log" 2>&1
             else

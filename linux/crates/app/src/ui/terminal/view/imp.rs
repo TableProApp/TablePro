@@ -753,12 +753,17 @@ impl TerminalView {
             return false;
         };
         if event.action == KeyAction::Press {
-            // A key typed while the view looks at the scrollback brings the prompt back.
-            if self.scrollbar.get().offset + self.scrollbar.get().len < self.scrollbar.get().total {
-                let _ = session.scroll(ScrollTarget::Bottom);
-            }
+            self.follow_input(&session);
         }
         session.key(event)
+    }
+
+    // A key or a committed text typed while the view looks at the scrollback brings the prompt back.
+    pub(super) fn follow_input(&self, session: &Session) {
+        let bar = self.scrollbar.get();
+        if bar.offset + bar.len < bar.total {
+            let _ = session.scroll(ScrollTarget::Bottom);
+        }
     }
 }
 

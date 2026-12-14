@@ -55,9 +55,12 @@ impl WorkspaceModel {
     pub(super) fn on_terminal_input(&mut self, input: TerminalInput) {
         match input {
             TerminalInput::Open(open) => self.open_terminal(open),
+            // The module may have turned off while the question was open.
             TerminalInput::Confirmed { mut checked, into } => {
-                checked.confirmed = true;
-                self.launch_client(checked, into);
+                if self.settings.terminal_enabled() {
+                    checked.confirmed = true;
+                    self.launch_client(checked, into);
+                }
             }
             TerminalInput::Prepared {
                 tab,
