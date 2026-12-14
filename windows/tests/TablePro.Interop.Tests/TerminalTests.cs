@@ -276,9 +276,14 @@ public sealed class TerminalTests : IDisposable
             {
                 return string.Equals(process.MainModule?.FileName, expected, StringComparison.OrdinalIgnoreCase);
             }
-            catch (System.ComponentModel.Win32Exception)
+            // Another test's host can end between the listing and the read.
+            catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
             {
                 return false;
+            }
+            finally
+            {
+                process.Dispose();
             }
         });
     }
