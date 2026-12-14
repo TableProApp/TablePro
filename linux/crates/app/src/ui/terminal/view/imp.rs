@@ -752,10 +752,12 @@ impl TerminalView {
         let Some(session) = self.session() else {
             return false;
         };
-        if event.action == KeyAction::Press {
+        // A modifier alone sends nothing and leaves the view where the user scrolled it.
+        let sent = session.key(event);
+        if sent && event.action == KeyAction::Press {
             self.follow_input(&session);
         }
-        session.key(event)
+        sent
     }
 
     // A key or a committed text typed while the view looks at the scrollback brings the prompt back.

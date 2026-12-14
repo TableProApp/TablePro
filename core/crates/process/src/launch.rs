@@ -210,7 +210,7 @@ fn has_nul(path: &Path) -> bool {
     path.to_string_lossy().contains('\0')
 }
 
-fn kept(name: Option<&str>, named: &[&str]) -> bool {
+pub(crate) fn kept(name: Option<&str>, named: &[&str]) -> bool {
     let Some(name) = name else {
         return false;
     };

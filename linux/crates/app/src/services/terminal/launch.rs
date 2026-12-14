@@ -82,8 +82,8 @@ impl OpenRefusal {
             }
             Self::Session(_) => crate::i18n::gettext("The terminal could not start the client."),
             Self::SandboxedFile => crate::i18n::gettext_f(
-                "The database file is inside the sandbox, where {client} on your computer cannot open it. Open a file \
-                 in your home folder or on a mounted drive.",
+                "A file the connection uses is inside the sandbox, where {client} on your computer cannot open it. \
+                 Keep it in your home folder or on a mounted drive.",
                 &[("client", client)],
             ),
         };
@@ -350,6 +350,16 @@ fn plan(inputs: PlanInputs<'_>) -> Result<SessionConfig, OpenRefusal> {
             if target.engine == CliEngine::Sqlite {
                 target.database = host_database(&target.database)?;
             }
+            // The roots bundle sits in the credential root, which the host shares; the connection's own files may not.
+            for file in [
+                &mut target.tls.client_cert,
+                &mut target.tls.client_key,
+                &mut target.tls.ca_file,
+            ] {
+                if let Some(path) = file.as_mut() {
+                    *path = host_file(path)?;
+                }
+            }
             let credentials = CredentialRoot::acquire(root)
                 .and_then(|root| root.session_dir())
                 .map_err(OpenRefusal::Credentials)?;
@@ -384,20 +394,23 @@ fn host_sees(path: &Path) -> bool {
 
 // The file a link names is the one the host must see: a link in the home folder can point into the sandbox's /tmp.
 // A file that is not there is left to plan_cli, which refuses it.
-fn host_database(database: &str) -> Result<String, OpenRefusal> {
-    let path = Path::new(database);
+fn host_file(path: &Path) -> Result<PathBuf, OpenRefusal> {
     let real = match std::fs::canonicalize(path) {
         Ok(real) => real,
-        Err(_) if !path.exists() => return Ok(database.to_owned()),
+        Err(_) if !path.exists() => return Ok(path.to_path_buf()),
         Err(_) => return Err(OpenRefusal::SandboxedFile),
     };
-    match host_sees(&real) {
-        true => real
-            .into_os_string()
-            .into_string()
-            .map_err(|_| OpenRefusal::SandboxedFile),
+    match host_sees(&real) || real.starts_with(super::credential_root()) {
+        true => Ok(real),
         false => Err(OpenRefusal::SandboxedFile),
     }
+}
+
+fn host_database(database: &str) -> Result<String, OpenRefusal> {
+    host_file(Path::new(database))?
+        .into_os_string()
+        .into_string()
+        .map_err(|_| OpenRefusal::SandboxedFile)
 }
 
 fn shared_path(path: &Path, shared: &[PathBuf]) -> bool {

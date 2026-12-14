@@ -41,7 +41,7 @@ fn the_host_environment_takes_the_terminals_variables_and_never_the_sandboxs() {
     ];
     shell.env_remove = vec![OsString::from("PGPASSWORD")];
 
-    let variables = merged(Some(&base), &shell, "/usr/bin:/bin");
+    let variables = merged(Some(&base), &shell, "/home/me/.local/bin:/usr/bin");
     let value = |name: &str| {
         variables
             .iter()
@@ -55,6 +55,22 @@ fn the_host_environment_takes_the_terminals_variables_and_never_the_sandboxs() {
     assert_eq!(value("PGPASSWORD"), None);
     assert_eq!(value("FLATPAK_ID"), None);
     assert_eq!(variables.iter().filter(|(name, _)| name == "LANG").count(), 1);
+}
+
+#[test]
+fn a_minimal_policy_keeps_only_the_basics_and_a_removal_wins_over_path() {
+    let base = vec![
+        (OsString::from("HOME"), OsString::from("/home/me")),
+        (OsString::from("AWS_SECRET_ACCESS_KEY"), OsString::from("leaked")),
+    ];
+    let mut minimal = command("/usr/bin/psql");
+    minimal.inherit = crate::launch::Inherit::Minimal(&[]);
+    minimal.env_remove = vec![OsString::from("PATH")];
+
+    let variables = merged(Some(&base), &minimal, "/usr/bin");
+    let names: Vec<&str> = variables.iter().map(|(name, _)| name.as_str()).collect();
+
+    assert_eq!(names, ["HOME"]);
 }
 
 #[test]
@@ -140,14 +156,24 @@ fn session_helper() -> bool {
     installed && std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some()
 }
 
-fn read_until(reader: &mut pty::PtyReader, wanted: &str, timeout: Duration) -> String {
+// A read blocks until output or the end, so it runs on a thread of its own and the deadline is the wait for it.
+fn read_until(reader: pty::PtyReader, wanted: &str, timeout: Duration) -> String {
+    let (sender, chunks) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut reader = reader;
+        let mut chunk = [0u8; 4096];
+        while let Ok(read @ 1..) = reader.read(&mut chunk) {
+            if sender.send(chunk[..read].to_vec()).is_err() {
+                return;
+            }
+        }
+    });
     let ends_at = Instant::now() + timeout;
     let mut seen = Vec::new();
-    let mut chunk = [0u8; 4096];
-    while Instant::now() < ends_at && !String::from_utf8_lossy(&seen).contains(wanted) {
-        match reader.read(&mut chunk) {
-            Ok(0) | Err(_) => break,
-            Ok(read) => seen.extend_from_slice(&chunk[..read]),
+    while !String::from_utf8_lossy(&seen).contains(wanted) {
+        match chunks.recv_timeout(ends_at.saturating_duration_since(Instant::now())) {
+            Ok(chunk) => seen.extend_from_slice(&chunk),
+            Err(_) => break,
         }
     }
     String::from_utf8_lossy(&seen).into_owned()
@@ -174,8 +200,8 @@ fn a_host_program_gets_the_terminal_on_three_fds_and_the_terminals_variables() {
     ];
     command.env = vec![(OsString::from("TERM"), OsString::from("xterm-256color"))];
 
-    let mut child = pty::spawn(command, SIZE).expect("a host program on the terminal");
-    let seen = read_until(&mut child.reader, "]", Duration::from_secs(20));
+    let child = pty::spawn(command, SIZE).expect("a host program on the terminal");
+    let seen = read_until(child.reader, "]", Duration::from_secs(20));
 
     assert!(seen.contains("tty-ok xterm-256color 24 80 []"), "{seen:?}");
     let exit = child.control.wait_exit(Duration::from_secs(20));
@@ -192,8 +218,9 @@ fn closing_hangs_up_then_kills_a_program_that_ignores_the_hangup() {
         OsString::from("-c"),
         OsString::from("trap '' HUP; echo ready; while :; do sleep 1; done"),
     ];
-    let mut child = pty::spawn(command, SIZE).expect("a host program on the terminal");
-    assert!(read_until(&mut child.reader, "ready", Duration::from_secs(20)).contains("ready"));
+    let child = pty::spawn(command, SIZE).expect("a host program on the terminal");
+    let _writer = child.writer;
+    assert!(read_until(child.reader, "ready", Duration::from_secs(20)).contains("ready"));
 
     let closed = Instant::now();
     child.control.close();

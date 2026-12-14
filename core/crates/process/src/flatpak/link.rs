@@ -253,14 +253,22 @@ async fn start(
 
 pub(crate) fn mapped(error: &ashpd::Error) -> FlatpakError {
     match error {
-        ashpd::Error::Zbus(zbus::Error::FDO(fdo)) if unavailable_fdo(fdo) => FlatpakError::HostUnavailable,
-        ashpd::Error::Zbus(zbus::Error::MethodError(name, _, _)) if unavailable_name(name.as_str()) => {
+        // A method call's error comes back wrapped in PortalError, a proxy's own in Zbus.
+        ashpd::Error::Zbus(error) | ashpd::Error::Portal(ashpd::PortalError::ZBus(error)) if unavailable(error) => {
             FlatpakError::HostUnavailable
         }
         ashpd::Error::PortalNotFound(_) => FlatpakError::HostUnavailable,
         _ => FlatpakError::Bus {
             code: "flatpak.bus_failed",
         },
+    }
+}
+
+fn unavailable(error: &zbus::Error) -> bool {
+    match error {
+        zbus::Error::FDO(fdo) => unavailable_fdo(fdo),
+        zbus::Error::MethodError(name, _, _) => unavailable_name(name.as_str()),
+        _ => false,
     }
 }
 

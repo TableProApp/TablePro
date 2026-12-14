@@ -105,6 +105,10 @@ fn word_bounds(model: &TextModel, at: usize) -> (usize, usize) {
     let chars: Vec<char> = text.chars().collect();
     let index = at.saturating_sub(start).min(chars.len());
     let is_word = |character: &char| character.is_alphanumeric() || *character == '_';
+    // A blank or a mark is a unit of its own, so the range always holds the character asked about.
+    if !chars.get(index).is_some_and(is_word) {
+        return (at, (at + 1).min(end));
+    }
     let mut from = index;
     while from > 0 && chars.get(from - 1).is_some_and(is_word) {
         from -= 1;
@@ -305,6 +309,7 @@ mod tests {
 
         assert_eq!(word_bounds(&model, 7), (5, 16));
         assert_eq!(word_bounds(&model, 0), (0, 4));
+        assert_eq!(word_bounds(&model, 4), (4, 5), "the space after echo");
     }
 
     #[test]

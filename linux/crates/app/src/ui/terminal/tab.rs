@@ -1,7 +1,7 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
 
 use futures::channel::oneshot;
 use gtk4 as gtk;
@@ -78,6 +78,7 @@ impl TerminalState {
 
 type TitleHandler = Rc<dyn Fn(&TerminalTab, &str)>;
 type TabAction = fn(&TerminalTab);
+type SearchJob = Box<dyn FnOnce() + Send>;
 type ExitHandler = Rc<dyn Fn(&TerminalTab, Option<i32>, Option<i32>)>;
 type PlainHandler = Rc<dyn Fn(&TerminalTab)>;
 
@@ -114,7 +115,7 @@ mod imp {
         pub(super) launch: Cell<u64>,
         pub(super) shut: Cell<bool>,
         pub(super) search_generation: Arc<AtomicU64>,
-        pub(super) search_lock: Arc<Mutex<()>>,
+        pub(super) search_queue: RefCell<Option<std::sync::mpsc::Sender<SearchJob>>>,
     }
 
     #[glib::object_subclass]
@@ -464,8 +465,9 @@ impl TerminalTab {
         imp.view.grab_focus();
     }
 
-    // The whole scrollback is searched under the terminal's lock, so it runs off the GTK thread. Every search, step
-    // and clear goes through one lock in the order asked, and one a newer search made stale changes nothing.
+    // The whole scrollback is searched under the terminal's lock, so it runs off the GTK thread, in order with the
+    // steps and clears, and one a newer search made stale changes nothing. The count is the one the last search or
+    // step read; output that arrives later is highlighted as it comes and counted at the next step.
     fn search(&self, needle: String) {
         self.on_searcher(true, move |session| {
             let state = session.search(&needle).ok()?;
@@ -504,19 +506,15 @@ impl TerminalTab {
         let Some(session) = imp.view.session() else {
             return;
         };
-        let (lock, current) = (Arc::clone(&imp.search_lock), Arc::clone(&imp.search_generation));
+        let current = Arc::clone(&imp.search_generation);
         let (sender, receiver) = oneshot::channel();
-        let spawned = std::thread::Builder::new()
-            .name("tablepro-term-find".to_owned())
-            .spawn(move || {
-                let _held = lock.lock().unwrap_or_else(PoisonError::into_inner);
-                let shown = (current.load(Ordering::Acquire) == generation)
-                    .then(|| work(&session))
-                    .flatten();
-                let _ = sender.send(shown);
-            });
-        if let Err(error) = spawned {
-            tracing::warn!(%error, "no thread to search the terminal");
+        let job: SearchJob = Box::new(move || {
+            let shown = (current.load(Ordering::Acquire) == generation)
+                .then(|| work(&session))
+                .flatten();
+            let _ = sender.send(shown);
+        });
+        if !self.queue_search(job) {
             return;
         }
         let tab = self.downgrade();
@@ -536,6 +534,28 @@ impl TerminalTab {
                 tab.show_matches(state, searched);
             }
         });
+    }
+
+    // One worker per tab runs searches, steps and clears in the order they were asked.
+    fn queue_search(&self, job: SearchJob) -> bool {
+        let imp = self.imp();
+        let mut queue = imp.search_queue.borrow_mut();
+        if queue.is_none() {
+            let (jobs, received) = std::sync::mpsc::channel::<SearchJob>();
+            let spawned = std::thread::Builder::new()
+                .name("tablepro-term-find".to_owned())
+                .spawn(move || {
+                    for job in received {
+                        job();
+                    }
+                });
+            if let Err(error) = spawned {
+                tracing::warn!(%error, "no thread to search the terminal");
+                return false;
+            }
+            *queue = Some(jobs);
+        }
+        queue.as_ref().is_some_and(|jobs| jobs.send(job).is_ok())
     }
 
     fn show_matches(&self, state: SearchState, searched: bool) {
@@ -762,6 +782,7 @@ impl TerminalTab {
     pub(crate) fn shutdown(&self) {
         let imp = self.imp();
         imp.shut.set(true);
+        imp.search_queue.take();
         imp.running.set(false);
         if let Some(session) = imp.view.detach() {
             session.close();

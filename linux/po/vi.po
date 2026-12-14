@@ -14932,5 +14932,5 @@ msgid_plural "{count} matches"
 msgstr[0] "{count} kết quả"
 
 #: crates/app/src/services/terminal/launch.rs
-msgid "The database file is inside the sandbox, where {client} on your computer cannot open it. Open a file in your home folder or on a mounted drive."
-msgstr "Tệp cơ sở dữ liệu nằm trong sandbox, nơi {client} trên máy tính của bạn không mở được. Hãy mở một tệp trong thư mục home hoặc trên một ổ đĩa đã gắn."
+msgid "A file the connection uses is inside the sandbox, where {client} on your computer cannot open it. Keep it in your home folder or on a mounted drive."
+msgstr "Một tệp mà kết nối dùng nằm trong sandbox, nơi {client} trên máy tính của bạn không mở được. Hãy để nó trong thư mục home hoặc trên một ổ đĩa đã gắn."

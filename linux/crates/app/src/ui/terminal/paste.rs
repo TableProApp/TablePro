@@ -3,7 +3,7 @@ use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use tablepro_terminal::{PASTE_LIMIT, SessionError};
+use tablepro_terminal::{PASTE_LIMIT, Session, SessionError};
 
 use super::view::TerminalView;
 
@@ -21,6 +21,10 @@ pub(crate) fn paste(view: &TerminalView, source: Source, toast: impl Fn(String) 
         Source::Clipboard => view.clipboard(),
         Source::Primary => view.primary_clipboard(),
     };
+    // The session the paste was asked for: a Reopen while the clipboard answers must not get it.
+    let Some(session) = view.session() else {
+        return;
+    };
     let view = view.downgrade();
     glib::spawn_future_local(async move {
         let text = read(&clipboard).await;
@@ -30,7 +34,7 @@ pub(crate) fn paste(view: &TerminalView, source: Source, toast: impl Fn(String) 
         let Some(text) = text.filter(|text| !text.is_empty()) else {
             return;
         };
-        send(&view, text, toast).await;
+        send(&view, &session, text, toast).await;
     });
 }
 
@@ -45,10 +49,7 @@ async fn read(clipboard: &gdk::Clipboard) -> Option<String> {
 }
 
 // The terminal decides what could run on its own: a line break, or a control character outside bracketed paste.
-async fn send(view: &TerminalView, text: String, toast: impl Fn(String)) {
-    let Some(session) = view.session() else {
-        return;
-    };
+async fn send(view: &TerminalView, session: &Session, text: String, toast: impl Fn(String)) {
     match session.paste(&text, false) {
         Ok(()) | Err(SessionError::Closed) => {}
         Err(SessionError::Paste(_)) => {

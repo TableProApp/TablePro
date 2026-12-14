@@ -1,5 +1,4 @@
 use std::ffi::{OsStr, OsString};
-use std::fs::File;
 use std::io::{self, PipeReader};
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
@@ -43,13 +42,20 @@ pub(super) fn run(
     let ends_at = Instant::now() + deadline;
     let link = HostLink::shared()?;
     let (reader, writer) = io::pipe().map_err(|_| io_failed())?;
-    let null = || File::open("/dev/null").map(OwnedFd::from).map_err(|_| io_failed());
+    let null = |write: bool| {
+        std::fs::OpenOptions::new()
+            .read(!write)
+            .write(write)
+            .open("/dev/null")
+            .map(OwnedFd::from)
+            .map_err(|_| io_failed())
+    };
     let (exit, exited) = mpsc::channel();
     let pid = link.spawn(Spawn {
         abandoned: Arc::default(),
         cwd,
         argv,
-        fds: vec![(0, null()?), (1, OwnedFd::from(writer)), (2, null()?)],
+        fds: vec![(0, null(false)?), (1, OwnedFd::from(writer)), (2, null(true)?)],
         env,
         exited: Box::new(move |status| {
             let _ = exit.send(status);
@@ -286,5 +292,9 @@ pub(super) fn output(program: &Program, args: &[&str], timeout: Duration) -> Res
     if let Ok(lang) = std::env::var("LANG") {
         env.push(("LANG".to_owned(), lang));
     }
-    Ok(run(argv, env, PathBuf::from("/"), timeout, SMALL_LIMIT)?.output)
+    let ran = run(argv, env, PathBuf::from("/"), timeout, SMALL_LIMIT)?;
+    match exit_code(ran.status) {
+        (Some(0), _) => Ok(ran.output),
+        (code, _) => Err(FlatpakError::Failed { exit: code }),
+    }
 }

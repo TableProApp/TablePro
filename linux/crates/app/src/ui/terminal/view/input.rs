@@ -264,9 +264,13 @@ fn button_of(number: u32) -> Option<MouseButton> {
 }
 
 // The program sees the mouse unless Shift asks for the terminal's own selection.
+// A program that ended with its mouse mode on no longer reads the mouse, so the last screen selects as usual.
 fn program_takes_mouse(view: &TerminalView, state: gdk::ModifierType) -> bool {
     !state.contains(gdk::ModifierType::SHIFT_MASK)
-        && view.imp().session().is_some_and(|session| session.mouse_tracking())
+        && view
+            .imp()
+            .session()
+            .is_some_and(|session| !session.is_closed() && session.exit_status().is_none() && session.mouse_tracking())
 }
 
 fn send_mouse(

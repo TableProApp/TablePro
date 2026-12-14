@@ -121,16 +121,25 @@ fn environment(command: &PtyCommand) -> Vec<(String, String)> {
     merged(base, command, &host_path())
 }
 
+// In PtyCommand's order: what the policy keeps of the host's environment, the host PATH, the caller's variables,
+// then its removals.
 pub(crate) fn merged(base: Option<&[(OsString, OsString)]>, command: &PtyCommand, path: &str) -> Vec<(String, String)> {
-    let mut variables: Vec<(OsString, OsString)> = base.map(<[_]>::to_vec).unwrap_or_default();
+    let mut variables: Vec<(OsString, OsString)> = base
+        .map(<[_]>::to_vec)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(name, _)| match command.inherit {
+            crate::launch::Inherit::All => true,
+            crate::launch::Inherit::Minimal(names) => crate::launch::kept(name.to_str(), names),
+        })
+        .filter(|(name, _)| name != "PATH")
+        .collect();
+    variables.push((OsString::from("PATH"), OsString::from(path)));
     for (name, value) in &command.env {
         variables.retain(|(existing, _)| existing != name);
         variables.push((name.clone(), value.clone()));
     }
     variables.retain(|(name, _)| !command.env_remove.contains(name));
-    if !variables.iter().any(|(name, _)| name == "PATH") {
-        variables.push((OsString::from("PATH"), OsString::from(path)));
-    }
     variables
         .into_iter()
         .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
