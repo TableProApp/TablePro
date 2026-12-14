@@ -61,15 +61,16 @@ final class TerminalWake: TerminalListener, @unchecked Sendable {
 final class TerminalTabSession {
     enum Kind: Equatable {
         case shell
-        case client(TerminalCLIRegistry.Client, connectionId: UUID)
+        // The database the window showed at the open, which a Reopen opens again.
+        case client(TerminalCLIRegistry.Client, connectionId: UUID, database: String)
 
         var client: TerminalCLIRegistry.Client? {
-            guard case .client(let client, _) = self else { return nil }
+            guard case .client(let client, _, _) = self else { return nil }
             return client
         }
 
         var connectionId: UUID? {
-            guard case .client(_, let id) = self else { return nil }
+            guard case .client(_, let id, _) = self else { return nil }
             return id
         }
     }

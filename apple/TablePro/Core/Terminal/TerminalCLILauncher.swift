@@ -28,6 +28,7 @@ struct TerminalCLILauncher {
         var detectFlavour: (String) async -> TerminalCliFlavour
         var checkTarget: (TerminalCliTarget, TerminalCliFlavour) throws -> Void
         var authorize: (OperationRequest) async -> OperationDecision
+        var safeModeLevel: @MainActor (UUID) -> SafeModeLevel
         var readSecret: (ConnectionSession) async -> String?
         var trustAnchors: () async throws -> SystemTrustAnchorFile?
         var credentialRoot: () throws -> URL
@@ -40,6 +41,7 @@ struct TerminalCLILauncher {
                 detectFlavour: { (try? await terminalCliFlavour(toolPath: $0)) ?? .unidentified },
                 checkTarget: { try terminalCliCheck(target: $0, flavour: $1) },
                 authorize: { await gate.authorize($0) },
+                safeModeLevel: { ExecutionGateProvider.effectiveSafeModeLevel(for: $0) },
                 readSecret: { await TerminalCLILauncher.storedSecret(of: $0) },
                 trustAnchors: {
                     try await Task.detached { try SystemTrustAnchors.shared.writeFile() }.value
@@ -69,6 +71,7 @@ struct TerminalCLILauncher {
         size: TerminalSize,
         appearance: NSAppearance,
         only reopened: TerminalCLIRegistry.Client? = nil,
+        database shown: String? = nil,
         stillWanted: @MainActor () -> Bool = { true }
     ) async throws -> Launch {
         guard session.reportedStatus.isConnected else { throw TerminalLaunchFailure.notConnected }
@@ -80,7 +83,7 @@ struct TerminalCLILauncher {
 
         // Only the names whose plan takes the target are looked for, as the menu offers them; a target none takes
         // is refused with the first one's reason.
-        let target = TerminalCLIRegistry.target(for: session, engine: entry.engine)
+        let target = TerminalCLIRegistry.target(for: session, engine: entry.engine, database: shown)
         var candidates: [TerminalCLIRegistry.Client] = []
         var firstRefusal: Error?
         // A Reopen runs the client the tab ran, never another the PATH offers now.
@@ -109,28 +112,15 @@ struct TerminalCLILauncher {
             }
         }
 
-        let decision = await dependencies.authorize(OperationRequest(
-            connectionId: saved.id,
-            databaseType: saved.type,
-            sql: nil,
-            kind: .writeQuery,
-            caller: .userInterface,
-            capabilities: .interactiveUser,
-            operationDescription: TerminalCLIRegistry.openTitle(for: client)
-        ))
-        switch decision {
-        case .authorized:
-            break
-        case .denied(_, .cancelledByUser):
-            throw TerminalLaunchFailure.cancelled
-        case .denied(let reason, let cause):
-            throw TerminalLaunchFailure.denied(reason: reason, readOnly: cause == .readOnly)
-        }
-
+        var approvedLevel = try await authorize(client, on: saved)
         guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
         let secret = await dependencies.readSecret(session)
         let anchors = Self.needsSystemRoots(target) ? try await dependencies.trustAnchors() : nil
         do {
+            // A level changed while the Keychain answered decides again, so a switch to Read-Only stops the client.
+            while dependencies.safeModeLevel(saved.id) != approvedLevel {
+                approvedLevel = try await authorize(client, on: saved)
+            }
             let root = try dependencies.credentialRoot()
             let command = TerminalCommand.cli(
                 target: target,
@@ -149,6 +139,28 @@ struct TerminalCLILauncher {
         } catch {
             anchors?.remove()
             throw error
+        }
+    }
+
+    // The level the gate decided at, read before it asks, as the gate reads it.
+    private func authorize(_ client: TerminalCLIRegistry.Client, on connection: DatabaseConnection) async throws -> SafeModeLevel {
+        let level = dependencies.safeModeLevel(connection.id)
+        let decision = await dependencies.authorize(OperationRequest(
+            connectionId: connection.id,
+            databaseType: connection.type,
+            sql: nil,
+            kind: .writeQuery,
+            caller: .userInterface,
+            capabilities: .interactiveUser,
+            operationDescription: TerminalCLIRegistry.openTitle(for: client)
+        ))
+        switch decision {
+        case .authorized:
+            return level
+        case .denied(_, .cancelledByUser):
+            throw TerminalLaunchFailure.cancelled
+        case .denied(let reason, let cause):
+            throw TerminalLaunchFailure.denied(reason: reason, readOnly: cause == .readOnly)
         }
     }
 

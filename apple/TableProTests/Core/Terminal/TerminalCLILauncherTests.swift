@@ -13,6 +13,10 @@ struct TerminalCLILauncherTests {
     private final class Calls {
         var log: [String] = []
         var located: [String] = []
+        var level: SafeModeLevel = .silent
+        var levelAfterSecret: SafeModeLevel?
+        // Answers in order; nil allows as the gate would.
+        var decisions: [OperationDecision?] = []
     }
 
     private enum Opened: Error {
@@ -47,12 +51,22 @@ struct TerminalCLILauncherTests {
             checkTarget: { calls.log.append("check"); try terminalCliCheck(target: $0, flavour: $1) },
             authorize: { request in
                 calls.log.append("authorize")
+                if !calls.decisions.isEmpty, let next = calls.decisions.removeFirst() {
+                    return next
+                }
                 if let decision {
                     return decision
                 }
                 return await AlwaysAllowGate().authorize(request)
             },
-            readSecret: { _ in calls.log.append("secret"); return "s3cret" },
+            safeModeLevel: { _ in calls.level },
+            readSecret: { _ in
+                calls.log.append("secret")
+                if let next = calls.levelAfterSecret {
+                    calls.level = next
+                }
+                return "s3cret"
+            },
             trustAnchors: { calls.log.append("roots"); return nil },
             credentialRoot: { calls.log.append("root"); return FileManager.default.temporaryDirectory },
             open: { _, _ in calls.log.append("open"); throw Opened.reached }
@@ -179,6 +193,30 @@ struct TerminalCLILauncherTests {
         }
         #expect(!calls.log.contains("authorize"))
         #expect(!calls.log.contains("secret"))
+    }
+
+    @Test("Safe Mode turned stricter while the Keychain answers decides again, and its refusal stops the client")
+    func safeModeChangedDuringSecretRead() async {
+        let calls = Calls()
+        calls.levelAfterSecret = .readOnly
+        calls.decisions = [nil, .denied(reason: "Read-Only", cause: .readOnly)]
+        let error = await launch(dependencies(calls), session(.postgresql))
+
+        guard case .denied(_, readOnly: true) = error as? TerminalLaunchFailure else {
+            Issue.record("expected a Read-Only refusal, got \(String(describing: error))")
+            return
+        }
+        #expect(calls.log.filter { $0 == "authorize" }.count == 2)
+        #expect(!calls.log.contains("open"))
+    }
+
+    @Test("An unchanged level asks once")
+    func safeModeAsksOnce() async {
+        let calls = Calls()
+        _ = await launch(dependencies(calls), session(.postgresql))
+
+        #expect(calls.log.filter { $0 == "authorize" }.count == 1)
+        #expect(calls.log.contains("open"))
     }
 
     @Test("A Reopen looks only for the client the tab ran")

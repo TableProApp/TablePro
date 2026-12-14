@@ -21,7 +21,7 @@ extension MainContentCoordinator {
               let session = services.databaseManager.session(for: connectionId), session.reportedStatus.isConnected,
               let entry = TerminalCLIRegistry.entry(for: session.connection, serverVersion: session.driver?.serverVersion)
         else { return nil }
-        let target = TerminalCLIRegistry.target(for: session, engine: entry.engine)
+        let target = TerminalCLIRegistry.target(for: session, engine: entry.engine, database: newTabDatabaseName)
         return entry.clients.first { client in
             (try? terminalCliCheck(target: target, flavour: client.flavour)) != nil
         }
@@ -59,12 +59,13 @@ extension MainContentCoordinator {
             return
         }
         let offered = terminalClientOffer()
+        let database = newTabDatabaseName
         guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, connectionId: connectionId) else { return }
-        launchTerminalClient(session: session, ticket: ticket, client: offered) { [weak self] launch in
+        launchTerminalClient(session: session, ticket: ticket, client: offered, database: database) { [weak self] launch in
             guard let self else { return false }
             self.addTerminalTab(TerminalTabSession(
                 tabId: UUID(),
-                kind: .client(launch.client, connectionId: self.connectionId),
+                kind: .client(launch.client, connectionId: self.connectionId, database: database),
                 core: launch.session,
                 wake: launch.wake,
                 trustAnchors: launch.trustAnchors
@@ -104,14 +105,14 @@ extension MainContentCoordinator {
                     })
                 }
             }
-        case .client(let client, _):
+        case .client(let client, _, let database):
             guard let session = services.databaseManager.session(for: connectionId), session.reportedStatus.isConnected else {
                 presentTerminalFailure(.notConnected, client: client)
                 return
             }
             guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, connectionId: connectionId, tabId: tabId)
             else { return }
-            launchTerminalClient(session: session, ticket: ticket, client: client, only: client, retry: { [weak self] in
+            launchTerminalClient(session: session, ticket: ticket, client: client, only: client, database: database, retry: { [weak self] in
                 self?.reopenTerminal(tabId: tabId)
             }) { launch in
                 guard stillEnded() else { return false }
@@ -128,6 +129,7 @@ extension MainContentCoordinator {
         ticket: UUID,
         client: TerminalCLIRegistry.Client?,
         only: TerminalCLIRegistry.Client? = nil,
+        database: String,
         retry: (@MainActor () -> Void)? = nil,
         accept: @escaping @MainActor (TerminalCLILauncher.Launch) -> Bool
     ) {
@@ -145,7 +147,8 @@ extension MainContentCoordinator {
             defer { TerminalSessions.shared.finishLaunch(ticket) }
             do {
                 let launch = try await launcher.launch(
-                    session: session, size: size, appearance: appearance, only: only, stillWanted: stillWanted
+                    session: session, size: size, appearance: appearance, only: only, database: database,
+                    stillWanted: stillWanted
                 )
                 guard stillWanted(), accept(launch) else {
                     launch.session.close()

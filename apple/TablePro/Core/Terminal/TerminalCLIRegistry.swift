@@ -117,9 +117,13 @@ enum TerminalCLIRegistry {
     }
 
     // The endpoint, transport and database the session reached: a local socket before the TCP host, the TLS the driver
-    // negotiates, and the database or Redis index browsed now, which an in-place switch moves.
+    // negotiates, and the database or Redis index the window shows.
     @MainActor
-    static func target(for session: ConnectionSession, engine: TerminalCliEngine) -> TerminalCliTarget {
+    static func target(
+        for session: ConnectionSession,
+        engine: TerminalCliEngine,
+        database shown: String? = nil
+    ) -> TerminalCliTarget {
         let connection = session.effectiveConnection ?? session.connection
         let ssl = connection.transportSSLConfiguration
         let tls = TerminalCliTls(
@@ -135,13 +139,15 @@ enum TerminalCLIRegistry {
             host = socket.path
             port = socket.port
         }
+        // The window's own database comes first: another window's switch, or one still under way, moves the session's.
+        let browsed = shown?.nilIfEmpty ?? session.browseDatabase
         let database: String
         switch engine {
         case .sqlite: database = (connection.database as NSString).expandingTildeInPath
         case .redis: database = ""
-        case .postgres, .mySql, .mariaDb: database = session.browseDatabase ?? connection.database
+        case .postgres, .mySql, .mariaDb: database = browsed ?? connection.database
         }
-        let redisIndex = session.browseDatabase.flatMap(RedisDatabaseIndex.parse) ?? connection.redisDatabaseIndex
+        let redisIndex = browsed.flatMap(RedisDatabaseIndex.parse) ?? connection.redisDatabaseIndex
         return TerminalCliTarget(
             engine: engine,
             host: host,

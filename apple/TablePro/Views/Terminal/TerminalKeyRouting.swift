@@ -86,10 +86,13 @@ enum TerminalKeyRouting {
 
     @MainActor
     private static func matchingItem(for event: NSEvent, in menu: NSMenu) -> NSMenuItem? {
-        // The layout's unshifted character, as a menu stores its key with Shift in the mask: Command-Shift-] is `]`.
-        guard let key = (event.characters(byApplyingModifiers: []) ?? event.charactersIgnoringModifiers)?.lowercased(),
-              !key.isEmpty
+        // The unshifted character of the layout's Command table, as a menu stores its key with Shift in the mask:
+        // Command-Shift-] is `]`, and on a layout that types QWERTY under Command, Command-C is `c`.
+        let command = !event.modifierFlags.intersection([.command, .control]).isEmpty
+        guard let typed = KeyboardLayout.current.character(for: event.keyCode, command: command)
+            ?? event.charactersIgnoringModifiers?.first
         else { return nil }
+        let key = String(typed).lowercased()
         let relevant: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
         let pressed = event.modifierFlags.intersection(relevant)
         for item in menu.items {

@@ -81,6 +81,14 @@ struct TerminalCLIRegistryTests {
         #expect(TerminalCLIRegistry.target(for: session(connection, browsing: "billing"), engine: .mySql).database == "billing")
     }
 
+    @Test("The database the window shows wins over the session's, which another window or a switch under way moves")
+    func shownDatabase() {
+        let connection = TestFixtures.makeConnection(database: "shop", type: .postgresql)
+        let browsing = session(connection, browsing: "billing")
+        #expect(TerminalCLIRegistry.target(for: browsing, engine: .postgres, database: "audit").database == "audit")
+        #expect(TerminalCLIRegistry.target(for: browsing, engine: .postgres, database: "").database == "billing")
+    }
+
     @Test("A Redis index comes from the field, the database name or the browsed database, as the driver reads it")
     func redisIndex() {
         var connection = TestFixtures.makeConnection(database: "db7", type: .redis)

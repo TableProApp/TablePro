@@ -101,6 +101,7 @@ final class TerminalSurfaceView: NSView {
         super.viewDidMoveToWindow()
         windowChanges.removeAll()
         guard let window else {
+            reportFocus(false)
             clock.stop()
             return
         }
@@ -143,20 +144,22 @@ final class TerminalSurfaceView: NSView {
         return true
     }
 
+    // Losing focus is reported at once: a tab switch removes this view before a later turn could tell the program.
     override func resignFirstResponder() -> Bool {
-        DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated { self?.keyWindowChanged() }
-        }
+        reportFocus(false)
+        updateCursorAppearance()
         return true
+    }
+
+    private func reportFocus(_ focused: Bool) {
+        guard focusReported != focused else { return }
+        focusReported = focused
+        _ = session.core.focus(gained: focused)
     }
 
     // The program hears focus once per change of the window's key state and this view's first responder together.
     private func keyWindowChanged() {
-        let focused = isFirstResponderInKeyWindow
-        if focusReported != focused {
-            focusReported = focused
-            _ = session.core.focus(gained: focused)
-        }
+        reportFocus(isFirstResponderInKeyWindow)
         if let cursor {
             placeCursor(cursor)
         }

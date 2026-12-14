@@ -32,9 +32,9 @@ extension MainSplitViewController {
         }
     }
 
-    // Nil while the module is off, so no command reaches the terminal code.
+    // Nil while the module is off or the workspace shows no tabs, so no command reaches the terminal code.
     private var terminalCoordinator: MainContentCoordinator? {
-        guard AppModuleSettings.shared.isEnabled(.terminal) else { return nil }
+        guard AppModuleSettings.shared.isEnabled(.terminal), currentPane == .content else { return nil }
         return commandActions?.coordinator
     }
 }
