@@ -1093,14 +1093,14 @@ impl Workspace {
         self.imp().factory.borrow().clone()
     }
 
-    // The client the tree's Open in item names, while the terminal module is on and the session may open one.
+    // The client the tree's Open in item names, while the terminal module is on and the session may open one: it
+    // is online, as a client's launch requires.
     #[cfg(feature = "terminal")]
     pub(super) fn client_to_open(&self) -> Option<&'static str> {
         self.read(|model| {
             let session = model.context.active.get()?;
-            model
-                .settings
-                .terminal_enabled()
+            let online = session.health().borrow().is_online();
+            (model.settings.terminal_enabled() && online)
                 .then(|| crate::services::terminal::openable_client(&session))
                 .flatten()
         })

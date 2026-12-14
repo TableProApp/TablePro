@@ -30,17 +30,22 @@ pub(crate) fn openable(uri: &str) -> bool {
     web && host_ok
 }
 
-// False, and nothing opens, for a link `openable` refuses.
+// False, and nothing opens, for a link `openable` refuses. A desktop that then fails to open it rings the widget's
+// bell, as a refusal does.
 #[cfg(feature = "terminal")]
 pub(crate) fn open(widget: &impl IsA<gtk4::Widget>, uri: &str) -> bool {
     if !openable(uri) {
         return false;
     }
     let window = widget.root().and_downcast::<gtk4::Window>();
-    gtk4::UriLauncher::new(uri).launch(window.as_ref(), gio::Cancellable::NONE, |launched| {
+    let asked = widget.upcast_ref::<gtk4::Widget>().downgrade();
+    gtk4::UriLauncher::new(uri).launch(window.as_ref(), gio::Cancellable::NONE, move |launched| {
         // The address stays out of the log: a program's link can carry a token.
         if let Err(error) = launched {
             tracing::warn!(%error, "the link was not opened");
+            if let Some(widget) = asked.upgrade() {
+                widget.error_bell();
+            }
         }
     });
     true
