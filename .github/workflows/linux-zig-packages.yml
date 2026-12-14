@@ -1,0 +1,172 @@
+name: Linux Zig packages
+
+# Builds the zig0.17 packages the PPA and COPR need before the .deb and .rpm
+# can have the terminal (core ADR 0132, Linux ADR 0056), from Zig's source
+# tarball, for each Ubuntu series and Fedora release in release-matrix.json:
+# the .deb the way Launchpad builds it, offline in a fresh container, then
+# lintian; the .rpm in Mock, offline, as COPR builds it, then rpmlint. Each is
+# installed in a fresh container of its release, where it must compile and
+# run C, Zig and a zig build project. Then linux-packages.yml builds the .deb
+# and .rpm with the terminal against them.
+# It publishes nothing: a maintainer uploads the source packages to the PPA
+# and the source RPM to COPR (linux/docs/releasing.md, The Zig packages).
+# ci.yml calls it when the Zig packaging or what builds with it changes,
+# x86_64 only. A run by hand can add arm64.
+
+on:
+  workflow_dispatch:
+    inputs:
+      arm64:
+        description: Also build, test and install the arm64 packages
+        type: boolean
+        default: false
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  matrix:
+    name: Release matrix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      ubuntu-series: ${{ steps.read.outputs.ubuntu-series }}
+      series: ${{ steps.read.outputs.series }}
+      fedora: ${{ steps.read.outputs.fedora }}
+      runners: ${{ steps.read.outputs.runners }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read release-matrix.json
+        id: read
+        env:
+          ARM64: ${{ inputs.arm64 || false }}
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'EOF'
+          import json
+          import os
+          with open("linux/build-aux/packaging/release-matrix.json", encoding="utf-8") as file:
+              matrix = json.load(file)
+          series = [ubuntu["series"] for ubuntu in matrix["ubuntu"]]
+          print("ubuntu-series=" + " ".join(series))
+          print("series=" + json.dumps(series))
+          print("fedora=" + json.dumps(matrix["fedora"]))
+          runners = ["ubuntu-24.04", "ubuntu-24.04-arm"] if os.environ["ARM64"] == "true" else ["ubuntu-24.04"]
+          print("runners=" + json.dumps(runners))
+          EOF
+
+  source:
+    name: zig0.17 source packages
+    needs: matrix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: mirror.gcr.io/library/ubuntu:26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build an unsigned source package for each series
+        env:
+          UBUNTU_SERIES: ${{ needs.matrix.outputs.ubuntu-series }}
+        run: |
+          # shellcheck disable=SC2086 # one word per series
+          linux/build-aux/zig/build-source.sh --install-deps _packages/zig-source $UBUNTU_SERIES
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-zig-source-package
+          path: _packages/zig-source
+          if-no-files-found: error
+
+  # On the runner itself rather than in a job container, so build-deb.sh can
+  # start the containers it builds in, the build one with no network.
+  deb:
+    name: zig0.17 .deb (${{ matrix.series }}, ${{ matrix.runner }})
+    needs: [matrix, source]
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(needs.matrix.outputs.runners) }}
+        series: ${{ fromJSON(needs.matrix.outputs.series) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-zig-source-package
+          path: _packages/zig-source
+      - name: Build offline, test and lint the package
+        env:
+          SERIES: ${{ matrix.series }}
+          UBUNTU_IMAGE: mirror.gcr.io/library/ubuntu
+        run: |
+          changes="$(grep -l -x "Distribution: $SERIES" _packages/zig-source/*_source.changes)"
+          linux/build-aux/packaging/build-deb.sh "${changes%_source.changes}.dsc" _packages/zig-deb
+      - name: Install and build with it in a fresh container
+        env:
+          SERIES: ${{ matrix.series }}
+        run: |
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" "mirror.gcr.io/library/ubuntu:$SERIES" \
+            linux/build-aux/zig/smoke-test.sh "$(find _packages/zig-deb -name 'zig0.17_*.deb')"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-zig-deb-${{ matrix.series }}-${{ runner.arch }}
+          path: _packages/zig-deb
+          if-no-files-found: error
+
+  # On the runner itself, privileged, since Mock mounts the chroot's
+  # filesystems and build-rpm.sh unshares the network for the build.
+  rpm:
+    name: zig0.17 .rpm (Fedora ${{ matrix.fedora }}, ${{ matrix.runner }})
+    needs: matrix
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(needs.matrix.outputs.runners) }}
+        fedora: ${{ fromJSON(needs.matrix.outputs.fedora) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, test and lint the package
+        env:
+          FEDORA: ${{ matrix.fedora }}
+        run: |
+          docker run --rm --privileged -v "$PWD:$PWD" -w "$PWD" "mirror.gcr.io/library/fedora:$FEDORA" \
+            linux/build-aux/zig/build-rpm.sh _packages/zig-rpm
+      - name: Keep the build log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-zig-rpm-buildlog-${{ matrix.fedora }}-${{ runner.arch }}
+          path: _packages/zig-rpm/build.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Install and build with it in a fresh container
+        env:
+          FEDORA: ${{ matrix.fedora }}
+        run: |
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" "mirror.gcr.io/library/fedora:$FEDORA" \
+            linux/build-aux/zig/smoke-test.sh \
+            "$(find _packages/zig-rpm -name 'zig0.17-[0-9]*.rpm' ! -name '*.src.rpm')"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-zig-rpm-${{ matrix.fedora }}-${{ runner.arch }}
+          path: _packages/zig-rpm
+          if-no-files-found: error
+
+  app:
+    name: TablePro with the terminal
+    needs: [matrix, deb, rpm]
+    uses: ./.github/workflows/linux-packages.yml
+    with:
+      deb-runners: ${{ needs.matrix.outputs.runners }}
+      rpm-runners: ${{ needs.matrix.outputs.runners }}
+      zig-packages: true

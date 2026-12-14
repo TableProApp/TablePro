@@ -2,7 +2,9 @@
 # Writes the two release source tarballs into <output dir>:
 # tablepro-X.Y.Z.tar.xz from make-dist.sh, and tablepro-X.Y.Z-vendor.tar.xz,
 # which holds vendor/ with every crate in Cargo.lock and
-# vendor/cargo-config.toml, so the packages build offline.
+# vendor/cargo-config.toml, so the packages build offline, and in
+# vendor/ghostty-vt the libghostty-vt tarballs ghostty-vt.lock pins, which a
+# package with the terminal builds from.
 #
 # --install-deps first installs, as root in a throwaway ubuntu:26.04, git
 # and the build dependencies in build-aux/debian/control, the toolchain
@@ -56,7 +58,7 @@ esac
 if [ -n "$container" ]; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update
-    apt-get install -y --no-install-recommends ca-certificates git xz-utils
+    apt-get install -y --no-install-recommends ca-certificates curl git xz-utils
     # The checkout belongs to another user, which git refuses to read.
     git config --global --add safe.directory '*'
     rust="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' "$workspace/Cargo.toml")"
@@ -89,6 +91,22 @@ mkdir "$work/vendor-root"
     cargo vendor --locked --versioned-dirs --manifest-path "$workspace/Cargo.toml" vendor
 ) > "$work/cargo-config.toml"
 mv "$work/cargo-config.toml" "$work/vendor-root/vendor/cargo-config.toml"
+
+lock="$workspace/core/crates/ghostty-vt-sys/ghostty-vt.lock"
+awk '$1 == "ghostty-vt-source" || $1 == "ghostty-vt-deps" { print $2, $3, $4 }' "$lock" > "$work/ghostty-vt"
+if [ "$(wc -l < "$work/ghostty-vt")" -ne 2 ]; then
+    echo "make-sources.sh: $lock lacks the ghostty-vt-source or ghostty-vt-deps record" >&2
+    exit 1
+fi
+mkdir "$work/vendor-root/vendor/ghostty-vt"
+while read -r file sha256 url; do
+    target="$work/vendor-root/vendor/ghostty-vt/$file"
+    curl -fsSL --retry 3 --proto '=https' -o "$target" "$url"
+    if [ "$(sha256sum "$target" | cut -d ' ' -f 1)" != "$sha256" ]; then
+        echo "make-sources.sh: $url does not have the sha256 $lock pins" >&2
+        exit 1
+    fi
+done < "$work/ghostty-vt"
 if [ -n "$posthog_key" ]; then
     printf '%s\n' "$posthog_key" > "$work/vendor-root/vendor/posthog-key"
 fi

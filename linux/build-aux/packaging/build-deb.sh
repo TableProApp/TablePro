@@ -21,18 +21,36 @@
 #
 # The steps share a container volume that is removed at the end, so the
 # build never writes into a container's own layer.
-# Usage: build-deb.sh <tablepro_V.dsc> <output dir>
+# Usage: build-deb.sh <package_V.dsc> <output dir>
 # CONTAINER_ENGINE picks docker (the default) or podman. UBUNTU_IMAGE names
 # the image the steps run in, ubuntu by default, tagged with the series.
+# ZIG_PACKAGES names a folder of zig0.17 .debs (linux/build-aux/zig): the
+# build then takes zig0.17 from it and builds TablePro's terminal, with the
+# pkg.tablepro.terminal profile.
 set -eu
 
 here="$(cd "$(dirname "$0")" && pwd)"
 
 download() {
     rust="$(grep -o 'rustc-[0-9][0-9.]*' "$1" | head -n 1)"
-    "$here/add-rust-toolchain-ppa.sh" "${rust#rustc-}"
+    # zig0.17 builds with no Rust.
+    if [ -n "$rust" ]; then
+        "$here/add-rust-toolchain-ppa.sh" "${rust#rustc-}"
+    else
+        apt-get update
+    fi
+    # copy:, unlike file:, puts the packages in the archives folder the build installs from.
+    if [ -d /zig ]; then
+        mkdir -p /build/zig-repo
+        cp /zig/zig0.17_*.deb /build/zig-repo/
+        apt-get install -y --no-install-recommends apt-utils
+        (cd /build/zig-repo && apt-ftparchive packages . > Packages)
+        echo 'deb [trusted=yes] copy:/build/zig-repo ./' > /etc/apt/sources.list.d/zig.list
+        apt-get update
+    fi
     mkdir -p /build/debs/partial /build/lintian/partial
-    apt-get build-dep -y --download-only -o Dir::Cache::Archives=/build/debs "$1"
+    apt-get build-dep -y --download-only -o Dir::Cache::Archives=/build/debs \
+        ${DEB_BUILD_PROFILES:+-P "$DEB_BUILD_PROFILES"} "$1"
     apt-get install -y --download-only --no-install-recommends -o Dir::Cache::Archives=/build/debs ccache
     apt-get install -y --download-only --no-install-recommends -o Dir::Cache::Archives=/build/lintian lintian
 }
@@ -51,7 +69,7 @@ build() {
     status=0
     # shellcheck disable=SC2016 # the inner sh expands $1
     runuser -u builder -- env HOME=/home/builder DEB_BUILD_OPTIONS="parallel=$(nproc)" \
-        PATH="/usr/lib/ccache:$PATH" CCACHE_DIR=/build/ccache \
+        DEB_BUILD_PROFILES="${DEB_BUILD_PROFILES:-}" PATH="/usr/lib/ccache:$PATH" CCACHE_DIR=/build/ccache \
         sh -euc 'cd /build/work && dpkg-source -x "$1" src && cd src && dpkg-buildpackage -b -us -uc' sh "$1" ||
         status=$?
     runuser -u builder -- env CCACHE_DIR=/build/ccache ccache --show-stats || true
@@ -87,7 +105,7 @@ if [ "${1:-}" = "--step" ]; then
 fi
 
 if [ $# -ne 2 ]; then
-    echo "usage: build-deb.sh <tablepro_V.dsc> <output dir>" >&2
+    echo "usage: build-deb.sh <package_V.dsc> <output dir>" >&2
     exit 2
 fi
 engine="${CONTAINER_ENGINE:-docker}"
@@ -99,6 +117,11 @@ image="${UBUNTU_IMAGE:-ubuntu}:$series"
 mkdir -p "$2"
 out="$(cd "$2" && pwd)"
 
+zig=""
+if [ -n "${ZIG_PACKAGES:-}" ]; then
+    zig="$(cd "$ZIG_PACKAGES" && pwd)"
+fi
+
 volume="tablepro-deb-$$"
 "$engine" volume create "$volume" >/dev/null
 trap '"$engine" volume rm -f "$volume" >/dev/null' EXIT
@@ -109,6 +132,9 @@ step() {
         set -- --network none "$image" /packaging/build-deb.sh --step "$@"
     else
         set -- "$image" /packaging/build-deb.sh --step "$@"
+    fi
+    if [ -n "$zig" ]; then
+        set -- -v "$zig:/zig:ro" -e DEB_BUILD_PROFILES=pkg.tablepro.terminal "$@"
     fi
     "$engine" run --rm -v "$volume:/build" -v "$here:/packaging:ro" -v "$source_dir:/source:ro" \
         -v "$out:/out" "$@"

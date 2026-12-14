@@ -116,7 +116,21 @@ SPEC_LICENSE = re.compile(r"^License:([ \t]+)(?:%\{shrink:\n(?:[^\n]*\n)*?\}|[^\
 PROVIDES_COMMENT = "# build-aux/update-third-party-licenses.sh writes these from build-aux/about/bundled."
 # RPM adds bundled(crate(...)) itself from %cargo_vendor_manifest.
 SPEC_PROVIDES = re.compile("^" + re.escape(PROVIDES_COMMENT) + r"\n(?:Provides:[ \t]+bundled\([^\n]*\n)*", re.MULTILINE)
-VENDOR_CRATE = re.compile(r"^vendor/([^/]+)/\*$")
+# The workspace crates' bundles: ghostty-vt-sys, which only the terminal links.
+TERMINAL_PROVIDES_COMMENT = (
+    "# build-aux/update-third-party-licenses.sh writes these from the workspace crates in build-aux/about/bundled."
+)
+TERMINAL_IF = "%if %{with terminal}"
+SPEC_TERMINAL_PROVIDES = re.compile(
+    "^"
+    + re.escape(TERMINAL_PROVIDES_COMMENT)
+    + r"\n"
+    + re.escape(TERMINAL_IF)
+    + r"\n(?:Provides:[ \t]+bundled\([^\n]*\n)*%endif\n",
+    re.MULTILINE,
+)
+# cargo vendor --versioned-dirs names each crate's folder <name>-<version>; vendor/ghostty-vt is no crate.
+VENDOR_CRATE = re.compile(r"^vendor/([^/]+-\d+\.\d+\.\d+[^/]*)/\*$")
 EXPRESSION_TOKEN = re.compile(r"\(|\)|[^\s()]+")
 LICENSE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+-]*$")
 
@@ -391,7 +405,8 @@ def render_copyright(dist, crates, nested, upstream_text, metadata_license, text
                 "which holds all of Cargo.lock, whatever the target or dependency kind,",
                 "with the license files each crate ships. The code a crate carries from",
                 "another project follows, from linux/build-aux/about/source.json and",
-                "linux/build-aux/about/bundled.",
+                "linux/build-aux/about/bundled, then the tarballs a crate of the",
+                "workspace builds from, which the vendor tarball also holds.",
             ],
         ),
         field("Files", ["*"])
@@ -514,6 +529,14 @@ def apply_spec_provides(spec, provides):
     return SPEC_PROVIDES.sub(lambda match: block, spec)
 
 
+def apply_spec_terminal_provides(spec, provides):
+    if len(SPEC_TERMINAL_PROVIDES.findall(spec)) != 1:
+        raise MetadataError(f"the spec must have exactly one block of bundled() Provides under {TERMINAL_IF}")
+    lines = "".join(f"Provides:       {provide}\n" for provide in provides)
+    block = f"{TERMINAL_PROVIDES_COMMENT}\n{TERMINAL_IF}\n{lines}%endif\n"
+    return SPEC_TERMINAL_PROVIDES.sub(lambda match: block, spec)
+
+
 # A clarify entry's license corrects the expression the crate declares; a
 # git entry means the crate's own files carry no usable text, so the one
 # cargo-about fetched into third-party.json stands in for them.
@@ -538,7 +561,9 @@ def spec_outputs(args, metadata_license):
     bundles = source_inventory.load_bundles(args.bundled)
     spec = Path(args.spec).read_text(encoding="utf-8")
     spec = apply_spec_license(spec, rpm_license(crates, metadata_license))
-    return apply_spec_provides(spec, rpm_provides(crates, bundles))
+    spec = apply_spec_provides(spec, rpm_provides(crates, bundles))
+    workspace = source_inventory.load_workspace_bundles(args.bundled)
+    return apply_spec_terminal_provides(spec, rpm_provides(crates, workspace))
 
 
 def main(argv=None):

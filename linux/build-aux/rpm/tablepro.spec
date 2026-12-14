@@ -18,6 +18,14 @@
 %global _vpath_srcdir linux
 
 %bcond check 1
+# The terminal links libghostty-vt, which builds only with Zig 0.17: with it
+# on, Zig comes from the zig0.17 helper package and libghostty-vt's tarballs
+# from vendor/ghostty-vt (core ADR 0132, Linux ADR 0056). Off until COPR
+# carries zig0.17.
+%bcond terminal 0
+%if %{with terminal}
+%global terminal_env export ZIG=%{_bindir}/zig0.17 GHOSTTY_VT_SOURCES="$PWD/vendor/ghostty-vt"
+%endif
 
 Name:           tablepro
 Version:        0.1.0~beta.5
@@ -86,6 +94,9 @@ BuildRequires:  pkgconfig(mit-krb5-gssapi)
 # glycin, which decodes a value's picture in a sandbox.
 BuildRequires:  pkgconfig(libseccomp)
 BuildRequires:  pkgconfig(lcms2)
+%if %{with terminal}
+BuildRequires:  zig0.17
+%endif
 %if %{with check}
 # The gtk suite opens windows on a display and owns D-Bus names, and the
 # catalogue test needs a real locale.
@@ -153,6 +164,13 @@ Provides:       bundled(vergesort)
 Provides:       bundled(yyjson) = 0.9.0
 Provides:       bundled(zstd) = 1.5.6
 Provides:       bundled(nanoarrow)
+# build-aux/update-third-party-licenses.sh writes these from the workspace crates in build-aux/about/bundled.
+%if %{with terminal}
+Provides:       bundled(libghostty-vt) = 1.1.0
+Provides:       bundled(highway) = 1.2.0
+Provides:       bundled(simdutf)
+Provides:       bundled(uucode) = 0.2.0
+%endif
 
 %description
 TablePro connects to PostgreSQL, MySQL, SQLite, DuckDB, SQL Server,
@@ -181,9 +199,10 @@ export CARGO_BUILD_JOBS=%{_smp_build_ncpus}
 # Fedora's rustc runs out of 8 GB in the release profile's fat LTO link of
 # this binary; thin LTO fits a builder.
 export CARGO_PROFILE_RELEASE_LTO=thin
+%{?terminal_env}
 # A release's vendor tarball carries the PostHog key; without it the app
 # sends no usage data.
-%meson -Dprofile=default -Dkerberos=true -Dterminal=false -Dposthog_key="$(cat vendor/posthog-key 2>/dev/null)"
+%meson -Dprofile=default -Dkerberos=true -Dterminal=%{?with_terminal:true}%{!?with_terminal:false} -Dposthog_key="$(cat vendor/posthog-key 2>/dev/null)"
 %meson_build
 # cargo2rpm's own call behind %%cargo_license, on the two packages Meson
 # builds for this architecture. The macro covers every workspace member on
@@ -208,6 +227,7 @@ appstreamcli validate --no-net %{buildroot}%{_metainfodir}/app.tablepro.TablePro
 # meson test builds only what the tests depend on, not the binary.
 %set_build_flags
 export CARGO_BUILD_JOBS=%{_smp_build_ncpus}
+%{?terminal_env}
 # %%meson_test expands to lines of its own; shrink joins them to this one.
 # Fedora's xvfb-run screen is 640x480, which the app-scale-2 test halves
 # below the smallest screen the app supports; this is Debian's default.

@@ -3,8 +3,8 @@ set -euo pipefail
 
 # Prints "true" when a suite has to run for the changes from <base> to <head>, "false" when it can skip.
 # Usage: detect-changed-paths.sh [--base <sha>] [--head <rev>] <suite>
-# Suites: macos, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages, core,
-# windows.
+# Suites: macos, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages,
+# zig-packages, core, windows.
 # No suite reads apple/CHANGELOG.md or apple/changelog.d/, so a release PR runs Lint only and its tag takes
 # the tests of an earlier commit on the line (apple/scripts/release/version.py, untested_errors).
 
@@ -148,6 +148,14 @@ case "$SUITE" in
             'scripts/ci/detect-changed-paths\.sh$' '\.github/workflows/(ci|linux-packages)\.yml$'
             '\.github/actions/linux-package-disk/' 'core/crates/ghostty-vt-sys/ghostty-vt\.lock$')
         SKIP="linux/.*\\.md\$|$FUZZ" ;;
+    zig-packages)
+        # The zig0.17 packages, what builds and tests them, and the Zig and libghostty-vt the .deb and .rpm then build
+        # the terminal with.
+        PATTERNS=('linux/build-aux/zig/' 'linux/build-aux/packaging/(build-deb|build-rpm|smoke-test)\.sh$'
+            'linux/build-aux/packaging/release-matrix\.json$' 'scripts/ci/detect-changed-paths\.sh$'
+            '\.github/workflows/(ci|linux-zig-packages|linux-packages)\.yml$'
+            'core/crates/ghostty-vt-sys/(ghostty-vt\.lock|build\.rs)$')
+        SKIP='linux/.*\.md$' ;;
     core)
         # core.yml: the core on Windows and macOS, and its Swift bindings, which take the deployment target from
         # apple/project.yml. A change to linux/ alone runs none of it.
@@ -167,7 +175,7 @@ case "$SUITE" in
             'scripts/ci/(detect-changed-paths\.sh|start-windows-sshd\.ps1)$' '\.github/workflows/(ci|windows)\.yml$')
         SKIP='(windows|core)/.*\.md$' ;;
     *)
-        echo "detect-changed-paths.sh: expected macos, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages, core or windows, got '$SUITE'" >&2
+        echo "detect-changed-paths.sh: expected macos, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages, zig-packages, core or windows, got '$SUITE'" >&2
         exit 2 ;;
 esac
 
