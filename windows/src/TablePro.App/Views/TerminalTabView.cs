@@ -15,7 +15,7 @@ namespace TablePro.App.Views;
 // A terminal tab: the account's shell, or a connection's own client (docs/decisions/0048-terminal-tabs.md). Never
 // written to the session file nor kept to reopen; a client holds its connection's session and ends when the connection
 // goes offline or fails.
-internal sealed partial class TerminalTabView : UserControl, ITabContent
+internal sealed partial class TerminalTabView : UserControl, ITabContent, IDisposable
 {
     private const int ScrollbackLines = 10_000;
 
@@ -179,18 +179,30 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
             return;
         }
 
+        Dispose();
+        if (_share is { } share)
+        {
+            await share.ReleaseAsync().ConfigureAwait(true);
+        }
+    }
+
+    // The program's hangup without the connection's release, which only CloseAsync can wait for.
+    public void Dispose()
+    {
+        if (_closed)
+        {
+            return;
+        }
+
         _closed = true;
         _watching.Cancel();
+        _watching.Dispose();
         _opening?.Cancel();
         _session?.Close();
         _terminal.DetachSession();
         _session?.Dispose();
         _session = null;
         _terminal.Dispose();
-        if (_share is { } share)
-        {
-            await share.ReleaseAsync().ConfigureAwait(true);
-        }
     }
 
     // The health of the session this client holds, which a tab moved to another window keeps: a client ends once its
