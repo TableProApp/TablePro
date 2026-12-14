@@ -27,6 +27,7 @@ internal sealed partial class TerminalTextRange(TerminalAutomationPeer peer, int
     {
         Clamp();
         var other = (TerminalTextRange)textRangeProvider;
+        other.Clamp();
         return Position(endpoint).CompareTo(other.Position(targetEndpoint));
     }
 
@@ -120,8 +121,12 @@ internal sealed partial class TerminalTextRange(TerminalAutomationPeer peer, int
     }
 
     public void MoveEndpointByRange(TextPatternRangeEndpoint endpoint, ITextRangeProvider textRangeProvider,
-        TextPatternRangeEndpoint targetEndpoint) =>
-        SetPosition(endpoint, ((TerminalTextRange)textRangeProvider).Position(targetEndpoint));
+        TextPatternRangeEndpoint targetEndpoint)
+    {
+        var other = (TerminalTextRange)textRangeProvider;
+        other.Clamp();
+        SetPosition(endpoint, other.Position(targetEndpoint));
+    }
 
     public int MoveEndpointByUnit(TextPatternRangeEndpoint endpoint, TextUnit unit, int count)
     {

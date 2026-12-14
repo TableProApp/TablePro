@@ -29,6 +29,7 @@ internal sealed partial class TerminalFindBar : UserControl
     private bool _changed;
     private bool _searching;
     private bool? _step;
+    private bool _boxIsTarget;
 
     public TerminalFindBar(TerminalControl terminal)
     {
@@ -53,13 +54,16 @@ internal sealed partial class TerminalFindBar : UserControl
 
         _box.TextChanged += async (_, _) => await SearchAsync(_box.Text).ConfigureAwait(true);
         _box.KeyDown += OnBoxKeyDown;
+        _box.GotFocus += (_, _) => _boxIsTarget = true;
+        terminal.GotFocus += (_, _) => _boxIsTarget = false;
         KeyDown += OnBarKeyDown;
     }
 
     public bool IsOpen => Visibility == Visibility.Visible;
 
-    // The search box, while it has the keyboard, which Edit's Copy, Paste and Select All reach instead of the program.
-    public TextBox? FocusedBox => IsOpen && _box.FocusState != FocusState.Unfocused ? _box : null;
+    // The search box when it had the keyboard last, which Edit's Copy, Paste and Select All then reach instead of the
+    // program; opening the menu takes the keyboard, so the box's own focus cannot say it.
+    public TextBox? FocusedBox => IsOpen && _boxIsTarget ? _box : null;
 
     // The text kept from the last time searches again, since the core let go of its matches at the close.
     public void Open()
@@ -77,6 +81,7 @@ internal sealed partial class TerminalFindBar : UserControl
     public void Close()
     {
         Visibility = Visibility.Collapsed;
+        _boxIsTarget = false;
         _ = SearchAsync(string.Empty);
         _terminal.FocusTerminal();
     }
@@ -175,9 +180,14 @@ internal sealed partial class TerminalFindBar : UserControl
     {
         try
         {
+            // No match left, as after a clear, says so rather than keeping the last count.
             if (session.SearchStep(older) is { } found)
             {
                 ShowState(found.Total, found.Index);
+            }
+            else
+            {
+                ShowState(0, null);
             }
         }
         catch (Exception exception) when (exception is TableProException or ObjectDisposedException)

@@ -324,10 +324,11 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
 
         ReturnShells();
 
-        // A definition this build cannot read again is left out, which can leave no tab at all.
+        // A definition this build cannot read again is left out, which can leave no tab at all. The index itself, not
+        // Ctrl+number's rule, which reads 9 as the last tab.
         if (Tabs.TabItems.Count > 0)
         {
-            SelectTab(Math.Clamp(selected, 0, Tabs.TabItems.Count - 1) + 1);
+            Tabs.SelectedIndex = Math.Clamp(selected, 0, Tabs.TabItems.Count - 1);
         }
         else
         {

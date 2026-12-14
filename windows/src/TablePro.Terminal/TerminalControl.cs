@@ -432,12 +432,8 @@ public sealed partial class TerminalControl : UserControl, IDisposable
         Rows = frame.RowCount;
         Cursor = frame.CursorInViewport ? (frame.CursorX, frame.CursorY) : null;
         _links = frame.LinkCount > 0 ? frame.Links.ToArray() : [];
-        // A frame numbers its links afresh, so the one under the pointer is found again at its next move.
-        if (_hoverLink != 0)
-        {
-            _hoverLink = 0;
-            ProtectedCursor = null;
-        }
+        // A frame numbers its links afresh, so the one under the pointer is found again in this one before it is drawn.
+        HoverAtPointer();
         _settingScroll = true;
         // Hidden in place, so the cells' width never changes and the program is not resized when history starts.
         var hidden = frame.IsAlternateScreen || frame.ScrollbarTotal <= frame.ScrollbarLength;

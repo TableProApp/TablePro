@@ -28,6 +28,7 @@ public sealed partial class TerminalControl
     private uint _hoverLink;
     private string? _menuLink;
     private Point _lastPointer;
+    private bool _pointerInside;
 
     private void HookPointer()
     {
@@ -35,7 +36,11 @@ public sealed partial class TerminalControl
         PointerMoved += OnPointerMoved;
         PointerReleased += OnPointerReleased;
         PointerCaptureLost += (_, _) => LoseCapture();
-        PointerExited += (_, _) => SetHoverLink(0);
+        PointerExited += (_, _) =>
+        {
+            _pointerInside = false;
+            SetHoverLink(0);
+        };
         PointerWheelChanged += OnPointerWheelChanged;
         ContextRequested += OnContextRequested;
         ContextFlyout = BuildContextMenu();
@@ -107,6 +112,7 @@ public sealed partial class TerminalControl
     {
         var point = e.GetCurrentPoint(_panel);
         _lastPointer = point.Position;
+        _pointerInside = true;
         if (_session is not { } session)
         {
             return;
@@ -387,9 +393,24 @@ public sealed partial class TerminalControl
             return;
         }
 
+        ShowHover(link);
+        Invalidate();
+    }
+
+    // From the frame just fetched, with no redraw of its own: the frame being drawn shows it.
+    private void HoverAtPointer()
+    {
+        var link = _pointerInside && _held is null && _anchor is null ? LinkIdAt(CellAt(_lastPointer)) : 0;
+        if (link != _hoverLink || link != 0)
+        {
+            ShowHover(link);
+        }
+    }
+
+    private void ShowHover(uint link)
+    {
         _hoverLink = link;
         ProtectedCursor = link != 0 && LinkUri(link) is not null ? InputSystemCursor.Create(InputSystemCursorShape.Hand) : null;
-        Invalidate();
     }
 
     private bool InView(Point position) => position.X < _panel.ActualWidth && position.Y < _panel.ActualHeight;
