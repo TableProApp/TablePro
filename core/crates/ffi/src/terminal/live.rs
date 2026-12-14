@@ -13,11 +13,11 @@ use tablepro_session::runtime::Tasks;
 use tablepro_session::{ConnectRequest, RequestTarget, Session as DbSession};
 use tablepro_terminal::{
     CellPoint, CliClient, CliEngine, CliField, CliFlavour, CliGate, CliOpen, CliPrepareError, CliRefusal, CliRoute,
-    CliSource, CliTarget, CliTls, CredentialError, CredentialRoot, Frame, Key, KeyAction, KeyEvent, KeyOptions, Mods,
-    MouseAction, MouseButton, MouseEvent, OptionAsAlt, Rgb, ScrollTarget, SearchDirection, SearchMatch, SearchState,
-    Session, SessionCommand, SessionConfig, SessionDir, SessionError, SessionEvent, SessionView, SurfaceSize, TermSize,
-    TextRange, Theme, Win32Key, check_cli, cli_gate as gate_of, cli_route as route_of, detect_flavour, prepare,
-    sweep_stale, target_from_request,
+    CliSource, CliTarget, CliTls, CredentialError, CredentialRoot, Frame, Key, KeyAction, KeyEvent, KeyOptions,
+    LaunchRefused, Mods, MouseAction, MouseButton, MouseEvent, OptionAsAlt, Rgb, ScrollTarget, SearchDirection,
+    SearchMatch, SearchState, Session, SessionCommand, SessionConfig, SessionDir, SessionError, SessionEvent,
+    SessionView, SurfaceSize, TermSize, TextRange, Theme, Win32Key, check_cli, cli_gate as gate_of,
+    cli_route as route_of, detect_flavour, prepare, sweep_stale, target_from_request,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -279,8 +279,8 @@ struct CliJob {
 }
 
 // Reads the roots and runs the client's --version, so it runs off the caller. A cancel before or during either wins
-// over its outcome. Just before the client starts, a dropped call, a closed session or a Safe Mode level saved meanwhile
-// refuses it, as an import is checked before it writes. A close after that leaves the client running on its own
+// over its outcome. The session asks right before it spawns the client, with the terminal ready, so a dropped call, a
+// closed session or a Safe Mode level saved meanwhile refuses it, as an import is checked before it writes. A close after that leaves the client running on its own
 // connection, as one the user started by hand. A client that started after its call was dropped goes with its Live, the
 // only handle on its session, which closes the program when dropped.
 fn launch_cli(
@@ -352,14 +352,27 @@ fn launch_cli(
     if let Some(roots) = roots {
         config.hold_until_exit(roots.dir);
     }
-    if abandoned.is_cancelled() {
-        return Err(CoreError::Cancelled);
+    let verdict = Arc::new(Mutex::new(None));
+    let recorded = Arc::clone(&verdict);
+    config.guard_launch(move || {
+        let last_word = if abandoned.is_cancelled() {
+            Err(CoreError::Cancelled)
+        } else if session.shutdown_signal().is_cancelled() {
+            Err(session_closed())
+        } else {
+            pass_gate(session.safe_mode(), confirmed)
+        };
+        last_word.map_err(|error| {
+            *recorded.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
+            LaunchRefused
+        })
+    });
+    let started = start(config, listener, tasks);
+    // The guard's own error, with the codes these checks gave before the session asked them.
+    match verdict.lock().unwrap_or_else(PoisonError::into_inner).take() {
+        Some(error) => Err(error),
+        None => started,
     }
-    if session.shutdown_signal().is_cancelled() {
-        return Err(session_closed());
-    }
-    pass_gate(session.safe_mode(), confirmed)?;
-    start(config, listener, tasks)
 }
 
 fn session_closed() -> CoreError {
@@ -864,7 +877,9 @@ fn refusal(refusal: &CliRefusal) -> CoreError {
             detail.field = Some((*field).into());
         }
         CliRefusal::MissingFile { path: file } => path = Some(file.as_path()),
-        CliRefusal::TlsModeUnsupported { client, .. } | CliRefusal::ServerNameUnsupported { client } => {
+        CliRefusal::TlsModeUnsupported { client, .. }
+        | CliRefusal::ServerNameUnsupported { client }
+        | CliRefusal::HostListUnsupported { client } => {
             detail.client = Some((*client).into());
         }
         CliRefusal::RouteUnsupported { .. } | CliRefusal::TrustRootsMissing { .. } => {}

@@ -48,6 +48,13 @@ pub enum SessionCommand {
     },
 }
 
+// What the owner asks right before the program starts, with the terminal and the environment ready; a refusal starts
+// nothing and comes back as SessionError::LaunchRefused.
+pub type LaunchGuard = Box<dyn FnOnce() -> Result<(), LaunchRefused> + Send>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LaunchRefused;
+
 pub struct SessionConfig {
     pub command: SessionCommand,
     pub size: TermSize,
@@ -61,6 +68,7 @@ pub struct SessionConfig {
     pub env_remove: Vec<OsString>,
     pub app_version: String,
     pub(super) held: Vec<SessionDir>,
+    pub(super) guard: Option<LaunchGuard>,
 }
 
 impl SessionConfig {
@@ -76,7 +84,12 @@ impl SessionConfig {
             env_remove: Vec::new(),
             app_version: String::new(),
             held: Vec::new(),
+            guard: None,
         }
+    }
+
+    pub fn guard_launch(&mut self, guard: impl FnOnce() -> Result<(), LaunchRefused> + Send + 'static) {
+        self.guard = Some(Box::new(guard));
     }
 
     // A folder the client reads beside its credentials, such as its copy of the trusted roots: removed with them when

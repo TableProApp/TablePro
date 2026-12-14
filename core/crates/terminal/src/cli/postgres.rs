@@ -96,7 +96,14 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
 
 pub(super) fn check(target: &CliTarget) -> Result<(), CliRefusal> {
     ssl_mode(target.tls.mode)?;
-    host_and_address(target).map(drop)
+    let (host, _) = host_and_address(target)?;
+    // libpq reads a comma in `host` as a list and tries each entry, where the driver dials the one host or folder.
+    if host.contains(',') {
+        return Err(CliRefusal::HostListUnsupported {
+            client: CliClient::Psql,
+        });
+    }
+    Ok(())
 }
 
 // libpq checks the certificate against `host` and dials `hostaddr`, which must be an address, never a name.

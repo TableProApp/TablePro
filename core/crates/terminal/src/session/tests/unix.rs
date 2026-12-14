@@ -186,6 +186,44 @@ fn the_credential_folder_goes_when_the_program_exits() {
     assert!(!folder.exists());
 }
 
+// The owner's last word comes after the terminal and the environment are ready: a refusal there starts nothing, and the
+// credential folder goes with the config.
+#[test]
+fn a_launch_the_owner_refuses_at_the_last_moment_starts_no_program_and_leaves_no_credentials() {
+    let temp = tempfile::tempdir().unwrap();
+    let marker = temp.path().join("started");
+    let root = CredentialRoot::acquire(&temp.path().join("credentials")).unwrap();
+    let dir = root.session_dir().unwrap();
+    let folder = dir.path().to_owned();
+    let script = format!(": > '{}'", marker.display());
+    let mut config = SessionConfig::new(program("/bin/sh", &["-c", &script], Some(dir)), SIZE);
+    let asked = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&asked);
+    config.guard_launch(move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+        Err(LaunchRefused)
+    });
+    let notify: Notify = Arc::new(|| {});
+
+    let refused = Session::spawn(config, notify).err();
+    std::thread::sleep(Duration::from_millis(300));
+
+    assert_eq!(refused, Some(SessionError::LaunchRefused));
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    assert!(!marker.exists());
+    assert!(!folder.exists());
+}
+
+#[test]
+fn a_launch_the_owner_lets_through_starts_the_program() {
+    let mut config = sh("echo tp-started");
+    config.guard_launch(|| Ok(()));
+    let mut probe = Probe::start(config);
+
+    assert!(probe.shows("tp-started"), "{}", probe.screen());
+    assert_eq!(probe.exited(), exited(Some(0), None));
+}
+
 #[test]
 fn a_cli_plan_writes_its_files_and_sets_its_environment() {
     let temp = tempfile::tempdir().unwrap();

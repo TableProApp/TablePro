@@ -17,7 +17,8 @@ pub use cli::{
 pub use credentials::{CredentialError, CredentialRoot, SessionDir, sweep_stale};
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub use session::{
-    Notify, PASTE_LIMIT, Session, SessionCommand, SessionConfig, SessionError, SessionEvent, SessionView, TermSize,
+    LaunchGuard, LaunchRefused, Notify, PASTE_LIMIT, Session, SessionCommand, SessionConfig, SessionError,
+    SessionEvent, SessionView, TermSize,
 };
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub use tablepro_process::pty::PtyExit;

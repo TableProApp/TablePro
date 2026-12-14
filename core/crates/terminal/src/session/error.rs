@@ -27,6 +27,9 @@ pub enum SessionError {
     #[error("the session is closed")]
     Closed,
 
+    #[error("the owner refused the launch just before the program started")]
+    LaunchRefused,
+
     #[error("a paste of {len} bytes is over the {limit} byte limit")]
     PasteTooLarge { len: usize, limit: usize },
 
@@ -51,6 +54,7 @@ impl SessionError {
             Self::ThreadFailed { .. } => "terminal.thread_failed",
             Self::CredentialsFailed(_) => "terminal.credentials_failed",
             Self::Closed => "terminal.closed",
+            Self::LaunchRefused => "terminal.launch_refused",
             Self::PasteTooLarge { .. } => "terminal.paste_too_large",
             Self::InputFull { .. } => "terminal.input_full",
             Self::Paste(refusal) => refusal.code(),

@@ -627,7 +627,14 @@ fn the_target_check_refuses_what_the_plan_refuses_but_a_missing_file() {
         (CliEngine::Redis, CliFlavour::Unidentified),
     ] {
         for mode in modes {
-            for host in ["db.example.com", "10.0.0.5", "/var/run/mysqld/mysqld.sock", ""] {
+            for host in [
+                "db.example.com",
+                "10.0.0.5",
+                "/var/run/mysqld/mysqld.sock",
+                "/tmp/databases,local",
+                "db1.example.com,db2.example.com",
+                "",
+            ] {
                 for server_name in [None, Some(host), Some("other.example.com"), Some("localhost")] {
                     let mut target = target(engine, mode);
                     target.host = host.into();
@@ -1236,6 +1243,33 @@ fn a_direct_request_gives_its_host_port_user_database_and_tls() {
             CliRoute::Direct
         ))
     );
+}
+
+// The core dials `/tmp/databases,local` as one folder, where libpq would read two hosts and try each.
+#[test]
+fn psql_refuses_a_host_with_a_comma_that_libpq_would_read_as_a_list() {
+    let login = password("app");
+    let disabled = TlsConfig::disabled();
+    let renamed = TlsConfig {
+        mode: TlsMode::Require,
+        server_name: Some("db1.example,db2.example".into()),
+        ..TlsConfig::disabled()
+    };
+    let list = CliRefusal::HostListUnsupported {
+        client: CliClient::Psql,
+    };
+    let socket = NetworkEndpoint::new("/tmp/databases,local", 5432).unwrap();
+    let address = NetworkEndpoint::new("10.0.0.5", 5432).unwrap();
+
+    let (folder, _) = target_from_request("postgres", network(&socket, &login, None, &disabled)).unwrap();
+    let (named, _) = target_from_request("postgres", network(&address, &login, None, &renamed)).unwrap();
+    let (mysql, _) = target_from_request("mysql", network(&socket, &login, None, &disabled)).unwrap();
+
+    assert_eq!(folder.host, "/tmp/databases,local");
+    assert_eq!(refusal(&folder, CliFlavour::Unidentified, None), list);
+    assert_eq!(refusal(&named, CliFlavour::Unidentified, None), list);
+    assert_eq!(check_cli(&folder, CliFlavour::Unidentified), Err(list));
+    assert_eq!(check_cli(&mysql, CliFlavour::MySql), Ok(()));
 }
 
 #[test]

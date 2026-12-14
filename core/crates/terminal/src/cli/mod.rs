@@ -231,6 +231,9 @@ pub enum CliRefusal {
 
     #[error("TLS mode {mode:?} checks the certificate and no trusted roots were given")]
     TrustRootsMissing { mode: TlsMode },
+
+    #[error("{client:?} would read the comma in the host as a list of hosts")]
+    HostListUnsupported { client: CliClient },
 }
 
 impl CliRefusal {
@@ -244,6 +247,7 @@ impl CliRefusal {
             Self::TlsModeUnsupported { .. } => "cli.tls_mode_unsupported",
             Self::ServerNameUnsupported { .. } => "cli.server_name_unsupported",
             Self::TrustRootsMissing { .. } => "cli.trust_roots_missing",
+            Self::HostListUnsupported { .. } => "cli.host_list_unsupported",
         }
     }
 }
