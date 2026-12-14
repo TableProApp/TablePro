@@ -107,8 +107,7 @@ fn tls_args(inputs: &Inputs<'_>, flavour: CliFlavour) -> Result<Vec<OsString>, C
     Ok(args)
 }
 
-// Whether a client of this family keeps `mode`, as its plan would; the offer lists one that does first.
-pub fn flavour_keeps_tls_mode(flavour: CliFlavour, mode: TlsMode) -> bool {
+pub(super) fn keeps_tls_mode(flavour: CliFlavour, mode: TlsMode) -> bool {
     mode_flags(flavour, mode).is_some()
 }
 

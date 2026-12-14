@@ -18,6 +18,7 @@ use tablepro_test_support::ConnectionScript;
 
 use super::live;
 use super::*;
+use crate::cancel_token::CancelToken;
 use crate::host_env::ToolFamilyKind;
 use crate::session::DatabaseSession;
 use crate::terminal_abi::*;
@@ -599,8 +600,8 @@ async fn an_offer_lists_only_the_clients_that_keep_the_session_s_tls_mode() {
         server_info: ServerInfo::new("MariaDB", "11.4.5-MariaDB-ubu2404", 11, 4, 5),
         ..ConnectionScript::default()
     };
-    let with_mode = |mode: TlsMode| {
-        let mut request = network("mysql");
+    let with_mode = |driver_id: &str, mode: TlsMode| {
+        let mut request = network(driver_id);
         let RequestTarget::Network { tls, .. } = &mut request.target else {
             panic!("a network request")
         };
@@ -615,10 +616,13 @@ async fn an_offer_lists_only_the_clients_that_keep_the_session_s_tls_mode() {
             .map(|offer| offer.names)
     };
 
-    let maria_prefer = offer(with_mode(TlsMode::Prefer), mariadb());
-    let mysql_prefer = offer(with_mode(TlsMode::Prefer), ConnectionScript::default());
-    let maria_require = offer(with_mode(TlsMode::Require), mariadb());
-    let strict = offer(with_mode(TlsMode::Strict), ConnectionScript::default());
+    let maria_prefer = offer(with_mode("mysql", TlsMode::Prefer), mariadb());
+    let mysql_prefer = offer(with_mode("mysql", TlsMode::Prefer), ConnectionScript::default());
+    let maria_require = offer(with_mode("mysql", TlsMode::Require), mariadb());
+    let strict = offer(with_mode("mysql", TlsMode::Strict), ConnectionScript::default());
+    let redis_verify_ca = offer(with_mode("redis", TlsMode::VerifyCa), ConnectionScript::default());
+    let redis_verify_full = offer(with_mode("redis", TlsMode::VerifyFull), ConnectionScript::default());
+    let psql_strict = offer(with_mode("postgres", TlsMode::Strict), ConnectionScript::default());
 
     assert_eq!(maria_prefer.as_deref(), Some(&["mysql".to_owned()][..]));
     assert_eq!(mysql_prefer.as_deref(), Some(&["mysql".to_owned()][..]));
@@ -627,6 +631,9 @@ async fn an_offer_lists_only_the_clients_that_keep_the_session_s_tls_mode() {
         Some(&["mariadb".to_owned(), "mysql".to_owned()][..])
     );
     assert_eq!(strict, None);
+    assert_eq!(redis_verify_ca.as_deref(), Some(&["redis-cli".to_owned()][..]));
+    assert_eq!(redis_verify_full, None);
+    assert_eq!(psql_strict, None);
 }
 
 #[tokio::test]
@@ -636,7 +643,11 @@ async fn a_read_only_session_refuses_its_client_before_the_keyring_is_read() {
     let (session, credentials) = database(network("postgres"), SafeModeLevel::ReadOnly);
 
     let refused = session
-        .open_cli_terminal(sample_open("/bin/cat", root.to_str().unwrap(), true), listener().0)
+        .open_cli_terminal(
+            sample_open("/bin/cat", root.to_str().unwrap(), true),
+            listener().0,
+            None,
+        )
         .await;
 
     assert_eq!(failure_of(refused).0, "terminal.read_only_connection");
@@ -656,10 +667,10 @@ async fn a_session_that_asks_before_a_write_opens_its_client_only_once_confirmed
     let (wake, wakes) = listener();
 
     let unconfirmed = session
-        .open_cli_terminal(sample_open("/bin/sh", root, false), listener().0)
+        .open_cli_terminal(sample_open("/bin/sh", root, false), listener().0, None)
         .await;
     let opened = session
-        .open_cli_terminal(sample_open("/bin/sh", root, true), wake)
+        .open_cli_terminal(sample_open("/bin/sh", root, true), wake, None)
         .await
         .unwrap();
     let (events, _) = until_exit(&opened, &wakes);
@@ -689,7 +700,11 @@ async fn a_tunnelled_session_s_client_is_refused_before_the_keyring_is_read() {
     let (session, credentials) = database(tunnelled("postgres"), SafeModeLevel::Silent);
 
     let refused = session
-        .open_cli_terminal(sample_open("/bin/cat", root.to_str().unwrap(), false), listener().0)
+        .open_cli_terminal(
+            sample_open("/bin/cat", root.to_str().unwrap(), false),
+            listener().0,
+            None,
+        )
         .await;
 
     assert_eq!(failure_of(refused).0, "cli.route_unsupported");
@@ -705,7 +720,11 @@ async fn a_closed_session_opens_no_client_and_reads_no_secret() {
     session.close().await.unwrap();
 
     let refused = session
-        .open_cli_terminal(sample_open("/bin/cat", root.to_str().unwrap(), false), listener().0)
+        .open_cli_terminal(
+            sample_open("/bin/cat", root.to_str().unwrap(), false),
+            listener().0,
+            None,
+        )
         .await;
 
     assert_eq!(failure_of(refused).0, "ffi.session_closed");
@@ -769,6 +788,7 @@ async fn a_session_closed_while_its_client_launches_never_starts_the_client() {
     let opening = session.open_cli_terminal(
         sample_open(client.tool.to_str().unwrap(), root.to_str().unwrap(), false),
         listener().0,
+        None,
     );
     let closing = async {
         SlowClient::wait_for(&client.probing, "the launch asked for --version").await;
@@ -792,6 +812,7 @@ async fn a_launch_whose_call_the_app_dropped_starts_no_client() {
     let opening = session.open_cli_terminal(
         sample_open(client.tool.to_str().unwrap(), root.to_str().unwrap(), false),
         listener().0,
+        None,
     );
     tokio::select! {
         opened = opening => panic!("the call finished before it was dropped: {}", opened.is_ok()),
@@ -799,6 +820,31 @@ async fn a_launch_whose_call_the_app_dropped_starts_no_client() {
     }
     client.after_the_probe().await;
 
+    assert!(!client.spawned.exists());
+}
+
+// The Windows app cannot drop the Rust future, so it cancels the token it passed.
+#[tokio::test]
+async fn a_launch_whose_cancel_token_the_app_cancelled_starts_no_client_and_returns_cancelled() {
+    let folder = tempfile::tempdir().unwrap();
+    let client = SlowClient::new(folder.path());
+    let root = folder.path().join("credentials");
+    let (session, _) = database(network("mysql"), SafeModeLevel::Silent);
+    let cancel = CancelToken::new();
+
+    let opening = session.open_cli_terminal(
+        sample_open(client.tool.to_str().unwrap(), root.to_str().unwrap(), false),
+        listener().0,
+        Some(cancel.clone()),
+    );
+    let cancelling = async {
+        SlowClient::wait_for(&client.probing, "the launch asked for --version").await;
+        cancel.cancel();
+    };
+    let (opened, ()) = tokio::join!(opening, cancelling);
+    client.after_the_probe().await;
+
+    assert!(matches!(opened, Err(CoreError::Cancelled)), "{:?}", opened.err());
     assert!(!client.spawned.exists());
 }
 
@@ -818,7 +864,11 @@ async fn a_direct_session_s_client_reads_the_stored_secret_from_its_password_fil
     let (wake, wakes) = listener();
 
     let opened = session
-        .open_cli_terminal(sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false), wake)
+        .open_cli_terminal(
+            sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false),
+            wake,
+            None,
+        )
         .await
         .unwrap();
     let (events, _) = until_exit(&opened, &wakes);
@@ -868,7 +918,7 @@ async fn a_caller_s_removal_never_takes_a_variable_the_client_s_plan_sets() {
     open.env_remove = vec!["PGSSLMODE".into()];
     let (wake, wakes) = listener();
 
-    let opened = session.open_cli_terminal(open, wake).await.unwrap();
+    let opened = session.open_cli_terminal(open, wake, None).await.unwrap();
     until_exit(&opened, &wakes);
     let shown = opened.text(TerminalTextRange::Viewport).await.unwrap();
 
@@ -911,7 +961,11 @@ async fn a_client_trusts_what_the_core_trusts_the_platform_s_store_and_the_ca_fi
     let (wake, wakes) = listener();
 
     let opened = session
-        .open_cli_terminal(sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false), wake)
+        .open_cli_terminal(
+            sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false),
+            wake,
+            None,
+        )
         .await
         .unwrap();
     until_exit(&opened, &wakes);
@@ -954,7 +1008,11 @@ async fn a_client_s_copy_of_the_roots_goes_when_the_client_exits() {
     let (wake, wakes) = listener();
 
     let opened = session
-        .open_cli_terminal(sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false), wake)
+        .open_cli_terminal(
+            sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false),
+            wake,
+            None,
+        )
         .await
         .unwrap();
     until_exit(&opened, &wakes);
@@ -990,7 +1048,11 @@ async fn a_session_that_requires_channel_binding_has_its_client_require_it_too()
     let (wake, wakes) = listener();
 
     let opened = session
-        .open_cli_terminal(sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false), wake)
+        .open_cli_terminal(
+            sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false),
+            wake,
+            None,
+        )
         .await
         .unwrap();
     until_exit(&opened, &wakes);

@@ -19,7 +19,6 @@ mod prepare;
 mod probe;
 mod redis;
 
-pub use mysql::flavour_keeps_tls_mode;
 pub use prepare::{CliLaunch, CliOpen, CliPrepareError, CliSource, prepare, target_from_request};
 pub use probe::{classify_flavour, detect_flavour};
 
@@ -254,6 +253,19 @@ pub fn cli_gate(level: SafeModeLevel) -> CliGate {
             asks_for_proof: level.asks_for_proof(),
         },
         WriteGate::Refuse => CliGate::Refuse,
+    }
+}
+
+// Whether this client's plan keeps `mode`, as plan_cli would; an offer lists only a client that does.
+pub fn client_keeps_tls_mode(client: CliClient, mode: TlsMode) -> bool {
+    match client {
+        CliClient::Psql => postgres::keeps_tls_mode(mode),
+        CliClient::MySql => mysql::keeps_tls_mode(CliFlavour::MySql, mode),
+        CliClient::MariaDb => mysql::keeps_tls_mode(CliFlavour::MariaDb, mode),
+        CliClient::MySqlUnidentified => mysql::keeps_tls_mode(CliFlavour::Unidentified, mode),
+        CliClient::RedisCli => redis::keeps_tls_mode(mode),
+        // A file has no TLS to keep.
+        CliClient::Sqlite3 => true,
     }
 }
 

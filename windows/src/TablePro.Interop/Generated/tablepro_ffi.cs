@@ -7378,7 +7378,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_tablepro_ffi_fn_method_databasesession_open_cli_terminal(ulong @ptr,RustBuffer @open,ulong @listener
+     ulong uniffi_tablepro_ffi_fn_method_databasesession_open_cli_terminal(ulong @ptr,RustBuffer @open,ulong @listener,RustBuffer @cancel
     );
 
     #if NET8_0_OR_GREATER
@@ -20433,8 +20433,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_open_cli_terminal();
-            if (checksum != 11358) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_open_cli_terminal` checksum `11358`, library returned `{checksum}`");
+            if (checksum != 59697) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_open_cli_terminal` checksum `59697`, library returned `{checksum}`");
             }
         }
         {
@@ -26021,7 +26021,7 @@ internal interface IDatabaseSession {
     Task<SqlImportReportRecord> ImportSqlFile(string @path, SqlImportOptionsArg @options, string? @database, bool @confirmed, SqlImportProgress? @progress, CancelToken? @cancel);
     SqlTransferInfo SqlTransfer();
     /// <exception cref="CoreException"></exception>
-    Task<TerminalSession> OpenCliTerminal(TerminalCliOpen @open, TerminalListener @listener);
+    Task<TerminalSession> OpenCliTerminal(TerminalCliOpen @open, TerminalListener @listener, CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
     TerminalCliOffer? TerminalClient();
 }
@@ -26942,11 +26942,11 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
     
     
     /// <exception cref="CoreException"></exception>
-    public async Task<TerminalSession> OpenCliTerminal(TerminalCliOpen @open, TerminalListener @listener) {
+    public async Task<TerminalSession> OpenCliTerminal(TerminalCliOpen @open, TerminalListener @listener, CancelToken? @cancel) {
     return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
-            return _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_open_cli_terminal(thisPtr, FfiConverterTypeTerminalCliOpen.INSTANCE.Lower(@open), FfiConverterTypeTerminalListener.INSTANCE.Lower(@listener));
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_open_cli_terminal(thisPtr, FfiConverterTypeTerminalCliOpen.INSTANCE.Lower(@open), FfiConverterTypeTerminalListener.INSTANCE.Lower(@listener), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_u64(future, continuation, data),

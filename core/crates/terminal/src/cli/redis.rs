@@ -53,20 +53,29 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     })
 }
 
+pub(super) fn keeps_tls_mode(mode: TlsMode) -> bool {
+    mode_flags(mode).is_some()
+}
+
 // Released redis-cli (8.6 and before) checks the chain and never the name, so it keeps Verify CA and not Verify Full.
+fn mode_flags(mode: TlsMode) -> Option<Vec<OsString>> {
+    match mode {
+        TlsMode::Disable => Some(Vec::new()),
+        TlsMode::Require => Some(vec!["--tls".into(), "--insecure".into()]),
+        TlsMode::VerifyCa => Some(vec!["--tls".into()]),
+        TlsMode::Prefer | TlsMode::VerifyFull | TlsMode::Strict => None,
+    }
+}
+
 fn tls_args(inputs: &Inputs<'_>) -> Result<Vec<OsString>, CliRefusal> {
     let mode = inputs.target.tls.mode;
-    let mut args: Vec<OsString> = match mode {
-        TlsMode::Disable => return Ok(Vec::new()),
-        TlsMode::Require => vec!["--tls".into(), "--insecure".into()],
-        TlsMode::VerifyCa => vec!["--tls".into()],
-        TlsMode::Prefer | TlsMode::VerifyFull | TlsMode::Strict => {
-            return Err(CliRefusal::TlsModeUnsupported {
-                client: CliClient::RedisCli,
-                mode,
-            });
-        }
-    };
+    let mut args = mode_flags(mode).ok_or(CliRefusal::TlsModeUnsupported {
+        client: CliClient::RedisCli,
+        mode,
+    })?;
+    if mode == TlsMode::Disable {
+        return Ok(args);
+    }
     if let Some(roots) = inputs.trust_roots()? {
         args.push("--cacert".into());
         args.push(roots.into());

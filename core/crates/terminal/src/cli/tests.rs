@@ -604,6 +604,39 @@ fn a_mode_a_mysql_family_client_cannot_keep_is_refused() {
 }
 
 #[test]
+fn a_client_keeps_a_tls_mode_exactly_when_its_plan_does() {
+    let roots = absolute("roots.pem");
+    let modes = [
+        TlsMode::Disable,
+        TlsMode::Prefer,
+        TlsMode::Require,
+        TlsMode::VerifyCa,
+        TlsMode::VerifyFull,
+        TlsMode::Strict,
+    ];
+    for (engine, flavour, client) in [
+        (CliEngine::Postgres, CliFlavour::Unidentified, CliClient::Psql),
+        (CliEngine::MySql, CliFlavour::MySql, CliClient::MySql),
+        (CliEngine::MySql, CliFlavour::MariaDb, CliClient::MariaDb),
+        (CliEngine::MySql, CliFlavour::Unidentified, CliClient::MySqlUnidentified),
+        (CliEngine::Redis, CliFlavour::Unidentified, CliClient::RedisCli),
+    ] {
+        for mode in modes {
+            let planned = plan_cli(
+                &target(engine, mode),
+                Some(PASSWORD),
+                &tool(flavour),
+                Some(&roots),
+                &session_dir(),
+            );
+            let refused = matches!(planned, Err(CliRefusal::TlsModeUnsupported { .. }));
+
+            assert_eq!(client_keeps_tls_mode(client, mode), !refused, "{client:?} {mode:?}");
+        }
+    }
+}
+
+#[test]
 fn a_mysql_family_client_refuses_an_override_name_and_missing_roots() {
     let mut connection = target(CliEngine::MySql, TlsMode::Require);
     connection.tls.server_name = Some("db.internal".into());

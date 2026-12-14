@@ -101,6 +101,10 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     })
 }
 
+pub(super) fn keeps_tls_mode(mode: TlsMode) -> bool {
+    ssl_mode(mode).is_ok()
+}
+
 fn ssl_mode(mode: TlsMode) -> Result<&'static str, CliRefusal> {
     match mode {
         TlsMode::Disable => Ok("disable"),

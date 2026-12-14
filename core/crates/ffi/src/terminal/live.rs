@@ -16,7 +16,7 @@ use tablepro_terminal::{
     CliSource, CliTarget, CliTls, CredentialError, CredentialRoot, Frame, Key, KeyAction, KeyEvent, KeyOptions, Mods,
     MouseAction, MouseButton, MouseEvent, OptionAsAlt, Rgb, ScrollTarget, SearchDirection, SearchMatch, SearchState,
     Session, SessionCommand, SessionConfig, SessionDir, SessionError, SessionEvent, SessionView, SurfaceSize, TermSize,
-    TextRange, Theme, Win32Key, cli_gate as gate_of, cli_route as route_of, detect_flavour, flavour_keeps_tls_mode,
+    TextRange, Theme, Win32Key, cli_gate as gate_of, cli_route as route_of, client_keeps_tls_mode, detect_flavour,
     prepare, sweep_stale, target_from_request,
 };
 use tokio_util::sync::CancellationToken;
@@ -340,19 +340,25 @@ fn client_engine(session: &DbSession) -> Option<CliEngine> {
 // folder, so a refusing one listed at all could win. A `mysql` binary is taken for MySQL's until its --version says
 // otherwise, and prepare refuses it then.
 fn client_names(engine: CliEngine, mode: TlsMode) -> (Vec<&'static str>, ToolFamilyKind) {
-    let mut names = match engine {
-        CliEngine::Postgres => return (vec!["psql"], ToolFamilyKind::Postgres),
-        CliEngine::Sqlite => return (vec!["sqlite3"], ToolFamilyKind::Sqlite),
-        CliEngine::Redis => return (vec!["redis-cli"], ToolFamilyKind::Other),
-        CliEngine::MySql => vec!["mysql", "mariadb"],
-        CliEngine::MariaDb => vec!["mariadb", "mysql"],
+    let (clients, family): (&[(&'static str, CliClient)], _) = match engine {
+        CliEngine::Postgres => (&[("psql", CliClient::Psql)], ToolFamilyKind::Postgres),
+        CliEngine::MySql => (
+            &[("mysql", CliClient::MySql), ("mariadb", CliClient::MariaDb)],
+            ToolFamilyKind::MySql,
+        ),
+        CliEngine::MariaDb => (
+            &[("mariadb", CliClient::MariaDb), ("mysql", CliClient::MySql)],
+            ToolFamilyKind::MySql,
+        ),
+        CliEngine::Sqlite => (&[("sqlite3", CliClient::Sqlite3)], ToolFamilyKind::Sqlite),
+        CliEngine::Redis => (&[("redis-cli", CliClient::RedisCli)], ToolFamilyKind::Other),
     };
-    let flavour = |name: &str| match name {
-        "mariadb" => CliFlavour::MariaDb,
-        _ => CliFlavour::MySql,
-    };
-    names.retain(|name| flavour_keeps_tls_mode(flavour(name), mode));
-    (names, ToolFamilyKind::MySql)
+    let names = clients
+        .iter()
+        .filter(|(_, client)| client_keeps_tls_mode(*client, mode))
+        .map(|(name, _)| *name)
+        .collect();
+    (names, family)
 }
 
 fn session_route(session: &DbSession) -> CliRoute {

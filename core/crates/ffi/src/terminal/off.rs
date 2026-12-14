@@ -260,7 +260,7 @@ mod tests {
         assert_eq!(
             code(
                 session
-                    .open_cli_terminal(sample_open("/usr/bin/psql", "/tmp", true), Box::new(Silent))
+                    .open_cli_terminal(sample_open("/usr/bin/psql", "/tmp", true), Box::new(Silent), None)
                     .await
             ),
             "terminal.unavailable"

@@ -10,6 +10,7 @@ use super::{
     TerminalCliEngine, TerminalCliGate, TerminalCliRoute, TerminalEnvVar, TerminalListener, TerminalOptionAsAlt,
     TerminalSession, TerminalSize, TerminalTheme, engine,
 };
+use crate::cancel_token::{CancelToken, token};
 use crate::error::CoreError;
 use crate::host_env::ToolFamilyKind;
 use crate::runtime::on_runtime;
@@ -56,13 +57,15 @@ impl DatabaseSession {
     // Refused at Read-Only, and at Confirm unless `confirmed`. The client gets the secret the keyring holds for the
     // connection, as a reconnect reads it, else the one in use. With neither the session logged in without one, so the
     // client gets none and no flag that would make it ask.
+    // `cancel` stops a launch before its client starts, as a dropped call does; UniFFI cannot cancel the call itself.
     pub async fn open_cli_terminal(
         &self,
         open: TerminalCliOpen,
         listener: Box<dyn TerminalListener>,
+        cancel: Option<Arc<CancelToken>>,
     ) -> Result<Arc<TerminalSession>, CoreError> {
         let session = self.session().clone();
-        until_dropped(self.tasks(), move |abandoned| async move {
+        until_dropped(self.tasks(), token(cancel), move |abandoned| async move {
             let live = engine::open_cli(session, open, listener, abandoned).await?;
             Ok(Arc::new(TerminalSession { live }))
         })
@@ -73,13 +76,14 @@ impl DatabaseSession {
 // The token goes off the moment this future drops, as when the app drops the call. A guard inside the task on_runtime
 // spawns would go only once the runtime came to drop it, which a busy runtime can leave until the launch passed its
 // check.
-async fn until_dropped<T, F, Fut>(tasks: &Tasks, work: F) -> Result<T, CoreError>
+async fn until_dropped<T, F, Fut>(tasks: &Tasks, cancel: CancellationToken, work: F) -> Result<T, CoreError>
 where
     T: Send + 'static,
     F: FnOnce(CancellationToken) -> Fut,
     Fut: Future<Output = Result<T, CoreError>> + Send + 'static,
 {
-    let abandoned = CancellationToken::new();
+    // A child, so the app's cancel reaches it and this call's own drop leaves the app's token alone.
+    let abandoned = cancel.child_token();
     let _abandon_on_drop = abandoned.clone().drop_guard();
     on_runtime(tasks, work(abandoned)).await
 }
@@ -101,7 +105,7 @@ mod tests {
         let seen = Arc::new(Mutex::new(None));
         let kept = Arc::clone(&seen);
         {
-            let mut call = pin!(until_dropped(&tasks, move |abandoned| {
+            let mut call = pin!(until_dropped(&tasks, CancellationToken::new(), move |abandoned| {
                 *kept.lock().unwrap() = Some(abandoned);
                 std::future::pending::<Result<(), CoreError>>()
             }));
