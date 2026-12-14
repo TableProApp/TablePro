@@ -227,6 +227,8 @@ async fn reconnect(ctx: &MonitorContext, user_asked: bool) -> Option<ReconnectRe
     }
     let parts = pending.into_parts();
     let reachability = ReachabilityTarget::for_established(&parts.request, &parts.established);
+    // Before the new generation goes out, so whoever it wakes reads the request it was made with.
+    *lock(&ctx.latest_request) = parts.request.for_reconnect();
     let (generation, retired) = ctx.link.replace(parts.established);
     if let Some(retired) = retired {
         let close_timeout = ctx.close_timeout;
@@ -241,7 +243,6 @@ async fn reconnect(ctx: &MonitorContext, user_asked: bool) -> Option<ReconnectRe
         return None;
     }
     *lock(&ctx.reachability) = reachability;
-    *lock(&ctx.latest_request) = parts.request.for_reconnect();
     *lock(&ctx.last_rejection) = None;
     ctx.catalog.commit(parts.schemas, parts.objects);
     if !remember.is_empty() {

@@ -19,6 +19,7 @@ use tablepro_terminal::{
     TextRange, Theme, Win32Key, cli_gate as gate_of, cli_route as route_of, detect_flavour, flavour_keeps_tls_mode,
     prepare, sweep_stale, target_from_request,
 };
+use tokio_util::sync::CancellationToken;
 
 use super::{
     TerminalCellPoint, TerminalCliClient, TerminalCliEngine, TerminalCliField, TerminalCliFlavour, TerminalCliGate,
@@ -212,12 +213,17 @@ pub(crate) async fn open_cli(
     let secret = request_secret(&request);
     drop(request);
     let tasks = crate::runtime::tasks()?;
+    // Cancelled when this future drops, as when the app drops the call: the launch off the caller runs on, and starts
+    // no client nobody would take.
+    let abandoned = CancellationToken::new();
+    let _abandon_on_drop = abandoned.clone().drop_guard();
     let job = CliJob {
         session,
         open,
         target,
         route,
         secret,
+        abandoned,
     };
     off_the_caller(move || launch_cli(job, listener, tasks)).await
 }
@@ -242,11 +248,13 @@ struct CliJob {
     target: CliTarget,
     route: CliRoute,
     secret: Option<SecretString>,
+    abandoned: CancellationToken,
 }
 
-// Runs the client's --version, so it runs off the caller. Just before the client starts, a closed session or a Safe
-// Mode level saved meanwhile refuses it, as an import is checked before it writes. A close after that leaves the client
-// running on its own connection, as one the user started by hand.
+// Runs the client's --version, so it runs off the caller. Just before the client starts, a dropped call, a closed
+// session or a Safe Mode level saved meanwhile refuses it, as an import is checked before it writes. A close after that
+// leaves the client running on its own connection, as one the user started by hand. A client that started after its
+// call was dropped goes with its Live, the only handle on its session, which closes the program when dropped.
 fn launch_cli(job: CliJob, listener: Box<dyn TerminalListener>, tasks: Tasks) -> Result<Live, CoreError> {
     let CliJob {
         session,
@@ -254,6 +262,7 @@ fn launch_cli(job: CliJob, listener: Box<dyn TerminalListener>, tasks: Tasks) ->
         mut target,
         route,
         secret,
+        abandoned,
     } = job;
     let TerminalCliOpen {
         size,
@@ -298,6 +307,9 @@ fn launch_cli(job: CliJob, listener: Box<dyn TerminalListener>, tasks: Tasks) ->
         .map_err(session_error)?;
     if let Some(roots) = roots {
         config.hold_until_exit(roots.dir);
+    }
+    if abandoned.is_cancelled() {
+        return Err(CoreError::Cancelled);
     }
     if session.shutdown_signal().is_cancelled() {
         return Err(session_closed());
@@ -1179,6 +1191,16 @@ mod tests {
     // sh stands in for sqlite3, on a file that only sleeps.
     #[cfg(unix)]
     fn launch(folder: &Path, session: &Arc<DbSession>, confirmed: bool) -> Result<Live, CoreError> {
+        launch_unless(folder, session, confirmed, CancellationToken::new())
+    }
+
+    #[cfg(unix)]
+    fn launch_unless(
+        folder: &Path,
+        session: &Arc<DbSession>,
+        confirmed: bool,
+        abandoned: CancellationToken,
+    ) -> Result<Live, CoreError> {
         let path = folder.join("tp.sqlite");
         std::fs::write(&path, "sleep 0.2\n").unwrap();
         let job = CliJob {
@@ -1195,6 +1217,7 @@ mod tests {
             },
             route: CliRoute::Direct,
             secret: None,
+            abandoned,
         };
         launch_cli(job, Box::new(Calls(Box::new(|| {}))), crate::runtime::tasks().unwrap())
     }
@@ -1217,6 +1240,19 @@ mod tests {
         assert_eq!(code(refused).as_deref(), Some("ffi.session_closed"));
         assert!(opened.pid() > 0);
         opened.close();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_launch_whose_call_was_dropped_starts_no_client() {
+        let folder = tempfile::tempdir().unwrap();
+        let session = database(false);
+        let dropped = CancellationToken::new();
+        dropped.cancel();
+
+        let refused = launch_unless(folder.path(), &session, false, dropped);
+
+        assert_eq!(code(refused).as_deref(), Some("cancelled"));
     }
 
     // The level the session has when the client starts decides, as a level saved while an import waits does.

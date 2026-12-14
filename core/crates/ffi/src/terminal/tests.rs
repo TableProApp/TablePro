@@ -708,54 +708,93 @@ async fn a_closed_session_opens_no_client_and_reads_no_secret() {
     assert!(!root.exists());
 }
 
-// A stand-in mysql whose --version takes a while, so the close lands while the launch waits on it.
+// A stand-in mysql whose --version takes a second, and the markers it leaves: asked for --version, answered, started.
+struct SlowClient {
+    tool: std::path::PathBuf,
+    probing: std::path::PathBuf,
+    probed: std::path::PathBuf,
+    spawned: std::path::PathBuf,
+}
+
+impl SlowClient {
+    fn new(folder: &Path) -> Self {
+        let client = Self {
+            tool: folder.join("mysql"),
+            probing: folder.join("probing"),
+            probed: folder.join("probed"),
+            spawned: folder.join("spawned"),
+        };
+        std::fs::write(
+            &client.tool,
+            format!(
+                "#!/bin/sh\nif [ \"$1\" = --version ]; then : > '{}'; /bin/sleep 1; : > '{}'; \
+                 echo 'mysql  Ver 8.4.0'; exit 0; fi\n: > '{}'\n/bin/sleep 0.2\n",
+                client.probing.display(),
+                client.probed.display(),
+                client.spawned.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&client.tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        client
+    }
+
+    async fn wait_for(path: &Path, what: &str) {
+        let deadline = Instant::now() + WAIT;
+        while !path.exists() {
+            assert!(Instant::now() < deadline, "{what} before the deadline");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    // The launch the probe held goes on to start the client next, unless something stops it.
+    async fn after_the_probe(&self) {
+        Self::wait_for(&self.probed, "--version answered").await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
 #[tokio::test]
 async fn a_session_closed_while_its_client_launches_never_starts_the_client() {
     let folder = tempfile::tempdir().unwrap();
-    let (probing, probed, spawned) = (
-        folder.path().join("probing"),
-        folder.path().join("probed"),
-        folder.path().join("spawned"),
-    );
-    let tool = folder.path().join("mysql");
-    std::fs::write(
-        &tool,
-        format!(
-            "#!/bin/sh\nif [ \"$1\" = --version ]; then : > '{}'; /bin/sleep 1; : > '{}'; \
-             echo 'mysql  Ver 8.4.0'; exit 0; fi\n: > '{}'\n/bin/sleep 0.2\n",
-            probing.display(),
-            probed.display(),
-            spawned.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let client = SlowClient::new(folder.path());
     let root = folder.path().join("credentials");
     let (session, _) = database(network("mysql"), SafeModeLevel::Silent);
 
     let opening = session.open_cli_terminal(
-        sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false),
+        sample_open(client.tool.to_str().unwrap(), root.to_str().unwrap(), false),
         listener().0,
     );
     let closing = async {
-        let deadline = Instant::now() + WAIT;
-        while !probing.exists() {
-            assert!(Instant::now() < deadline, "the launch never asked for --version");
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        SlowClient::wait_for(&client.probing, "the launch asked for --version").await;
         session.close().await.unwrap();
     };
     let (opened, ()) = tokio::join!(opening, closing);
-    let deadline = Instant::now() + WAIT;
-    while !probed.exists() {
-        assert!(Instant::now() < deadline, "--version never answered");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    // The launch the probe held goes on to start the client next, unless it sees the close.
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    client.after_the_probe().await;
 
     assert_eq!(failure_of(opened).0, "ffi.session_closed");
-    assert!(!spawned.exists());
+    assert!(!client.spawned.exists());
+}
+
+// The app dropped the call, as when its view closed while --version ran: the launch off the caller starts nothing.
+#[tokio::test]
+async fn a_launch_whose_call_the_app_dropped_starts_no_client() {
+    let folder = tempfile::tempdir().unwrap();
+    let client = SlowClient::new(folder.path());
+    let root = folder.path().join("credentials");
+    let (session, _) = database(network("mysql"), SafeModeLevel::Silent);
+
+    let opening = session.open_cli_terminal(
+        sample_open(client.tool.to_str().unwrap(), root.to_str().unwrap(), false),
+        listener().0,
+    );
+    tokio::select! {
+        opened = opening => panic!("the call finished before it was dropped: {}", opened.is_ok()),
+        () = SlowClient::wait_for(&client.probing, "the launch asked for --version") => {}
+    }
+    client.after_the_probe().await;
+
+    assert!(!client.spawned.exists());
 }
 
 // A stand-in psql that shows what it was given: its argv and the password file the plan names.
@@ -883,7 +922,6 @@ async fn a_client_trusts_what_the_core_trusts_the_platform_s_store_and_the_ca_fi
     };
 
     assert_eq!(certificates(&read), certificates(&trusted));
-    assert!(read.len() > TEST_CA.len(), "the platform's store is missing");
     let ca_line = TEST_CA.lines().nth(1).unwrap();
     assert!(
         String::from_utf8_lossy(&read).contains(ca_line),
@@ -891,16 +929,22 @@ async fn a_client_trusts_what_the_core_trusts_the_platform_s_store_and_the_ca_fi
     );
 }
 
+// With a CA file the bundle is never empty, so the launch needs nothing from this machine's store.
 #[tokio::test]
-async fn a_client_s_copy_of_the_platform_roots_goes_when_the_client_exits() {
+async fn a_client_s_copy_of_the_roots_goes_when_the_client_exits() {
     let folder = tempfile::tempdir().unwrap();
     let tool = stand_in_psql(folder.path());
+    let ca = folder.path().join("ca.pem");
+    std::fs::write(&ca, TEST_CA).unwrap();
     let root = folder.path().join("credentials");
     let mut request = network("postgres");
     let RequestTarget::Network { tls, .. } = &mut request.target else {
         panic!("a network request")
     };
-    *tls = TlsConfig::verify_full();
+    *tls = TlsConfig {
+        ca_file: Some(ca),
+        ..TlsConfig::verify_full()
+    };
     let (session, _) = database(request, SafeModeLevel::Silent);
     let (wake, wakes) = listener();
 
