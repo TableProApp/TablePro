@@ -127,48 +127,20 @@ fn draw_box(pen: &Pen<'_>, glyph: BoxGlyph, cell: Cell, metrics: CellMetrics) {
     let px = |logical: f64| (logical * pen.scale).round();
     let (x0, width, height) = (px(cell.left), px(cell.width), px(cell.height));
     let light = px(metrics.line).max(1.0);
-    let extent = |weight: u8| match weight {
-        0 => 0.0,
-        2 => light * 2.0,
-        3 => light * 3.0,
-        _ => light,
-    };
-    // Where a stroke of `weight` lies across an axis `length` pixels long, as [from, to) bars, two for a double.
-    let bars = |weight: u8, length: f64| -> Vec<(f64, f64)> {
-        let start = ((length - extent(weight)) / 2.0).floor();
-        match weight {
-            0 => Vec::new(),
-            3 => vec![(start, start + light), (start + light * 2.0, start + light * 3.0)],
-            _ => vec![(start, start + extent(weight))],
-        }
-    };
-    // The band two crossing arms cover, which each arm reaches across, so a corner closes.
-    let band = |first: u8, second: u8, length: f64| {
-        let thick = extent(first).max(extent(second)).max(light);
-        let start = ((length - thick) / 2.0).floor();
+    // Where a light or heavy stroke lies across an axis `length` pixels long, as [from, to).
+    let bar = |weight: u8, length: f64| {
+        let thick = if weight == 2 { light * 2.0 } else { light };
+        let start = ((length - thick) / 2.0).floor().max(0.0);
         (start, start + thick)
     };
     // The middle of a light stroke, for the strokes drawn as paths.
     let (center_x, center_y) = (
-        (x0 + ((width - light) / 2.0).floor() + light / 2.0) / pen.scale,
-        (((height - light) / 2.0).floor() + light / 2.0) / pen.scale,
+        (x0 + bar(1, width).0 + light / 2.0) / pen.scale,
+        (bar(1, height).0 + light / 2.0) / pen.scale,
     );
     match glyph {
         BoxGlyph::Lines { up, right, down, left } => {
-            let (across_from, across_to) = band(left, right, height);
-            let (along_from, along_to) = band(up, down, width);
-            for (from, to) in bars(up, width) {
-                pen.fill_px(x0 + from, 0.0, x0 + to, across_to);
-            }
-            for (from, to) in bars(down, width) {
-                pen.fill_px(x0 + from, across_from, x0 + to, height);
-            }
-            for (from, to) in bars(right, height) {
-                pen.fill_px(x0 + along_from, from, x0 + width, to);
-            }
-            for (from, to) in bars(left, height) {
-                pen.fill_px(x0, from, x0 + along_to, to);
-            }
+            draw_lines(pen, Arms { up, right, down, left }, (x0, width, height), light)
         }
         BoxGlyph::Dash {
             vertical,
@@ -183,13 +155,11 @@ fn draw_box(pen: &Pen<'_>, glyph: BoxGlyph, cell: Cell, metrics: CellMetrics) {
                 let from = (f64::from(index) * segment + gap / 2.0).floor();
                 let to = (f64::from(index + 1) * segment - gap / 2.0).floor().max(from + 1.0);
                 if vertical {
-                    for (left, right) in bars(weight, width) {
-                        pen.fill_px(x0 + left, from, x0 + right, to);
-                    }
+                    let (left, right) = bar(weight, width);
+                    pen.fill_px(x0 + left, from, x0 + right, to);
                 } else {
-                    for (top, bottom) in bars(weight, height) {
-                        pen.fill_px(x0 + from, top, x0 + to, bottom);
-                    }
+                    let (top, bottom) = bar(weight, height);
+                    pen.fill_px(x0 + from, top, x0 + to, bottom);
                 }
             }
         }
@@ -229,6 +199,110 @@ fn draw_box(pen: &Pen<'_>, glyph: BoxGlyph, cell: Cell, metrics: CellMetrics) {
             }
             pen.stroke(&path, light / pen.scale);
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Arms {
+    up: u8,
+    right: u8,
+    down: u8,
+    left: u8,
+}
+
+const NONE: u8 = 0;
+const HEAVY: u8 = 2;
+const DOUBLE: u8 = 3;
+
+// How far each arm reaches into the middle, after libghostty-vt's box.zig, so a double corner leaves the gap between
+// its two strokes and a heavy crossing covers a light one. `cell` is its left, width and height in device pixels.
+fn draw_lines(pen: &Pen<'_>, arms: Arms, cell: (f64, f64, f64), light: f64) {
+    let Arms { up, right, down, left } = arms;
+    let (x0, width, height) = cell;
+    let heavy = light * 2.0;
+    let h_light_top = ((height - light) / 2.0).floor().max(0.0);
+    let h_light_bottom = h_light_top + light;
+    let h_heavy_top = ((height - heavy) / 2.0).floor().max(0.0);
+    let h_heavy_bottom = h_heavy_top + heavy;
+    let h_double_top = (h_light_top - light).max(0.0);
+    let h_double_bottom = h_light_bottom + light;
+    let v_light_left = ((width - light) / 2.0).floor().max(0.0);
+    let v_light_right = v_light_left + light;
+    let v_heavy_left = ((width - heavy) / 2.0).floor().max(0.0);
+    let v_heavy_right = v_heavy_left + heavy;
+    let v_double_left = (v_light_left - light).max(0.0);
+    let v_double_right = v_light_right + light;
+    let pick = |heavy_side: bool, unequal: bool, double: bool, none: bool| -> u8 {
+        match (heavy_side, unequal, double, none) {
+            (true, _, _, _) => 0,
+            (false, true, true, _) => 1,
+            (false, true, false, _) => 2,
+            (false, false, _, true) => 2,
+            (false, false, _, false) => 3,
+        }
+    };
+    let across = |first: u8, second: u8, along: (u8, u8)| {
+        pick(
+            first == HEAVY || second == HEAVY,
+            first != second || along.0 == along.1,
+            first == DOUBLE || second == DOUBLE,
+            first == NONE && second == NONE,
+        )
+    };
+    let up_bottom =
+        [h_heavy_bottom, h_double_bottom, h_light_bottom, h_light_top][usize::from(across(left, right, (down, up)))];
+    let down_top =
+        [h_heavy_top, h_double_top, h_light_top, h_light_bottom][usize::from(across(left, right, (up, down)))];
+    let left_right =
+        [v_heavy_right, v_double_right, v_light_right, v_light_left][usize::from(across(up, down, (left, right)))];
+    let right_left =
+        [v_heavy_left, v_double_left, v_light_left, v_light_right][usize::from(across(up, down, (right, left)))];
+    let fill = |left_edge: f64, top: f64, right_edge: f64, bottom: f64| {
+        pen.fill_px(x0 + left_edge, top, x0 + right_edge, bottom);
+    };
+    match up {
+        NONE => {}
+        HEAVY => fill(v_heavy_left, 0.0, v_heavy_right, up_bottom),
+        DOUBLE => {
+            let left_bottom = if left == DOUBLE { h_light_top } else { up_bottom };
+            let right_bottom = if right == DOUBLE { h_light_top } else { up_bottom };
+            fill(v_double_left, 0.0, v_light_left, left_bottom);
+            fill(v_light_right, 0.0, v_double_right, right_bottom);
+        }
+        _ => fill(v_light_left, 0.0, v_light_right, up_bottom),
+    }
+    match right {
+        NONE => {}
+        HEAVY => fill(right_left, h_heavy_top, width, h_heavy_bottom),
+        DOUBLE => {
+            let top_left = if up == DOUBLE { v_light_right } else { right_left };
+            let bottom_left = if down == DOUBLE { v_light_right } else { right_left };
+            fill(top_left, h_double_top, width, h_light_top);
+            fill(bottom_left, h_light_bottom, width, h_double_bottom);
+        }
+        _ => fill(right_left, h_light_top, width, h_light_bottom),
+    }
+    match down {
+        NONE => {}
+        HEAVY => fill(v_heavy_left, down_top, v_heavy_right, height),
+        DOUBLE => {
+            let left_top = if left == DOUBLE { h_light_bottom } else { down_top };
+            let right_top = if right == DOUBLE { h_light_bottom } else { down_top };
+            fill(v_double_left, left_top, v_light_left, height);
+            fill(v_light_right, right_top, v_double_right, height);
+        }
+        _ => fill(v_light_left, down_top, v_light_right, height),
+    }
+    match left {
+        NONE => {}
+        HEAVY => fill(0.0, h_heavy_top, left_right, h_heavy_bottom),
+        DOUBLE => {
+            let top_right = if up == DOUBLE { v_light_left } else { left_right };
+            let bottom_right = if down == DOUBLE { v_light_left } else { left_right };
+            fill(0.0, h_double_top, top_right, h_light_top);
+            fill(0.0, h_light_bottom, bottom_right, h_double_bottom);
+        }
+        _ => fill(0.0, h_light_top, left_right, h_light_bottom),
     }
 }
 
@@ -391,6 +465,48 @@ mod tests {
                 assert_eq!(across.width(), metrics.width as f32, "─ fills its cell at {scale}");
             }
         }
+    }
+
+    fn rects(scalar: u32, cell: Cell) -> Vec<graphene::Rect> {
+        let snapshot = gtk::Snapshot::new();
+        draw(
+            &snapshot,
+            scalar,
+            cell,
+            gdk::RGBA::BLACK,
+            CellMetrics::snapped(8.0, 16.0, 12.0, 1.0),
+        );
+        let node = snapshot.to_node().expect("a drawn glyph");
+        match node.downcast_ref::<gsk::ContainerNode>() {
+            Some(container) => (0..container.n_children())
+                .map(|at| container.child(at).bounds())
+                .collect(),
+            None => vec![node.bounds()],
+        }
+    }
+
+    #[gtk4::test]
+    fn a_double_corner_keeps_the_gap_between_its_strokes() {
+        let cell = Cell {
+            left: 0.0,
+            width: 8.0,
+            height: 16.0,
+        };
+        let corner = rects(0x2554, cell);
+        let inside = graphene::Point::new(3.5, 7.5);
+
+        assert_eq!(corner.len(), 4, "╔ is two nested corners: {corner:?}");
+        assert!(
+            corner.iter().all(|rect| !rect.contains_point(&inside)),
+            "the gap between ╔'s strokes is filled: {corner:?}"
+        );
+        let cross = rects(0x253C, cell);
+        assert!(
+            cross
+                .iter()
+                .any(|rect| rect.contains_point(&graphene::Point::new(3.5, 7.5))),
+            "┼ meets in the middle"
+        );
     }
 
     #[gtk4::test]

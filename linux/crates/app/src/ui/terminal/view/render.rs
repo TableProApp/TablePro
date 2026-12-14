@@ -208,36 +208,12 @@ impl Painter<'_> {
         let cells = frame.row_cells(y);
         let start = usize::from(y) * usize::from(frame.cols);
         let metrics = self.metrics;
-        let mut background: Option<(u16, u16, u32)> = None;
-        let flush = |snapshot: &gtk4::Snapshot, run: Option<(u16, u16, u32)>| {
-            if let Some((from, to, color)) = run {
-                snapshot.append_color(
-                    &opaque(color),
-                    &rect(metrics.x(from), 0.0, metrics.x(to - from), metrics.height),
-                );
-            }
-        };
-        // Column by column as drawn; the second half of a wide character carries its first half's color.
-        for column in 0..frame.cols {
-            let logical = usize::from(bidi::logical(order, column));
-            let lead = match cells.get(logical) {
-                Some(cell) if cell.width == 0 && logical > 0 => cells.get(logical - 1),
-                found => found,
-            };
-            let Some(cell) = lead else {
-                continue;
-            };
-            let filled = cell.bg != frame.background && cell.bg & 0xff != 0;
-            match (&mut background, filled) {
-                (Some((_, to, color)), true) if *to == column && *color == cell.bg => *to = column + 1,
-                (_, true) => {
-                    flush(&snapshot, background.take());
-                    background = Some((column, column + 1, cell.bg));
-                }
-                (_, false) => flush(&snapshot, background.take()),
-            }
+        for (from, to, color) in backgrounds(frame, y, order) {
+            snapshot.append_color(
+                &opaque(color),
+                &rect(metrics.x(from), 0.0, metrics.x(to - from), metrics.height),
+            );
         }
-        flush(&snapshot, background);
         let mut runs: Vec<Run> = Vec::new();
         let mut drawn: Vec<(u32, u16, u8, u32)> = Vec::new();
         for (offset, cell) in cells.iter().enumerate() {
@@ -348,6 +324,34 @@ impl Painter<'_> {
         }
         snapshot.to_node()
     }
+}
+
+// The [from, to) column runs of a row, as drawn, whose background differs from the frame's, with that color. The
+// second half of a wide character takes its first half's color; a zero-width cell after a narrow one is where a wide
+// character wrapped from, and keeps its own.
+fn backgrounds(frame: &Frame, y: u16, order: Option<&VisualOrder>) -> Vec<(u16, u16, u32)> {
+    let cells = frame.row_cells(y);
+    let mut runs: Vec<(u16, u16, u32)> = Vec::new();
+    for column in 0..frame.cols {
+        let logical = usize::from(bidi::logical(order, column));
+        let lead = match cells.get(logical) {
+            Some(cell) if cell.width == 0 && logical > 0 => {
+                cells.get(logical - 1).filter(|before| before.width == 2).or(Some(cell))
+            }
+            found => found,
+        };
+        let Some(cell) = lead else {
+            continue;
+        };
+        if cell.bg == frame.background || cell.bg & 0xff == 0 {
+            continue;
+        }
+        match runs.last_mut() {
+            Some((_, to, color)) if *to == column && *color == cell.bg => *to = column + 1,
+            _ => runs.push((column, column + 1, cell.bg)),
+        }
+    }
+    runs
 }
 
 // x is absolute in the first glyph and relative to the running advance after it, as GSK lays a glyph string out.
@@ -481,6 +485,24 @@ mod tests {
         assert!((color.green() - 0.4).abs() < 0.01);
         assert!((color.blue() - 0.6).abs() < 0.01);
         assert!((color.alpha() - 1.0).abs() < f32::EPSILON);
+    }
+
+    fn row_backgrounds(bytes: &[u8]) -> Vec<(u16, u16)> {
+        let mut terminal = tablepro_terminal::Terminal::new(4, 3, 0).expect("a terminal");
+        terminal.write(bytes);
+        let mut view = tablepro_terminal::RenderView::new(&terminal).expect("a render view");
+        let frame = view.fetch(&mut terminal).expect("a frame");
+        backgrounds(frame, 0, None)
+            .into_iter()
+            .map(|(from, to, _)| (from, to))
+            .collect()
+    }
+
+    #[test]
+    fn a_wide_character_colors_both_halves_and_a_wrap_point_keeps_its_own() {
+        assert_eq!(row_backgrounds("\x1b[41m\u{65e5}\x1b[0m".as_bytes()), [(0, 2)]);
+        // The wide character does not fit after three cells, so the fourth is where it wrapped from.
+        assert_eq!(row_backgrounds("\x1b[41mabc\x1b[0m\u{65e5}".as_bytes()), [(0, 3)]);
     }
 
     #[test]

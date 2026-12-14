@@ -45,6 +45,8 @@ pub(super) struct CursorScene {
 }
 
 type RowOrder = Option<Rc<VisualOrder>>;
+// A row drawn once, kept by (screen, row id) until the frame marks it dirty.
+type CachedRow = (gsk::RenderNode, RowOrder);
 
 #[derive(Default)]
 pub(super) struct Scene {
@@ -101,7 +103,7 @@ pub struct TerminalView {
     measured_scale: Cell<f64>,
     pub(super) grid: Cell<(u16, u16)>,
     pub(super) scene: RefCell<Scene>,
-    rows: RefCell<HashMap<(u32, [u64; 2]), (gsk::RenderNode, RowOrder)>>,
+    rows: RefCell<HashMap<(u32, [u64; 2]), CachedRow>>,
     glyphs: RefCell<GlyphCache>,
     refresh_wanted: Cell<bool>,
     ticking: Cell<bool>,
@@ -728,7 +730,9 @@ impl TerminalView {
         }
     }
 
-    // The program reads the point in logical columns, so one over a reordered row moves to the logical cell's.
+    // In the encoder's device pixels: from the padding `surface` gives it, at the distance the point is from the
+    // grid as drawn, so it finds the cell the view shows. The program reads logical columns, so a point over a
+    // reordered row moves to its logical cell.
     pub(super) fn mouse_event(
         &self,
         action: MouseAction,
@@ -738,12 +742,14 @@ impl TerminalView {
         state: gdk::ModifierType,
     ) -> MouseEvent {
         let scale = self.scale();
+        let padding = (PADDING * scale).round();
+        let px = |logical: f64| (padding + (logical - PADDING) * scale).max(0.0) as f32;
         MouseEvent {
             action,
             button,
             mods: super::keys::mods_of(state, self.right.get()),
-            x_px: (self.logical_x(x, y) * scale) as f32,
-            y_px: (y * scale) as f32,
+            x_px: px(self.logical_x(x, y)),
+            y_px: px(y),
         }
     }
 

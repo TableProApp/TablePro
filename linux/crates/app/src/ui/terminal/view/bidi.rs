@@ -106,16 +106,19 @@ pub(crate) fn visual_order(context: &pango::Context, frame: &Frame, y: u16) -> O
         &pango::AttrList::new(),
         None,
     );
-    // Each slot takes the level of the item its first byte is in; an item holds one level.
+    // Each slot takes the level of the item its first byte is in; an item holds one level, and both run in byte order.
     let mut levels: Vec<Option<u8>> = vec![None; slots.len()];
+    let mut next = 0;
     for item in &items {
         let from = usize::try_from(item.offset()).ok()?;
         let to = from + usize::try_from(item.length()).ok()?;
-        let level = item.analysis().level();
-        for (slot, found) in slots.iter().zip(levels.iter_mut()) {
-            if slot.byte >= from && slot.byte < to {
-                *found = Some(level);
+        while let Some(slot) = slots.get(next).filter(|slot| slot.byte < to) {
+            if slot.byte >= from
+                && let Some(found) = levels.get_mut(next)
+            {
+                *found = Some(item.analysis().level());
             }
+            next += 1;
         }
     }
     let levels: Vec<u8> = levels.into_iter().collect::<Option<_>>()?;
