@@ -834,10 +834,11 @@ async fn a_call_cancelled_before_it_starts_returns_cancelled_and_reads_no_secret
     assert!(!root.exists());
 }
 
-// A keyring that never answers, and says when it was asked.
+// A keyring that never answers, and says when it was asked and how often.
 #[derive(Default)]
 struct SilentKeyring {
     asked: tokio::sync::Notify,
+    asks: std::sync::atomic::AtomicUsize,
 }
 
 impl CredentialSource for SilentKeyring {
@@ -847,9 +848,45 @@ impl CredentialSource for SilentKeyring {
         _interaction: CredentialInteraction,
         _demand: CredentialDemand,
     ) -> BoxFuture<'static, Result<RefreshedRequest, ConnectError>> {
+        self.asks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.asked.notify_one();
         Box::pin(std::future::pending())
     }
+}
+
+// No client takes Redis on Verify Full, so the open refuses as the offer does, with the keyring never asked.
+#[tokio::test]
+async fn a_target_no_client_takes_is_refused_before_the_keyring_is_read() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("credentials");
+    let keyring = Arc::new(SilentKeyring::default());
+    let mut request = network("redis");
+    let RequestTarget::Network { tls, .. } = &mut request.target else {
+        panic!("a network request")
+    };
+    tls.mode = TlsMode::VerifyFull;
+    let (session, tasks) = started_with(request, ConnectionScript::default(), keyring.clone());
+    let session = DatabaseSession::new(session, tasks);
+
+    let opening = session.open_cli_terminal(
+        sample_open("/bin/cat", root.to_str().unwrap(), false),
+        listener().0,
+        None,
+    );
+    let refused = tokio::time::timeout(WAIT, opening).await.expect("the open returned");
+
+    let (code, _, detail) = failure_of(refused);
+    assert_eq!(code, "cli.tls_mode_unsupported");
+    assert_eq!(
+        detail,
+        Some(TerminalFailureInfo {
+            client: Some(TerminalCliClient::RedisCli),
+            tls_mode: Some(TlsModeTag::VerifyFull),
+            ..TerminalFailureInfo::default()
+        })
+    );
+    assert_eq!(keyring.asks.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(!root.exists());
 }
 
 #[tokio::test]

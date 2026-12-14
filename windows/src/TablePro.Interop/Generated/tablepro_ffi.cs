@@ -49072,7 +49072,8 @@ class FfiConverterTypeTerminalEnvVar: FfiConverterRustBuffer<TerminalEnvVar> {
 internal record TerminalFailureInfo (
     TerminalCliField? Field, 
     TerminalCliClient? Client, 
-    ulong? LimitBytes
+    ulong? LimitBytes, 
+    TlsModeTag? TlsMode = null
 ) {
 }
 
@@ -49083,7 +49084,8 @@ class FfiConverterTypeTerminalFailureInfo: FfiConverterRustBuffer<TerminalFailur
         return new TerminalFailureInfo(
             Field: FfiConverterOptionalTypeTerminalCliField.INSTANCE.Read(stream),
             Client: FfiConverterOptionalTypeTerminalCliClient.INSTANCE.Read(stream),
-            LimitBytes: FfiConverterOptionalUInt64.INSTANCE.Read(stream)
+            LimitBytes: FfiConverterOptionalUInt64.INSTANCE.Read(stream),
+            TlsMode: FfiConverterOptionalTypeTlsModeTag.INSTANCE.Read(stream)
         );
     }
 
@@ -49091,13 +49093,15 @@ class FfiConverterTypeTerminalFailureInfo: FfiConverterRustBuffer<TerminalFailur
         return 0
             + FfiConverterOptionalTypeTerminalCliField.INSTANCE.AllocationSize(value.Field)
             + FfiConverterOptionalTypeTerminalCliClient.INSTANCE.AllocationSize(value.Client)
-            + FfiConverterOptionalUInt64.INSTANCE.AllocationSize(value.LimitBytes);
+            + FfiConverterOptionalUInt64.INSTANCE.AllocationSize(value.LimitBytes)
+            + FfiConverterOptionalTypeTlsModeTag.INSTANCE.AllocationSize(value.TlsMode);
     }
 
     public override void Write(TerminalFailureInfo value, BigEndianStream stream) {
             FfiConverterOptionalTypeTerminalCliField.INSTANCE.Write(value.Field, stream);
             FfiConverterOptionalTypeTerminalCliClient.INSTANCE.Write(value.Client, stream);
             FfiConverterOptionalUInt64.INSTANCE.Write(value.LimitBytes, stream);
+            FfiConverterOptionalTypeTlsModeTag.INSTANCE.Write(value.TlsMode, stream);
     }
 }
 

@@ -198,6 +198,9 @@ pub struct TerminalFailureInfo {
     pub client: Option<TerminalCliClient>,
     // The byte limit of `terminal.paste_too_large` or `terminal.input_full`.
     pub limit_bytes: Option<u64>,
+    // The mode `cli.tls_mode_unsupported` or `cli.trust_roots_missing` is about.
+    #[uniffi(default = None)]
+    pub tls_mode: Option<TlsModeTag>,
 }
 
 // No field shares its variant's name, which C# forbids.
