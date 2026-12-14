@@ -99,7 +99,9 @@ extension MainContentCoordinator {
                     tabSession.replace(core: core, wake: wake, trustAnchors: nil)
                 } catch {
                     guard self?.acceptsTerminalLaunch(ticket) == true else { return }
-                    self?.presentTerminalFailure(.failed(error.localizedDescription), client: nil)
+                    self?.presentTerminalFailure(.failed(error.localizedDescription), client: nil, retry: { [weak self] in
+                        self?.reopenTerminal(tabId: tabId)
+                    })
                 }
             }
         case .client(let client, _):
@@ -109,7 +111,9 @@ extension MainContentCoordinator {
             }
             guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, connectionId: connectionId, tabId: tabId)
             else { return }
-            launchTerminalClient(session: session, ticket: ticket, client: client) { launch in
+            launchTerminalClient(session: session, ticket: ticket, client: client, only: client, retry: { [weak self] in
+                self?.reopenTerminal(tabId: tabId)
+            }) { launch in
                 guard stillEnded() else { return false }
                 tabSession.replace(core: launch.session, wake: launch.wake, trustAnchors: launch.trustAnchors)
                 return true
@@ -123,6 +127,8 @@ extension MainContentCoordinator {
         session: ConnectionSession,
         ticket: UUID,
         client: TerminalCLIRegistry.Client?,
+        only: TerminalCLIRegistry.Client? = nil,
+        retry: (@MainActor () -> Void)? = nil,
         accept: @escaping @MainActor (TerminalCLILauncher.Launch) -> Bool
     ) {
         let (size, appearance) = terminalLaunchGeometry()
@@ -139,7 +145,7 @@ extension MainContentCoordinator {
             defer { TerminalSessions.shared.finishLaunch(ticket) }
             do {
                 let launch = try await launcher.launch(
-                    session: session, size: size, appearance: appearance, stillWanted: stillWanted
+                    session: session, size: size, appearance: appearance, only: only, stillWanted: stillWanted
                 )
                 guard stillWanted(), accept(launch) else {
                     launch.session.close()
@@ -148,10 +154,10 @@ extension MainContentCoordinator {
                 }
             } catch let failure as TerminalLaunchFailure {
                 guard self?.acceptsTerminalLaunch(ticket) == true else { return }
-                self?.presentTerminalFailure(failure, client: client)
+                self?.presentTerminalFailure(failure, client: client, retry: retry)
             } catch {
                 guard self?.acceptsTerminalLaunch(ticket) == true else { return }
-                self?.presentTerminalFailure(.failed(error.localizedDescription), client: client)
+                self?.presentTerminalFailure(.failed(error.localizedDescription), client: client, retry: retry)
             }
         }
     }
@@ -189,13 +195,20 @@ extension MainContentCoordinator {
         }
     }
 
-    private func presentTerminalFailure(_ failure: TerminalLaunchFailure, client: TerminalCLIRegistry.Client?) {
+    // Try Again runs what failed: a Reopen retries in its own tab, a new open opens anew.
+    private func presentTerminalFailure(
+        _ failure: TerminalLaunchFailure,
+        client: TerminalCLIRegistry.Client?,
+        retry: (@MainActor () -> Void)? = nil
+    ) {
         guard let presentation = failure.presentation(for: client) else { return }
         let connection = connection
         AlertHelper.showError(presentation, window: contentWindow) { [weak self] action in
             switch action {
             case .retry:
-                if client == nil {
+                if let retry {
+                    retry()
+                } else if client == nil {
                     self?.openTerminalShell()
                 } else {
                     self?.openTerminalClient()

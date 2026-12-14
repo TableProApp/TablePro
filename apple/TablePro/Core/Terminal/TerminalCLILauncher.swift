@@ -68,6 +68,7 @@ struct TerminalCLILauncher {
         session: ConnectionSession,
         size: TerminalSize,
         appearance: NSAppearance,
+        only reopened: TerminalCLIRegistry.Client? = nil,
         stillWanted: @MainActor () -> Bool = { true }
     ) async throws -> Launch {
         guard session.reportedStatus.isConnected else { throw TerminalLaunchFailure.notConnected }
@@ -82,7 +83,8 @@ struct TerminalCLILauncher {
         let target = TerminalCLIRegistry.target(for: session, engine: entry.engine)
         var candidates: [TerminalCLIRegistry.Client] = []
         var firstRefusal: Error?
-        for client in entry.clients {
+        // A Reopen runs the client the tab ran, never another the PATH offers now.
+        for client in entry.clients where client.name == (reopened?.name ?? client.name) {
             do {
                 try refusing { try dependencies.checkTarget(target, client.flavour) }
                 candidates.append(client)

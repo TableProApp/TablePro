@@ -62,6 +62,7 @@ struct TerminalCLILauncherTests {
     private func launch(
         _ dependencies: TerminalCLILauncher.Dependencies,
         _ session: ConnectionSession,
+        only: TerminalCLIRegistry.Client? = nil,
         stillWanted: @escaping @MainActor () -> Bool = { true }
     ) async -> Error? {
         do {
@@ -69,6 +70,7 @@ struct TerminalCLILauncherTests {
                 session: session,
                 size: TerminalLaunch.size(fitting: nil, scale: 2),
                 appearance: NSApp.effectiveAppearance,
+                only: only,
                 stillWanted: stillWanted
             )
             return nil
@@ -177,6 +179,14 @@ struct TerminalCLILauncherTests {
         }
         #expect(!calls.log.contains("authorize"))
         #expect(!calls.log.contains("secret"))
+    }
+
+    @Test("A Reopen looks only for the client the tab ran")
+    func reopenKeepsItsClient() async {
+        let calls = Calls()
+        _ = await launch(dependencies(calls, detected: .mariaDb), session(.mysql), only: TerminalCLIRegistry.mariadb)
+
+        #expect(calls.located == ["mariadb"])
     }
 
     @Test("A Safe Mode cancel shows nothing")

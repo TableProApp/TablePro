@@ -24,8 +24,8 @@ extension TerminalSurfaceView: NSMenuItemValidation {
 
     @objc override func selectAll(_ sender: Any?) {
         _ = try? session.core.selectAll()
+        selectionChangePending = true
         requestFrame()
-        NSAccessibility.post(element: self, notification: .selectedTextChanged)
     }
 
     @objc func clearTerminal(_ sender: Any?) {

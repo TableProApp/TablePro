@@ -85,6 +85,21 @@ struct TerminalKeyRoutingTests {
         #expect(TerminalKeyRouting.enabledMenuItem(for: copy, in: menu) === item)
         #expect(TerminalKeyRouting.enabledMenuItem(for: other, in: menu) == nil)
     }
+
+    @Test("A shifted punctuation chord matches the unshifted key the menu stores")
+    @MainActor
+    func shiftedPunctuation() throws {
+        let menu = NSMenu()
+        let item = NSMenuItem(title: "Show Next Tab", action: #selector(NSText.copy(_:)), keyEquivalent: "]")
+        item.keyEquivalentModifierMask = [.command, .shift]
+        item.target = ValidatingTarget.shared
+        menu.addItem(item)
+        let next = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.command, .shift], timestamp: 0, windowNumber: 0, context: nil,
+            characters: "}", charactersIgnoringModifiers: "}", isARepeat: false, keyCode: UInt16(kVK_ANSI_RightBracket)
+        ))
+        #expect(TerminalKeyRouting.enabledMenuItem(for: next, in: menu) === item)
+    }
 }
 
 @MainActor

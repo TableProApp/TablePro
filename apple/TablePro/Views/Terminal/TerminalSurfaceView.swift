@@ -40,6 +40,9 @@ final class TerminalSurfaceView: NSView {
     private(set) var isAlternateScreen = false
 
     var markedText = NSMutableAttributedString()
+    var markedSelection = NSRange(location: 0, length: 0)
+    // A selection changed, which accessibility hears once the frame that shows it is fetched.
+    var selectionChangePending = false
     var keyTextAccumulator: [String]?
     var dragAnchor: (x: Int, y: Int)?
     var linkTracking: NSTrackingArea?
@@ -222,6 +225,10 @@ final class TerminalSurfaceView: NSView {
         onScrollbar?(frame.scrollbar)
         if changed {
             scheduleAccessibilityChange()
+        }
+        if selectionChangePending {
+            selectionChangePending = false
+            NSAccessibility.post(element: self, notification: .selectedTextChanged)
         }
     }
 

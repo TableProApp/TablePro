@@ -41,9 +41,11 @@ extension TerminalSurfaceView {
         case 2:
             _ = try? session.core.selectWord(at: point)
             dragAnchor = nil
+            selectionChangePending = true
         case 3...:
             _ = try? session.core.selectLine(at: point)
             dragAnchor = nil
+            selectionChangePending = true
         default:
             session.core.clearSelection()
             dragAnchor = (Int(point.x), Int(point.y))
@@ -71,7 +73,8 @@ extension TerminalSurfaceView {
         }
         if dragAnchor != nil {
             dragAnchor = nil
-            NSAccessibility.post(element: self, notification: .selectedTextChanged)
+            selectionChangePending = true
+            requestFrame()
         }
     }
 

@@ -108,6 +108,8 @@ final class TerminalTabController: NSViewController, TerminalTabSessionObserver 
             bar.removeFromSuperview()
             findBar = nil
         }
+        // The program's last words are at the bottom, wherever the user had scrolled.
+        try? session.core.scroll(target: .bottom)
         surface.render()
         let pane = NSHostingView(rootView: StatePane(.empty(PaneState.Empty(
             title: TerminalCLIRegistry.exitedTitle(for: session.kind.client),

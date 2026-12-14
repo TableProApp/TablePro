@@ -169,18 +169,21 @@ extension TerminalSurfaceView: @preconcurrency NSTextInputClient {
         } else if let plain = string as? String {
             markedText = NSMutableAttributedString(string: plain)
         }
+        markedSelection = selectedRange
         placePreedit()
     }
 
     func unmarkText() {
         guard markedText.length > 0 else { return }
+        markedSelection = NSRange(location: 0, length: 0)
         markedText.mutableString.setString("")
         placePreedit()
         requestFrame()
     }
 
+    // Within the marked text while an input method composes; the terminal has no text of its own to select.
     func selectedRange() -> NSRange {
-        NSRange(location: 0, length: 0)
+        markedText.length > 0 ? markedSelection : NSRange(location: 0, length: 0)
     }
 
     func markedRange() -> NSRange {
