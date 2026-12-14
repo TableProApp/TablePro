@@ -1,0 +1,4 @@
+.zig-cache/
+debian/.zig-cache/
+debian/help2man/
+debian/zig0.17.1

@@ -126,6 +126,46 @@ class DetectChangedPathsTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.verdict_after("packages", path), "false")
 
+    def test_zig_packages_run_on_the_zig_packaging_and_what_builds_with_it(self):
+        for path in [
+            "linux/build-aux/zig/zig0.17.spec",
+            "linux/build-aux/zig/debian/rules",
+            "linux/build-aux/zig/zig.lock",
+            "linux/build-aux/packaging/build-deb.sh",
+            "linux/build-aux/packaging/build-rpm.sh",
+            "linux/build-aux/packaging/smoke-test.sh",
+            "linux/build-aux/packaging/release-matrix.json",
+            "linux/build-aux/packaging/make-sources.sh",
+            "linux/build-aux/packaging/make-dist.sh",
+            "linux/build-aux/packaging/build-source.sh",
+            ".github/actions/linux-package-disk/action.yml",
+            "linux/build-aux/debian/control",
+            "linux/build-aux/debian/rules",
+            "linux/build-aux/rpm/tablepro.spec",
+            "linux/crates/app/meson.build",
+            "linux/crates/app/Cargo.toml",
+            "linux/meson.options",
+            ".github/workflows/linux-zig-packages.yml",
+            ".github/workflows/linux-packages.yml",
+            "core/crates/ghostty-vt-sys/ghostty-vt.lock",
+            "core/crates/ghostty-vt-sys/build.rs",
+            "core/crates/ghostty-vt-sys/Cargo.toml",
+            "core/crates/terminal/Cargo.toml",
+        ]:
+            with self.subTest(path=path):
+                self.assertEqual(self.verdict_after("zig-packages", path), "true")
+        for path in [
+            "linux/build-aux/flatpak/app.tablepro.TablePro.json",
+            "linux/build-aux/about/bundled/ghostty-vt-sys/manifest.json",
+            "linux/build-aux/zig/README.md",
+            "core/crates/terminal/src/lib.rs",
+            "Cargo.lock",
+            "Cargo.toml",
+            ".github/workflows/build-linux.yml",
+        ]:
+            with self.subTest(path=path):
+                self.assertEqual(self.verdict_after("zig-packages", path), "false")
+
     def test_linux_deps_run_on_toolchain_dependency_and_manifest_changes(self):
         for path in [
             "Cargo.toml",
@@ -347,7 +387,7 @@ class DetectChangedPathsTests(unittest.TestCase):
         self.seed = self.commit([])
         for suite in [
             "macos", "plugins", "ios", "oracle", "hana", "release", "swiftlint", "linux", "linux-docs", "linux-deps",
-            "packages", "core", "windows",
+            "packages", "zig-packages", "core", "windows",
         ]:
             with self.subTest(suite=suite):
                 self.assertEqual(self.verdict_after(suite, ".github/workflows/ci.yml"), "true")
