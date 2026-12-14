@@ -1,0 +1,65 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using TablePro.Interop;
+using TablePro.Testing;
+
+[assembly: CollectionBehavior(CollectionBehavior.CollectionPerAssembly)]
+
+namespace TablePro.Terminal.Tests;
+
+// The control on the account's shell in the shared WinUI window, read back the way a screen reader reads it.
+public sealed class TerminalControlTests
+{
+    [Fact]
+    public Task AShellsOutputIsDrawnAndReadThroughTheTextPattern() => WinUiApp.RunAsync(async () =>
+    {
+        var terminal = new TerminalControl();
+        Show(terminal);
+        try
+        {
+            for (var frame = 0; frame < 300 && !terminal.IsLoaded; frame++)
+            {
+                await WinUiApp.NextFrameAsync();
+            }
+
+            var session = await TerminalSession.OpenShellAsync(
+                new TerminalOptions(terminal.CurrentSize(), terminal.CurrentTheme()), terminal.EventsPending);
+            terminal.Attach(session);
+            session.WriteText("echo tp-ok\r");
+            var peer = (ITextProvider)FrameworkElementAutomationPeer.CreatePeerForElement(terminal);
+            var read = string.Empty;
+            for (var frame = 0; frame < 900 && !Printed(read); frame++)
+            {
+                await WinUiApp.NextFrameAsync();
+                read = peer.DocumentRange.GetText(-1);
+            }
+
+            Assert.True(Printed(read), read);
+            Assert.True(terminal.FramesPresented > 0, "the control drew no frame");
+            Assert.Equal(read, terminal.View?.Text);
+            session.Close();
+            terminal.DetachSession();
+            session.Dispose();
+        }
+        finally
+        {
+            terminal.Dispose();
+            Clear();
+        }
+    });
+
+    // A line of its own, apart from the command that printed it.
+    private static bool Printed(string text) => text.Split('\n').Any(line => line.TrimEnd() == "tp-ok");
+
+    private static void Show(UIElement element)
+    {
+        var host = new Grid { Background = (Brush)Application.Current.Resources["ApplicationPageBackgroundThemeBrush"] };
+        host.Children.Add(element);
+        WinUiApp.Window.Content = host;
+    }
+
+    private static void Clear() => WinUiApp.Window.Content = new Grid();
+}

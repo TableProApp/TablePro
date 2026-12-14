@@ -437,6 +437,12 @@ fn ready(master: &impl AsFd, events: PollFlags, woken: &PipeReader) -> io::Resul
 }
 
 impl Control {
+    // The kernel's terminal keeps no screen of its own.
+    #[expect(clippy::unused_self, reason = "the Windows control's clear reads its console")]
+    pub(super) fn clear(&self) -> bool {
+        false
+    }
+
     pub(super) fn resize(&self, size: PtySize) -> Result<(), PtyError> {
         self.master
             .resize(winsize(size))

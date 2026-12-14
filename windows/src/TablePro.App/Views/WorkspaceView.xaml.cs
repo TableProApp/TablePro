@@ -694,6 +694,9 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             case { Kind: TabKind.NewTable }:
                 AddNewTable(tab.Schema, index);
                 break;
+            case { Kind: TabKind.Terminal }:
+                // A terminal's program ended with the tab, so a reconnect does not start another.
+                break;
             default:
                 AddQuery(tab.Sql, tab.Title, index, tab.Database, tab.FilePath, tab.HeldTransaction, tab);
                 break;
@@ -2126,6 +2129,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
 
     private void ShowHealth(SessionHealth health)
     {
+        TellTerminals(health);
         var hostKey = health is SessionHealth.Failed { Reason.HostKey: { TrustAllowed: true } failure }
             ? failure : null;
         if (hostKey != _hostKeyFailure)

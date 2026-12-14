@@ -1,0 +1,152 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using TablePro.Interop;
+
+namespace TablePro.App.Services;
+
+// What a client tab opens with once each check before the keyring passed: the tool found, and the user's yes where
+// Safe Mode asks.
+internal sealed record ClientLaunch(TerminalClientOffer Offer, string ToolPath, string Client, bool Confirmed);
+
+// The checks before a client opens, cheapest first and each before the keyring (core ADR 0133): the offer, Safe Mode's
+// refusal, the route, the tool on this PC and the user's yes. A refusal is said in a dialog that names the client.
+internal static class TerminalLaunch
+{
+    // Older than any client still starting could have written (core ADR 0133, credential folders).
+    private static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(1);
+
+    private static int s_swept;
+
+    // Under the app's data folder, LocalState's real path when packaged, which the account alone can open and a
+    // client outside the package reads as it is.
+    public static string CredentialRoot { get; } = Path.Combine(AppStorage.DataFolder, "terminal-credentials");
+
+    public static string ClientName(TerminalClientOffer offer) => offer.Names.Count > 0 ? offer.Names[0] : string.Empty;
+
+    // Null when it should not open: refused, not found, or the user said no; each said in a dialog over owner.
+    public static async Task<ClientLaunch?> PrepareAsync(DatabaseSession session, FrameworkElement owner, string? only = null)
+    {
+        if (session.TerminalClient is not { } offer)
+        {
+            await ShowRefusalAsync(owner, string.Empty, Strings.Get("TerminalNoClient")).ConfigureAwait(true);
+            return null;
+        }
+
+        var name = only ?? ClientName(offer);
+        if (offer.Gate is TerminalClientGate.Refuse)
+        {
+            await ShowRefusalAsync(owner, name, Strings.Get("Error_terminal_read_only_connection")).ConfigureAwait(true);
+            return null;
+        }
+
+        if (offer.Route != TerminalRoute.Direct)
+        {
+            await ShowRefusalAsync(owner, name, RouteText(offer.Route)).ConfigureAwait(true);
+            return null;
+        }
+
+        var lookup = await TerminalClients.LocateAsync(only is null ? offer : offer with { Names = [only] }).ConfigureAwait(true);
+        if (lookup is not TerminalToolLookup.Found found)
+        {
+            var searched = lookup is TerminalToolLookup.NotFound { Searched.Count: > 0 } missing
+                ? Strings.Format("TerminalClientSearched", Strings.List(missing.Searched))
+                : string.Empty;
+            await ShowRefusalAsync(owner, name, Strings.Sentences(Strings.Format("TerminalClientNotFound", name), searched))
+                .ConfigureAwait(true);
+            return null;
+        }
+
+        var confirmed = false;
+        if (offer.Gate is TerminalClientGate.Confirm)
+        {
+            if (!await ConfirmAsync(owner, found.Name).ConfigureAwait(true))
+            {
+                return null;
+            }
+
+            confirmed = true;
+        }
+
+        return new ClientLaunch(offer, found.Path, found.Name, confirmed);
+    }
+
+    // The folder for the clients' login files, made before the first client and swept of what a stopped app left.
+    public static async Task<string> PrepareCredentialRootAsync()
+    {
+        Directory.CreateDirectory(CredentialRoot);
+        if (Interlocked.Exchange(ref s_swept, 1) == 0)
+        {
+            try
+            {
+                await TerminalClients.SweepCredentialsAsync(CredentialRoot, StaleAfter).ConfigureAwait(true);
+            }
+            catch (TableProException)
+            {
+                // A folder left behind is retried at the next launch; nothing reads it.
+            }
+        }
+
+        return CredentialRoot;
+    }
+
+    // At launch, only when an earlier run left the folder, so a PC that never opened a client gets none.
+    public static async Task SweepAtLaunchAsync()
+    {
+        if (!Directory.Exists(CredentialRoot))
+        {
+            return;
+        }
+
+        try
+        {
+            await TerminalClients.SweepCredentialsAsync(CredentialRoot, StaleAfter).ConfigureAwait(true);
+        }
+        catch (TableProException)
+        {
+            // As above: the next launch tries again.
+        }
+    }
+
+    // A failure's words, with the TLS mode it names; the dialog's or the pane's title names the client.
+    public static string FailureText(CoreError error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        var text = Strings.Error(error);
+        return error.Terminal?.TlsMode is { } mode
+            ? Strings.Sentences(text, Strings.Format("TerminalTlsMode", Strings.Get("TlsMode_" + mode)))
+            : text;
+    }
+
+    private static string RouteText(TerminalRoute route) => route == TerminalRoute.SshTunnel
+        ? Strings.Get("TerminalRouteSshTunnel")
+        : Strings.Get("TerminalRouteRelay");
+
+    private static async Task<bool> ConfirmAsync(FrameworkElement owner, string client)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = owner.XamlRoot,
+            RequestedTheme = owner.ActualTheme,
+            Title = Strings.Format("TerminalConfirmTitle", client),
+            Content = new TextBlock { Text = Strings.Format("TerminalConfirmMessage", client), TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = Strings.Format("TerminalConfirmButton", client),
+            CloseButtonText = Strings.Get("Cancel"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        return await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true) == ContentDialogResult.Primary;
+    }
+
+    private static async Task ShowRefusalAsync(FrameworkElement owner, string client, string message)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = owner.XamlRoot,
+            RequestedTheme = owner.ActualTheme,
+            Title = client.Length == 0 ? Strings.Get("TerminalCannotOpenAny") : Strings.Format("TerminalCannotOpen", client),
+            Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true },
+            CloseButtonText = Strings.Get("Close"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true);
+    }
+}

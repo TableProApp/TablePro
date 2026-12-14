@@ -42,6 +42,10 @@
                 <!-- The command palette. Its key and label come from the keymap in code, like the managed items below. -->
                 <MenuFlyoutItem x:Uid="MenuCommandPalette" x:Name="MenuCommandPalette" AutomationProperties.AutomationId="MenuCommandPalette" Click="OnCommandPalette" />
                 <MenuFlyoutItem x:Uid="MenuNewQueryTab" x:Name="MenuNewQueryTab" Click="OnNewQueryTab" IsEnabled="False" />
+                <!-- Shown only while Settings has the terminal on (docs/decisions/0048-terminal-tabs.md). -->
+                <MenuFlyoutItem x:Uid="MenuNewTerminalTab" x:Name="MenuNewTerminalTab" AutomationProperties.AutomationId="MenuNewTerminalTab" Click="OnNewTerminalTab" IsEnabled="False" Visibility="Collapsed">
+                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE756;" /></MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
                 <MenuFlyoutItem x:Uid="MenuCloseTab" x:Name="MenuCloseTab" Click="OnCloseTab" IsEnabled="False" />
                 <MenuFlyoutItem x:Uid="MenuReopenTab" x:Name="MenuReopenTab" Click="OnReopenTab" IsEnabled="False" />
                 <MenuFlyoutItem x:Uid="MenuMoveTab" x:Name="MenuMoveTab" Click="OnMoveTab" IsEnabled="False">
@@ -153,6 +157,10 @@
                 </MenuFlyoutItem>
                 <MenuFlyoutItem x:Uid="MenuImportSqlFile" x:Name="MenuImportSqlFile" AutomationProperties.AutomationId="MenuImportSqlFile" Click="OnImportSqlFile" IsEnabled="False">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Import" /></MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+                <!-- Its text names the connection's client, set in code. -->
+                <MenuFlyoutItem x:Name="MenuOpenClient" AutomationProperties.AutomationId="MenuOpenClient" Click="OnOpenClient" Visibility="Collapsed">
+                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE756;" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem x:Uid="MenuReconnect" x:Name="MenuReconnect" Click="OnReconnect" IsEnabled="False" />

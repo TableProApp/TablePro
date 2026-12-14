@@ -341,6 +341,10 @@ public static class Keymap
         Fixed("selectTab", CommandScope.Workspace, [.. Enumerable.Range(1, 9).Select(number => "ctrl+" + number)]);
         Fixed("renameTab", CommandScope.Workspace, "f2");
 
+        // WinUI takes no accelerator on the backquote key, so the window matches its scan code, the same key on every
+        // layout (docs/decisions/0048-terminal-tabs.md).
+        Fixed("newTerminalTab", CommandScope.Global, "ctrl+`");
+
         // The grid's redo takes the editor's other redo keys too, so no grid command can sit on them; Edit shows Ctrl+Y.
         Fixed("gridRedo", CommandScope.Grid, "ctrl+shift+z", "ctrl+shift+y");
         Fixed("moveColumn", CommandScope.Grid, "alt+left", "alt+right");

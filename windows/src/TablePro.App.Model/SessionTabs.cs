@@ -2,7 +2,8 @@ namespace TablePro.App.Model;
 
 public static class SessionTabs
 {
-    // Definition, key and new table tabs are left out: an older build reads an unknown TabKind as a broken file and loses the session.
+    // Definition, key, new table and terminal tabs are left out: an older build reads an unknown TabKind as a broken file
+    // and loses the session, and a terminal's program does not outlive the app.
     public static (IReadOnlyList<SessionTab> Tabs, int Selected) Persisted(
         IReadOnlyList<SessionTab> tabs,
         int selected)
@@ -12,7 +13,7 @@ public static class SessionTabs
         var keptSelected = 0;
         for (var index = 0; index < tabs.Count; index++)
         {
-            if (tabs[index].Kind is TabKind.Definition or TabKind.Key or TabKind.NewTable)
+            if (tabs[index].Kind is TabKind.Definition or TabKind.Key or TabKind.NewTable or TabKind.Terminal)
             {
                 continue;
             }

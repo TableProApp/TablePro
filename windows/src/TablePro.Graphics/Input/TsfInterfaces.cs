@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
 using TerraFX.Interop.Windows;
 
-namespace TablePro.Editor.Input;
+namespace TablePro.Graphics.Input;
 
 // Declared for the COM source generator so they work under Native AOT; the ones only called come from TerraFX.
 

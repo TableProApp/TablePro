@@ -91,7 +91,12 @@ public sealed class WorkspaceTabs<TItem>
                     }
                 }
 
-                _closed.Push(content.Snapshot(), IndexOf(item));
+                // A terminal's program ended with it, so there is nothing to reopen.
+                if (content.Kind != TabKind.Terminal)
+                {
+                    _closed.Push(content.Snapshot(), IndexOf(item));
+                }
+
                 await content.CloseAsync().ConfigureAwait(true);
             }
         }
@@ -198,7 +203,10 @@ public sealed class WorkspaceTabs<TItem>
         ArgumentNullException.ThrowIfNull(tabs);
         for (var index = tabs.Count - 1; index >= 0; index--)
         {
-            _closed.Push(tabs[index], int.MaxValue);
+            if (tabs[index].Kind != TabKind.Terminal)
+            {
+                _closed.Push(tabs[index], int.MaxValue);
+            }
         }
     }
 

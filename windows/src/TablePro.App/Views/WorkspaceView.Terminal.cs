@@ -1,0 +1,89 @@
+using Microsoft.UI.Xaml.Controls;
+using TablePro.App.Services;
+using TablePro.Interop;
+
+namespace TablePro.App.Views;
+
+// Terminal tabs, while Settings has them on (docs/decisions/0048-terminal-tabs.md).
+public sealed partial class WorkspaceView
+{
+    // Segoe Fluent Icons' CommandPrompt.
+    private const string TerminalGlyph = "";
+
+    internal bool CanOpenTerminal => _workbench.Settings.TerminalEnabled && _session is not null;
+
+    // The client this connection's engine has, for the menu's name; null with the terminal off or none.
+    internal TerminalClientOffer? TerminalOffer
+    {
+        get
+        {
+            if (!_workbench.Settings.TerminalEnabled || _session is not { } session)
+            {
+                return null;
+            }
+
+            try
+            {
+                return session.TerminalClient;
+            }
+            catch (TableProException)
+            {
+                return null;
+            }
+        }
+    }
+
+    internal IEnumerable<TerminalTabView> TerminalTabs =>
+        Tabs.TabItems.OfType<TabViewItem>().Select(item => item.Content).OfType<TerminalTabView>();
+
+    public void NewTerminalTab()
+    {
+        if (CanOpenTerminal)
+        {
+            AddTerminal(new TerminalTabView(null, null));
+        }
+    }
+
+    // Every check before the keyring runs here, so a refused client opens no tab.
+    public async Task OpenClientTerminalAsync()
+    {
+        if (!CanOpenTerminal || _share is not { } share)
+        {
+            return;
+        }
+
+        var launch = await TerminalLaunch.PrepareAsync(share.Session, this).ConfigureAwait(true);
+        if (launch is not null && ReferenceEquals(_share, share))
+        {
+            AddTerminal(new TerminalTabView(share, launch));
+        }
+    }
+
+    // Turning the terminal off in Settings closes every terminal tab.
+    internal async Task CloseTerminalTabsAsync()
+    {
+        foreach (var item in Tabs.TabItems.OfType<TabViewItem>().Where(item => item.Content is TerminalTabView).ToList())
+        {
+            await CloseTabAsync(item).ConfigureAwait(true);
+        }
+    }
+
+    private void AddTerminal(TerminalTabView view)
+    {
+        var item = new TabViewItem
+        {
+            Header = view.Title,
+            IconSource = new FontIconSource { Glyph = TerminalGlyph },
+            Content = view,
+        };
+        Take(item);
+    }
+
+    private void TellTerminals(SessionHealth health)
+    {
+        foreach (var terminal in TerminalTabs)
+        {
+            terminal.HearHealth(health);
+        }
+    }
+}

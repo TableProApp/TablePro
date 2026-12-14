@@ -16,6 +16,9 @@ public enum TabKind
 
     // The table designer on a new table in Schema, which is never written to the session file.
     NewTable,
+
+    // A shell or a connection's own client, which ends with the app and is never written or reopened.
+    Terminal,
 }
 
 public sealed record SessionTab

@@ -29,7 +29,7 @@ Options by `settings.json`'s camelCase names, in `settings/windows.rs`.
 | `keyboard` | Whole | `shortcutPreset`, `shortcutOverrides` (entries by command) |
 | `ai` | ByOption | `aiProvider` and `compatibleAddress` (Approval, Always); `anthropicModel`, `openAIModel`, `compatibleModel` |
 
-On the device: `theme`, `editorFontSize`, `editorFontFamily`, `gridFontFamily`, `gridFontSize`, `mcpServerEnabled`, `mcpServerPort`, `activeProjectId`, `updateChannel`, `lastLaunchedVersion`, `usageDays`, `lastUsageDay`, `licenseAskDay`, `licenseAskDays`, `usageDaysAtLastAsk`, `completedQueries`, `setupGuideSeen`, `sync`. A Windows test fails when an option of `settings.json` is in neither list.
+On the device: `theme`, `editorFontSize`, `editorFontFamily`, `gridFontFamily`, `gridFontSize`, `mcpServerEnabled`, `mcpServerPort`, `activeProjectId`, `updateChannel`, `lastLaunchedVersion`, `usageDays`, `lastUsageDay`, `licenseAskDay`, `licenseAskDays`, `usageDaysAtLastAsk`, `completedQueries`, `setupGuideSeen`, `sync`, `terminalEnabled`. A Windows test fails when an option of `settings.json` is in neither list.
 
 ### Linux (`linux_settings`)
 

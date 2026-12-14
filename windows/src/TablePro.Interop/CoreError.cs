@@ -20,6 +20,9 @@ public sealed record CoreError(
 
     // RFC 9470's challenge of account.step_up_required or sync.step_up_required, which TableProAccount.StepUpAsync takes.
     public StepUpChallenge? StepUp { get; init; }
+
+    // What a cli.* or terminal.* refusal names.
+    public TerminalFailure? Terminal { get; init; }
 }
 
 // The methods the sign-in page asks for and the most age the sign-in may have.

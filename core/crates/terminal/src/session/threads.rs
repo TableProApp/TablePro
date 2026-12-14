@@ -53,7 +53,9 @@ fn drain(inner: &Inner, reader: &mut PtyReader) {
             Ok(0) => return,
             Ok(read) => {
                 let bytes = buf.get(..read).unwrap_or_default();
-                inner.locked(true, |screen| screen.output(bytes));
+                if inner.locked(true, |screen| screen.output(bytes)) == Some(Clear::Done) {
+                    inner.clear_host();
+                }
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => {

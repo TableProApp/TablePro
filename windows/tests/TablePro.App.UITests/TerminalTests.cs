@@ -1,0 +1,142 @@
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
+using FlaUI.Core.Input;
+using FlaUI.Core.Tools;
+using FlaUI.Core.WindowsAPI;
+
+namespace TablePro.App.UITests;
+
+// Terminal tabs (windows/docs/decisions/0048-terminal-tabs.md), in the shell's class so they run one at a time.
+public sealed partial class ShellTests
+{
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void TheTerminalIsOffUntilTurnedOn(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        OpenSample(app);
+
+        app.Click(app.Find("FileMenu"), () => app.TryFind("MenuNewQueryTab") is not null);
+        Assert.Null(app.TryFind("MenuNewTerminalTab"));
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.OEM_3);
+        // Nothing to wait for: the key must open nothing, so the check comes after the time a tab takes to show.
+        Thread.Sleep(1500);
+        Assert.Null(app.TryFind("TerminalView"));
+
+        app.Find("SettingsButton").AsButton().Invoke();
+        var terminal = app.Find("TerminalSwitch");
+        Assert.Equal(ToggleState.Off, terminal.Patterns.Toggle.Pattern.ToggleState.Value);
+        terminal.Patterns.Toggle.Pattern.Toggle();
+        Assert.True(Retry.WhileFalse(
+            () => File.ReadAllText(Path.Combine(app.DataFolder, "settings.json"))
+                .Contains("\"terminalEnabled\": true", StringComparison.Ordinal),
+            AppSession.Wait,
+            throwOnTimeout: false).Success);
+        terminal.Focus();
+        app.Screenshot("380-settings-terminal");
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void ANewTerminalRunsTheShellAndReadsItsOutput(string theme)
+    {
+        using var app = LaunchWithTerminal(theme);
+        OpenSample(app);
+
+        app.Click(app.Find("FileMenu"), () => app.TryFind("MenuNewTerminalTab") is { IsEnabled: true });
+        app.Click(app.Find("MenuNewTerminalTab"), () => app.TryFind("TerminalView") is not null);
+        var terminal = app.Find("TerminalView");
+        Run(app, terminal, "echo tp-ok");
+
+        Assert.True(Printed(terminal, "tp-ok"), ScreenText(terminal));
+        app.Screenshot("381-terminal-shell");
+
+        // Ctrl with the backquote key opens another on any layout, from inside a terminal too.
+        var before = TerminalTabs(app);
+        terminal.Focus();
+        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.OEM_3);
+        Assert.True(Retry.WhileFalse(() => TerminalTabs(app) == before + 1, AppSession.Wait, throwOnTimeout: false).Success);
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void AnExitedShellOffersReopen(string theme)
+    {
+        using var app = LaunchWithTerminal(theme);
+        OpenSample(app);
+        app.Click(app.Find("FileMenu"), () => app.TryFind("MenuNewTerminalTab") is { IsEnabled: true });
+        app.Click(app.Find("MenuNewTerminalTab"), () => app.TryFind("TerminalView") is not null);
+        var terminal = app.Find("TerminalView");
+        Run(app, terminal, "echo tp-ready");
+        Assert.True(Printed(terminal, "tp-ready"), ScreenText(terminal));
+
+        Run(app, terminal, "exit");
+        var reopen = app.Find("TerminalReopen");
+        Assert.True(Retry.WhileFalse(() => reopen.IsEnabled, AppSession.Wait, throwOnTimeout: false).Success);
+        app.Screenshot("382-terminal-exited");
+
+        reopen.AsButton().Invoke();
+        terminal = app.Find("TerminalView");
+        Run(app, terminal, "echo tp-again");
+        Assert.True(Printed(terminal, "tp-again"), ScreenText(terminal));
+    }
+
+    // The menu's keys and letters stay the program's while a terminal has the keyboard.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void AltLettersAndCtrlWStayInTheTerminal(string theme)
+    {
+        using var app = LaunchWithTerminal(theme);
+        OpenSample(app);
+        app.Click(app.Find("FileMenu"), () => app.TryFind("MenuNewTerminalTab") is { IsEnabled: true });
+        app.Click(app.Find("MenuNewTerminalTab"), () => app.TryFind("TerminalView") is not null);
+        var terminal = app.Find("TerminalView");
+        Run(app, terminal, "echo tp-keys");
+        Assert.True(Printed(terminal, "tp-keys"), ScreenText(terminal));
+        var tabs = TerminalTabs(app);
+
+        Keyboard.TypeSimultaneously(VirtualKeyShort.ALT, VirtualKeyShort.KEY_F);
+        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_W);
+        // As above: what must not happen is checked once it would have.
+        Thread.Sleep(1500);
+
+        Assert.Null(app.TryFind("MenuNewQueryTab"));
+        Assert.Equal(tabs, TerminalTabs(app));
+        Assert.True(terminal.Properties.HasKeyboardFocus.ValueOrDefault);
+    }
+
+    private static AppSession LaunchWithTerminal(string theme)
+    {
+        var folder = AppSession.NewDataFolder(theme);
+        File.WriteAllText(
+            Path.Combine(folder, "settings.json"),
+            $$"""{ "theme": "{{theme}}", "setupGuideSeen": true, "terminalEnabled": true }""");
+        return AppSession.Relaunch(folder, theme);
+    }
+
+    // The text a screen reader reads, which is the screen the terminal drew.
+    private static string ScreenText(AutomationElement terminal) =>
+        terminal.Patterns.Text.Pattern.DocumentRange.GetText(-1);
+
+    // A line of its own, apart from the command line that printed it.
+    private static bool Printed(AutomationElement terminal, string line) => Retry.WhileFalse(
+        () => ScreenText(terminal).Split('\n').Any(row => row.TrimEnd() == line),
+        AppSession.Wait,
+        throwOnTimeout: false).Success;
+
+    private static void Run(AppSession app, AutomationElement terminal, string command)
+    {
+        app.Click(terminal, () => terminal.Properties.HasKeyboardFocus.ValueOrDefault);
+        Assert.True(Retry.WhileFalse(
+            () => ScreenText(terminal).Trim().Length > 0,
+            AppSession.Wait,
+            throwOnTimeout: false).Success, "the shell showed no prompt");
+        Keyboard.Type(command);
+        Keyboard.Type(VirtualKeyShort.RETURN);
+    }
+
+    // Only the selected tab's content is in the tree, so the strip's items are counted.
+    private static int TerminalTabs(AppSession app) =>
+        app.Window.FindAllDescendants(condition => condition.ByControlType(ControlType.TabItem)).Length;
+}
