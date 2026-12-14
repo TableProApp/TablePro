@@ -113,7 +113,8 @@ impl Inner {
 
     // Outside the terminal lock. The bundled ConPTY host keeps its own copy of the screen and repaints from it, so a
     // clear it never heard of comes back on its next repaint. Output the host sent before this call and the reader had
-    // not read yet stays on the view and leaves the host's copy: a window of milliseconds, kept as core ADR 0133 says.
+    // not read yet stays on the view and leaves the host's copy, and a resize can pass a clear that waited for its
+    // sequence: windows of milliseconds, kept as core ADR 0133 says.
     pub(super) fn clear_host(&self) {
         if !self.closed.load(Ordering::Acquire) {
             self.control.clear();

@@ -33,9 +33,6 @@ public sealed partial class WorkspaceView
         }
     }
 
-    internal IEnumerable<TerminalTabView> TerminalTabs =>
-        Tabs.TabItems.OfType<TabViewItem>().Select(item => item.Content).OfType<TerminalTabView>();
-
     public void NewTerminalTab()
     {
         if (CanOpenTerminal)
@@ -78,13 +75,5 @@ public sealed partial class WorkspaceView
             Content = view,
         };
         Take(item);
-    }
-
-    private void TellTerminals(SessionHealth health)
-    {
-        foreach (var terminal in TerminalTabs)
-        {
-            terminal.HearHealth(health);
-        }
     }
 }

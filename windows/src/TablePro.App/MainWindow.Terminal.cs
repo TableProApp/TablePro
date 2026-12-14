@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using TablePro.App.Services;
 using TablePro.App.Views;
@@ -9,6 +10,8 @@ namespace TablePro.App;
 // Terminal tabs' commands, shown only while Settings has the terminal on (docs/decisions/0048-terminal-tabs.md).
 public sealed partial class MainWindow
 {
+    private readonly Dictionary<MenuBarItem, string> _suspendedAccessKeys = [];
+
     private void ShowTerminalCommands(WorkspaceView? workspace)
     {
         var enabled = _workbench.Settings.TerminalEnabled;
@@ -39,6 +42,30 @@ public sealed partial class MainWindow
         MenuSelectAll.KeyboardAcceleratorTextOverride =
             terminal ? Strings.Get("TerminalKeySelectAll") : DisplaySettings.KeyLabel("selectAll");
         MenuFind.KeyboardAcceleratorTextOverride = terminal ? Strings.Get("TerminalKeyFind") : DisplaySettings.KeyLabel("find");
+    }
+
+    // WinUI matches access keys before any element hears the key, so the menu bar's letters stand down while a terminal
+    // has the keyboard and Alt+F reaches its program; they come back as focus lands anywhere else in the window.
+    private void OnRootGotFocus(object sender, RoutedEventArgs e)
+    {
+        var terminal = e.OriginalSource is TablePro.Terminal.TerminalControl;
+        if (terminal && _suspendedAccessKeys.Count == 0)
+        {
+            foreach (var item in AppMenuBar.Items)
+            {
+                _suspendedAccessKeys[item] = item.AccessKey;
+                item.AccessKey = string.Empty;
+            }
+        }
+        else if (!terminal && _suspendedAccessKeys.Count > 0)
+        {
+            foreach (var (item, key) in _suspendedAccessKeys)
+            {
+                item.AccessKey = key;
+            }
+
+            _suspendedAccessKeys.Clear();
+        }
     }
 
     // WinUI takes no accelerator on the backquote key, so Ctrl with its scan code opens a terminal on every layout, even

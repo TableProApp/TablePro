@@ -918,6 +918,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         _workbench.SettingsChanged += OnSettingsChanged;
         _workbench.LibraryChanged += OnLibraryChanged;
         Root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnRootKeyDown), handledEventsToo: true);
+        Root.GotFocus += OnRootGotFocus;
         _workbench.TeamLibraryChanged += OnTeamLibraryChanged;
         _workbench.TeamLibraryOwners.Discarded += OnTeamLibraryDiscarded;
         AppWindow.Closing += OnClosing;

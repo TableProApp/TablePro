@@ -2132,7 +2132,6 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
 
     private void ShowHealth(SessionHealth health)
     {
-        TellTerminals(health);
         var hostKey = health is SessionHealth.Failed { Reason.HostKey: { TrustAllowed: true } failure }
             ? failure : null;
         if (hostKey != _hostKeyFailure)

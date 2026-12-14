@@ -88,6 +88,8 @@ public sealed partial class TerminalControl
                 Scroll(TerminalScroll.Bottom.Instance);
                 break;
             default:
+                // A key that makes text stays unhandled: WinUI raises no CharacterReceived after a handled KeyDown, and
+                // no accelerator takes a key with no Ctrl or only AltGr's.
                 if (!SendKeyDown(virtualKey, scanCode, e.KeyStatus.IsExtendedKey, e.KeyStatus.WasKeyDown, held))
                 {
                     base.OnKeyDown(e);
@@ -115,7 +117,8 @@ public sealed partial class TerminalControl
         e.Handled = true;
     }
 
-    // False leaves the key to the app: one with no place on the keyboard the library knows, as a packet of text.
+    // False leaves the key unhandled: one with no place on the keyboard the library knows, as a packet of text, and one
+    // that makes text, whose character CharacterReceived brings.
     private bool SendKeyDown(ushort virtualKey, ushort scanCode, bool extended, bool repeat, KeyModifiers held)
     {
         var key = TerminalKeys.KeyOf(scanCode, extended, virtualKey);
@@ -133,10 +136,10 @@ public sealed partial class TerminalControl
         switch (KeyText.When(text, dead, held))
         {
             case KeyTiming.Composing:
-                return true;
+                return false;
             case KeyTiming.WithCharacter:
                 _waiting = new TerminalKey((uint)key, mods, 0, action, null, KeyText.Scalar(unshifted), win32);
-                return true;
+                return false;
             default:
                 var sent = KeyText.IsControl(text ?? string.Empty) ? null : text;
                 _swallowCharacter = sent is not null;

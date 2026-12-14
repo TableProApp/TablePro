@@ -30,6 +30,7 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
     private ClientLaunch? _launch;
     private TerminalSession? _session;
     private CancellationTokenSource? _opening;
+    private readonly CancellationTokenSource _watching = new();
     private string _programTitle = string.Empty;
     private bool _closed;
     private bool _started;
@@ -151,6 +152,7 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
         }
 
         _closed = true;
+        _watching.Cancel();
         _opening?.Cancel();
         _session?.Close();
         _terminal.DetachSession();
@@ -163,8 +165,29 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
         }
     }
 
-    // The workspace's health, which ends a client once its connection is offline or failed.
-    public void HearHealth(SessionHealth health)
+    // The health of the session this client holds, which a tab moved to another window keeps: a client ends once its
+    // own connection is offline or failed.
+    private async Task WatchHealthAsync(DatabaseSession session)
+    {
+        var health = session.Health;
+        try
+        {
+            while (!_watching.IsCancellationRequested)
+            {
+                health = await session.WaitForHealthChangeAsync(health, _watching.Token).ConfigureAwait(true);
+                if (!_closed)
+                {
+                    HearHealth(health);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is TableProException or OperationCanceledException or ObjectDisposedException)
+        {
+            // The tab closed, or the session it held did.
+        }
+    }
+
+    private void HearHealth(SessionHealth health)
     {
         if (_life.Heard(health))
         {
@@ -180,6 +203,11 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
         if (!_started)
         {
             _started = true;
+            if (IsClient && _share is { } share)
+            {
+                _ = WatchHealthAsync(share.Session);
+            }
+
             _ = StartAsync(reopen: false);
         }
     }
@@ -200,6 +228,7 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
         _terminal.DetachSession();
         _session?.Dispose();
         _session = null;
+        _find.Reset();
         _programTitle = string.Empty;
         StateChanged?.Invoke(this, EventArgs.Empty);
         try

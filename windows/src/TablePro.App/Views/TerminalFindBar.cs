@@ -102,7 +102,8 @@ internal sealed partial class TerminalFindBar : UserControl
                 else
                 {
                     var state = await session.SearchAsync(next).ConfigureAwait(true);
-                    if (!_changed)
+                    // A Reopen in the meantime gave the terminal another session, whose search this is not.
+                    if (!_changed && ReferenceEquals(session, _terminal.Session))
                     {
                         ShowState(state.Total, state.Selected);
                     }
@@ -111,14 +112,22 @@ internal sealed partial class TerminalFindBar : UserControl
                 _terminal.Invalidate();
             }
         }
-        catch (TableProException)
+        catch (Exception exception) when (exception is TableProException or ObjectDisposedException)
         {
-            // The program ended under the search; its last screen is no longer searched.
+            // The program ended, or its tab closed, under the search.
         }
         finally
         {
             _searching = false;
         }
+    }
+
+    // A new program has no search: the count goes, and the next Open searches again.
+    public void Reset()
+    {
+        _wanted = null;
+        _changed = false;
+        Show(string.Empty);
     }
 
     private void Step(bool older)
@@ -135,7 +144,7 @@ internal sealed partial class TerminalFindBar : UserControl
                 ShowState(found.Total, found.Index);
             }
         }
-        catch (TableProException)
+        catch (Exception exception) when (exception is TableProException or ObjectDisposedException)
         {
             // As in a search: the session ended.
         }
