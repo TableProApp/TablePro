@@ -28,8 +28,8 @@ The core runs a terminal on libghostty-vt with ConPTY on Windows (core 0132), op
 
 - The module rule of the research report: a terminal is used weekly by some and never by most, so it is off until wanted, and leaves nothing behind while off.
 - WinUI has no terminal control, and a web view or a console window is not native, so the control is the app's own over the same Direct2D, DirectWrite, TSF and UIA stack the SQL editor proved (0002).
-- Scan codes keep a program's keys where the keyboard has them on every layout, as Windows Terminal reads them; waiting for the character keeps dead keys and AltGr right without reading the keyboard's state twice.
-- The app keeps Ctrl+C only with a selection and Ctrl+V for paste, as Windows Terminal does, so Ctrl+C interrupts and Ctrl+W, T and F reach the shell.
+- Scan codes keep a program's keys where the keyboard has them on every layout, as the win32-input records carry them; waiting for the character keeps dead keys and AltGr right without reading the keyboard's state twice.
+- The app keeps Ctrl+C only with a selection and Ctrl+V for paste, Windows' own console convention, so Ctrl+C interrupts and Ctrl+W, T and F reach the shell.
 
 ## Consequences
 
