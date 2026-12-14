@@ -5,9 +5,10 @@
 %if 0%{?fedora} >= 45
 %global llvm_compat 22
 %endif
-# zig1 and zig2 are compiled from C that zig1.wasm generates, and only build the real compiler; LTO on that C
-# costs minutes and gigabytes for nothing.
+# zig1 and zig2 are compiled from C that zig1.wasm generates, and only build the real compiler: LTO and debug info
+# on that C cost time and gigabytes for nothing, and with -g gcc ran a 16 GB builder out of memory on zig2.c.
 %global _lto_cflags %{nil}
+%undefine _annotated_build
 # The key https://ziglang.org/download/ publishes.
 %global public_key RWSGOq2NVecA2UPNdBUZykf1CCb147pkmdtYxgb3Ti+JO/wCYvhbAb/U
 
@@ -52,6 +53,9 @@ cp -p %{SOURCE2} .
 %build
 # Zig's generated C does not behave well under ccache.
 export CCACHE_DISABLE=1
+# %%cmake keeps CFLAGS that are already set; the C++ the compiler links keeps its debug info.
+CFLAGS="$(printf '%s\n' '%{build_cflags}' | sed -e 's/ -g / /' -e 's/ -grecord-gcc-switches / /')"
+export CFLAGS
 export ZIG_GLOBAL_CACHE_DIR="$PWD/zig-global-cache"
 %cmake \
     -DCMAKE_BUILD_TYPE:STRING=RelWithDebInfo \
