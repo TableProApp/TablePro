@@ -527,11 +527,13 @@ mod tests {
 
     #[test]
     fn the_roots_folder_goes_when_its_holder_does() {
-        let root = tempfile::tempdir().expect("a folder");
+        // A folder the root makes itself, as the app's is, since a temporary folder's mode follows the umask.
+        let parent = tempfile::tempdir().expect("a folder");
+        let root = parent.path().join("terminal");
         let mut tls = TlsConfig::disabled();
         tls.mode = TlsMode::VerifyFull;
 
-        let roots = trusted_roots(&target(TlsMode::VerifyFull), &tls, root.path()).expect("the roots");
+        let roots = trusted_roots(&target(TlsMode::VerifyFull), &tls, &root).expect("the roots");
 
         let Some(roots) = roots else {
             // A machine with no system store gives no bundle, and plan_cli refuses the mode then.
