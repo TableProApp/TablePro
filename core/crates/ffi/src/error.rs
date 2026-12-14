@@ -4,7 +4,8 @@ use std::sync::Arc;
 use tablepro_account::AccountError;
 use tablepro_ai::AiError;
 use tablepro_core::{
-    ConfigError, DriverError, ErrorCategory, Recovery, ServerDiagnostics, SshFailure, TlsFailure, TransportError,
+    CertificateFileProblem, ConfigError, DriverError, ErrorCategory, Recovery, ServerDiagnostics, SshFailure,
+    TlsFailure, TransportError,
 };
 use tablepro_net::tls::TlsSetupError;
 use tablepro_session::{ConnectError, OperationError};
@@ -56,6 +57,55 @@ pub struct ErrorInfo {
     // What a `cli.*` or `terminal.*` refusal names: the field at fault, the client, a limit.
     #[uniffi(default = None)]
     pub terminal: Option<crate::terminal::TerminalFailureInfo>,
+    // What a `certificate_file.*` problem carries beyond its code; the file is in `path`.
+    #[uniffi(default = None)]
+    pub certificate_file: Option<CertificateFileInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, uniffi::Record)]
+pub struct CertificateFileInfo {
+    // The size `certificate_file.too_large` allows.
+    pub limit_bytes: Option<u64>,
+    // How many certificates `certificate_file.multiple_certificates` found.
+    pub count: Option<u64>,
+    // Why `certificate_file.unreadable` could not read the file.
+    pub io_error: Option<FileIoErrorTag>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FileIoErrorTag {
+    NotFound,
+    PermissionDenied,
+    Other,
+}
+
+impl From<&CertificateFileProblem> for CertificateFileInfo {
+    fn from(problem: &CertificateFileProblem) -> Self {
+        let wide = |value: usize| Some(u64::try_from(value).unwrap_or(u64::MAX));
+        match problem {
+            CertificateFileProblem::TooLarge { limit_bytes } => Self {
+                limit_bytes: wide(*limit_bytes),
+                ..Self::default()
+            },
+            CertificateFileProblem::MultipleCertificates { count } => Self {
+                count: wide(*count),
+                ..Self::default()
+            },
+            CertificateFileProblem::Unreadable { kind } => Self {
+                io_error: Some(match kind {
+                    std::io::ErrorKind::NotFound => FileIoErrorTag::NotFound,
+                    std::io::ErrorKind::PermissionDenied => FileIoErrorTag::PermissionDenied,
+                    _ => FileIoErrorTag::Other,
+                }),
+                ..Self::default()
+            },
+            CertificateFileProblem::NotRegularFile
+            | CertificateFileProblem::NoCertificates
+            | CertificateFileProblem::InvalidCertificate
+            | CertificateFileProblem::NoPrivateKey
+            | CertificateFileProblem::InvalidPrivateKey => Self::default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -196,6 +246,7 @@ impl CoreError {
                 category: None,
                 recovery: Vec::new(),
                 terminal: None,
+                certificate_file: None,
             }),
         }
     }
@@ -252,6 +303,7 @@ impl ErrorInfo {
             category: Some(category.into()),
             recovery: category.recovery().iter().copied().map(RecoveryTag::from).collect(),
             terminal: None,
+            certificate_file: None,
         }
     }
 
@@ -271,6 +323,7 @@ impl ErrorInfo {
             category: None,
             recovery: Vec::new(),
             terminal: None,
+            certificate_file: None,
         }
     }
 }
@@ -405,11 +458,13 @@ impl From<Arc<OperationError>> for CoreError {
     }
 }
 
-// The codes from the outermost in, and for a CA or client certificate file its path, so the app names the file.
+// The codes from the outermost in, and for a CA or client certificate file its path and what its problem carries, so
+// the app names the file and the limit or count.
 impl From<&TlsSetupError> for CoreError {
     fn from(error: &TlsSetupError) -> Self {
         let mut codes = vec![error.code()];
         let mut path = None;
+        let mut certificate_file = None;
         if let TlsSetupError::Config(config) = error {
             codes.push(config.code());
             if let ConfigError::CaFile { path: file, problem }
@@ -417,11 +472,13 @@ impl From<&TlsSetupError> for CoreError {
             {
                 codes.push(problem.code());
                 path = Some(file.display().to_string());
+                certificate_file = Some(CertificateFileInfo::from(problem)).filter(|info| *info != Default::default());
             }
         }
         Self::Failed {
             info: Box::new(ErrorInfo {
                 path,
+                certificate_file,
                 ..ErrorInfo::plain(&codes, error.to_string())
             }),
         }
@@ -523,6 +580,48 @@ mod tests {
             CoreError::Failed { info } => *info,
             CoreError::Cancelled => panic!("cancelled"),
         }
+    }
+
+    #[test]
+    fn a_certificate_file_s_problem_carries_its_limit_its_count_and_why_it_was_unreadable() {
+        let refused = |problem| {
+            info(CoreError::from(&TlsSetupError::Config(ConfigError::CaFile {
+                path: PathBuf::from("/etc/tp/ca.pem"),
+                problem,
+            })))
+        };
+
+        let large = refused(CertificateFileProblem::TooLarge { limit_bytes: 1 << 20 });
+        let many = refused(CertificateFileProblem::MultipleCertificates { count: 3 });
+        let denied = refused(CertificateFileProblem::Unreadable {
+            kind: std::io::ErrorKind::PermissionDenied,
+        });
+        let empty = refused(CertificateFileProblem::NoCertificates);
+
+        assert_eq!(large.code, "certificate_file.too_large");
+        assert_eq!(large.path.as_deref(), Some("/etc/tp/ca.pem"));
+        assert_eq!(
+            large.certificate_file,
+            Some(CertificateFileInfo {
+                limit_bytes: Some(1 << 20),
+                ..CertificateFileInfo::default()
+            })
+        );
+        assert_eq!(
+            many.certificate_file,
+            Some(CertificateFileInfo {
+                count: Some(3),
+                ..CertificateFileInfo::default()
+            })
+        );
+        assert_eq!(
+            denied.certificate_file,
+            Some(CertificateFileInfo {
+                io_error: Some(FileIoErrorTag::PermissionDenied),
+                ..CertificateFileInfo::default()
+            })
+        );
+        assert_eq!(empty.certificate_file, None);
     }
 
     #[test]

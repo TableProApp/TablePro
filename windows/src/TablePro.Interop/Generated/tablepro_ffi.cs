@@ -37293,6 +37293,40 @@ class FfiConverterTypeCellTint: FfiConverterRustBuffer<CellTint> {
 
 
 
+internal record CertificateFileInfo (
+    ulong? LimitBytes, 
+    ulong? Count, 
+    FileIoErrorTag? IoError
+) {
+}
+
+class FfiConverterTypeCertificateFileInfo: FfiConverterRustBuffer<CertificateFileInfo> {
+    public static FfiConverterTypeCertificateFileInfo INSTANCE = new FfiConverterTypeCertificateFileInfo();
+
+    public override CertificateFileInfo Read(BigEndianStream stream) {
+        return new CertificateFileInfo(
+            LimitBytes: FfiConverterOptionalUInt64.INSTANCE.Read(stream),
+            Count: FfiConverterOptionalUInt64.INSTANCE.Read(stream),
+            IoError: FfiConverterOptionalTypeFileIoErrorTag.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(CertificateFileInfo value) {
+        return 0
+            + FfiConverterOptionalUInt64.INSTANCE.AllocationSize(value.LimitBytes)
+            + FfiConverterOptionalUInt64.INSTANCE.AllocationSize(value.Count)
+            + FfiConverterOptionalTypeFileIoErrorTag.INSTANCE.AllocationSize(value.IoError);
+    }
+
+    public override void Write(CertificateFileInfo value, BigEndianStream stream) {
+            FfiConverterOptionalUInt64.INSTANCE.Write(value.LimitBytes, stream);
+            FfiConverterOptionalUInt64.INSTANCE.Write(value.Count, stream);
+            FfiConverterOptionalTypeFileIoErrorTag.INSTANCE.Write(value.IoError, stream);
+    }
+}
+
+
+
 internal record ChangeSummaryInfo (
     ulong Inserted, 
     ulong Updated, 
@@ -40043,7 +40077,8 @@ internal record ErrorInfo (
     StepUpChallengeInfo? StepUp = null, 
     ErrorCategoryTag? Category = null, 
     RecoveryTag[] Recovery = null, 
-    TerminalFailureInfo? Terminal = null
+    TerminalFailureInfo? Terminal = null, 
+    CertificateFileInfo? CertificateFile = null
 ) {
 }
 
@@ -40065,7 +40100,8 @@ class FfiConverterTypeErrorInfo: FfiConverterRustBuffer<ErrorInfo> {
             StepUp: FfiConverterOptionalTypeStepUpChallengeInfo.INSTANCE.Read(stream),
             Category: FfiConverterOptionalTypeErrorCategoryTag.INSTANCE.Read(stream),
             Recovery: FfiConverterSequenceTypeRecoveryTag.INSTANCE.Read(stream),
-            Terminal: FfiConverterOptionalTypeTerminalFailureInfo.INSTANCE.Read(stream)
+            Terminal: FfiConverterOptionalTypeTerminalFailureInfo.INSTANCE.Read(stream),
+            CertificateFile: FfiConverterOptionalTypeCertificateFileInfo.INSTANCE.Read(stream)
         );
     }
 
@@ -40084,7 +40120,8 @@ class FfiConverterTypeErrorInfo: FfiConverterRustBuffer<ErrorInfo> {
             + FfiConverterOptionalTypeStepUpChallengeInfo.INSTANCE.AllocationSize(value.StepUp)
             + FfiConverterOptionalTypeErrorCategoryTag.INSTANCE.AllocationSize(value.Category)
             + FfiConverterSequenceTypeRecoveryTag.INSTANCE.AllocationSize(value.Recovery)
-            + FfiConverterOptionalTypeTerminalFailureInfo.INSTANCE.AllocationSize(value.Terminal);
+            + FfiConverterOptionalTypeTerminalFailureInfo.INSTANCE.AllocationSize(value.Terminal)
+            + FfiConverterOptionalTypeCertificateFileInfo.INSTANCE.AllocationSize(value.CertificateFile);
     }
 
     public override void Write(ErrorInfo value, BigEndianStream stream) {
@@ -40102,6 +40139,7 @@ class FfiConverterTypeErrorInfo: FfiConverterRustBuffer<ErrorInfo> {
             FfiConverterOptionalTypeErrorCategoryTag.INSTANCE.Write(value.Category, stream);
             FfiConverterSequenceTypeRecoveryTag.INSTANCE.Write(value.Recovery, stream);
             FfiConverterOptionalTypeTerminalFailureInfo.INSTANCE.Write(value.Terminal, stream);
+            FfiConverterOptionalTypeCertificateFileInfo.INSTANCE.Write(value.CertificateFile, stream);
     }
 }
 
@@ -53611,6 +53649,45 @@ class FfiConverterTypeFeatureAccessTag: FfiConverterRustBuffer<FeatureAccessTag>
             case FeatureAccessTag.RefreshFailed: stream.WriteInt(5); break;
             case FeatureAccessTag.DeviceLimitReached: stream.WriteInt(6); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeFeatureAccessTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum FileIoErrorTag: int {
+    NotFound,
+    PermissionDenied,
+    Other
+}
+
+class FfiConverterTypeFileIoErrorTag: FfiConverterRustBuffer<FileIoErrorTag> {
+    public static FfiConverterTypeFileIoErrorTag INSTANCE = new FfiConverterTypeFileIoErrorTag();
+
+    public override FileIoErrorTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return FileIoErrorTag.NotFound;
+            case 2: return FileIoErrorTag.PermissionDenied;
+            case 3: return FileIoErrorTag.Other;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeFileIoErrorTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(FileIoErrorTag value) {
+        return 4;
+    }
+
+    public override void Write(FileIoErrorTag value, BigEndianStream stream) {
+        switch (value) {
+            case FileIoErrorTag.NotFound: stream.WriteInt(1); break;
+            case FileIoErrorTag.PermissionDenied: stream.WriteInt(2); break;
+            case FileIoErrorTag.Other: stream.WriteInt(3); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeFileIoErrorTag.Write()", value));
         }
     }
 }
@@ -67807,6 +67884,37 @@ class FfiConverterOptionalTypeCellTextHead: FfiConverterRustBuffer<CellTextHead?
 
 
 
+class FfiConverterOptionalTypeCertificateFileInfo: FfiConverterRustBuffer<CertificateFileInfo?> {
+    public static FfiConverterOptionalTypeCertificateFileInfo INSTANCE = new FfiConverterOptionalTypeCertificateFileInfo();
+
+    public override CertificateFileInfo? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeCertificateFileInfo.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(CertificateFileInfo? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeCertificateFileInfo.INSTANCE.AllocationSize((CertificateFileInfo)value);
+        }
+    }
+
+    public override void Write(CertificateFileInfo? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeCertificateFileInfo.INSTANCE.Write((CertificateFileInfo)value, stream);
+        }
+    }
+}
+
+
+
+
 class FfiConverterOptionalTypeCloudKitRecord: FfiConverterRustBuffer<CloudKitRecord?> {
     public static FfiConverterOptionalTypeCloudKitRecord INSTANCE = new FfiConverterOptionalTypeCloudKitRecord();
 
@@ -69381,6 +69489,37 @@ class FfiConverterOptionalTypeExternalAccessTag: FfiConverterRustBuffer<External
         } else {
             stream.WriteByte(1);
             FfiConverterTypeExternalAccessTag.INSTANCE.Write((ExternalAccessTag)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeFileIoErrorTag: FfiConverterRustBuffer<FileIoErrorTag?> {
+    public static FfiConverterOptionalTypeFileIoErrorTag INSTANCE = new FfiConverterOptionalTypeFileIoErrorTag();
+
+    public override FileIoErrorTag? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeFileIoErrorTag.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(FileIoErrorTag? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeFileIoErrorTag.INSTANCE.AllocationSize((FileIoErrorTag)value);
+        }
+    }
+
+    public override void Write(FileIoErrorTag? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeFileIoErrorTag.INSTANCE.Write((FileIoErrorTag)value, stream);
         }
     }
 }

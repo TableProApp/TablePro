@@ -238,7 +238,12 @@ pub(crate) async fn open_cli(
         secret,
         abandoned,
     };
-    off_the_caller(move || launch_cli(job, listener, tasks, |session| core_roots(session.tls_config()))).await
+    off_the_caller(move || {
+        launch_cli(job, listener, tasks, move |session| {
+            core_roots(engine, session.tls_config(), |name: &str| std::env::var_os(name))
+        })
+    })
+    .await
 }
 
 // A keyring that never answers must not hold the call, and a cancel wins even over a refresh that is ready.
@@ -487,11 +492,32 @@ fn trusted_roots(
     Ok(Some(RootsFile { dir, path }))
 }
 
-// What the core's own connection checks against: the platform's store, plus the connection's CA file, never in place
-// of it (ARCHITECTURE.md, TLS).
-fn core_roots(tls: Option<&TlsConfig>) -> Result<Vec<u8>, CoreError> {
+// The platform's store and the connection's CA file as ca_bundle_pem exports them: what the MySQL driver reads, and on
+// Linux what the platform verifier PostgreSQL and Redis connect with reads too (ARCHITECTURE.md, TLS). The Mozilla roots
+// sqlx adds for MySQL ship only as trust anchors, with no certificate to write, so the client trusts less, never more.
+fn core_roots(
+    engine: CliEngine,
+    tls: Option<&TlsConfig>,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> Result<Vec<u8>, CoreError> {
+    if store_replaced(engine, env) {
+        return Err(CoreError::failed(
+            "terminal.trust_store_overridden",
+            "SSL_CERT_FILE or SSL_CERT_DIR would stand in for the system's store in the client's roots, which the \
+             connection's verifier never reads",
+        ));
+    }
     let none = TlsConfig::disabled();
     ca_bundle_pem(tls.unwrap_or(&none)).map_err(|error| CoreError::from(&error))
+}
+
+// On macOS and Windows the platform verifier asks the system's store and never reads these, where ca_bundle_pem loads
+// them in its place, as rustls-native-certs reads them: a file at all, or a folder list with an entry.
+fn store_replaced(engine: CliEngine, env: impl Fn(&str) -> Option<OsString>) -> bool {
+    let verifier_asks_the_system = cfg!(any(target_vendor = "apple", windows));
+    let replaced = env("SSL_CERT_FILE").is_some()
+        || env("SSL_CERT_DIR").is_some_and(|dirs| std::env::split_paths(&dirs).any(|dir| !dir.as_os_str().is_empty()));
+    verifier_asks_the_system && matches!(engine, CliEngine::Postgres | CliEngine::Redis) && replaced
 }
 
 // What the session's notify hands to the runtime, so the app's listener never runs on a session thread or under its
@@ -1289,7 +1315,7 @@ mod tests {
             job,
             Box::new(Calls(Box::new(|| {}))),
             crate::runtime::tasks().unwrap(),
-            |session| core_roots(session.tls_config()),
+            |session| core_roots(CliEngine::Sqlite, session.tls_config(), |_| None),
         )
     }
 
@@ -1431,7 +1457,7 @@ mod tests {
             ..TlsConfig::verify_full()
         };
 
-        let refused = core_roots(Some(&tls)).unwrap_err();
+        let refused = core_roots(CliEngine::Postgres, Some(&tls), |_| None).unwrap_err();
 
         let CoreError::Failed { info } = refused else {
             panic!("a failure, not a cancel")
@@ -1442,6 +1468,73 @@ mod tests {
         );
         assert_eq!(info.code, "certificate_file.unreadable");
         assert_eq!(info.path, Some(missing.display().to_string()));
+        assert_eq!(
+            info.certificate_file.and_then(|file| file.io_error),
+            Some(crate::error::FileIoErrorTag::NotFound)
+        );
+    }
+
+    fn env(file: Option<&'static str>, dir: Option<&'static str>) -> impl Fn(&str) -> Option<OsString> {
+        move |name| match name {
+            "SSL_CERT_FILE" => file.map(OsString::from),
+            "SSL_CERT_DIR" => dir.map(OsString::from),
+            _ => None,
+        }
+    }
+
+    // The process's own variables stay as they are: each case passes the lookup it means.
+    #[test]
+    fn a_store_the_environment_replaces_refuses_psql_and_redis_cli_where_the_verifier_asks_the_system() {
+        let asks_the_system = cfg!(any(target_vendor = "apple", windows));
+
+        let cases = [
+            (
+                CliEngine::Postgres,
+                env(Some("/tmp/tp-roots.pem"), None),
+                asks_the_system,
+            ),
+            (CliEngine::Redis, env(None, Some("/etc/tp-certs")), asks_the_system),
+            (CliEngine::Postgres, env(Some(""), None), asks_the_system),
+            (CliEngine::Postgres, env(None, Some("")), false),
+            (CliEngine::Postgres, env(None, None), false),
+            (CliEngine::MySql, env(Some("/tmp/tp-roots.pem"), None), false),
+            (CliEngine::MariaDb, env(None, Some("/etc/tp-certs")), false),
+        ];
+
+        for (engine, lookup, refused) in cases {
+            assert_eq!(store_replaced(engine, lookup), refused, "{engine:?}");
+        }
+        let overridden = core_roots(CliEngine::Postgres, None, env(Some("/tmp/tp-roots.pem"), None));
+        assert_eq!(
+            overridden.err().map(|error| error.code().to_owned()),
+            asks_the_system.then(|| "terminal.trust_store_overridden".to_owned())
+        );
+    }
+
+    // The MySQL driver reads this same export, so the client's copy matches it; the Mozilla anchors it adds stay out.
+    #[test]
+    fn every_engine_s_client_gets_the_export_the_mysql_driver_reads() {
+        let blocks = |pem: Vec<u8>| {
+            let text = String::from_utf8(pem).unwrap();
+            let mut blocks: Vec<String> = text
+                .split_inclusive("-----END CERTIFICATE-----\n")
+                .map(str::to_owned)
+                .collect();
+            blocks.sort();
+            blocks
+        };
+        let tls = TlsConfig::verify_full();
+        let export = blocks(ca_bundle_pem(&tls).unwrap());
+
+        for engine in [
+            CliEngine::MySql,
+            CliEngine::MariaDb,
+            CliEngine::Postgres,
+            CliEngine::Redis,
+        ] {
+            let roots = blocks(core_roots(engine, Some(&tls), env(None, None)).unwrap());
+            assert_eq!(roots, export, "{engine:?}");
+        }
     }
 
     #[test]

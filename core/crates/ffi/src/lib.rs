@@ -128,7 +128,8 @@ pub use dump::{
 };
 pub use editor::{QueryEditor, RunSettings};
 pub use error::{
-    BoxedErrorInfo, CoreError, ErrorCategoryTag, ErrorInfo, HostKeyFailure, RecoveryTag, ServerMessage, TlsFailureTag,
+    BoxedErrorInfo, CertificateFileInfo, CoreError, ErrorCategoryTag, ErrorInfo, FileIoErrorTag, HostKeyFailure,
+    RecoveryTag, ServerMessage, TlsFailureTag,
 };
 pub use export::{ExportFormatTag, ExportProgress};
 pub use favourites::{DatabaseEnvironmentTag, FavouriteDatabaseInfo, FavouriteStore, FavouriteTableInfo};
