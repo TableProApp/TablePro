@@ -198,9 +198,9 @@ internal sealed unsafe class TerminalRenderer : IDisposable
             }
 
             var bytes = frame.CellText(first + x);
-            var color = selectionText is { } selected && row.IsSelected && x >= row.SelectionStart && x < row.SelectionEnd
-                ? Pack(selected)
-                : cell.Foreground;
+            var marked = (row.IsSelected && x >= row.SelectionStart && x < row.SelectionEnd)
+                || (state.Palette.HighContrast && (cell.IsSearchMatch || cell.IsCurrentSearchMatch));
+            var color = selectionText is { } selected && marked ? Pack(selected) : cell.Foreground;
             var style = StyleOf(cell);
             var ascii = cell.Width == 1 && bytes.Length <= 1 && (bytes.Length == 0 || bytes[0] < 0x80);
             if (ascii && !cell.IsInvisible)

@@ -83,7 +83,7 @@ internal sealed partial class TerminalTextRange(TerminalAutomationPeer peer, int
     {
         Clamp();
         var text = Text;
-        var end = maxLength >= 0 ? Math.Min(_end, _start + maxLength) : _end;
+        var end = maxLength >= 0 ? _start + Math.Min(_end - _start, maxLength) : _end;
         if (end > _start && end < text.Length && char.IsLowSurrogate(text[end]) && char.IsHighSurrogate(text[end - 1]))
         {
             end--;

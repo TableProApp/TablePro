@@ -89,6 +89,8 @@ internal sealed partial class TerminalFindBar : UserControl
     // One search at a time, the latest asked for applied last: the core holds one search, and each call replaces it.
     private async Task SearchAsync(string needle)
     {
+        // A step asked for belongs to the search before it, which this one replaces.
+        _step = null;
         _wanted = needle;
         _changed = true;
         if (_searching)

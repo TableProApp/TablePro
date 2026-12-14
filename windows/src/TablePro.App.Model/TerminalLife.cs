@@ -42,6 +42,13 @@ public sealed class TerminalLife(bool client)
     {
         ArgumentNullException.ThrowIfNull(health);
         Health = health;
+        // A client still starting waits for an online connection, so a reconnect stops it as an outage does.
+        if (IsClient && Phase == TerminalPhase.Starting && health is SessionHealth.Reconnecting)
+        {
+            Phase = TerminalPhase.ConnectionLost;
+            return true;
+        }
+
         if (!IsClient || health is not (SessionHealth.Offline or SessionHealth.Failed))
         {
             return false;

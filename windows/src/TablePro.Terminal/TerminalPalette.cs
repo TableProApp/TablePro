@@ -33,8 +33,10 @@ internal sealed record TerminalPalette(
                 text,
                 ThemeColors.System("SystemColorHighlightColor", ThemeColors.FromArgb(0xFF1AEBFFu)),
                 ThemeColors.System("SystemColorHighlightTextColor", ThemeColors.FromArgb(0xFF000000u)),
+                // The current match as the selection is, the others in the hot-light color, each with the highlight's
+                // text color over it.
                 ThemeColors.System("SystemColorHotlightColor", ThemeColors.FromArgb(0xFFFFFF00u)),
-                ThemeColors.System("SystemColorHotlightColor", ThemeColors.FromArgb(0xFFFFFF00u)),
+                ThemeColors.System("SystemColorHighlightColor", ThemeColors.FromArgb(0xFF1AEBFFu)),
                 HighContrast: true);
         }
 

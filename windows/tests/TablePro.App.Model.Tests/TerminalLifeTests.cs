@@ -32,6 +32,15 @@ public sealed class TerminalLifeTests
     }
 
     [Fact]
+    public void AReconnectStopsAClientStillStarting()
+    {
+        var life = new TerminalLife(client: true);
+
+        Assert.True(life.Heard(new SessionHealth.Reconnecting(1)));
+        Assert.Equal(TerminalPhase.ConnectionLost, life.Phase);
+    }
+
+    [Fact]
     public void AClientWaitsThroughAReconnect()
     {
         var life = new TerminalLife(client: true);
