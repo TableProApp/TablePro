@@ -54,6 +54,16 @@ pub struct CliTls {
     pub channel_binding: bool,
 }
 
+impl CliTarget {
+    // A name to check that differs from the host dialled; with TLS off there is no certificate to check it against.
+    fn server_name_override(&self) -> Option<&str> {
+        let tls = &self.tls;
+        tls.server_name
+            .as_deref()
+            .filter(|name| tls.mode.encrypts() && !name.is_empty() && !name.eq_ignore_ascii_case(&self.host))
+    }
+}
+
 impl CliTls {
     pub fn disabled() -> Self {
         Self {
@@ -256,24 +266,43 @@ pub fn cli_gate(level: SafeModeLevel) -> CliGate {
     }
 }
 
-// Whether this client's plan keeps `mode`, as plan_cli would; an offer lists only a client that does.
-pub fn client_keeps_tls_mode(client: CliClient, mode: TlsMode) -> bool {
-    match client {
-        CliClient::Psql => postgres::keeps_tls_mode(mode),
-        CliClient::MySql => mysql::keeps_tls_mode(CliFlavour::MySql, mode),
-        CliClient::MariaDb => mysql::keeps_tls_mode(CliFlavour::MariaDb, mode),
-        CliClient::MySqlUnidentified => mysql::keeps_tls_mode(CliFlavour::Unidentified, mode),
-        CliClient::RedisCli => redis::keeps_tls_mode(mode),
-        // A file has no TLS to keep.
-        CliClient::Sqlite3 => true,
-    }
-}
-
 // The client dials the host itself, so only a route the app does not relay reaches the same server.
 pub fn cli_route(route: CliRoute) -> Result<(), CliRefusal> {
     match route {
         CliRoute::Direct => Ok(()),
         route => Err(CliRefusal::RouteUnsupported { route }),
+    }
+}
+
+// What plan_cli refuses from the target alone, before a secret, a tool or a file: an offer lists only a client this
+// accepts, and plan_cli runs it first.
+pub fn check_cli(target: &CliTarget, flavour: CliFlavour) -> Result<(), CliRefusal> {
+    let tls = &target.tls;
+    for (field, text) in [
+        (CliField::Host, target.host.as_str()),
+        (CliField::User, target.user.as_str()),
+        (CliField::Database, target.database.as_str()),
+        (CliField::ServerName, tls.server_name.as_deref().unwrap_or_default()),
+    ] {
+        refuse_line_breaks(field, text.as_bytes())?;
+    }
+    for (field, path) in [
+        (CliField::CaFile, tls.ca_file.as_deref()),
+        (CliField::ClientCert, tls.client_cert.as_deref()),
+        (CliField::ClientKey, tls.client_key.as_deref()),
+    ] {
+        if let Some(path) = path {
+            check_path(field, path)?;
+        }
+    }
+    if target.engine != CliEngine::Sqlite && target.host.is_empty() {
+        return Err(CliRefusal::MissingField { field: CliField::Host });
+    }
+    match target.engine {
+        CliEngine::Postgres => postgres::check(target),
+        CliEngine::MySql | CliEngine::MariaDb => mysql::check(target, flavour),
+        CliEngine::Redis => redis::check(target),
+        CliEngine::Sqlite => sqlite_database(target).map(drop),
     }
 }
 
@@ -284,6 +313,7 @@ pub fn plan_cli(
     roots_file: Option<&Path>,
     credential_dir: &Path,
 ) -> Result<CliPlan, CliRefusal> {
+    check_cli(target, tool.flavour)?;
     let inputs = Inputs {
         target,
         secret: secret.filter(|secret| !secret.is_empty()),
@@ -310,36 +340,15 @@ struct Inputs<'a> {
 
 impl Inputs<'_> {
     fn check(&self) -> Result<(), CliRefusal> {
-        let target = self.target;
-        let tls = &target.tls;
-        for (field, text) in [
-            (CliField::Host, target.host.as_str()),
-            (CliField::User, target.user.as_str()),
-            (CliField::Database, target.database.as_str()),
-            (CliField::ServerName, tls.server_name.as_deref().unwrap_or_default()),
-        ] {
-            refuse_line_breaks(field, text.as_bytes())?;
-        }
         if self.secret.is_some_and(|secret| secret.contains('\0')) {
             return Err(CliRefusal::ControlCharacter {
                 field: CliField::Password,
             });
         }
-        for (field, path) in [
-            (CliField::CaFile, tls.ca_file.as_deref()),
-            (CliField::ClientCert, tls.client_cert.as_deref()),
-            (CliField::ClientKey, tls.client_key.as_deref()),
-            (CliField::RootsFile, self.roots_file),
-            (CliField::CredentialDir, Some(self.credential_dir)),
-        ] {
-            if let Some(path) = path {
-                check_path(field, path)?;
-            }
+        if let Some(roots) = self.roots_file {
+            check_path(CliField::RootsFile, roots)?;
         }
-        if target.engine != CliEngine::Sqlite && target.host.is_empty() {
-            return Err(CliRefusal::MissingField { field: CliField::Host });
-        }
-        Ok(())
+        check_path(CliField::CredentialDir, self.credential_dir)
     }
 
     // The certificate the client checks the server's against: the connection's own CA file, else the platform's roots
@@ -366,14 +375,6 @@ impl Inputs<'_> {
         }
     }
 
-    // A name to check that differs from the host dialled; with TLS off there is no certificate to check it against.
-    fn server_name_override(&self) -> Option<&str> {
-        let tls = &self.target.tls;
-        tls.server_name
-            .as_deref()
-            .filter(|name| tls.mode.encrypts() && !name.is_empty() && !name.eq_ignore_ascii_case(&self.target.host))
-    }
-
     fn credential_path(&self, name: &str) -> OsString {
         self.credential_dir.join(name).into_os_string()
     }
@@ -385,7 +386,18 @@ struct Identity<'a> {
 }
 
 fn sqlite(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
-    let database = &inputs.target.database;
+    let path = sqlite_database(inputs.target)?;
+    Ok(CliPlan {
+        program: inputs.tool.program.clone(),
+        args: vec![path.as_os_str().to_owned()],
+        env_remove: Vec::new(),
+        env: Vec::new(),
+        files: Vec::new(),
+    })
+}
+
+fn sqlite_database(target: &CliTarget) -> Result<&Path, CliRefusal> {
+    let database = &target.database;
     if database.is_empty() {
         return Err(CliRefusal::MissingField {
             field: CliField::Database,
@@ -402,13 +414,7 @@ fn sqlite(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     if !path.is_file() {
         return Err(CliRefusal::MissingFile { path: path.to_owned() });
     }
-    Ok(CliPlan {
-        program: inputs.tool.program.clone(),
-        args: vec![path.as_os_str().to_owned()],
-        env_remove: Vec::new(),
-        env: Vec::new(),
-        files: Vec::new(),
-    })
+    Ok(path)
 }
 
 fn refuse_line_breaks(field: CliField, bytes: &[u8]) -> Result<(), CliRefusal> {

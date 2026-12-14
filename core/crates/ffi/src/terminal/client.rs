@@ -48,8 +48,8 @@ pub struct TerminalCliOpen {
 
 #[uniffi::export]
 impl DatabaseSession {
-    // None when the engine has no client the terminal opens, or none of its clients keeps the session's TLS mode. Reads no
-    // secret.
+    // None when the engine has no client the terminal opens, or the plan of each of its clients refuses the session's
+    // target, such as its TLS mode or a server name it cannot send. Reads no secret.
     pub fn terminal_client(&self) -> Result<Option<TerminalCliOffer>, CoreError> {
         engine::cli_offer(self.session())
     }

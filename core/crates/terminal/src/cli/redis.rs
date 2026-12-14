@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use tablepro_core::TlsMode;
 use zeroize::Zeroizing;
 
-use super::{CliClient, CliEnvValue, CliEnvVar, CliPlan, CliRefusal, Inputs, is_ip_address};
+use super::{CliClient, CliEnvValue, CliEnvVar, CliPlan, CliRefusal, CliTarget, Inputs, is_ip_address};
 
 pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     let target = inputs.target;
@@ -53,8 +53,15 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     })
 }
 
-pub(super) fn keeps_tls_mode(mode: TlsMode) -> bool {
-    mode_flags(mode).is_some()
+pub(super) fn check(target: &CliTarget) -> Result<(), CliRefusal> {
+    tls_mode_args(target.tls.mode).map(drop)
+}
+
+fn tls_mode_args(mode: TlsMode) -> Result<Vec<OsString>, CliRefusal> {
+    mode_flags(mode).ok_or(CliRefusal::TlsModeUnsupported {
+        client: CliClient::RedisCli,
+        mode,
+    })
 }
 
 // Released redis-cli (8.6 and before) checks the chain and never the name, so it keeps Verify CA and not Verify Full.
@@ -69,10 +76,7 @@ fn mode_flags(mode: TlsMode) -> Option<Vec<OsString>> {
 
 fn tls_args(inputs: &Inputs<'_>) -> Result<Vec<OsString>, CliRefusal> {
     let mode = inputs.target.tls.mode;
-    let mut args = mode_flags(mode).ok_or(CliRefusal::TlsModeUnsupported {
-        client: CliClient::RedisCli,
-        mode,
-    })?;
+    let mut args = tls_mode_args(mode)?;
     if mode == TlsMode::Disable {
         return Ok(args);
     }
@@ -92,6 +96,7 @@ fn tls_args(inputs: &Inputs<'_>) -> Result<Vec<OsString>, CliRefusal> {
     // A proxy in front of several servers picks one by the name, which released redis-cli sends only when told.
     let host = &inputs.target.host;
     let name = inputs
+        .target
         .server_name_override()
         .or((!is_ip_address(host)).then_some(host.as_str()));
     if let Some(name) = name {

@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use tablepro_core::{TlsMode, is_local_socket_host};
 use zeroize::Zeroizing;
 
-use super::{CliClient, CliField, CliFlavour, CliPlan, CliRefusal, CredentialFile, Inputs, joined, plain};
+use super::{CliClient, CliField, CliFlavour, CliPlan, CliRefusal, CliTarget, CredentialFile, Inputs, joined, plain};
 
 pub(super) const OPTION_FILE: &str = "my.cnf";
 const NO_LOGIN_FILE: &str = "mylogin.cnf";
@@ -14,12 +14,6 @@ const NO_LOGIN_FILE: &str = "mylogin.cnf";
 pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     let target = inputs.target;
     let flavour = inputs.tool.flavour;
-    // MySQL's client checks the name it dials and has no option naming another; MariaDB's has none either.
-    if inputs.server_name_override().is_some() {
-        return Err(CliRefusal::ServerNameUnsupported {
-            client: client(flavour),
-        });
-    }
     let tls = tls_args(inputs, flavour)?;
 
     let mut args = Vec::new();
@@ -76,6 +70,16 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     })
 }
 
+pub(super) fn check(target: &CliTarget, flavour: CliFlavour) -> Result<(), CliRefusal> {
+    // MySQL's client checks the name it dials and has no option naming another; MariaDB's has none either.
+    if target.server_name_override().is_some() {
+        return Err(CliRefusal::ServerNameUnsupported {
+            client: client(flavour),
+        });
+    }
+    tls_mode_args(flavour, target.tls.mode).map(drop)
+}
+
 fn client(flavour: CliFlavour) -> CliClient {
     match flavour {
         CliFlavour::MySql => CliClient::MySql,
@@ -86,11 +90,7 @@ fn client(flavour: CliFlavour) -> CliClient {
 
 fn tls_args(inputs: &Inputs<'_>, flavour: CliFlavour) -> Result<Vec<OsString>, CliRefusal> {
     let mode = inputs.target.tls.mode;
-    let unsupported = CliRefusal::TlsModeUnsupported {
-        client: client(flavour),
-        mode,
-    };
-    let mut args = mode_flags(flavour, mode).ok_or(unsupported)?;
+    let mut args = tls_mode_args(flavour, mode)?;
     if !mode.encrypts() {
         return Ok(args);
     }
@@ -107,8 +107,11 @@ fn tls_args(inputs: &Inputs<'_>, flavour: CliFlavour) -> Result<Vec<OsString>, C
     Ok(args)
 }
 
-pub(super) fn keeps_tls_mode(flavour: CliFlavour, mode: TlsMode) -> bool {
-    mode_flags(flavour, mode).is_some()
+fn tls_mode_args(flavour: CliFlavour, mode: TlsMode) -> Result<Vec<OsString>, CliRefusal> {
+    mode_flags(flavour, mode).ok_or(CliRefusal::TlsModeUnsupported {
+        client: client(flavour),
+        mode,
+    })
 }
 
 fn mode_flags(flavour: CliFlavour, mode: TlsMode) -> Option<Vec<OsString>> {

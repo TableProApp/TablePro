@@ -604,8 +604,11 @@ fn a_mode_a_mysql_family_client_cannot_keep_is_refused() {
 }
 
 #[test]
-fn a_client_keeps_a_tls_mode_exactly_when_its_plan_does() {
+fn the_target_check_refuses_exactly_what_the_plan_refuses() {
+    let folder = tempfile::tempdir().unwrap();
     let roots = absolute("roots.pem");
+    let database = folder.path().join("tp.sqlite");
+    std::fs::write(&database, "").unwrap();
     let modes = [
         TlsMode::Disable,
         TlsMode::Prefer,
@@ -614,25 +617,48 @@ fn a_client_keeps_a_tls_mode_exactly_when_its_plan_does() {
         TlsMode::VerifyFull,
         TlsMode::Strict,
     ];
-    for (engine, flavour, client) in [
-        (CliEngine::Postgres, CliFlavour::Unidentified, CliClient::Psql),
-        (CliEngine::MySql, CliFlavour::MySql, CliClient::MySql),
-        (CliEngine::MySql, CliFlavour::MariaDb, CliClient::MariaDb),
-        (CliEngine::MySql, CliFlavour::Unidentified, CliClient::MySqlUnidentified),
-        (CliEngine::Redis, CliFlavour::Unidentified, CliClient::RedisCli),
+    let mut targets = Vec::new();
+    for (engine, flavour) in [
+        (CliEngine::Postgres, CliFlavour::Unidentified),
+        (CliEngine::MySql, CliFlavour::MySql),
+        (CliEngine::MySql, CliFlavour::MariaDb),
+        (CliEngine::MySql, CliFlavour::Unidentified),
+        (CliEngine::MariaDb, CliFlavour::MariaDb),
+        (CliEngine::Redis, CliFlavour::Unidentified),
     ] {
         for mode in modes {
-            let planned = plan_cli(
-                &target(engine, mode),
-                Some(PASSWORD),
-                &tool(flavour),
-                Some(&roots),
-                &session_dir(),
-            );
-            let refused = matches!(planned, Err(CliRefusal::TlsModeUnsupported { .. }));
-
-            assert_eq!(client_keeps_tls_mode(client, mode), !refused, "{client:?} {mode:?}");
+            for host in ["db.example.com", "10.0.0.5", "/var/run/mysqld/mysqld.sock", ""] {
+                for server_name in [None, Some(host), Some("other.example.com")] {
+                    let mut target = target(engine, mode);
+                    target.host = host.into();
+                    target.tls.server_name = server_name.map(str::to_owned);
+                    targets.push((target, flavour));
+                }
+            }
+            let mut broken = target(engine, mode);
+            broken.user = "app\nother".into();
+            targets.push((broken, flavour));
         }
+    }
+    for path in [
+        database.clone(),
+        folder.path().join("missing.sqlite"),
+        "tp.sqlite".into(),
+        PathBuf::new(),
+    ] {
+        let mut target = target(CliEngine::Sqlite, TlsMode::Disable);
+        target.database = path.to_string_lossy().into_owned();
+        targets.push((target, CliFlavour::Unidentified));
+    }
+
+    for (target, flavour) in targets {
+        let planned = plan_cli(&target, Some(PASSWORD), &tool(flavour), Some(&roots), &session_dir());
+
+        assert_eq!(
+            check_cli(&target, flavour).err(),
+            planned.err(),
+            "{target:?} {flavour:?}"
+        );
     }
 }
 

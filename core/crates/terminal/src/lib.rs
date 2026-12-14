@@ -11,8 +11,8 @@ pub mod vt;
 pub use a11y::{Announcer, CellRect, TextEdit, TextModel, TextOffset, TextUnit, visible_text};
 pub use cli::{
     CliClient, CliEngine, CliEnvValue, CliEnvVar, CliField, CliFlavour, CliGate, CliLaunch, CliOpen, CliPlan,
-    CliPrepareError, CliRefusal, CliRoute, CliSource, CliTarget, CliTls, CliTool, CredentialFile, classify_flavour,
-    cli_gate, cli_route, client_keeps_tls_mode, detect_flavour, plan_cli, prepare, target_from_request,
+    CliPrepareError, CliRefusal, CliRoute, CliSource, CliTarget, CliTls, CliTool, CredentialFile, check_cli,
+    classify_flavour, cli_gate, cli_route, detect_flavour, plan_cli, prepare, target_from_request,
 };
 pub use credentials::{CredentialError, CredentialRoot, SessionDir, sweep_stale};
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]

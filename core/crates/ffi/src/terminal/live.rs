@@ -6,7 +6,7 @@ use std::thread::{self, ThreadId};
 use std::time::Duration;
 
 use secrecy::{ExposeSecret, SecretString};
-use tablepro_core::{Credentials, SafeModeLevel, TlsConfig, TlsMode};
+use tablepro_core::{Credentials, SafeModeLevel, TlsConfig};
 use tablepro_net::tls::ca_bundle_pem;
 use tablepro_process::{Program, ProgramError};
 use tablepro_session::runtime::Tasks;
@@ -16,8 +16,8 @@ use tablepro_terminal::{
     CliSource, CliTarget, CliTls, CredentialError, CredentialRoot, Frame, Key, KeyAction, KeyEvent, KeyOptions, Mods,
     MouseAction, MouseButton, MouseEvent, OptionAsAlt, Rgb, ScrollTarget, SearchDirection, SearchMatch, SearchState,
     Session, SessionCommand, SessionConfig, SessionDir, SessionError, SessionEvent, SessionView, SurfaceSize, TermSize,
-    TextRange, Theme, Win32Key, cli_gate as gate_of, cli_route as route_of, client_keeps_tls_mode, detect_flavour,
-    prepare, sweep_stale, target_from_request,
+    TextRange, Theme, Win32Key, check_cli, cli_gate as gate_of, cli_route as route_of, detect_flavour, prepare,
+    sweep_stale, target_from_request,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -184,8 +184,11 @@ pub(crate) fn cli_offer(session: &DbSession) -> Result<Option<TerminalCliOffer>,
     let Some(engine) = client_engine(session) else {
         return Ok(None);
     };
-    let mode = session.tls_config().map_or(TlsMode::Disable, |tls| tls.mode);
-    let (names, family) = client_names(engine, mode);
+    let Some((mut target, _)) = client_target(&session.current_request()) else {
+        return Ok(None);
+    };
+    target.engine = engine;
+    let (names, family) = client_names(&target);
     if names.is_empty() {
         return Ok(None);
     }
@@ -198,20 +201,27 @@ pub(crate) fn cli_offer(session: &DbSession) -> Result<Option<TerminalCliOffer>,
     }))
 }
 
-// The gate and the route come before the keyring, so a refusal reads no secret. A closed session opens no client.
+// The gate and the route come before the keyring, so a refusal reads no secret. A closed session opens no client, and
+// a cancelled call does no work past the moment it sees the cancel.
 pub(crate) async fn open_cli(
     session: Arc<DbSession>,
     open: TerminalCliOpen,
     listener: Box<dyn TerminalListener>,
     abandoned: CancellationToken,
 ) -> Result<Live, CoreError> {
+    if abandoned.is_cancelled() {
+        return Err(CoreError::Cancelled);
+    }
     if session.shutdown_signal().is_cancelled() {
         return Err(session_closed());
     }
     pass_gate(session.safe_mode(), open.confirmed)?;
     let engine = client_engine(&session).ok_or_else(no_client)?;
     route_of(session_route(&session)).map_err(|refused| refusal(&refused))?;
-    let request = session.client_request().await?;
+    let request = abandoned
+        .run_until_cancelled(session.client_request())
+        .await
+        .ok_or(CoreError::Cancelled)??;
     let (mut target, route) = client_target(&request).ok_or_else(no_client)?;
     target.engine = engine;
     let secret = request_secret(&request);
@@ -336,26 +346,26 @@ fn client_engine(session: &DbSession) -> Option<CliEngine> {
     }
 }
 
-// Only a client whose plan keeps the session's TLS mode: locate_tool searches every name on PATH before an installer's
+// Only a client whose plan takes the session's target: locate_tool searches every name on PATH before an installer's
 // folder, so a refusing one listed at all could win. A `mysql` binary is taken for MySQL's until its --version says
 // otherwise, and prepare refuses it then.
-fn client_names(engine: CliEngine, mode: TlsMode) -> (Vec<&'static str>, ToolFamilyKind) {
-    let (clients, family): (&[(&'static str, CliClient)], _) = match engine {
-        CliEngine::Postgres => (&[("psql", CliClient::Psql)], ToolFamilyKind::Postgres),
+fn client_names(target: &CliTarget) -> (Vec<&'static str>, ToolFamilyKind) {
+    let (clients, family): (&[(&'static str, CliFlavour)], _) = match target.engine {
+        CliEngine::Postgres => (&[("psql", CliFlavour::Unidentified)], ToolFamilyKind::Postgres),
         CliEngine::MySql => (
-            &[("mysql", CliClient::MySql), ("mariadb", CliClient::MariaDb)],
+            &[("mysql", CliFlavour::MySql), ("mariadb", CliFlavour::MariaDb)],
             ToolFamilyKind::MySql,
         ),
         CliEngine::MariaDb => (
-            &[("mariadb", CliClient::MariaDb), ("mysql", CliClient::MySql)],
+            &[("mariadb", CliFlavour::MariaDb), ("mysql", CliFlavour::MySql)],
             ToolFamilyKind::MySql,
         ),
-        CliEngine::Sqlite => (&[("sqlite3", CliClient::Sqlite3)], ToolFamilyKind::Sqlite),
-        CliEngine::Redis => (&[("redis-cli", CliClient::RedisCli)], ToolFamilyKind::Other),
+        CliEngine::Sqlite => (&[("sqlite3", CliFlavour::Unidentified)], ToolFamilyKind::Sqlite),
+        CliEngine::Redis => (&[("redis-cli", CliFlavour::Unidentified)], ToolFamilyKind::Other),
     };
     let names = clients
         .iter()
-        .filter(|(_, client)| client_keeps_tls_mode(*client, mode))
+        .filter(|(_, flavour)| check_cli(target, *flavour).is_ok())
         .map(|(name, _)| *name)
         .collect();
     (names, family)

@@ -354,13 +354,17 @@ impl Session {
         Ok(sibling)
     }
 
-    // For the session's own client in a terminal: the stored secret as a reconnect reads it, never a prompt.
-    pub async fn client_request(&self) -> Result<ConnectRequest, ConnectError> {
-        let request = self
-            .latest_request
+    // The request the link uses now, with the secret in use; reads no keyring.
+    pub fn current_request(&self) -> ConnectRequest {
+        self.latest_request
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+            .clone()
+    }
+
+    // For the session's own client in a terminal: the stored secret as a reconnect reads it, never a prompt.
+    pub async fn client_request(&self) -> Result<ConnectRequest, ConnectError> {
+        let request = self.current_request();
         if matches!(request.target, RequestTarget::File(_)) {
             return Ok(request);
         }

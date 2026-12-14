@@ -8,11 +8,14 @@ use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
+use futures::future::BoxFuture;
+use tablepro_core::credentials::CredentialInteraction;
 use tablepro_core::{FileEndpoint, SafeModeLevel, ServerInfo, TlsConfig, TlsMode};
 use tablepro_process::Program;
 use tablepro_session::fakes::{FakeConnector, FakeCredentialSource};
-use tablepro_session::{ConnectRequest, RequestTarget};
+use tablepro_session::{ConnectError, ConnectRequest, CredentialSource, RefreshedRequest, RequestTarget};
 use tablepro_ssh::{SshAuth, SshConfig, SshDestination};
+use tablepro_storage::CredentialDemand;
 use tablepro_terminal::{FrameCell, FrameRow, Key, SessionCommand, SessionConfig, TermSize};
 use tablepro_test_support::ConnectionScript;
 
@@ -595,19 +598,22 @@ async fn a_session_offers_its_engine_s_client_with_its_route_and_its_gate() {
 // MariaDB's client refuses Prefer, since `--ssl` alone falls back to the clear, and MySQL's keeps it. Neither keeps
 // Strict. locate_tool searches every name on PATH first, so a client that would refuse is not offered at all.
 #[tokio::test]
-async fn an_offer_lists_only_the_clients_that_keep_the_session_s_tls_mode() {
+async fn an_offer_lists_only_the_clients_whose_plan_takes_the_session_s_target() {
     let mariadb = || ConnectionScript {
         server_info: ServerInfo::new("MariaDB", "11.4.5-MariaDB-ubu2404", 11, 4, 5),
         ..ConnectionScript::default()
     };
-    let with_mode = |driver_id: &str, mode: TlsMode| {
-        let mut request = network(driver_id);
+    let named = |driver_id: &str, host: &str, mode: TlsMode, server_name: Option<&str>| {
+        let mut request = FakeConnector::network_request(host, 5432).unwrap();
+        request.metadata.driver_id = driver_id.into();
         let RequestTarget::Network { tls, .. } = &mut request.target else {
             panic!("a network request")
         };
         tls.mode = mode;
+        tls.server_name = server_name.map(str::to_owned);
         request
     };
+    let with_mode = |driver_id: &str, mode: TlsMode| named(driver_id, "db.example", mode, None);
     let offer = |request: ConnectRequest, script: ConnectionScript| {
         database_with(request, script, SafeModeLevel::Silent)
             .0
@@ -623,6 +629,16 @@ async fn an_offer_lists_only_the_clients_that_keep_the_session_s_tls_mode() {
     let redis_verify_ca = offer(with_mode("redis", TlsMode::VerifyCa), ConnectionScript::default());
     let redis_verify_full = offer(with_mode("redis", TlsMode::VerifyFull), ConnectionScript::default());
     let psql_strict = offer(with_mode("postgres", TlsMode::Strict), ConnectionScript::default());
+    let renamed = |driver_id: &str, host: &str, name: &str| {
+        offer(
+            named(driver_id, host, TlsMode::Require, Some(name)),
+            ConnectionScript::default(),
+        )
+    };
+    let psql_named_host = renamed("postgres", "db.example", "other.example");
+    let psql_named_address = renamed("postgres", "10.0.0.5", "other.example");
+    let socket_named = renamed("mysql", "/var/run/mysqld/mysqld.sock", "db.example");
+    let socket_localhost = renamed("mysql", "/var/run/mysqld/mysqld.sock", "localhost");
 
     assert_eq!(maria_prefer.as_deref(), Some(&["mysql".to_owned()][..]));
     assert_eq!(mysql_prefer.as_deref(), Some(&["mysql".to_owned()][..]));
@@ -634,6 +650,13 @@ async fn an_offer_lists_only_the_clients_that_keep_the_session_s_tls_mode() {
     assert_eq!(redis_verify_ca.as_deref(), Some(&["redis-cli".to_owned()][..]));
     assert_eq!(redis_verify_full, None);
     assert_eq!(psql_strict, None);
+    assert_eq!(psql_named_host, None);
+    assert_eq!(psql_named_address.as_deref(), Some(&["psql".to_owned()][..]));
+    assert_eq!(socket_named, None);
+    assert_eq!(
+        socket_localhost.as_deref(),
+        Some(&["mysql".to_owned(), "mariadb".to_owned()][..])
+    );
 }
 
 #[tokio::test]
@@ -729,6 +752,71 @@ async fn a_closed_session_opens_no_client_and_reads_no_secret() {
 
     assert_eq!(failure_of(refused).0, "ffi.session_closed");
     assert!(credentials.refreshes().is_empty());
+    assert!(!root.exists());
+}
+
+#[tokio::test]
+async fn a_call_cancelled_before_it_starts_returns_cancelled_and_reads_no_secret() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("credentials");
+    let missing = folder.path().join("psql");
+    let (session, credentials) = database(network("postgres"), SafeModeLevel::Silent);
+    let cancel = CancelToken::new();
+    cancel.cancel();
+
+    let opened = session
+        .open_cli_terminal(
+            sample_open(missing.to_str().unwrap(), root.to_str().unwrap(), false),
+            listener().0,
+            Some(cancel),
+        )
+        .await;
+
+    assert!(matches!(opened, Err(CoreError::Cancelled)), "{:?}", opened.err());
+    assert!(credentials.refreshes().is_empty());
+    assert!(!root.exists());
+}
+
+// A keyring that never answers, and says when it was asked.
+#[derive(Default)]
+struct SilentKeyring {
+    asked: tokio::sync::Notify,
+}
+
+impl CredentialSource for SilentKeyring {
+    fn refresh(
+        &self,
+        _request: ConnectRequest,
+        _interaction: CredentialInteraction,
+        _demand: CredentialDemand,
+    ) -> BoxFuture<'static, Result<RefreshedRequest, ConnectError>> {
+        self.asked.notify_one();
+        Box::pin(std::future::pending())
+    }
+}
+
+#[tokio::test]
+async fn a_cancel_while_the_keyring_is_read_returns_cancelled_at_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("credentials");
+    let keyring = Arc::new(SilentKeyring::default());
+    let (session, tasks) = started_with(network("postgres"), ConnectionScript::default(), keyring.clone());
+    let session = DatabaseSession::new(session, tasks);
+    let cancel = CancelToken::new();
+
+    let opening = session.open_cli_terminal(
+        sample_open("/bin/cat", root.to_str().unwrap(), false),
+        listener().0,
+        Some(cancel.clone()),
+    );
+    let cancelling = async {
+        keyring.asked.notified().await;
+        cancel.cancel();
+    };
+    let (opened, ()) = tokio::join!(tokio::time::timeout(WAIT, opening), cancelling);
+
+    let opened = opened.expect("the call returned once cancelled");
+    assert!(matches!(opened, Err(CoreError::Cancelled)), "{:?}", opened.err());
     assert!(!root.exists());
 }
 

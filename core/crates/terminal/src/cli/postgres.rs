@@ -3,7 +3,9 @@ use std::path::Path;
 use tablepro_core::TlsMode;
 use zeroize::Zeroizing;
 
-use super::{CliClient, CliField, CliPlan, CliRefusal, CredentialFile, Inputs, is_ip_address, joined, plain};
+use super::{
+    CliClient, CliField, CliPlan, CliRefusal, CliTarget, CredentialFile, Inputs, is_ip_address, joined, plain,
+};
 
 pub(super) const PGPASS: &str = "pgpass";
 
@@ -27,16 +29,7 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     let target = inputs.target;
     let ssl_mode = ssl_mode(target.tls.mode)?;
     let roots = inputs.trust_roots()?;
-    // libpq checks the certificate against `host` and dials `hostaddr`, which must be an address, never a name.
-    let (host, host_address) = match inputs.server_name_override() {
-        None => (target.host.as_str(), None),
-        Some(name) if is_ip_address(&target.host) => (name, Some(target.host.as_str())),
-        Some(_) => {
-            return Err(CliRefusal::ServerNameUnsupported {
-                client: CliClient::Psql,
-            });
-        }
-    };
+    let (host, host_address) = host_and_address(target)?;
 
     let mut args = vec![joined("--host=", host), joined("--port=", target.port.to_string())];
     if !target.user.is_empty() {
@@ -101,8 +94,20 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     })
 }
 
-pub(super) fn keeps_tls_mode(mode: TlsMode) -> bool {
-    ssl_mode(mode).is_ok()
+pub(super) fn check(target: &CliTarget) -> Result<(), CliRefusal> {
+    ssl_mode(target.tls.mode)?;
+    host_and_address(target).map(drop)
+}
+
+// libpq checks the certificate against `host` and dials `hostaddr`, which must be an address, never a name.
+fn host_and_address(target: &CliTarget) -> Result<(&str, Option<&str>), CliRefusal> {
+    match target.server_name_override() {
+        None => Ok((target.host.as_str(), None)),
+        Some(name) if is_ip_address(&target.host) => Ok((name, Some(target.host.as_str()))),
+        Some(_) => Err(CliRefusal::ServerNameUnsupported {
+            client: CliClient::Psql,
+        }),
+    }
 }
 
 fn ssl_mode(mode: TlsMode) -> Result<&'static str, CliRefusal> {
