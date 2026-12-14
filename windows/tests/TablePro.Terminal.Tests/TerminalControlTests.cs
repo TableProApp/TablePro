@@ -31,7 +31,9 @@ public sealed class TerminalControlTests
             session.WriteText("echo tp-ok\r");
             var peer = (ITextProvider)FrameworkElementAutomationPeer.CreatePeerForElement(terminal);
             var read = string.Empty;
-            for (var frame = 0; frame < 900 && !Printed(read); frame++)
+            // A login shell on a busy runner can take most of this before its first prompt, as PowerShell does.
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (!Printed(read) && clock.Elapsed < TimeSpan.FromSeconds(60))
             {
                 await WinUiApp.NextFrameAsync();
                 read = peer.DocumentRange.GetText(-1);

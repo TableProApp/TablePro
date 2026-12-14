@@ -119,10 +119,11 @@ public sealed partial class ShellTests
     private static string ScreenText(AutomationElement terminal) =>
         terminal.Patterns.Text.Pattern.DocumentRange.GetText(-1);
 
-    // A line of its own, apart from the command line that printed it.
+    // A line of its own, apart from the command line that printed it. A login shell on a busy runner can take most of
+    // a minute before it reads the line typed, as PowerShell does.
     private static bool Printed(AutomationElement terminal, string line) => Retry.WhileFalse(
         () => ScreenText(terminal).Split('\n').Any(row => row.TrimEnd() == line),
-        AppSession.Wait,
+        TimeSpan.FromSeconds(60),
         throwOnTimeout: false).Success;
 
     private static void Run(AppSession app, AutomationElement terminal, string command)
