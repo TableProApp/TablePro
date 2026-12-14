@@ -743,7 +743,8 @@ impl TerminalView {
     ) -> MouseEvent {
         let scale = self.scale();
         let padding = (PADDING * scale).round();
-        let px = |logical: f64| (padding + (logical - PADDING) * scale).max(0.0) as f32;
+        // Signed: a drag past the top or left edge goes on reporting where it is.
+        let px = |logical: f64| (padding + (logical - PADDING) * scale) as f32;
         MouseEvent {
             action,
             button,

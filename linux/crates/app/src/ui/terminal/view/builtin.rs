@@ -67,21 +67,6 @@ struct Pen<'a> {
 }
 
 impl Pen<'_> {
-    // To whole device pixels, so two cells' shapes meet on the same pixel.
-    fn snap(&self, value: f64) -> f64 {
-        (value * self.scale).round() / self.scale
-    }
-
-    fn fill(&self, left: f64, top: f64, right: f64, bottom: f64) {
-        let (left, top, right, bottom) = (self.snap(left), self.snap(top), self.snap(right), self.snap(bottom));
-        if right > left && bottom > top {
-            self.snapshot.append_color(
-                &self.color,
-                &graphene::Rect::new(left as f32, top as f32, (right - left) as f32, (bottom - top) as f32),
-            );
-        }
-    }
-
     // A rectangle already in device pixels.
     fn fill_px(&self, left: f64, top: f64, right: f64, bottom: f64) {
         if right > left && bottom > top {
@@ -325,9 +310,23 @@ fn quadrants(scalar: u32) -> [bool; 4] {
 
 fn draw_block(pen: &Pen<'_>, scalar: u32, cell: Cell, metrics: CellMetrics) {
     let (left, width, height) = (cell.left, cell.width, cell.height);
-    // Fractions of the cell, left to right and top to bottom.
-    let fill =
-        |x0: f64, y0: f64, x1: f64, y1: f64| pen.fill(left + x0 * width, y0 * height, left + x1 * width, y1 * height);
+    let px = |logical: f64| (logical * pen.scale).round();
+    let (x0, cell_width, cell_height) = (px(left), px(width), px(height));
+    // Fractions of the cell, left to right and top to bottom, in device pixels. A block too thin for one keeps a pixel
+    // on the side of the cell it belongs to, so it never draws nothing.
+    let fill = |from_x: f64, from_y: f64, to_x: f64, to_y: f64| {
+        let keep = |from: f64, to: f64, length: f64| {
+            let (start, end) = ((from * length).round(), (to * length).round());
+            match (end > start, to >= 1.0) {
+                (true, _) => (start, end),
+                (false, true) => (end - 1.0, end),
+                (false, false) => (start, start + 1.0),
+            }
+        };
+        let (x_start, x_end) = keep(from_x, to_x, cell_width);
+        let (y_start, y_end) = keep(from_y, to_y, cell_height);
+        pen.fill_px(x0 + x_start, y_start, x0 + x_end, y_end);
+    };
     let eighths = |count: u32| f64::from(count) / 8.0;
     match scalar {
         0x2580 => fill(0.0, 0.0, 1.0, 0.5),
@@ -342,7 +341,7 @@ fn draw_block(pen: &Pen<'_>, scalar: u32, cell: Cell, metrics: CellMetrics) {
                 color: shade,
                 scale: pen.scale,
             };
-            shaded.fill(left, 0.0, left + width, height);
+            shaded.fill_px(x0, 0.0, x0 + cell_width, cell_height);
         }
         0x2594 => fill(0.0, 0.0, 1.0, eighths(1)),
         0x2595 => fill(1.0 - eighths(1), 0.0, 1.0, 1.0),
@@ -376,7 +375,7 @@ fn draw_block(pen: &Pen<'_>, scalar: u32, cell: Cell, metrics: CellMetrics) {
                 path.close();
                 pen.fill_path(&path);
             } else {
-                pen.stroke(&path, pen.snap(metrics.line).max(1.0 / pen.scale));
+                pen.stroke(&path, px(metrics.line).max(1.0) / pen.scale);
             }
         }
         _ => {}
@@ -507,6 +506,22 @@ mod tests {
                 .any(|rect| rect.contains_point(&graphene::Point::new(3.5, 7.5))),
             "┼ meets in the middle"
         );
+    }
+
+    #[gtk4::test]
+    fn an_eighth_block_keeps_a_pixel_in_a_narrow_cell() {
+        let narrow = Cell {
+            left: 4.0,
+            width: 4.0,
+            height: 8.0,
+        };
+
+        let right = bounds(0x2595, narrow, 1.0);
+        assert_eq!((right.x(), right.width()), (7.0, 1.0), "▕ keeps the right edge");
+        let lower = bounds(0x2581, narrow, 1.0);
+        assert_eq!((lower.y(), lower.height()), (7.0, 1.0), "▁ keeps the bottom edge");
+        let left = bounds(0x258F, narrow, 1.0);
+        assert_eq!((left.x(), left.width()), (4.0, 1.0), "▏ keeps the left edge");
     }
 
     #[gtk4::test]
