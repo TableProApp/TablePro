@@ -17,6 +17,8 @@ struct TerminalCLILauncherTests {
         var levelAfterSecret: SafeModeLevel?
         // Answers in order; nil allows as the gate would.
         var decisions: [OperationDecision?] = []
+        var environment: [String: String] = [:]
+        var request: TerminalRequest?
     }
 
     private enum Opened: Error {
@@ -69,7 +71,12 @@ struct TerminalCLILauncherTests {
             },
             trustAnchors: { calls.log.append("roots"); return nil },
             credentialRoot: { calls.log.append("root"); return FileManager.default.temporaryDirectory },
-            open: { _, _ in calls.log.append("open"); throw Opened.reached }
+            open: { request, _ in
+                calls.log.append("open")
+                calls.request = request
+                throw Opened.reached
+            },
+            environment: { calls.environment }
         )
     }
 
@@ -224,6 +231,27 @@ struct TerminalCLILauncherTests {
         }
         #expect(!calls.log.contains("roots"))
         #expect(!calls.log.contains("open"))
+    }
+
+    @Test("psql gets the root file libpq reads, and no system roots, when the connection names no CA file")
+    func psqlGetsLibpqRootFile() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let folder = home.appendingPathComponent(".postgresql", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let rootFile = folder.appendingPathComponent("root.crt")
+        try Data("roots".utf8).write(to: rootFile)
+        let calls = Calls()
+        calls.environment = ["HOME": home.path]
+        _ = await launch(dependencies(calls), session(.postgresql, mode: .verifyIdentity))
+
+        guard case .cli(let target, _, _, _, let rootsFile, _)? = calls.request?.command else {
+            Issue.record("expected a client request, got \(String(describing: calls.request))")
+            return
+        }
+        #expect(target.tls.caFile == rootFile.path)
+        #expect(rootsFile == nil)
+        #expect(!calls.log.contains("roots"))
     }
 
     @Test("An unchanged level asks once")
