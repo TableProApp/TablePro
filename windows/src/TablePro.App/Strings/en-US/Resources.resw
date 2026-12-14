@@ -3408,6 +3408,12 @@ New fingerprint: {2}</value>
   <data name="SupportTableProLink.Content" xml:space="preserve">
     <value>Support TablePro</value>
   </data>
+  <data name="TitleBarSupportButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Support TablePro</value>
+  </data>
+  <data name="TitleBarSupportButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Support TablePro</value>
+  </data>
   <data name="MenuShareResult.Text" xml:space="preserve">
     <value>Share result...</value>
   </data>

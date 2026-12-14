@@ -154,6 +154,8 @@ impl WorkspaceShell {
 
         let app = window.application();
         imp.sidebar_header.pack_end(&primary_menu_button(app.as_ref()));
+        // pack_end prepends, so packing it after the menu puts it on the menu's left.
+        imp.sidebar_header.pack_end(&imp.support_button.get());
         let session_menu = gtk::MenuButton::builder()
             .icon_name(crate::ui::icons::VIEW_MORE)
             .build();
@@ -785,8 +787,10 @@ impl WorkspaceShell {
 
     fn follow_support_prompt(&self, shows: tokio::sync::watch::Receiver<bool>) {
         let imp = self.imp();
-        imp.support_prompt
-            .replace(Some(crate::ui::shell::follow_support_prompt(&imp.support_link, shows)));
+        imp.support_prompt.replace(Some(crate::ui::shell::follow_support_prompt(
+            &imp.support_button,
+            shows,
+        )));
     }
 
     // Its controls act on the tree, which the Favorites scope does not list.

@@ -31,8 +31,8 @@ pub fn install_app_actions(app: &TableProApplication) {
     let buy_license = gio::ActionEntry::builder("buy-license")
         .activate(|app: &TableProApplication, _, _| open_purchase(app))
         .build();
-    // Support TablePro: the primary menu's item, the ask a person can find whenever they look for it, and the links at
-    // the foot of the picker and of the sidebar.
+    // Support TablePro: the primary menu's item, the ask a person can find whenever they look for it, the link at the
+    // foot of the picker and the heart in the sidebar header.
     let support = gio::ActionEntry::builder("support")
         .parameter_type(Some(&String::static_variant_type()))
         .activate(|app: &TableProApplication, _, target| present_support(app, referrer_of(target)))

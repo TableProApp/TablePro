@@ -84,10 +84,10 @@ public sealed partial class ShellTests
             throwOnTimeout: false).Success);
     }
 
-    // Signed out, the restored account has not paid, so the Connections page and the workspace's toolbar each show it.
+    // Signed out, the restored account has not paid, so the Connections page and the workspace's title bar each show it.
     [Theory]
     [MemberData(nameof(Themes))]
-    public void SomeoneWhoHasNotPaidSeesSupportTableProOnTheConnectionsPageAndInTheToolbar(string theme)
+    public void SomeoneWhoHasNotPaidSeesSupportTableProOnTheConnectionsPageAndInTheTitleBar(string theme)
     {
         using var app = AppSession.Launch(theme);
 
@@ -99,11 +99,11 @@ public sealed partial class ShellTests
 
         app.OpenSampleFromHelp();
         app.FindByName("Track", app.Find("ObjectTree"));
-        var toolbar = app.Find("WorkspaceSupportButton");
-        Assert.Equal("Support TablePro", toolbar.Name);
-        app.Screenshot("67-support-button-toolbar");
+        var heart = app.Find("WorkspaceSupportButton");
+        Assert.Equal("Support TablePro", heart.Name);
+        app.Screenshot("67-support-heart-title-bar");
         // A real click, since the title bar keeps a click for itself outside the areas it lets through.
-        OpenAndCloseSupport(app, toolbar);
+        OpenAndCloseSupport(app, heart);
     }
 
     private static void OpenAndCloseSupport(AppSession app, AutomationElement opener)

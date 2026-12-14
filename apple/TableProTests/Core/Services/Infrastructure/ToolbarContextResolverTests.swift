@@ -18,8 +18,8 @@ struct ToolbarContextResolverTests {
     private static let defaultItems: [NSToolbarItem.Identifier] = [
         .toggleSidebar,
         MainWindowToolbar.backForwardGroup,
-        MainWindowToolbar.supportTablePro,
         MainWindowToolbar.activity,
+        MainWindowToolbar.supportTablePro,
         MainWindowToolbar.newTab,
         MainWindowToolbar.filter,
         MainWindowToolbar.addRow,
@@ -80,7 +80,7 @@ struct ToolbarContextResolverTests {
 
     // MARK: - The item set
 
-    // Sidebar, Back and Forward, Support TablePro, the activity area, New Tab, Filter, Add Row, the view switcher, Save,
+    // Sidebar, Back and Forward, the activity area, Support TablePro, New Tab, Filter, Add Row, the view switcher, Save,
     // Stop, Run and the inspector.
     @Test("The default set is the IA's, in order, with no Actions pull-down")
     func defaultSetIsTheIAs() {

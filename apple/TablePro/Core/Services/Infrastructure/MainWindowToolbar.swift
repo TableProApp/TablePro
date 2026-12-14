@@ -375,16 +375,17 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
             .toggleSidebar,
             .sidebarTrackingSeparator,
             backForwardGroup,
-        ]
-        // Shown only to someone who has not paid, through `isHidden`; older systems have no way to hide it from a
-        // supporter, so their prospects find it on the Welcome window and in the TablePro menu.
-        if #available(macOS 15.0, *) {
-            items.append(supportTablePro)
-        }
-        items.append(contentsOf: [
             .flexibleSpace,
             activity,
             .flexibleSpace,
+        ]
+        // First of the trailing commands, in a glass circle of its own: the space keeps it out of New Tab's group.
+        // Shown only to someone who has not paid, through `isHidden`; older systems have no way to hide it from a
+        // supporter, so their prospects find it on the Welcome window and in the TablePro menu.
+        if #available(macOS 15.0, *) {
+            items.append(contentsOf: [supportTablePro, .space])
+        }
+        items.append(contentsOf: [
             // On screen at every tab count: the tab bar, and its +, shows only from the second tab.
             newTab,
             // On by default: filtering is how rows are narrowed, and the status bar no longer carries the toggle.

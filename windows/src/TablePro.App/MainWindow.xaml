@@ -25,12 +25,18 @@
                 <StackPanel x:Name="TitleBarEnd" Orientation="Horizontal" VerticalAlignment="Center">
                     <Border x:Name="EnvironmentHost" />
                     <Button
-                        x:Uid="SupportTableProLink"
+                        x:Uid="TitleBarSupportButton"
                         x:Name="SupportButton"
+                        Width="40"
+                        Height="32"
+                        Padding="0"
                         Margin="0,0,12,0"
+                        Style="{StaticResource SubtleButtonStyle}"
                         AutomationProperties.AutomationId="WorkspaceSupportButton"
                         Click="OnSupportButton"
-                        Visibility="Collapsed" />
+                        Visibility="Collapsed">
+                        <FontIcon x:Name="SupportHeart" Glyph="&#xEB52;" FontSize="16" />
+                    </Button>
                 </StackPanel>
             </TitleBar.RightHeader>
         </TitleBar>

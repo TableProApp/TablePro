@@ -875,6 +875,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         SetTitleBar(AppTitleBar);
         // The title bar sizes a header's click-through area when the header is set, not when its content resizes.
         TitleBarEnd.SizeChanged += (_, _) => AppTitleBar.RecomputeDragRegions();
+        // Pink sets the heart apart from the window's commands; a contrast theme keeps its own colours.
+        EngineIcons.Tint(SupportHeart, "pink");
         AppTitleBar.SizeChanged += (_, args) =>
         {
             if (args.NewSize.Width != args.PreviousSize.Width)

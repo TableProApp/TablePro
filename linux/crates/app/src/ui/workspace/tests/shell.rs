@@ -914,54 +914,53 @@ fn the_sidebar_add_menu_makes_objects_in_the_session_in_front() {
 }
 
 #[gtk4::test]
-fn the_header_bar_asks_for_support_only_from_someone_who_has_not_paid() {
-    let test = TestWindow::connected("HeaderSupportLink");
+fn the_sidebar_header_shows_a_heart_beside_the_main_menu_only_to_someone_who_has_not_paid() {
+    let test = TestWindow::connected("SidebarSupportHeart");
     let shell = shell_of(&test.workspace());
-    let link = shell.imp().support_link.get();
+    let heart = shell.imp().support_button.get();
     let account = test.drive_account();
 
-    // get_visible, since is_visible also reads the slot, which a narrow window hides.
-    // A license the restore brings shows no link at all.
+    // A license the restore brings shows no heart at all.
     account.status.send_replace(licensed_sign_in());
     drain_main_context();
-    let before_restore = link.get_visible();
+    let before_restore = heart.get_visible();
     account.restoring.send_replace(true);
     drain_main_context();
-    let paid = link.get_visible();
+    let paid = heart.get_visible();
     account.status.send_replace(AccountStatus::SignedOut);
-    wait_until(WAIT, || link.get_visible()).expect("the link for someone who has not paid");
+    wait_until(WAIT, || heart.get_visible()).expect("the heart for someone who has not paid");
     account.status.send_replace(licensed_sign_in());
-    wait_until(WAIT, || !link.get_visible()).expect("the link gone once they paid");
+    wait_until(WAIT, || !heart.get_visible()).expect("the heart gone once they paid");
 
-    assert!(!before_restore, "the link showed before the account restored");
-    assert!(!paid, "the link showed to someone who paid");
-    assert_eq!(link.action_name().as_deref(), Some("app.support"));
+    assert!(!before_restore, "the heart showed before the account restored");
+    assert!(!paid, "the heart showed to someone who paid");
+    assert_eq!(heart.action_name().as_deref(), Some("app.support"));
     assert_eq!(
-        link.action_target_value().and_then(|target| target.get::<String>()),
+        heart.action_target_value().and_then(|target| target.get::<String>()),
         Some(Referrer::Sidebar.code())
     );
     assert!(
-        link.is_ancestor(&shell.imp().content_header.get()),
-        "the link is not in the window's header bar"
+        heart.is_ancestor(&shell.imp().sidebar_header.get()),
+        "the heart is not in the sidebar's header bar"
     );
-}
-
-#[gtk4::test]
-fn the_support_link_leaves_a_header_too_narrow_for_it() {
-    for (name, width, height, shown) in [("NarrowSupport", 1000, 700, false), ("WideSupport", 1200, 760, true)] {
-        let test = sized(name, width, height);
-        let shell = shell_of(&test.workspace());
-        let imp = shell.imp();
-        let account = test.drive_account();
-        account.restoring.send_replace(true);
-        wait_until(WAIT, || imp.support_link.get_visible()).expect("the link for someone who has not paid");
-        let narrow = (!shown).then(|| imp.support_breakpoint.get());
-        wait_until(Duration::from_secs(2), || {
-            imp.breakpoint_bin.width() > 0 && imp.breakpoint_bin.current_breakpoint() == narrow
-        })
-        .expect("the breakpoint for the width");
-        assert_eq!(imp.support_link.is_visible(), shown, "{name}");
-    }
+    assert!(
+        heart
+            .next_sibling()
+            .and_downcast::<gtk::MenuButton>()
+            .is_some_and(|menu| menu.is_primary()),
+        "the heart is not just left of the main menu"
+    );
+    assert_eq!(heart.icon_name().as_deref(), Some(crate::ui::icons::SUPPORT));
+    assert_eq!(heart.tooltip_text().as_deref(), Some("Support TablePro"));
+    crate::test_support::assert_labelled(&heart).expect("the heart is named");
+    assert!(
+        heart.has_css_class("tp-support-heart"),
+        "the heart has no colour of its own"
+    );
+    assert!(
+        include_str!("../../../../../../data/resources/style.css").contains(".tp-support-heart {"),
+        "tp-support-heart has no rule in style.css"
+    );
 }
 
 #[gtk4::test]

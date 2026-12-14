@@ -122,6 +122,35 @@ struct MainWindowToolbarNativeContractTests {
     // The HIG: trailing items "remain visible at all window sizes", centre items "collapse into the overflow menu". The
     // prominent action outranks the rest, so it goes last; before any validation it ranks with them. Support TablePro is
     // no command of the window, so it goes first.
+    // An icon-only toolbar still draws a title, so the heart carries none; its name is the label VoiceOver reads.
+    @Test("Support TablePro is the pink heart alone, named for VoiceOver and the overflow menu")
+    func supportItemIsTheSponsorHeart() throws {
+        let owner = MainWindowToolbar()
+        let item = try #require(owner.toolbar(
+            owner.managedToolbar,
+            itemForItemIdentifier: MainWindowToolbar.supportTablePro,
+            willBeInsertedIntoToolbar: true
+        ))
+        let image = try #require(item.image)
+
+        #expect(item.title.isEmpty)
+        #expect(!image.isTemplate, "a template image draws in the toolbar's gray, not pink")
+        #expect(item.label == "Support TablePro")
+        #expect(item.toolTip?.isEmpty == false)
+        #expect(item.menuFormRepresentation?.title == "Support TablePro")
+        #expect(item.menuFormRepresentation?.image != nil)
+    }
+
+    @available(macOS 15.0, *)
+    @Test("The heart leads the trailing commands in a glass circle of its own")
+    func supportItemLeadsTheTrailingCommands() throws {
+        let items = MainWindowToolbar.defaultItemIdentifiers
+        let index = try #require(items.firstIndex(of: MainWindowToolbar.supportTablePro))
+
+        #expect(items[index - 1] == .flexibleSpace)
+        #expect(Array(items[(index + 1)...(index + 2)]) == [.space, MainWindowToolbar.newTab])
+    }
+
     @Test("Commands outrank the centred item when space runs out")
     func commandsOutrankTheCentre() {
         let owner = MainWindowToolbar()

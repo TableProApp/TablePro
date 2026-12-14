@@ -1,5 +1,4 @@
-//! What every page of a window shares in its header bar, and the Support TablePro link of the picker and of the
-//! workspace's header bar.
+//! What every page of a window shares in its header bar, and the picker's and the sidebar header's Support TablePro.
 
 mod primary_menu_button;
 
@@ -11,13 +10,13 @@ use tokio::sync::watch;
 
 pub(crate) use primary_menu_button::{SESSION_MENU, TAB_OVERVIEW_MENU, app_menu, primary_menu_button};
 
-pub(crate) fn follow_support_prompt(link: &gtk::Button, shows: watch::Receiver<bool>) -> WatchForwarder {
-    let link = link.downgrade();
+pub(crate) fn follow_support_prompt(button: &gtk::Button, shows: watch::Receiver<bool>) -> WatchForwarder {
+    let button = button.downgrade();
     WatchForwarder::new(
         shows,
         move |shown| {
-            if let Some(link) = link.upgrade() {
-                link.set_visible(shown);
+            if let Some(button) = button.upgrade() {
+                button.set_visible(shown);
             }
         },
         |future| {

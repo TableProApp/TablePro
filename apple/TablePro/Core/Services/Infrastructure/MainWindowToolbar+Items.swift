@@ -213,21 +213,25 @@ extension MainWindowToolbar {
         )
     }
 
-    // A text button, since no symbol says it; the first item to overflow when the window narrows.
+    // The sponsor heart in its pink, the one color in the toolbar that is not the system's: it asks to be noticed by
+    // someone who has not paid. The first item to overflow when the window narrows.
     func makeSupportItem() -> NSToolbarItem {
-        let title = String(localized: "Support TablePro")
+        let label = String(localized: "Support TablePro")
         let action = #selector(performShowSupport(_:))
         let item = NSToolbarItem(itemIdentifier: Self.supportTablePro)
-        item.label = title
-        item.paletteLabel = title
-        item.title = title
+        item.label = label
+        item.paletteLabel = label
+        item.toolTip = String(localized: "Buy a license or sponsor TablePro on GitHub")
+        item.image = NSImage(systemSymbolName: "heart.fill", accessibilityDescription: label)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(hierarchicalColor: .systemPink))
         item.isBordered = true
         item.target = self
         item.action = action
         item.visibilityPriority = .low
         bindMenuForm(action: action, to: Self.supportTablePro)
-        let menuItem = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        let menuItem = NSMenuItem(title: label, action: action, keyEquivalent: "")
         menuItem.target = self
+        menuItem.image = item.image
         item.menuFormRepresentation = menuItem
         if #available(macOS 15.0, *) {
             item.isHidden = !showsSupportItem
