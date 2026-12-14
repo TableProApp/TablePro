@@ -8,6 +8,8 @@ SYS_CRATE = ROOT.parent / "core" / "crates" / "ghostty-vt-sys"
 CONTROL = ROOT / "build-aux" / "debian" / "control"
 RULES = ROOT / "build-aux" / "debian" / "rules"
 SPEC = ROOT / "build-aux" / "rpm" / "tablepro.spec"
+SMOKE_TEST = ROOT / "build-aux" / "packaging" / "smoke-test.sh"
+TERMINAL_UI = ROOT / "crates" / "app" / "src" / "ui" / "terminal"
 PROFILE = "pkg.tablepro.terminal"
 
 
@@ -74,7 +76,24 @@ class ZigPackagesTest(unittest.TestCase):
         spec = (ZIG / "zig0.17.spec").read_text(encoding="utf-8")
         self.assertRegex(spec, r"(?m)^License:.* AND APSL-2\.0( |$)")
         self.assertRegex(spec, r"(?m)^Source2:\s+APSL-2\.0\.txt$")
-        self.assertRegex(spec, r"(?m)^%license .*%\{SOURCE2\}")
+        self.assertRegex(spec, r"(?m)^cp -p %\{SOURCE2\} \.$")
+        self.assertRegex(spec, r"(?m)^%license LICENSE APSL-2\.0\.txt$")
+
+    # smoke-test.sh tells a binary with the terminal by a text that only the terminal's own module compiles in.
+    def test_the_smoke_tests_probe_is_text_only_the_terminal_builds_in(self):
+        probe = re.search(r"grep -qF '([^']+)' /usr/bin/tablepro", SMOKE_TEST.read_text(encoding="utf-8")).group(1)
+        holders = {
+            path
+            for crates in (ROOT / "crates", ROOT.parent / "core" / "crates")
+            for path in crates.rglob("*.rs")
+            if probe in path.read_text(encoding="utf-8")
+        }
+        self.assertTrue(holders, f"no source holds {probe!r}")
+        gated = (TERMINAL_UI / "mod.rs").read_text(encoding="utf-8")
+        for path in holders:
+            with self.subTest(path=path):
+                self.assertEqual(path.parent, TERMINAL_UI)
+                self.assertIn(f'#[cfg(feature = "terminal")]\nmod {path.stem};', gated)
 
     # Launchpad sets no build profile and the spec's default is off, so the PPA and COPR keep building without the
     # terminal until they carry zig0.17 (Linux ADR 0056).

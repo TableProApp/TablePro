@@ -139,6 +139,8 @@ class DetectChangedPathsTests(unittest.TestCase):
             "linux/build-aux/debian/control",
             "linux/build-aux/debian/rules",
             "linux/build-aux/rpm/tablepro.spec",
+            "linux/crates/app/meson.build",
+            "linux/crates/app/Cargo.toml",
             ".github/workflows/linux-zig-packages.yml",
             ".github/workflows/linux-packages.yml",
             "core/crates/ghostty-vt-sys/ghostty-vt.lock",

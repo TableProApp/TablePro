@@ -47,6 +47,7 @@ packages build their terminal's library with it.
 %prep
 minisign -V -m %{SOURCE0} -x %{SOURCE1} -P %{public_key} -Q | grep -F "file:zig-%{version}.tar.xz"
 %autosetup -n zig-%{version}
+cp -p %{SOURCE2} .
 
 %build
 # Zig's generated C does not behave well under ccache.
@@ -86,7 +87,7 @@ test "$(%{buildroot}%{zig_prefix}/bin/zig version)" = %{version}
 %{buildroot}%{zig_prefix}/bin/zig test test/behavior.zig -Itest
 
 %files
-%license LICENSE %{SOURCE2}
+%license LICENSE APSL-2.0.txt
 %doc README.md
 %{_bindir}/zig0.17
 %{zig_prefix}/

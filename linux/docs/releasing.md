@@ -186,7 +186,12 @@ The .deb and .rpm build the terminal only once the PPA and COPR carry `zig0.17`,
    done
    ```
 
-3. **The switch**, one pull request once both carry `zig0.17` for every series and release: `build-aux/debian/control` takes `zig0.17 <!pkg.tablepro.noterminal>` and `debian/rules` builds the terminal unless that profile is set, since Launchpad sets none; the spec's `%bcond terminal` defaults to 1; `build-deb.sh` and `build-rpm.sh` add the Zig PPA and COPR project, as `add-rust-toolchain-ppa.sh` adds the toolchain's; `linux-packages.yml` passes `--terminal` to `smoke-test.sh`; `test_zig_packages.py` follows.
+3. **The switch**, one pull request once both carry `zig0.17` for every series and release:
+   - `build-aux/debian/control` takes `zig0.17 <!pkg.tablepro.noterminal>`, and `debian/rules` builds the terminal unless that profile is set, since Launchpad sets none.
+   - The spec's `%bcond terminal` defaults to 1.
+   - `build-deb.sh` and `build-rpm.sh` add the Zig PPA and COPR project, as `add-rust-toolchain-ppa.sh` adds the toolchain's.
+   - `make-sources.sh` and `build-linux.yml`'s minimum Rust job install the build dependencies with `-P nocheck` to build no package, so they add `pkg.tablepro.noterminal` to it.
+   - `linux-packages.yml` and `build-packages.sh` pass `--terminal` to `smoke-test.sh`, and `test_zig_packages.py` follows.
 
 A new Zig changes `build-aux/zig/zig.lock`, the spec's `Version` and `%changelog`, and for a new minor the package's name; `test_zig_packages.py` checks them against `ghostty-vt.lock`.
 
