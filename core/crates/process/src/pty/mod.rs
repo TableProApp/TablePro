@@ -202,6 +202,12 @@ impl PtyControl {
         self.0.pid()
     }
 
+    // Asks the pseudo-terminal to clear the copy of the screen it keeps, all but the cursor's row, which moves to the
+    // top. Only the bundled ConPTY host keeps one; true when it took the request.
+    pub fn clear(&self) -> bool {
+        self.0.clear()
+    }
+
     // Returns at once and runs the hangup, the grace and the kill on a thread of its own. A second call does nothing.
     // A Unix shell that already exited is reaped only then, so the jobs it left in its group still go with it.
     pub fn close(&self) {

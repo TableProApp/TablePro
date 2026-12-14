@@ -59,6 +59,9 @@ jobs:
       - name: Drop the emptied DuckDB sources
         shell: bash
         run: rm -rf "target/$TARGET/duckdb-sources" target/duckdb-sources
+      - uses: ./.github/actions/setup-ghostty-vt
+        with:
+          target: ${{ env.TARGET }}
       # windows/global.json takes the newest 10.0 SDK.
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -74,7 +77,9 @@ jobs:
       - name: The publish carries its runtimes
         run: |
           $app = Join-Path $env:RUNNER_TEMP app
-          $needed = 'TablePro.exe', 'TablePro.dll', 'tablepro_ffi.dll', 'tablepro-cli.exe', 'coreclr.dll', 'Microsoft.WindowsAppRuntime.dll'
+          $arch = if ($env:RID -eq 'win-arm64') { 'arm64' } else { 'x64' }
+          $needed = 'TablePro.exe', 'TablePro.dll', 'tablepro_ffi.dll', 'tablepro-cli.exe', 'coreclr.dll', 'Microsoft.WindowsAppRuntime.dll',
+            'conpty.dll', "$arch\OpenConsole.exe"
           $missing = @($needed | Where-Object { -not (Test-Path (Join-Path $app $_)) })
           if ($missing) { throw "The publish lacks $($missing -join ', ')" }
           $options = (Get-Content -Raw (Join-Path $app TablePro.runtimeconfig.json) | ConvertFrom-Json).runtimeOptions

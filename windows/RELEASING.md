@@ -55,7 +55,8 @@ The maintainer does these once, in this order: a tag runs the workflow file at t
    ```
 
 3. **The workflow**, `gh run list --workflow release-windows.yml --limit 3`:
-   - Builds an MSIX per architecture: Release configuration, the core in Cargo's release profile, Native AOT. It fails when the package's version, architecture or Windows 10 1809 floor is wrong, when it depends on a framework package, when `TablePro.dll` is in it, or when a binary in it imports the VC++ redistributable.
+   - Builds an MSIX per architecture: Release configuration, the core in Cargo's release profile, Native AOT. libghostty-vt, which the terminal runs on, is built from the tarballs and Zig that `scripts/ghostty-vt/fetch.ps1` checks against `ghostty-vt.lock`, about 3.5 minutes per architecture, and linked into the core. It fails when the package's version, architecture or Windows 10 1809 floor is wrong, when it depends on a framework package, when `TablePro.dll` is in it, when a binary in it imports the VC++ redistributable, when `conpty.dll` or `<arch>\OpenConsole.exe` is missing, or when a ghostty-vt DLL is in it.
+   - The notices of libghostty-vt, what it carries and the ConPTY package ship as `Licenses\*.txt` (`docs/decisions/0048-terminal-tabs.md`). The core's Rust crates have no notice file in the package yet.
    - Bundles both under the package version, signs the bundle, which signs the packages in it, and writes the channel's App Installer file for it. A reviewer approves the step.
    - Installs the bundle on Windows Server 2022 (x64, build 20348, the oldest Windows a hosted runner has) and Windows 11 (Arm64), and runs `TheInstalledPackageStartsAndKeepsItsFilesInLocalState` from the UI tests on each, in light and dark.
    - For a release, writes the winget manifest and runs `winget validate` on it.

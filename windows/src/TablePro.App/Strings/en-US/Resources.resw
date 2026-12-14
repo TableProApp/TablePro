@@ -11035,4 +11035,253 @@ New fingerprint: {2}</value>
   <data name="GridMenuHighlightRules" xml:space="preserve">
     <value>Highlight rules…</value>
   </data>
+  <data name="MenuNewTerminalTab.Text" xml:space="preserve">
+    <value>New terminal tab</value>
+  </data>
+  <data name="MenuOpenClient" xml:space="preserve">
+    <value>Open in {0}</value>
+  </data>
+  <data name="TerminalHeader.Text" xml:space="preserve">
+    <value>Terminal</value>
+  </data>
+  <data name="TerminalCard.Header" xml:space="preserve">
+    <value>Terminal tabs</value>
+  </data>
+  <data name="TerminalCard.Description" xml:space="preserve">
+    <value>Open your shell, or a connection's own client such as psql, in a tab. Kept on this PC.</value>
+  </data>
+  <data name="TerminalSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Terminal tabs</value>
+  </data>
+  <data name="TerminalTitle" xml:space="preserve">
+    <value>Terminal</value>
+  </data>
+  <data name="TerminalAutomationName" xml:space="preserve">
+    <value>Terminal</value>
+  </data>
+  <data name="TerminalReopen" xml:space="preserve">
+    <value>Reopen</value>
+  </data>
+  <data name="TerminalExited" xml:space="preserve">
+    <value>{0} exited</value>
+  </data>
+  <data name="TerminalExitedWithCode" xml:space="preserve">
+    <value>{0} exited with code {1}</value>
+  </data>
+  <data name="TerminalConnectionLost" xml:space="preserve">
+    <value>{0} ended because the connection was lost</value>
+  </data>
+  <data name="TerminalReopenWhenOnline" xml:space="preserve">
+    <value>Reopen is available once the connection is back.</value>
+  </data>
+  <data name="TerminalCannotOpen" xml:space="preserve">
+    <value>Cannot open {0}</value>
+  </data>
+  <data name="TerminalCannotOpenAny" xml:space="preserve">
+    <value>Cannot open a client</value>
+  </data>
+  <data name="TerminalNoClient" xml:space="preserve">
+    <value>This connection has no command-line client the terminal opens.</value>
+  </data>
+  <data name="TerminalClientNotFound" xml:space="preserve">
+    <value>{0} was not found. Install it, or add the folder it is in to PATH.</value>
+  </data>
+  <data name="TerminalClientSearched" xml:space="preserve">
+    <value>Searched: {0}.</value>
+  </data>
+  <data name="TerminalTlsMode" xml:space="preserve">
+    <value>The connection's TLS mode is {0}.</value>
+  </data>
+  <data name="TerminalRouteSshTunnel" xml:space="preserve">
+    <value>The connection goes through an SSH tunnel, which the client cannot reach the server through.</value>
+  </data>
+  <data name="TerminalRouteRelay" xml:space="preserve">
+    <value>The connection goes through a relay, which the client cannot reach the server through.</value>
+  </data>
+  <data name="TerminalConfirmTitle" xml:space="preserve">
+    <value>Open {0}?</value>
+  </data>
+  <data name="TerminalConfirmMessage" xml:space="preserve">
+    <value>Safe Mode asks before this connection writes. {0} can change any data, and Safe Mode does not see what it runs.</value>
+  </data>
+  <data name="TerminalConfirmButton" xml:space="preserve">
+    <value>Open {0}</value>
+  </data>
+  <data name="TerminalPasteTitle" xml:space="preserve">
+    <value>Paste these lines?</value>
+  </data>
+  <data name="TerminalPasteMessage" xml:space="preserve">
+    <value>The text has a line break or a control sequence, so the program may run it as soon as it is pasted.</value>
+  </data>
+  <data name="TerminalPasteButton" xml:space="preserve">
+    <value>Paste</value>
+  </data>
+  <data name="TerminalFindOlder" xml:space="preserve">
+    <value>Older match (Enter)</value>
+  </data>
+  <data name="TerminalFindNewer" xml:space="preserve">
+    <value>Newer match (Shift+Enter)</value>
+  </data>
+  <data name="TerminalMenuCopy" xml:space="preserve">
+    <value>Copy</value>
+  </data>
+  <data name="TerminalMenuPaste" xml:space="preserve">
+    <value>Paste</value>
+  </data>
+  <data name="TerminalMenuSelectAll" xml:space="preserve">
+    <value>Select all</value>
+  </data>
+  <data name="TerminalMenuFind" xml:space="preserve">
+    <value>Find</value>
+  </data>
+  <data name="TerminalMenuClear" xml:space="preserve">
+    <value>Clear</value>
+  </data>
+  <data name="TerminalMenuOpenLink" xml:space="preserve">
+    <value>Open link</value>
+  </data>
+  <data name="TerminalMenuCopyLink" xml:space="preserve">
+    <value>Copy link</value>
+  </data>
+  <data name="TerminalKeyCopy" xml:space="preserve">
+    <value>Ctrl+Shift+C</value>
+  </data>
+  <data name="TerminalKeyPaste" xml:space="preserve">
+    <value>Ctrl+V</value>
+  </data>
+  <data name="TerminalKeySelectAll" xml:space="preserve">
+    <value>Ctrl+Shift+A</value>
+  </data>
+  <data name="TerminalKeyFind" xml:space="preserve">
+    <value>Ctrl+Shift+F</value>
+  </data>
+  <data name="Error_terminal_unavailable" xml:space="preserve">
+    <value>This build of TablePro has no terminal.</value>
+  </data>
+  <data name="Error_terminal_closed" xml:space="preserve">
+    <value>The terminal has closed.</value>
+  </data>
+  <data name="Error_terminal_no_shell" xml:space="preserve">
+    <value>No shell was found to start.</value>
+  </data>
+  <data name="Error_terminal_no_client" xml:space="preserve">
+    <value>This connection has no command-line client the terminal opens.</value>
+  </data>
+  <data name="Error_terminal_spawn_failed" xml:space="preserve">
+    <value>The program could not be started.</value>
+  </data>
+  <data name="Error_terminal_create_failed" xml:space="preserve">
+    <value>The terminal could not be made.</value>
+  </data>
+  <data name="Error_terminal_thread_failed" xml:space="preserve">
+    <value>The terminal could not start.</value>
+  </data>
+  <data name="Error_terminal_call_failed" xml:space="preserve">
+    <value>The terminal could not do that.</value>
+  </data>
+  <data name="Error_terminal_resize_failed" xml:space="preserve">
+    <value>The terminal could not be resized.</value>
+  </data>
+  <data name="Error_terminal_invalid_size" xml:space="preserve">
+    <value>The terminal's size is not one it can take.</value>
+  </data>
+  <data name="Error_terminal_invalid_theme" xml:space="preserve">
+    <value>The terminal's colors are not ones it can take.</value>
+  </data>
+  <data name="Error_terminal_invalid_point" xml:space="preserve">
+    <value>That place is not on the terminal's screen.</value>
+  </data>
+  <data name="Error_terminal_view_in_use" xml:space="preserve">
+    <value>The terminal is already shown.</value>
+  </data>
+  <data name="Error_terminal_wrong_terminal" xml:space="preserve">
+    <value>That belongs to another terminal.</value>
+  </data>
+  <data name="Error_terminal_input_full" xml:space="preserve">
+    <value>The program is not reading its input, so nothing more can be sent.</value>
+  </data>
+  <data name="Error_terminal_paste_too_large" xml:space="preserve">
+    <value>The text is too long to paste into the terminal.</value>
+  </data>
+  <data name="Error_terminal_paste_unsafe" xml:space="preserve">
+    <value>The text could run commands as it is pasted.</value>
+  </data>
+  <data name="Error_terminal_read_only_connection" xml:space="preserve">
+    <value>The connection is read-only, and a command-line client can change data. Change its Safe Mode level to open one.</value>
+  </data>
+  <data name="Error_terminal_not_confirmed" xml:space="preserve">
+    <value>Safe Mode asks before the client opens, and it was not answered.</value>
+  </data>
+  <data name="Error_terminal_launch_refused" xml:space="preserve">
+    <value>The client was stopped before it started.</value>
+  </data>
+  <data name="Error_terminal_credentials_failed" xml:space="preserve">
+    <value>The client's login files could not be written.</value>
+  </data>
+  <data name="Error_terminal_trust_store_overridden" xml:space="preserve">
+    <value>SSL_CERT_FILE or SSL_CERT_DIR is set, so the client would not check the server against the certificates Windows trusts.</value>
+  </data>
+  <data name="Error_ffi_session_closed" xml:space="preserve">
+    <value>The connection was closed.</value>
+  </data>
+  <data name="Error_cli_route_unsupported" xml:space="preserve">
+    <value>The client cannot reach the server the way this connection does.</value>
+  </data>
+  <data name="Error_cli_tls_mode_unsupported" xml:space="preserve">
+    <value>The client cannot keep the connection's TLS mode.</value>
+  </data>
+  <data name="Error_cli_trust_roots_missing" xml:space="preserve">
+    <value>The connection checks the server's certificate, and no trusted certificates were found to check it with.</value>
+  </data>
+  <data name="Error_cli_server_name_unsupported" xml:space="preserve">
+    <value>The client cannot check a server name other than the host it connects to.</value>
+  </data>
+  <data name="Error_cli_host_list_unsupported" xml:space="preserve">
+    <value>The client would read the comma in the host as a list of hosts.</value>
+  </data>
+  <data name="Error_cli_missing_file" xml:space="preserve">
+    <value>A file the connection uses is missing.</value>
+  </data>
+  <data name="Error_cli_missing_field" xml:space="preserve">
+    <value>The client cannot take the connection's settings as they are.</value>
+  </data>
+  <data name="Error_cli_control_character" xml:space="preserve">
+    <value>The client cannot take the connection's settings as they are.</value>
+  </data>
+  <data name="Error_cli_not_absolute" xml:space="preserve">
+    <value>The client cannot take the connection's settings as they are.</value>
+  </data>
+  <data name="Error_pty_open_failed" xml:space="preserve">
+    <value>No pseudo console could be opened.</value>
+  </data>
+  <data name="Error_pty_spawn_failed" xml:space="preserve">
+    <value>The program could not be started.</value>
+  </data>
+  <data name="Error_pty_resize_failed" xml:space="preserve">
+    <value>The terminal could not be resized.</value>
+  </data>
+  <data name="Error_pty_io_failed" xml:space="preserve">
+    <value>The terminal's pipes could not be made.</value>
+  </data>
+  <data name="Error_pty_host_unavailable" xml:space="preserve">
+    <value>Programs outside the sandbox cannot be started.</value>
+  </data>
+  <data name="Error_tool_not_found" xml:space="preserve">
+    <value>The client was not found.</value>
+  </data>
+  <data name="Error_tool_override_not_executable" xml:space="preserve">
+    <value>The client's path is not a program that can run.</value>
+  </data>
+  <data name="TerminalPasteRefusedTitle" xml:space="preserve">
+    <value>Cannot paste</value>
+  </data>
+  <data name="TerminalKeyNew" xml:space="preserve">
+    <value>Ctrl+`</value>
+  </data>
+  <data name="MenuOpenClientIn" xml:space="preserve">
+    <value>Open {1} in {0}</value>
+  </data>
+  <data name="TerminalClientOr" xml:space="preserve">
+    <value>{0} or {1}</value>
+  </data>
 </root>

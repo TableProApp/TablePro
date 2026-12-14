@@ -1,5 +1,5 @@
 using Microsoft.UI;
-using TablePro.Editor.Input;
+using TablePro.Graphics.Input;
 using TerraFX.Interop.Windows;
 using Windows.Foundation;
 using static TerraFX.Interop.Windows.Windows;

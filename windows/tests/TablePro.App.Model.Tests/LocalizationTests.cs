@@ -13,7 +13,7 @@ public sealed partial class LocalizationTests
         .GetCustomAttributes<AssemblyMetadataAttribute>()
         .Single(attribute => attribute.Key == "Sources").Value!;
 
-    private static readonly string[] UiProjects = ["TablePro.App", "TablePro.Editor", "TablePro.DataGrid"];
+    private static readonly string[] UiProjects = ["TablePro.App", "TablePro.Editor", "TablePro.DataGrid", "TablePro.Terminal"];
 
     private static readonly HashSet<string> ShownAttributes = new(StringComparer.Ordinal)
     {
