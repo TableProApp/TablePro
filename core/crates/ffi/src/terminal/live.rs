@@ -31,7 +31,7 @@ use super::{
 };
 use crate::error::{CoreError, ErrorInfo};
 use crate::host_env::ToolFamilyKind;
-use crate::library::SafeModeTag;
+use crate::library::{SafeModeTag, TlsModeTag};
 use crate::masking::off_the_caller;
 use crate::terminal_abi::{
     TP_TERM_CURSOR_BLINKING, TP_TERM_CURSOR_IN_VIEWPORT, TP_TERM_CURSOR_PASSWORD_INPUT, TP_TERM_CURSOR_PENDING_WRAP,
@@ -204,8 +204,8 @@ pub(crate) fn cli_offer(session: &DbSession) -> Result<Option<TerminalCliOffer>,
     }))
 }
 
-// The gate and the route come before the keyring, so a refusal reads no secret. A closed session opens no client, and
-// a cancelled call does no work past the moment it sees the cancel.
+// The gate, the route and the target come before the keyring, so a refusal reads no secret. A closed session opens no
+// client, and a cancelled call does no work past the moment it sees the cancel.
 pub(crate) async fn open_cli(
     session: Arc<DbSession>,
     open: TerminalCliOpen,
@@ -222,6 +222,13 @@ pub(crate) async fn open_cli(
     pass_gate(session.safe_mode(), open.confirmed)?;
     let engine = client_engine(&session).ok_or_else(no_client)?;
     route_of(session_route(&session)).map_err(|refused| refusal(&refused))?;
+    // The target as the offer reads it: one no client takes is refused before the keyring and the roots, and the plan
+    // still checks the one the refresh gives.
+    let (mut offered, _) = client_target(&session.current_request()).ok_or_else(no_client)?;
+    offered.engine = engine;
+    if let Some(refused) = refused_by_every_client(&offered) {
+        return Err(refusal(&refused));
+    }
     let request = refresh_unless_stopped(&abandoned, &session.shutdown_signal(), async {
         session.client_request().await.map_err(CoreError::from)
     })
@@ -415,7 +422,31 @@ fn client_engine(session: &DbSession) -> Option<CliEngine> {
 // folder, so a refusing one listed at all could win. A `mysql` binary is taken for MySQL's until its --version says
 // otherwise, and prepare refuses it then.
 fn client_names(target: &CliTarget) -> (Vec<&'static str>, ToolFamilyKind) {
-    let (clients, family): (&[(&'static str, CliFlavour)], _) = match target.engine {
+    let (clients, family) = clients(target.engine);
+    let names = clients
+        .iter()
+        .filter(|(_, flavour)| check_cli(target, *flavour).is_ok())
+        .map(|(name, _)| *name)
+        .collect();
+    (names, family)
+}
+
+// The first client's refusal when none takes the target, as an offer then lists none.
+fn refused_by_every_client(target: &CliTarget) -> Option<CliRefusal> {
+    let mut first = None;
+    for (_, flavour) in clients(target.engine).0 {
+        match check_cli(target, *flavour) {
+            Ok(()) => return None,
+            Err(refused) => {
+                first.get_or_insert(refused);
+            }
+        }
+    }
+    first
+}
+
+fn clients(engine: CliEngine) -> (&'static [(&'static str, CliFlavour)], ToolFamilyKind) {
+    match engine {
         CliEngine::Postgres => (&[("psql", CliFlavour::Unidentified)], ToolFamilyKind::Postgres),
         CliEngine::MySql => (
             &[("mysql", CliFlavour::MySql), ("mariadb", CliFlavour::MariaDb)],
@@ -427,13 +458,7 @@ fn client_names(target: &CliTarget) -> (Vec<&'static str>, ToolFamilyKind) {
         ),
         CliEngine::Sqlite => (&[("sqlite3", CliFlavour::Unidentified)], ToolFamilyKind::Sqlite),
         CliEngine::Redis => (&[("redis-cli", CliFlavour::Unidentified)], ToolFamilyKind::Other),
-    };
-    let names = clients
-        .iter()
-        .filter(|(_, flavour)| check_cli(target, *flavour).is_ok())
-        .map(|(name, _)| *name)
-        .collect();
-    (names, family)
+    }
 }
 
 fn session_route(session: &DbSession) -> CliRoute {
@@ -916,12 +941,15 @@ fn refusal(refusal: &CliRefusal) -> CoreError {
             detail.field = Some((*field).into());
         }
         CliRefusal::MissingFile { path: file } => path = Some(file.as_path()),
-        CliRefusal::TlsModeUnsupported { client, .. }
-        | CliRefusal::ServerNameUnsupported { client }
-        | CliRefusal::HostListUnsupported { client } => {
+        CliRefusal::TlsModeUnsupported { client, mode } => {
+            detail.client = Some((*client).into());
+            detail.tls_mode = Some(TlsModeTag::from(*mode));
+        }
+        CliRefusal::ServerNameUnsupported { client } | CliRefusal::HostListUnsupported { client } => {
             detail.client = Some((*client).into());
         }
-        CliRefusal::RouteUnsupported { .. } | CliRefusal::TrustRootsMissing { .. } => {}
+        CliRefusal::TrustRootsMissing { mode } => detail.tls_mode = Some(TlsModeTag::from(*mode)),
+        CliRefusal::RouteUnsupported { .. } => {}
     }
     failure(&[refusal.code()], refusal.to_string(), path, detail)
 }
@@ -1335,6 +1363,38 @@ mod tests {
     #[cfg(unix)]
     fn code(result: Result<Live, CoreError>) -> Option<String> {
         result.err().map(|error| error.code().to_owned())
+    }
+
+    #[test]
+    fn a_refusal_about_a_tls_mode_names_the_mode() {
+        let detail = |refused: CliRefusal| match refusal(&refused) {
+            CoreError::Failed { info } => info.terminal,
+            CoreError::Cancelled => panic!("cancelled"),
+        };
+
+        let unsupported = detail(CliRefusal::TlsModeUnsupported {
+            client: CliClient::MariaDb,
+            mode: TlsMode::Prefer,
+        });
+        let missing = detail(CliRefusal::TrustRootsMissing {
+            mode: TlsMode::VerifyCa,
+        });
+
+        assert_eq!(
+            unsupported,
+            Some(TerminalFailureInfo {
+                client: Some(TerminalCliClient::MariaDb),
+                tls_mode: Some(TlsModeTag::Prefer),
+                ..TerminalFailureInfo::default()
+            })
+        );
+        assert_eq!(
+            missing,
+            Some(TerminalFailureInfo {
+                tls_mode: Some(TlsModeTag::VerifyCa),
+                ..TerminalFailureInfo::default()
+            })
+        );
     }
 
     #[tokio::test]

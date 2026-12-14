@@ -54,7 +54,7 @@ pub struct ErrorInfo {
     pub category: Option<ErrorCategoryTag>,
     #[uniffi(default = [])]
     pub recovery: Vec<RecoveryTag>,
-    // What a `cli.*` or `terminal.*` refusal names: the field at fault, the client, a limit.
+    // What a `cli.*` or `terminal.*` refusal names: the field at fault, the client, a limit, a TLS mode.
     #[uniffi(default = None)]
     pub terminal: Option<crate::terminal::TerminalFailureInfo>,
     // What a `certificate_file.*` problem carries beyond its code; the file is in `path`.
