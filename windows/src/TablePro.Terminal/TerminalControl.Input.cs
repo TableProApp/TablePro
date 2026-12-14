@@ -431,9 +431,9 @@ public sealed partial class TerminalControl
 
         public RECT ViewScreenRect() => terminal.ToScreen(new Rect(0, 0, terminal._panel.ActualWidth, terminal._panel.ActualHeight));
 
+        // The composition still under way is ShowComposition's, which TSF calls first, so a partial commit keeps it.
         public void Commit(string text)
         {
-            terminal._composition = string.Empty;
             if (text.Length > 0 && terminal._session is { } session)
             {
                 session.WriteText(text);

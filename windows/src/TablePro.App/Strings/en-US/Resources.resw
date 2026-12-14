@@ -11278,4 +11278,7 @@ New fingerprint: {2}</value>
   <data name="MenuOpenClientIn" xml:space="preserve">
     <value>Open {1} in {0}</value>
   </data>
+  <data name="TerminalClientOr" xml:space="preserve">
+    <value>{0} or {1}</value>
+  </data>
 </root>

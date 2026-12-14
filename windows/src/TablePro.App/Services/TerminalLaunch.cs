@@ -21,7 +21,17 @@ internal static class TerminalLaunch
     // client outside the package reads as it is.
     public static string CredentialRoot { get; } = Path.Combine(AppStorage.DataFolder, "terminal-credentials");
 
-    public static string ClientName(TerminalClientOffer offer) => offer.Names.Count > 0 ? offer.Names[0] : string.Empty;
+    // Every client the launch may find, since it opens the first one installed: "mariadb or mysql".
+    public static string ClientName(TerminalClientOffer offer)
+    {
+        ArgumentNullException.ThrowIfNull(offer);
+        return offer.Names.Count switch
+        {
+            0 => string.Empty,
+            1 => offer.Names[0],
+            _ => Strings.Format("TerminalClientOr", Strings.List(offer.Names.Take(offer.Names.Count - 1)), offer.Names[^1]),
+        };
+    }
 
     // Null when it should not open: refused, not found, or the user said no; each said in a dialog over owner.
     public static async Task<ClientLaunch?> PrepareAsync(DatabaseSession session, FrameworkElement owner, string? only = null)

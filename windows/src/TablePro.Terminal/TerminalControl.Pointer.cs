@@ -24,6 +24,7 @@ public sealed partial class TerminalControl
     private Point _lastClickPoint;
     private int _clickCount;
     private int _wheel;
+    private int _tilt;
     private uint _hoverLink;
     private string? _menuLink;
     private Point _lastPointer;
@@ -151,8 +152,28 @@ public sealed partial class TerminalControl
     {
         var point = e.GetCurrentPoint(_panel);
         var delta = point.Properties.MouseWheelDelta;
-        if (_session is not { } session || delta == 0 || point.Properties.IsHorizontalMouseWheel)
+        if (_session is not { } session || delta == 0)
         {
+            return;
+        }
+
+        // A tilt wheel or a sideways swipe reaches only a program that tracks the mouse, as buttons six and seven.
+        if (point.Properties.IsHorizontalMouseWheel)
+        {
+            _tilt += delta;
+            var steps = _tilt / WheelNotch;
+            _tilt %= WheelNotch;
+            if (steps != 0 && session.MouseTracking && (e.KeyModifiers & VirtualKeyModifiers.Shift) == 0)
+            {
+                var side = steps > 0 ? TerminalMouseButton.Seven : TerminalMouseButton.Six;
+                for (var step = 0; step < Math.Min(Math.Abs(steps), 10); step++)
+                {
+                    SendMouse(TerminalMouseAction.Press, side, point.Position, e.KeyModifiers);
+                }
+
+                e.Handled = true;
+            }
+
             return;
         }
 

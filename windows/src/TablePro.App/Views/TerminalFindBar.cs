@@ -58,6 +58,9 @@ internal sealed partial class TerminalFindBar : UserControl
 
     public bool IsOpen => Visibility == Visibility.Visible;
 
+    // The search box, while it has the keyboard, which Edit's Copy, Paste and Select All reach instead of the program.
+    public TextBox? FocusedBox => IsOpen && _box.FocusState != FocusState.Unfocused ? _box : null;
+
     // The text kept from the last time searches again, since the core let go of its matches at the close.
     public void Open()
     {

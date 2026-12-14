@@ -127,11 +127,39 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
 
     public void FocusContent() => _terminal.FocusTerminal();
 
-    public bool Copy() => _terminal.Copy();
+    // Edit's commands reach the find box while it has the keyboard, and the terminal otherwise.
+    public bool Copy()
+    {
+        if (_find.FocusedBox is { } box)
+        {
+            box.CopySelectionToClipboard();
+            return true;
+        }
 
-    public Task PasteAsync() => _terminal.PasteAsync();
+        return _terminal.Copy();
+    }
 
-    public void SelectAll() => _terminal.SelectAll();
+    public Task PasteAsync()
+    {
+        if (_find.FocusedBox is { } box)
+        {
+            box.PasteFromClipboard();
+            return Task.CompletedTask;
+        }
+
+        return _terminal.PasteAsync();
+    }
+
+    public void SelectAll()
+    {
+        if (_find.FocusedBox is { } box)
+        {
+            box.SelectAll();
+            return;
+        }
+
+        _terminal.SelectAll();
+    }
 
     public void OpenFind() => _find.Open();
 
