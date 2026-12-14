@@ -1,7 +1,9 @@
 import AppKit
+import Combine
 import Foundation
 @testable import TablePro
 import TableProFFI
+import TableProTestSupport
 import Testing
 
 @MainActor
@@ -107,9 +109,7 @@ struct TerminalSessionsTests {
         #expect(sessions.isFollowingConnections)
 
         events.connectionStatusChanged.send(ConnectionStatusChange(connectionId: connection, status: .error("lost")))
-        for _ in 0..<100 where !token.isCancelled() {
-            try? await Task.sleep(for: .milliseconds(20))
-        }
+        try? await waitUntil { token.isCancelled() }
 
         #expect(token.isCancelled())
         #expect(!sessions.isLaunchCurrent(client))
@@ -150,7 +150,7 @@ struct TerminalSessionsTests {
 
         let late = try await openTerminal(request: request, listener: TerminalWake(), cancel: nil)
         let pid = pid_t(bitPattern: late.pid())
-        try await Task.sleep(for: .milliseconds(200))
+        try await waitUntil { !sessions.isLaunchCurrent(ticket) }
         #expect(finished.at == nil, "the quit waits while the withdrawn open runs")
         sessions.discard(late)
         let handedBack = ContinuousClock.now

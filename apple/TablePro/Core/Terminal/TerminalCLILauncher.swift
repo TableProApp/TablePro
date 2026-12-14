@@ -153,8 +153,7 @@ struct TerminalCLILauncher {
                 guard stillWanted(), cancel?.isCancelled() != true else { throw TerminalLaunchFailure.cancelled }
                 do {
                     opened = try await open(request, approvedLevel: approvedLevel, on: saved, cancel: cancel, stillWanted: stillWanted)
-                } catch TerminalLaunchFailure.cancelled where stillWanted() && cancel?.isCancelled() != true {
-                    // Only a Safe Mode change cancels an open still wanted: decide again, then open anew.
+                } catch OpenInterruption.safeModeChanged {
                     approvedLevel = try await reconfirm(approvedLevel, client: client, on: saved, stillWanted: stillWanted)
                 }
             }
@@ -174,6 +173,16 @@ struct TerminalCLILauncher {
         }
     }
 
+    // The open's own token went because the approved level changed, so the launch decides again and opens anew.
+    private enum OpenInterruption: Error {
+        case safeModeChanged
+    }
+
+    @MainActor
+    private final class OpenWatch {
+        var levelChanged = false
+    }
+
     // One open, cancelled through a token of its own when the launch is withdrawn or the level it was approved at
     // changes, as nothing calls into the core for either.
     private func open(
@@ -185,10 +194,15 @@ struct TerminalCLILauncher {
     ) async throws -> (session: TerminalSession, wake: TerminalWake) {
         let attempt = CancelToken()
         let dependencies = dependencies
+        let seen = OpenWatch()
         let watch = Task { @MainActor in
             while !Task.isCancelled {
-                if cancel?.isCancelled() == true || !stillWanted()
-                    || dependencies.safeModeLevel(connection.id) != approvedLevel {
+                if cancel?.isCancelled() == true || !stillWanted() {
+                    attempt.cancel()
+                    return
+                }
+                if dependencies.safeModeLevel(connection.id) != approvedLevel {
+                    seen.levelChanged = true
                     attempt.cancel()
                     return
                 }
@@ -197,8 +211,12 @@ struct TerminalCLILauncher {
         }
         defer { watch.cancel() }
         let wake = TerminalWake()
-        let session = try await refusing { try await dependencies.open(request, wake, attempt) }
-        return (session, wake)
+        do {
+            let session = try await refusing { try await dependencies.open(request, wake, attempt) }
+            return (session, wake)
+        } catch TerminalLaunchFailure.cancelled where seen.levelChanged {
+            throw OpenInterruption.safeModeChanged
+        }
     }
 
     private func reconfirm(

@@ -3,6 +3,7 @@ import Foundation
 @testable import TablePro
 import TableProFFI
 import TableProPluginKit
+import TableProTestSupport
 import TableProUIModels
 import Testing
 
@@ -269,9 +270,7 @@ struct TerminalCLILauncherTests {
             calls.log.append("open")
             calls.cancel = token
             change()
-            for _ in 0..<200 where token?.isCancelled() != true {
-                try? await Task.sleep(for: .milliseconds(10))
-            }
+            try? await waitUntil(timeout: .seconds(5)) { token?.isCancelled() == true }
             guard token?.isCancelled() == true else { throw Opened.reached }
             throw CoreError.Cancelled
         }
