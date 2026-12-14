@@ -907,6 +907,10 @@ impl SessionWindow {
         if !cfg!(feature = "terminal") {
             return;
         }
+        #[cfg(feature = "terminal")]
+        if settings.terminal_enabled() {
+            crate::services::terminal::sweep_at_start();
+        }
         window_actions::show_terminal(self.upcast_ref(), input, settings.terminal_enabled());
         let changed = input.clone();
         let handler = settings.connect_terminal_enabled_changed(move |on| {

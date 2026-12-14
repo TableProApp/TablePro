@@ -19,6 +19,24 @@ pub(crate) fn sweep() -> usize {
     tablepro_terminal::sweep_stale(&credential_root(), STALE_AFTER)
 }
 
+// Started with the module on, the last run's folders go now, and once more after they are old enough to go, for a
+// run that ended less than a minute ago (Linux ADR 0054).
+pub(crate) fn sweep_at_start() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let spawned = std::thread::Builder::new()
+            .name("tablepro-term-sweep".to_owned())
+            .spawn(|| {
+                sweep();
+                std::thread::sleep(STALE_AFTER);
+                sweep();
+            });
+        if let Err(error) = spawned {
+            tracing::debug!(%error, "no thread to sweep the terminal's folders");
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

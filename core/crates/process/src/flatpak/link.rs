@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
 use std::time::Duration;
@@ -21,8 +20,9 @@ const KILL: u32 = libc::SIGKILL.unsigned_abs();
 pub(crate) type Exited = Box<dyn FnOnce(u32) + Send>;
 
 pub(crate) struct Spawn {
-    // Set by a caller that stopped waiting: a queued request is dropped, and one already started is killed.
-    pub(crate) abandoned: Arc<AtomicBool>,
+    // Set by a caller that stopped waiting: a queued request is dropped, and one already started is killed. A lock,
+    // so a pid is either handed over or killed, never both nor neither.
+    pub(crate) abandoned: Arc<Mutex<bool>>,
     pub(crate) cwd: PathBuf,
     pub(crate) argv: Vec<PathBuf>,
     // Sent as handles, then closed here once the helper holds its own copies.
@@ -89,10 +89,10 @@ impl HostLink {
         let (reply, answer) = mpsc::channel();
         let abandoned = Arc::clone(&spawn.abandoned);
         self.requests.send(Request::Spawn(spawn, reply)).map_err(|_| gone())?;
-        answer.recv_timeout(ANSWER).map_err(|_| {
-            abandoned.store(true, Ordering::Release);
-            gone()
-        })?
+        match answer.recv_timeout(ANSWER) {
+            Ok(answer) => answer,
+            Err(_) => give_up(&abandoned, &answer),
+        }
     }
 
     pub(crate) fn signal(&self, pid: u32, signal: i32, group: bool) -> Result<(), FlatpakError> {
@@ -110,6 +110,26 @@ impl HostLink {
             .map_err(|_| gone())?;
         answer.recv_timeout(ANSWER).map_err(|_| gone())?
     }
+}
+
+// A reply sent before the flag was set is the caller's, however late it came.
+pub(super) fn give_up(
+    abandoned: &Mutex<bool>,
+    answer: &mpsc::Receiver<Result<u32, FlatpakError>>,
+) -> Result<u32, FlatpakError> {
+    let mut abandoned = abandoned.lock().unwrap_or_else(PoisonError::into_inner);
+    match answer.try_recv() {
+        Ok(answer) => answer,
+        Err(_) => {
+            *abandoned = true;
+            Err(gone())
+        }
+    }
+}
+
+pub(super) fn hand_over(abandoned: &Mutex<bool>, reply: &mpsc::Sender<Result<u32, FlatpakError>>, pid: u32) -> bool {
+    let abandoned = abandoned.lock().unwrap_or_else(PoisonError::into_inner);
+    !*abandoned && reply.send(Ok(pid)).is_ok()
 }
 
 fn gone() -> FlatpakError {
@@ -222,7 +242,7 @@ async fn start(
         env,
         exited,
     } = spawn;
-    if abandoned.load(Ordering::Acquire) {
+    if *abandoned.lock().unwrap_or_else(PoisonError::into_inner) {
         return;
     }
     let handles: HashMap<u32, &OwnedFd> = fds.iter().map(|(target, fd)| (*target, fd)).collect();
@@ -235,7 +255,7 @@ async fn start(
     drop(fds);
     match started {
         // A caller that gave up holds no handle to close it with, so nothing may outlive that.
-        Ok(pid) if abandoned.load(Ordering::Acquire) || reply.send(Ok(pid)).is_err() => {
+        Ok(pid) if !hand_over(&abandoned, &reply, pid) => {
             let _ = development.host_command_signal(pid, KILL, true).await;
             book(&ledger).early.remove(&pid);
         }

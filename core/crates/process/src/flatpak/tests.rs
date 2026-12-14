@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::host::{exit_code, parse_lookup, parse_passwd};
-use super::link::mapped;
+use super::link::{give_up, hand_over, mapped};
 use super::spawn::{argv, merged};
 use super::{FlatpakError, plain_name};
 use crate::launch::Program;
@@ -11,6 +11,23 @@ use crate::pty::{self, PtyCommand, PtySize};
 
 fn command(program: &str) -> PtyCommand {
     PtyCommand::new(Program::host(program))
+}
+
+#[test]
+fn a_pid_is_handed_over_or_killed_never_both() {
+    let abandoned = std::sync::Mutex::new(false);
+    let (reply, answer) = std::sync::mpsc::channel();
+    assert!(hand_over(&abandoned, &reply, 7));
+    assert_eq!(
+        give_up(&abandoned, &answer).ok(),
+        Some(7),
+        "a reply in before the flag is the caller's"
+    );
+    assert!(!*abandoned.lock().unwrap());
+
+    assert!(give_up(&abandoned, &answer).is_err());
+    assert!(*abandoned.lock().unwrap());
+    assert!(!hand_over(&abandoned, &reply, 8), "a pid after the flag is killed");
 }
 
 #[test]

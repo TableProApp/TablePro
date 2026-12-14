@@ -7,6 +7,6 @@ mod flatpak_tool;
 mod launch;
 mod offer;
 
-pub(crate) use credential_root::{credential_root, sweep};
+pub(crate) use credential_root::{credential_root, sweep, sweep_at_start};
 pub(crate) use launch::{OpenRefusal, Prechecked, precheck, prepare_client, shell_config};
 pub(crate) use offer::offer;

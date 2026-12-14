@@ -30,8 +30,7 @@ The research probe (P4) ran three ways to put a PTY on the host: `flatpak-spawn 
 - With the talk-name the app can run any command on the host as the user, so the Flatpak is no longer a boundary for that user. Linux ADR 0053 records the grant.
 - `tty` prints `not a tty`, since the slave's name belongs to the sandbox's devpts; an rc file using `GPG_TTY=$(tty)` breaks curses pinentry.
 - The app cannot see the host's foreground process, so a tab shows no running program's name.
-- A job that leaves the group and ignores SIGHUP outlives its tab, since the app knows only the pid HostCommand gave. So does a job in the group that ignores SIGHUP once the helper has reaped the leader, since the helper then refuses that pid's group.
-- The first host shell of a process waits for the host's environment, up to 10 s. A tab closed during that wait still starts its shell, since the session's last check ran before the wait; the shell is closed as soon as the start returns.
+- A job that leaves the group and ignores SIGHUP outlives its tab, since the app knows only the pid HostCommand gave.
 - A client's password crosses the session bus inside HostCommand's environment when the plan passes it there (`REDISCLI_AUTH`), as it would to any child; the other clients read it from a 0600 file.
 - `tablepro-process` gains ashpd, zbus and a tokio runtime on Linux.
 

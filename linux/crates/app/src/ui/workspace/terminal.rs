@@ -112,9 +112,15 @@ impl WorkspaceModel {
         }
     }
 
+    // AdwTabView moves the focus to the page it selects only from the page that held it, so the terminal takes it
+    // here, from the sidebar's search too; a start that ends late then leaves it where the user put it since.
     fn new_terminal_tab(&mut self, open: TerminalOpen) -> Option<Uuid> {
         let page = self.open_tab(TabSpec::Terminal { open })?;
-        self.index.id_of(&page)
+        let id = self.index.id_of(&page)?;
+        if let Some(slot) = self.terminal_slot(id) {
+            slot.tab.view().grab_focus();
+        }
+        Some(id)
     }
 
     fn start_shell(&self, id: Uuid) {

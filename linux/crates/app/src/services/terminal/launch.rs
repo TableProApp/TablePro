@@ -413,7 +413,9 @@ fn host_sees(path: &Path) -> bool {
         PathBuf::from("/run/mysqld"),
         gtk4::glib::user_runtime_dir().join("doc"),
     ];
-    shared_path(path, &shared)
+    // psql takes the socket's folder, which is the shared folder itself.
+    let socket_folders = [Path::new("/run/postgresql"), Path::new("/run/mysqld")];
+    socket_folders.contains(&path) || shared_path(path, &shared)
 }
 
 // The file a link names is the one the host must see: a link in the home folder can point into the sandbox's /tmp.

@@ -699,6 +699,8 @@ impl TerminalTab {
         }
         let (title, description) = state.page();
         imp.status.set_title(&title);
+        // The page reads its description as markup, and a refusal can name a file with & or < in it.
+        let description = glib::markup_escape_text(&description);
         imp.status
             .set_description((!description.is_empty()).then_some(description.as_str()));
         if let Some(reopen) = imp.status.child() {
@@ -799,7 +801,6 @@ impl TerminalTab {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn view(&self) -> TerminalView {
         self.imp().view.clone()
     }
