@@ -59,6 +59,8 @@ struct RoutineDebugToolbarTests {
         if #available(macOS 14.0, *) {
             spacing.insert(.inspectorTrackingSeparator)
         }
+        // Support TablePro follows who has paid, not the tab.
+        spacing.insert(MainWindowToolbar.supportTablePro)
         let drawn = MainWindowToolbar.defaultItems(includingDebugItems: true).filter {
             !spacing.contains($0) && !hidden.contains($0)
         }

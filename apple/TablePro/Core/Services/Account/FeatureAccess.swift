@@ -27,6 +27,8 @@ internal struct AccountState: Equatable, Sendable {
     var verifiedAt: Date?
     // False until the core has read the last run's sign-in: a change before then is no sign-in or server change.
     var isRestored = false
+    // False until the account opened; a failed open reads as signed out without the core having said so.
+    var isOpen = false
     // The core's id of the sign-in; what the app keeps for a sign-in goes with it.
     var sessionID: String?
     // Nil signed out, and after a launch until the first refresh says it.
@@ -74,6 +76,10 @@ internal final class FeatureAccess: ObservableObject {
         Self.resolveSupportAudience(state: state)
     }
 
+    var showsSupportPrompt: Bool {
+        Self.resolveShowsSupportPrompt(state: state)
+    }
+
     // A licensed account whose 3 slots other devices hold: the gates point at Settings, not at a purchase.
     var isPastDeviceLimit: Bool {
         if case .deviceLimitReached = state.refresh {
@@ -98,5 +104,11 @@ internal final class FeatureAccess: ObservableObject {
 
     nonisolated static func resolveSupportAudience(state: AccountState) -> SupportAudience {
         state.hasPaid ? .supporter : .prospect
+    }
+
+    // A standing link waits for the core's answer: before the restore, or without an account, a customer reads as
+    // signed out.
+    nonisolated static func resolveShowsSupportPrompt(state: AccountState) -> Bool {
+        state.isRestored && state.isOpen && resolveSupportAudience(state: state) == .prospect
     }
 }

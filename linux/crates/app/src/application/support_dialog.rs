@@ -1,3 +1,4 @@
+use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -48,7 +49,16 @@ fn support_dialog(has_paid: bool) -> adw::AlertDialog {
     dialog
 }
 
-pub(super) fn present_support(app: &TableProApplication) {
+// app.support's target is the referrer code of the place it opened from, which the site counts.
+pub(super) fn referrer_of(target: Option<&glib::Variant>) -> Referrer {
+    let code = target.and_then(glib::Variant::str);
+    [Referrer::Welcome, Referrer::Sidebar]
+        .into_iter()
+        .find(|referrer| code == Some(referrer.code().as_str()))
+        .unwrap_or(Referrer::Support)
+}
+
+pub(super) fn present_support(app: &TableProApplication, referrer: Referrer) {
     let Some(services) = app.services() else {
         return;
     };
@@ -64,10 +74,10 @@ pub(super) fn present_support(app: &TableProApplication) {
         };
         match response {
             BUY => {
-                telemetry.upgrade_clicked(&Referrer::Support.code());
-                open_page(&app, &account.purchase(&Referrer::Support).url);
+                telemetry.upgrade_clicked(&referrer.code());
+                open_page(&app, &account.purchase(&referrer).url);
             }
-            SPONSOR => open_page(&app, &page_url(SupportPage::Sponsors, &Referrer::Support)),
+            SPONSOR => open_page(&app, &page_url(SupportPage::Sponsors, &referrer)),
             _ => {}
         }
     });
@@ -113,5 +123,15 @@ mod tests {
         assert!(dialog.body().starts_with("Thanks. Your license"), "{}", dialog.body());
         assert_eq!(responses(&dialog), [CLOSE, SPONSOR]);
         assert_eq!(dialog.close_response(), CLOSE);
+    }
+
+    #[test]
+    fn each_place_that_opens_the_dialog_tells_the_site_where_it_was() {
+        let opened_from = |code: &str| referrer_of(Some(&code.to_variant()));
+
+        assert_eq!(opened_from("app-support"), Referrer::Support);
+        assert_eq!(opened_from("app-welcome"), Referrer::Welcome);
+        assert_eq!(opened_from("app-sidebar"), Referrer::Sidebar);
+        assert_eq!(referrer_of(None), Referrer::Support);
     }
 }

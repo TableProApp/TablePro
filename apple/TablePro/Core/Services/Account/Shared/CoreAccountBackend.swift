@@ -66,6 +66,10 @@ nonisolated internal final class CoreAccountBackend: AccountBackend, SyncAccount
         restored.isOpen
     }
 
+    var isOpen: Bool {
+        service != nil
+    }
+
     func waitUntilRestored() async {
         await restored.wait()
     }
