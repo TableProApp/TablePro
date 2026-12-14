@@ -211,6 +211,7 @@ pub(crate) async fn open_cli(
     open: TerminalCliOpen,
     listener: Box<dyn TerminalListener>,
     abandoned: CancellationToken,
+    env: fn(&str) -> Option<OsString>,
 ) -> Result<Live, CoreError> {
     if abandoned.is_cancelled() {
         return Err(CoreError::Cancelled);
@@ -240,24 +241,36 @@ pub(crate) async fn open_cli(
     };
     off_the_caller(move || {
         launch_cli(job, listener, tasks, move |session| {
-            core_roots(engine, session.tls_config(), |name: &str| std::env::var_os(name))
+            core_roots(engine, session.tls_config(), env)
         })
     })
     .await
 }
 
-// A keyring that never answers must not hold the call, and a cancel wins even over a refresh that is ready.
+// A keyring that never answers must not hold the call, and a cancel wins even over a refresh that is ready, or one that
+// finished in the same poll the cancel came during.
 async fn refresh_unless_stopped<T>(
     abandoned: &CancellationToken,
     shutdown: &CancellationToken,
     refresh: impl Future<Output = Result<T, CoreError>>,
 ) -> Result<T, CoreError> {
-    tokio::select! {
+    let refreshed = tokio::select! {
         biased;
-        () = abandoned.cancelled() => Err(CoreError::Cancelled),
-        () = shutdown.cancelled() => Err(session_closed()),
+        () = abandoned.cancelled() => return Err(CoreError::Cancelled),
+        () = shutdown.cancelled() => return Err(session_closed()),
         refreshed = refresh => refreshed,
+    };
+    if abandoned.is_cancelled() {
+        return Err(CoreError::Cancelled);
     }
+    if shutdown.is_cancelled() {
+        return Err(session_closed());
+    }
+    refreshed
+}
+
+pub(crate) fn process_env(name: &str) -> Option<OsString> {
+    std::env::var_os(name)
 }
 
 fn pass_gate(level: SafeModeLevel, confirmed: bool) -> Result<(), CoreError> {
@@ -1346,6 +1359,32 @@ mod tests {
             Some("ffi.session_closed")
         );
         assert_eq!(neither.ok(), Some(7));
+    }
+
+    // The cancel comes while the refresh is polled, and that same poll ends the refresh with its own error.
+    #[tokio::test]
+    async fn a_cancel_during_the_poll_that_ends_the_refresh_outranks_the_refresh_s_error() {
+        let (abandoned, shutdown, open) = (
+            CancellationToken::new(),
+            CancellationToken::new(),
+            CancellationToken::new(),
+        );
+        let failing = |stop: CancellationToken| async move {
+            stop.cancel();
+            Err::<(), _>(CoreError::failed(
+                "keyring.unavailable",
+                "the keyring could not be read",
+            ))
+        };
+
+        let cancelled = refresh_unless_stopped(&abandoned, &open, failing(abandoned.clone())).await;
+        let closed = refresh_unless_stopped(&open, &shutdown, failing(shutdown.clone())).await;
+
+        assert!(matches!(cancelled, Err(CoreError::Cancelled)), "{cancelled:?}");
+        assert_eq!(
+            closed.err().map(|error| error.code().to_owned()).as_deref(),
+            Some("ffi.session_closed")
+        );
     }
 
     #[cfg(unix)]

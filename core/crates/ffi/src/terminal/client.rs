@@ -1,6 +1,7 @@
 // A database session's own client in a terminal (core ADR 0133). The core reads the session's request and its stored
 // secret, so no secret crosses the FFI.
 
+use std::ffi::OsString;
 use std::sync::Arc;
 
 use tablepro_session::runtime::Tasks;
@@ -64,9 +65,23 @@ impl DatabaseSession {
         listener: Box<dyn TerminalListener>,
         cancel: Option<Arc<CancelToken>>,
     ) -> Result<Arc<TerminalSession>, CoreError> {
+        self.open_cli_with(open, listener, cancel, engine::process_env).await
+    }
+}
+
+impl DatabaseSession {
+    // `env` gives SSL_CERT_FILE and SSL_CERT_DIR, which decide whether the client's roots can stand for the store; a
+    // test passes one that leaves the machine's own out.
+    pub(crate) async fn open_cli_with(
+        &self,
+        open: TerminalCliOpen,
+        listener: Box<dyn TerminalListener>,
+        cancel: Option<Arc<CancelToken>>,
+        env: fn(&str) -> Option<OsString>,
+    ) -> Result<Arc<TerminalSession>, CoreError> {
         let session = self.session().clone();
         until_dropped(self.tasks(), token(cancel), move |abandoned| async move {
-            let live = engine::open_cli(session, open, listener, abandoned).await?;
+            let live = engine::open_cli(session, open, listener, abandoned, env).await?;
             Ok(Arc::new(TerminalSession { live }))
         })
         .await

@@ -1133,6 +1133,12 @@ async fn a_caller_s_removal_never_takes_a_variable_the_client_s_plan_sets() {
     );
 }
 
+// The roots tests read the platform's store; a dev box's SSL_CERT_FILE or SSL_CERT_DIR must not refuse them, which
+// a_store_the_environment_replaces_refuses_psql_and_redis_cli_where_the_verifier_asks_the_system covers on its own.
+fn no_cert_env(_: &str) -> Option<OsString> {
+    None
+}
+
 // A test CA whose key was never kept; only its certificate is read.
 const TEST_CA: &str = "-----BEGIN CERTIFICATE-----\nMIIBZDCCAQqgAwIBAgIJAIagx/UIL47yMAoGCCqGSM49BAMCMCQxIjAgBgNVBAMM\nGVRhYmxlUHJvIHRlcm1pbmFsIHRlc3QgQ0EwIBcNMjYxMjEzMjM1NzMzWhgPMjEy\nNjExMTkyMzU3MzNaMCQxIjAgBgNVBAMMGVRhYmxlUHJvIHRlcm1pbmFsIHRlc3Qg\nQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAT/HVccSFHDoBKH10GwuMNmUwJx\nUTJtVzBoUf4EW8AaNrgaSUdM+HUet2416q5F4qa56JqlUSZT78yjM9Ntq0htoyMw\nITAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwICBDAKBggqhkjOPQQDAgNI\nADBFAiAodaMLIV7e7MxC0sZ3x+aM7IMC3PYDC6PdVg4mqLwy2gIhAJfyWLvS+8rc\nLFKtUxxLcQaca8yyX3HqCBIUS2KbWlJd\n-----END CERTIFICATE-----\n";
 
@@ -1164,10 +1170,11 @@ async fn a_client_trusts_what_the_core_trusts_the_platform_s_store_and_the_ca_fi
     let (wake, wakes) = listener();
 
     let opened = session
-        .open_cli_terminal(
+        .open_cli_with(
             sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false),
             wake,
             None,
+            no_cert_env,
         )
         .await
         .unwrap();
@@ -1211,10 +1218,11 @@ async fn a_client_s_copy_of_the_roots_goes_when_the_client_exits() {
     let (wake, wakes) = listener();
 
     let opened = session
-        .open_cli_terminal(
+        .open_cli_with(
             sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false),
             wake,
             None,
+            no_cert_env,
         )
         .await
         .unwrap();

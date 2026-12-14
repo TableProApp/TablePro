@@ -642,9 +642,11 @@ fn the_target_check_refuses_what_the_plan_refuses_but_a_missing_file() {
                     targets.push((target, flavour));
                 }
             }
-            let mut broken = target(engine, mode);
-            broken.user = "app\nother".into();
-            targets.push((broken, flavour));
+            for user in ["app\nother", "worker\r\n", " worker "] {
+                let mut named = target(engine, mode);
+                named.user = user.into();
+                targets.push((named, flavour));
+            }
         }
     }
     let missing = folder.path().join("missing.sqlite");
@@ -693,6 +695,26 @@ fn a_mysql_family_client_refuses_an_override_name_and_missing_roots() {
             mode: TlsMode::VerifyFull
         }
     );
+}
+
+// The driver trims a Redis name before it logs in, so a line break at either end is no part of it; one inside still is.
+#[test]
+fn a_redis_name_is_checked_as_the_driver_trims_it_and_other_engines_keep_theirs_whole() {
+    let named = |engine: CliEngine, user: &str| {
+        let mut target = target(engine, TlsMode::Disable);
+        target.user = user.into();
+        target
+    };
+    let line_break = CliRefusal::ControlCharacter { field: CliField::User };
+
+    let trailing = named(CliEngine::Redis, "worker\r\n");
+    let inside = named(CliEngine::Redis, "wor\nker");
+    let postgres = named(CliEngine::Postgres, "worker\r\n");
+
+    assert_eq!(check_cli(&trailing, CliFlavour::Unidentified), Ok(()));
+    assert!(args(&plan_with(&trailing, None, CliFlavour::Unidentified, None)).contains(&"worker".to_owned()));
+    assert_eq!(check_cli(&inside, CliFlavour::Unidentified), Err(line_break.clone()));
+    assert_eq!(check_cli(&postgres, CliFlavour::Unidentified), Err(line_break));
 }
 
 #[test]

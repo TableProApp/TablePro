@@ -282,9 +282,14 @@ pub fn cli_route(route: CliRoute) -> Result<(), CliRefusal> {
 // accepts, and plan_cli runs it first. It never touches the file system, since the offer runs on the app's UI thread.
 pub fn check_cli(target: &CliTarget, flavour: CliFlavour) -> Result<(), CliRefusal> {
     let tls = &target.tls;
+    // The Redis driver trims the name before it logs in, and so does the plan, so only what is left must be one line.
+    let user = match target.engine {
+        CliEngine::Redis => target.user.trim(),
+        _ => target.user.as_str(),
+    };
     for (field, text) in [
         (CliField::Host, target.host.as_str()),
-        (CliField::User, target.user.as_str()),
+        (CliField::User, user),
         (CliField::Database, target.database.as_str()),
         (CliField::ServerName, tls.server_name.as_deref().unwrap_or_default()),
     ] {

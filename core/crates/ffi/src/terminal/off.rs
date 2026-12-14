@@ -1,5 +1,6 @@
 // A build without the terminal: opening one fails, so no session or view can exist and their bodies never run.
 
+use std::ffi::OsString;
 use std::sync::Arc;
 
 use tablepro_session::Session;
@@ -51,8 +52,13 @@ pub(crate) async fn open_cli(
     _open: TerminalCliOpen,
     _listener: Box<dyn TerminalListener>,
     _abandoned: CancellationToken,
+    _env: fn(&str) -> Option<OsString>,
 ) -> Result<Live, CoreError> {
     Err(unavailable())
+}
+
+pub(crate) fn process_env(name: &str) -> Option<OsString> {
+    std::env::var_os(name)
 }
 
 impl Live {
