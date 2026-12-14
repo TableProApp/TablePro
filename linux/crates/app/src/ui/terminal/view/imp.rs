@@ -711,28 +711,25 @@ impl TerminalView {
         self.schedule_refresh();
     }
 
-    // Built from the grid itself, so the mouse encoder counts the view's columns and rows: the view's own size
-    // rounded to device pixels at a fractional scale can hold one cell fewer.
     pub(super) fn surface(&self) -> SurfaceSize {
+        let view = self.obj();
         let scale = self.scale();
         let (cell_width_px, cell_height_px) = self.metrics.get().device_px(scale);
-        let (cols, rows) = self.grid.get();
-        let padding = (PADDING * scale).round().max(0.0) as u32;
+        let px = |logical: i32| (f64::from(logical) * scale).round().max(0.0) as u32;
         SurfaceSize {
-            width_px: padding * 2 + cell_width_px.saturating_mul(u32::from(cols)),
-            height_px: padding * 2 + cell_height_px.saturating_mul(u32::from(rows)),
+            width_px: px(view.width()),
+            height_px: px(view.height()),
             cell_width_px,
             cell_height_px,
-            padding_top_px: padding,
-            padding_bottom_px: padding,
-            padding_left_px: padding,
-            padding_right_px: padding,
+            padding_top_px: px(PADDING as i32),
+            padding_bottom_px: px(PADDING as i32),
+            padding_left_px: px(PADDING as i32),
+            padding_right_px: px(PADDING as i32),
         }
     }
 
-    // In the encoder's device pixels: from the padding `surface` gives it, at the distance the point is from the
-    // grid as drawn, so it finds the cell the view shows. The program reads logical columns, so a point over a
-    // reordered row moves to its logical cell.
+    // The program reads logical columns, so a point over a cell of a reordered row moves to that cell's logical
+    // place; any other point, one past the grid's edge included, is reported as it is.
     pub(super) fn mouse_event(
         &self,
         action: MouseAction,
@@ -742,19 +739,28 @@ impl TerminalView {
         state: gdk::ModifierType,
     ) -> MouseEvent {
         let scale = self.scale();
-        let padding = (PADDING * scale).round();
-        // Signed: a drag past the top or left edge goes on reporting where it is.
-        let px = |logical: f64| (padding + (logical - PADDING) * scale) as f32;
         MouseEvent {
             action,
             button,
             mods: super::keys::mods_of(state, self.right.get()),
-            x_px: px(self.logical_x(x, y)),
-            y_px: px(y),
+            x_px: (self.logical_x(x, y) * scale) as f32,
+            y_px: (y * scale) as f32,
         }
     }
 
+    fn on_grid(&self, x: f64, y: f64) -> bool {
+        let metrics = self.metrics.get();
+        let (cols, rows) = self.grid.get();
+        x >= PADDING
+            && y >= PADDING
+            && x < PADDING + metrics.width * f64::from(cols)
+            && y < PADDING + metrics.height * f64::from(rows)
+    }
+
     fn logical_x(&self, x: f64, y: f64) -> f64 {
+        if !self.on_grid(x, y) {
+            return x;
+        }
         let drawn = self.drawn_cell_at(x, y);
         let scene = self.scene.borrow();
         let Some(order) = scene.order(drawn.y) else {
@@ -829,13 +835,7 @@ impl TerminalView {
     }
 
     fn link_id_at(&self, x: f64, y: f64) -> u32 {
-        let metrics = self.metrics.get();
-        let (cols, rows) = self.grid.get();
-        let inside = x >= PADDING
-            && y >= PADDING
-            && x < PADDING + metrics.width * f64::from(cols)
-            && y < PADDING + metrics.height * f64::from(rows);
-        if !inside {
+        if !self.on_grid(x, y) {
             return 0;
         }
         let cell = self.cell_at(x, y);
