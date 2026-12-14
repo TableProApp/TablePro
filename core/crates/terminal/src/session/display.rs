@@ -1,7 +1,9 @@
 use std::sync::PoisonError;
 
 use super::{Session, SessionError, SessionEvent, TermSize};
-use crate::vt::{CellPoint, Mode, ScrollTarget, SearchDirection, SearchMatch, SearchState, TextRange, Theme, VtError};
+use crate::vt::{
+    CellPoint, Clear, Mode, ScrollTarget, SearchDirection, SearchMatch, SearchState, TextRange, Theme, VtError,
+};
 
 // Every call that changes what the view shows queues a Redraw, so the owner has one trigger to draw on.
 impl Session {
@@ -131,16 +133,19 @@ impl Session {
 
     // Leaves the alternate screen to its program, and waits for a sequence the output stopped inside to end. Nothing
     // once Exited is queued, since no Redraw may follow it; finish queues Exited under the terminal lock too, so a
-    // clear and its Redraw come wholly before it.
+    // clear and its Redraw come wholly before it. A clear that moved the rows reaches a host that keeps its own screen.
     pub fn clear(&self) {
         let inner = self.inner();
-        let queued = inner.locked(false, |screen| {
+        let (queued, done) = inner.locked(false, |screen| {
             if inner.events.is_finished() {
-                return false;
+                return (false, false);
             }
-            screen.clear();
-            inner.events.enqueue([SessionEvent::Redraw])
+            let done = screen.clear() == Clear::Done;
+            (inner.events.enqueue([SessionEvent::Redraw]), done)
         });
+        if done {
+            inner.clear_host();
+        }
         if queued {
             inner.events.wake();
         }

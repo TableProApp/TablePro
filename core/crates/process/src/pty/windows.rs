@@ -4,7 +4,7 @@
 use std::ffi::{CStr, OsStr, OsString, c_void};
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
@@ -21,7 +21,8 @@ use windows_sys::Win32::System::JobObjects::{
     TerminateJobObject,
 };
 use windows_sys::Win32::System::LibraryLoader::{
-    GetModuleHandleW, GetProcAddress, LOAD_WITH_ALTERED_SEARCH_PATH, LoadLibraryExW,
+    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW,
+    GetModuleHandleExW, GetModuleHandleW, GetProcAddress, LOAD_WITH_ALTERED_SEARCH_PATH, LoadLibraryExW,
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
@@ -40,6 +41,7 @@ type CreateFn = unsafe extern "system" fn(COORD, HANDLE, HANDLE, u32, *mut HPCON
 type ResizeFn = unsafe extern "system" fn(HPCON, COORD) -> HRESULT;
 type CloseFn = unsafe extern "system" fn(HPCON);
 type ReleaseFn = unsafe extern "system" fn(HPCON) -> HRESULT;
+type ClearFn = unsafe extern "system" fn(HPCON, i32) -> HRESULT;
 type Symbol = unsafe extern "system" fn() -> isize;
 
 // The exit code of a shell the job ends once the grace is over.
@@ -57,6 +59,8 @@ struct Api {
     resize: ResizeFn,
     close: CloseFn,
     release: Option<ReleaseFn>,
+    // Only the bundled host keeps a screen of its own that a clear has to reach.
+    clear: Option<ClearFn>,
 }
 
 // The console ends once either of its pipes breaks, so each end stays open until both the reader and the writer are
@@ -163,7 +167,7 @@ fn api() -> Api {
 // The app ships conpty.dll beside its OpenConsole.exe. Without OpenConsole the DLL quietly falls back to the inbox
 // host, so the system's functions are used then. Loaded by absolute path, never by search order.
 fn bundled() -> Option<Api> {
-    let folder = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let folder = own_folder()?;
     let library = folder.join("conpty.dll");
     let hosts = [
         folder.join("OpenConsole.exe"),
@@ -183,6 +187,7 @@ fn bundled() -> Option<Api> {
     let resize = symbol(module, c"ConptyResizePseudoConsole")?;
     let close = symbol(module, c"ConptyClosePseudoConsole")?;
     let release = symbol(module, c"ConptyReleasePseudoConsole");
+    let clear = symbol(module, c"ConptyClearPseudoConsole");
     // SAFETY: each symbol is conpty.h's function of the type it becomes, and the module is never unloaded.
     unsafe {
         Some(Api {
@@ -190,8 +195,30 @@ fn bundled() -> Option<Api> {
             resize: std::mem::transmute::<Symbol, ResizeFn>(resize),
             close: std::mem::transmute::<Symbol, CloseFn>(close),
             release: release.map(|release| std::mem::transmute::<Symbol, ReleaseFn>(release)),
+            clear: clear.map(|clear| std::mem::transmute::<Symbol, ClearFn>(clear)),
         })
     }
+}
+
+// The folder of the module this code is linked into: the core's library beside the app, which a test host such as
+// dotnet.exe is not, or a test's own executable.
+fn own_folder() -> Option<PathBuf> {
+    let mut module: HMODULE = null_mut();
+    let flags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
+    let address = own_folder as fn() -> Option<PathBuf> as *const u16;
+    // SAFETY: the address is code in this module, and an uncounted handle is never freed.
+    if unsafe { GetModuleHandleExW(flags, address, &mut module) } == 0 {
+        return None;
+    }
+    let mut name = vec![0u16; 32_768];
+    let capacity = u32::try_from(name.len()).unwrap_or(u32::MAX);
+    // SAFETY: the module is loaded, and the buffer holds `capacity` units.
+    let written = unsafe { GetModuleFileNameW(module, name.as_mut_ptr(), capacity) };
+    let written = usize::try_from(written)
+        .ok()
+        .filter(|written| *written > 0 && *written < name.len())?;
+    let path = PathBuf::from(OsString::from_wide(name.get(..written)?));
+    path.parent().map(Path::to_path_buf)
 }
 
 // ReleasePseudoConsole is looked up by name, since Windows releases before it lack it.
@@ -209,6 +236,7 @@ fn system() -> Api {
         resize: ResizePseudoConsole,
         close: ClosePseudoConsole,
         release,
+        clear: None,
     }
 }
 
@@ -579,6 +607,24 @@ impl Writer {
 }
 
 impl Control {
+    // keepCursorRow, as the terminal's own clear keeps the cursor's row and moves it to the top.
+    pub(super) fn clear(&self) -> bool {
+        let Some(clear) = self.shared.api.clear else {
+            return false;
+        };
+        let console = self.shared.console.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(handle) = *console else {
+            return false;
+        };
+        // SAFETY: the console stays open while the lock is held, since close takes it out under the same lock.
+        let result = unsafe { clear(handle, 1) };
+        drop(console);
+        if result != S_OK {
+            tracing::debug!(result, "the pseudo console's host did not clear its screen");
+        }
+        result == S_OK
+    }
+
     pub(super) fn resize(&self, size: PtySize) -> Result<(), PtyError> {
         let console = self.shared.console.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(handle) = *console else {

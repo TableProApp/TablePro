@@ -172,9 +172,11 @@ case "$SUITE" in
             'apple/TablePro/Resources/ThirdPartyLicenses/texts/tablepro-core-crates\.txt$')
         SKIP='core/.*\.md$' ;;
     windows)
-        # The .NET tests run the whole core through its FFI crate, so any core or workspace change runs them.
+        # The .NET tests run the whole core through its FFI crate, so any core or workspace change runs them. The core
+        # they build links the terminal on libghostty-vt.
         PATTERNS=('windows/' 'core/' 'Cargo\.(toml|lock)$' 'rust-toolchain\.toml$'
-            'scripts/ci/(detect-changed-paths\.sh|start-windows-sshd\.ps1)$' '\.github/workflows/(ci|windows)\.yml$')
+            'scripts/ci/(detect-changed-paths\.sh|start-windows-sshd\.ps1)$' '\.github/workflows/(ci|windows)\.yml$'
+            '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/(fetch\.(sh|ps1)|build-prefix\.sh)$')
         SKIP='(windows|core)/.*\.md$' ;;
     *)
         echo "detect-changed-paths.sh: expected macos, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages, zig-packages, core or windows, got '$SUITE'" >&2

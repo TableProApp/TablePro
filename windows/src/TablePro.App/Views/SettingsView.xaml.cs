@@ -141,6 +141,7 @@ public sealed partial class SettingsView : UserControl
         StatementSwitch.IsOn = settings.HighlightCurrentStatement;
         FoldingSwitch.IsOn = settings.CodeFolding;
         VimSwitch.IsOn = settings.VimMode;
+        TerminalSwitch.IsOn = settings.TerminalEnabled;
         FillSchemes(LightSchemeBox, dark: false, settings.EditorLightScheme);
         FillSchemes(DarkSchemeBox, dark: true, settings.EditorDarkScheme);
         FillFamilies(GridFontBox, SqlEditor.InstalledFontFamilies(monospacedOnly: false), settings.GridFontFamily, "GridFontDefault");
@@ -206,6 +207,7 @@ public sealed partial class SettingsView : UserControl
             _ => 2,
         };
         VimSwitch.IsOn = settings.VimMode;
+        TerminalSwitch.IsOn = settings.TerminalEnabled;
         _loading = false;
     }
 
@@ -394,6 +396,16 @@ public sealed partial class SettingsView : UserControl
         {
             var vim = VimSwitch.IsOn;
             _workbench.UpdateSettings(settings => settings with { VimMode = vim });
+        }
+    }
+
+    // Kept on this PC only; turning it off closes every terminal tab (docs/decisions/0048-terminal-tabs.md).
+    private void OnTerminalToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_loading)
+        {
+            var enabled = TerminalSwitch.IsOn;
+            _workbench.UpdateSettings(settings => settings with { TerminalEnabled = enabled });
         }
     }
 

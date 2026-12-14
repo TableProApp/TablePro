@@ -322,6 +322,16 @@ class DetectChangedPathsTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.verdict_after("windows", path), "true")
 
+    def test_windows_runs_on_the_terminal_library_s_build(self):
+        for path in [
+            ".github/actions/setup-ghostty-vt/action.yml",
+            "scripts/ghostty-vt/fetch.sh",
+            "scripts/ghostty-vt/fetch.ps1",
+            "scripts/ghostty-vt/build-prefix.sh",
+        ]:
+            with self.subTest(path=path):
+                self.assertEqual(self.verdict_after("windows", path), "true")
+
     def test_windows_runs_on_every_core_crate_and_the_workspace_files(self):
         for path in [
             "core/crates/session/src/lib.rs",

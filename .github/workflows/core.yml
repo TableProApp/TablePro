@@ -94,8 +94,8 @@ jobs:
             -p tablepro-driver-cassandra -p tablepro-driver-clickhouse -p tablepro-driver-duckdb \
             -p tablepro-driver-mongodb -p tablepro-driver-mssql -p tablepro-driver-mysql \
             -p tablepro-driver-postgres -p tablepro-driver-redis -p tablepro-driver-sqlite
-      # The Windows app does not turn the terminal on yet, so its bodies build here with its features too; the Apple
-      # build's are the ones build-core.sh links into the macOS slices.
+      # The FFI as the apps link it, with the terminal: windows.yml builds the Windows app's, and build-core.sh the
+      # macOS slices'.
       - name: Check the FFI with the terminal
         run: |
           cargo check --locked --target "$TARGET" -p tablepro-ffi ${FFI_NO_DEFAULT_FEATURES:+--no-default-features} \

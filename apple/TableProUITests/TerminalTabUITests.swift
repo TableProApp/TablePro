@@ -7,7 +7,7 @@ final class TerminalTabUITests: UITestCase {
     private static let moduleOn = ["-com.TablePro.modules.terminal.default", "YES"]
 
     private func terminalText(in window: XCUIElement) -> XCUIElement {
-        window.descendants(matching: .textArea).matching(identifier: "terminal.surface").firstMatch
+        window.descendants(matching: .textView).matching(identifier: "terminal.surface").firstMatch
     }
 
     private func waitForText(_ needle: String, in terminal: XCUIElement, timeout: TimeInterval = 30) -> Bool {

@@ -4,6 +4,7 @@ using TablePro.DataGrid;
 using TablePro.Editor;
 using TablePro.Editor.Model;
 using TablePro.Interop;
+using TablePro.Terminal;
 
 namespace TablePro.App.Services;
 
@@ -88,6 +89,19 @@ internal static class DisplaySettings
             editor.LightColorScheme = s_current.EditorLightScheme;
             editor.DarkColorScheme = s_current.EditorDarkScheme;
             editor.Keymap = s_editorKeymap;
+        });
+    }
+
+    // The terminal draws in the editor's font and colors, as the SQL beside it does.
+    public static void Follow(TerminalControl terminal)
+    {
+        ArgumentNullException.ThrowIfNull(terminal);
+        Follow(terminal, () =>
+        {
+            terminal.TerminalFontFamily = s_current.EditorFontFamily;
+            terminal.TerminalFontSize = (float)s_current.EditorFontSize;
+            terminal.LightColorScheme = s_current.EditorLightScheme;
+            terminal.DarkColorScheme = s_current.EditorDarkScheme;
         });
     }
 

@@ -108,6 +108,10 @@ public sealed record AppSettings
     // Kept on this device only, so another device with an empty library still shows the guide (core 0057).
     public bool SetupGuideSeen { get; set; }
 
+    // Terminal tabs, off until turned on, and kept on this PC only: each PC has its own shell and clients
+    // (docs/decisions/0048-terminal-tabs.md).
+    public bool TerminalEnabled { get; set; }
+
     // A color scheme's id; null keeps the editor's default colors.
     public string? EditorLightScheme { get; set; }
 

@@ -34,9 +34,9 @@ enum NativeDumpRegistry {
     ) -> NativeDumpDescriptor? {
         switch type {
         case .postgresql:
-            return postgres(toolForServer: postgresToolForServer)
+            return postgres(matchingServer: true)
         case .redshift:
-            return postgres(toolForServer: nil)
+            return postgres(matchingServer: false)
         case .mysql, .mariadb:
             return mysql
         case .mongodb:
@@ -72,13 +72,22 @@ enum NativeDumpRegistry {
 
     // Redshift reports 8.0.2, which no `pg_dump` release claims to support, so only PostgreSQL
     // itself is matched to the server.
-    static let postgresToolForServer: @Sendable (String, String?, [NativeDumpToolCandidate]) -> NativeDumpToolSelection = { binary, serverVersion, installed in
-        PostgreSQLDumpToolLocator.select(binary: binary, serverVersion: serverVersion, installed: installed)
+    private static func postgresToolSelector(matchingServer: Bool) -> NativeDumpToolSelector {
+        { binary, serverVersion, archive, installed in
+            let server = matchingServer ? serverVersion : nil
+            guard let archive else {
+                return PostgreSQLDumpToolLocator.select(binary: binary, serverVersion: server, installed: installed)
+            }
+            return PostgreSQLDumpToolLocator.selectForRestore(
+                binary: binary,
+                serverVersion: server,
+                archiveMinor: PostgreSQLDumpToolCompatibility.archiveFormatMinor(at: archive),
+                installed: installed
+            )
+        }
     }
 
-    private static func postgres(
-        toolForServer: (@Sendable (String, String?, [NativeDumpToolCandidate]) -> NativeDumpToolSelection)?
-    ) -> NativeDumpDescriptor {
+    private static func postgres(matchingServer: Bool) -> NativeDumpDescriptor {
         NativeDumpDescriptor(
             mechanism: .commandLineTool(
                 NativeDumpDescriptor.CommandLineTool(
@@ -90,21 +99,19 @@ enum NativeDumpRegistry {
                     restoreExitPolicy: .toleratesUnrecognizedSessionSettings,
                     requiresUntranslatedMessages: true,
                     toolFamily: .postgres,
-                    toolForServer: toolForServer,
+                    selectTool: postgresToolSelector(matchingServer: matchingServer),
                     backupArguments: { request, _ in
                         try connectionFlags(request)
                             + ["-Fc", "-d", NativeDumpArgumentQuoting.postgresDatabase(request.database)]
                             + postgresTableFlags(request)
                             + ["-f", request.fileURL.path]
                     },
-                    restoreArguments: { request, _ in
-                        try connectionFlags(request) + [
-                            "--no-owner",
-                            "--no-acl",
-                            "-d",
-                            NativeDumpArgumentQuoting.postgresDatabase(request.database),
-                            request.fileURL.path
-                        ]
+                    // Owners, grants, tablespaces and replication are the source server's; each fails a restore elsewhere.
+                    restoreArguments: { request, resolved in
+                        try connectionFlags(request)
+                            + ["--no-owner", "--no-acl", "--no-tablespaces"]
+                            + postgresReplicationFlags(resolved)
+                            + ["-d", NativeDumpArgumentQuoting.postgresDatabase(request.database), request.fileURL.path]
                     },
                     environment: { request in
                         var environment: [String: String] = [:]
@@ -142,6 +149,15 @@ enum NativeDumpRegistry {
             ),
             restoreSemantics: .addsToExistingObjects
         )
+    }
+
+    // Only a release known to predate them goes without: an unread one before 10 stops on the switch before it connects.
+    private static func postgresReplicationFlags(_ tool: NativeDumpResolvedTool) -> [String] {
+        if let version = PostgreSQLServerVersion(tool.versionText),
+           version < PostgreSQLDumpToolCompatibility.replicationSwitchesRelease {
+            return []
+        }
+        return ["--no-publications", "--no-subscriptions"]
     }
 
     // Measured with pg_dump 17.11: `-t 'app.Orders'` matches nothing and `-t '"app"."Orders"'` exactly one table.
@@ -251,7 +267,7 @@ enum NativeDumpRegistry {
                     backupDelivery: .standardOutput,
                     restoreDelivery: .standardOutput,
                     toolFamily: .mySQL,
-                    identifyExecutable: { name, path in
+                    identifyExecutable: { name, path, _ in
                         MySQLDumpToolIdentifier.identify(name: name, path: path)
                     },
                     backupArguments: { request, resolved in
