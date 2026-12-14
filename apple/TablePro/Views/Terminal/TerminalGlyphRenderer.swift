@@ -71,6 +71,10 @@ final class TerminalGlyphRenderer {
         if let cached = colors[rgba] {
             return cached
         }
+        // True-color output can name a color per cell; the cache only spares rebuilding the ones reused.
+        if colors.count >= 4_096 {
+            colors.removeAll(keepingCapacity: true)
+        }
         let channel = { (shift: UInt32) in CGFloat((rgba >> shift) & 0xFF) / 255 }
         let color = CGColor(srgbRed: channel(24), green: channel(16), blue: channel(8), alpha: channel(0))
         colors[rgba] = color

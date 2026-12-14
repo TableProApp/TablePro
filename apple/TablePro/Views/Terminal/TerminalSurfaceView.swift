@@ -48,6 +48,8 @@ final class TerminalSurfaceView: NSView {
     private var focusReported: Bool?
     // A trackpad's fractions of a row, until they add up to one.
     var scrollRemainder: CGFloat = 0
+    // The buttons whose press went to the program, so their drag and release follow it there.
+    var forwardedButtons: Set<Int> = []
 
     init(session: TerminalTabSession) {
         self.session = session

@@ -32,6 +32,7 @@ extension TerminalSurfaceView {
             return
         }
         if forwardsMouse(event) {
+            forwardedButtons.insert(event.buttonNumber)
             forward(.press, button: .left, event: event)
             return
         }
@@ -51,7 +52,7 @@ extension TerminalSurfaceView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        if forwardsMouse(event) {
+        if forwardedButtons.contains(event.buttonNumber) {
             forward(.motion, button: .left, event: event)
             return
         }
@@ -59,12 +60,12 @@ extension TerminalSurfaceView {
         let end = cellPoint(event)
         let start = TerminalCellPoint(x: UInt16(clamping: anchor.x), y: UInt32(clamping: anchor.y))
         try? session.core.select(start: start, end: end, rectangle: event.modifierFlags.contains(.option))
-        autoscroll(with: event)
         requestFrame()
     }
 
+    // A button's release goes where its press went, whatever Shift does in between.
     override func mouseUp(with event: NSEvent) {
-        if forwardsMouse(event) {
+        if forwardedButtons.remove(event.buttonNumber) != nil {
             forward(.release, button: .left, event: event)
             return
         }
@@ -76,14 +77,20 @@ extension TerminalSurfaceView {
 
     override func rightMouseDown(with event: NSEvent) {
         if forwardsMouse(event) {
+            forwardedButtons.insert(event.buttonNumber)
             forward(.press, button: .right, event: event)
             return
         }
         super.rightMouseDown(with: event)
     }
 
+    override func rightMouseDragged(with event: NSEvent) {
+        guard forwardedButtons.contains(event.buttonNumber) else { return super.rightMouseDragged(with: event) }
+        forward(.motion, button: .right, event: event)
+    }
+
     override func rightMouseUp(with event: NSEvent) {
-        if forwardsMouse(event) {
+        if forwardedButtons.remove(event.buttonNumber) != nil {
             forward(.release, button: .right, event: event)
             return
         }
@@ -92,11 +99,17 @@ extension TerminalSurfaceView {
 
     override func otherMouseDown(with event: NSEvent) {
         guard forwardsMouse(event), event.buttonNumber == 2 else { return super.otherMouseDown(with: event) }
+        forwardedButtons.insert(event.buttonNumber)
         forward(.press, button: .middle, event: event)
     }
 
+    override func otherMouseDragged(with event: NSEvent) {
+        guard forwardedButtons.contains(event.buttonNumber) else { return super.otherMouseDragged(with: event) }
+        forward(.motion, button: .middle, event: event)
+    }
+
     override func otherMouseUp(with event: NSEvent) {
-        guard forwardsMouse(event), event.buttonNumber == 2 else { return super.otherMouseUp(with: event) }
+        guard forwardedButtons.remove(event.buttonNumber) != nil else { return super.otherMouseUp(with: event) }
         forward(.release, button: .middle, event: event)
     }
 

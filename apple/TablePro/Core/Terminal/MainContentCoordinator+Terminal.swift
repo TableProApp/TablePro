@@ -37,6 +37,7 @@ extension MainContentCoordinator {
         guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId) else { return }
         Task { [weak self] in
             defer { TerminalSessions.shared.finishLaunch(ticket) }
+            guard self?.acceptsTerminalLaunch(ticket) == true else { return }
             do {
                 let (core, wake) = try await TerminalLaunch.openShell(size: size, appearance: appearance)
                 guard let self, self.acceptsTerminalLaunch(ticket) else {
@@ -45,6 +46,7 @@ extension MainContentCoordinator {
                 }
                 self.addTerminalTab(TerminalTabSession(tabId: UUID(), kind: .shell, core: core, wake: wake))
             } catch {
+                guard self?.acceptsTerminalLaunch(ticket) == true else { return }
                 self?.presentTerminalFailure(.failed(error.localizedDescription), client: nil)
             }
         }
@@ -87,6 +89,7 @@ extension MainContentCoordinator {
             guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, tabId: tabId) else { return }
             Task { [weak self] in
                 defer { TerminalSessions.shared.finishLaunch(ticket) }
+                guard self?.acceptsTerminalLaunch(ticket) == true, stillEnded() else { return }
                 do {
                     let (core, wake) = try await TerminalLaunch.openShell(size: size, appearance: appearance)
                     guard self?.acceptsTerminalLaunch(ticket) == true, stillEnded() else {
@@ -95,6 +98,7 @@ extension MainContentCoordinator {
                     }
                     tabSession.replace(core: core, wake: wake, trustAnchors: nil)
                 } catch {
+                    guard self?.acceptsTerminalLaunch(ticket) == true else { return }
                     self?.presentTerminalFailure(.failed(error.localizedDescription), client: nil)
                 }
             }

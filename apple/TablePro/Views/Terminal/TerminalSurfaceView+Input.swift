@@ -68,11 +68,15 @@ extension TerminalSurfaceView: @preconcurrency NSTextInputClient {
         updateLinkCursor()
         guard session.isRunning, let action = TerminalKeyRouting.modifierAction(keyCode: event.keyCode, flags: event.modifierFlags)
         else { return }
-        send(action, event: event, translationFlags: event.modifierFlags, text: nil, composing: false, unshifted: nil)
+        send(
+            action, event: event, translationFlags: event.modifierFlags, text: nil, composing: false, unshifted: nil,
+            returnsToPrompt: false
+        )
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.type == .keyDown, window?.firstResponder === self else { return false }
+        guard !event.modifierFlags.intersection([.command, .control]).isEmpty else { return false }
         let claims = TerminalKeyRouting.enabledMenuItem(for: event, in: NSApp.mainMenu) != nil
         switch TerminalKeyRouting.keyEquivalentRoute(modifiers: event.modifierFlags, menuClaims: claims) {
         case .terminal?:
@@ -104,9 +108,10 @@ extension TerminalSurfaceView: @preconcurrency NSTextInputClient {
         translationFlags: NSEvent.ModifierFlags,
         text: String?,
         composing: Bool,
-        unshifted: UInt32?
+        unshifted: UInt32?,
+        returnsToPrompt: Bool = true
     ) {
-        if action != .release {
+        if returnsToPrompt, action != .release {
             returnToPrompt()
         }
         let key = TerminalKeyEvent(

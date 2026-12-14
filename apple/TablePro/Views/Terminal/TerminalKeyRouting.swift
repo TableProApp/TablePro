@@ -36,8 +36,8 @@ enum TerminalKeyRouting {
             mods |= 8
             if device & UInt(NX_DEVICERCMDKEYMASK) != 0 { mods |= 512 }
         }
+        // AppKit's numericPad names where a key sits, arrows included, not Num Lock, so bit 32 stays clear.
         if flags.contains(.capsLock) { mods |= 16 }
-        if flags.contains(.numericPad) { mods |= 32 }
         return mods
     }
 
@@ -75,25 +75,31 @@ enum TerminalKeyRouting {
         }
     }
 
-    // The enabled main-menu item this chord would run, after the menus validate.
+    // The enabled main-menu item this chord would run. Only the matching item's own menu validates, so no other menu
+    // rebuilds its items for a chord it does not hold.
     @MainActor
     static func enabledMenuItem(for event: NSEvent, in menu: NSMenu?) -> NSMenuItem? {
-        guard let menu, let key = event.charactersIgnoringModifiers?.lowercased(), !key.isEmpty else { return nil }
+        guard let menu, let item = matchingItem(for: event, in: menu) else { return nil }
+        item.menu?.update()
+        return item.isEnabled && !item.isHidden ? item : nil
+    }
+
+    @MainActor
+    private static func matchingItem(for event: NSEvent, in menu: NSMenu) -> NSMenuItem? {
+        guard let key = event.charactersIgnoringModifiers?.lowercased(), !key.isEmpty else { return nil }
         let relevant: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
         let pressed = event.modifierFlags.intersection(relevant)
-        menu.update()
         for item in menu.items {
-            if let submenu = item.submenu, let found = enabledMenuItem(for: event, in: submenu) {
+            if let submenu = item.submenu, let found = matchingItem(for: event, in: submenu) {
                 return found
             }
-            guard !item.keyEquivalent.isEmpty, item.isEnabled, !item.isHidden else { continue }
+            guard !item.keyEquivalent.isEmpty else { continue }
             var mask = item.keyEquivalentModifierMask.intersection(relevant)
             if item.keyEquivalent != item.keyEquivalent.lowercased() {
                 mask.insert(.shift)
             }
             let shifted = pressed.contains(.shift) && !mask.contains(.shift)
-            let equivalent = item.keyEquivalent.lowercased()
-            if mask == pressed.subtracting(shifted ? [.shift] : []), equivalent == key {
+            if mask == pressed.subtracting(shifted ? [.shift] : []), item.keyEquivalent.lowercased() == key {
                 return item
             }
         }

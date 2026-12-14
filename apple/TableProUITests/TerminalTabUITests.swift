@@ -1,9 +1,10 @@
 import XCTest
 
 // The Terminal module's two flows: a connection's own client, and a shell. The module is off by default, so each launch
-// turns it on through the argument domain, the one a defaults override may use.
+// turns it on through the argument domain: the recorded default, which is read with bool(forKey:), since the switch's
+// own key reads only a Bool and the argument domain holds the string YES.
 final class TerminalTabUITests: UITestCase {
-    private static let moduleOn = ["-com.TablePro.modules.terminal.enabled", "YES"]
+    private static let moduleOn = ["-com.TablePro.modules.terminal.default", "YES"]
 
     private func terminalText(in window: XCUIElement) -> XCUIElement {
         window.descendants(matching: .textArea).matching(identifier: "terminal.surface").firstMatch

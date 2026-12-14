@@ -101,6 +101,13 @@ final class TerminalTabController: NSViewController, TerminalTabSessionObserver 
             }
             return
         }
+        // The bar searched the program that ended; a Reopen starts a new one with nothing to find yet.
+        if let bar = findBar {
+            bar.cancel()
+            stack.removeArrangedSubview(bar)
+            bar.removeFromSuperview()
+            findBar = nil
+        }
         surface.render()
         let pane = NSHostingView(rootView: StatePane(.empty(PaneState.Empty(
             title: TerminalCLIRegistry.exitedTitle(for: session.kind.client),
