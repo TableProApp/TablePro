@@ -165,6 +165,8 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
         locked { restored }
     }
 
+    var isOpen: Bool { true }
+
     func waitUntilRestored() async {
         await withCheckedContinuation { continuation in
             let resumeNow = locked { () -> Bool in

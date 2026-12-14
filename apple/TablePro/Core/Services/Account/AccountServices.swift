@@ -444,6 +444,7 @@ internal final class AccountServices: AccountBackendListener {
             plans: plans,
             verifiedAt: verifiedAt,
             isRestored: isRestored,
+            isOpen: backend.isOpen,
             sessionID: snapshot.sessionID,
             signInMethod: snapshot.signInMethod,
             signedOutBy: signedOutBy,

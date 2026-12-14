@@ -46,4 +46,7 @@ internal interface IShell
 
     // The paid-feature gate's dialog: false once it showed what the feature needs (docs/decisions/0023).
     Task<bool> RequirePlanAsync(string feature);
+
+    // Help > Support TablePro's dialog, its links counted for the place it was opened from.
+    Task ShowSupportAsync(SupportReferrer referrer);
 }

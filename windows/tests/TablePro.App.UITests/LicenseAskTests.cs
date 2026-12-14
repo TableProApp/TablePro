@@ -84,6 +84,40 @@ public sealed partial class ShellTests
             throwOnTimeout: false).Success);
     }
 
+    // Signed out, the restored account has not paid, so the Connections page and the workspace's title bar each show it.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void SomeoneWhoHasNotPaidSeesSupportTableProOnTheConnectionsPageAndInTheTitleBar(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+
+        var home = app.Find("HomeSupportLink");
+        Assert.Equal("Support TablePro", home.Name);
+        Assert.Null(app.TryFind("WorkspaceSupportButton"));
+        app.Screenshot("66-support-link-home");
+        OpenAndCloseSupport(app, home);
+
+        app.OpenSampleFromHelp();
+        app.FindByName("Track", app.Find("ObjectTree"));
+        var heart = app.Find("WorkspaceSupportButton");
+        Assert.Equal("Support TablePro", heart.Name);
+        app.Screenshot("67-support-heart-title-bar");
+        // A real click, since the title bar keeps a click for itself outside the areas it lets through.
+        OpenAndCloseSupport(app, heart);
+    }
+
+    private static void OpenAndCloseSupport(AppSession app, AutomationElement opener)
+    {
+        app.Click(opener, () => app.TryFind("SecondaryButton") is not null);
+        Assert.Equal("Buy a license", app.Find("PrimaryButton").Name);
+        Assert.Equal("Sponsor on GitHub", app.Find("SecondaryButton").Name);
+        app.CloseDialog();
+        Assert.True(Retry.WhileFalse(
+            () => app.TryFind("SecondaryButton") is null,
+            AppSession.Wait,
+            throwOnTimeout: false).Success);
+    }
+
     private static void RunQuery(AppSession app)
     {
         app.TypeInto("Query 1", "SELECT GenreId, Name FROM Genre");

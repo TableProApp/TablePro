@@ -67,6 +67,21 @@
                 <property name="button-label" translatable="yes">Cancel</property>
               </object>
             </child>
+            <child type="bottom">
+              <object class="GtkButton" id="support_link">
+                <property name="visible">false</property>
+                <property name="halign">center</property>
+                <property name="margin-top">6</property>
+                <property name="margin-bottom">6</property>
+                <property name="label" translatable="yes">Support TablePro</property>
+                <property name="action-name">app.support</property>
+                <property name="action-target">'app-welcome'</property>
+                <style>
+                  <class name="link"/>
+                  <class name="caption"/>
+                </style>
+              </object>
+            </child>
             <property name="content">
               <object class="AdwBin" id="welcome_slot"/>
             </property>
