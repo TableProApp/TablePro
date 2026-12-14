@@ -218,10 +218,10 @@ pub(crate) async fn open_cli(
     pass_gate(session.safe_mode(), open.confirmed)?;
     let engine = client_engine(&session).ok_or_else(no_client)?;
     route_of(session_route(&session)).map_err(|refused| refusal(&refused))?;
-    let request = abandoned
-        .run_until_cancelled(session.client_request())
-        .await
-        .ok_or(CoreError::Cancelled)??;
+    let request = refresh_unless_stopped(&abandoned, &session.shutdown_signal(), async {
+        session.client_request().await.map_err(CoreError::from)
+    })
+    .await?;
     let (mut target, route) = client_target(&request).ok_or_else(no_client)?;
     target.engine = engine;
     let secret = request_secret(&request);
@@ -236,6 +236,20 @@ pub(crate) async fn open_cli(
         abandoned,
     };
     off_the_caller(move || launch_cli(job, listener, tasks)).await
+}
+
+// A keyring that never answers must not hold the call, and a cancel wins even over a refresh that is ready.
+async fn refresh_unless_stopped<T>(
+    abandoned: &CancellationToken,
+    shutdown: &CancellationToken,
+    refresh: impl Future<Output = Result<T, CoreError>>,
+) -> Result<T, CoreError> {
+    tokio::select! {
+        biased;
+        () = abandoned.cancelled() => Err(CoreError::Cancelled),
+        () = shutdown.cancelled() => Err(session_closed()),
+        refreshed = refresh => refreshed,
+    }
 }
 
 fn pass_gate(level: SafeModeLevel, confirmed: bool) -> Result<(), CoreError> {
@@ -261,10 +275,11 @@ struct CliJob {
     abandoned: CancellationToken,
 }
 
-// Runs the client's --version, so it runs off the caller. Just before the client starts, a dropped call, a closed
-// session or a Safe Mode level saved meanwhile refuses it, as an import is checked before it writes. A close after that
-// leaves the client running on its own connection, as one the user started by hand. A client that started after its
-// call was dropped goes with its Live, the only handle on its session, which closes the program when dropped.
+// Runs the client's --version, so it runs off the caller. A cancel before or during that wins over its outcome. Just
+// before the client starts, a dropped call, a closed session or a Safe Mode level saved meanwhile refuses it, as an
+// import is checked before it writes. A close after that leaves the client running on its own connection, as one the
+// user started by hand. A client that started after its call was dropped goes with its Live, the only handle on its
+// session, which closes the program when dropped.
 fn launch_cli(job: CliJob, listener: Box<dyn TerminalListener>, tasks: Tasks) -> Result<Live, CoreError> {
     let CliJob {
         session,
@@ -287,21 +302,28 @@ fn launch_cli(job: CliJob, listener: Box<dyn TerminalListener>, tasks: Tasks) ->
         credential_root,
         confirmed,
     } = open;
+    if abandoned.is_cancelled() {
+        return Err(CoreError::Cancelled);
+    }
     let credential_root = PathBuf::from(credential_root);
     let roots = trusted_roots(&target.tls, &credential_root, || core_roots(session.tls_config()))?;
     // The bundle holds the CA file too, so the client reads it in place of the file alone.
     if let Some(roots) = &roots {
         target.tls.ca_file = Some(roots.path.clone());
     }
-    let launch = prepare(&CliOpen {
+    let prepared = prepare(&CliOpen {
         target: &target,
         route,
         secret: secret.as_ref().map(ExposeSecret::expose_secret),
         tool: Path::new(&tool_path),
         roots_file: None,
         credential_root: &credential_root,
-    })
-    .map_err(|error| prepare_error(&error))?;
+    });
+    // A cancel during the --version probe outranks what the probe then found.
+    if abandoned.is_cancelled() {
+        return Err(CoreError::Cancelled);
+    }
+    let launch = prepared.map_err(|error| prepare_error(&error))?;
     let mut config = shell_config(Setup {
         size,
         scrollback_lines,
@@ -1242,6 +1264,30 @@ mod tests {
     #[cfg(unix)]
     fn code(result: Result<Live, CoreError>) -> Option<String> {
         result.err().map(|error| error.code().to_owned())
+    }
+
+    #[tokio::test]
+    async fn a_cancel_wins_over_a_close_and_a_refresh_ready_at_the_same_time() {
+        let (cancelled, closed, open) = (
+            CancellationToken::new(),
+            CancellationToken::new(),
+            CancellationToken::new(),
+        );
+        cancelled.cancel();
+        closed.cancel();
+
+        let both = refresh_unless_stopped(&cancelled, &closed, async { Ok(()) }).await;
+        let cancel = refresh_unless_stopped(&cancelled, &open, async { Ok(()) }).await;
+        let close = refresh_unless_stopped(&open, &closed, async { Ok(()) }).await;
+        let neither = refresh_unless_stopped(&open, &open, async { Ok(7) }).await;
+
+        assert!(matches!(both, Err(CoreError::Cancelled)), "{both:?}");
+        assert!(matches!(cancel, Err(CoreError::Cancelled)), "{cancel:?}");
+        assert_eq!(
+            close.err().map(|error| error.code().to_owned()).as_deref(),
+            Some("ffi.session_closed")
+        );
+        assert_eq!(neither.ok(), Some(7));
     }
 
     #[cfg(unix)]

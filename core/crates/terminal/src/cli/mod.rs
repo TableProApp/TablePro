@@ -275,7 +275,7 @@ pub fn cli_route(route: CliRoute) -> Result<(), CliRefusal> {
 }
 
 // What plan_cli refuses from the target alone, before a secret, a tool or a file: an offer lists only a client this
-// accepts, and plan_cli runs it first.
+// accepts, and plan_cli runs it first. It never touches the file system, since the offer runs on the app's UI thread.
 pub fn check_cli(target: &CliTarget, flavour: CliFlavour) -> Result<(), CliRefusal> {
     let tls = &target.tls;
     for (field, text) in [
@@ -387,6 +387,10 @@ struct Identity<'a> {
 
 fn sqlite(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     let path = sqlite_database(inputs.target)?;
+    // sqlite3 creates a missing file, which would open an empty database in its place.
+    if !path.is_file() {
+        return Err(CliRefusal::MissingFile { path: path.to_owned() });
+    }
     Ok(CliPlan {
         program: inputs.tool.program.clone(),
         args: vec![path.as_os_str().to_owned()],
@@ -409,10 +413,6 @@ fn sqlite_database(target: &CliTarget) -> Result<&Path, CliRefusal> {
         return Err(CliRefusal::NotAbsolute {
             field: CliField::Database,
         });
-    }
-    // sqlite3 creates a missing file, which would open an empty database in its place.
-    if !path.is_file() {
-        return Err(CliRefusal::MissingFile { path: path.to_owned() });
     }
     Ok(path)
 }

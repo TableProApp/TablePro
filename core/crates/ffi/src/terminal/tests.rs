@@ -820,6 +820,30 @@ async fn a_cancel_while_the_keyring_is_read_returns_cancelled_at_once() {
     assert!(!root.exists());
 }
 
+#[tokio::test]
+async fn a_close_while_the_keyring_is_read_returns_session_closed_at_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("credentials");
+    let keyring = Arc::new(SilentKeyring::default());
+    let (session, tasks) = started_with(network("postgres"), ConnectionScript::default(), keyring.clone());
+    let session = DatabaseSession::new(session, tasks);
+
+    let opening = session.open_cli_terminal(
+        sample_open("/bin/cat", root.to_str().unwrap(), false),
+        listener().0,
+        None,
+    );
+    let closing = async {
+        keyring.asked.notified().await;
+        session.close().await.unwrap();
+    };
+    let (opened, ()) = tokio::join!(tokio::time::timeout(WAIT, opening), closing);
+
+    let opened = opened.expect("the call returned once the session closed");
+    assert_eq!(failure_of(opened).0, "ffi.session_closed");
+    assert!(!root.exists());
+}
+
 // A stand-in mysql whose --version takes a second, and the markers it leaves: asked for --version, answered, started.
 struct SlowClient {
     tool: std::path::PathBuf,
@@ -830,6 +854,10 @@ struct SlowClient {
 
 impl SlowClient {
     fn new(folder: &Path) -> Self {
+        Self::answering(folder, "mysql  Ver 8.4.0")
+    }
+
+    fn answering(folder: &Path, version: &str) -> Self {
         let client = Self {
             tool: folder.join("mysql"),
             probing: folder.join("probing"),
@@ -840,7 +868,7 @@ impl SlowClient {
             &client.tool,
             format!(
                 "#!/bin/sh\nif [ \"$1\" = --version ]; then : > '{}'; /bin/sleep 1; : > '{}'; \
-                 echo 'mysql  Ver 8.4.0'; exit 0; fi\n: > '{}'\n/bin/sleep 0.2\n",
+                 echo '{version}'; exit 0; fi\n: > '{}'\n/bin/sleep 0.2\n",
                 client.probing.display(),
                 client.probed.display(),
                 client.spawned.display()
@@ -918,6 +946,36 @@ async fn a_launch_whose_cancel_token_the_app_cancelled_starts_no_client_and_retu
     let client = SlowClient::new(folder.path());
     let root = folder.path().join("credentials");
     let (session, _) = database(network("mysql"), SafeModeLevel::Silent);
+    let cancel = CancelToken::new();
+
+    let opening = session.open_cli_terminal(
+        sample_open(client.tool.to_str().unwrap(), root.to_str().unwrap(), false),
+        listener().0,
+        Some(cancel.clone()),
+    );
+    let cancelling = async {
+        SlowClient::wait_for(&client.probing, "the launch asked for --version").await;
+        cancel.cancel();
+    };
+    let (opened, ()) = tokio::join!(opening, cancelling);
+    client.after_the_probe().await;
+
+    assert!(matches!(opened, Err(CoreError::Cancelled)), "{:?}", opened.err());
+    assert!(!client.spawned.exists());
+}
+
+// The probe finds MariaDB's client, which refuses Prefer: the cancel that came first is what the call returns.
+#[tokio::test]
+async fn a_cancel_during_the_probe_outranks_the_refusal_the_probe_leads_to() {
+    let folder = tempfile::tempdir().unwrap();
+    let client = SlowClient::answering(folder.path(), "mariadb from 11.4.5-MariaDB, client 15.2");
+    let root = folder.path().join("credentials");
+    let mut request = network("mysql");
+    let RequestTarget::Network { tls, .. } = &mut request.target else {
+        panic!("a network request")
+    };
+    tls.mode = TlsMode::Prefer;
+    let (session, _) = database(request, SafeModeLevel::Silent);
     let cancel = CancelToken::new();
 
     let opening = session.open_cli_terminal(

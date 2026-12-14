@@ -604,7 +604,7 @@ fn a_mode_a_mysql_family_client_cannot_keep_is_refused() {
 }
 
 #[test]
-fn the_target_check_refuses_exactly_what_the_plan_refuses() {
+fn the_target_check_refuses_what_the_plan_refuses_but_a_missing_file() {
     let folder = tempfile::tempdir().unwrap();
     let roots = absolute("roots.pem");
     let database = folder.path().join("tp.sqlite");
@@ -640,26 +640,29 @@ fn the_target_check_refuses_exactly_what_the_plan_refuses() {
             targets.push((broken, flavour));
         }
     }
-    for path in [
-        database.clone(),
-        folder.path().join("missing.sqlite"),
-        "tp.sqlite".into(),
-        PathBuf::new(),
-    ] {
+    let missing = folder.path().join("missing.sqlite");
+    for path in [database.clone(), missing.clone(), "tp.sqlite".into(), PathBuf::new()] {
         let mut target = target(CliEngine::Sqlite, TlsMode::Disable);
         target.database = path.to_string_lossy().into_owned();
         targets.push((target, CliFlavour::Unidentified));
     }
 
+    let mut missing_refused = 0;
     for (target, flavour) in targets {
         let planned = plan_cli(&target, Some(PASSWORD), &tool(flavour), Some(&roots), &session_dir());
+        let checked = check_cli(&target, flavour);
 
-        assert_eq!(
-            check_cli(&target, flavour).err(),
-            planned.err(),
-            "{target:?} {flavour:?}"
-        );
+        // Only the plan looks at the file system, so a missing file is the one refusal the check leaves to it.
+        match planned.err() {
+            Some(CliRefusal::MissingFile { path }) => {
+                assert_eq!(path, missing);
+                assert_eq!(checked, Ok(()), "{target:?}");
+                missing_refused += 1;
+            }
+            planned => assert_eq!(checked.err(), planned, "{target:?} {flavour:?}"),
+        }
     }
+    assert_eq!(missing_refused, 1);
 }
 
 #[test]
