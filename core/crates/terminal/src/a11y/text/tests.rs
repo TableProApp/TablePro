@@ -332,4 +332,17 @@ fn a_space_typed_into_a_row_s_last_cell_is_one_insert() {
             inserted: at(1, 1),
         })
     );
+
+    // The next character wraps to the next row, and the space before it stays on the row it soft-wraps from.
+    let next = screen.write("d");
+
+    assert_eq!(next.text(), "abc \nd");
+    assert_eq!(
+        TextModel::diff(&after, &next),
+        Some(TextEdit {
+            start: at(4, 4),
+            removed: at(0, 0),
+            inserted: at(2, 2),
+        })
+    );
 }

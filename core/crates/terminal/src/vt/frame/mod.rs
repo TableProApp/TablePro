@@ -61,9 +61,15 @@ pub struct FrameRow {
 impl FrameRow {
     pub const DIRTY: u32 = 1 << 0;
     pub const SELECTED: u32 = 1 << 1;
+    // The row soft-wraps into the next, so its trailing blanks are text the program wrote.
+    pub const WRAPPED: u32 = 1 << 2;
 
     pub const fn dirty(&self) -> bool {
         self.flags & Self::DIRTY != 0
+    }
+
+    pub const fn wrapped(&self) -> bool {
+        self.flags & Self::WRAPPED != 0
     }
 
     pub const fn selection(&self) -> Option<(u32, u32)> {

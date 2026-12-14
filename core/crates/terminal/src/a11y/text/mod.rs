@@ -3,7 +3,7 @@
 #[cfg(test)]
 mod tests;
 
-use crate::vt::{CellPoint, Frame, FrameCell};
+use crate::vt::{CellPoint, Frame, FrameCell, FrameRow};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TextUnit {
@@ -116,9 +116,13 @@ impl TextModel {
             ..Self::empty()
         };
         let cursor = frame.cursor.in_viewport.then_some(frame.cursor);
-        // With a wrap pending the cursor sits on the cell the program filled, and the caret is past that cell.
+        // With a wrap pending the cursor sits on the cell the program filled, and the caret is past that cell. A row that
+        // soft-wraps into the next keeps its trailing blanks, which the program wrote.
         let ends: Vec<u16> = (0..frame.rows)
             .map(|y| {
+                if frame.row_data().get(usize::from(y)).is_some_and(FrameRow::wrapped) {
+                    return frame.cols;
+                }
                 let caret = cursor
                     .filter(|cursor| cursor.y == y)
                     .map_or(0, |cursor| cursor.x.saturating_add(u16::from(cursor.pending_wrap)));

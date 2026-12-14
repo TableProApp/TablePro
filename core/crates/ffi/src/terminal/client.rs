@@ -3,6 +3,9 @@
 
 use std::sync::Arc;
 
+use tablepro_session::runtime::Tasks;
+use tokio_util::sync::CancellationToken;
+
 use super::{
     TerminalCliEngine, TerminalCliGate, TerminalCliRoute, TerminalEnvVar, TerminalListener, TerminalOptionAsAlt,
     TerminalSession, TerminalSize, TerminalTheme, engine,
@@ -44,7 +47,8 @@ pub struct TerminalCliOpen {
 
 #[uniffi::export]
 impl DatabaseSession {
-    // None when the engine has no client the terminal opens. Reads no secret.
+    // None when the engine has no client the terminal opens, or none of its clients keeps the session's TLS mode. Reads no
+    // secret.
     pub fn terminal_client(&self) -> Result<Option<TerminalCliOffer>, CoreError> {
         engine::cli_offer(self.session())
     }
@@ -58,10 +62,53 @@ impl DatabaseSession {
         listener: Box<dyn TerminalListener>,
     ) -> Result<Arc<TerminalSession>, CoreError> {
         let session = self.session().clone();
-        on_runtime(self.tasks(), async move {
-            let live = engine::open_cli(session, open, listener).await?;
+        until_dropped(self.tasks(), move |abandoned| async move {
+            let live = engine::open_cli(session, open, listener, abandoned).await?;
             Ok(Arc::new(TerminalSession { live }))
         })
         .await
+    }
+}
+
+// The token goes off the moment this future drops, as when the app drops the call. A guard inside the task on_runtime
+// spawns would go only once the runtime came to drop it, which a busy runtime can leave until the launch passed its
+// check.
+async fn until_dropped<T, F, Fut>(tasks: &Tasks, work: F) -> Result<T, CoreError>
+where
+    T: Send + 'static,
+    F: FnOnce(CancellationToken) -> Fut,
+    Fut: Future<Output = Result<T, CoreError>> + Send + 'static,
+{
+    let abandoned = CancellationToken::new();
+    let _abandon_on_drop = abandoned.clone().drop_guard();
+    on_runtime(tasks, work(abandoned)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::pin::pin;
+    use std::sync::Mutex;
+    use std::task::{Context, Waker};
+
+    use super::*;
+
+    // Nothing drives this runtime, so the task on_runtime spawns never runs: only a guard in the call's own future goes
+    // off when the call drops.
+    #[test]
+    fn dropping_the_call_cancels_its_token_at_once() {
+        let idle = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let tasks = Tasks::new(idle.handle().clone());
+        let seen = Arc::new(Mutex::new(None));
+        let kept = Arc::clone(&seen);
+        {
+            let mut call = pin!(until_dropped(&tasks, move |abandoned| {
+                *kept.lock().unwrap() = Some(abandoned);
+                std::future::pending::<Result<(), CoreError>>()
+            }));
+            assert!(call.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+        }
+
+        let token = seen.lock().unwrap().clone().expect("the call handed its work a token");
+        assert!(token.is_cancelled());
     }
 }

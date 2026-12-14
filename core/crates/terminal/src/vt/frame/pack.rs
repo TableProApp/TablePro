@@ -12,14 +12,15 @@ use ghostty_vt_sys::{
     GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_UTF8,
     GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE,
     GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, GHOSTTY_RENDER_STATE_ROW_DATA_DIRTY, GHOSTTY_RENDER_STATE_ROW_DATA_ID,
-    GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, GHOSTTY_STYLE_COLOR_PALETTE, GHOSTTY_STYLE_COLOR_RGB, GHOSTTY_SUCCESS,
-    GhosttyBuffer, GhosttyCell, GhosttyCellContentTag, GhosttyCellData, GhosttyCellWide, GhosttyColorRgb,
-    GhosttyRenderState, GhosttyRenderStateColors, GhosttyRenderStateCursor, GhosttyRenderStateData,
-    GhosttyRenderStateDirty, GhosttyRenderStateRowCells, GhosttyRenderStateRowCellsData, GhosttyRenderStateRowData,
-    GhosttyRenderStateRowId, GhosttyRenderStateRowIterator, GhosttyRenderStateRowSelection, GhosttyStyle,
-    GhosttyStyleColor, ghostty_cell_get, ghostty_render_state_clean, ghostty_render_state_get,
-    ghostty_render_state_row_cells_get, ghostty_render_state_row_cells_next, ghostty_render_state_row_get,
-    ghostty_render_state_row_iterator_next, sized_init,
+    GHOSTTY_RENDER_STATE_ROW_DATA_RAW, GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, GHOSTTY_ROW_DATA_WRAP,
+    GHOSTTY_STYLE_COLOR_PALETTE, GHOSTTY_STYLE_COLOR_RGB, GHOSTTY_SUCCESS, GhosttyBuffer, GhosttyCell,
+    GhosttyCellContentTag, GhosttyCellData, GhosttyCellWide, GhosttyColorRgb, GhosttyRenderState,
+    GhosttyRenderStateColors, GhosttyRenderStateCursor, GhosttyRenderStateData, GhosttyRenderStateDirty,
+    GhosttyRenderStateRowCells, GhosttyRenderStateRowCellsData, GhosttyRenderStateRowData, GhosttyRenderStateRowId,
+    GhosttyRenderStateRowIterator, GhosttyRenderStateRowSelection, GhosttyRow, GhosttyStyle, GhosttyStyleColor,
+    ghostty_cell_get, ghostty_render_state_clean, ghostty_render_state_get, ghostty_render_state_row_cells_get,
+    ghostty_render_state_row_cells_next, ghostty_render_state_row_get, ghostty_render_state_row_iterator_next,
+    ghostty_row_get, sized_init,
 };
 
 use super::{Cursor, CursorStyle, FrameCell, FrameRow, RenderView};
@@ -47,6 +48,13 @@ unsafe fn row_get<T: Copy>(
     // SAFETY: the caller pairs data with T and has moved the iterator onto a row.
     let result = unsafe { ghostty_render_state_row_get(rows, data, (&raw mut value).cast::<c_void>()) };
     (result == GHOSTTY_SUCCESS).then_some(value)
+}
+
+fn row_wraps(row: GhosttyRow) -> bool {
+    let mut wraps = false;
+    // SAFETY: WRAP writes a bool, and the row value was read for the iterator's current row.
+    let result = unsafe { ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP, (&raw mut wraps).cast::<c_void>()) };
+    result == GHOSTTY_SUCCESS && wraps
 }
 
 unsafe fn cells_get<T: Copy>(
@@ -238,9 +246,10 @@ impl RenderView {
 
     fn read_row(&mut self, y: u16) -> (bool, FrameRow) {
         // SAFETY: the iterator sits on a row, and each key is paired with its documented output type.
-        let (dirty, id, selection) = unsafe {
+        let (dirty, raw, id, selection) = unsafe {
             (
                 row_get(self.row_iterator, GHOSTTY_RENDER_STATE_ROW_DATA_DIRTY, true).unwrap_or(true),
+                row_get::<GhosttyRow>(self.row_iterator, GHOSTTY_RENDER_STATE_ROW_DATA_RAW, 0),
                 row_get(
                     self.row_iterator,
                     GHOSTTY_RENDER_STATE_ROW_DATA_ID,
@@ -258,6 +267,9 @@ impl RenderView {
             y: y.into(),
             ..FrameRow::default()
         };
+        if raw.is_some_and(row_wraps) {
+            row.flags |= FrameRow::WRAPPED;
+        }
         if let Some(selection) = selection {
             row.flags |= FrameRow::SELECTED;
             row.selection_start = selection.start_x.into();

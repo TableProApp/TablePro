@@ -186,6 +186,9 @@ pub(crate) fn cli_offer(session: &DbSession) -> Result<Option<TerminalCliOffer>,
     };
     let mode = session.tls_config().map_or(TlsMode::Disable, |tls| tls.mode);
     let (names, family) = client_names(engine, mode);
+    if names.is_empty() {
+        return Ok(None);
+    }
     Ok(Some(TerminalCliOffer {
         engine: engine.into(),
         names: names.into_iter().map(str::to_owned).collect(),
@@ -200,6 +203,7 @@ pub(crate) async fn open_cli(
     session: Arc<DbSession>,
     open: TerminalCliOpen,
     listener: Box<dyn TerminalListener>,
+    abandoned: CancellationToken,
 ) -> Result<Live, CoreError> {
     if session.shutdown_signal().is_cancelled() {
         return Err(session_closed());
@@ -213,10 +217,6 @@ pub(crate) async fn open_cli(
     let secret = request_secret(&request);
     drop(request);
     let tasks = crate::runtime::tasks()?;
-    // Cancelled when this future drops, as when the app drops the call: the launch off the caller runs on, and starts
-    // no client nobody would take.
-    let abandoned = CancellationToken::new();
-    let _abandon_on_drop = abandoned.clone().drop_guard();
     let job = CliJob {
         session,
         open,
@@ -336,8 +336,9 @@ fn client_engine(session: &DbSession) -> Option<CliEngine> {
     }
 }
 
-// A client that would refuse the session's TLS mode goes after one that keeps it; the sort is stable, so the server's
-// own family stays first where both keep it. A `mysql` binary is taken for MySQL's until its --version says otherwise.
+// Only a client whose plan keeps the session's TLS mode: locate_tool searches every name on PATH before an installer's
+// folder, so a refusing one listed at all could win. A `mysql` binary is taken for MySQL's until its --version says
+// otherwise, and prepare refuses it then.
 fn client_names(engine: CliEngine, mode: TlsMode) -> (Vec<&'static str>, ToolFamilyKind) {
     let mut names = match engine {
         CliEngine::Postgres => return (vec!["psql"], ToolFamilyKind::Postgres),
@@ -350,7 +351,7 @@ fn client_names(engine: CliEngine, mode: TlsMode) -> (Vec<&'static str>, ToolFam
         "mariadb" => CliFlavour::MariaDb,
         _ => CliFlavour::MySql,
     };
-    names.sort_by_key(|name| !flavour_keeps_tls_mode(flavour(name), mode));
+    names.retain(|name| flavour_keeps_tls_mode(flavour(name), mode));
     (names, ToolFamilyKind::MySql)
 }
 

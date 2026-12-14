@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use tablepro_session::Session;
+use tokio_util::sync::CancellationToken;
 
 use super::{
     TerminalCellPoint, TerminalCliFlavour, TerminalCliGate, TerminalCliOffer, TerminalCliOpen, TerminalCliRoute,
@@ -49,6 +50,7 @@ pub(crate) async fn open_cli(
     _session: Arc<Session>,
     _open: TerminalCliOpen,
     _listener: Box<dyn TerminalListener>,
+    _abandoned: CancellationToken,
 ) -> Result<Live, CoreError> {
     Err(unavailable())
 }

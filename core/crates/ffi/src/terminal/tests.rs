@@ -262,8 +262,8 @@ fn the_frame_mirrors_keep_the_terminal_crate_s_layout_and_flags() {
     assert_eq!(offset_of!(TpTermCell, width), offset_of!(FrameCell, width));
 
     assert_eq!(
-        [TP_TERM_ROW_DIRTY, TP_TERM_ROW_SELECTED],
-        [FrameRow::DIRTY, FrameRow::SELECTED]
+        [TP_TERM_ROW_DIRTY, TP_TERM_ROW_SELECTED, TP_TERM_ROW_WRAPPED],
+        [FrameRow::DIRTY, FrameRow::SELECTED, FrameRow::WRAPPED]
     );
     assert_eq!(
         [
@@ -591,9 +591,10 @@ async fn a_session_offers_its_engine_s_client_with_its_route_and_its_gate() {
     assert_eq!(offer(network("mongodb"), SafeModeLevel::Silent), None);
 }
 
-// MariaDB's client refuses Prefer, since `--ssl` alone falls back to the clear, and MySQL's keeps it.
+// MariaDB's client refuses Prefer, since `--ssl` alone falls back to the clear, and MySQL's keeps it. Neither keeps
+// Strict. locate_tool searches every name on PATH first, so a client that would refuse is not offered at all.
 #[tokio::test]
-async fn a_client_that_would_refuse_the_session_s_tls_mode_is_offered_after_one_that_keeps_it() {
+async fn an_offer_lists_only_the_clients_that_keep_the_session_s_tls_mode() {
     let mariadb = || ConnectionScript {
         server_info: ServerInfo::new("MariaDB", "11.4.5-MariaDB-ubu2404", 11, 4, 5),
         ..ConnectionScript::default()
@@ -606,22 +607,26 @@ async fn a_client_that_would_refuse_the_session_s_tls_mode_is_offered_after_one_
         tls.mode = mode;
         request
     };
-    let names = |request: ConnectRequest, script: ConnectionScript| {
+    let offer = |request: ConnectRequest, script: ConnectionScript| {
         database_with(request, script, SafeModeLevel::Silent)
             .0
             .terminal_client()
             .unwrap()
-            .unwrap()
-            .names
+            .map(|offer| offer.names)
     };
 
-    let maria_prefer = names(with_mode(TlsMode::Prefer), mariadb());
-    let mysql_prefer = names(with_mode(TlsMode::Prefer), ConnectionScript::default());
-    let maria_require = names(with_mode(TlsMode::Require), mariadb());
+    let maria_prefer = offer(with_mode(TlsMode::Prefer), mariadb());
+    let mysql_prefer = offer(with_mode(TlsMode::Prefer), ConnectionScript::default());
+    let maria_require = offer(with_mode(TlsMode::Require), mariadb());
+    let strict = offer(with_mode(TlsMode::Strict), ConnectionScript::default());
 
-    assert_eq!(maria_prefer, ["mysql", "mariadb"]);
-    assert_eq!(mysql_prefer, ["mysql", "mariadb"]);
-    assert_eq!(maria_require, ["mariadb", "mysql"]);
+    assert_eq!(maria_prefer.as_deref(), Some(&["mysql".to_owned()][..]));
+    assert_eq!(mysql_prefer.as_deref(), Some(&["mysql".to_owned()][..]));
+    assert_eq!(
+        maria_require.as_deref(),
+        Some(&["mariadb".to_owned(), "mysql".to_owned()][..])
+    );
+    assert_eq!(strict, None);
 }
 
 #[tokio::test]

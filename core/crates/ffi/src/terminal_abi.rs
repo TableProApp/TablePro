@@ -20,6 +20,8 @@ pub const TP_TERM_CURSOR_PENDING_WRAP: u32 = 0x10;
 pub const TP_TERM_ROW_DIRTY: u32 = 0x1;
 // selection_start to selection_end, exclusive, is selected.
 pub const TP_TERM_ROW_SELECTED: u32 = 0x2;
+// The row soft-wraps into the next.
+pub const TP_TERM_ROW_WRAPPED: u32 = 0x4;
 
 // Bits of TpTermCell's flags. Bits 8 to 10 hold the underline: 0 none, 1 single, 2 double, 3 curly, 4 dotted,
 // 5 dashed.
