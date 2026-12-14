@@ -323,9 +323,8 @@ struct TerminalCLILauncherTests {
         #expect(calls.log.filter { $0 == "authorize" }.count == 2)
     }
 
-    // A client the core started, as its open returns one whose cancel came after its last check.
-    private func startedClient() async throws -> TerminalSession {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-late-\(UUID().uuidString)")
+    // A client the core started, as its open returns one whose cancel came after its last check, in `folder`.
+    private func startedClient(in folder: URL) async throws -> TerminalSession {
         let root = folder.appendingPathComponent("credentials")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let database = folder.appendingPathComponent("tp.sqlite")
@@ -344,7 +343,9 @@ struct TerminalCLILauncherTests {
     func clientStartedAcrossALevelChangeIsDiscarded() async throws {
         let calls = Calls()
         calls.level = .alert
-        let late = try await startedClient()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-late-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let late = try await startedClient(in: folder)
         var dependencies = dependencies(calls)
         dependencies.open = { _, _, _ in
             calls.opens += 1
