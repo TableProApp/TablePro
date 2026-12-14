@@ -67,6 +67,15 @@ pub(super) const EMPTY_SELECTION: GhosttySelection = GhosttySelection {
 };
 
 impl Terminal {
+    // A viewport point past the grid would resolve to a row below the viewport while it is scrolled into history.
+    fn check_visible(&self, at: CellPoint) -> Result<(), VtError> {
+        let (cols, rows) = self.size();
+        match at.x < cols && at.y < u32::from(rows) {
+            true => Ok(()),
+            false => Err(VtError::InvalidPoint { x: at.x, y: at.y }),
+        }
+    }
+
     pub(super) fn grid_ref(&self, at: CellPoint) -> Result<GhosttyGridRef, VtError> {
         let mut grid_ref = EMPTY_REF;
         // SAFETY: the terminal is live and the out pointer is valid; the ref is used before any mutating call.
@@ -125,6 +134,7 @@ impl Terminal {
     // A drag starts on a cell: the selection goes, and later extends run from that cell wherever its content moves.
     pub fn begin_selection(&mut self, at: CellPoint) -> Result<(), VtError> {
         self.drag = None;
+        self.check_visible(at)?;
         let screen = self.active_screen();
         let cell = match screen {
             GHOSTTY_TERMINAL_SCREEN_ALTERNATE => {
@@ -178,6 +188,7 @@ impl Terminal {
             self.unselect();
             return Ok(false);
         };
+        self.check_visible(to)?;
         let selection = GhosttySelection {
             start,
             end: self.grid_ref(to)?,
@@ -202,6 +213,8 @@ impl Terminal {
 
     pub fn select(&mut self, start: CellPoint, end: CellPoint, rectangle: bool) -> Result<(), VtError> {
         self.drag = None;
+        self.check_visible(start)?;
+        self.check_visible(end)?;
         let selection = GhosttySelection {
             start: self.grid_ref(start)?,
             end: self.grid_ref(end)?,

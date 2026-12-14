@@ -402,3 +402,28 @@ fn a_search_restarted_by_a_resize_says_it_is_pending_until_the_count_is_back() {
     assert!(!terminal.search_pending());
     assert_eq!(state.total, 1);
 }
+
+// libghostty resolves a viewport row below the grid while the viewport is scrolled into history.
+#[test]
+fn a_drag_and_a_selection_refuse_a_point_below_the_scrolled_viewport() {
+    let mut terminal = terminal(10, 3);
+    terminal.write(b"line00");
+    numbered(&mut terminal, 1..10);
+    terminal.scroll_viewport(ScrollTarget::Delta(-4)).expect("scroll");
+
+    let below = CellPoint { x: 0, y: 3 };
+    assert_eq!(
+        terminal.begin_selection(below).expect_err("below").code(),
+        "terminal.invalid_point"
+    );
+    let inside = CellPoint { x: 0, y: 0 };
+    assert_eq!(
+        terminal.select(inside, below, false).expect_err("below").code(),
+        "terminal.invalid_point"
+    );
+    terminal.begin_selection(inside).expect("begin");
+    assert_eq!(
+        terminal.extend_selection(below, false).expect_err("below").code(),
+        "terminal.invalid_point"
+    );
+}

@@ -135,11 +135,11 @@ impl Session {
         self.inner().screen().terminal.search_state()
     }
 
-    // The state, and whether the scrollback still has unread parts the count could grow from, under one lock.
+    // The state as of the last feed, which each frame fetch makes, and whether the scrollback still has unread parts the
+    // count could grow from, under one lock and with no feed of its own.
     pub fn search_progress(&self) -> (SearchState, bool) {
-        let mut screen = self.inner().screen();
-        let state = screen.terminal.search_state();
-        (state, screen.terminal.search_pending())
+        let screen = self.inner().screen();
+        (screen.terminal.search_snapshot(), screen.terminal.search_pending())
     }
 
     pub fn search_step(&self, direction: SearchDirection) -> Result<Option<SearchMatch>, SessionError> {

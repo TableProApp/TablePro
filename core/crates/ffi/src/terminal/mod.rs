@@ -509,8 +509,8 @@ impl TerminalSession {
         self.live.search(needle).await
     }
 
-    // The match count and the current match without stepping, as output adds or trims matches. Each call reads a bounded
-    // part of a scrollback the search has not caught up with.
+    // The match count and the current match without stepping, as of the last feed: the view's last fetch, a search or
+    // a step. Each fetch feeds the search, reading a bounded part of a scrollback it has not caught up with.
     pub fn search_state(&self) -> TerminalSearchState {
         self.live.search_state()
     }

@@ -142,12 +142,16 @@ extension TerminalSurfaceView {
         dragAutoscroll = timer
     }
 
+    // The drag is checked before the scroll, so one a program's screen change ended moves no screen. Output can still
+    // change screens between the two calls, a window of a moment that is kept.
     private func autoscrollTick() {
         let rows = dragAutoscrollRows
         guard rows != 0, window != nil else {
             stopDragAutoscroll()
             return
         }
+        extendSelectionDrag()
+        guard selectionDragLocation != nil else { return }
         try? session.core.scroll(target: .delta(rows: Int32(rows)))
         extendSelectionDrag()
     }

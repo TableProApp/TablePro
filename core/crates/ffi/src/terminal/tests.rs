@@ -1403,16 +1403,19 @@ async fn an_open_whose_call_the_app_dropped_starts_no_client() {
     assert!(!client.spawned.exists());
 }
 
-// The bar reads the count as output adds matches, with no new search and no step.
+// The bar reads the count after each frame, as output adds matches, with no new search and no step.
 #[tokio::test]
 async fn the_search_state_follows_output_without_a_step() {
     let (session, wakes) = sh("echo tp-hit; read line; echo tp-hit; echo tp-hit-end; read line");
     shown(&session, &wakes, "tp-hit").await;
     assert_eq!(session.search("tp-hit".into()).await.unwrap().total, 1);
+    let view = view_at(session.open_view());
 
     assert!(session.write_text("x".into()));
     assert!(session.key(enter()));
-    shown(&session, &wakes, "tp-hit-end").await;
+    fetched_until(view, &session, &wakes, |seen| {
+        seen.iter().any(|line| line == "tp-hit-end")
+    });
 
     assert_eq!(
         session.search_state(),
@@ -1424,6 +1427,8 @@ async fn the_search_state_follows_output_without_a_step() {
     );
     assert!(session.search_step(true).unwrap().is_some());
     assert_eq!(session.search_state().selected, Some(0));
+    // SAFETY: the view came from open_view and is freed once.
+    unsafe { tablepro_terminal_view_free(view) };
     assert!(session.write_text("x".into()));
     assert!(session.key(enter()));
     until_exit(&session, &wakes);

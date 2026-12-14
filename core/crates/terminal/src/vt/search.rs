@@ -81,6 +81,11 @@ impl Terminal {
         self.search_counts()
     }
 
+    // The counts as of the last feed, a frame fetch's included, with no feed of its own.
+    pub fn search_snapshot(&self) -> SearchState {
+        self.search_counts()
+    }
+
     // True while the last feed left part of the scrollback unread, as after a resize, which restarts the search: the
     // count can still grow with no new output, so the caller feeds again.
     pub fn search_pending(&self) -> bool {
