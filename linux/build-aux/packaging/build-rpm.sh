@@ -7,7 +7,8 @@
 # the release (build-aux/rpm/copr-sources.sh). The container must be
 # privileged, since Mock mounts filesystems and unshares namespaces.
 # ZIG_PACKAGES names a folder of zig0.17 RPMs (linux/build-aux/zig): Mock
-# then takes zig0.17 from it, and the build has the terminal.
+# then takes the one for its release from it, and the build has the
+# terminal.
 # Usage: build-rpm.sh <tablepro-X.Y.Z.tar.xz> <tablepro-X.Y.Z-vendor.tar.xz> <output dir>
 set -eu
 
@@ -78,12 +79,14 @@ dnf install -y --setopt=install_weak_deps=False mock rpm-build rpmlint glibc-lan
     createrepo_c
 
 # The terminal's BuildRequires go into the source RPM's header, which Mock
-# installs from, so the source RPM is built with it too.
+# installs from, so the source RPM is built with it too. Only this release's
+# zig0.17: Mock would take a later release's over it.
 terminal=""
 if [ -n "${ZIG_PACKAGES:-}" ]; then
     terminal="$top/zig-repo"
     mkdir "$terminal"
-    find "$ZIG_PACKAGES" -name 'zig0.17-[0-9]*.rpm' ! -name '*.src.rpm' -exec cp {} "$terminal/" \;
+    find "$ZIG_PACKAGES" -name "zig0.17-[0-9]*.fc$(rpm -E %fedora).*.rpm" ! -name '*.src.rpm' \
+        -exec cp {} "$terminal/" \;
     createrepo_c "$terminal"
 fi
 

@@ -108,7 +108,7 @@ class BuildRpmTest(unittest.TestCase):
             zig = work / "zig"
             zig.mkdir()
             for name in ["zig0.17-0.17.1-1.fc44.x86_64.rpm", "zig0.17-0.17.1-1.fc44.src.rpm",
-                         "zig0.17-debuginfo-0.17.1-1.fc44.x86_64.rpm"]:
+                         "zig0.17-debuginfo-0.17.1-1.fc44.x86_64.rpm", "zig0.17-0.17.1-1.fc45.x86_64.rpm"]:
                 (zig / name).touch()
 
             mock_calls, rpmbuild_calls = self.build(work, {"ZIG_PACKAGES": str(zig)})

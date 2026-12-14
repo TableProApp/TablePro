@@ -1,14 +1,14 @@
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent.parent / "packaging" / "build-packages.sh"
-# build-packages.sh builds from the committed tree, which a source tarball's build has no Git repository for.
-CHECKOUT = subprocess.run(
-    ["git", "-C", str(SCRIPT.parent), "rev-parse", "--git-dir"], capture_output=True, check=False
-).returncode == 0
+# build-packages.sh builds from the committed tree, which a source tarball's build has neither Git nor a repository
+# for. A worktree's .git is a file.
+CHECKOUT = shutil.which("git") is not None and (SCRIPT.parents[3] / ".git").exists()
 
 # The engine keeps the arguments of every call, and makes the folders the next steps read: the tarballs' and, for
 # the source packages, one for resolute.
