@@ -150,7 +150,11 @@ fn draw_box(pen: &Pen<'_>, glyph: BoxGlyph, cell: Cell, metrics: CellMetrics) {
         }
         BoxGlyph::Arc(corner) => {
             let right_edge = cell.left + cell.width;
-            let radius = cell.width.min(cell.height) / 2.0;
+            // The stroke's middle sits on a pixel, a little off the cell's, and the curve keeps inside the cell.
+            let radius = (center_x - cell.left)
+                .min(right_edge - center_x)
+                .min(center_y)
+                .min(cell.height - center_y);
             let (from_y, to_x) = match corner {
                 Corner::DownRight => (cell.height, right_edge),
                 Corner::DownLeft => (cell.height, cell.left),
@@ -522,6 +526,41 @@ mod tests {
         assert_eq!((lower.y(), lower.height()), (7.0, 1.0), "▁ keeps the bottom edge");
         let left = bounds(0x258F, narrow, 1.0);
         assert_eq!((left.x(), left.width()), (4.0, 1.0), "▏ keeps the left edge");
+    }
+
+    #[gtk4::test]
+    fn a_rounded_corner_stays_inside_its_cell() {
+        let cell = Cell {
+            left: 8.0,
+            width: 8.0,
+            height: 16.0,
+        };
+        for scalar in 0x256D..=0x2570 {
+            let snapshot = gtk::Snapshot::new();
+            draw(
+                &snapshot,
+                scalar,
+                cell,
+                gdk::RGBA::BLACK,
+                CellMetrics::snapped(8.0, 16.0, 12.0, 1.0),
+            );
+            let node = snapshot.to_node().expect("a corner");
+            let path = node
+                .downcast_ref::<gsk::StrokeNode>()
+                .expect("a stroke")
+                .path()
+                .bounds()
+                .expect("a curve");
+
+            assert!(
+                path.x() >= 8.0 && path.x() + path.width() <= 16.0,
+                "U+{scalar:04X}: {path:?}"
+            );
+            assert!(
+                path.y() >= 0.0 && path.y() + path.height() <= 16.0,
+                "U+{scalar:04X}: {path:?}"
+            );
+        }
     }
 
     #[gtk4::test]

@@ -58,6 +58,7 @@ fn arabic_number(character: char) -> bool {
             | 0x0890..=0x0891
             | 0x08E2
             | 0x10D30..=0x10D39
+            | 0x10D40..=0x10D49
             | 0x10E60..=0x10E7E
     )
 }
@@ -255,6 +256,16 @@ mod tests {
         let order = order_of("\u{661}\u{662} \u{663}\u{664}".as_bytes(), false).expect("a reordered row");
 
         assert_eq!(drawn(&order), [3, 4, 2, 0, 1, 5, 6, 7, 8, 9, 10, 11]);
+    }
+
+    #[test]
+    fn arabic_numbers_are_the_unicode_an_class() {
+        for character in ['\u{660}', '\u{669}', '\u{6dd}', '\u{10d40}', '\u{10d49}', '\u{10e60}'] {
+            assert!(arabic_number(character), "{character:?}");
+        }
+        for character in ['0', '\u{6f0}', 'a', '\u{5d0}'] {
+            assert!(!arabic_number(character), "{character:?}");
+        }
     }
 
     #[gtk4::test]

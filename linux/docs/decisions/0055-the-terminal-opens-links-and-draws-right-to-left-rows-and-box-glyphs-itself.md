@@ -30,8 +30,8 @@
 - Box strokes are whole device pixels from the grid's origin, which is where GTK places the view plus its six-pixel padding; at a fractional scale that origin can fall between device pixels, where the renderer smooths a stroke's edges. No stroke, dash or block is lost at any scale: each keeps at least one device pixel on the side of the cell it belongs to, so in a cell only a few pixels wide an eighth block or a dash is that pixel, not its exact fraction.
 - A selection holds logical cells, as the copied text does: on a reordered row its highlight marks those cells where they are drawn, so an Alt rectangle dragged across such a row selects the same logical columns as on every other row and need not look rectangular there.
 - A program that tracks the mouse never sees a Ctrl+click on a link.
-- A right-to-left row's mouse reports name the logical column under the pointer; a point outside the grid is reported as it is, on any row. The encoder's surface and padding stay what the view gives it, as before this change.
-- The hand pointer follows Ctrl while the terminal has the keyboard; with the keyboard elsewhere it changes when the pointer next moves. A click always reads the modifiers it was made with.
+- A right-to-left row's mouse reports name the logical column under the pointer; a point outside the grid is reported as it is, on any row. The encoder's surface and padding stay what the view gives it, as before this change, so at a fractional scale a point within a device pixel of a cell's edge can report the cell beside it, on any row.
+- The hand pointer follows Ctrl as GTK reports the modifiers to the terminal's key controller and to pointer motion; with the keyboard elsewhere, or a modifier change GTK reports late, it changes at the next of those events. A click always reads the modifiers it was made with.
 - 0052's Consequences about logical rows, box glyphs from the font, links and the Ctrl+` row no longer hold.
 
 ## Alternatives considered
