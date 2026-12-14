@@ -76,6 +76,7 @@ pub struct TerminalView {
     pub(super) theme: Cell<Theme>,
     pub(super) font: RefCell<pango::FontDescription>,
     pub(super) metrics: Cell<CellMetrics>,
+    measured_scale: Cell<f64>,
     pub(super) grid: Cell<(u16, u16)>,
     pub(super) scene: RefCell<Scene>,
     rows: RefCell<HashMap<(u32, [u64; 2]), gsk::RenderNode>>,
@@ -110,6 +111,7 @@ impl Default for TerminalView {
             theme: Cell::new(Theme::default()),
             font: RefCell::new(pango::FontDescription::from_string("Monospace 11")),
             metrics: Cell::default(),
+            measured_scale: Cell::new(0.0),
             grid: Cell::new((80, 24)),
             scene: RefCell::default(),
             rows: RefCell::default(),
@@ -643,7 +645,9 @@ impl TerminalView {
         let view = self.obj();
         let scale = self.scale();
         let metrics = CellMetrics::measure(&view.pango_context(), &self.font.borrow(), scale);
-        if metrics != self.metrics.get() {
+        // A move between fractional scales can keep the logical cell and still change its size in device pixels.
+        let rescaled = (self.measured_scale.replace(scale) - scale).abs() > f64::EPSILON;
+        if metrics != self.metrics.get() || rescaled {
             self.metrics.set(metrics);
             self.glyphs.borrow_mut().clear();
             self.rows.borrow_mut().clear();

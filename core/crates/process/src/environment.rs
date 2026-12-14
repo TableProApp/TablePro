@@ -801,8 +801,10 @@ mod probe {
             })
         }
 
-        pub(crate) fn end_marker(&self) -> &[u8] {
-            self.markers.end.as_bytes()
+        // Whether the output so far holds the whole snapshot: the end marker after the start, as the local read takes it.
+        pub(crate) fn complete(&self) -> impl FnMut(&[u8], usize) -> bool + '_ {
+            let mut scan = MarkerScan::default();
+            move |output, before| scan.feed(output, before, &self.markers).is_some()
         }
 
         pub(crate) fn read(
@@ -1047,6 +1049,19 @@ mod probe {
         #[test]
         fn an_end_marker_before_the_start_does_not_count() {
             assert_eq!(body(b"E44556677eeff0011S00112233aabbccddPATH=/bin\0"), None);
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_host_probe_is_whole_only_once_its_end_follows_its_start() {
+            let probe = HostProbe::new(Path::new("/bin/bash"), None, Vec::new()).expect("a probe");
+            let (start, end) = (probe.markers.start.clone(), probe.markers.end.clone());
+            let early = format!("{end}\n");
+            let whole = format!("{early}{start}PATH=/bin\0{end}");
+            let mut complete = probe.complete();
+
+            assert!(!complete(early.as_bytes(), 0), "an rc file echoing the end marker");
+            assert!(complete(whole.as_bytes(), early.len()));
         }
 
         #[test]

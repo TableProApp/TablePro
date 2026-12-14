@@ -32,6 +32,9 @@ pub(super) struct Ran {
     pub(super) status: Option<u32>,
 }
 
+// Told the output so far and where this read began, it says whether the output is whole.
+type Done<'a> = Option<&'a mut dyn FnMut(&[u8], usize) -> bool>;
+
 const EXIT_GRACE: Duration = Duration::from_secs(1);
 
 // stdin and stderr are /dev/null and stdout a pipe; past the deadline the process's group is killed.
@@ -41,7 +44,7 @@ pub(super) fn run(
     cwd: PathBuf,
     deadline: Duration,
     limit: usize,
-    done: Option<&[u8]>,
+    done: Done<'_>,
 ) -> Result<Ran, FlatpakError> {
     let ends_at = Instant::now() + deadline;
     let link = HostLink::shared()?;
@@ -91,12 +94,12 @@ fn io_failed() -> FlatpakError {
     }
 }
 
-// The output, and whether it stopped at `done` rather than at the end of the pipe.
+// The output, and whether it stopped once `done` found it whole rather than at the end of the pipe.
 fn read_until(
     reader: PipeReader,
     ends_at: Instant,
     limit: usize,
-    done: Option<&[u8]>,
+    mut done: Done<'_>,
 ) -> Result<(Vec<u8>, bool), FlatpakError> {
     let mut output = Vec::new();
     let mut chunk = [0u8; 16 * 1024];
@@ -121,14 +124,8 @@ fn read_until(
                 if output.len() > limit {
                     return Err(FlatpakError::TimedOut);
                 }
-                if let Some(done) = done {
-                    let from = before.saturating_sub(done.len());
-                    if output
-                        .get(from..)
-                        .is_some_and(|tail| tail.windows(done.len()).any(|window| window == done))
-                    {
-                        return Ok((output, true));
-                    }
+                if done.as_mut().is_some_and(|done| done(&output, before)) {
+                    return Ok((output, true));
                 }
             }
             Err(Errno::INTR | Errno::AGAIN) => {}
@@ -262,14 +259,15 @@ fn resolve() -> Result<ResolvedEnvironment, EnvironmentError> {
     let cwd = home
         .filter(|home| home.is_absolute())
         .unwrap_or_else(|| PathBuf::from("/"));
-    let ran =
-        run(argv, env, cwd, PROBE_DEADLINE, PROBE_LIMIT, Some(probe.end_marker())).map_err(|error| match error {
-            FlatpakError::TimedOut => EnvironmentError::TimedOut {
-                shell: shell.clone(),
-                after: PROBE_DEADLINE,
-            },
-            _ => EnvironmentError::Sandboxed,
-        })?;
+    let mut complete = probe.complete();
+    let ran = run(argv, env, cwd, PROBE_DEADLINE, PROBE_LIMIT, Some(&mut complete)).map_err(|error| match error {
+        FlatpakError::TimedOut => EnvironmentError::TimedOut {
+            shell: shell.clone(),
+            after: PROBE_DEADLINE,
+        },
+        _ => EnvironmentError::Sandboxed,
+    })?;
+    drop(complete);
     let code = ran.status.and_then(|status| exit_code(status).0);
     probe.read(&ran.output, code, started.elapsed())
 }
