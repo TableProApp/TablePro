@@ -188,6 +188,11 @@ columnview.tp-striped > listview > row:not(:selected) > cell > .tp-stripe {
   }
 }
 
+/* Pink whatever the accent, darkened or lightened the way libadwaita makes an accent legible as text. */
+.tp-support-heart {
+  color: oklab(from var(--accent-pink) var(--standalone-color-oklab));
+}
+
 /* Library drops: a line between rows, libadwaita's ring into a group. */
 .tp-dragging {
   opacity: 0.5;

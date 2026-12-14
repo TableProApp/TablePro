@@ -2,10 +2,11 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use chrono::{TimeDelta, Utc};
 use secrecy::SecretString;
 use tablepro_account::{
     Account, AccountSettings, AccountStatus, AppClient, BrowserLauncher, CallbackPage, DeviceDescription, Endpoints,
-    FixedServer, InstallId, MachineId, RefreshTokenVault, ServerSettings, Url, fakes,
+    FixedServer, InstallId, LicenseClaim, MachineId, RefreshTokenVault, ServerSettings, SignedIn, Url, fakes,
 };
 use tablepro_core::credentials::SecretError;
 use tokio::sync::watch;
@@ -101,4 +102,26 @@ pub(crate) fn development_account(dir: &Path, status: watch::Sender<AccountStatu
         status,
     )
     .expect("an account")
+}
+
+// Signed in with a lifetime license, which the core reads as paid on any server.
+pub(crate) fn licensed_sign_in() -> AccountStatus {
+    let mut claims = fakes::claims(Utc::now() - TimeDelta::days(1), TimeDelta::days(14), &[]);
+    claims.licenses.push(LicenseClaim {
+        id: "lic_1".to_owned(),
+        plan: "starter".to_owned(),
+        cycle: "lifetime".to_owned(),
+        source: "order".to_owned(),
+        status: "active".to_owned(),
+        renews_at: None,
+        ends_at: None,
+        team: None,
+    });
+    AccountStatus::SignedIn(Box::new(SignedIn {
+        entitlement: Some(fakes::entitlement(&claims).expect("an entitlement")),
+        problem: None,
+        remembered: true,
+        session_id: None,
+        method: None,
+    }))
 }

@@ -74,10 +74,9 @@ struct SecondaryWindowsShellTests {
         #expect(menu.items.first?.isEnabled == false)
     }
 
-    @Test("The Support window is titled as the Help menu item that opens it")
+    @Test("The Support window is titled as the menu item and the links that open it")
     func supportWindowTitle() {
-        #expect(SupportWindowController.windowTitle(for: .prospect) == String(localized: "Buy a License"))
-        #expect(SupportWindowController.windowTitle(for: .supporter) == String(localized: "Support TablePro"))
+        #expect(SupportWindowController.windowTitle == String(localized: "Support TablePro"))
     }
 
     @Test("License text joins its wrapped lines into paragraphs and keeps list items and blank lines")
