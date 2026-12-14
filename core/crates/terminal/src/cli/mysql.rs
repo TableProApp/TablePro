@@ -71,8 +71,15 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
 }
 
 pub(super) fn check(target: &CliTarget, flavour: CliFlavour) -> Result<(), CliRefusal> {
-    // MySQL's client checks the name it dials and has no option naming another; MariaDB's has none either.
-    if target.server_name_override().is_some() {
+    // MySQL's client checks the name it dials and has no option naming another; MariaDB's has none either. The driver
+    // checks a socket's server as `localhost` when no name is given, so that name asks for nothing the client misses.
+    let socket_localhost = is_local_socket_host(&target.host)
+        && target
+            .tls
+            .server_name
+            .as_deref()
+            .is_some_and(|name| name.eq_ignore_ascii_case("localhost"));
+    if target.server_name_override().is_some() && !socket_localhost {
         return Err(CliRefusal::ServerNameUnsupported {
             client: client(flavour),
         });

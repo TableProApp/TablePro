@@ -628,7 +628,7 @@ fn the_target_check_refuses_what_the_plan_refuses_but_a_missing_file() {
     ] {
         for mode in modes {
             for host in ["db.example.com", "10.0.0.5", "/var/run/mysqld/mysqld.sock", ""] {
-                for server_name in [None, Some(host), Some("other.example.com")] {
+                for server_name in [None, Some(host), Some("other.example.com"), Some("localhost")] {
                     let mut target = target(engine, mode);
                     target.host = host.into();
                     target.tls.server_name = server_name.map(str::to_owned);
@@ -1284,12 +1284,19 @@ fn a_mysql_socket_named_localhost_for_tls_plans_as_one_with_no_name() {
     )
     .unwrap();
 
-    assert_eq!(localhost, none);
+    assert_eq!(localhost.tls.server_name.as_deref(), Some("LocalHost"));
     assert_eq!(
         plan_with(&localhost, None, CliFlavour::MySql, None),
         plan_with(&none, None, CliFlavour::MySql, None)
     );
+    assert_eq!(check_cli(&localhost, CliFlavour::MariaDb), Ok(()));
     assert_eq!(elsewhere.tls.server_name.as_deref(), Some("db.internal"));
+    assert_eq!(
+        refusal(&elsewhere, CliFlavour::MySql, None),
+        CliRefusal::ServerNameUnsupported {
+            client: CliClient::MySql
+        }
+    );
 }
 
 #[test]

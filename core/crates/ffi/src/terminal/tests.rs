@@ -409,6 +409,63 @@ async fn a_client_the_core_cannot_start_is_refused_with_the_refusal_s_code() {
     assert_eq!(std::fs::read_dir(&credentials).unwrap().count(), 0);
 }
 
+// The MySQL driver checks a socket's server as `localhost` when no name is given, so a target that says so opens, as
+// one from the session's own request does; any other name the client cannot check is refused.
+#[tokio::test]
+async fn a_mysql_socket_target_named_localhost_opens_and_one_named_otherwise_is_refused() {
+    let folder = tempfile::tempdir().unwrap();
+    let tool = folder.path().join("mysql");
+    std::fs::write(
+        &tool,
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'mysql  Ver 8.4.0'; exit 0; fi\nprintf 'tp-args %s\\n' \"$*\"\n\
+         sleep 0.2\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let credentials = folder.path().join("credentials");
+    let socket = |name: &str| {
+        let mut target = target(TerminalCliEngine::MySql, "/var/run/mysqld/mysqld.sock", "shop");
+        target.tls.mode = TlsModeTag::Require;
+        target.tls.server_name = Some(name.into());
+        cli(
+            target,
+            TerminalCliRoute::Direct,
+            tool.to_str().unwrap(),
+            credentials.to_str().unwrap(),
+        )
+    };
+    let (listener, wakes) = listener();
+
+    let session = open_terminal(sample_request(socket("LocalHost")), listener)
+        .await
+        .unwrap();
+    let (events, _) = until_exit(&session, &wakes);
+    let refused = failure_of(open_terminal(sample_request(socket("db.example")), self::listener().0).await);
+
+    assert!(matches!(
+        events.last(),
+        Some(TerminalEvent::Exited { exit_code: Some(0), .. })
+    ));
+    assert!(
+        session
+            .text(TerminalTextRange::Viewport)
+            .await
+            .unwrap()
+            .contains("--socket=/var/run/mysqld/mysqld.sock")
+    );
+    assert_eq!(refused.0, "cli.server_name_unsupported");
+}
+
+#[tokio::test]
+async fn a_closed_session_offers_no_client() {
+    let (session, _) = database(network("postgres"), SafeModeLevel::Silent);
+    assert!(session.terminal_client().unwrap().is_some());
+
+    session.close().await.unwrap();
+
+    assert_eq!(session.terminal_client().unwrap(), None);
+}
+
 #[tokio::test]
 async fn the_gates_route_and_sweep_answer_as_the_engine_does() {
     let credentials = tempfile::tempdir().unwrap();
@@ -813,9 +870,9 @@ async fn a_cancel_while_the_keyring_is_read_returns_cancelled_at_once() {
         keyring.asked.notified().await;
         cancel.cancel();
     };
-    let (opened, ()) = tokio::join!(tokio::time::timeout(WAIT, opening), cancelling);
+    let joined = tokio::time::timeout(WAIT, async { tokio::join!(opening, cancelling) }).await;
 
-    let opened = opened.expect("the call returned once cancelled");
+    let (opened, ()) = joined.expect("the keyring was asked and the call returned once cancelled");
     assert!(matches!(opened, Err(CoreError::Cancelled)), "{:?}", opened.err());
     assert!(!root.exists());
 }
@@ -837,9 +894,9 @@ async fn a_close_while_the_keyring_is_read_returns_session_closed_at_once() {
         keyring.asked.notified().await;
         session.close().await.unwrap();
     };
-    let (opened, ()) = tokio::join!(tokio::time::timeout(WAIT, opening), closing);
+    let joined = tokio::time::timeout(WAIT, async { tokio::join!(opening, closing) }).await;
 
-    let opened = opened.expect("the call returned once the session closed");
+    let (opened, ()) = joined.expect("the keyring was asked and the call returned once the session closed");
     assert_eq!(failure_of(opened).0, "ffi.session_closed");
     assert!(!root.exists());
 }

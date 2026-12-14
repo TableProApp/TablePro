@@ -2,7 +2,7 @@ use std::fmt;
 use std::path::Path;
 
 use tablepro_core::keyspace::database_number;
-use tablepro_core::{Credentials, FileEndpoint, NetworkEndpoint, TlsConfig, is_local_socket_host};
+use tablepro_core::{Credentials, FileEndpoint, NetworkEndpoint, TlsConfig};
 use tablepro_process::{Program, ProgramError};
 use thiserror::Error;
 
@@ -80,21 +80,10 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
                 ),
                 _ => (database.unwrap_or_default().to_owned(), None),
             };
-            let mut tls = CliTls {
+            let tls = CliTls {
                 channel_binding,
                 ..CliTls::from(tls)
             };
-            // The MySQL driver checks a socket's server as `localhost` when no name is given, so that name is none.
-            let socket =
-                matches!(engine, CliEngine::MySql | CliEngine::MariaDb) && is_local_socket_host(endpoint.host());
-            if socket
-                && tls
-                    .server_name
-                    .as_deref()
-                    .is_some_and(|name| name.eq_ignore_ascii_case("localhost"))
-            {
-                tls.server_name = None;
-            }
             let target = CliTarget {
                 engine,
                 host: endpoint.host().to_owned(),

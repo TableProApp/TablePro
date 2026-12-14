@@ -181,6 +181,9 @@ fn shell_config(setup: Setup) -> Result<SessionConfig, CoreError> {
 }
 
 pub(crate) fn cli_offer(session: &DbSession) -> Result<Option<TerminalCliOffer>, CoreError> {
+    if session.shutdown_signal().is_cancelled() {
+        return Ok(None);
+    }
     let Some(engine) = client_engine(session) else {
         return Ok(None);
     };
@@ -235,7 +238,7 @@ pub(crate) async fn open_cli(
         secret,
         abandoned,
     };
-    off_the_caller(move || launch_cli(job, listener, tasks)).await
+    off_the_caller(move || launch_cli(job, listener, tasks, |session| core_roots(session.tls_config()))).await
 }
 
 // A keyring that never answers must not hold the call, and a cancel wins even over a refresh that is ready.
@@ -275,12 +278,17 @@ struct CliJob {
     abandoned: CancellationToken,
 }
 
-// Runs the client's --version, so it runs off the caller. A cancel before or during that wins over its outcome. Just
-// before the client starts, a dropped call, a closed session or a Safe Mode level saved meanwhile refuses it, as an
-// import is checked before it writes. A close after that leaves the client running on its own connection, as one the
-// user started by hand. A client that started after its call was dropped goes with its Live, the only handle on its
-// session, which closes the program when dropped.
-fn launch_cli(job: CliJob, listener: Box<dyn TerminalListener>, tasks: Tasks) -> Result<Live, CoreError> {
+// Reads the roots and runs the client's --version, so it runs off the caller. A cancel before or during either wins
+// over its outcome. Just before the client starts, a dropped call, a closed session or a Safe Mode level saved meanwhile
+// refuses it, as an import is checked before it writes. A close after that leaves the client running on its own
+// connection, as one the user started by hand. A client that started after its call was dropped goes with its Live, the
+// only handle on its session, which closes the program when dropped.
+fn launch_cli(
+    job: CliJob,
+    listener: Box<dyn TerminalListener>,
+    tasks: Tasks,
+    read_roots: impl FnOnce(&DbSession) -> Result<Vec<u8>, CoreError>,
+) -> Result<Live, CoreError> {
     let CliJob {
         session,
         open,
@@ -306,7 +314,11 @@ fn launch_cli(job: CliJob, listener: Box<dyn TerminalListener>, tasks: Tasks) ->
         return Err(CoreError::Cancelled);
     }
     let credential_root = PathBuf::from(credential_root);
-    let roots = trusted_roots(&target.tls, &credential_root, || core_roots(session.tls_config()))?;
+    let roots = trusted_roots(&target.tls, &credential_root, || read_roots(&session));
+    if abandoned.is_cancelled() {
+        return Err(CoreError::Cancelled);
+    }
+    let roots = roots?;
     // The bundle holds the CA file too, so the client reads it in place of the file alone.
     if let Some(roots) = &roots {
         target.tls.ca_file = Some(roots.path.clone());
@@ -1258,7 +1270,12 @@ mod tests {
             secret: None,
             abandoned,
         };
-        launch_cli(job, Box::new(Calls(Box::new(|| {}))), crate::runtime::tasks().unwrap())
+        launch_cli(
+            job,
+            Box::new(Calls(Box::new(|| {}))),
+            crate::runtime::tasks().unwrap(),
+            |session| core_roots(session.tls_config()),
+        )
     }
 
     #[cfg(unix)]
@@ -1319,6 +1336,59 @@ mod tests {
     }
 
     // The level the session has when the client starts decides, as a level saved while an import waits does.
+    // The read stands in for a store or a CA file that is slow: the cancel comes while it runs, and the stand-in mysql
+    // leaves a marker if its --version is ever asked.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_cancel_while_the_roots_are_read_wins_over_what_the_read_gave_and_runs_no_probe() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let folder = tempfile::tempdir().unwrap();
+        let (tool, probed) = (folder.path().join("mysql"), folder.path().join("probed"));
+        let script = format!("#!/bin/sh\n: > '{}'\necho 'mysql  Ver 8.4.0'\n", probed.display());
+        std::fs::write(&tool, script).unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let root = folder.path().join("credentials");
+        let session = database(false);
+        let launch = |read: Result<Vec<u8>, CoreError>| {
+            let abandoned = CancellationToken::new();
+            let job = CliJob {
+                session: Arc::clone(&session),
+                open: super::super::sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), true),
+                target: CliTarget {
+                    engine: CliEngine::MySql,
+                    host: "db.example".into(),
+                    port: 3306,
+                    database: "shop".into(),
+                    user: "app".into(),
+                    tls: CliTls {
+                        mode: TlsMode::VerifyFull,
+                        ..CliTls::disabled()
+                    },
+                    redis_database: None,
+                },
+                route: CliRoute::Direct,
+                secret: None,
+                abandoned: abandoned.clone(),
+            };
+            let listener = Box::new(Calls(Box::new(|| {})));
+            launch_cli(job, listener, crate::runtime::tasks().unwrap(), move |_| {
+                abandoned.cancel();
+                read
+            })
+        };
+
+        let read = launch(Ok(b"tp-roots".to_vec()));
+        let failed = launch(Err(CoreError::failed(
+            "tls_setup.config",
+            "the store could not be read",
+        )));
+
+        assert!(matches!(read, Err(CoreError::Cancelled)), "{:?}", code(read));
+        assert!(matches!(failed, Err(CoreError::Cancelled)), "{:?}", code(failed));
+        assert!(!probed.exists());
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn a_launch_asks_the_safe_mode_level_the_session_has_when_the_client_starts() {
