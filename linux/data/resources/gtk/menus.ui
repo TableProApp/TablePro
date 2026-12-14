@@ -71,6 +71,7 @@
       <item>
         <attribute name="label" translatable="yes">Support _TablePro</attribute>
         <attribute name="action">app.support</attribute>
+        <attribute name="target">app-support</attribute>
       </item>
       <item>
         <attribute name="label" translatable="yes">_About TablePro</attribute>

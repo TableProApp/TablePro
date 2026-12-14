@@ -160,9 +160,6 @@ extension AppDelegate: NSMenuItemValidation {
             return !RecentlyClosedTabStore.shared.entries.isEmpty
         case #selector(manageSharedLinks(_:)):
             return ShareAvailability.isAvailable
-        case #selector(showSupport(_:)):
-            menuItem.title = HelpMenuBuilder.supportTitle(for: FeatureAccess.shared.supportAudience)
-            return true
         default:
             return true
         }

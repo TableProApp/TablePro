@@ -16,6 +16,7 @@ use tablepro_session::runtime::{ProcessHold, Tasks};
 use tablepro_session::{ConnectServices, Connector, DriverConnector, SessionRegistry};
 use tablepro_ssh::SshServices;
 use tablepro_storage::{QueryHistory, SavedQueryDatabase, StoragePaths};
+use tokio::sync::watch;
 
 use crate::config;
 use crate::runtime::GioProcessHold;
@@ -82,6 +83,7 @@ pub struct AppServices {
     policy: PolicyService,
     account: RefCell<AccountService>,
     paid: Rc<PaidHook>,
+    support_prompt: watch::Sender<bool>,
     telemetry: Telemetry,
     app_opened: RefCell<Option<AppOpenedChecks>>,
     // A second picker window in one launch never opens the setup guide (core ADR 0057, G11).
@@ -120,6 +122,37 @@ fn follow_account(handle: AccountHandle, telemetry: Telemetry, paid: Rc<PaidHook
             if handle.has_paid() == Some(true) {
                 paid.call();
             }
+        }
+    });
+}
+
+// The Support TablePro links show to someone who has not paid, and only once the account has restored, since until then
+// a person who paid reads as signed out. The restore can land after the status's first change, so the start and the
+// restore move them as well as the status, and a sign-out brings them back.
+fn follow_support_prompt(handle: AccountHandle, shows: watch::Sender<bool>) {
+    let show = {
+        let handle = handle.clone();
+        Rc::new(move || {
+            let prospect = handle.has_paid() == Some(false);
+            shows.send_if_modified(|shown| std::mem::replace(shown, prospect) != prospect);
+        })
+    };
+    show();
+    let AccountHandle {
+        status,
+        start,
+        restored,
+        ..
+    } = handle;
+    on_change(status, show.clone());
+    on_change(start, show.clone());
+    on_change(restored, show);
+}
+
+fn on_change<T: 'static>(mut receiver: watch::Receiver<T>, changed: Rc<impl Fn() + 'static>) {
+    glib::spawn_future_local(async move {
+        while receiver.changed().await.is_ok() {
+            changed();
         }
     });
 }
@@ -195,6 +228,7 @@ impl AppServices {
             policy: PolicyService::fixed(ManagedPolicy::default()),
             account: RefCell::new(AccountService::signed_out()),
             paid: Rc::default(),
+            support_prompt: watch::Sender::new(false),
             telemetry: Telemetry::default(),
             app_opened: RefCell::default(),
             first_picker_claimed: Cell::new(false),
@@ -269,6 +303,7 @@ impl AppServices {
                 self.policy.watch(),
             );
             follow_account(account.handle(), self.telemetry.clone(), self.paid.clone());
+            follow_support_prompt(account.handle(), self.support_prompt.clone());
             drop(self.account.replace(account));
         }
         let Some(ssh) = self.ssh.clone() else {
@@ -331,10 +366,15 @@ impl AppServices {
         self.paid.0.replace(Some(Box::new(hook)));
     }
 
+    pub(crate) fn shows_support_prompt(&self) -> watch::Receiver<bool> {
+        self.support_prompt.subscribe()
+    }
+
     // The account a test drives, followed as the started one is.
     #[cfg(test)]
     pub(crate) fn follow_test_account(&self, handle: AccountHandle) {
-        follow_account(handle, self.telemetry.clone(), self.paid.clone());
+        follow_account(handle.clone(), self.telemetry.clone(), self.paid.clone());
+        follow_support_prompt(handle, self.support_prompt.clone());
     }
 
     // Back from the portal or another device, where a license slot may have been freed.
