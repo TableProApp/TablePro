@@ -9,6 +9,8 @@
 # Usage: build-packages.sh deb|rpm|all <output dir> [series...]
 # The series default to resolute and the Fedora release to 44, which
 # FEDORA changes. CONTAINER_ENGINE picks docker (the default) or podman.
+# ZIG_PACKAGES names a folder of zig0.17 packages (build-aux/zig) for those:
+# the packages then have the terminal, and the smoke tests require it.
 set -eu
 
 usage() {
@@ -36,6 +38,14 @@ root="$(cd "$here/../.." && pwd)"
 repo="$(git -C "$root" rev-parse --show-toplevel)"
 git_dir="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)"
 
+terminal=""
+zig=""
+if [ -n "${ZIG_PACKAGES:-}" ]; then
+    terminal=--terminal
+    zig="$(cd "$ZIG_PACKAGES" && pwd)"
+    export ZIG_PACKAGES="$zig"
+fi
+
 volume="tablepro-packages-$$"
 "$engine" volume create "$volume" >/dev/null
 trap '"$engine" volume rm -f "$volume" >/dev/null' EXIT
@@ -54,7 +64,7 @@ run() {
     shift
     "$engine" run --rm ${privileged:+--privileged} -e TMPDIR=/build -v "$volume:/build" \
         -v "$repo:$repo" -v "$git_dir:$git_dir" -v "$out:$out" \
-        -w "$root" "$image" "$@"
+        ${zig:+-v "$zig:$zig:ro" -e ZIG_PACKAGES="$zig"} -w "$root" "$image" "$@"
 }
 
 run ubuntu:26.04 "$here/make-sources.sh" --install-deps "$out/sources"
@@ -66,11 +76,12 @@ if [ "$which" != rpm ]; then
     for changes in "$out"/source/*_source.changes; do
         series="$(sed -n 's/^Distribution: //p' "$changes")"
         "$here/build-deb.sh" "${changes%_source.changes}.dsc" "$out/deb/$series"
-        run "ubuntu:$series" "$here/smoke-test.sh" "$(find "$out/deb/$series" -name 'tablepro_*.deb')" "$root/po/LINGUAS"
+        run "ubuntu:$series" "$here/smoke-test.sh" $terminal "$(find "$out/deb/$series" -name 'tablepro_*.deb')" \
+            "$root/po/LINGUAS"
     done
 fi
 if [ "$which" != deb ]; then
     run --privileged "fedora:$fedora" "$here/build-rpm.sh" "$dist" "$vendor" "$out/rpm"
-    run "fedora:$fedora" "$here/smoke-test.sh" "$(find "$out/rpm" -name 'tablepro-[0-9]*.rpm' ! -name '*.src.rpm')" \
-        "$root/po/LINGUAS"
+    run "fedora:$fedora" "$here/smoke-test.sh" $terminal \
+        "$(find "$out/rpm" -name 'tablepro-[0-9]*.rpm' ! -name '*.src.rpm')" "$root/po/LINGUAS"
 fi
