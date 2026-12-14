@@ -182,14 +182,22 @@ pub(super) fn show_terminal(window: &adw::ApplicationWindow, input: &InputSender
     if window.lookup_action(NEW_TERMINAL).is_some() {
         return;
     }
-    let entries: [(&str, ActionInput); 2] = [
-        (NEW_TERMINAL, || SessionWindowInput::NewTerminal),
-        (OPEN_CLI, || SessionWindowInput::OpenCli),
+    // The session in front when the key or menu item was used, not whichever is in front once the input is read.
+    let entries: [(&str, SessionInput); 2] = [
+        (NEW_TERMINAL, SessionWindowInput::NewTerminal),
+        (OPEN_CLI, SessionWindowInput::OpenCli),
     ];
     window.add_action_entries(entries.map(|(name, message)| {
         let input = input.clone();
         gio::ActionEntry::<adw::ApplicationWindow>::builder(name)
-            .activate(move |_, _, _| input.deliver(message()))
+            .activate(move |window: &adw::ApplicationWindow, _, _| {
+                if let Some((key, _)) = window
+                    .downcast_ref::<SessionWindow>()
+                    .and_then(SessionWindow::front_session)
+                {
+                    input.deliver(message(key));
+                }
+            })
             .build()
     }));
 }
@@ -331,10 +339,11 @@ mod tests {
         assert!(window.lookup_action(OPEN_CLI).is_none());
 
         show_terminal(&window, &input, true);
+        assert!(window.lookup_action(NEW_TERMINAL).is_some());
+        assert!(window.lookup_action(OPEN_CLI).is_some());
+        // A plain window has no session in front, so neither names one to open in.
         WidgetExt::activate_action(&*window, "win.new-terminal", None).expect("win.new-terminal");
-        assert!(matches!(receiver.try_recv(), Ok(SessionWindowInput::NewTerminal)));
-        WidgetExt::activate_action(&*window, "win.open-cli", None).expect("win.open-cli");
-        assert!(matches!(receiver.try_recv(), Ok(SessionWindowInput::OpenCli)));
+        assert!(receiver.try_recv().is_err());
 
         show_terminal(&window, &input, false);
         assert!(window.lookup_action(NEW_TERMINAL).is_none());

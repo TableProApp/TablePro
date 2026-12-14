@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Once};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_core::{Credentials, TlsConfig, TlsMode};
@@ -162,6 +163,14 @@ impl Prechecked {
     pub(crate) fn client(&self) -> &'static str {
         self.names.first().copied().unwrap_or_default()
     }
+
+    // What a question names before the lookup picked one: the client, or each the open may find.
+    pub(crate) fn candidates(&self) -> String {
+        match self.names.as_slice() {
+            [first, second] => crate::i18n::gettext_f("{first} or {second}", &[("first", first), ("second", second)]),
+            names => names.join(", "),
+        }
+    }
 }
 
 // `client` names one client, or None for the first the session offers.
@@ -297,11 +306,16 @@ pub(crate) fn passes(gate: CliGate, confirmed: bool) -> bool {
     }
 }
 
+// A folder only gets old enough to sweep a minute after its client's lock, so a later launch tries again.
 fn sweep_once() {
-    static SWEPT: Once = Once::new();
-    SWEPT.call_once(|| {
-        super::credential_root::sweep();
-    });
+    static SWEPT: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut last = SWEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if last.is_some_and(|at| at.elapsed() < super::credential_root::STALE_AFTER) {
+        return;
+    }
+    *last = Some(Instant::now());
+    drop(last);
+    super::credential_root::sweep();
 }
 
 fn request_secret(request: &ConnectRequest) -> Option<SecretString> {

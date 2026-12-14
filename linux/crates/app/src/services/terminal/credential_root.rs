@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 // Older than any client still running could have written, as the FFI's sweep is asked with.
-const STALE_AFTER: Duration = Duration::from_secs(60);
+pub(crate) const STALE_AFTER: Duration = Duration::from_secs(60);
 
 // Under the runtime folder, which is tmpfs and the user's alone; a Flatpak's app folder in it has the same path on the
 // host, where its client reads the files.

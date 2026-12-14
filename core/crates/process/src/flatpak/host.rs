@@ -232,10 +232,29 @@ fn resolve() -> Result<ResolvedEnvironment, EnvironmentError> {
     let shell = passwd.shell.unwrap_or_else(|| PathBuf::from("/bin/sh"));
     let home = passwd.home;
     let mut base = vec![(OsString::from("PATH"), OsString::from(BASE_PATH))];
-    for name in ["USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE"] {
+    // The graphical session's own variables come from the login, not from startup files, and these name the same
+    // display and runtime folder on the host. The sandbox's bus address is its proxy's, so the host's is derived.
+    for name in [
+        "USER",
+        "LOGNAME",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "XDG_RUNTIME_DIR",
+        "WAYLAND_DISPLAY",
+        "DISPLAY",
+        "XDG_SESSION_TYPE",
+        "XDG_CURRENT_DESKTOP",
+    ] {
         if let Some(value) = std::env::var_os(name) {
             base.push((OsString::from(name), value));
         }
+    }
+    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
+        let mut bus = OsString::from("unix:path=");
+        bus.push(runtime);
+        bus.push("/bus");
+        base.push((OsString::from("DBUS_SESSION_BUS_ADDRESS"), bus));
     }
     let probe = HostProbe::new(&shell, home.clone(), base)?;
     let argv = probe.argv.iter().map(PathBuf::from).collect();
@@ -260,15 +279,18 @@ pub(super) fn host_path() -> String {
     path_of(&environment())
 }
 
+// The directories as the resolver reads them, a bash `~` expanded and empty or relative entries gone, since the
+// lookup's /bin/sh may be another shell.
 fn path_of(snapshot: &Snapshot) -> String {
+    if snapshot.environment.is_err() {
+        return BASE_PATH.to_owned();
+    }
     snapshot
-        .environment
-        .as_ref()
+        .effective_path_value()
+        .into_string()
         .ok()
-        .and_then(|environment| environment.get("PATH"))
-        .and_then(OsStr::to_str)
         .filter(|path| !path.is_empty())
-        .map_or_else(|| BASE_PATH.to_owned(), str::to_owned)
+        .unwrap_or_else(|| BASE_PATH.to_owned())
 }
 
 pub(super) fn locate(names: &[&str]) -> Result<Vec<(String, Program)>, FlatpakError> {

@@ -14938,3 +14938,7 @@ msgstr "Một tệp mà kết nối dùng nằm trong sandbox, nơi {client} tr�
 #: crates/app/src/ui/terminal/paste.rs
 msgid "The program has not read what was sent before. Wait, then paste again"
 msgstr "Chương trình chưa đọc những gì đã gửi trước đó. Hãy đợi, rồi dán lại"
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "{first} or {second}"
+msgstr "{first} hoặc {second}"

@@ -733,10 +733,11 @@ impl TerminalTab {
         let Some(focus) = self.root().and_then(|root| root.focus()) else {
             return true;
         };
-        if focus == *self.upcast_ref::<gtk::Widget>() || focus.is_ancestor(self) {
-            return true;
+        // Find in Terminal is a field too, opened while the program was still starting.
+        if focus.is::<gtk::Text>() || focus.is::<gtk::TextView>() || focus.is::<gtk::Editable>() {
+            return false;
         }
-        !(focus.is::<gtk::Text>() || focus.is::<gtk::TextView>() || focus.is::<gtk::Editable>())
+        true
     }
 
     pub(crate) fn is_running(&self) -> bool {

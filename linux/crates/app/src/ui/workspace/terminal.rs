@@ -184,7 +184,7 @@ impl WorkspaceModel {
         let Some(parent) = self.dialog_parent() else {
             return;
         };
-        let dialog = confirm_dialog(checked.client(), &self.label.name());
+        let dialog = confirm_dialog(&checked.candidates(), &self.label.name());
         let input = self.input.clone();
         glib::spawn_future_local(async move {
             if crate::workspace::respond(&dialog, &parent).await == OPEN {
