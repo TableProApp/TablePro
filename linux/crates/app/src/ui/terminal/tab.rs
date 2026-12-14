@@ -109,6 +109,7 @@ mod imp {
         pub(super) running: Cell<bool>,
         pub(super) starting: Cell<bool>,
         pub(super) preparing: Cell<bool>,
+        pub(super) lost: Cell<bool>,
         pub(super) launch: Cell<u64>,
         pub(super) shut: Cell<bool>,
         pub(super) search_generation: Arc<AtomicU64>,
@@ -560,10 +561,13 @@ impl TerminalTab {
                 if let Some(session) = self.imp().view.session() {
                     session.close();
                 }
-                self.show_state(TerminalState::Exited {
-                    code: *code,
-                    signal: *signal,
-                });
+                // A client the lost connection ended still says why it ended.
+                if !self.imp().lost.get() {
+                    self.show_state(TerminalState::Exited {
+                        code: *code,
+                        signal: *signal,
+                    });
+                }
                 let handlers: Vec<_> = self.imp().handlers.borrow().exited.clone();
                 for handler in handlers {
                     handler(self, *code, *signal);
@@ -582,6 +586,7 @@ impl TerminalTab {
             return;
         }
         imp.starting.set(true);
+        imp.lost.set(false);
         imp.banner.set_revealed(false);
         imp.stack.set_visible_child_name(TERMINAL_PAGE);
         // Before the new wake exists: letting the last session go stops the wake it had.
@@ -654,6 +659,7 @@ impl TerminalTab {
 
     pub(crate) fn show_state(&self, state: TerminalState) {
         let imp = self.imp();
+        imp.lost.set(state == TerminalState::ConnectionLost);
         if state.keeps_screen() {
             imp.banner.set_title(&state.banner());
             imp.banner.set_revealed(true);
@@ -738,19 +744,23 @@ impl TerminalTab {
     }
 
     // Closes the program and lets the session go off the GTK thread; the screen stays.
+    // Ends the program; the session stays, so its last screen still scrolls, selects, copies and finds.
     pub(crate) fn end_session(&self) {
         let imp = self.imp();
         imp.running.set(false);
-        if let Some(session) = imp.view.detach() {
+        if let Some(session) = imp.view.session() {
             session.close();
-            view::drop_off_thread(session);
         }
     }
 
     pub(crate) fn shutdown(&self) {
         let imp = self.imp();
         imp.shut.set(true);
-        self.end_session();
+        imp.running.set(false);
+        if let Some(session) = imp.view.detach() {
+            session.close();
+            view::drop_off_thread(session);
+        }
     }
 
     #[cfg(test)]
