@@ -40,6 +40,8 @@ public static class AppKeys
     private const ushort KeyF = 0x46;
     private const ushort KeyV = 0x56;
     private const ushort F4 = 0x73;
+    private const ushort F10 = 0x79;
+    private const ushort Apps = 0x5D;
     private const ushort Digit1 = 0x31;
     private const ushort Digit9 = 0x39;
 
@@ -49,6 +51,12 @@ public static class AppKeys
         var shift = (held & KeyModifiers.Shift) != 0;
         var alt = (held & KeyModifiers.Alt) != 0;
         var windows = (held & KeyModifiers.Windows) != 0;
+
+        // The context menu's keys open the terminal's menu, the one way a keyboard reaches it.
+        if (virtualKey == Apps || (virtualKey == F10 && shift && !control && !alt))
+        {
+            return KeyRoute.App;
+        }
 
         // AltGr and the Windows key's chords are the layout's and the system's.
         if (windows || (control && alt))

@@ -8,6 +8,7 @@ using TablePro.Editor;
 using TablePro.Interop;
 using TablePro.Terminal;
 using Windows.System;
+using LayoutGrid = Microsoft.UI.Xaml.Controls.Grid;
 
 namespace TablePro.App.Views;
 
@@ -25,6 +26,7 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
     private readonly TerminalLife _life;
     private readonly SessionShare<DatabaseSession>? _share;
     private readonly string _client;
+    private readonly bool _isClient;
     private ClientLaunch? _launch;
     private TerminalSession? _session;
     private CancellationTokenSource? _opening;
@@ -32,13 +34,18 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
     private bool _closed;
     private bool _started;
 
-    // A shell; or, with a share, the session's own client as the launch found it.
-    public TerminalTabView(SessionShare<DatabaseSession>? share, ClientLaunch? launch)
+    // A shell; or, with a share, the session's own client as the launch found it, and the connection's health now.
+    public TerminalTabView(SessionShare<DatabaseSession>? share, ClientLaunch? launch, SessionHealth? health = null)
     {
         _share = share?.Hold();
         _launch = launch;
         _client = launch?.Client ?? string.Empty;
-        _life = new TerminalLife(client: launch is not null);
+        _isClient = launch is not null;
+        _life = new TerminalLife(client: _isClient);
+        if (health is not null)
+        {
+            _life.Heard(health);
+        }
         _find = new TerminalFindBar(_terminal);
         AutomationProperties.SetAutomationId(_terminal, "TerminalView");
         AutomationProperties.SetAutomationId(_state, "TerminalState");
@@ -48,14 +55,14 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
         _state.ActionButton = _reopen;
         _state.IsOpen = false;
 
-        var root = new Grid();
+        var root = new LayoutGrid();
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.Children.Add(_state);
-        Grid.SetRow(_find, 1);
+        LayoutGrid.SetRow(_find, 1);
         root.Children.Add(_find);
-        Grid.SetRow(_terminal, 2);
+        LayoutGrid.SetRow(_terminal, 2);
         root.Children.Add(_terminal);
         Content = root;
 
@@ -64,6 +71,7 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
         _terminal.FindRequested += (_, _) => _find.Open();
         _terminal.LinkOpened += async (_, uri) => await Launcher.LaunchUriAsync(uri);
         _terminal.ConfirmUnsafePaste = ConfirmPasteAsync;
+        _terminal.PasteRefused += async (_, error) => await ShowPasteRefusalAsync(error).ConfigureAwait(true);
         Loaded += OnLoaded;
     }
 
@@ -73,7 +81,7 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
 
     public TabKind Kind => TabKind.Terminal;
 
-    public bool IsClient => _launch is not null;
+    public bool IsClient => _isClient;
 
     // A program in a terminal is not a run the app waits on, so Stop and the license ask leave it.
     public bool IsRunning => false;
@@ -95,8 +103,6 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
     public bool CanRedoEdit => false;
 
     public TextBox? MessagesTarget => null;
-
-    internal TerminalControl Terminal => _terminal;
 
     public void SetWrapsText(bool wraps)
     {
@@ -198,15 +204,25 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
         StateChanged?.Invoke(this, EventArgs.Empty);
         try
         {
+            // A client starts only on a connection that is up; the pane says so and Reopen waits for it.
+            if (IsClient && _share is { } client && _life.Heard(client.Session.Health))
+            {
+                ShowState();
+                return;
+            }
+
             if (reopen && IsClient && _share is { } share)
             {
-                _launch = await TerminalLaunch.PrepareAsync(share.Session, this, _client).ConfigureAwait(true);
-                if (_launch is null)
+                // A cancelled question keeps the tab's client, so the next Reopen asks again.
+                if (await TerminalLaunch.PrepareAsync(share.Session, this, _client).ConfigureAwait(true) is not { } launch
+                    || _closed || !ReferenceEquals(_opening, opening))
                 {
                     _life.FailedToStart(null);
                     ShowState();
                     return;
                 }
+
+                _launch = launch;
             }
 
             var options = new TerminalOptions(_terminal.CurrentSize(), _terminal.CurrentTheme())
@@ -214,9 +230,9 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
                 ScrollbackLines = ScrollbackLines,
                 AppVersion = AppStorage.Version,
             };
-            var session = _launch is { } launch && _share is { } owner
+            var session = IsClient && _launch is { } prepared && _share is { } owner
                 ? await owner.Session.OpenClientTerminalAsync(
-                        new TerminalClientOpen(options, launch.ToolPath, await TerminalLaunch.PrepareCredentialRootAsync().ConfigureAwait(true), launch.Confirmed),
+                        new TerminalClientOpen(options, prepared.ToolPath, await TerminalLaunch.PrepareCredentialRootAsync().ConfigureAwait(true), prepared.Confirmed),
                         _terminal.EventsPending,
                         opening.Token)
                     .ConfigureAwait(true)
@@ -304,6 +320,20 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
         // Narrator reads an InfoBar when it opens, not when its text changes.
         _state.IsOpen = false;
         _state.IsOpen = true;
+    }
+
+    private async Task ShowPasteRefusalAsync(CoreError error)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            Title = Strings.Get("TerminalPasteRefusedTitle"),
+            Content = new TextBlock { Text = Strings.Error(error), TextWrapping = TextWrapping.Wrap },
+            CloseButtonText = Strings.Get("Close"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        await WindowDialogs.ShowAsync(dialog, this).ConfigureAwait(true);
     }
 
     private async Task<bool> ConfirmPasteAsync(string text)

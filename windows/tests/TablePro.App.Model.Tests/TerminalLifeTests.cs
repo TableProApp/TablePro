@@ -86,6 +86,23 @@ public sealed class TerminalLifeTests
     }
 
     [Fact]
+    public void AReconnectLeavesTerminalsOutAndKeepsTheSelectedTab()
+    {
+        var tabs = new List<SessionTab>
+        {
+            new() { Kind = TabKind.Terminal, Title = "Terminal" },
+            new() { Kind = TabKind.Query, Title = "A" },
+            new() { Kind = TabKind.Definition, Title = "f" },
+            new() { Kind = TabKind.Query, Title = "B" },
+        };
+
+        var (kept, selected) = SessionTabs.Reconnected(tabs, 1);
+
+        Assert.Equal(["A", "f", "B"], kept.Select(tab => tab.Title));
+        Assert.Equal("A", kept[selected].Title);
+    }
+
+    [Fact]
     public void TheTerminalIsOffUntilTurnedOnAndCtrlBackquoteIsItsKey()
     {
         Assert.False(new AppSettings().TerminalEnabled);

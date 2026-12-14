@@ -25,7 +25,9 @@ internal sealed partial class TerminalFindBar : UserControl
         Margin = new Thickness(8, 0, 4, 0),
     };
 
-    private int _searches;
+    private string? _wanted;
+    private bool _changed;
+    private bool _searching;
 
     public TerminalFindBar(TerminalControl terminal)
     {
@@ -48,63 +50,74 @@ internal sealed partial class TerminalFindBar : UserControl
         row.Children.Add(Button("", "FindBarClose", "TerminalFindClose", Close));
         Content = row;
 
-        _box.TextChanged += async (_, _) => await SearchAsync().ConfigureAwait(true);
+        _box.TextChanged += async (_, _) => await SearchAsync(_box.Text).ConfigureAwait(true);
         _box.KeyDown += OnBoxKeyDown;
         KeyDown += OnBarKeyDown;
     }
 
     public bool IsOpen => Visibility == Visibility.Visible;
 
+    // The text kept from the last time searches again, since the core let go of its matches at the close.
     public void Open()
     {
         Visibility = Visibility.Visible;
         _box.Focus(FocusState.Keyboard);
         _box.SelectAll();
+        if (_box.Text.Length > 0)
+        {
+            _ = SearchAsync(_box.Text);
+        }
     }
 
     // The matches go with the bar, and the keyboard goes back to the terminal.
     public void Close()
     {
         Visibility = Visibility.Collapsed;
-        _searches++;
-        _terminal.Session?.ClearSearch();
-        Show(string.Empty);
-        _terminal.Invalidate();
+        _ = SearchAsync(string.Empty);
         _terminal.FocusTerminal();
     }
 
-    // A later search, or a close, outdates the answer to an earlier one.
-    private async Task SearchAsync()
+    // One search at a time, the latest asked for applied last: the core holds one search, and each call replaces it.
+    private async Task SearchAsync(string needle)
     {
-        var search = ++_searches;
-        var needle = _box.Text;
-        if (_terminal.Session is not { } session)
+        _wanted = needle;
+        _changed = true;
+        if (_searching)
         {
             return;
         }
 
-        if (needle.Length == 0)
-        {
-            session.ClearSearch();
-            Show(string.Empty);
-            _terminal.Invalidate();
-            return;
-        }
-
+        _searching = true;
         try
         {
-            var state = await session.SearchAsync(needle).ConfigureAwait(true);
-            if (search != _searches)
+            while (_changed && _terminal.Session is { } session)
             {
-                return;
-            }
+                var next = _wanted ?? string.Empty;
+                _changed = false;
+                if (next.Length == 0)
+                {
+                    session.ClearSearch();
+                    Show(string.Empty);
+                }
+                else
+                {
+                    var state = await session.SearchAsync(next).ConfigureAwait(true);
+                    if (!_changed)
+                    {
+                        ShowState(state.Total, state.Selected);
+                    }
+                }
 
-            ShowState(state.Total, state.Selected);
-            _terminal.Invalidate();
+                _terminal.Invalidate();
+            }
         }
         catch (TableProException)
         {
             // The program ended under the search; its last screen is no longer searched.
+        }
+        finally
+        {
+            _searching = false;
         }
     }
 

@@ -69,6 +69,8 @@ internal sealed unsafe class TerminalRenderer : IDisposable
 
         Scale = Math.Max(0.5f, scale);
         FamilyName = FontFamilies.Pick(_factory, family, FontFamilies.EditorFallbacks);
+        // The probe measures the new font with its own line height, not the spacing the old one was drawn with.
+        _baseline = 0;
         var probe = CreateFormat(DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, sizeDips);
         IDWriteTextLayout* layout;
         fixed (char* zero = "0")

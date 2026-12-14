@@ -70,11 +70,11 @@ internal static class TerminalLaunch
         return new ClientLaunch(offer, found.Path, found.Name, confirmed);
     }
 
-    // The folder for the clients' login files, made before the first client and swept of what a stopped app left.
+    // The folder for the clients' login files, swept once of what a stopped app left. The core makes it, with a DACL
+    // for this account alone, and refuses one made with the folders' inherited entries, so the app never creates it.
     public static async Task<string> PrepareCredentialRootAsync()
     {
-        Directory.CreateDirectory(CredentialRoot);
-        if (Interlocked.Exchange(ref s_swept, 1) == 0)
+        if (Directory.Exists(CredentialRoot) && Interlocked.Exchange(ref s_swept, 1) == 0)
         {
             try
             {

@@ -11272,4 +11272,7 @@ New fingerprint: {2}</value>
   <data name="Error_tool_override_not_executable" xml:space="preserve">
     <value>The client's path is not a program that can run.</value>
   </data>
+  <data name="TerminalPasteRefusedTitle" xml:space="preserve">
+    <value>Cannot paste</value>
+  </data>
 </root>

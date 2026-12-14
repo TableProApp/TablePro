@@ -23,14 +23,15 @@ public sealed partial class TerminalControl
     private Point _lastClickPoint;
     private int _clickCount;
     private uint _hoverLink;
-    private uint _menuLink;
+    private string? _menuLink;
+    private Point _lastPointer;
 
     private void HookPointer()
     {
         PointerPressed += OnPointerPressed;
         PointerMoved += OnPointerMoved;
         PointerReleased += OnPointerReleased;
-        PointerCaptureLost += (_, _) => _anchor = null;
+        PointerCaptureLost += (_, _) => LoseCapture();
         PointerExited += (_, _) => SetHoverLink(0);
         PointerWheelChanged += OnPointerWheelChanged;
         ContextRequested += OnContextRequested;
@@ -40,6 +41,7 @@ public sealed partial class TerminalControl
     private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
     {
         var point = e.GetCurrentPoint(_panel);
+        _lastPointer = point.Position;
         var shift = (e.KeyModifiers & VirtualKeyModifiers.Shift) != 0;
         Focus(FocusState.Pointer);
         if (_session is not { } session || !InView(point.Position))
@@ -101,6 +103,7 @@ public sealed partial class TerminalControl
     private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
     {
         var point = e.GetCurrentPoint(_panel);
+        _lastPointer = point.Position;
         if (_session is not { } session)
         {
             return;
@@ -168,6 +171,17 @@ public sealed partial class TerminalControl
         e.Handled = true;
     }
 
+    // A button the program heard pressed is released for it, so it never waits for one the window took away.
+    private void LoseCapture()
+    {
+        _anchor = null;
+        if (_held is { } button)
+        {
+            _held = null;
+            SendMouse(TerminalMouseAction.Release, button, _lastPointer, VirtualKeyModifiers.None);
+        }
+    }
+
     // A program that tracks the mouse takes the right button too; Shift brings the menu back.
     private void OnContextRequested(UIElement sender, ContextRequestedEventArgs args)
     {
@@ -178,7 +192,10 @@ public sealed partial class TerminalControl
             return;
         }
 
-        _menuLink = args.TryGetPosition(_panel, out var position) ? LinkIdAt(CellAt(position)) : 0;
+        // The URI as the clicked frame names it; the next frame can give its id to another link.
+        _menuLink = args.TryGetPosition(_panel, out var position) && LinkIdAt(CellAt(position)) is var id and not 0
+            ? _view?.LinkUri(id)
+            : null;
         UpdateMenu();
     }
 
@@ -196,14 +213,14 @@ public sealed partial class TerminalControl
 
         Add("TerminalMenuOpenLink", "TerminalOpenLink", () =>
         {
-            if (LinkUri(_menuLink) is { } link)
+            if (OpenableLink(_menuLink) is { } link)
             {
                 OpenLink(link);
             }
         });
         Add("TerminalMenuCopyLink", "TerminalCopyLink", () =>
         {
-            if (_view?.LinkUri(_menuLink) is { } uri)
+            if (_menuLink is { } uri)
             {
                 ClipboardText.TrySet(uri);
             }
@@ -228,13 +245,13 @@ public sealed partial class TerminalControl
             return;
         }
 
-        var link = _menuLink != 0 && _view?.LinkUri(_menuLink) is not null;
+        var link = _menuLink is not null;
         foreach (var item in menu.Items)
         {
             switch (item.Tag as string)
             {
                 case "TerminalOpenLink":
-                    item.Visibility = link && LinkUri(_menuLink) is not null ? Visibility.Visible : Visibility.Collapsed;
+                    item.Visibility = OpenableLink(_menuLink) is not null ? Visibility.Visible : Visibility.Collapsed;
                     break;
                 case "TerminalCopyLink":
                 case "TerminalLinkSeparator":
@@ -292,10 +309,11 @@ public sealed partial class TerminalControl
 
     private Uri? LinkUnder(TerminalCell cell) => LinkUri(LinkIdAt(cell));
 
+    private Uri? LinkUri(uint id) => id == 0 ? null : OpenableLink(_view?.LinkUri(id));
+
     // Only a link a browser or a mail app opens: http, https and mailto. Any other scheme can only be copied.
-    private Uri? LinkUri(uint id) =>
-        id != 0 && _view?.LinkUri(id) is { } text && Uri.TryCreate(text, UriKind.Absolute, out var uri)
-            && uri.Scheme is "http" or "https" or "mailto"
+    private static Uri? OpenableLink(string? text) =>
+        text is not null && Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" or "mailto"
             ? uri
             : null;
 

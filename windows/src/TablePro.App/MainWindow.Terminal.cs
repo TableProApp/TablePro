@@ -45,15 +45,18 @@ public sealed partial class MainWindow
     // from a control that handled the key.
     private void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        var control = (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control)
-            & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
-        var alt = (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Menu)
-            & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
-        if (control && !alt && e.KeyStatus.ScanCode == AppKeys.BackquoteScanCode && !e.KeyStatus.WasKeyDown
+        // Ctrl alone, as the keymap reserves it; the shifted chord stays free for other commands.
+        var exact = Down(Windows.System.VirtualKey.Control) && !Down(Windows.System.VirtualKey.Menu)
+            && !Down(Windows.System.VirtualKey.Shift) && !Down(Windows.System.VirtualKey.LeftWindows)
+            && !Down(Windows.System.VirtualKey.RightWindows);
+        if (exact && e.KeyStatus.ScanCode == AppKeys.BackquoteScanCode && !e.KeyStatus.WasKeyDown
             && Workspace is { CanOpenTerminal: true } workspace)
         {
             workspace.NewTerminalTab();
             e.Handled = true;
         }
     }
+
+    private static bool Down(Windows.System.VirtualKey key) =>
+        (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
 }

@@ -306,8 +306,11 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
 
         ShowDatabase();
 
+        // A terminal's program ended with the session it ran beside, so its tab does not come back.
+        var (restored, selected) = SessionTabs.Reconnected(restore?.Tabs ?? [], restore?.SelectedTab ?? 0);
+
         // Tabs merged from two windows can show one table twice; each comes back.
-        foreach (var tab in restore?.Tabs ?? [])
+        foreach (var tab in restored)
         {
             Restore(tab, null);
         }
@@ -315,7 +318,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         // A definition this build cannot read again is left out, which can leave no tab at all.
         if (Tabs.TabItems.Count > 0)
         {
-            SelectTab(Math.Clamp(restore?.SelectedTab ?? 0, 0, Tabs.TabItems.Count - 1) + 1);
+            SelectTab(Math.Clamp(selected, 0, Tabs.TabItems.Count - 1) + 1);
         }
         else
         {

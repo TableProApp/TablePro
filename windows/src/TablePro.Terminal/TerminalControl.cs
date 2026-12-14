@@ -86,6 +86,9 @@ public sealed partial class TerminalControl : UserControl, IDisposable
     // A link the user opened, an http, https or mailto URI; the host opens it.
     public event EventHandler<Uri>? LinkOpened;
 
+    // A paste the core refused for a reason the user cannot answer here, such as its length.
+    public event EventHandler<CoreError>? PasteRefused;
+
     // Asked before a paste the core called unsafe, such as text with a line break for a program without bracketed
     // paste; true sends it.
     public Func<string, Task<bool>>? ConfirmUnsafePaste { get; set; }
@@ -229,23 +232,37 @@ public sealed partial class TerminalControl : UserControl, IDisposable
         }
     }
 
+    // A paste the core refuses, as one too long or one for a program that ended, is said through PasteRefused.
     public async Task PasteAsync()
     {
-        if (_session is not { } session || await ClipboardText.TryGetAsync().ConfigureAwait(true) is not { Length: > 0 } text)
+        if (_session is not { } session || await ClipboardText.TryGetAsync().ConfigureAwait(true) is not { Length: > 0 } text
+            || !ReferenceEquals(session, _session))
         {
             return;
         }
 
         try
         {
-            session.Paste(text, allowUnsafe: false);
-        }
-        catch (TableProException exception) when (exception.Code == "terminal.paste_unsafe")
-        {
-            if (ConfirmUnsafePaste is { } confirm && await confirm(text).ConfigureAwait(true) && ReferenceEquals(session, _session))
+            try
             {
-                session.Paste(text, allowUnsafe: true);
+                session.Paste(text, allowUnsafe: false);
             }
+            catch (TableProException exception) when (exception.Code == "terminal.paste_unsafe")
+            {
+                if (ConfirmUnsafePaste is { } confirm && await confirm(text).ConfigureAwait(true)
+                    && ReferenceEquals(session, _session))
+                {
+                    session.Paste(text, allowUnsafe: true);
+                }
+            }
+        }
+        catch (TableProException exception)
+        {
+            PasteRefused?.Invoke(this, exception.Error);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The tab closed while the question was open.
         }
     }
 

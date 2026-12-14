@@ -6,14 +6,26 @@ public static class SessionTabs
     // and loses the session, and a terminal's program does not outlive the app.
     public static (IReadOnlyList<SessionTab> Tabs, int Selected) Persisted(
         IReadOnlyList<SessionTab> tabs,
-        int selected)
+        int selected) =>
+        Without(tabs, selected, tab => tab.Kind is TabKind.Definition or TabKind.Key or TabKind.NewTable or TabKind.Terminal);
+
+    // What a reconnect brings back: every tab but a terminal, whose program ended with the old session.
+    public static (IReadOnlyList<SessionTab> Tabs, int Selected) Reconnected(
+        IReadOnlyList<SessionTab> tabs,
+        int selected) =>
+        Without(tabs, selected, tab => tab.Kind == TabKind.Terminal);
+
+    private static (IReadOnlyList<SessionTab> Tabs, int Selected) Without(
+        IReadOnlyList<SessionTab> tabs,
+        int selected,
+        Func<SessionTab, bool> leftOut)
     {
         ArgumentNullException.ThrowIfNull(tabs);
         List<SessionTab> kept = [];
         var keptSelected = 0;
         for (var index = 0; index < tabs.Count; index++)
         {
-            if (tabs[index].Kind is TabKind.Definition or TabKind.Key or TabKind.NewTable or TabKind.Terminal)
+            if (leftOut(tabs[index]))
             {
                 continue;
             }

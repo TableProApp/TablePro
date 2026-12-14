@@ -47,6 +47,14 @@ public sealed class AppKeysTests
         Assert.Equal(KeyRoute.App, AppKeys.Route(key, 0, held, hasSelection: false));
 
     [Fact]
+    public void TheContextMenusKeysOpenTheTerminalsMenu()
+    {
+        Assert.Equal(KeyRoute.App, AppKeys.Route(0x5D, 0x5D, KeyModifiers.None, false));
+        Assert.Equal(KeyRoute.App, AppKeys.Route(F10, 0x44, KeyModifiers.LeftShift, false));
+        Assert.Equal(KeyRoute.Program, AppKeys.Route(F10, 0x44, KeyModifiers.None, false));
+    }
+
+    [Fact]
     public void CtrlBackquoteIsTheAppsOnEveryLayout()
     {
         Assert.Equal(KeyRoute.App, AppKeys.Route(Oem3, AppKeys.BackquoteScanCode, KeyModifiers.LeftControl, false));

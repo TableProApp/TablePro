@@ -52,10 +52,11 @@ public sealed partial class WorkspaceView
             return;
         }
 
+        // The questions take time, in which Settings can turn the terminal off or the connection can go.
         var launch = await TerminalLaunch.PrepareAsync(share.Session, this).ConfigureAwait(true);
-        if (launch is not null && ReferenceEquals(_share, share))
+        if (launch is not null && CanOpenTerminal && ReferenceEquals(_share, share))
         {
-            AddTerminal(new TerminalTabView(share, launch));
+            AddTerminal(new TerminalTabView(share, launch, share.Session.Health));
         }
     }
 
