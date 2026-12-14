@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using TablePro.App.Services;
 using TablePro.App.Views;
+using TablePro.Terminal;
 using TablePro.Terminal.Model;
 
 namespace TablePro.App;
@@ -80,7 +81,7 @@ public sealed partial class MainWindow
         var exact = Down(Windows.System.VirtualKey.Control) && !Down(Windows.System.VirtualKey.Menu)
             && !Down(Windows.System.VirtualKey.Shift) && !Down(Windows.System.VirtualKey.LeftWindows)
             && !Down(Windows.System.VirtualKey.RightWindows);
-        if (exact && e.KeyStatus.ScanCode == AppKeys.BackquoteScanCode && !e.KeyStatus.WasKeyDown
+        if (exact && TerminalControl.KeyPlace(e).ScanCode == AppKeys.BackquoteScanCode && !e.KeyStatus.WasKeyDown
             && Workspace is { CanOpenTerminal: true } workspace)
         {
             workspace.NewTerminalTab();

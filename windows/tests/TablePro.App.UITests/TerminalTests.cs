@@ -24,7 +24,10 @@ public sealed partial class ShellTests
         Thread.Sleep(1500);
         Assert.Null(app.TryFind("TerminalView"));
 
-        app.Find("SettingsButton").AsButton().Invoke();
+        // With a connection open the rail holds Settings; the File menu reaches it from anywhere.
+        app.Click(app.Find("FileMenu"), () => app.TryFindMenuItem("Settings") is not null);
+        app.FindMenuItem("Settings").Patterns.Invoke.Pattern.Invoke();
+        app.Find("SettingsPage");
         var terminal = app.Find("TerminalSwitch");
         Assert.Equal(ToggleState.Off, terminal.Patterns.Toggle.Pattern.ToggleState.Value);
         terminal.Patterns.Toggle.Pattern.Toggle();

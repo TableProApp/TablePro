@@ -30,6 +30,21 @@ public sealed partial class TerminalControl
 
     public bool IsComposing => _tsf?.HasActiveComposition == true || _composition.Length > 0;
 
+    // The key's place on the keyboard. Input that names a virtual key alone, as automation and some remote tools send
+    // it, comes with no scan code, so the layout's own for that key stands in.
+    public static (ushort ScanCode, bool Extended) KeyPlace(KeyRoutedEventArgs e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        var scanCode = (ushort)e.KeyStatus.ScanCode;
+        if (scanCode != 0 || (ushort)e.Key == VirtualPacket)
+        {
+            return (scanCode, e.KeyStatus.IsExtendedKey);
+        }
+
+        var mapped = MapVirtualKeyW((uint)e.Key, MAPVK_VK_TO_VSC_EX);
+        return ((ushort)(mapped & 0xFF), e.KeyStatus.IsExtendedKey || (mapped & 0xFF00) is 0xE000 or 0xE100);
+    }
+
     protected override void OnKeyDown(KeyRoutedEventArgs e)
     {
         ArgumentNullException.ThrowIfNull(e);
@@ -50,16 +65,16 @@ public sealed partial class TerminalControl
         }
 
         // A modifier alone reaches the program, which a console program in win32-input mode reads, and stays unhandled.
+        var (scanCode, extended) = KeyPlace(e);
         if (IsModifier(e.Key))
         {
-            SendModifier((ushort)e.Key, (ushort)e.KeyStatus.ScanCode, e.KeyStatus.IsExtendedKey, e.KeyStatus.WasKeyDown);
+            SendModifier((ushort)e.Key, scanCode, extended, e.KeyStatus.WasKeyDown);
             base.OnKeyDown(e);
             return;
         }
 
         var held = Held();
         var virtualKey = (ushort)e.Key;
-        var scanCode = (ushort)e.KeyStatus.ScanCode;
         // A held Ctrl+C that copied stays a copy until it is released, so its repeats never interrupt the program.
         if (_copyKey == scanCode && e.KeyStatus.WasKeyDown)
         {
@@ -112,7 +127,7 @@ public sealed partial class TerminalControl
             default:
                 // A key that makes text stays unhandled: WinUI raises no CharacterReceived after a handled KeyDown, and
                 // no accelerator takes a key with no Ctrl or only AltGr's.
-                if (!SendKeyDown(virtualKey, scanCode, e.KeyStatus.IsExtendedKey, e.KeyStatus.WasKeyDown, held))
+                if (!SendKeyDown(virtualKey, scanCode, extended, e.KeyStatus.WasKeyDown, held))
                 {
                     base.OnKeyDown(e);
                     return;
@@ -127,12 +142,13 @@ public sealed partial class TerminalControl
     protected override void OnKeyUp(KeyRoutedEventArgs e)
     {
         ArgumentNullException.ThrowIfNull(e);
-        if (_copyKey == (ushort)e.KeyStatus.ScanCode)
+        var (scanCode, extended) = KeyPlace(e);
+        if (_copyKey == scanCode)
         {
             _copyKey = null;
         }
 
-        var key = TerminalKeys.KeyOf((ushort)e.KeyStatus.ScanCode, e.KeyStatus.IsExtendedKey, (ushort)e.Key);
+        var key = TerminalKeys.KeyOf(scanCode, extended, (ushort)e.Key);
         if (!ReferenceEquals(e.OriginalSource, this) || !_pressed.Remove(key, out var pressed) || _session is not { } session)
         {
             base.OnKeyUp(e);
