@@ -133,8 +133,6 @@ pub struct Terminal {
     buttons: u16,
     formatter: GhosttyFormatter,
     search: GhosttySearch,
-    // Where the last feed left the search; a resize restarts its read of the scrollback.
-    search_caught_up: bool,
     drag: Option<selection::DragStart>,
     view: Arc<AtomicBool>,
 }
@@ -163,7 +161,6 @@ impl Terminal {
             buttons: 0,
             formatter: null_mut(),
             search: null_mut(),
-            search_caught_up: true,
             drag: None,
             view: Arc::new(AtomicBool::new(false)),
         };

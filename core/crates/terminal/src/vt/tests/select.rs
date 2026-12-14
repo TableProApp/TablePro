@@ -427,3 +427,29 @@ fn a_drag_and_a_selection_refuse_a_point_below_the_scrolled_viewport() {
         "terminal.invalid_point"
     );
 }
+
+// A step after a resize restarts the search too, and the state reads the library's own status, not a cached one.
+#[test]
+fn a_step_after_a_resize_leaves_the_search_pending_until_it_catches_up() {
+    let mut terminal = terminal(80, 4);
+    terminal.write(b"the needle");
+    numbered(&mut terminal, 0..8500);
+    assert_eq!(terminal.search("needle").expect("search").total, 1);
+
+    terminal.resize(79, 4, 10, 20).expect("resize");
+    terminal.search_step(SearchDirection::Older).expect("step");
+    let mut state = terminal.search_snapshot();
+    assert!(
+        state.total == 1 || terminal.search_pending(),
+        "{state:?} with nothing pending"
+    );
+    for _ in 0..1000 {
+        if !terminal.search_pending() {
+            break;
+        }
+        state = terminal.search_state();
+    }
+
+    assert!(!terminal.search_pending());
+    assert_eq!(state.total, 1);
+}
