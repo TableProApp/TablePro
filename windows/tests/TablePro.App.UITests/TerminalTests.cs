@@ -36,6 +36,7 @@ public sealed partial class ShellTests
                 .Contains("\"terminalEnabled\": true", StringComparison.Ordinal),
             AppSession.Wait,
             throwOnTimeout: false).Success);
+        app.Find("TerminalCard").Patterns.ScrollItem.PatternOrDefault?.ScrollIntoView();
         terminal.Focus();
         app.Screenshot("380-settings-terminal");
     }
