@@ -30,6 +30,7 @@ The research probe (P2) put VTE 0.84 and a widget of our own on libghostty-vt si
 
 - The widget carries work VTE gives for free: right-to-left rows drawn in visual order, box and block glyphs drawn as paths, hyperlinks and blinking. Rows are drawn in logical order and box glyphs come from the font until then.
 - The Ctrl+` accelerator is listed in Keyboard Shortcuts while the module is off, where it does nothing.
+- Quitting does not wait for a terminal's close grace: the process's end closes each master, which hangs its programs up as the kernel does. A program that ignores the hangup keeps running, and a client's credential folder goes at the next sweep, when the module turns on or the next client starts.
 
 ## Alternatives considered
 

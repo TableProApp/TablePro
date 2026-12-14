@@ -386,11 +386,6 @@ impl TerminalView {
             match event {
                 SessionEvent::Redraw => redraw = true,
                 other => {
-                    if redraw {
-                        // Exited comes last; the screen it leaves is the one the program drew.
-                        self.refresh();
-                        redraw = false;
-                    }
                     if other == SessionEvent::Bell {
                         view.error_bell();
                     }
@@ -664,6 +659,7 @@ impl TerminalView {
         }
     }
 
+    // The grid reflows whether or not the program is still there to redraw it.
     fn resize_session(&self) {
         let Some(session) = self.session() else {
             return;
@@ -671,6 +667,7 @@ impl TerminalView {
         if let Err(error) = session.resize(self.term_size()) {
             tracing::debug!(code = error.code(), "the terminal kept its size");
         }
+        self.schedule_refresh();
     }
 
     pub(super) fn surface(&self) -> SurfaceSize {

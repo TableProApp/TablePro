@@ -14,6 +14,27 @@ use gtk4::{gdk, glib};
 // An action and the keys it had before the terminal took some.
 type Held = Vec<(String, Vec<String>)>;
 
+thread_local! {
+    // The terminal holding keys now: one at most, since only the focused widget of the active window yields.
+    static HOLDER: RefCell<std::rc::Weak<RefCell<Yielded>>> = const { RefCell::new(std::rc::Weak::new()) };
+}
+
+// A shortcut preset just installed every key again, Ctrl plus a letter included: the terminal in front takes them
+// again from the new table, which is also what it gives back.
+pub(crate) fn keys_reinstalled() {
+    let Some(holder) = HOLDER.with(|holder| holder.borrow().upgrade()) else {
+        return;
+    };
+    let mut yielded = holder.borrow_mut();
+    if yielded.held.is_empty() {
+        return;
+    }
+    yielded.held.clear();
+    if let Some(window) = yielded.window.as_ref().and_then(|(window, _)| window.upgrade()) {
+        yielded.take_fresh(&window);
+    }
+}
+
 #[derive(Default)]
 struct Yielded {
     held: Held,
@@ -33,6 +54,10 @@ impl Yielded {
 
     fn take(&mut self, window: &gtk::ApplicationWindow) {
         self.release();
+        self.take_fresh(window);
+    }
+
+    fn take_fresh(&mut self, window: &gtk::ApplicationWindow) {
         let Some(application) = window.application() else {
             return;
         };
@@ -73,6 +98,7 @@ pub(crate) fn yield_window_keys(terminal: &impl IsA<gtk::Widget>) {
     let focus = gtk::EventControllerFocus::new();
     let taking = Rc::clone(&yielded);
     focus.connect_enter(move |controller| {
+        HOLDER.with(|holder| holder.replace(Rc::downgrade(&taking)));
         let Some(widget) = controller.widget() else {
             return;
         };

@@ -173,22 +173,22 @@ impl HostChild {
     }
 }
 
+// The kill goes even when the leader ended in the grace, for a job it left in its group. Once the helper reaped the
+// leader it refuses the pid, so a job in that group that ignores SIGHUP can outlive the tab (core ADR 0134).
 fn hang_up(pid: u32, shared: &Shared) {
-    if let Ok(link) = HostLink::shared()
-        && shared.exit().is_none()
-    {
-        let _ = link.signal(pid, libc::SIGHUP, true);
-        let _ = link.signal(pid, libc::SIGCONT, true);
-        let exit = shared.exit();
-        let exit = shared
-            .changed
-            .wait_timeout_while(exit, crate::pty::CLOSE_GRACE, |exit| exit.is_none())
-            .map_or_else(|poisoned| poisoned.into_inner().0, |(exit, _)| exit);
-        let gone = exit.is_some();
-        drop(exit);
-        if !gone {
-            let _ = link.signal(pid, libc::SIGKILL, true);
+    if let Ok(link) = HostLink::shared() {
+        if shared.exit().is_none() {
+            let _ = link.signal(pid, libc::SIGHUP, true);
+            let _ = link.signal(pid, libc::SIGCONT, true);
+            let exit = shared.exit();
+            drop(
+                shared
+                    .changed
+                    .wait_timeout_while(exit, crate::pty::CLOSE_GRACE, |exit| exit.is_none())
+                    .map_or_else(|poisoned| poisoned.into_inner().0, |(exit, _)| exit),
+            );
         }
+        let _ = link.signal(pid, libc::SIGKILL, true);
     }
     (shared.wake)();
 }

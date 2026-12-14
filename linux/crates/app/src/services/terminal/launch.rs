@@ -241,7 +241,8 @@ pub(crate) async fn prepare_client(
     tab_closed: Arc<AtomicBool>,
     root: PathBuf,
 ) -> Result<SessionConfig, OpenRefusal> {
-    let confirmed = checked.confirmed || checked.gate == CliGate::Run;
+    // Only an answer counts: an open begun at Off that finds Confirm Writes at the spawn has none.
+    let confirmed = checked.confirmed;
     let request = session
         .client_request()
         .await

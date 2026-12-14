@@ -580,6 +580,8 @@ pub(crate) fn install_application_keys(app: &impl IsA<gtk::Application>, table: 
         let accels: Vec<&str> = entry.triggers.iter().map(String::as_str).collect();
         app.set_accels_for_action(entry.action, &accels);
     }
+    #[cfg(feature = "terminal")]
+    super::key_yield::keys_reinstalled();
 }
 
 // The file lists a Local key as text, so the dialog built from it is given the keys in force.

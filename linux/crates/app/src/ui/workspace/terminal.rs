@@ -345,9 +345,9 @@ fn failed_state(error: &SessionError, client: Option<&str>) -> TerminalState {
         None => crate::i18n::gettext("Cannot Start the Shell"),
     };
     let description = match error {
-        SessionError::LaunchRefused => {
-            crate::i18n::gettext("The connection went offline, closed or became read-only before the client started.")
-        }
+        SessionError::LaunchRefused => crate::i18n::gettext(
+            "The connection went offline or closed, or its Safe Mode level changed, before the client started.",
+        ),
         SessionError::NoShell(_) => crate::i18n::gettext("No login shell was found for your account."),
         other => crate::i18n::gettext_f(
             "The program did not start ({code}).",

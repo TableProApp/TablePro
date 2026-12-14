@@ -556,6 +556,10 @@ impl TerminalTab {
             }
             SessionEvent::Exited { code, signal } => {
                 self.imp().running.set(false);
+                // The program is gone; closing reaps it and ends the session's threads, and the screen stays.
+                if let Some(session) = self.imp().view.session() {
+                    session.close();
+                }
                 self.show_state(TerminalState::Exited {
                     code: *code,
                     signal: *signal,
@@ -633,7 +637,9 @@ impl TerminalTab {
             imp.running.set(true);
             match imp.view.attach(session.clone()) {
                 Ok(()) => {
-                    imp.view.grab_focus();
+                    if tab.focus_is_ours() {
+                        imp.view.grab_focus();
+                    }
                     done(Ok(()));
                 }
                 Err(error) => {
@@ -687,6 +693,17 @@ impl TerminalTab {
         for handler in handlers {
             handler(self);
         }
+    }
+
+    // A start that finishes late takes the keyboard, unless the user went on typing in a field meanwhile.
+    fn focus_is_ours(&self) -> bool {
+        let Some(focus) = self.root().and_then(|root| root.focus()) else {
+            return true;
+        };
+        if focus == *self.upcast_ref::<gtk::Widget>() || focus.is_ancestor(self) {
+            return true;
+        }
+        !(focus.is::<gtk::Text>() || focus.is::<gtk::TextView>() || focus.is::<gtk::Editable>())
     }
 
     pub(crate) fn is_running(&self) -> bool {
