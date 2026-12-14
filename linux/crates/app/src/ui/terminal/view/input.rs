@@ -62,6 +62,14 @@ pub(super) fn install(view: &TerminalView) {
             released(&view, controller, keyval, keycode, state);
         }
     });
+    let weak = view.downgrade();
+    keys.connect_modifiers(move |_, state| {
+        if let Some(view) = weak.upgrade() {
+            view.imp().control.set(link_modifiers(state));
+            view.imp().track_pointer();
+        }
+        glib::Propagation::Proceed
+    });
     view.add_controller(keys);
 
     let focus = gtk::EventControllerFocus::new();
@@ -142,7 +150,7 @@ fn pressed(
     }
     if opens_menu(keyval, state) {
         let (x, y) = menu_point(view);
-        imp.emit_menu(x, y);
+        imp.emit_menu(x, y, cursor_link(view));
         return glib::Propagation::Stop;
     }
     let Some(session) = imp.session() else {
@@ -239,6 +247,17 @@ fn menu_point(view: &TerminalView) -> (f64, f64) {
     }
 }
 
+// The link under the cursor, which a menu opened from the keyboard acts on.
+pub(super) fn cursor_link(view: &TerminalView) -> Option<String> {
+    let imp = view.imp();
+    let metrics = imp.metrics.get();
+    let (x, y) = imp.scene.borrow().cursor_cell?;
+    imp.link_at(
+        metrics.x(x) + metrics.width / 2.0 + super::imp::PADDING,
+        metrics.y(u32::from(y)) + metrics.height / 2.0 + super::imp::PADDING,
+    )
+}
+
 // Each grapheme of an input method's preedit, the character it starts at, and the cells it takes on the grid.
 pub(super) fn preedit_cells(text: &str) -> Vec<(String, usize, u16)> {
     let mut chars = 0;
@@ -294,6 +313,59 @@ fn install_mouse(view: &TerminalView) {
     install_drag(view);
     install_motion(view);
     install_scroll(view);
+    install_link_tooltip(view);
+}
+
+// A link's text can say anything, so its address shows before a click opens it. It is the link the pointer's own
+// position found, which a click there opens; GTK's whole-pixel point can fall in the next cell.
+fn install_link_tooltip(view: &TerminalView) {
+    view.set_has_tooltip(true);
+    view.connect_query_tooltip(|view, _, _, keyboard, tooltip| {
+        let imp = view.imp();
+        let hover = imp.hover.borrow();
+        let Some(uri) = hover
+            .uri
+            .as_deref()
+            .filter(|_| !keyboard && imp.pointer.get().is_some())
+        else {
+            return false;
+        };
+        tooltip.set_text(Some(&shown_address(uri)));
+        true
+    });
+}
+
+const SHOWN_ADDRESS_LIMIT: usize = 300;
+
+// Control and direction characters are written as escapes, so the address cannot hide what it points at, and a
+// long one is cut.
+pub(super) fn shown_address(uri: &str) -> String {
+    let mut shown = String::new();
+    for (count, character) in uri.chars().enumerate() {
+        if count == SHOWN_ADDRESS_LIMIT {
+            shown.push('…');
+            break;
+        }
+        let hidden = character.is_control()
+            || matches!(character, '\u{200e}' | '\u{200f}' | '\u{061c}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+        match hidden {
+            true => shown.push_str(&format!("\\u{{{:04x}}}", u32::from(character))),
+            false => shown.push(character),
+        }
+    }
+    shown
+}
+
+// Ctrl alone, which the hand pointer shows and a click acts on.
+fn link_modifiers(state: gdk::ModifierType) -> bool {
+    state & SHORTCUT_MODS == gdk::ModifierType::CONTROL_MASK
+}
+
+// Ctrl and a primary click open the link under it, whatever the program does with the mouse.
+fn opens_link(view: &TerminalView, number: u32, state: gdk::ModifierType, x: f64, y: f64) -> Option<String> {
+    (number == 1 && link_modifiers(state))
+        .then(|| view.imp().link_at(x, y))
+        .flatten()
 }
 
 fn install_click(view: &TerminalView) {
@@ -307,6 +379,13 @@ fn install_click(view: &TerminalView) {
         view.grab_focus();
         let state = gesture.current_event_state();
         let number = gesture.current_button();
+        if let Some(uri) = opens_link(&view, number, state, x, y) {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            if presses == 1 && !crate::ui::web_link::open(&view, &uri) {
+                view.error_bell();
+            }
+            return;
+        }
         if program_takes_mouse(&view, state) {
             view.imp().held.set(button_of(number));
             send_mouse(&view, MouseAction::Press, button_of(number), x, y, state);
@@ -317,7 +396,7 @@ fn install_click(view: &TerminalView) {
             2 => view.imp().emit_app_key(AppKey::PastePrimary),
             3 => {
                 gesture.set_state(gtk::EventSequenceState::Claimed);
-                view.imp().emit_menu(x, y);
+                view.imp().emit_menu(x, y, view.imp().link_at(x, y));
             }
             _ => {}
         }
@@ -349,7 +428,9 @@ fn install_drag(view: &TerminalView) {
         let Some(view) = weak.upgrade() else {
             return;
         };
-        let anchor = (!program_takes_mouse(&view, gesture.current_event_state())).then(|| view.imp().cell_at(x, y));
+        let state = gesture.current_event_state();
+        let on_link = opens_link(&view, gesture.current_button(), state, x, y).is_some();
+        let anchor = (!on_link && !program_takes_mouse(&view, state)).then(|| view.imp().cell_at(x, y));
         view.imp().anchor.set(anchor);
     });
     let weak = view.downgrade();
@@ -395,14 +476,26 @@ fn install_motion(view: &TerminalView) {
         };
         view.imp().pointer.set(Some((x, y)));
         let state = controller.current_event_state();
+        view.imp().control.set(link_modifiers(state));
+        view.imp().track_pointer();
         if program_takes_mouse(&view, state) {
             send_mouse(&view, MouseAction::Motion, view.imp().held.get(), x, y, state);
+        }
+    });
+    // A view shown under a still pointer, as after a tab switch from the keyboard, gets an enter and no motion.
+    let weak = view.downgrade();
+    motion.connect_enter(move |controller, x, y| {
+        if let Some(view) = weak.upgrade() {
+            view.imp().pointer.set(Some((x, y)));
+            view.imp().control.set(link_modifiers(controller.current_event_state()));
+            view.imp().track_pointer();
         }
     });
     let weak = view.downgrade();
     motion.connect_leave(move |_| {
         if let Some(view) = weak.upgrade() {
             view.imp().pointer.set(None);
+            view.imp().track_pointer();
         }
     });
     view.add_controller(motion);
@@ -556,6 +649,19 @@ mod tests {
 
         assert_eq!(cells.len(), 5);
         assert_eq!(cells.iter().map(|(_, _, width)| *width).sum::<u16>(), 5);
+    }
+
+    #[test]
+    fn a_links_address_shows_its_hidden_characters() {
+        assert_eq!(shown_address("https://example.com/a"), "https://example.com/a");
+        assert_eq!(
+            shown_address("https://example.com/\u{202e}gpj.exe"),
+            "https://example.com/\\u{202e}gpj.exe"
+        );
+        assert_eq!(shown_address("a\nb"), "a\\u{000a}b");
+        let long = "x".repeat(SHOWN_ADDRESS_LIMIT + 10);
+        assert_eq!(shown_address(&long).chars().count(), SHOWN_ADDRESS_LIMIT + 1);
+        assert!(shown_address(&long).ends_with('…'));
     }
 
     #[test]

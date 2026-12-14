@@ -128,6 +128,8 @@ pub(crate) enum SessionWindowInput {
     // A terminal tab in the session in front: its shell, or its own client.
     NewTerminal(SessionKey),
     OpenCli(SessionKey),
+    // The connection tree's row: that session's client, by the name the item showed.
+    OpenCliIn(SessionKey, String),
     // The terminal module turned on or off in Preferences.
     TerminalEnabled(bool),
     /// Another session came to the front of the shell.

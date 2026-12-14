@@ -158,3 +158,318 @@ fn a_shut_tab_refuses_to_start() {
 
     assert_eq!(result.take(), Some(Err(SessionError::Closed)));
 }
+
+const LINKS: &str = "printf '\\033]8;;https://example.com/docs\\033\\\\docs\\033]8;;\\033\\\\ \
+                     \\033]8;;file:///etc/hosts\\033\\\\hosts\\033]8;;\\033\\\\ plain\\n'; sleep 30";
+
+#[gtk4::test]
+fn a_link_is_read_from_the_cells_drawn_under_the_point() {
+    let shown = shown();
+    started(&shown.tab, sh(LINKS));
+    wait_until(WAIT, || screen_text(&shown.tab).contains("plain")).expect("the links");
+    let view = shown.tab.view();
+
+    let (x, y) = view.cell_center(1, 0);
+    assert_eq!(view.link_at(x, y).as_deref(), Some("https://example.com/docs"));
+    let (x, y) = view.cell_center(6, 0);
+    assert_eq!(view.link_at(x, y).as_deref(), Some("file:///etc/hosts"));
+    let (x, y) = view.cell_center(12, 0);
+    assert_eq!(view.link_at(x, y), None, "plain text");
+    assert_eq!(view.link_at(1.0, 1.0), None, "the padding around the grid");
+    shown.tab.shutdown();
+}
+
+#[gtk4::test]
+fn the_menu_offers_a_link_it_was_opened_on() {
+    let shown = shown();
+    started(&shown.tab, sh(LINKS));
+    wait_until(WAIT, || screen_text(&shown.tab).contains("plain")).expect("the links");
+    let view = shown.tab.view();
+    let item = |items: &[(String, bool)], action: &str| {
+        items
+            .iter()
+            .find(|(found, _)| found == action)
+            .map(|(_, enabled)| *enabled)
+    };
+
+    let (x, y) = view.cell_center(1, 0);
+    let on_web = shown.tab.menu_at(x, y);
+    assert_eq!(
+        on_web.first().map(|(action, _)| action.as_str()),
+        Some("terminal.open-link")
+    );
+    assert_eq!(item(&on_web, "terminal.open-link"), Some(true));
+    assert_eq!(item(&on_web, "terminal.copy-link"), Some(true));
+
+    let (x, y) = view.cell_center(6, 0);
+    let on_file = shown.tab.menu_at(x, y);
+    assert_eq!(
+        item(&on_file, "terminal.open-link"),
+        Some(false),
+        "a file is only copied"
+    );
+    assert_eq!(item(&on_file, "terminal.copy-link"), Some(true));
+
+    let (x, y) = view.cell_center(12, 0);
+    let plain = shown.tab.menu_at(x, y);
+    assert_eq!(item(&plain, "terminal.open-link"), None);
+    assert_eq!(item(&plain, "terminal.copy"), Some(false));
+    shown.tab.shutdown();
+}
+
+#[gtk4::test]
+fn a_menu_from_the_keyboard_offers_the_link_under_the_cursor() {
+    let shown = shown();
+    started(
+        &shown.tab,
+        sh("printf '\\033]8;;https://example.com/a\\033\\\\aaaa\\033]8;;\\033\\\\\\nbbbb\\033[1;2H'; sleep 30"),
+    );
+    wait_until(WAIT, || screen_text(&shown.tab).contains("bbbb")).expect("the output");
+    let view = shown.tab.view();
+
+    wait_until(WAIT, || {
+        view.refresh_now();
+        view.link_at_cursor().is_some()
+    })
+    .expect("the cursor on the link");
+    assert_eq!(view.link_at_cursor().as_deref(), Some("https://example.com/a"));
+    shown.tab.shutdown();
+}
+
+#[gtk4::test]
+fn a_right_to_left_word_is_hit_where_it_is_drawn() {
+    let shown = shown();
+    started(
+        &shown.tab,
+        sh("printf 'ab \\327\\220\\327\\221\\327\\222 c\\n'; sleep 30"),
+    );
+    wait_until(WAIT, || screen_text(&shown.tab).contains("c")).expect("the row");
+    let view = shown.tab.view();
+    view.refresh_now();
+
+    // The first Hebrew letter, logical column 3, is drawn rightmost of its word.
+    let (first, _) = view.cell_center(3, 0);
+    let (last, _) = view.cell_center(5, 0);
+    let (before, _) = view.cell_center(2, 0);
+    assert!(first > last, "{first} {last}");
+    assert!(last > before);
+    let vtable = accessible_text::Calls::of(&view);
+    let (x, y) = view.cell_center(3, 0);
+    assert_eq!(vtable.offset(x, y), Some(3));
+    shown.tab.shutdown();
+}
+
+// Every GtkAccessibleText method as GTK calls it, through the interface's table, on a live terminal: the path a
+// screen reader's request takes past the AT-SPI bus, which CI's GTK test backend does not run (Linux ADR 0055).
+#[gtk4::test]
+fn every_accessible_text_method_answers_through_gtk() {
+    let shown = shown();
+    started(
+        &shown.tab,
+        sh("printf 'echo hello_world\\n\\346\\227\\245 b\\n'; sleep 30"),
+    );
+    // Each line can arrive in a read of its own, and the test reads both.
+    wait_until(WAIT, || screen_text(&shown.tab).contains("\u{65e5} b")).expect("the output");
+    let view = shown.tab.view();
+    let session = view.session().expect("a session");
+    assert_eq!(session.select_all(), Ok(true));
+    view.refresh_now();
+    let text = accessible_text::Calls::of(&view);
+
+    assert_eq!(text.contents(0, 4), "echo");
+    assert_eq!(text.contents(5, 1), "", "an end before the start");
+    assert_eq!(
+        text.contents_at(6, gtk::AccessibleTextGranularity::Word),
+        (5, 16, "hello_world".to_owned())
+    );
+    assert_eq!(
+        text.contents_at(0, gtk::AccessibleTextGranularity::Character),
+        (0, 1, "e".to_owned())
+    );
+    for granularity in [
+        gtk::AccessibleTextGranularity::Line,
+        gtk::AccessibleTextGranularity::Sentence,
+        gtk::AccessibleTextGranularity::Paragraph,
+    ] {
+        let (start, end, line) = text.contents_at(2, granularity);
+        assert_eq!((start, line.trim_end()), (0, "echo hello_world"), "{granularity:?}");
+        assert!(end > start);
+    }
+    let (_, _, wide) = text.contents_at(17, gtk::AccessibleTextGranularity::Character);
+    assert_eq!(wide, "\u{65e5}", "the wide character is one scalar");
+    assert!(text.caret() >= 17, "the caret is on the prompt after the output");
+    let selection = text.selection();
+    assert_eq!(selection.len(), 1);
+    assert_eq!(selection[0].0, 0);
+    let attributes = text.attributes(3);
+    assert!(
+        attributes.iter().any(|(name, _)| name == "family-name"),
+        "{attributes:?}"
+    );
+    let defaults = text.default_attributes();
+    assert!(defaults.iter().any(|(name, _)| name == "size"), "{defaults:?}");
+    let extents = text.extents(0, 4).expect("the extents of echo");
+    assert!(extents.width() > 0.0 && extents.height() > 0.0);
+    let (x, y) = view.cell_center(2, 0);
+    assert_eq!(text.offset(x, y), Some(2));
+    assert!(!text.set_caret(3), "only the program moves its cursor");
+    assert!(!text.set_selection(0, 2), "the selection is the terminal's own");
+    shown.tab.shutdown();
+}
+
+mod accessible_text {
+    use std::ffi::{CStr, c_char};
+
+    use gtk4 as gtk;
+    use gtk4::glib::translate::{FromGlibPtrFull, IntoGlib, ToGlibPtr, ToGlibPtrMut};
+    use gtk4::prelude::*;
+    use gtk4::{glib, graphene};
+
+    use crate::ui::terminal::view::TerminalView;
+
+    pub(super) struct Calls {
+        text: *mut gtk::ffi::GtkAccessibleText,
+        table: &'static gtk::ffi::GtkAccessibleTextInterface,
+        _view: TerminalView,
+    }
+
+    // A NULL-terminated list GTK hands over, freed after it is read.
+    fn strings(list: *mut *mut c_char) -> Vec<String> {
+        let mut found = Vec::new();
+        if list.is_null() {
+            return found;
+        }
+        // SAFETY: GTK gives a NULL-terminated array of NUL-terminated strings, which is freed here once.
+        unsafe {
+            let mut at = list;
+            while !(*at).is_null() {
+                found.push(CStr::from_ptr(*at).to_string_lossy().into_owned());
+                at = at.add(1);
+            }
+            glib::ffi::g_strfreev(list);
+        }
+        found
+    }
+
+    impl Calls {
+        pub(super) fn of(view: &TerminalView) -> Self {
+            let object: *mut glib::gobject_ffi::GObject = view.upcast_ref::<glib::Object>().as_ptr();
+            // SAFETY: the view implements GtkAccessibleText, so its class holds the interface for the program's life.
+            let table = unsafe {
+                let class = (*object.cast::<glib::gobject_ffi::GTypeInstance>()).g_class;
+                let found = glib::gobject_ffi::g_type_interface_peek(
+                    class.cast(),
+                    gtk::AccessibleText::static_type().into_glib(),
+                );
+                &*found.cast::<gtk::ffi::GtkAccessibleTextInterface>()
+            };
+            Self {
+                text: object.cast(),
+                table,
+                _view: view.clone(),
+            }
+        }
+
+        pub(super) fn contents(&self, start: u32, end: u32) -> String {
+            let call = self.table.get_contents.expect("get_contents");
+            // SAFETY: the view is alive for self's life, and GTK owns the returned bytes' only reference.
+            let bytes = unsafe { glib::Bytes::from_glib_full(call(self.text, start, end)) };
+            let text = bytes.as_ref();
+            assert_eq!(text.last(), Some(&0), "the contents end with a NUL");
+            String::from_utf8(text[..text.len() - 1].to_vec()).expect("UTF-8")
+        }
+
+        pub(super) fn contents_at(&self, at: u32, granularity: gtk::AccessibleTextGranularity) -> (u32, u32, String) {
+            let call = self.table.get_contents_at.expect("get_contents_at");
+            let (mut start, mut end) = (0, 0);
+            // SAFETY: as in contents, with out pointers to locals.
+            let bytes = unsafe {
+                glib::Bytes::from_glib_full(call(self.text, at, granularity.into_glib(), &mut start, &mut end))
+            };
+            let text = bytes.as_ref();
+            let text = String::from_utf8(text[..text.len().saturating_sub(1)].to_vec()).expect("UTF-8");
+            (start, end, text)
+        }
+
+        pub(super) fn caret(&self) -> u32 {
+            let call = self.table.get_caret_position.expect("get_caret_position");
+            // SAFETY: the view is alive.
+            unsafe { call(self.text) }
+        }
+
+        pub(super) fn selection(&self) -> Vec<(usize, usize)> {
+            let call = self.table.get_selection.expect("get_selection");
+            let mut count = 0;
+            let mut ranges = std::ptr::null_mut();
+            // SAFETY: out pointers to locals; GTK gives the ranges array to the caller to free.
+            unsafe {
+                if call(self.text, &mut count, &mut ranges) == glib::ffi::GFALSE {
+                    return Vec::new();
+                }
+                let found = (0..count)
+                    .map(|at| {
+                        let range = &*ranges.add(at);
+                        (range.start, range.length)
+                    })
+                    .collect();
+                glib::ffi::g_free(ranges.cast());
+                found
+            }
+        }
+
+        pub(super) fn attributes(&self, at: u32) -> Vec<(String, String)> {
+            let call = self.table.get_attributes.expect("get_attributes");
+            let mut count = 0;
+            let mut ranges = std::ptr::null_mut();
+            let mut names = std::ptr::null_mut();
+            let mut values = std::ptr::null_mut();
+            // SAFETY: out pointers to locals; each array is the caller's to free.
+            let answered = unsafe { call(self.text, at, &mut count, &mut ranges, &mut names, &mut values) };
+            // SAFETY: allocated by GLib, or null.
+            unsafe { glib::ffi::g_free(ranges.cast()) };
+            assert_ne!(answered, glib::ffi::GFALSE, "no attributes at {at}");
+            let names = strings(names);
+            assert_eq!(names.len(), count);
+            names.into_iter().zip(strings(values)).collect()
+        }
+
+        pub(super) fn default_attributes(&self) -> Vec<(String, String)> {
+            let call = self.table.get_default_attributes.expect("get_default_attributes");
+            let mut names = std::ptr::null_mut();
+            let mut values = std::ptr::null_mut();
+            // SAFETY: out pointers to locals.
+            unsafe { call(self.text, &mut names, &mut values) };
+            strings(names).into_iter().zip(strings(values)).collect()
+        }
+
+        pub(super) fn extents(&self, start: u32, end: u32) -> Option<graphene::Rect> {
+            let call = self.table.get_extents.expect("get_extents");
+            let mut rect = graphene::Rect::zero();
+            // SAFETY: the out rect is a local graphene_rect_t GTK writes through.
+            let found = unsafe { call(self.text, start, end, rect.to_glib_none_mut().0) };
+            (found != glib::ffi::GFALSE).then_some(rect)
+        }
+
+        pub(super) fn offset(&self, x: f64, y: f64) -> Option<u32> {
+            let call = self.table.get_offset.expect("get_offset");
+            let point = graphene::Point::new(x as f32, y as f32);
+            let mut offset = 0;
+            // SAFETY: the point and the out offset are locals.
+            let found = unsafe { call(self.text, point.to_glib_none().0, &mut offset) };
+            (found != glib::ffi::GFALSE).then_some(offset)
+        }
+
+        pub(super) fn set_caret(&self, at: u32) -> bool {
+            let call = self.table.set_caret_position.expect("set_caret_position");
+            // SAFETY: the view is alive.
+            unsafe { call(self.text, at) != glib::ffi::GFALSE }
+        }
+
+        pub(super) fn set_selection(&self, start: usize, length: usize) -> bool {
+            let call = self.table.set_selection.expect("set_selection");
+            let mut range = gtk::ffi::GtkAccessibleTextRange { start, length };
+            // SAFETY: one range, a local.
+            unsafe { call(self.text, 0, &mut range) != glib::ffi::GFALSE }
+        }
+    }
+}

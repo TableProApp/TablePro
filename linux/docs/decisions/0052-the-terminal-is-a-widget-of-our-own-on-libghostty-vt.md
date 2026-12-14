@@ -1,6 +1,6 @@
 # 0052: The terminal is a widget of our own on libghostty-vt
 
-- **Status**: Accepted; committed text, the single click and the sweep amended by 0054
+- **Status**: Accepted; committed text, the single click and the sweep amended by 0054; links, right-to-left rows, box glyphs and the shortcut row amended by 0055
 - **Date**: 2026-12-14
 
 ## Context

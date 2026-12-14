@@ -99,12 +99,6 @@
           </object>
         </child>
         <child>
-          <object class="AdwShortcutsItem" id="win-new-terminal">
-            <property name="title" translatable="yes">New Terminal Tab</property>
-            <property name="action-name">win.new-terminal</property>
-          </object>
-        </child>
-        <child>
           <object class="AdwShortcutsItem" id="win-close-current">
             <property name="title" translatable="yes">Close the Tab or the Empty Window</property>
             <property name="action-name">win.close-current</property>
