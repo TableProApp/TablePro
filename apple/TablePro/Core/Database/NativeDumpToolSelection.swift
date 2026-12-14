@@ -10,7 +10,16 @@ import Foundation
 /// `incompatible` is not `missing`: the tool is installed and cannot reach this server, so the
 /// message names the version to install rather than the package that provides the command.
 enum NativeDumpToolSelection: Equatable, Sendable {
-    case found(path: String)
+    // `versionText` is what the binary printed for `--version` when the pick read it.
+    case found(path: String, versionText: String?)
     case incompatible(String)
     case missing
 }
+
+// `archive` is the file a restore reads; a backup passes nil.
+typealias NativeDumpToolSelector = @Sendable (
+    _ binary: String,
+    _ serverVersion: String?,
+    _ archive: URL?,
+    _ installed: [NativeDumpToolCandidate]
+) -> NativeDumpToolSelection
