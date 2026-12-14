@@ -348,7 +348,8 @@ jobs:
   flatpak:
     name: Flatpak (${{ matrix.runner }})
     needs: sources
-    if: inputs.flatpak || github.event_name == 'schedule'
+    # A call with zig-packages builds only the .deb and .rpm; on a schedule the nightly's own call built the Flatpak.
+    if: (inputs.flatpak || github.event_name == 'schedule') && !inputs.zig-packages
     strategy:
       fail-fast: false
       matrix:

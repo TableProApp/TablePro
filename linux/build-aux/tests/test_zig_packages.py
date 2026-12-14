@@ -96,6 +96,16 @@ class ZigPackagesTest(unittest.TestCase):
                 with self.subTest(component=name):
                     self.assertEqual(component["source"], lock["ghostty-vt-deps"]["url"])
 
+    # The nightly calls linux-packages.yml twice on Sundays, and a second Flatpak upload would clash with the first.
+    def test_a_call_with_zig_packages_builds_no_flatpak(self):
+        path = ROOT.parent / ".github" / "workflows" / "linux-packages.yml"
+        if not path.exists():
+            self.skipTest("the workflow is outside this source tree")
+        workflow = path.read_text(encoding="utf-8")
+        flatpak = workflow.split("\n  flatpak:\n", 1)[1].split("\n  flatpak-test-repo:\n", 1)[0]
+        condition = re.search(r"(?m)^    if: (.+)$", flatpak).group(1)
+        self.assertIn("!inputs.zig-packages", condition)
+
     # smoke-test.sh tells a binary with the terminal by a text that only the terminal's own module compiles in.
     def test_the_smoke_tests_probe_is_text_only_the_terminal_builds_in(self):
         probe = re.search(r"grep -qF '([^']+)' /usr/bin/tablepro", SMOKE_TEST.read_text(encoding="utf-8")).group(1)
