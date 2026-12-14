@@ -2,6 +2,9 @@
 // method, and the AT-SPI text a screen reader reads.
 
 mod a11y;
+mod bidi;
+mod box_table;
+mod builtin;
 mod imp;
 mod input;
 mod keys;
@@ -71,12 +74,18 @@ impl TerminalView {
         self.imp().handlers.borrow_mut().event.push(Rc::new(handler));
     }
 
-    pub(crate) fn connect_context_menu(&self, handler: impl Fn(&Self, f64, f64) + 'static) {
+    pub(crate) fn connect_context_menu(&self, handler: impl Fn(&Self, f64, f64, Option<String>) + 'static) {
         self.imp().handlers.borrow_mut().menu.push(Rc::new(handler));
     }
 
     pub(crate) fn connect_app_key(&self, handler: impl Fn(&Self, AppKey) + 'static) {
         self.imp().handlers.borrow_mut().app_key.push(Rc::new(handler));
+    }
+
+    // The OSC 8 link drawn at a point of the view.
+    #[cfg(test)]
+    pub(crate) fn link_at(&self, x: f64, y: f64) -> Option<String> {
+        self.imp().link_at(x, y)
     }
 
     pub(crate) fn copy_selection(&self) -> bool {
@@ -104,6 +113,22 @@ impl TerminalView {
     #[cfg(test)]
     pub(crate) fn refresh_now(&self) {
         self.imp().refresh();
+    }
+
+    // What a menu opened from the keyboard acts on.
+    #[cfg(test)]
+    pub(crate) fn link_at_cursor(&self) -> Option<String> {
+        input::cursor_link(self)
+    }
+
+    // The middle of the cell where logical column x of row y is drawn.
+    #[cfg(test)]
+    pub(crate) fn cell_center(&self, x: u16, y: u32) -> (f64, f64) {
+        let rect = self.imp().cell_rect(tablepro_terminal::CellPoint { x, y }, 1);
+        (
+            f64::from(rect.x() + rect.width() / 2.0),
+            f64::from(rect.y() + rect.height() / 2.0),
+        )
     }
 }
 

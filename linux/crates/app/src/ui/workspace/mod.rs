@@ -1093,6 +1093,25 @@ impl Workspace {
         self.imp().factory.borrow().clone()
     }
 
+    // The client the tree's Open in item names, while the terminal module is on and the session may open one.
+    #[cfg(feature = "terminal")]
+    pub(super) fn client_to_open(&self) -> Option<&'static str> {
+        self.read(|model| {
+            let session = model.context.active.get()?;
+            model
+                .settings
+                .terminal_enabled()
+                .then(|| crate::services::terminal::openable_client(&session))
+                .flatten()
+        })
+        .flatten()
+    }
+
+    #[cfg(not(feature = "terminal"))]
+    pub(super) fn client_to_open(&self) -> Option<&'static str> {
+        None
+    }
+
     /// The session's list of tables, which the connection tree shows
     /// under the session's connection.
     pub(super) fn sidebar_view(&self) -> Option<sidebar::SidebarView> {

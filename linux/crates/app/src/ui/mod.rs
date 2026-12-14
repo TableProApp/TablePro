@@ -64,6 +64,7 @@ mod tags;
 pub(crate) mod terminal;
 pub(crate) mod text_view_teardown;
 mod unsaved_secret_toast;
+pub(crate) mod web_link;
 mod welcome_view;
 mod window_geometry;
 mod workspace;

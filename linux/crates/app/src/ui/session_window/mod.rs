@@ -544,8 +544,9 @@ impl SessionWindow {
             SessionWindowInput::ShowSession(key) => self.show_session(&key),
             SessionWindowInput::NewQueryIn(key) => self.deliver_to(&key, WorkspaceInput::NewEditorTab),
             SessionWindowInput::RefreshIn(key) => self.deliver_to(&key, WorkspaceInput::RefreshCatalog),
-            SessionWindowInput::NewTerminal(key) => self.open_terminal(&key, false),
-            SessionWindowInput::OpenCli(key) => self.open_terminal(&key, true),
+            SessionWindowInput::NewTerminal(key) => self.open_terminal(&key, None),
+            SessionWindowInput::OpenCli(key) => self.open_terminal(&key, Some(None)),
+            SessionWindowInput::OpenCliIn(key, client) => self.open_terminal(&key, Some(Some(client))),
             SessionWindowInput::TerminalEnabled(on) => self.on_terminal_enabled(on),
             SessionWindowInput::FrontChanged => self.sync_actions(),
             SessionWindowInput::ReturnTab(page) => {
@@ -944,19 +945,20 @@ impl SessionWindow {
     #[cfg(not(feature = "terminal"))]
     fn on_terminal_enabled(&self, _on: bool) {}
 
-    // A session closed since its action ran has no workspace left, and the request goes with it.
+    // `client` is none for the shell, else the client by name or, with none named, the first one found. A session
+    // closed since its action ran has no workspace left, and the request goes with it.
     #[cfg(feature = "terminal")]
-    fn open_terminal(&self, key: &SessionKey, client: bool) {
+    fn open_terminal(&self, key: &SessionKey, client: Option<Option<String>>) {
         use crate::ui::workspace::{TerminalInput, TerminalOpen};
         let open = match client {
-            true => TerminalOpen::Client { name: None },
-            false => TerminalOpen::Shell,
+            Some(name) => TerminalOpen::Client { name },
+            None => TerminalOpen::Shell,
         };
         self.deliver_to(key, WorkspaceInput::Terminal(TerminalInput::Open(open)));
     }
 
     #[cfg(not(feature = "terminal"))]
-    fn open_terminal(&self, _key: &SessionKey, _client: bool) {}
+    fn open_terminal(&self, _key: &SessionKey, _client: Option<Option<String>>) {}
 
     fn deliver_to(&self, key: &SessionKey, message: WorkspaceInput) {
         if let Some(input) = self.session_workspace(key).and_then(|workspace| workspace.sender()) {

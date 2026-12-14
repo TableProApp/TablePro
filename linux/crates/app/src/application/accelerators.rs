@@ -5,7 +5,7 @@ use gtk4::prelude::*;
 use super::{Accelerator, AcceleratorScope, ShortcutListing, ShortcutOwner, ShortcutSection};
 
 use AcceleratorScope::{Application, Component, Local, Stock};
-use ShortcutListing::{Listed, Unlisted};
+use ShortcutListing::{Listed, Unlisted, WhileTerminalOn};
 use ShortcutOwner::{
     AssistantComposer, BrowseTab, CellEditor, ConnectionTree, DiagramCanvas, DiagramTab, EditorResults, FilterStrip,
     Grid, GridCell, HistoryRow, InlineSuggestion, PickerPage, PickerRow, QuickOpen, SqlEditor, SqlEditorCursors,
@@ -25,6 +25,15 @@ const fn application(action: &'static str, triggers: &'static [&'static str], se
         triggers,
         scope: Application,
         listing: Listed(section),
+    }
+}
+
+const fn terminal(action: &'static str, triggers: &'static [&'static str], section: ShortcutSection) -> Accelerator {
+    Accelerator {
+        action,
+        triggers,
+        scope: Application,
+        listing: WhileTerminalOn(section),
     }
 }
 
@@ -100,7 +109,7 @@ pub const ACCELERATORS: &[Accelerator] = &[
     application("app.shortcuts", &["<Primary>question"], General),
     stock("dialog.close", &["Escape"], Listed(General)),
     application("win.new-editor-tab", &["<Primary>t"], Tabs),
-    application("win.new-terminal", &["<Primary>grave"], Tabs),
+    terminal("win.new-terminal", &["<Primary>grave"], Tabs),
     application("win.close-current", &["<Primary>w"], Tabs),
     application("win.reopen-closed-tab", &["<Primary><Shift>t"], Tabs),
     // Ctrl+Tab stays the tab view's next tab, as across GNOME.

@@ -13,6 +13,7 @@ use tablepro_terminal::{
 };
 
 use super::a11y::A11yState;
+use super::bidi::{self, VisualOrder};
 use super::input;
 use super::keys::RightSide;
 use super::render::{self, CellMetrics, GlyphCache, Painter};
@@ -26,7 +27,8 @@ const SEARCH_MATCH: gdk::RGBA = gdk::RGBA::new(0.96, 0.83, 0.18, 0.45);
 const SEARCH_CURRENT: gdk::RGBA = gdk::RGBA::new(1.0, 0.47, 0.0, 0.6);
 
 type EventHandler = Rc<dyn Fn(&Wrapper, &SessionEvent)>;
-type MenuHandler = Rc<dyn Fn(&Wrapper, f64, f64)>;
+// The point the menu points at, and the link it was opened on.
+type MenuHandler = Rc<dyn Fn(&Wrapper, f64, f64, Option<String>)>;
 type AppKeyHandler = Rc<dyn Fn(&Wrapper, AppKey)>;
 
 #[derive(Default)]
@@ -42,15 +44,37 @@ pub(super) struct CursorScene {
     pub(super) text: Option<gsk::RenderNode>,
 }
 
+type RowOrder = Option<Rc<VisualOrder>>;
+// A row drawn once, kept by (screen, row id) until the frame marks it dirty.
+type CachedRow = (gsk::RenderNode, RowOrder);
+
 #[derive(Default)]
 pub(super) struct Scene {
     pub(super) background: u32,
     pub(super) foreground: u32,
     pub(super) cols: u16,
     pub(super) lines: Vec<Option<gsk::RenderNode>>,
+    // Each row's visual order, none for a row drawn in logical order.
+    pub(super) orders: Vec<RowOrder>,
     pub(super) overlays: Vec<(graphene::Rect, gdk::RGBA)>,
     pub(super) cursor: Option<CursorScene>,
+    // Where the cursor is drawn, its visual column.
     pub(super) cursor_cell: Option<(u16, u16)>,
+}
+
+impl Scene {
+    fn order(&self, y: u32) -> Option<&VisualOrder> {
+        let y = usize::try_from(y).ok()?;
+        self.orders.get(y).and_then(Option::as_deref)
+    }
+}
+
+// The link the pointer is over: its id in the frame shown, its address, and the underline drawn under its cells.
+#[derive(Default)]
+pub(super) struct Hover {
+    pub(super) id: u32,
+    pub(super) uri: Option<String>,
+    pub(super) underline: Vec<graphene::Rect>,
 }
 
 pub(super) struct Preedit {
@@ -79,7 +103,7 @@ pub struct TerminalView {
     measured_scale: Cell<f64>,
     pub(super) grid: Cell<(u16, u16)>,
     pub(super) scene: RefCell<Scene>,
-    rows: RefCell<HashMap<(u32, [u64; 2]), gsk::RenderNode>>,
+    rows: RefCell<HashMap<(u32, [u64; 2]), CachedRow>>,
     glyphs: RefCell<GlyphCache>,
     refresh_wanted: Cell<bool>,
     ticking: Cell<bool>,
@@ -90,6 +114,8 @@ pub struct TerminalView {
     pub(super) anchor: Cell<Option<CellPoint>>,
     pub(super) held: Cell<Option<MouseButton>>,
     pub(super) pointer: Cell<Option<(f64, f64)>>,
+    pub(super) control: Cell<bool>,
+    pub(super) hover: RefCell<Hover>,
     pub(super) handlers: RefCell<Handlers>,
     pub(super) a11y: A11yState,
     syncing: Cell<bool>,
@@ -125,6 +151,8 @@ impl Default for TerminalView {
             anchor: Cell::default(),
             held: Cell::default(),
             pointer: Cell::default(),
+            control: Cell::default(),
+            hover: RefCell::default(),
             handlers: RefCell::default(),
             a11y: A11yState::default(),
             syncing: Cell::default(),
@@ -279,6 +307,10 @@ impl TerminalView {
         }
         for (rect, color) in &scene.overlays {
             snapshot.append_color(color, rect);
+        }
+        let underline = render::rgba(scene.foreground | 0xff);
+        for rect in &self.hover.borrow().underline {
+            snapshot.append_color(&underline, rect);
         }
         if let Some(preedit) = self.preedit.borrow().as_ref() {
             if let Some((x, y)) = scene.cursor_cell {
@@ -484,6 +516,8 @@ impl TerminalView {
             im.set_cursor_location(&rect);
         }
         self.a11y.update(&view, model);
+        // Link ids are the frame's own, so the link under the pointer is read again from the new frame.
+        self.follow_pointer(true);
         view.queue_draw();
     }
 
@@ -492,58 +526,33 @@ impl TerminalView {
         let mut cache = self.rows.borrow_mut();
         let mut kept = HashMap::with_capacity(frame.row_data().len());
         let mut lines = Vec::with_capacity(usize::from(frame.rows));
+        let mut orders = Vec::with_capacity(usize::from(frame.rows));
         for (y, row) in frame.row_data().iter().enumerate() {
             let key = (frame.screen, row.id);
+            let y = u16::try_from(y).unwrap_or(u16::MAX);
             let reused = (!frame.full_redraw && !row.dirty())
                 .then(|| cache.get(&key).cloned())
                 .flatten();
-            let node = reused.or_else(|| painter.row(frame, u16::try_from(y).unwrap_or(u16::MAX)));
+            let (node, order) = match reused {
+                Some((node, order)) => (Some(node), order),
+                None => {
+                    let order = bidi::visual_order(painter.context, frame, y).map(Rc::new);
+                    (painter.row(frame, y, order.as_deref()), order)
+                }
+            };
             if let Some(node) = &node {
-                kept.insert(key, node.clone());
+                kept.insert(key, (node.clone(), order.clone()));
             }
             lines.push(node);
+            orders.push(order);
         }
         *cache = kept;
         drop(cache);
-        let mut overlays = Vec::new();
-        for (y, row) in frame.row_data().iter().enumerate() {
-            let top = metrics.y(u32::try_from(y).unwrap_or(u32::MAX));
-            if let Some((start, end)) = row.selection() {
-                let start = f64::from(start);
-                let end = f64::from(end.max(1));
-                overlays.push((
-                    render::rect(
-                        start * metrics.width,
-                        top,
-                        (end - start) * metrics.width,
-                        metrics.height,
-                    ),
-                    SELECTION,
-                ));
-            }
-            let cells = frame.row_cells(u16::try_from(y).unwrap_or(u16::MAX));
-            for (x, cell) in cells.iter().enumerate() {
-                let color = if cell.flags & FrameCell::SEARCH_CURRENT != 0 {
-                    SEARCH_CURRENT
-                } else if cell.flags & FrameCell::SEARCH_MATCH != 0 {
-                    SEARCH_MATCH
-                } else {
-                    continue;
-                };
-                let x = u16::try_from(x).unwrap_or(u16::MAX);
-                overlays.push((
-                    render::rect(
-                        metrics.x(x),
-                        top,
-                        metrics.width * f64::from(cell.width.max(1)),
-                        metrics.height,
-                    ),
-                    color,
-                ));
-            }
-        }
+        let overlays = overlays(frame, &orders, metrics);
         let cursor = frame.cursor;
-        let cursor_cell = cursor.in_viewport.then_some((cursor.x, cursor.y));
+        let cursor_order = orders.get(usize::from(cursor.y)).and_then(Option::as_deref);
+        let cursor_x = bidi::visual(cursor_order, cursor.x);
+        let cursor_cell = cursor.in_viewport.then_some((cursor_x, cursor.y));
         let scene_cursor = (cursor.visible && cursor.in_viewport).then(|| {
             let index = usize::from(cursor.y) * usize::from(frame.cols) + usize::from(cursor.x);
             let cell = frame.cells().get(index).copied().unwrap_or_default();
@@ -558,13 +567,13 @@ impl TerminalView {
                     cursor.style,
                     focused,
                     metrics,
-                    cursor.x,
+                    cursor_x,
                     u32::from(cursor.y),
                     u16::from(cell.width.max(1)),
                 ),
                 color: render::rgba(color | 0xff),
                 text: block
-                    .then(|| painter.cell(frame, cursor.x, cursor.y, cell.bg | 0xff))
+                    .then(|| painter.cell(frame, cursor.x, cursor.y, cell.bg | 0xff, cursor_order))
                     .flatten()
                     .and_then(|node| {
                         let placed = gtk::Snapshot::new();
@@ -579,6 +588,7 @@ impl TerminalView {
             foreground: frame.foreground,
             cols: frame.cols,
             lines,
+            orders,
             overlays,
             cursor: scene_cursor,
             cursor_cell,
@@ -701,23 +711,28 @@ impl TerminalView {
         self.schedule_refresh();
     }
 
+    // Built from the grid itself, so the mouse encoder counts the view's columns and rows: the view's own size
+    // rounded to device pixels at a fractional scale can hold one cell fewer.
     pub(super) fn surface(&self) -> SurfaceSize {
-        let view = self.obj();
         let scale = self.scale();
         let (cell_width_px, cell_height_px) = self.metrics.get().device_px(scale);
-        let px = |logical: i32| (f64::from(logical) * scale).round().max(0.0) as u32;
+        let (cols, rows) = self.grid.get();
+        let padding = (PADDING * scale).round().max(0.0) as u32;
         SurfaceSize {
-            width_px: px(view.width()),
-            height_px: px(view.height()),
+            width_px: padding * 2 + cell_width_px.saturating_mul(u32::from(cols)),
+            height_px: padding * 2 + cell_height_px.saturating_mul(u32::from(rows)),
             cell_width_px,
             cell_height_px,
-            padding_top_px: px(PADDING as i32),
-            padding_bottom_px: px(PADDING as i32),
-            padding_left_px: px(PADDING as i32),
-            padding_right_px: px(PADDING as i32),
+            padding_top_px: padding,
+            padding_bottom_px: padding,
+            padding_left_px: padding,
+            padding_right_px: padding,
         }
     }
 
+    // In the encoder's device pixels: from the padding `surface` gives it, at the distance the point is from the
+    // grid as drawn, so it finds the cell the view shows. The program reads logical columns, so a point over a
+    // reordered row moves to its logical cell.
     pub(super) fn mouse_event(
         &self,
         action: MouseAction,
@@ -727,17 +742,30 @@ impl TerminalView {
         state: gdk::ModifierType,
     ) -> MouseEvent {
         let scale = self.scale();
+        let padding = (PADDING * scale).round();
+        let px = |logical: f64| (padding + (logical - PADDING) * scale).max(0.0) as f32;
         MouseEvent {
             action,
             button,
             mods: super::keys::mods_of(state, self.right.get()),
-            x_px: (x * scale) as f32,
-            y_px: (y * scale) as f32,
+            x_px: px(self.logical_x(x, y)),
+            y_px: px(y),
         }
     }
 
-    // The cell under a point in the view, clamped to the grid.
-    pub(super) fn cell_at(&self, x: f64, y: f64) -> CellPoint {
+    fn logical_x(&self, x: f64, y: f64) -> f64 {
+        let drawn = self.drawn_cell_at(x, y);
+        let scene = self.scene.borrow();
+        let Some(order) = scene.order(drawn.y) else {
+            return x;
+        };
+        let width = self.metrics.get().width;
+        let within = (x - PADDING - f64::from(drawn.x) * width).clamp(0.0, width);
+        PADDING + f64::from(order.logical_of(drawn.x)) * width + within
+    }
+
+    // The column drawn under a point, clamped to the grid.
+    fn drawn_cell_at(&self, x: f64, y: f64) -> CellPoint {
         let metrics = self.metrics.get();
         let (cols, rows) = self.grid.get();
         let (x, y) = (x - PADDING, y - PADDING);
@@ -753,14 +781,136 @@ impl TerminalView {
         }
     }
 
+    // The cell under a point in the view, clamped to the grid, in the logical column the program and the text see.
+    pub(super) fn cell_at(&self, x: f64, y: f64) -> CellPoint {
+        let drawn = self.drawn_cell_at(x, y);
+        CellPoint {
+            x: bidi::logical(self.scene.borrow().order(drawn.y), drawn.x),
+            y: drawn.y,
+        }
+    }
+
+    // Where `width` logical cells from `at` are drawn; on a reordered row, the box around each one's column.
     pub(super) fn cell_rect(&self, at: CellPoint, width: u16) -> graphene::Rect {
         let metrics = self.metrics.get();
-        render::rect(
-            metrics.x(at.x) + PADDING,
-            metrics.y(at.y) + PADDING,
-            metrics.width * f64::from(width.max(1)),
-            metrics.height,
-        )
+        let scene = self.scene.borrow();
+        let end = at.x.saturating_add(width.max(1));
+        let mut union: Option<graphene::Rect> = None;
+        for (from, to) in visual_spans(scene.order(at.y), at.x, end) {
+            let rect = render::rect(
+                metrics.x(from) + PADDING,
+                metrics.y(at.y) + PADDING,
+                metrics.width * f64::from(to - from),
+                metrics.height,
+            );
+            union = Some(union.map_or(rect, |so_far| so_far.union(&rect)));
+        }
+        union.unwrap_or_else(|| {
+            render::rect(
+                metrics.x(at.x) + PADDING,
+                metrics.y(at.y) + PADDING,
+                0.0,
+                metrics.height,
+            )
+        })
+    }
+
+    // The OSC 8 link under a point, from the frame the view shows; none in the padding around the grid.
+    pub(super) fn link_at(&self, x: f64, y: f64) -> Option<String> {
+        let id = self.link_id_at(x, y);
+        if id == 0 {
+            return None;
+        }
+        let source = self.source.borrow();
+        source.as_ref()?.last_frame()?.link_uri(id).map(str::to_owned)
+    }
+
+    fn link_id_at(&self, x: f64, y: f64) -> u32 {
+        let metrics = self.metrics.get();
+        let (cols, rows) = self.grid.get();
+        let inside = x >= PADDING
+            && y >= PADDING
+            && x < PADDING + metrics.width * f64::from(cols)
+            && y < PADDING + metrics.height * f64::from(rows);
+        if !inside {
+            return 0;
+        }
+        let cell = self.cell_at(x, y);
+        let Ok(row) = u16::try_from(cell.y) else {
+            return 0;
+        };
+        let source = self.source.borrow();
+        source
+            .as_ref()
+            .and_then(SessionView::last_frame)
+            .filter(|frame| frame.link_count() > 0)
+            .map_or(0, |frame| frame.link_at(cell.x, row))
+    }
+
+    pub(super) fn track_pointer(&self) {
+        self.follow_pointer(false);
+    }
+
+    // The link under the pointer is underlined, and with Ctrl held the pointer says a click opens it. A new frame
+    // reads it again, and a tooltip that showed another address is asked for again.
+    fn follow_pointer(&self, new_frame: bool) {
+        let view = self.obj();
+        let id = self.pointer.get().map_or(0, |(x, y)| self.link_id_at(x, y));
+        let cursor = match id != 0 && self.control.get() {
+            true => "pointer",
+            false => "text",
+        };
+        if view.cursor().and_then(|shown| shown.name()).as_deref() != Some(cursor) {
+            view.set_cursor_from_name(Some(cursor));
+        }
+        if !new_frame && self.hover.borrow().id == id {
+            return;
+        }
+        let uri = match id {
+            0 => None,
+            id => self
+                .source
+                .borrow()
+                .as_ref()
+                .and_then(SessionView::last_frame)
+                .and_then(|frame| frame.link_uri(id).map(str::to_owned)),
+        };
+        let underline = match id {
+            0 => Vec::new(),
+            id => self.link_underline(id),
+        };
+        let previous = self.hover.replace(Hover { id, uri, underline });
+        if previous.uri != self.hover.borrow().uri {
+            view.trigger_tooltip_query();
+        }
+        view.queue_draw();
+    }
+
+    fn link_underline(&self, id: u32) -> Vec<graphene::Rect> {
+        let metrics = self.metrics.get();
+        let source = self.source.borrow();
+        let Some(frame) = source.as_ref().and_then(SessionView::last_frame) else {
+            return Vec::new();
+        };
+        let scene = self.scene.borrow();
+        let mut rects = Vec::new();
+        for y in 0..frame.rows {
+            let order = scene.order(u32::from(y));
+            let mut columns: Vec<u16> = (0..frame.cols)
+                .filter(|x| frame.link_at(*x, y) == id)
+                .map(|x| bidi::visual(order, x))
+                .collect();
+            columns.sort_unstable();
+            for (from, to) in merge(&columns) {
+                rects.push(render::rect(
+                    metrics.x(from),
+                    metrics.y(u32::from(y)) + metrics.underline_offset,
+                    metrics.width * f64::from(to - from),
+                    metrics.line,
+                ));
+            }
+        }
+        rects
     }
 
     pub(super) fn emit_app_key(&self, key: AppKey) {
@@ -771,11 +921,11 @@ impl TerminalView {
         }
     }
 
-    pub(super) fn emit_menu(&self, x: f64, y: f64) {
+    pub(super) fn emit_menu(&self, x: f64, y: f64, link: Option<String>) {
         let view = self.obj();
         let handlers: Vec<_> = self.handlers.borrow().menu.clone();
         for handler in handlers {
-            handler(&view, x, y);
+            handler(&view, x, y, link.clone());
         }
     }
 
@@ -798,6 +948,73 @@ impl TerminalView {
             let _ = session.scroll(ScrollTarget::Bottom);
         }
     }
+}
+
+// Selection and search matches over the rows, at the columns each row's cells are drawn in.
+fn overlays(frame: &Frame, orders: &[RowOrder], metrics: CellMetrics) -> Vec<(graphene::Rect, gdk::RGBA)> {
+    let mut overlays = Vec::new();
+    for (y, row) in frame.row_data().iter().enumerate() {
+        let top = metrics.y(u32::try_from(y).unwrap_or(u32::MAX));
+        let order = orders.get(y).and_then(Option::as_deref);
+        if let Some((start, end)) = row.selection() {
+            let start = u16::try_from(start).unwrap_or(u16::MAX);
+            let end = u16::try_from(end.max(1)).unwrap_or(u16::MAX).min(frame.cols.max(1));
+            for (from, to) in visual_spans(order, start, end) {
+                overlays.push((
+                    render::rect(
+                        metrics.x(from),
+                        top,
+                        metrics.width * f64::from(to - from),
+                        metrics.height,
+                    ),
+                    SELECTION,
+                ));
+            }
+        }
+        let cells = frame.row_cells(u16::try_from(y).unwrap_or(u16::MAX));
+        for (x, cell) in cells.iter().enumerate() {
+            let color = if cell.flags & FrameCell::SEARCH_CURRENT != 0 {
+                SEARCH_CURRENT
+            } else if cell.flags & FrameCell::SEARCH_MATCH != 0 {
+                SEARCH_MATCH
+            } else {
+                continue;
+            };
+            let x = u16::try_from(x).unwrap_or(u16::MAX);
+            overlays.push((
+                render::rect(
+                    metrics.x(bidi::visual(order, x)),
+                    top,
+                    metrics.width * f64::from(cell.width.max(1)),
+                    metrics.height,
+                ),
+                color,
+            ));
+        }
+    }
+    overlays
+}
+
+// The drawn columns of logical cells [start, end) of a row, as runs of neighbours.
+fn visual_spans(order: Option<&VisualOrder>, start: u16, end: u16) -> Vec<(u16, u16)> {
+    let Some(order) = order else {
+        return (start < end).then_some((start, end)).into_iter().collect();
+    };
+    let mut columns: Vec<u16> = (start..end).map(|logical| order.visual_of(logical)).collect();
+    columns.sort_unstable();
+    merge(&columns)
+}
+
+// Sorted columns as [from, to) runs of neighbours.
+fn merge(columns: &[u16]) -> Vec<(u16, u16)> {
+    let mut spans: Vec<(u16, u16)> = Vec::new();
+    for column in columns {
+        match spans.last_mut() {
+            Some((_, to)) if *to == *column => *to += 1,
+            _ => spans.push((*column, column.saturating_add(1))),
+        }
+    }
+    spans
 }
 
 // Closing waits on threads and a grace; none of it belongs on the GTK thread.

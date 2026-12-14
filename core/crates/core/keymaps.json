@@ -95,7 +95,8 @@
         { "action": "toggleHistory", "key": "ctrl+alt+e", "mac": "alt+cmd+e" },
         { "action": "showSettings", "key": "ctrl+alt+s", "mac": "cmd+," },
         { "action": "cancelQuery", "key": "ctrl+f2", "mac": "cmd+f2" },
-        { "action": "commitTransaction", "key": "ctrl+shift+alt+enter", "mac": "shift+alt+cmd+enter" }
+        { "action": "commitTransaction", "key": "ctrl+shift+alt+enter", "mac": "shift+alt+cmd+enter" },
+        { "action": "newTerminalTab", "key": "alt+f12" }
       ]
     },
     {

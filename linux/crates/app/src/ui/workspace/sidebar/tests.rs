@@ -358,7 +358,8 @@ impl Shown {
 
     fn open(&self, saved: &SavedConnection, view: &SidebarView) -> SessionKey {
         let key = SessionKey::Saved(saved.id);
-        self.tree.add_session(&key, &saved.name, view);
+        self.tree
+            .add_session(&key, &saved.name, view, std::rc::Rc::new(|| None));
         key
     }
 
@@ -1591,6 +1592,59 @@ fn an_open_connection_offers_to_disconnect_from_its_row() {
 }
 
 #[gtk4::test]
+fn each_open_row_offers_its_own_sessions_client() {
+    let alpha = connection("Alpha", None);
+    let beta = connection("Beta", None);
+    let shown = Shown::new(&[alpha.clone(), beta.clone()]);
+    let (alpha_view, _) = session(&[object("public", "orders")], every_affordance());
+    let (beta_view, _) = session(&[object("public", "items")], every_affordance());
+    let alpha_key = SessionKey::Saved(alpha.id);
+    let beta_key = SessionKey::Saved(beta.id);
+    let offered = std::rc::Rc::new(std::cell::Cell::new(Some("psql")));
+    let reading = offered.clone();
+    shown.tree.add_session(
+        &alpha_key,
+        &alpha.name,
+        &alpha_view,
+        std::rc::Rc::new(move || reading.get()),
+    );
+    shown
+        .tree
+        .add_session(&beta_key, &beta.name, &beta_view, std::rc::Rc::new(|| Some("sqlite3")));
+    let open_in = |name: &str| {
+        shown.menu(name);
+        let popover = shown.popover();
+        let model = popover.menu_model().expect("a menu model");
+        popover.popdown();
+        let found: Vec<(String, Option<(SessionKey, String)>)> = menu_labels(&model)
+            .into_iter()
+            .filter(|label| label.starts_with("Open _in"))
+            .zip(
+                menu_items(&model)
+                    .into_iter()
+                    .filter(|(action, _)| action == "win.open-cli-in")
+                    .map(|(_, target)| {
+                        target.and_then(|target| crate::ui::session_target::client_from_variant(&target))
+                    }),
+            )
+            .collect();
+        found
+    };
+
+    assert_eq!(
+        open_in("Alpha"),
+        [("Open _in psql".to_owned(), Some((alpha_key, "psql".to_owned())))]
+    );
+    assert_eq!(
+        open_in("Beta"),
+        [("Open _in sqlite3".to_owned(), Some((beta_key, "sqlite3".to_owned())))]
+    );
+    // Read when the menu opens, so a Safe Mode change since hides it.
+    offered.set(None);
+    assert!(open_in("Alpha").is_empty());
+}
+
+#[gtk4::test]
 fn a_connect_shows_a_spinner_and_offers_to_stop() {
     let alpha = connection("Alpha", None);
     let shown = Shown::new(std::slice::from_ref(&alpha));
@@ -1733,7 +1787,9 @@ fn a_file_no_saved_connection_names_has_a_row_of_its_own() {
     let key = SessionKey::File("file:///home/me/sales.db".to_owned());
     let (view, _) = session_of(&[object("main", "orders")], &["main"], every_affordance());
 
-    shown.tree.add_session(&key, "sales.db", &view);
+    shown
+        .tree
+        .add_session(&key, "sales.db", &view, std::rc::Rc::new(|| None));
 
     assert_eq!(
         shown.rows(),
@@ -2782,7 +2838,9 @@ fn a_connections_row_makes_and_drops_databases_and_a_databases_row_drops_its_own
         id: alpha.id,
         database: "shop".to_owned(),
     };
-    shown.tree.add_session(&sibling, "Alpha · shop", &beside);
+    shown
+        .tree
+        .add_session(&sibling, "Alpha · shop", &beside, std::rc::Rc::new(|| None));
     let popover = shown.popover();
     let offered = |name: &str| {
         shown.menu(name);

@@ -23,7 +23,21 @@ pub(crate) fn to_variant(key: &SessionKey) -> glib::Variant {
 
 /// `None` for a target no session key spells.
 pub(crate) fn from_variant(value: &glib::Variant) -> Option<SessionKey> {
-    let text = value.str()?;
+    parse(value.str()?)
+}
+
+// A session and the client a menu item named, which the item opens and no other.
+pub(crate) fn with_client(key: &SessionKey, client: &str) -> glib::Variant {
+    let key = to_variant(key).str().unwrap_or_default().to_owned();
+    (key, client.to_owned()).to_variant()
+}
+
+pub(crate) fn client_from_variant(value: &glib::Variant) -> Option<(SessionKey, String)> {
+    let (key, client) = value.get::<(String, String)>()?;
+    Some((parse(&key)?, client))
+}
+
+fn parse(text: &str) -> Option<SessionKey> {
     if let Some(id) = text.strip_prefix(SAVED) {
         return Uuid::parse_str(id).ok().map(SessionKey::Saved);
     }
@@ -56,7 +70,11 @@ mod tests {
         ];
 
         for key in keys {
-            assert_eq!(from_variant(&to_variant(&key)), Some(key));
+            assert_eq!(from_variant(&to_variant(&key)), Some(key.clone()));
+            assert_eq!(
+                client_from_variant(&with_client(&key, "psql")),
+                Some((key, "psql".to_owned()))
+            );
         }
     }
 

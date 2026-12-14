@@ -148,7 +148,11 @@ fn present_shortcuts(app: &TableProApplication) {
         tracing::error!("the keyboard shortcuts dialog is not in the resources");
         return;
     };
-    super::keymap::fill_shortcuts_dialog(&builder);
+    let terminal_on = cfg!(feature = "terminal")
+        && app
+            .services()
+            .is_some_and(|services| services.settings.terminal_enabled());
+    super::keymap::fill_shortcuts_dialog(&builder, terminal_on);
     dialog.present(app.active_window().as_ref());
 }
 

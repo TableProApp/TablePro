@@ -497,7 +497,10 @@ impl WorkspaceShell {
             all.append(list);
         }
         if let (Some(tree), Some(key), Some(sidebar)) = (imp.tree.get(), workspace.key(), workspace.sidebar_view()) {
-            tree.add_session(&key, &workspace.connection_name(), &sidebar);
+            let held = workspace.downgrade();
+            let client: super::sidebar::ClientName =
+                std::rc::Rc::new(move || held.upgrade().and_then(|workspace| workspace.client_to_open()));
+            tree.add_session(&key, &workspace.connection_name(), &sidebar, client);
         }
         imp.sessions.borrow_mut().push(HeldSession {
             workspace: workspace.clone(),
