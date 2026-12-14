@@ -268,7 +268,8 @@ fn every_accessible_text_method_answers_through_gtk() {
         &shown.tab,
         sh("printf 'echo hello_world\\n\\346\\227\\245 b\\n'; sleep 30"),
     );
-    wait_until(WAIT, || screen_text(&shown.tab).contains("hello_world")).expect("the output");
+    // Each line can arrive in a read of its own, and the test reads both.
+    wait_until(WAIT, || screen_text(&shown.tab).contains("\u{65e5} b")).expect("the output");
     let view = shown.tab.view();
     let session = view.session().expect("a session");
     assert_eq!(session.select_all(), Ok(true));

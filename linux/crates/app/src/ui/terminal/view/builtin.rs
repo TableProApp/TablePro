@@ -64,24 +64,11 @@ struct Pen<'a> {
     snapshot: &'a gtk::Snapshot,
     color: gdk::RGBA,
     scale: f64,
+    // A stroke reaches half its width past its path, so it is clipped to its cell, which the next cell's text owns.
+    cell: graphene::Rect,
 }
 
 impl Pen<'_> {
-    // To whole device pixels, so two cells' shapes meet on the same pixel.
-    fn snap(&self, value: f64) -> f64 {
-        (value * self.scale).round() / self.scale
-    }
-
-    fn fill(&self, left: f64, top: f64, right: f64, bottom: f64) {
-        let (left, top, right, bottom) = (self.snap(left), self.snap(top), self.snap(right), self.snap(bottom));
-        if right > left && bottom > top {
-            self.snapshot.append_color(
-                &self.color,
-                &graphene::Rect::new(left as f32, top as f32, (right - left) as f32, (bottom - top) as f32),
-            );
-        }
-    }
-
     // A rectangle already in device pixels.
     fn fill_px(&self, left: f64, top: f64, right: f64, bottom: f64) {
         if right > left && bottom > top {
@@ -99,8 +86,10 @@ impl Pen<'_> {
     }
 
     fn stroke(&self, path: &gsk::PathBuilder, width: f64) {
+        self.snapshot.push_clip(&self.cell);
         self.snapshot
             .append_stroke(&path.to_path(), &gsk::Stroke::new(width as f32), &self.color);
+        self.snapshot.pop();
     }
 
     fn fill_path(&self, path: &gsk::PathBuilder) {
@@ -114,6 +103,7 @@ pub(super) fn draw(snapshot: &gtk::Snapshot, scalar: u32, cell: Cell, color: gdk
         snapshot,
         color,
         scale: metrics.scale,
+        cell: graphene::Rect::new(cell.left as f32, 0.0, cell.width as f32, cell.height as f32),
     };
     match box_glyph(scalar) {
         Some(glyph) => draw_box(&pen, glyph, cell, metrics),
@@ -165,7 +155,11 @@ fn draw_box(pen: &Pen<'_>, glyph: BoxGlyph, cell: Cell, metrics: CellMetrics) {
         }
         BoxGlyph::Arc(corner) => {
             let right_edge = cell.left + cell.width;
-            let radius = cell.width.min(cell.height) / 2.0;
+            // The stroke's middle sits on a pixel, a little off the cell's, and the curve keeps inside the cell.
+            let radius = (center_x - cell.left)
+                .min(right_edge - center_x)
+                .min(center_y)
+                .min(cell.height - center_y);
             let (from_y, to_x) = match corner {
                 Corner::DownRight => (cell.height, right_edge),
                 Corner::DownLeft => (cell.height, cell.left),
@@ -325,9 +319,23 @@ fn quadrants(scalar: u32) -> [bool; 4] {
 
 fn draw_block(pen: &Pen<'_>, scalar: u32, cell: Cell, metrics: CellMetrics) {
     let (left, width, height) = (cell.left, cell.width, cell.height);
-    // Fractions of the cell, left to right and top to bottom.
-    let fill =
-        |x0: f64, y0: f64, x1: f64, y1: f64| pen.fill(left + x0 * width, y0 * height, left + x1 * width, y1 * height);
+    let px = |logical: f64| (logical * pen.scale).round();
+    let (x0, cell_width, cell_height) = (px(left), px(width), px(height));
+    // Fractions of the cell, left to right and top to bottom, in device pixels. A block too thin for one keeps a pixel
+    // on the side of the cell it belongs to, so it never draws nothing.
+    let fill = |from_x: f64, from_y: f64, to_x: f64, to_y: f64| {
+        let keep = |from: f64, to: f64, length: f64| {
+            let (start, end) = ((from * length).round(), (to * length).round());
+            match (end > start, to >= 1.0) {
+                (true, _) => (start, end),
+                (false, true) => (end - 1.0, end),
+                (false, false) => (start, start + 1.0),
+            }
+        };
+        let (x_start, x_end) = keep(from_x, to_x, cell_width);
+        let (y_start, y_end) = keep(from_y, to_y, cell_height);
+        pen.fill_px(x0 + x_start, y_start, x0 + x_end, y_end);
+    };
     let eighths = |count: u32| f64::from(count) / 8.0;
     match scalar {
         0x2580 => fill(0.0, 0.0, 1.0, 0.5),
@@ -341,8 +349,9 @@ fn draw_block(pen: &Pen<'_>, scalar: u32, cell: Cell, metrics: CellMetrics) {
                 snapshot: pen.snapshot,
                 color: shade,
                 scale: pen.scale,
+                cell: pen.cell,
             };
-            shaded.fill(left, 0.0, left + width, height);
+            shaded.fill_px(x0, 0.0, x0 + cell_width, cell_height);
         }
         0x2594 => fill(0.0, 0.0, 1.0, eighths(1)),
         0x2595 => fill(1.0 - eighths(1), 0.0, 1.0, 1.0),
@@ -376,7 +385,7 @@ fn draw_block(pen: &Pen<'_>, scalar: u32, cell: Cell, metrics: CellMetrics) {
                 path.close();
                 pen.fill_path(&path);
             } else {
-                pen.stroke(&path, pen.snap(metrics.line).max(1.0 / pen.scale));
+                pen.stroke(&path, px(metrics.line).max(1.0) / pen.scale);
             }
         }
         _ => {}
@@ -507,6 +516,65 @@ mod tests {
                 .any(|rect| rect.contains_point(&graphene::Point::new(3.5, 7.5))),
             "┼ meets in the middle"
         );
+    }
+
+    #[gtk4::test]
+    fn an_eighth_block_keeps_a_pixel_in_a_narrow_cell() {
+        let narrow = Cell {
+            left: 4.0,
+            width: 4.0,
+            height: 8.0,
+        };
+
+        let right = bounds(0x2595, narrow, 1.0);
+        assert_eq!((right.x(), right.width()), (7.0, 1.0), "▕ keeps the right edge");
+        let lower = bounds(0x2581, narrow, 1.0);
+        assert_eq!((lower.y(), lower.height()), (7.0, 1.0), "▁ keeps the bottom edge");
+        let left = bounds(0x258F, narrow, 1.0);
+        assert_eq!((left.x(), left.width()), (4.0, 1.0), "▏ keeps the left edge");
+    }
+
+    #[gtk4::test]
+    fn a_rounded_corner_stays_inside_its_cell() {
+        let cell = Cell {
+            left: 8.0,
+            width: 8.0,
+            height: 16.0,
+        };
+        for scalar in 0x256D..=0x2570 {
+            let snapshot = gtk::Snapshot::new();
+            draw(
+                &snapshot,
+                scalar,
+                cell,
+                gdk::RGBA::BLACK,
+                CellMetrics::snapped(8.0, 16.0, 12.0, 1.0),
+            );
+            let node = snapshot.to_node().expect("a corner");
+            let clipped = node.bounds();
+            assert!(
+                clipped.x() >= 8.0 && clipped.x() + clipped.width() <= 16.0,
+                "U+{scalar:04X} paints past its cell: {clipped:?}"
+            );
+            let path = node
+                .downcast_ref::<gsk::ClipNode>()
+                .expect("a stroke clipped to its cell")
+                .child()
+                .downcast_ref::<gsk::StrokeNode>()
+                .expect("a stroke")
+                .path()
+                .bounds()
+                .expect("a curve");
+
+            assert!(
+                path.x() >= 8.0 && path.x() + path.width() <= 16.0,
+                "U+{scalar:04X}: {path:?}"
+            );
+            assert!(
+                path.y() >= 0.0 && path.y() + path.height() <= 16.0,
+                "U+{scalar:04X}: {path:?}"
+            );
+        }
     }
 
     #[gtk4::test]

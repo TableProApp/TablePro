@@ -38,11 +38,29 @@ pub(crate) fn logical(order: Option<&VisualOrder>, visual: u16) -> u16 {
     order.map_or(visual, |order| order.logical_of(visual))
 }
 
-// The text that can open a right-to-left run: strong right-to-left letters and marks, and the explicit right-to-left
-// embedding, override and isolates.
+// The text that can open a right-to-left run: strong right-to-left letters and marks, Arabic numbers, which read
+// right to left in groups even with no letter beside them, and the explicit right-to-left embedding, override and
+// isolates.
 fn starts_rtl(character: char) -> bool {
     pango::unichar_direction(character) == pango::Direction::Rtl
         || matches!(character, '\u{202b}' | '\u{202e}' | '\u{2067}' | '\u{2068}')
+        || arabic_number(character)
+}
+
+// Unicode's bidirectional class AN.
+fn arabic_number(character: char) -> bool {
+    matches!(
+        u32::from(character),
+        0x0600..=0x0605
+            | 0x0660..=0x0669
+            | 0x066B..=0x066C
+            | 0x06DD
+            | 0x0890..=0x0891
+            | 0x08E2
+            | 0x10D30..=0x10D39
+            | 0x10D40..=0x10D49
+            | 0x10E60..=0x10E7E
+    )
 }
 
 // A cell's run in the text handed to Pango: its first byte, its logical column and the columns it covers.
@@ -195,7 +213,7 @@ mod tests {
             terminal.write(b"\x1b[?1049h");
         }
         terminal.write(bytes);
-        let mut view = RenderView::new(&mut terminal).expect("a render view");
+        let mut view = RenderView::new(&terminal).expect("a render view");
         let frame = view.fetch(&mut terminal).expect("a frame");
         let context = gtk4::prelude::WidgetExt::pango_context(&gtk4::Label::new(None));
         visual_order(&context, frame, 0)
@@ -230,6 +248,23 @@ mod tests {
         assert!(!order.is_rtl(0));
         for column in 0..12 {
             assert_eq!(order.logical_of(order.visual_of(column)), column);
+        }
+    }
+
+    #[gtk4::test]
+    fn two_arabic_numbers_swap_and_keep_their_digits_in_order() {
+        let order = order_of("\u{661}\u{662} \u{663}\u{664}".as_bytes(), false).expect("a reordered row");
+
+        assert_eq!(drawn(&order), [3, 4, 2, 0, 1, 5, 6, 7, 8, 9, 10, 11]);
+    }
+
+    #[test]
+    fn arabic_numbers_are_the_unicode_an_class() {
+        for character in ['\u{660}', '\u{669}', '\u{6dd}', '\u{10d40}', '\u{10d49}', '\u{10e60}'] {
+            assert!(arabic_number(character), "{character:?}");
+        }
+        for character in ['0', '\u{6f0}', 'a', '\u{5d0}'] {
+            assert!(!arabic_number(character), "{character:?}");
         }
     }
 

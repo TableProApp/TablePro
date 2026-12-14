@@ -65,7 +65,7 @@ pub(super) fn install(view: &TerminalView) {
     let weak = view.downgrade();
     keys.connect_modifiers(move |_, state| {
         if let Some(view) = weak.upgrade() {
-            view.imp().control.set(state.contains(gdk::ModifierType::CONTROL_MASK));
+            view.imp().control.set(link_modifiers(state));
             view.imp().track_pointer();
         }
         glib::Propagation::Proceed
@@ -356,10 +356,14 @@ pub(super) fn shown_address(uri: &str) -> String {
     shown
 }
 
+// Ctrl alone, which the hand pointer shows and a click acts on.
+fn link_modifiers(state: gdk::ModifierType) -> bool {
+    state & SHORTCUT_MODS == gdk::ModifierType::CONTROL_MASK
+}
+
 // Ctrl and a primary click open the link under it, whatever the program does with the mouse.
 fn opens_link(view: &TerminalView, number: u32, state: gdk::ModifierType, x: f64, y: f64) -> Option<String> {
-    let held = state & SHORTCUT_MODS;
-    (number == 1 && held == gdk::ModifierType::CONTROL_MASK)
+    (number == 1 && link_modifiers(state))
         .then(|| view.imp().link_at(x, y))
         .flatten()
 }
@@ -472,10 +476,19 @@ fn install_motion(view: &TerminalView) {
         };
         view.imp().pointer.set(Some((x, y)));
         let state = controller.current_event_state();
-        view.imp().control.set(state.contains(gdk::ModifierType::CONTROL_MASK));
+        view.imp().control.set(link_modifiers(state));
         view.imp().track_pointer();
         if program_takes_mouse(&view, state) {
             send_mouse(&view, MouseAction::Motion, view.imp().held.get(), x, y, state);
+        }
+    });
+    // A view shown under a still pointer, as after a tab switch from the keyboard, gets an enter and no motion.
+    let weak = view.downgrade();
+    motion.connect_enter(move |controller, x, y| {
+        if let Some(view) = weak.upgrade() {
+            view.imp().pointer.set(Some((x, y)));
+            view.imp().control.set(link_modifiers(controller.current_event_state()));
+            view.imp().track_pointer();
         }
     });
     let weak = view.downgrade();
