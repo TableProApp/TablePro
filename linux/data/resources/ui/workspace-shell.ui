@@ -19,11 +19,20 @@
             <property name="width-request">360</property>
             <property name="height-request">294</property>
             <child>
+              <!-- Below this the header has no room for Support TablePro
+                   beside an open assistant; the main menu keeps it. -->
+              <object class="AdwBreakpoint" id="support_breakpoint">
+                <condition>max-width: 1100sp</condition>
+                <setter object="support_slot" property="visible">false</setter>
+              </object>
+            </child>
+            <child>
               <!-- Below this the assistant lies over the tabs rather than
                    taking a column of its own. -->
               <object class="AdwBreakpoint" id="assistant_breakpoint">
                 <condition>max-width: 900sp</condition>
                 <setter object="assistant_split" property="collapsed">true</setter>
+                <setter object="support_slot" property="visible">false</setter>
               </object>
             </child>
             <child>
@@ -31,6 +40,7 @@
                 <condition>max-width: 600sp</condition>
                 <setter object="split_view" property="collapsed">true</setter>
                 <setter object="assistant_split" property="collapsed">true</setter>
+                <setter object="support_slot" property="visible">false</setter>
               </object>
             </child>
             <child>
@@ -49,6 +59,7 @@
                 <setter object="new_tab_button" property="visible">false</setter>
                 <!-- The Session Menu holds the Safe Mode levels. -->
                 <setter object="safe_mode_slot" property="visible">false</setter>
+                <setter object="support_slot" property="visible">false</setter>
               </object>
             </child>
             <property name="child">
@@ -166,21 +177,6 @@
                                 </child>
                               </object>
                             </child>
-                            <child type="bottom">
-                              <object class="GtkButton" id="support_link">
-                                <property name="visible">false</property>
-                                <property name="halign">center</property>
-                                <property name="margin-top">6</property>
-                                <property name="margin-bottom">6</property>
-                                <property name="label" translatable="yes">Support TablePro</property>
-                                <property name="action-name">app.support</property>
-                                <property name="action-target">'app-sidebar'</property>
-                                <style>
-                                  <class name="link"/>
-                                  <class name="caption"/>
-                                </style>
-                              </object>
-                            </child>
                             <property name="content">
                               <!-- The connection tree. -->
                               <object class="AdwBin" id="sidebar_slot">
@@ -252,6 +248,21 @@
                                     </child>
                                   </object>
                                 </property>
+                                <child type="end">
+                                  <!-- The breakpoints hide the slot, and someone who
+                                       has paid never sees the link itself. -->
+                                  <object class="AdwBin" id="support_slot">
+                                    <property name="child">
+                                      <object class="GtkButton" id="support_link">
+                                        <property name="visible">false</property>
+                                        <property name="label" translatable="yes">Support TablePro</property>
+                                        <property name="action-name">app.support</property>
+                                        <!-- The code has shipped, and a referrer code never changes. -->
+                                        <property name="action-target">'app-sidebar'</property>
+                                      </object>
+                                    </property>
+                                  </object>
+                                </child>
                                 <child type="end">
                                   <!-- The narrow layout hides the slot, and a window
                                        with no session hides the lock itself. -->

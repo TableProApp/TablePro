@@ -78,7 +78,8 @@ struct MainWindowToolbarNativeContractTests {
     // Counts what a pointer can hit, groups expanded: counting identifiers once let a two-segment control into a full
     // titlebar. Counted per tab, since Filter and Add Row stand only on a table tab and Run and Stop only on a query tab.
     // Ten is the query tab (sidebar, Back, Forward, activity, New Tab, views, Save, Stop, Run, inspector) and the table
-    // tab (New Tab, Filter and Add Row for Stop and Run); Finder ships 8 and Xcode 13.
+    // tab (New Tab, Filter and Add Row for Stop and Run); Finder ships 8 and Xcode 13. Support TablePro, shown only to
+    // someone who has not paid, is counted apart: it is the first to overflow.
     @available(macOS 14.0, *)
     @Test("No tab shows more than ten things to click", arguments: [TabType.query, .table])
     func defaultSetIsNotCrowded(tabKind: TabType) {
@@ -92,7 +93,7 @@ struct MainWindowToolbarNativeContractTests {
                 .visibilityKey
         ).hidden
         let targets = MainWindowToolbar.defaultItemIdentifiers
-            .filter { !spaces.contains($0) && !hidden.contains($0) }
+            .filter { !spaces.contains($0) && !hidden.contains($0) && $0 != MainWindowToolbar.supportTablePro }
             .map { identifier -> Int in
                 let item = owner.toolbar(
                     owner.managedToolbar,
@@ -119,7 +120,8 @@ struct MainWindowToolbarNativeContractTests {
     }
 
     // The HIG: trailing items "remain visible at all window sizes", centre items "collapse into the overflow menu". The
-    // prominent action outranks the rest, so it goes last; before any validation it ranks with them.
+    // prominent action outranks the rest, so it goes last; before any validation it ranks with them. Support TablePro is
+    // no command of the window, so it goes first.
     @Test("Commands outrank the centred item when space runs out")
     func commandsOutrankTheCentre() {
         let owner = MainWindowToolbar()
@@ -129,7 +131,11 @@ struct MainWindowToolbarNativeContractTests {
                 itemForItemIdentifier: identifier,
                 willBeInsertedIntoToolbar: true
             ) else { continue }
-            let expected: NSToolbarItem.VisibilityPriority = identifier == MainWindowToolbar.activity ? .standard : .high
+            let expected: NSToolbarItem.VisibilityPriority = switch identifier {
+            case MainWindowToolbar.activity: .standard
+            case MainWindowToolbar.supportTablePro: .low
+            default: .high
+            }
             #expect(item.visibilityPriority == expected, "\(identifier.rawValue)")
         }
     }

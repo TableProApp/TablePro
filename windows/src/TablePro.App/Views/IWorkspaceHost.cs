@@ -27,9 +27,6 @@ internal interface IWorkspaceHost
     // The Settings page, in the window with the rail.
     void ShowSettings();
 
-    // Help > Support TablePro's dialog, in this window, its links counted for the place it was opened from.
-    Task ShowSupportAsync(SupportReferrer referrer);
-
     // A query tab's run finished without an error: the one moment the license ask may come (docs/decisions/0032).
     void NoteQueryFinished();
 

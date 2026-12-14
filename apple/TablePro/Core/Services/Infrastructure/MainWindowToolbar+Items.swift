@@ -213,6 +213,28 @@ extension MainWindowToolbar {
         )
     }
 
+    // A text button, since no symbol says it; the first item to overflow when the window narrows.
+    func makeSupportItem() -> NSToolbarItem {
+        let title = String(localized: "Support TablePro")
+        let action = #selector(performShowSupport(_:))
+        let item = NSToolbarItem(itemIdentifier: Self.supportTablePro)
+        item.label = title
+        item.paletteLabel = title
+        item.title = title
+        item.isBordered = true
+        item.target = self
+        item.action = action
+        item.visibilityPriority = .low
+        bindMenuForm(action: action, to: Self.supportTablePro)
+        let menuItem = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        menuItem.target = self
+        item.menuFormRepresentation = menuItem
+        if #available(macOS 15.0, *) {
+            item.isHidden = !showsSupportItem
+        }
+        return item
+    }
+
     func makeQuickSwitcherItem() -> NSToolbarItem {
         menuOnlyItem(
             id: Self.quickSwitcher,
@@ -433,7 +455,7 @@ extension MainWindowToolbar {
     // The HIG keeps trailing items at every width and lets the centre collapse first, so the commands rise above the
     // activity area, which stays at Standard. An item that can be the prominent action sets its own priority.
     func applyVisibilityPriority(to item: NSToolbarItem) {
-        guard item.itemIdentifier != Self.activity else { return }
+        guard item.itemIdentifier != Self.activity, item.itemIdentifier != Self.supportTablePro else { return }
         if let stateful = item as? StatefulToolbarItem, stateful.prominenceProvider != nil { return }
         item.visibilityPriority = .high
     }

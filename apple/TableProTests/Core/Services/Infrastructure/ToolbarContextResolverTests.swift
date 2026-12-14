@@ -18,6 +18,7 @@ struct ToolbarContextResolverTests {
     private static let defaultItems: [NSToolbarItem.Identifier] = [
         .toggleSidebar,
         MainWindowToolbar.backForwardGroup,
+        MainWindowToolbar.supportTablePro,
         MainWindowToolbar.activity,
         MainWindowToolbar.newTab,
         MainWindowToolbar.filter,
@@ -67,9 +68,10 @@ struct ToolbarContextResolverTests {
         return contexts
     }
 
+    // Support TablePro is left out: who has paid decides it, not the tab.
     private static func visibleCount(_ context: ToolbarContext) -> Int {
         let hiddenSet = hidden(context)
-        return defaultItems.filter { !hiddenSet.contains($0) }.count
+        return defaultItems.filter { $0 != MainWindowToolbar.supportTablePro && !hiddenSet.contains($0) }.count
     }
 
     private static func enabled(_ identifier: NSToolbarItem.Identifier, _ context: ToolbarContext) -> Bool {
@@ -78,8 +80,8 @@ struct ToolbarContextResolverTests {
 
     // MARK: - The item set
 
-    // Sidebar, Back and Forward, the activity area, New Tab, Filter, Add Row, the view switcher, Save, Stop, Run and the
-    // inspector.
+    // Sidebar, Back and Forward, Support TablePro, the activity area, New Tab, Filter, Add Row, the view switcher, Save,
+    // Stop, Run and the inspector.
     @Test("The default set is the IA's, in order, with no Actions pull-down")
     func defaultSetIsTheIAs() {
         var unclickable: Set<NSToolbarItem.Identifier> = [.flexibleSpace, .space, .sidebarTrackingSeparator]
@@ -88,6 +90,13 @@ struct ToolbarContextResolverTests {
         }
         let clickable = MainWindowToolbar.defaultItemIdentifiers.filter { !unclickable.contains($0) }
         #expect(clickable == Self.defaultItems)
+    }
+
+    @Test("No tab hides Support TablePro")
+    func supportItemIgnoresTheTab() {
+        for context in Self.everyContext {
+            #expect(!Self.hidden(context).contains(MainWindowToolbar.supportTablePro))
+        }
     }
 
     @Test("A query tab shows the whole set but Filter and Add Row, and Save only with something to save")

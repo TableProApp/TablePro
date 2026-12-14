@@ -45,6 +45,8 @@ pub struct WorkspaceShell {
     #[template_child]
     pub narrow_breakpoint: TemplateChild<adw::Breakpoint>,
     #[template_child]
+    pub support_breakpoint: TemplateChild<adw::Breakpoint>,
+    #[template_child]
     pub toast_overlay: TemplateChild<adw::ToastOverlay>,
     #[template_child]
     pub split_view: TemplateChild<adw::OverlaySplitView>,
@@ -73,8 +75,6 @@ pub struct WorkspaceShell {
     #[template_child]
     pub sidebar_slot: TemplateChild<adw::Bin>,
     #[template_child]
-    pub support_link: TemplateChild<gtk::Button>,
-    #[template_child]
     pub scope_toggle: TemplateChild<adw::ToggleGroup>,
     #[template_child]
     pub assistant_split: TemplateChild<adw::OverlaySplitView>,
@@ -102,6 +102,8 @@ pub struct WorkspaceShell {
     pub safe_mode_slot: TemplateChild<adw::Bin>,
     #[template_child]
     pub safe_mode_button: TemplateChild<gtk::MenuButton>,
+    #[template_child]
+    pub support_link: TemplateChild<gtk::Button>,
     #[template_child]
     pub tab_button: TemplateChild<adw::TabButton>,
     #[template_child]

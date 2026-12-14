@@ -84,17 +84,31 @@ public sealed partial class ShellTests
             throwOnTimeout: false).Success);
     }
 
-    // Signed out, the restored account has not paid, so the Connections page and the object tree each show the link.
+    // Signed out, the restored account has not paid, so the Connections page and the workspace's toolbar each show it.
     [Theory]
     [MemberData(nameof(Themes))]
-    public void SomeoneWhoHasNotPaidSeesSupportTableProOnTheConnectionsPageAndUnderTheObjects(string theme)
+    public void SomeoneWhoHasNotPaidSeesSupportTableProOnTheConnectionsPageAndInTheToolbar(string theme)
     {
         using var app = AppSession.Launch(theme);
 
         var home = app.Find("HomeSupportLink");
         Assert.Equal("Support TablePro", home.Name);
+        Assert.Null(app.TryFind("WorkspaceSupportButton"));
         app.Screenshot("66-support-link-home");
-        app.Click(home, () => app.TryFind("SecondaryButton") is not null);
+        OpenAndCloseSupport(app, home);
+
+        app.OpenSampleFromHelp();
+        app.FindByName("Track", app.Find("ObjectTree"));
+        var toolbar = app.Find("WorkspaceSupportButton");
+        Assert.Equal("Support TablePro", toolbar.Name);
+        app.Screenshot("67-support-button-toolbar");
+        // A real click, since the title bar keeps a click for itself outside the areas it lets through.
+        OpenAndCloseSupport(app, toolbar);
+    }
+
+    private static void OpenAndCloseSupport(AppSession app, AutomationElement opener)
+    {
+        app.Click(opener, () => app.TryFind("SecondaryButton") is not null);
         Assert.Equal("Buy a license", app.Find("PrimaryButton").Name);
         Assert.Equal("Sponsor on GitHub", app.Find("SecondaryButton").Name);
         app.CloseDialog();
@@ -102,11 +116,6 @@ public sealed partial class ShellTests
             () => app.TryFind("SecondaryButton") is null,
             AppSession.Wait,
             throwOnTimeout: false).Success);
-
-        app.OpenSampleFromHelp();
-        app.FindByName("Track", app.Find("ObjectTree"));
-        Assert.Equal("Support TablePro", app.Find("SidebarSupportLink").Name);
-        app.Screenshot("67-support-link-sidebar");
     }
 
     private static void RunQuery(AppSession app)

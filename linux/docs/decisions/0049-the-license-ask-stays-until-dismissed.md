@@ -1,6 +1,6 @@
 # 0049: The license ask follows the core, stays until dismissed, and Support TablePro is in the main menu
 
-- **Status**: Accepted; where Buy a License opens and the Free account's Upgrade… amended by [core 0124](../../../core/docs/decisions/0124-buy-a-license-opens-the-account-s-checkout-signed-in.md); the welcome page's and the sidebar's links amended by [0057](0057-support-tablepro-links-on-the-welcome-page-and-the-sidebar.md)
+- **Status**: Accepted; where Buy a License opens and the Free account's Upgrade… amended by [core 0124](../../../core/docs/decisions/0124-buy-a-license-opens-the-account-s-checkout-signed-in.md); the welcome page's and the header bar's links amended by [0057](0057-support-tablepro-links-on-the-welcome-page-and-the-header-bar.md)
 - **Date**: 2026-11-29
 
 ## Context

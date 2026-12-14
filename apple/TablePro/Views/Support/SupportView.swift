@@ -7,7 +7,7 @@ import AppKit
 import SwiftUI
 import TableProFFI
 
-// How TablePro is paid for and the two ways to pay, reached only from the TablePro menu or a Support TablePro link.
+// How TablePro is paid for and the two ways to pay, opened from the TablePro menu, the toolbar or the Welcome link.
 struct SupportView: View {
     // The entry that opened the window, which its purchase and sponsor links report.
     let referrer: SupportReferrerArg

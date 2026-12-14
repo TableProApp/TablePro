@@ -1,6 +1,6 @@
 namespace TablePro.App.Model;
 
-// The Support TablePro links on the Connections page and under the object tree.
+// Support TablePro on the Connections page and in the workspace's title bar.
 public static class SupportPrompt
 {
     // Null until the account has restored, when someone who paid is not known yet and must not see the link flash.

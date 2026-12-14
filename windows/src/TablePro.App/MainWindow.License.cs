@@ -202,6 +202,12 @@ public sealed partial class MainWindow
     private async void OnSupportTablePro(object sender, RoutedEventArgs e) =>
         await ShowSupportAsync(SupportReferrer.Support);
 
+    private void OnAccountChanged(object? sender, EventArgs e) => ShowTitleBarEnd();
+
+    // Sidebar is the core's code for the workspace's standing link, named before the link left the object tree.
+    private async void OnSupportButton(object sender, RoutedEventArgs e) =>
+        await ShowSupportAsync(SupportReferrer.Sidebar);
+
     // The macOS Support window's words; someone who has paid is thanked.
     public async Task ShowSupportAsync(SupportReferrer referrer)
     {

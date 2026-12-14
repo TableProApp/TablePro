@@ -1,5 +1,5 @@
-//! What every page of a window shares in its header bar, and the Support TablePro link at the foot of the picker and
-//! of the sidebar.
+//! What every page of a window shares in its header bar, and the Support TablePro link of the picker and of the
+//! workspace's header bar.
 
 mod primary_menu_button;
 

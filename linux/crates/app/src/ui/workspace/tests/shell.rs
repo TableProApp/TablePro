@@ -914,23 +914,24 @@ fn the_sidebar_add_menu_makes_objects_in_the_session_in_front() {
 }
 
 #[gtk4::test]
-fn the_sidebar_asks_for_support_only_from_someone_who_has_not_paid() {
-    let test = TestWindow::connected("SidebarSupportLink");
+fn the_header_bar_asks_for_support_only_from_someone_who_has_not_paid() {
+    let test = TestWindow::connected("HeaderSupportLink");
     let shell = shell_of(&test.workspace());
     let link = shell.imp().support_link.get();
     let account = test.drive_account();
 
+    // get_visible, since is_visible also reads the slot, which a narrow window hides.
     // A license the restore brings shows no link at all.
     account.status.send_replace(licensed_sign_in());
     drain_main_context();
-    let before_restore = link.is_visible();
+    let before_restore = link.get_visible();
     account.restoring.send_replace(true);
     drain_main_context();
-    let paid = link.is_visible();
+    let paid = link.get_visible();
     account.status.send_replace(AccountStatus::SignedOut);
-    wait_until(WAIT, || link.is_visible()).expect("the link for someone who has not paid");
+    wait_until(WAIT, || link.get_visible()).expect("the link for someone who has not paid");
     account.status.send_replace(licensed_sign_in());
-    wait_until(WAIT, || !link.is_visible()).expect("the link gone once they paid");
+    wait_until(WAIT, || !link.get_visible()).expect("the link gone once they paid");
 
     assert!(!before_restore, "the link showed before the account restored");
     assert!(!paid, "the link showed to someone who paid");
@@ -940,9 +941,27 @@ fn the_sidebar_asks_for_support_only_from_someone_who_has_not_paid() {
         Some(Referrer::Sidebar.code())
     );
     assert!(
-        !link.is_ancestor(&shell.imp().sidebar_bar.get()),
-        "the link is in the tree's bar, which only the Tables scope shows"
+        link.is_ancestor(&shell.imp().content_header.get()),
+        "the link is not in the window's header bar"
     );
+}
+
+#[gtk4::test]
+fn the_support_link_leaves_a_header_too_narrow_for_it() {
+    for (name, width, height, shown) in [("NarrowSupport", 1000, 700, false), ("WideSupport", 1200, 760, true)] {
+        let test = sized(name, width, height);
+        let shell = shell_of(&test.workspace());
+        let imp = shell.imp();
+        let account = test.drive_account();
+        account.restoring.send_replace(true);
+        wait_until(WAIT, || imp.support_link.get_visible()).expect("the link for someone who has not paid");
+        let narrow = (!shown).then(|| imp.support_breakpoint.get());
+        wait_until(Duration::from_secs(2), || {
+            imp.breakpoint_bin.width() > 0 && imp.breakpoint_bin.current_breakpoint() == narrow
+        })
+        .expect("the breakpoint for the width");
+        assert_eq!(imp.support_link.is_visible(), shown, "{name}");
+    }
 }
 
 #[gtk4::test]

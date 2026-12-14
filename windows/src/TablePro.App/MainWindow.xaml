@@ -20,6 +20,19 @@
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="ms-appx:///Assets/AppIcon.png" />
             </TitleBar.IconSource>
+            <!-- Set in code only while it holds something, since any right header makes the title bar taller. -->
+            <TitleBar.RightHeader>
+                <StackPanel x:Name="TitleBarEnd" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border x:Name="EnvironmentHost" />
+                    <Button
+                        x:Uid="SupportTableProLink"
+                        x:Name="SupportButton"
+                        Margin="0,0,12,0"
+                        AutomationProperties.AutomationId="WorkspaceSupportButton"
+                        Click="OnSupportButton"
+                        Visibility="Collapsed" />
+                </StackPanel>
+            </TitleBar.RightHeader>
         </TitleBar>
 
         <MenuBar x:Name="AppMenuBar" Grid.Row="1" AutomationProperties.AutomationId="AppMenuBar">

@@ -123,9 +123,6 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             _workbench.SavedQueriesChanged += OnSavedQueriesChanged;
             _workbench.SettingsChanged -= OnSettingsChanged;
             _workbench.SettingsChanged += OnSettingsChanged;
-            _workbench.AccountChanged -= OnAccountChanged;
-            _workbench.AccountChanged += OnAccountChanged;
-            ShowSupportLink();
             // A clear, an import or a scope change while another page showed reached no handler here, so the panes
             // read again; the every-connection list reads once, in the scope as it is now.
             if (_historyPane is { ListsEveryConnection: true })
@@ -146,7 +143,6 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             _workbench.ScopeChanged -= OnScopeChanged;
             _workbench.SavedQueriesChanged -= OnSavedQueriesChanged;
             _workbench.SettingsChanged -= OnSettingsChanged;
-            _workbench.AccountChanged -= OnAccountChanged;
         };
         Tabs.LayoutUpdated += OnTabsLayoutUpdated;
     }
@@ -3184,19 +3180,6 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
     private void OnEditConnection(object sender, RoutedEventArgs e) => EditRequested?.Invoke(this, EventArgs.Empty);
 
     private void OnCopyDetails(object sender, RoutedEventArgs e) => CopyText(_failureDetails);
-
-    private void OnAccountChanged(object? sender, EventArgs e) => ShowSupportLink();
-
-    private void ShowSupportLink() =>
-        SupportLink.Visibility = SupportPrompt.Shows(_workbench.HasPaid) ? Visibility.Visible : Visibility.Collapsed;
-
-    private async void OnSupportLink(object sender, RoutedEventArgs e)
-    {
-        if (Host is { } host)
-        {
-            await host.ShowSupportAsync(SupportReferrer.Sidebar).ConfigureAwait(true);
-        }
-    }
 
     // The header a rename swapped for its box, and what the strip allowed before it.
     private sealed class TabRename(

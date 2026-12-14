@@ -18,7 +18,7 @@
 - **When it asks.** A query tab's run that finished without an error, not cancelled, failed or timed out, is counted where the workspace already learns a run ended (`RunEnded`), and tells the primary window. Two seconds later on the dispatcher, the core's quiet rule gets the time since launch, the time since the last input anywhere in the session (`GetLastInputInfo`) and whether any view is busy; then the core's schedule gets `HasPaid`, which must be known; then the window in use must be visible with no dialog open. A moment that is not quiet yet is looked at again up to three times, two seconds apart, and then waits for the next finished query. Nothing else asks: no timer, no activation. A day of use is still recorded at launch, on activation and when the day turns while a window is in use.
 - **Upgrade... for a signed-in Free account.** Settings > Account shows Upgrade... beside Buy a license when the account is signed in, its plan is read and it has not paid, and opens the account portal's `/billing`, as the macOS and Linux apps do.
 - **Support TablePro in the Help menu.** A ContentDialog with the macOS Support window's words. To someone who has not paid: Buy a license, Sponsor on GitHub and Close. To someone who has: the thanks, Sponsor on GitHub and Close. Both links carry the `app-support` referrer.
-- **Support TablePro links (2026-12-14).** To someone `Workbench.HasPaid` says has not paid, never while it is null, the Connections page and the bottom of the object tree show a Support TablePro link. Each opens the same dialog, its links carrying `app-welcome` and `app-sidebar`. The maintainer asked for standing places where a person without a license sees it, on every platform.
+- **Support TablePro links (2026-12-14).** To someone `Workbench.HasPaid` says has not paid, never while it is null, the Connections page shows a Support TablePro link, and a workspace in front shows a Support TablePro button at the end of the title bar's right header, after the environment label, while the title bar is at least 1000 DIP wide. Each opens the same dialog, its links carrying `app-welcome` and `app-sidebar`, the code of the main window's standing link on every platform. The maintainer asked for standing places where a person without a license sees it, on every platform.
 
 ## Rationale
 
@@ -27,6 +27,7 @@
 - **Light dismiss off**, since "No close button will appear on light-dismiss enabled tips", and Not now must be there to press.
 - **A dialog for Support TablePro**, since it answers the user's own click, which 0023 already reasoned for a gated command.
 - **Right after a query.** A finished query is a natural break in the work it was asked for, and the pause after it keeps the tip from landing under someone's typing. Session-wide input is what Windows itself reads for idle, so a person typing in another app also holds it off.
+- **The workspace's link in the title bar.** [0004](0004-app-shell.md) makes the title bar and the menu bar the band the macOS toolbar is, and a tab's command bar holds that tab's commands only.
 - **The device limit counts as paid**: only an account with a license meets the limit, so asking it to buy asks a customer twice.
 - **The portal for Upgrade...**: the checkout there knows the signed-in account, which the pricing page does not.
 
