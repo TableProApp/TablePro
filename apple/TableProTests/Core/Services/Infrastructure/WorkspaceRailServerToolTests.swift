@@ -90,6 +90,41 @@ struct WorkspaceRailServerToolTests {
         }
     }
 
+    @Test("The terminal's tool takes its title from the row's client and runs on the rail, naming the workspace it opens")
+    func terminalToolNamesTheRowsClient() throws {
+        let entry = Self.entry()
+        let connectionWide = WorkspaceID(connectionId: entry.workspace.connectionId, container: "")
+        #expect(WorkspaceRailViewController.terminalTool(offering: nil, for: connectionWide) == nil)
+        let tool = try #require(WorkspaceRailViewController.terminalTool(
+            offering: TerminalCLIRegistry.mariadb, for: connectionWide
+        ))
+        #expect(tool.title == String(localized: "Open in mariadb"))
+        #expect(tool.command == #selector(MainSplitViewController.openTerminalClient(_:)))
+
+        let rail = WorkspaceRailViewController()
+        let menu = NSMenu()
+        rail.populate(menu, for: entry, serverTools: WorkspaceRailViewController.serverTools(offeredWith: Self.context()) + [tool])
+
+        #expect(Array(Self.layout(of: menu).prefix(4)) == [Self.dashboard, Self.insights, tool.title, "---"])
+        let item = menu.items.first { $0.title == tool.title }
+        #expect(item?.action == tool.railAction)
+        #expect(item?.target === rail)
+        #expect(item?.representedObject as? WorkspaceID == connectionWide)
+        #expect(item?.keyEquivalent.isEmpty == true)
+        let dashboard = menu.items.first { $0.title == Self.dashboard }
+        #expect(dashboard?.representedObject as? WorkspaceID == entry.workspace)
+    }
+
+    @Test("A row's client opens the database the row names, not the one its connection browses", arguments: [
+        ("reports", ContainerSwitchTarget?.some(.database), "reports"),
+        ("", .some(.database), "shop"),
+        ("analytics", .some(.schema), "shop"),
+        ("", nil, "shop"),
+    ])
+    func terminalDatabaseIsTheRows(_ container: String, _ target: ContainerSwitchTarget?, _ expected: String) {
+        #expect(MainContentCoordinator.terminalDatabase(container: container, target: target, browsing: "shop") == expected)
+    }
+
     @Test("No tools leaves no empty group behind")
     func noToolsNoSeparator() {
         let entry = Self.entry()

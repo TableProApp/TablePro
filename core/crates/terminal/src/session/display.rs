@@ -82,6 +82,24 @@ impl Session {
             .locked(true, |screen| screen.terminal.select(start, end, rectangle))?)
     }
 
+    // A drag's first cell, kept on its content while the viewport scrolls and output arrives.
+    pub fn begin_selection(&self, at: CellPoint) -> Result<(), SessionError> {
+        Ok(self
+            .inner()
+            .locked(true, |screen| screen.terminal.begin_selection(at))?)
+    }
+
+    // False with no drag under way; a first cell that left the scrollback or the screen ends the drag.
+    pub fn extend_selection(&self, to: CellPoint, rectangle: bool) -> Result<bool, SessionError> {
+        Ok(self
+            .inner()
+            .locked(true, |screen| screen.terminal.extend_selection(to, rectangle))?)
+    }
+
+    pub fn end_selection(&self) {
+        self.inner().screen().terminal.end_selection();
+    }
+
     pub fn select_word(&self, at: CellPoint) -> Result<bool, SessionError> {
         Ok(self.inner().locked(true, |screen| screen.terminal.select_word(at))?)
     }

@@ -139,6 +139,8 @@ internal struct WorkspaceRailServerTool: Equatable {
     internal let title: String
     internal let command: Selector
     internal let railAction: Selector
+    // The workspace the item names when it is not the row's entry, such as a connection row over several entries.
+    internal var workspace: WorkspaceID?
 }
 
 @MainActor
@@ -757,10 +759,37 @@ internal final class WorkspaceRailViewController: NSViewController {
         ].filter { MainSplitViewController.isEnabled($0.command, context: context) }
     }
 
-    private static func serverTools(for connectionId: UUID) -> [WorkspaceRailServerTool] {
-        let host = WindowManager.shared.window(for: connectionId)?.contentViewController as? MainSplitViewController
-        guard let context = host?.menuValidationContext(forHosted: connectionId) else { return [] }
-        return serverTools(offeredWith: context)
+    // The terminal module's tool, titled for the client the row's own target takes.
+    internal static func terminalTool(
+        offering client: TerminalCLIRegistry.Client?,
+        for workspace: WorkspaceID
+    ) -> WorkspaceRailServerTool? {
+        guard let client else { return nil }
+        return WorkspaceRailServerTool(
+            title: TerminalCLIRegistry.openTitle(for: client),
+            command: #selector(MainSplitViewController.openTerminalClient(_:)),
+            railAction: #selector(openWorkspaceTerminalClient(_:)),
+            workspace: workspace
+        )
+    }
+
+    private static func serverTools(for workspace: WorkspaceID) -> [WorkspaceRailServerTool] {
+        let host = WindowManager.shared.window(for: workspace.connectionId)?.contentViewController as? MainSplitViewController
+        guard let host, let context = host.menuValidationContext(forHosted: workspace.connectionId) else { return [] }
+        var tools = serverTools(offeredWith: context)
+        if let terminal = terminalTool(offering: host.terminalClientOffer(forHosted: workspace), for: workspace) {
+            tools.append(terminal)
+        }
+        return tools
+    }
+
+    // The row's own connection and database, whichever the window shows. The browse cursor stays: a terminal tab shows
+    // in every entry, and the client is given the row's database.
+    @objc
+    private func openWorkspaceTerminalClient(_ sender: NSMenuItem) {
+        guard let workspace = sender.representedObject as? WorkspaceID, let shown = show(workspace) else { return }
+        applySelection()
+        shown.host.openTerminalClient(forHosted: workspace)
     }
 
     @objc
@@ -919,12 +948,16 @@ extension WorkspaceRailViewController: NSMenuDelegate {
     internal func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         guard let item = item(atRow: outlineView.clickedRow), let entry = item.lead else { return }
-        // A connection row over several entries names none of them, so it offers no Close Database.
+        // A connection row over several entries names none of them, so it offers no Close Database, and its client opens
+        // on the database the connection browses.
         let namesOneEntry = item.entries.count == 1
+        let named = namesOneEntry
+            ? entry.workspace
+            : WorkspaceID(connectionId: entry.workspace.connectionId, container: "")
         populate(
             menu,
             for: entry,
-            serverTools: Self.serverTools(for: entry.workspace.connectionId),
+            serverTools: Self.serverTools(for: named),
             offersContainerClose: namesOneEntry
         )
     }
@@ -958,7 +991,7 @@ extension WorkspaceRailViewController: NSMenuDelegate {
 
         // No key equivalent: a context item's chord would run on the window's connection, not the row's.
         for tool in serverTools {
-            addItem(to: menu, title: tool.title, action: tool.railAction, workspace: entry.workspace)
+            addItem(to: menu, title: tool.title, action: tool.railAction, workspace: tool.workspace ?? entry.workspace)
         }
         if !serverTools.isEmpty {
             menu.addItem(.separator())

@@ -1,8 +1,9 @@
 import AppKit
 import TableProFFI
 
-// Find over the core's search, which follows the live screens and the scrollback; the frame marks the matches. Styled as
-// the system's find bar: a search field, the match count, previous and next, and Done.
+// Find over the core's search, which follows the live screens and the scrollback; the frame marks the matches and the
+// count follows each frame. Styled as the system's find bar: a search field, the match count, previous and next, and
+// Done.
 @MainActor
 final class TerminalFindBar: NSView, NSSearchFieldDelegate {
     private let session: TerminalTabSession
@@ -11,6 +12,8 @@ final class TerminalFindBar: NSView, NSSearchFieldDelegate {
     private let steps = NSSegmentedControl()
     private let done = NSButton()
     private var search: Task<Void, Never>?
+    // A search holds the terminal until it ends, so the count is read only once none is under way.
+    private var searchesRunning = 0
     var onClose: (() -> Void)?
     var onChange: (() -> Void)?
 
@@ -66,10 +69,12 @@ final class TerminalFindBar: NSView, NSSearchFieldDelegate {
         // answer, and the newest search, or the clear, is applied last.
         let previous = search
         previous?.cancel()
+        searchesRunning += 1
         guard !needle.isEmpty else {
             search = Task { [weak self] in
                 await previous?.value
                 guard let self else { return }
+                defer { self.searchesRunning -= 1 }
                 self.session.core.clearSearch()
                 self.count.stringValue = ""
                 self.onChange?()
@@ -78,7 +83,9 @@ final class TerminalFindBar: NSView, NSSearchFieldDelegate {
         }
         search = Task { [weak self] in
             await previous?.value
-            guard let self, !Task.isCancelled else { return }
+            guard let self else { return }
+            defer { self.searchesRunning -= 1 }
+            guard !Task.isCancelled else { return }
             let state = try? await self.session.core.search(needle: needle)
             guard !Task.isCancelled else { return }
             self.show(state)
@@ -87,6 +94,12 @@ final class TerminalFindBar: NSView, NSSearchFieldDelegate {
             }
             self.onChange?()
         }
+    }
+
+    // After each frame: output adds matches and a trimmed scrollback drops them, with no step to say so.
+    func refreshCount() {
+        guard searchesRunning == 0, !field.stringValue.isEmpty else { return }
+        show(session.core.searchState())
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -134,22 +147,20 @@ final class TerminalFindBar: NSView, NSSearchFieldDelegate {
     }
 
     private func show(_ state: TerminalSearchState?) {
-        guard let state else {
-            count.stringValue = ""
-            return
-        }
-        count.stringValue = state.total == 0
-            ? String(localized: "Not found")
-            : String(format: String(localized: "%lld matches"), Int64(state.total))
+        count.stringValue = state.map(Self.countText) ?? ""
+    }
+
+    private func show(_ match: TerminalSearchMatch?) {
+        guard let match else { return }
+        show(TerminalSearchState(total: match.total, selected: match.index))
     }
 
     // Matches count from the newest, the one nearest the bottom; the bar counts from the top as a reader does.
-    private func show(_ match: TerminalSearchMatch?) {
-        guard let match else { return }
-        count.stringValue = String(
-            format: String(localized: "%1$lld of %2$lld"),
-            Int64(match.total - match.index),
-            Int64(match.total)
-        )
+    nonisolated static func countText(_ state: TerminalSearchState) -> String {
+        guard state.total > 0 else { return String(localized: "Not found") }
+        guard let selected = state.selected, selected < state.total else {
+            return String(format: String(localized: "%lld matches"), Int64(clamping: state.total))
+        }
+        return String(format: String(localized: "%1$lld of %2$lld"), Int64(clamping: state.total - selected), Int64(clamping: state.total))
     }
 }

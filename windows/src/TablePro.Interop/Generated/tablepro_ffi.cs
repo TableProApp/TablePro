@@ -2496,6 +2496,14 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -8843,6 +8851,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     void uniffi_tablepro_ffi_fn_method_terminalsession_begin_selection(ulong @ptr,RustBuffer @at,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      void uniffi_tablepro_ffi_fn_method_terminalsession_clear(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -8888,6 +8907,28 @@ static class _UniFFILib {
     public static extern
 #endif
      RustBuffer uniffi_tablepro_ffi_fn_method_terminalsession_drain_events(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_terminalsession_end_selection(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     sbyte uniffi_tablepro_ffi_fn_method_terminalsession_extend_selection(ulong @ptr,RustBuffer @to,sbyte @rectangle,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -9020,6 +9061,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_terminalsession_search(ulong @ptr,RustBuffer @needle
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_terminalsession_search_state(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -10097,7 +10149,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_tablepro_ffi_fn_func_open_terminal(RustBuffer @request,ulong @listener
+     ulong uniffi_tablepro_ffi_fn_func_open_terminal(RustBuffer @request,ulong @listener,RustBuffer @cancel
     );
 
     #if NET8_0_OR_GREATER
@@ -16906,6 +16958,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_terminalsession_begin_selection(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_terminalsession_clear(
     );
 
@@ -16951,6 +17014,28 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_terminalsession_drain_events(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_terminalsession_end_selection(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_terminalsession_extend_selection(
     );
 
     #if NET8_0_OR_GREATER
@@ -17083,6 +17168,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_terminalsession_search(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_terminalsession_search_state(
     );
 
     #if NET8_0_OR_GREATER
@@ -18225,8 +18321,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_open_terminal();
-            if (checksum != 31717) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_open_terminal` checksum `31717`, library returned `{checksum}`");
+            if (checksum != 15598) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_open_terminal` checksum `15598`, library returned `{checksum}`");
             }
         }
         {
@@ -21146,6 +21242,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalsession_begin_selection();
+            if (checksum != 49530) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalsession_begin_selection` checksum `49530`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalsession_clear();
             if (checksum != 39275) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalsession_clear` checksum `39275`, library returned `{checksum}`");
@@ -21173,6 +21275,18 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalsession_drain_events();
             if (checksum != 58373) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalsession_drain_events` checksum `58373`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalsession_end_selection();
+            if (checksum != 61663) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalsession_end_selection` checksum `61663`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalsession_extend_selection();
+            if (checksum != 65223) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalsession_extend_selection` checksum `65223`, library returned `{checksum}`");
             }
         }
         {
@@ -21245,6 +21359,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalsession_search();
             if (checksum != 33510) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalsession_search` checksum `33510`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalsession_search_state();
+            if (checksum != 31392) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalsession_search_state` checksum `31392`, library returned `{checksum}`");
             }
         }
         {
@@ -36000,11 +36120,16 @@ class FfiConverterTypeTablePageRead: FfiConverter<TablePageRead, ulong> {
 
 
 internal interface ITerminalSession {
+    /// <exception cref="CoreException"></exception>
+    void BeginSelection(TerminalCellPoint @at);
     void Clear();
     void ClearSearch();
     void ClearSelection();
     void Close();
     TerminalEvent[] DrainEvents();
+    void EndSelection();
+    /// <exception cref="CoreException"></exception>
+    bool ExtendSelection(TerminalCellPoint @to, bool @rectangle);
     bool Focus(bool @gained);
     bool HasSelection();
     bool IsClosed();
@@ -36021,6 +36146,7 @@ internal interface ITerminalSession {
     void Scroll(TerminalScroll @target);
     /// <exception cref="CoreException"></exception>
     Task<TerminalSearchState> Search(string @needle);
+    TerminalSearchState SearchState();
     /// <exception cref="CoreException"></exception>
     TerminalSearchMatch? SearchStep(bool @older);
     /// <exception cref="CoreException"></exception>
@@ -36130,6 +36256,16 @@ internal class TerminalSession : ITerminalSession, IDisposable {
     }
 
     
+    /// <exception cref="CoreException"></exception>
+    public void BeginSelection(TerminalCellPoint @at) {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_terminalsession_begin_selection(thisPtr, FfiConverterTypeTerminalCellPoint.INSTANCE.Lower(@at), ref _status)
+));
+    }
+    
+    
+    
     public void Clear() {
         CallWithPointer(thisPtr =>
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
@@ -36170,6 +36306,24 @@ internal class TerminalSession : ITerminalSession, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterSequenceTypeTerminalEvent.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_terminalsession_drain_events(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public void EndSelection() {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_terminalsession_end_selection(thisPtr,  ref _status)
+));
+    }
+    
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public bool ExtendSelection(TerminalCellPoint @to, bool @rectangle) {
+        return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_terminalsession_extend_selection(thisPtr, FfiConverterTypeTerminalCellPoint.INSTANCE.Lower(@to), FfiConverterBoolean.INSTANCE.Lower(@rectangle), ref _status)
 )));
     }
     
@@ -36289,6 +36443,14 @@ internal class TerminalSession : ITerminalSession, IDisposable {
         FfiConverterTypeCoreError.INSTANCE
     );
     }
+    
+    public TerminalSearchState SearchState() {
+        return CallWithPointer(thisPtr => FfiConverterTypeTerminalSearchState.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_terminalsession_search_state(thisPtr,  ref _status)
+)));
+    }
+    
     
     /// <exception cref="CoreException"></exception>
     public TerminalSearchMatch? SearchStep(bool @older) {
@@ -80182,11 +80344,11 @@ internal static class CoreMethods {
 
 
     /// <exception cref="CoreException"></exception>
-   public static async Task<TerminalSession> OpenTerminal(TerminalRequest @request, TerminalListener @listener) 
+   public static async Task<TerminalSession> OpenTerminal(TerminalRequest @request, TerminalListener @listener, CancelToken? @cancel) 
    {
     return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
-        _UniFFILib.uniffi_tablepro_ffi_fn_func_open_terminal(FfiConverterTypeTerminalRequest.INSTANCE.Lower(@request), FfiConverterTypeTerminalListener.INSTANCE.Lower(@listener)),
+        _UniFFILib.uniffi_tablepro_ffi_fn_func_open_terminal(FfiConverterTypeTerminalRequest.INSTANCE.Lower(@request), FfiConverterTypeTerminalListener.INSTANCE.Lower(@listener), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel)),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_u64(future, continuation, data),
         // Complete

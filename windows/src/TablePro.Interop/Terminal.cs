@@ -175,8 +175,11 @@ public sealed class TerminalSession : IDisposable
     public int ProcessId => _disposed ? 0 : checked((int)_session.Pid());
 
     // The account's shell, as a login shell where the platform has one. A wake can come before this returns, so the
-    // caller drains once after it.
-    public static async Task<TerminalSession> OpenShellAsync(TerminalOptions options, Action eventsPending)
+    // caller drains once after it. A cancel after the spawn's last check returns the started terminal.
+    public static async Task<TerminalSession> OpenShellAsync(
+        TerminalOptions options,
+        Action eventsPending,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(eventsPending);
@@ -191,7 +194,9 @@ public sealed class TerminalSession : IDisposable
             [.. options.RemovedVariables],
             options.AppVersion);
         var listener = new TerminalListener(eventsPending);
-        var session = await CoreCall.RunAsync(() => Native.CoreMethods.OpenTerminal(request, listener)).ConfigureAwait(false);
+        var session = await CoreCall.RunAsync(
+            token => Native.CoreMethods.OpenTerminal(request, listener, token),
+            cancellationToken).ConfigureAwait(false);
         return new TerminalSession(session);
     }
 
@@ -260,6 +265,28 @@ public sealed class TerminalSession : IDisposable
         CoreCall.Run(() => _session.Select(Mapping.TerminalPoint(start), Mapping.TerminalPoint(end), rectangle));
     }
 
+    // A drag starts on a cell: the selection goes, and ExtendSelection runs from that cell's content while the viewport
+    // scrolls, output arrives or the drag scrolls past an edge.
+    public void BeginSelection(TerminalCell at)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        CoreCall.Run(() => _session.BeginSelection(Mapping.TerminalPoint(at)));
+    }
+
+    // False with no drag under way. A first cell that left the scrollback, or one on the screen a program has since
+    // left, ends the drag and clears the selection.
+    public bool ExtendSelection(TerminalCell to, bool rectangle) =>
+        !_disposed && CoreCall.Run(() => _session.ExtendSelection(Mapping.TerminalPoint(to), rectangle));
+
+    // The selection stays as the drag left it.
+    public void EndSelection()
+    {
+        if (!_disposed)
+        {
+            _session.EndSelection();
+        }
+    }
+
     // False when no word or line is under the cell.
     public bool SelectWord(TerminalCell at) =>
         !_disposed && CoreCall.Run(() => _session.SelectWord(Mapping.TerminalPoint(at)));
@@ -288,6 +315,10 @@ public sealed class TerminalSession : IDisposable
         var state = await CoreCall.RunAsync(() => _session.Search(needle)).ConfigureAwait(false);
         return Mapping.TerminalSearchState(state);
     }
+
+    // The count and the current match without stepping, as output adds or trims matches.
+    public TerminalSearchState SearchState() =>
+        _disposed ? new TerminalSearchState(0, null) : Mapping.TerminalSearchState(_session.SearchState());
 
     // older moves up into history, the way a search from the prompt starts.
     public TerminalSearchMatch? SearchStep(bool older)

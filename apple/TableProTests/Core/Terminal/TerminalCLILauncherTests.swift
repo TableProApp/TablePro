@@ -19,6 +19,7 @@ struct TerminalCLILauncherTests {
         var decisions: [OperationDecision?] = []
         var environment: [String: String] = [:]
         var request: TerminalRequest?
+        var cancel: CancelToken?
     }
 
     private enum Opened: Error {
@@ -71,9 +72,10 @@ struct TerminalCLILauncherTests {
             },
             trustAnchors: { calls.log.append("roots"); return nil },
             credentialRoot: { calls.log.append("root"); return FileManager.default.temporaryDirectory },
-            open: { request, _ in
+            open: { request, _, cancel in
                 calls.log.append("open")
                 calls.request = request
+                calls.cancel = cancel
                 throw Opened.reached
             },
             environment: { calls.environment }
@@ -84,6 +86,7 @@ struct TerminalCLILauncherTests {
         _ dependencies: TerminalCLILauncher.Dependencies,
         _ session: ConnectionSession,
         only: TerminalCLIRegistry.Client? = nil,
+        cancel: CancelToken? = nil,
         stillWanted: @escaping @MainActor () -> Bool = { true }
     ) async -> Error? {
         do {
@@ -92,6 +95,7 @@ struct TerminalCLILauncherTests {
                 size: TerminalLaunch.size(fitting: nil, scale: 2),
                 appearance: NSApp.effectiveAppearance,
                 only: only,
+                cancel: cancel,
                 stillWanted: stillWanted
             )
             return nil
@@ -252,6 +256,30 @@ struct TerminalCLILauncherTests {
         #expect(target.tls.caFile == rootFile.path)
         #expect(rootsFile == nil)
         #expect(!calls.log.contains("roots"))
+    }
+
+    @Test("The launch's cancel token reaches the core's open, which stops on it during the client's --version probe")
+    func cancelTokenReachesTheOpen() async {
+        let calls = Calls()
+        let cancel = CancelToken()
+        _ = await launch(dependencies(calls), session(.mysql), cancel: cancel)
+
+        #expect(calls.log.last == "open")
+        #expect(calls.cancel === cancel)
+    }
+
+    @Test("A cancel the core's open answers is no failure to show")
+    func cancelledOpenShowsNothing() async {
+        let calls = Calls()
+        var dependencies = dependencies(calls)
+        dependencies.open = { _, _, _ in throw CoreError.Cancelled }
+        let error = await launch(dependencies, session(.postgresql), cancel: CancelToken())
+
+        guard case .cancelled = error as? TerminalLaunchFailure else {
+            Issue.record("expected a cancel, got \(String(describing: error))")
+            return
+        }
+        #expect(TerminalLaunchFailure.cancelled.presentation(for: TerminalCLIRegistry.psql) == nil)
     }
 
     @Test("An unchanged level asks once")

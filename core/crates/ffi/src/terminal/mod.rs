@@ -24,6 +24,7 @@ use secrecy::SecretString;
 pub use client::{TerminalCliOffer, TerminalCliOpen};
 pub(crate) use engine::TermView;
 
+use crate::cancel_token::{CancelToken, token};
 use crate::error::CoreError;
 use crate::library::{SafeModeTag, TlsModeTag};
 
@@ -344,13 +345,20 @@ pub enum TerminalTextRange {
 }
 
 // Starts the program and returns at once; output arrives through the listener. Dropping the session closes it.
+// `cancel` stops the open before its program starts, as a dropped call does, the client's `--version` probe included;
+// a cancel after the spawn's last check returns the started terminal (core ADR 0133).
 #[uniffi::export]
 pub async fn open_terminal(
     request: TerminalRequest,
     listener: Box<dyn TerminalListener>,
+    cancel: Option<Arc<CancelToken>>,
 ) -> Result<Arc<TerminalSession>, CoreError> {
-    let live = engine::open(request, listener).await?;
-    Ok(Arc::new(TerminalSession { live }))
+    let tasks = crate::runtime::tasks()?;
+    client::until_dropped(&tasks, token(cancel), move |abandoned| async move {
+        let live = engine::open(request, listener, abandoned).await?;
+        Ok(Arc::new(TerminalSession { live }))
+    })
+    .await
 }
 
 // A client can write anything, so Safe Mode gates it as one write.
@@ -450,6 +458,23 @@ impl TerminalSession {
         self.live.select(start, end, rectangle)
     }
 
+    // A drag starts on a cell: the selection goes, and extend_selection runs from that cell's content while the
+    // viewport scrolls, output arrives or the drag scrolls past an edge.
+    pub fn begin_selection(&self, at: TerminalCellPoint) -> Result<(), CoreError> {
+        self.live.begin_selection(at)
+    }
+
+    // False with no drag under way. A first cell that left the scrollback, or one on the screen a program has since
+    // left, ends the drag and clears the selection.
+    pub fn extend_selection(&self, to: TerminalCellPoint, rectangle: bool) -> Result<bool, CoreError> {
+        self.live.extend_selection(to, rectangle)
+    }
+
+    // The selection stays as the drag left it. Any other select call ends a drag too.
+    pub fn end_selection(&self) {
+        self.live.end_selection();
+    }
+
     // False when no word or line is under the point.
     pub fn select_word(&self, at: TerminalCellPoint) -> Result<bool, CoreError> {
         self.live.select_word(at)
@@ -477,6 +502,11 @@ impl TerminalSession {
 
     pub async fn search(&self, needle: String) -> Result<TerminalSearchState, CoreError> {
         self.live.search(needle).await
+    }
+
+    // The match count and the current match without stepping, as output adds or trims matches.
+    pub fn search_state(&self) -> TerminalSearchState {
+        self.live.search_state()
     }
 
     // `older` moves up into history, the way a search from the prompt starts.

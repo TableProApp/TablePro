@@ -13,12 +13,14 @@ final class TerminalSessions {
         let owner: UUID?
         let connectionId: UUID?
         let tabId: UUID?
+        // The core's open stops on it, its client's --version probe included, so a withdrawn launch starts nothing.
+        let cancel: CancelToken
     }
 
     private var entries: [UUID: TerminalTabSession] = [:]
     private var closing: Set<pid_t> = []
-    // Opens still running: a tab close, a disconnect or the module going off withdraws them, and a result that
-    // arrives after is closed at once.
+    // Opens still running: a tab close, a disconnect or the module going off withdraws them and cancels their open,
+    // and a result that arrives after is closed at once.
     private var launches: [UUID: PendingLaunch] = [:]
     private var statusChanges: AnyCancellable?
     private let events: AppEvents
@@ -41,13 +43,18 @@ final class TerminalSessions {
             return nil
         }
         let ticket = UUID()
-        launches[ticket] = PendingLaunch(owner: owner, connectionId: connectionId, tabId: tabId)
+        launches[ticket] = PendingLaunch(owner: owner, connectionId: connectionId, tabId: tabId, cancel: CancelToken())
         return ticket
+    }
+
+    // Nil once the launch is withdrawn or finished.
+    func cancelToken(for ticket: UUID) -> CancelToken? {
+        launches[ticket]?.cancel
     }
 
     // The window that asked closed, so nothing it started may land after.
     func withdrawLaunches(owner: UUID) {
-        launches = launches.filter { $0.value.owner != owner }
+        withdraw { $0.owner == owner }
     }
 
     func isLaunchCurrent(_ ticket: UUID) -> Bool {
@@ -56,6 +63,13 @@ final class TerminalSessions {
 
     func finishLaunch(_ ticket: UUID) {
         launches.removeValue(forKey: ticket)
+    }
+
+    private func withdraw(where matches: (PendingLaunch) -> Bool) {
+        for (ticket, launch) in launches where matches(launch) {
+            launches.removeValue(forKey: ticket)
+            launch.cancel.cancel()
+        }
     }
 
     var hasPendingLaunches: Bool {
@@ -77,7 +91,7 @@ final class TerminalSessions {
     }
 
     func end(tabId: UUID) {
-        launches = launches.filter { $0.value.tabId != tabId }
+        withdraw { $0.tabId == tabId }
         retire(entries.removeValue(forKey: tabId))
         followConnectionsWhileClientsRun()
     }
@@ -90,7 +104,7 @@ final class TerminalSessions {
 
     // Before the connection's transport goes. The tab stays, showing that its client ended.
     func end(connectionId: UUID) {
-        launches = launches.filter { $0.value.connectionId != connectionId }
+        withdraw { $0.connectionId == connectionId }
         for session in sessions(forConnection: connectionId) {
             session.endForDisconnect()
         }
@@ -133,7 +147,7 @@ final class TerminalSessions {
         }
         let ending = Array(entries.values)
         entries.removeAll()
-        launches.removeAll()
+        withdraw { _ in true }
         followConnectionsWhileClientsRun()
         for session in ending {
             session.end()

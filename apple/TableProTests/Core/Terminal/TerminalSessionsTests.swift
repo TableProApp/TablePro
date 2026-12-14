@@ -54,6 +54,40 @@ struct TerminalSessionsTests {
         #expect(!sessions.hasPendingLaunches)
     }
 
+    @Test("Withdrawing a launch cancels the token its open was given; one that finished keeps its token as it was")
+    func withdrawalCancelsTheOpen() {
+        let sessions = TerminalSessions(events: AppEvents())
+        let owner = UUID()
+        let connection = UUID()
+        let tab = UUID()
+        guard let windowLaunch = sessions.beginLaunch(owner: owner),
+              let clientLaunch = sessions.beginLaunch(connectionId: connection),
+              let reopen = sessions.beginLaunch(tabId: tab),
+              let finished = sessions.beginLaunch(),
+              let quitting = sessions.beginLaunch()
+        else {
+            Issue.record("a launch was refused")
+            return
+        }
+        let tokens = [windowLaunch, clientLaunch, reopen, finished, quitting].compactMap(sessions.cancelToken(for:))
+        guard tokens.count == 5 else {
+            Issue.record("a launch has no token")
+            return
+        }
+
+        sessions.withdrawLaunches(owner: owner)
+        sessions.end(connectionId: connection)
+        sessions.end(tabId: tab)
+        sessions.finishLaunch(finished)
+        #expect(tokens[0...2].allSatisfy { $0.isCancelled() })
+        #expect(!tokens[3].isCancelled())
+        #expect(sessions.cancelToken(for: finished) == nil)
+        #expect(!tokens[4].isCancelled())
+
+        sessions.endAll()
+        #expect(tokens[4].isCancelled())
+    }
+
     @Test("Ending a session breaks what its callbacks hold, so a closed terminal frees its core")
     func endedSessionIsFreed() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-free-\(UUID().uuidString)")
@@ -70,7 +104,7 @@ struct TerminalSessionsTests {
             appearance: NSApp.effectiveAppearance
         )
         let wake = TerminalWake()
-        let core = try await openTerminal(request: request, listener: wake)
+        let core = try await openTerminal(request: request, listener: wake, cancel: nil)
         let registry = TerminalSessions(events: AppEvents())
         weak var freed: TerminalTabSession?
         do {

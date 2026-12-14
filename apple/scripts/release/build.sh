@@ -95,6 +95,16 @@ check_arch() {
     done
 }
 
+# build-core.sh refuses a macOS slice without libghostty-vt; this checks the link that ships. The app's own symbols are
+# stripped, so the archive's dSYM tells.
+check_terminal() {
+    local archive="$1" arch="$2"
+    local dsym="$archive/dSYMs/TablePro.app.dSYM/Contents/Resources/DWARF/TablePro" found
+    [ -f "$dsym" ] || die "$archive has no dSYM for TablePro"
+    found="$(nm -arch "$arch" "$dsym" 2> /dev/null | grep -c ' [Tt] _ghostty_terminal_new$' || true)"
+    [ "$found" -gt 0 ] || die "TablePro ($arch) does not link libghostty-vt, so its terminal would answer terminal.unavailable"
+}
+
 build_app() {
     local arch="$1"
     local out="$OUT/$arch"
@@ -128,6 +138,7 @@ build_app() {
     fi
 
     check_arch "$app" "$arch"
+    check_terminal "$archive" "$arch"
     scripts/ci/verify-plugin-loads.sh --arch "$arch" "$app/Contents/PlugIns" "$app/Contents/Frameworks"
     echo "Built $app ($arch, $(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist"))"
 }

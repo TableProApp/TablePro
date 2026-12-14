@@ -32,7 +32,7 @@ struct TerminalCLILauncher {
         var readSecret: (ConnectionSession) async -> String?
         var trustAnchors: () async throws -> SystemTrustAnchorFile?
         var credentialRoot: () throws -> URL
-        var open: (TerminalRequest, TerminalWake) async throws -> TerminalSession
+        var open: (TerminalRequest, TerminalWake, CancelToken?) async throws -> TerminalSession
         // The environment the client starts in: the login shell's tool variables over the app's.
         var environment: @MainActor () -> [String: String] = {
             let own = ProcessInfo.processInfo.environment
@@ -52,7 +52,7 @@ struct TerminalCLILauncher {
                     try await Task.detached { try SystemTrustAnchors.shared.writeFile() }.value
                 },
                 credentialRoot: { try TerminalCredentialRoot.prepare() },
-                open: { try await openTerminal(request: $0, listener: $1) }
+                open: { try await openTerminal(request: $0, listener: $1, cancel: $2) }
             )
         }
     }
@@ -68,15 +68,16 @@ struct TerminalCLILauncher {
 
     let dependencies: Dependencies
 
-    // `stillWanted` is asked before the Keychain and again right before the core starts the client. A close, a disconnect
-    // or the module going off after that last check leaves the started client to the caller, which closes it when the
-    // result arrives, as the core's own open returns a client its late cancel did not stop (core ADR 0133).
+    // `stillWanted` is asked before the Keychain and again right before the core opens the client; `cancel` reaches the
+    // core's open, which checks it after the client's --version probe and right before the spawn. A withdrawal after
+    // that leaves the started client to the caller, which closes it when the result arrives (core ADR 0133).
     func launch(
         session: ConnectionSession,
         size: TerminalSize,
         appearance: NSAppearance,
         only reopened: TerminalCLIRegistry.Client? = nil,
         database shown: String? = nil,
+        cancel: CancelToken? = nil,
         stillWanted: @MainActor () -> Bool = { true }
     ) async throws -> Launch {
         guard session.reportedStatus.isConnected else { throw TerminalLaunchFailure.notConnected }
@@ -142,7 +143,7 @@ struct TerminalCLILauncher {
             guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
             let wake = TerminalWake()
             let opened = try await refusing {
-                try await dependencies.open(TerminalLaunch.request(command, size: size, appearance: appearance), wake)
+                try await dependencies.open(TerminalLaunch.request(command, size: size, appearance: appearance), wake, cancel)
             }
             // The core's open probes the client's version before it spawns, so a level changed in that time decides
             // again too, and a refusal closes the client it started.

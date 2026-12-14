@@ -599,7 +599,7 @@ async fn a_connection_s_client_opens_through_the_export_and_its_credential_folde
     );
     let (listener, wakes) = listener();
 
-    let session = open_terminal(sample_request(command), listener).await.unwrap();
+    let session = open_terminal(sample_request(command), listener, None).await.unwrap();
     let (events, _) = until_exit(&session, &wakes);
 
     assert_eq!(
@@ -625,7 +625,7 @@ async fn a_client_the_core_cannot_start_is_refused_with_the_refusal_s_code() {
     let credentials = folder.path().join("credentials");
     let root = credentials.to_str().unwrap();
     let postgres = |host: &str| target(TerminalCliEngine::Postgres, host, "app");
-    let open = |command| open_terminal(sample_request(command), listener().0);
+    let open = |command| open_terminal(sample_request(command), listener().0, None);
 
     let tunnelled = failure_of(open(cli(postgres("db"), TerminalCliRoute::SshTunnel, "/bin/cat", root)).await);
     let no_host = failure_of(open(cli(postgres(""), TerminalCliRoute::Direct, "/bin/cat", root)).await);
@@ -679,11 +679,11 @@ async fn a_mysql_socket_target_named_localhost_opens_and_one_named_otherwise_is_
     };
     let (listener, wakes) = listener();
 
-    let session = open_terminal(sample_request(socket("LocalHost")), listener)
+    let session = open_terminal(sample_request(socket("LocalHost")), listener, None)
         .await
         .unwrap();
     let (events, _) = until_exit(&session, &wakes);
-    let refused = failure_of(open_terminal(sample_request(socket("db.example")), self::listener().0).await);
+    let refused = failure_of(open_terminal(sample_request(socket("db.example")), self::listener().0, None).await);
 
     assert!(matches!(
         events.last(),
@@ -1329,6 +1329,134 @@ async fn a_cancel_during_the_probe_outranks_the_refusal_the_probe_leads_to() {
 
     assert!(matches!(opened, Err(CoreError::Cancelled)), "{:?}", opened.err());
     assert!(!client.spawned.exists());
+}
+
+fn mysql_through(client: &SlowClient, root: &Path) -> TerminalRequest {
+    let mut mysql = target(TerminalCliEngine::MySql, "db.test", "app");
+    mysql.port = 3306;
+    sample_request(cli(
+        mysql,
+        TerminalCliRoute::Direct,
+        client.tool.to_str().unwrap(),
+        root.to_str().unwrap(),
+    ))
+}
+
+// The macOS app gives its own session's client to open_terminal, whose plan probes the client's --version too.
+#[tokio::test]
+async fn an_open_whose_cancel_token_the_app_cancelled_during_the_probe_starts_no_client() {
+    let folder = tempfile::tempdir().unwrap();
+    let client = SlowClient::new(folder.path());
+    let cancel = CancelToken::new();
+
+    let opening = open_terminal(
+        mysql_through(&client, &folder.path().join("credentials")),
+        listener().0,
+        Some(cancel.clone()),
+    );
+    let cancelling = async {
+        SlowClient::wait_for(&client.probing, "the open asked for --version").await;
+        cancel.cancel();
+    };
+    let (opened, ()) = tokio::join!(opening, cancelling);
+    client.after_the_probe().await;
+
+    assert!(matches!(opened, Err(CoreError::Cancelled)), "{:?}", opened.err());
+    assert!(!client.spawned.exists());
+}
+
+#[tokio::test]
+async fn an_open_cancelled_before_it_starts_returns_cancelled_and_runs_no_probe() {
+    let folder = tempfile::tempdir().unwrap();
+    let client = SlowClient::new(folder.path());
+    let cancel = CancelToken::new();
+    cancel.cancel();
+
+    let opened = open_terminal(
+        mysql_through(&client, &folder.path().join("credentials")),
+        listener().0,
+        Some(cancel),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    assert!(matches!(opened, Err(CoreError::Cancelled)), "{:?}", opened.err());
+    assert!(!client.probing.exists());
+    assert!(!client.spawned.exists());
+}
+
+#[tokio::test]
+async fn an_open_whose_call_the_app_dropped_starts_no_client() {
+    let folder = tempfile::tempdir().unwrap();
+    let client = SlowClient::new(folder.path());
+
+    let opening = open_terminal(
+        mysql_through(&client, &folder.path().join("credentials")),
+        listener().0,
+        None,
+    );
+    tokio::select! {
+        opened = opening => panic!("the call finished before it was dropped: {}", opened.is_ok()),
+        () = SlowClient::wait_for(&client.probing, "the open asked for --version") => {}
+    }
+    client.after_the_probe().await;
+
+    assert!(!client.spawned.exists());
+}
+
+// The bar reads the count as output adds matches, with no new search and no step.
+#[tokio::test]
+async fn the_search_state_follows_output_without_a_step() {
+    let (session, wakes) = sh("echo tp-hit; read line; echo tp-hit; echo tp-hit-end; read line");
+    shown(&session, &wakes, "tp-hit").await;
+    assert_eq!(session.search("tp-hit".into()).await.unwrap().total, 1);
+
+    assert!(session.write_text("x".into()));
+    assert!(session.key(enter()));
+    shown(&session, &wakes, "tp-hit-end").await;
+
+    assert_eq!(
+        session.search_state(),
+        TerminalSearchState {
+            total: 3,
+            selected: None
+        }
+    );
+    assert!(session.search_step(true).unwrap().is_some());
+    assert_eq!(session.search_state().selected, Some(0));
+    assert!(session.write_text("x".into()));
+    assert!(session.key(enter()));
+    until_exit(&session, &wakes);
+}
+
+// The drag's first cell stays on its row's content while the viewport scrolls, as an autoscroll past the top does.
+#[tokio::test]
+async fn a_drag_keeps_its_first_cell_through_a_scroll() {
+    let (session, wakes) = sh("i=0; while [ $i -lt 60 ]; do echo tp-row-$i; i=$((i+1)); done; read line");
+    shown(&session, &wakes, "tp-row-59").await;
+    let first_row = session.text(TerminalTextRange::Viewport).await.unwrap();
+    assert_eq!(first_row.lines().next(), Some("tp-row-37"));
+
+    session.begin_selection(TerminalCellPoint { x: 0, y: 0 }).unwrap();
+    session.scroll(TerminalScroll::Delta { rows: -10 }).unwrap();
+    assert!(
+        session
+            .extend_selection(TerminalCellPoint { x: 8, y: 0 }, false)
+            .unwrap()
+    );
+    session.end_selection();
+
+    let copied = session.selection_text().unwrap();
+    assert!(copied.starts_with("7\ntp-row-28\n"), "{copied:?}");
+    assert!(copied.ends_with("tp-row-36\nt"), "{copied:?}");
+    assert!(
+        !session
+            .extend_selection(TerminalCellPoint { x: 0, y: 0 }, false)
+            .unwrap()
+    );
+    assert!(session.write_text("x".into()));
+    assert!(session.key(enter()));
+    until_exit(&session, &wakes);
 }
 
 // libpq looks a socket folder no build defaults to up by its own path, so the password file names that path and no
