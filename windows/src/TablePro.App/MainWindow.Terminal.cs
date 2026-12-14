@@ -16,6 +16,7 @@ public sealed partial class MainWindow
     {
         var enabled = _workbench.Settings.TerminalEnabled;
         MenuNewTerminalTab.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        MenuNewTerminalTab.KeyboardAcceleratorTextOverride = Strings.Get("TerminalKeyNew");
         MenuNewTerminalTab.IsEnabled = workspace is { CanOpenTerminal: true };
         var offer = enabled ? workspace?.TerminalOffer : null;
         MenuOpenClient.Visibility = offer is null ? Visibility.Collapsed : Visibility.Visible;
@@ -68,11 +69,11 @@ public sealed partial class MainWindow
         }
     }
 
-    // WinUI takes no accelerator on the backquote key, so Ctrl with its scan code opens a terminal on every layout, even
-    // from a control that handled the key.
+    // WinUI takes no accelerator on the backquote key, so Ctrl with its scan code opens a terminal on every layout. It is
+    // no keymap command: a key the user gave an editor command there is handled first and wins.
     private void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        // Ctrl alone, as the keymap reserves it; the shifted chord stays free for other commands.
+        // Ctrl alone; the shifted chord stays free for other commands.
         var exact = Down(Windows.System.VirtualKey.Control) && !Down(Windows.System.VirtualKey.Menu)
             && !Down(Windows.System.VirtualKey.Shift) && !Down(Windows.System.VirtualKey.LeftWindows)
             && !Down(Windows.System.VirtualKey.RightWindows);

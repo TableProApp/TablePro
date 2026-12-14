@@ -9,11 +9,11 @@ public static class SessionTabs
         int selected) =>
         Without(tabs, selected, tab => tab.Kind is TabKind.Definition or TabKind.Key or TabKind.NewTable or TabKind.Terminal);
 
-    // What a reconnect brings back: every tab but a terminal, whose program ended with the old session.
+    // What a reconnect brings back, in place: every tab but a client's terminal, whose program ended with the old session.
     public static (IReadOnlyList<SessionTab> Tabs, int Selected) Reconnected(
         IReadOnlyList<SessionTab> tabs,
         int selected) =>
-        Without(tabs, selected, tab => tab.Kind == TabKind.Terminal);
+        Without(tabs, selected, tab => tab is { Kind: TabKind.Terminal, KeepsRunning: false });
 
     private static (IReadOnlyList<SessionTab> Tabs, int Selected) Without(
         IReadOnlyList<SessionTab> tabs,

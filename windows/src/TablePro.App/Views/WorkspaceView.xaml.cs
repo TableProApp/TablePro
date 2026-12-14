@@ -309,10 +309,17 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         // A client ended with the session it ran on, so its tab does not come back; a shell kept running and does.
         var (restored, selected) = SessionTabs.Reconnected(restore?.Tabs ?? [], restore?.SelectedTab ?? 0);
 
-        // Tabs merged from two windows can show one table twice; each comes back.
+        // Tabs merged from two windows can show one table twice; each comes back. A shell kept running takes its place.
         foreach (var tab in restored)
         {
-            Restore(tab, null);
+            if (tab.Kind == TabKind.Terminal)
+            {
+                ReturnShell();
+            }
+            else
+            {
+                Restore(tab, null);
+            }
         }
 
         ReturnShells();

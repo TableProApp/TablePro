@@ -28,6 +28,7 @@ internal sealed partial class TerminalFindBar : UserControl
     private string? _wanted;
     private bool _changed;
     private bool _searching;
+    private bool? _step;
 
     public TerminalFindBar(TerminalControl terminal)
     {
@@ -109,8 +110,17 @@ internal sealed partial class TerminalFindBar : UserControl
                     }
                 }
 
+                // A step asked for while the search ran moves through that search's matches once it is the latest.
+                if (!_changed && _step is { } older && ReferenceEquals(session, _terminal.Session))
+                {
+                    _step = null;
+                    StepNow(session, older);
+                }
+
                 _terminal.Invalidate();
             }
+
+            _step = null;
         }
         catch (Exception exception) when (exception is TableProException or ObjectDisposedException)
         {
@@ -127,9 +137,11 @@ internal sealed partial class TerminalFindBar : UserControl
     {
         _wanted = null;
         _changed = false;
+        _step = null;
         Show(string.Empty);
     }
 
+    // Behind a search still running, so Enter right after typing moves through the matches of what was typed.
     private void Step(bool older)
     {
         if (_terminal.Session is not { } session || _box.Text.Length == 0)
@@ -137,6 +149,18 @@ internal sealed partial class TerminalFindBar : UserControl
             return;
         }
 
+        if (_searching)
+        {
+            _step = older;
+            return;
+        }
+
+        StepNow(session, older);
+        _terminal.Invalidate();
+    }
+
+    private void StepNow(TerminalSession session, bool older)
+    {
         try
         {
             if (session.SearchStep(older) is { } found)
@@ -148,8 +172,6 @@ internal sealed partial class TerminalFindBar : UserControl
         {
             // As in a search: the session ended.
         }
-
-        _terminal.Invalidate();
     }
 
     private void ShowState(long total, long? selected) => Show(total == 0

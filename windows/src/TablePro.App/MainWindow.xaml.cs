@@ -917,7 +917,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         _workbench.ScopeReadFailed += OnScopeReadFailed;
         _workbench.SettingsChanged += OnSettingsChanged;
         _workbench.LibraryChanged += OnLibraryChanged;
-        Root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnRootKeyDown), handledEventsToo: true);
+        Root.KeyDown += OnRootKeyDown;
         Root.GotFocus += OnRootGotFocus;
         _workbench.TeamLibraryChanged += OnTeamLibraryChanged;
         _workbench.TeamLibraryOwners.Discarded += OnTeamLibraryDiscarded;
@@ -1183,7 +1183,6 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     [
         .. AcceleratedItems(),
         .. SubmenuAcceleratedItems(),
-        (MenuNewTerminalTab, "newTerminalTab"),
         (MenuUndo, "undo"),
         (MenuRedo, "redo"),
         (MenuCut, "cut"),

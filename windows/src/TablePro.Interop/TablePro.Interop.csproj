@@ -63,6 +63,11 @@
     <None Include="$(PkgMicrosoft_Windows_Console_ConPTY)/build/native/runtimes/$(ConptyArchitecture)/OpenConsole.exe" Link="$(ConptyArchitecture)/OpenConsole.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 
+  <!-- An x64 build also runs on Arm64 under emulation, where conpty.dll starts the native host, as the package's own props ship it. -->
+  <ItemGroup Condition="'$(ConptyArchitecture)' == 'x64'">
+    <None Include="$(PkgMicrosoft_Windows_Console_ConPTY)/build/native/runtimes/arm64/OpenConsole.exe" Link="arm64/OpenConsole.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
   <Target Name="BuildHanaHelper" BeforeTargets="BeforeBuild" Condition="'$(HanaArchitecture)' != '' And '$(SkipHanaBuild)' != 'true'">
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(RepositoryRoot)windows/scripts/build-hana.ps1&quot; -Architecture $(HanaArchitecture)" />
   </Target>

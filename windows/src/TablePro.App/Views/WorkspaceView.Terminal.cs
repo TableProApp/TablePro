@@ -70,14 +70,23 @@ public sealed partial class WorkspaceView
         }
     }
 
-    private void ReturnShells()
+    // In the order the strip had them, which the reconnect's snapshot keeps.
+    private void ReturnShell()
     {
-        foreach (var item in _keptShells)
+        if (_keptShells.Count > 0)
         {
+            var item = _keptShells[0];
+            _keptShells.RemoveAt(0);
             Take(item);
         }
+    }
 
-        _keptShells.Clear();
+    private void ReturnShells()
+    {
+        while (_keptShells.Count > 0)
+        {
+            ReturnShell();
+        }
     }
 
     // A disconnect, or a reconnect that never came back before the window closed, ends the shells kept for it.

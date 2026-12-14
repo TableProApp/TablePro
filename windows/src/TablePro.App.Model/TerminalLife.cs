@@ -73,4 +73,18 @@ public sealed class TerminalLife(bool client)
     }
 
     public void Reopening() => Phase = TerminalPhase.Starting;
+
+    // A client starts only on a connection that is online; while it is not, the tab waits as one whose connection went.
+    public bool CanStart(SessionHealth health)
+    {
+        ArgumentNullException.ThrowIfNull(health);
+        Health = health;
+        if (!IsClient || health is SessionHealth.Online)
+        {
+            return true;
+        }
+
+        Phase = TerminalPhase.ConnectionLost;
+        return false;
+    }
 }

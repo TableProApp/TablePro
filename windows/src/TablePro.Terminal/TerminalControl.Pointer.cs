@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using TablePro.Graphics;
 using TablePro.Interop;
+using TablePro.Terminal.Model;
 using Windows.Foundation;
 using Windows.System;
 using static TerraFX.Interop.Windows.SM;
@@ -22,6 +23,7 @@ public sealed partial class TerminalControl
     private ulong _lastClickTime;
     private Point _lastClickPoint;
     private int _clickCount;
+    private int _wheel;
     private uint _hoverLink;
     private string? _menuLink;
     private Point _lastPointer;
@@ -154,21 +156,28 @@ public sealed partial class TerminalControl
             return;
         }
 
-        var notches = Math.Max(1, Math.Abs(delta) / WheelNotch);
+        // A fine wheel or a touchpad sends parts of a notch; they add up, and only whole notches scroll.
+        _wheel += delta;
+        var notches = _wheel / WheelNotch;
+        _wheel %= WheelNotch;
+        e.Handled = true;
+        if (notches == 0)
+        {
+            return;
+        }
+
         if (session.MouseTracking && (e.KeyModifiers & VirtualKeyModifiers.Shift) == 0)
         {
-            var button = delta > 0 ? TerminalMouseButton.Four : TerminalMouseButton.Five;
-            for (var notch = 0; notch < Math.Min(notches, 10); notch++)
+            var button = notches > 0 ? TerminalMouseButton.Four : TerminalMouseButton.Five;
+            for (var notch = 0; notch < Math.Min(Math.Abs(notches), 10); notch++)
             {
                 SendMouse(TerminalMouseAction.Press, button, point.Position, e.KeyModifiers);
             }
         }
         else
         {
-            Scroll(new TerminalScroll.Delta((delta > 0 ? -1 : 1) * notches * WheelLines()));
+            Scroll(new TerminalScroll.Delta(-notches * WheelLines()));
         }
-
-        e.Handled = true;
     }
 
     // A button the program heard pressed is released for it, so it never waits for one the window took away.
@@ -294,6 +303,37 @@ public sealed partial class TerminalControl
 
         var (x, y) = renderer.Grid.CellAt(position.X * renderer.Scale, position.Y * renderer.Scale, Columns, Rows);
         return new TerminalCell(x, y);
+    }
+
+    // UI Automation's Select: the cells from the start's to the last character's, or no selection for an empty range.
+    internal void SelectText(int start, int end)
+    {
+        if (_session is not { } session || _view is not { } view)
+        {
+            return;
+        }
+
+        try
+        {
+            if (end <= start || view.CellOfOffset(start) is not { } first
+                || view.CellOfOffset(TerminalTextUnits.PreviousCharacter(view.Text, end)) is not { } last)
+            {
+                session.ClearSelection();
+            }
+            else
+            {
+                session.Select(
+                    new TerminalCell(first.X, first.Y),
+                    new TerminalCell(last.X + Math.Max(1, last.Width) - 1, last.Y),
+                    rectangle: false);
+            }
+        }
+        catch (TableProException)
+        {
+            // A cell the screen no longer has; the next frame's text holds another range.
+        }
+
+        Invalidate();
     }
 
     // The text model's offset of the cell under a point, for UI Automation.

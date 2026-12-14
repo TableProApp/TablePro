@@ -11152,9 +11152,6 @@ New fingerprint: {2}</value>
   <data name="TerminalKeyFind" xml:space="preserve">
     <value>Ctrl+Shift+F</value>
   </data>
-  <data name="ShortcutName_newTerminalTab" xml:space="preserve">
-    <value>New terminal tab</value>
-  </data>
   <data name="Error_terminal_unavailable" xml:space="preserve">
     <value>This build of TablePro has no terminal.</value>
   </data>
@@ -11274,5 +11271,8 @@ New fingerprint: {2}</value>
   </data>
   <data name="TerminalPasteRefusedTitle" xml:space="preserve">
     <value>Cannot paste</value>
+  </data>
+  <data name="TerminalKeyNew" xml:space="preserve">
+    <value>Ctrl+`</value>
   </data>
 </root>

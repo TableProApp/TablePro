@@ -137,7 +137,7 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
 
     public void ClearScreen() => _terminal.ClearScreen();
 
-    public SessionTab Snapshot() => new() { Kind = TabKind.Terminal, Title = Title };
+    public SessionTab Snapshot() => new() { Kind = TabKind.Terminal, Title = Title, KeepsRunning = !IsClient };
 
     public SessionTab WithPendingWork(SessionTab snapshot) => snapshot;
 
@@ -212,7 +212,8 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
         }
     }
 
-    // A terminal that comes back after the tab closed or its open was cancelled is closed at once (core ADR 0133).
+    // A terminal that comes back after the tab closed or its open was cancelled is closed at once (core ADR 0133). A
+    // client's checks and questions come first, so a Reopen the user cancels leaves the last screen and its state.
     private async Task StartAsync(bool reopen)
     {
         if (_closed)
@@ -223,37 +224,44 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
         _opening?.Cancel();
         using var opening = new CancellationTokenSource();
         _opening = opening;
-        _life.Reopening();
-        ShowState();
-        _terminal.DetachSession();
-        _session?.Dispose();
-        _session = null;
-        _find.Reset();
-        _programTitle = string.Empty;
-        StateChanged?.Invoke(this, EventArgs.Empty);
         try
         {
-            // A client starts only on a connection that is up; the pane says so and Reopen waits for it.
-            if (IsClient && _share is { } client && _life.Heard(client.Session.Health))
+            if (IsClient && _share is { } client)
             {
-                ShowState();
-                return;
-            }
-
-            if (reopen && IsClient && _share is { } share)
-            {
-                // A cancelled question keeps the tab's client, so the next Reopen asks again.
-                if (await TerminalLaunch.PrepareAsync(share.Session, this, _client).ConfigureAwait(true) is not { } launch
-                    || _closed || !ReferenceEquals(_opening, opening))
+                if (!_life.CanStart(client.Session.Health))
                 {
-                    _life.FailedToStart(null);
                     ShowState();
                     return;
                 }
 
-                _launch = launch;
+                if (reopen)
+                {
+                    if (await TerminalLaunch.PrepareAsync(client.Session, this, _client).ConfigureAwait(true) is not { } launch
+                        || _closed || !ReferenceEquals(_opening, opening))
+                    {
+                        return;
+                    }
+
+                    // The questions take time, in which the connection can go.
+                    if (!_life.CanStart(client.Session.Health))
+                    {
+                        ShowState();
+                        return;
+                    }
+
+                    _launch = launch;
+                }
             }
 
+            _life.Reopening();
+            ShowState();
+            var focused = OwnsFocus();
+            _terminal.DetachSession();
+            _session?.Dispose();
+            _session = null;
+            _find.Reset();
+            _programTitle = string.Empty;
+            StateChanged?.Invoke(this, EventArgs.Empty);
             var options = new TerminalOptions(_terminal.CurrentSize(), _terminal.CurrentTheme())
             {
                 ScrollbackLines = ScrollbackLines,
@@ -261,7 +269,11 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
             };
             var session = IsClient && _launch is { } prepared && _share is { } owner
                 ? await owner.Session.OpenClientTerminalAsync(
-                        new TerminalClientOpen(options, prepared.ToolPath, await TerminalLaunch.PrepareCredentialRootAsync().ConfigureAwait(true), prepared.Confirmed),
+                        new TerminalClientOpen(
+                            options,
+                            prepared.ToolPath,
+                            await TerminalLaunch.PrepareCredentialRootAsync().ConfigureAwait(true),
+                            prepared.Confirmed),
                         _terminal.EventsPending,
                         opening.Token)
                     .ConfigureAwait(true)
@@ -276,7 +288,11 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
             _life.Started();
             _terminal.Attach(session);
             ShowState();
-            _terminal.FocusTerminal();
+            // Only where the keyboard was the tab's when the open began, so a slow start never takes it from elsewhere.
+            if (focused && OwnsFocus())
+            {
+                _terminal.FocusTerminal();
+            }
         }
         catch (OperationCanceledException)
         {
@@ -294,6 +310,36 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
                 _opening = null;
             }
         }
+    }
+
+    // The keyboard is on this tab, its strip item, or nowhere in the window, as when the tab first shows.
+    private bool OwnsFocus()
+    {
+        if (XamlRoot is null || !IsLoaded)
+        {
+            return false;
+        }
+
+        var focused = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(XamlRoot) as DependencyObject;
+        if (focused is null || focused is TabViewItem)
+        {
+            return true;
+        }
+
+        for (var node = focused; node is not null; node = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node))
+        {
+            if (ReferenceEquals(node, _find))
+            {
+                return false;
+            }
+
+            if (ReferenceEquals(node, this))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void OnTerminalEvent(object? sender, TerminalEvent terminalEvent)

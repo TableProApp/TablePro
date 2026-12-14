@@ -130,18 +130,18 @@ internal sealed partial class TerminalTextRange(TerminalAutomationPeer peer, int
         return moved;
     }
 
-    // The terminal's text is the program's, so a screen reader cannot select or change it; it scrolls to it.
+    // The terminal's own selection, as a drag over the same cells makes it; one at a time.
     public void Select()
     {
+        Clamp();
+        peer.Terminal.SelectText(_start, _end);
     }
 
-    public void AddToSelection()
-    {
-    }
+    public void AddToSelection() =>
+        throw new InvalidOperationException("The terminal holds one selection.");
 
-    public void RemoveFromSelection()
-    {
-    }
+    public void RemoveFromSelection() =>
+        throw new InvalidOperationException("The terminal holds one selection.");
 
     public void ScrollIntoView(bool alignToTop)
     {
