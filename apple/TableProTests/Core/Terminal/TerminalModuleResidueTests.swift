@@ -72,6 +72,15 @@ struct TerminalModuleResidueTests {
         #expect(!AppModule.enabledModules(in: suite.defaults).contains(.terminal))
     }
 
+    @Test("Reset All Settings turns Option as Meta back off")
+    func resetClearsOptionAsMeta() throws {
+        let suite = try EphemeralDefaults()
+        TerminalPreferences.setUsesOptionAsMeta(true, in: suite.defaults)
+        TerminalPreferences.resetToDefaults(in: suite.defaults)
+        #expect(!TerminalPreferences.usesOptionAsMeta(in: suite.defaults))
+        #expect(suite.defaults.object(forKey: TerminalPreferences.optionAsMetaKey) == nil)
+    }
+
     @Test("A terminal tab is transient: never saved, reopened, or listed to MCP or AppleScript")
     func tabIsTransient() {
         #expect(TabType.terminal.isTransient)

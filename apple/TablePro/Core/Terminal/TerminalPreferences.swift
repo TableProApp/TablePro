@@ -18,6 +18,13 @@ enum TerminalPreferences {
         NotificationCenter.default.post(name: .terminalPreferencesDidChange, object: nil)
     }
 
+    // Reset All Settings promises every section, this one included.
+    static func resetToDefaults(in defaults: UserDefaults = AppStorageEnvironment.shared.defaults) {
+        guard defaults.object(forKey: optionAsMetaKey) != nil else { return }
+        defaults.removeObject(forKey: optionAsMetaKey)
+        NotificationCenter.default.post(name: .terminalPreferencesDidChange, object: nil)
+    }
+
     static func optionAsAlt(in defaults: UserDefaults = AppStorageEnvironment.shared.defaults) -> TerminalOptionAsAlt {
         usesOptionAsMeta(in: defaults) ? .both : .off
     }

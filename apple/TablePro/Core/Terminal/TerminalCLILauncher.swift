@@ -29,15 +29,15 @@ struct TerminalCLILauncher {
         var checkTarget: (TerminalCliTarget, TerminalCliFlavour) throws -> Void
         var authorize: (OperationRequest) async -> OperationDecision
         var safeModeLevel: @MainActor (UUID) -> SafeModeLevel
+        var readSecret: (ConnectionSession) async -> String?
+        var trustAnchors: () async throws -> SystemTrustAnchorFile?
+        var credentialRoot: () throws -> URL
+        var open: (TerminalRequest, TerminalWake) async throws -> TerminalSession
         // The environment the client starts in: the login shell's tool variables over the app's.
         var environment: @MainActor () -> [String: String] = {
             let own = ProcessInfo.processInfo.environment
             return ShellEnvironmentService.shared.lastKnown?.applying(to: own) ?? own
         }
-        var readSecret: (ConnectionSession) async -> String?
-        var trustAnchors: () async throws -> SystemTrustAnchorFile?
-        var credentialRoot: () throws -> URL
-        var open: (TerminalRequest, TerminalWake) async throws -> TerminalSession
 
         static func live(gate: any ExecutionGate) -> Dependencies {
             Dependencies(
@@ -88,7 +88,11 @@ struct TerminalCLILauncher {
 
         // Only the names whose plan takes the target are looked for, as the menu offers them; a target none takes
         // is refused with the first one's reason.
-        let target = TerminalCLIRegistry.target(for: session, engine: entry.engine, database: shown)
+        var target = TerminalCLIRegistry.target(for: session, engine: entry.engine, database: shown)
+        let environment = dependencies.environment()
+        if target.engine == .postgres, target.tls.caFile?.isEmpty ?? true {
+            target.tls.caFile = Self.libpqRootFile(environment: environment)
+        }
         var candidates: [TerminalCLIRegistry.Client] = []
         var firstRefusal: Error?
         // A Reopen runs the client the tab ran, never another the PATH offers now.
@@ -121,8 +125,7 @@ struct TerminalCLILauncher {
         guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
         let secret = await dependencies.readSecret(session)
         guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
-        let anchors = Self.needsSystemRoots(target, environment: dependencies.environment())
-            ? try await dependencies.trustAnchors() : nil
+        let anchors = Self.needsSystemRoots(target, environment: environment) ? try await dependencies.trustAnchors() : nil
         do {
             guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
             // A level changed while the Keychain answered decides again, so a switch to Read-Only stops the client.
@@ -144,7 +147,8 @@ struct TerminalCLILauncher {
             // The core's open probes the client's version before it spawns, so a level changed in that time decides
             // again too, and a refusal closes the client it started.
             do {
-                _ = try await reconfirm(approvedLevel, client: client, on: saved, stillWanted: { true })
+                guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
+                _ = try await reconfirm(approvedLevel, client: client, on: saved, stillWanted: stillWanted)
             } catch {
                 opened.close()
                 throw error
@@ -164,6 +168,7 @@ struct TerminalCLILauncher {
     ) async throws -> SafeModeLevel {
         var level = approved
         while dependencies.safeModeLevel(connection.id) != level {
+            guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
             level = try await authorize(client, on: connection)
             guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
         }
@@ -200,6 +205,10 @@ struct TerminalCLILauncher {
         fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
     ) -> Bool {
         if target.engine == .postgres {
+            if environment["PGSSLROOTCERT"] == "system" {
+                return target.tls.mode != .disable && target.tls.mode != .prefer && target.tls.mode != .require
+                    && (target.tls.caFile?.isEmpty ?? true)
+            }
             return LibPQSystemTrustRule.usesSystemTrustAnchors(
                 verifiesHostname: target.tls.mode == .verifyFull,
                 caCertificatePath: target.tls.caFile ?? "",
@@ -212,6 +221,19 @@ struct TerminalCLILauncher {
         case .verifyCa, .verifyFull, .strict: return target.tls.caFile?.isEmpty ?? true
         case .disable, .prefer, .require: return false
         }
+    }
+
+    // The root file libpq reads when the connection names none, which the client is given as its CA file: an absolute
+    // PGSSLROOTCERT that exists, else ~/.postgresql/root.crt when it is there. `system` is the system's roots.
+    static func libpqRootFile(
+        environment: [String: String],
+        fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    ) -> String? {
+        if let named = environment["PGSSLROOTCERT"], !named.isEmpty {
+            return named.hasPrefix("/") && fileExists(named) ? named : nil
+        }
+        let path = LibPQSystemTrustRule.defaultRootCertificatePath(environment: environment)
+        return fileExists(path) ? path : nil
     }
 
     // The secret the Keychain holds for the connection, else the one the session signed in with. Never

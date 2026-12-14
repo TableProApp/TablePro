@@ -16,6 +16,7 @@ final class TerminalSessions {
     }
 
     private var entries: [UUID: TerminalTabSession] = [:]
+    private var closing: Set<pid_t> = []
     // Opens still running: a tab close, a disconnect or the module going off withdraws them, and a result that
     // arrives after is closed at once.
     private var launches: [UUID: PendingLaunch] = [:]
@@ -62,7 +63,7 @@ final class TerminalSessions {
     }
 
     func register(_ session: TerminalTabSession) {
-        entries[session.tabId]?.end()
+        retire(entries[session.tabId])
         entries[session.tabId] = session
         followConnectionsWhileClientsRun()
     }
@@ -77,7 +78,7 @@ final class TerminalSessions {
 
     func end(tabId: UUID) {
         launches = launches.filter { $0.value.tabId != tabId }
-        entries.removeValue(forKey: tabId)?.end()
+        retire(entries.removeValue(forKey: tabId))
         followConnectionsWhileClientsRun()
     }
 
@@ -99,13 +100,29 @@ final class TerminalSessions {
     // The core hangs up at once and kills after its grace on a thread that ends with the app, so a quit waits for the
     // programs to go, up to past that grace.
     func endAllAndWait(limit: Duration = .seconds(3)) async {
-        var running = entries.values.map { pid_t(bitPattern: $0.core.pid()) }.filter { $0 > 0 }
+        var running = Array(closing) + entries.values.map { pid_t(bitPattern: $0.core.pid()) }.filter { $0 > 0 }
+        closing.removeAll()
         endAll()
         let deadline = ContinuousClock.now + limit
         while !running.isEmpty, ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(50))
-            running = running.filter { kill($0, 0) == 0 || errno == EPERM }
+            running = running.filter(Self.isRunning)
         }
+    }
+
+    // A tab's program closed with it may still be in its grace, so a quit right after waits for it too.
+    private func retire(_ session: TerminalTabSession?) {
+        guard let session else { return }
+        let pid = pid_t(bitPattern: session.core.pid())
+        session.end()
+        closing = closing.filter(Self.isRunning)
+        if pid > 0 {
+            closing.insert(pid)
+        }
+    }
+
+    nonisolated private static func isRunning(_ pid: pid_t) -> Bool {
+        kill(pid, 0) == 0 || errno == EPERM
     }
 
     func endAll(closingTabs: Bool = false) {
