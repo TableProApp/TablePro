@@ -61,6 +61,7 @@ mod style_scheme_grid;
 mod style_scheme_resolver;
 mod tab_load;
 mod tags;
+pub(crate) mod terminal;
 pub(crate) mod text_view_teardown;
 mod unsaved_secret_toast;
 mod welcome_view;

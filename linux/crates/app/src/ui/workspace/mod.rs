@@ -37,6 +37,8 @@ mod tab_rename;
 mod tab_spec;
 mod tab_title;
 mod table_naming;
+#[cfg(feature = "terminal")]
+mod terminal;
 #[cfg(test)]
 pub(crate) mod tests;
 mod transaction_banner;
@@ -73,7 +75,11 @@ pub(crate) use self::database_transfer::TransferInput;
 pub(crate) use self::saves::SaveRequest;
 use self::session_watches::SessionWatches;
 pub(crate) use self::status_pages::SearchInput;
+#[cfg(feature = "terminal")]
+pub(crate) use self::tab_spec::TerminalOpen;
 use self::tab_title::ConnectionLabel;
+#[cfg(feature = "terminal")]
+pub(crate) use self::terminal::TerminalInput;
 pub(crate) use self::workspace_actions::show_transfer_actions;
 pub(crate) use self::workspace_shell::WorkspaceShell;
 pub(crate) use self::workspace_tab_view::page_position;
@@ -395,6 +401,16 @@ pub struct KeyTabSlot {
     pub tab: crate::ui::key_tab::KeyTab,
 }
 
+// Never saved, reopened or offered to the assistant: a shell ends with its workspace, a client with its connection.
+pub struct TerminalTabSlot {
+    pub page: adw::TabPage,
+    pub tab: crate::ui::terminal::TerminalTab,
+    pub open: tab_spec::TerminalOpen,
+    pub title: String,
+    // Read by the launch guard on the session's thread, so a client never starts in a tab that closed.
+    pub closed: Arc<std::sync::atomic::AtomicBool>,
+}
+
 /// A tab in the workspace.
 ///
 /// - **Table**: one (schema, table) entity in Data (Browse grid)
@@ -410,6 +426,11 @@ pub enum WorkspaceTab {
     Table(TableTabSlot),
     Diagram(DiagramTabSlot),
     Key(KeyTabSlot),
+    #[cfg_attr(
+        not(feature = "terminal"),
+        expect(dead_code, reason = "a build without the terminal never makes one")
+    )]
+    Terminal(TerminalTabSlot),
 }
 
 impl WorkspaceTab {
@@ -434,7 +455,10 @@ impl WorkspaceTab {
         match self {
             WorkspaceTab::Table(s) => Some(tablepro_core::meta::TableRef::new(s.schema.clone(), s.table.clone())),
             WorkspaceTab::Key(s) => Some(tablepro_core::meta::TableRef::unqualified(s.tab.key())),
-            WorkspaceTab::Editor(_) | WorkspaceTab::Structure(_) | WorkspaceTab::Diagram(_) => None,
+            WorkspaceTab::Editor(_)
+            | WorkspaceTab::Structure(_)
+            | WorkspaceTab::Diagram(_)
+            | WorkspaceTab::Terminal(_) => None,
         }
     }
 
@@ -445,6 +469,7 @@ impl WorkspaceTab {
             WorkspaceTab::Table(slot) => &slot.page,
             WorkspaceTab::Diagram(slot) => &slot.page,
             WorkspaceTab::Key(slot) => &slot.page,
+            WorkspaceTab::Terminal(slot) => &slot.page,
         }
     }
 
@@ -477,6 +502,10 @@ impl WorkspaceTab {
             )),
             WorkspaceTab::Diagram(slot) => TabIdentity::Diagram(slot.schema.clone()),
             WorkspaceTab::Key(slot) => TabIdentity::Key(slot.tab.key().to_owned()),
+            WorkspaceTab::Terminal(slot) => TabIdentity::Terminal {
+                title: slot.title.clone(),
+                open: slot.open.clone(),
+            },
         }
     }
 }
@@ -517,6 +546,8 @@ pub(crate) enum EditorInput {
 #[derive(Debug)]
 pub(crate) enum WorkspaceInput {
     HealthChanged(SessionHealth),
+    #[cfg(feature = "terminal")]
+    Terminal(terminal::TerminalInput),
     /// Another session's tab came into the bar, or the last one left it.
     SharesBar,
     /// The banner's Review Key, for a session parked on a host key.
@@ -1424,9 +1455,17 @@ impl WorkspaceModel {
         .present(Some(&window));
     }
 
+    fn on_health_changed(&self, health: &SessionHealth) {
+        #[cfg(feature = "terminal")]
+        self.terminals_follow_health(health);
+        self.refresh_health_banner(health);
+    }
+
     fn update(&mut self, msg: WorkspaceInput) {
         match msg {
-            WorkspaceInput::HealthChanged(health) => self.refresh_health_banner(&health),
+            WorkspaceInput::HealthChanged(health) => self.on_health_changed(&health),
+            #[cfg(feature = "terminal")]
+            WorkspaceInput::Terminal(input) => self.on_terminal_input(input),
             WorkspaceInput::ReviewHostKey => self.on_review_host_key(),
             WorkspaceInput::HostKeyReviewed { failure, outcome } => self.on_host_key_reviewed(failure, outcome),
             WorkspaceInput::OldHostKeyForgotten { failure, forgotten } => {

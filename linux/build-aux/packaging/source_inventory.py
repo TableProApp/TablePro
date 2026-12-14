@@ -140,6 +140,10 @@ def load_bundles(root):
     bundles = {}
     for manifest_path in sorted(Path(root).glob("*/manifest.json")):
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        # A workspace crate's bundle builds from a tarball the package's sources do not hold, so only the notice the
+        # app shows names it: ghostty-vt-sys, which the deb and rpm do not build yet (core ADR 0132).
+        if manifest.get("workspace"):
+            continue
         components = []
         for component in manifest["components"]:
             if "file" in component:

@@ -130,7 +130,9 @@ case "$SUITE" in
         PATTERNS=('Cargo\.(toml|lock)$' '(linux|core)/(.*/)?Cargo\.toml$' '(rust-toolchain|deny)\.toml$'
             'linux/build-aux/flatpak/' 'linux/build-aux/debian/control$'
             'linux/build-aux/packaging/add-rust-toolchain-ppa\.sh$' 'scripts/ci/detect-changed-paths\.sh$'
-            '\.github/workflows/(ci|build-linux)\.yml$')
+            '\.github/workflows/(ci|build-linux)\.yml$'
+            # The Flatpak builds libghostty-vt from the tarballs and Zig the lock pins.
+            'core/crates/ghostty-vt-sys/ghostty-vt\.lock$')
         SKIP="$FUZZ" ;;
     packages)
         # The clean distribution builds: what declares a build or runtime dependency, how the build runs and installs,
@@ -139,7 +141,7 @@ case "$SUITE" in
             'linux/build-aux/(debian|rpm|packaging|flatpak|about)/' 'linux/build-aux/[^/]+$' 'linux/about\.toml$'
             'linux/meson\.(build|options)$' 'linux/(.*/)?meson\.build$' 'linux/po/LINGUAS$'
             'scripts/ci/detect-changed-paths\.sh$' '\.github/workflows/(ci|linux-packages)\.yml$'
-            '\.github/actions/linux-package-disk/')
+            '\.github/actions/linux-package-disk/' 'core/crates/ghostty-vt-sys/ghostty-vt\.lock$')
         SKIP="linux/.*\\.md\$|$FUZZ" ;;
     core)
         # core.yml: the core on Windows and macOS, and its Swift bindings, which take the deployment target from

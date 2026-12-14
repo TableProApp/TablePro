@@ -8,6 +8,7 @@ crates/app/src/application/app_services.rs
 crates/app/src/application/app_window_host.rs
 crates/app/src/application/debug_info.rs
 crates/app/src/application/imp.rs
+crates/app/src/application/key_yield.rs
 crates/app/src/application/keymap.rs
 crates/app/src/application/launch_notice.rs
 crates/app/src/application/legal_section.rs
@@ -154,6 +155,11 @@ crates/app/src/services/tab_registry.rs
 crates/app/src/services/tab_tracker_handle.rs
 crates/app/src/services/telemetry.rs
 crates/app/src/services/telemetry_connector.rs
+crates/app/src/services/terminal/credential_root.rs
+crates/app/src/services/terminal/flatpak_tool.rs
+crates/app/src/services/terminal/launch.rs
+crates/app/src/services/terminal/mod.rs
+crates/app/src/services/terminal/offer.rs
 crates/app/src/services/tracker_delta.rs
 crates/app/src/services/tracker_edit.rs
 crates/app/src/storage.rs
@@ -665,6 +671,18 @@ crates/app/src/ui/tab_load/stale_banner.rs
 crates/app/src/ui/tags/manage_tags_dialog.rs
 crates/app/src/ui/tags/mod.rs
 crates/app/src/ui/tags/tag_dialog.rs
+crates/app/src/ui/terminal/mod.rs
+crates/app/src/ui/terminal/off.rs
+crates/app/src/ui/terminal/paste.rs
+crates/app/src/ui/terminal/tab.rs
+crates/app/src/ui/terminal/tests.rs
+crates/app/src/ui/terminal/theme.rs
+crates/app/src/ui/terminal/view/a11y.rs
+crates/app/src/ui/terminal/view/imp.rs
+crates/app/src/ui/terminal/view/input.rs
+crates/app/src/ui/terminal/view/keys.rs
+crates/app/src/ui/terminal/view/mod.rs
+crates/app/src/ui/terminal/view/render.rs
 crates/app/src/ui/text_view_teardown.rs
 crates/app/src/ui/unsaved_secret_toast.rs
 crates/app/src/ui/welcome_view.rs
@@ -725,6 +743,7 @@ crates/app/src/ui/workspace/tab_rename.rs
 crates/app/src/ui/workspace/tab_spec.rs
 crates/app/src/ui/workspace/tab_title.rs
 crates/app/src/ui/workspace/table_naming.rs
+crates/app/src/ui/workspace/terminal.rs
 crates/app/src/ui/workspace/tests/assistant.rs
 crates/app/src/ui/workspace/tests/catalog_ops.rs
 crates/app/src/ui/workspace/tests/close_tab.rs

@@ -106,6 +106,16 @@
         <attribute name="hidden-when">action-missing</attribute>
       </item>
       <item>
+        <attribute name="label" translatable="yes">New _Terminal Tab</attribute>
+        <attribute name="action">win.new-terminal</attribute>
+        <attribute name="hidden-when">action-missing</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Open in Command-Line _Client</attribute>
+        <attribute name="action">win.open-cli</attribute>
+        <attribute name="hidden-when">action-missing</attribute>
+      </item>
+      <item>
         <attribute name="label" translatable="yes">_Disconnect</attribute>
         <attribute name="action">win.disconnect</attribute>
         <attribute name="hidden-when">action-disabled</attribute>

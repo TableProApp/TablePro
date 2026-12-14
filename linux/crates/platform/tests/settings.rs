@@ -61,6 +61,7 @@ async fn defaults_match_schema() -> TestResult {
     assert!(fixture.settings.save_query_history());
     assert!(!fixture.settings.vim_keybindings());
     assert!(!fixture.settings.mcp_server_enabled());
+    assert!(!fixture.settings.terminal_enabled());
     assert_eq!(fixture.settings.mcp_server_port(), 23508);
     assert_eq!(fixture.settings.usage_days(), 0);
     assert!(fixture.settings.share_usage_data());
@@ -130,6 +131,24 @@ async fn vim_keybindings_round_trip() -> TestResult {
     assert!(fixture.settings.vim_keybindings());
     fixture.settings.set_vim_keybindings(false)?;
     assert!(!fixture.settings.vim_keybindings());
+    Ok(())
+}
+
+#[glib::async_test]
+async fn terminal_round_trip_tells_who_listens() -> TestResult {
+    let fixture = Fixture::new()?;
+    let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = std::rc::Rc::clone(&heard);
+    let _handler = fixture
+        .settings
+        .connect_terminal_enabled_changed(move |on| seen.borrow_mut().push(on));
+
+    fixture.settings.set_terminal_enabled(true)?;
+    assert!(fixture.settings.terminal_enabled());
+    fixture.settings.set_terminal_enabled(false)?;
+
+    assert!(!fixture.settings.terminal_enabled());
+    assert_eq!(heard.borrow().as_slice(), [true, false]);
     Ok(())
 }
 

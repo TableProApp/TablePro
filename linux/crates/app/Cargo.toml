@@ -54,8 +54,10 @@ name = "accessibility"
 harness = false
 
 [features]
-default = ["kerberos"]
+default = ["kerberos", "terminal"]
 kerberos = ["tablepro-driver-mssql/kerberos"]
+# The terminal tab links libghostty-vt, which needs Zig 0.17 to build (core ADR 0132).
+terminal = ["dep:tablepro-terminal"]
 
 [dependencies]
 tablepro-account.workspace = true
@@ -79,6 +81,7 @@ tablepro-process.workspace = true
 tablepro-session.workspace = true
 tablepro-ssh.workspace = true
 tablepro-storage.workspace = true
+tablepro-terminal = { workspace = true, optional = true }
 async-trait.workspace = true
 chrono.workspace = true
 futures.workspace = true

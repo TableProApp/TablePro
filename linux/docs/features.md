@@ -172,6 +172,18 @@ The app runs on GNOME 50 ([ADR 0015](decisions/0015-gnome-50-platform-floor.md))
 | Tools | 11 tools: list connections, open one in a window, list databases, schemas and tables, describe a table and show its DDL, browse and count rows with filters, run one statement, and export up to 20 tables as CSV, JSON or SQL INSERT in the answer, 100 rows a table unless asked for up to 1,000, within about 4 MB for the whole answer. Runs go into the query history |
 | Client setup | Preferences > MCP lists the AI clients TablePro knows, found ones first, and whether each reaches TablePro. Install and Update write TablePro's entry into the client's own configuration and keep the rest, with a backup beside it; Claude Code is set up through `claude mcp add`, which the Flatpak copies instead of running. Copy gives a client's setup to paste and Remove takes it out; Copy Address, Copy Authorization Header and Regenerate Access Token work with the server on or off. A toast says when a client connects ([core ADR 0023](../../core/docs/decisions/0023-mcp-client-setup-from-one-catalog.md)) |
 
+## Terminal
+
+| Capability | Detail |
+|---|---|
+| Module | Off until turned on in Preferences > General. Off, it leaves no action, menu item or key behind, and turning it off closes every terminal tab. The .deb and .rpm build without it until their builders have Zig 0.17 ([core ADR 0132](../../core/docs/decisions/0132-the-core-s-terminal-runs-on-libghostty-vt-built-from-source.md)) |
+| Shell | Session > New Terminal Tab (Ctrl+`) opens the account's login shell in a tab of the session's workspace. Terminal tabs are never restored or reopened, and a shell ends with its workspace ([ADR 0052](decisions/0052-the-terminal-is-a-widget-of-our-own-on-libghostty-vt.md)) |
+| Client | Session > Open in Command-Line Client opens psql, mysql or mariadb, sqlite3 or redis-cli on the session's own connection, with the stored password read without a prompt and passed through a 0600 file or the child's environment, never argv. Read-Only refuses, a Confirm level asks once, and an SSH tunnel or relay refuses, all before the keyring is read. A verifying TLS mode passes the roots the connection trusts. The client ends, showing Connection Lost, when the session goes offline ([core ADR 0133](../../core/docs/decisions/0133-a-session-opens-its-own-client-in-a-terminal.md)) |
+| Keys and mouse | The terminal takes every key, Tab and Ctrl plus a letter included; Ctrl+Shift+C, V, F and A, Shift+Insert, Menu and Shift+F10 stay the app's. Click, double-click and triple-click select a cell, a word and a line, Alt drags a rectangle, Shift selects while a program reads the mouse, the selection goes to PRIMARY and a middle click pastes it. A paste that would run a command asks first |
+| Find and more | Find (Ctrl+Shift+F) counts and steps through matches in the scrollback. The context menu copies, pastes, selects all and clears the screen. The colors follow the SQL editor's style scheme, the font its font |
+| Accessibility | The terminal is a Terminal role with AT-SPI text, caret and change events from the screen it shows, so Orca reads output as it arrives |
+| Flatpak | The shell and the clients run on the host through the session helper, which needs the `org.freedesktop.Flatpak` talk-name the manifest grants ([ADR 0053](decisions/0053-the-flatpak-may-start-the-terminal-s-programs-on-the-host.md)). Troubleshooting, Flatpak terminal, lists what differs |
+
 ## Command line
 
 | Capability | Detail |

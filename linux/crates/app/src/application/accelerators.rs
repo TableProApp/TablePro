@@ -100,6 +100,7 @@ pub const ACCELERATORS: &[Accelerator] = &[
     application("app.shortcuts", &["<Primary>question"], General),
     stock("dialog.close", &["Escape"], Listed(General)),
     application("win.new-editor-tab", &["<Primary>t"], Tabs),
+    application("win.new-terminal", &["<Primary>grave"], Tabs),
     application("win.close-current", &["<Primary>w"], Tabs),
     application("win.reopen-closed-tab", &["<Primary><Shift>t"], Tabs),
     // Ctrl+Tab stays the tab view's next tab, as across GNOME.

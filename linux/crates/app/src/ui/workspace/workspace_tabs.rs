@@ -347,6 +347,10 @@ impl WorkspaceModel {
             }
             WorkspaceTab::Diagram(slot) => slot.diagram.shutdown(),
             WorkspaceTab::Key(slot) => slot.tab.shutdown(),
+            WorkspaceTab::Terminal(slot) => {
+                slot.closed.store(true, std::sync::atomic::Ordering::Release);
+                slot.tab.shutdown();
+            }
         }
         let page = removed.page().clone();
         if let Some(shell) = self.shell.upgrade() {
@@ -668,6 +672,10 @@ impl WorkspaceModel {
                 }
                 WorkspaceTab::Diagram(slot) => slot.diagram.shutdown(),
                 WorkspaceTab::Key(slot) => slot.tab.shutdown(),
+                WorkspaceTab::Terminal(slot) => {
+                    slot.closed.store(true, std::sync::atomic::Ordering::Release);
+                    slot.tab.shutdown();
+                }
             }
         }
         self.index.clear();
@@ -872,7 +880,7 @@ impl WorkspaceModel {
             }
             Some(WorkspaceTab::Editor(slot)) => slot.editor.export_shown_result(),
             Some(WorkspaceTab::Key(slot)) => slot.tab.export_shown(),
-            Some(WorkspaceTab::Structure(_) | WorkspaceTab::Diagram(_)) | None => false,
+            Some(WorkspaceTab::Structure(_) | WorkspaceTab::Diagram(_) | WorkspaceTab::Terminal(_)) | None => false,
         }
     }
 }
@@ -1024,6 +1032,7 @@ fn describe_closed_tab(slot: &WorkspaceTab) -> Option<ClosedTabDescriptor> {
         WorkspaceTab::Key(s) => Some(ClosedTabDescriptor::Key {
             key: s.tab.key().to_owned(),
         }),
+        WorkspaceTab::Terminal(_) => None,
     }
 }
 
@@ -1119,7 +1128,7 @@ fn refresh_target(tab: &WorkspaceTab) -> Option<RefreshTarget> {
         WorkspaceTab::Table(slot) => Some(RefreshTarget::Table(slot.browse.clone())),
         WorkspaceTab::Diagram(slot) => Some(RefreshTarget::Diagram(slot.diagram.clone())),
         WorkspaceTab::Key(slot) => Some(RefreshTarget::Key(slot.tab.clone())),
-        WorkspaceTab::Editor(_) | WorkspaceTab::Structure(_) => None,
+        WorkspaceTab::Editor(_) | WorkspaceTab::Structure(_) | WorkspaceTab::Terminal(_) => None,
     }
 }
 

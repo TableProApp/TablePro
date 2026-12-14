@@ -53,6 +53,12 @@ def merge_json(data, bundles):
     data["licenses"] = [record for record in data["licenses"] if "component" not in record]
     crates = {crate["name"]: crate for crate in data["crates"]}
     for bundle in bundles:
+        # A workspace crate is TablePro's own and never listed, so the code it compiles in comes with a record of its
+        # own: libghostty-vt in ghostty-vt-sys, which builds it from the release tarball rather than packing it.
+        if bundle.get("workspace") and bundle["crate"] not in crates:
+            record = {"name": bundle["crate"], "version": bundle["version"], "license": ""}
+            data["crates"].append(record)
+            crates[bundle["crate"]] = record
         crate = crates.get(bundle["crate"])
         if crate is None:
             raise BundledError(f"{bundle['crate']} is no longer linked; remove build-aux/about/bundled/{bundle['crate']}")
@@ -72,7 +78,8 @@ def merge_json(data, bundles):
                     "component": component["name"],
                 }
             )
-        crate["license"] = combined_expression([crate["license"]] + [component["license"] for component in described])
+        own = [crate["license"]] if crate["license"] else []
+        crate["license"] = combined_expression(own + [component["license"] for component in described])
     return data
 
 

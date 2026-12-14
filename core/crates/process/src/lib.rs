@@ -1,6 +1,7 @@
 // The user's login-shell environment, the tools it finds, and the one place the core starts a process (core ADR 0131).
 
 mod environment;
+pub mod flatpak;
 mod host;
 mod launch;
 mod locate;

@@ -1,0 +1,387 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use gtk4::glib;
+use libadwaita as adw;
+use libadwaita::prelude::*;
+use tablepro_session::health::SessionHealth;
+use tablepro_terminal::{CliGate, SessionConfig, SessionError};
+use uuid::Uuid;
+
+use super::tab_spec::{TabSpec, TerminalOpen};
+use super::{WorkspaceInput, WorkspaceModel, WorkspaceTab};
+use crate::runtime::DeliverInput;
+use crate::services::terminal::{OpenRefusal, Prechecked, credential_root, precheck, prepare_client, shell_config};
+use crate::ui::terminal::{TerminalState, TerminalTab};
+
+const CANCEL: &str = "cancel";
+const OPEN: &str = "open";
+
+#[derive(Debug)]
+pub(crate) enum TerminalInput {
+    Open(TerminalOpen),
+    Confirmed {
+        checked: Prechecked,
+        into: Option<Uuid>,
+    },
+    Prepared {
+        tab: Uuid,
+        launch: u64,
+        client: &'static str,
+        prepared: Result<Box<SessionConfig>, OpenRefusal>,
+    },
+    Title {
+        tab: Uuid,
+        title: String,
+    },
+    Bell {
+        tab: Uuid,
+    },
+    Reopen {
+        tab: Uuid,
+    },
+    // The module turned off: every terminal tab closes.
+    Disabled,
+}
+
+struct Slot {
+    tab: TerminalTab,
+    page: adw::TabPage,
+    open: TerminalOpen,
+    closed: Arc<AtomicBool>,
+}
+
+impl WorkspaceModel {
+    pub(super) fn on_terminal_input(&mut self, input: TerminalInput) {
+        match input {
+            TerminalInput::Open(open) => self.open_terminal(open),
+            // The module may have turned off while the question was open.
+            TerminalInput::Confirmed { mut checked, into } => {
+                if self.settings.terminal_enabled() {
+                    checked.confirmed = true;
+                    self.launch_client(checked, into);
+                }
+            }
+            TerminalInput::Prepared {
+                tab,
+                launch,
+                client,
+                prepared,
+            } => self.on_prepared(tab, launch, client, prepared),
+            TerminalInput::Title { tab, title } => {
+                if let Some(WorkspaceTab::Terminal(slot)) = self.workspace_tabs.borrow_mut().get_mut(&tab) {
+                    slot.title = title;
+                }
+                self.retitle_tab(tab);
+            }
+            TerminalInput::Bell { tab } => {
+                if let Some(slot) = self.terminal_slot(tab)
+                    && !slot.page.is_selected()
+                {
+                    slot.page.set_needs_attention(true);
+                }
+            }
+            TerminalInput::Reopen { tab } => self.reopen_terminal(tab),
+            TerminalInput::Disabled => self.close_terminals(),
+        }
+    }
+
+    fn terminal_slot(&self, id: Uuid) -> Option<Slot> {
+        match self.workspace_tabs.borrow().get(&id)? {
+            WorkspaceTab::Terminal(slot) => Some(Slot {
+                tab: slot.tab.clone(),
+                page: slot.page.clone(),
+                open: slot.open.clone(),
+                closed: Arc::clone(&slot.closed),
+            }),
+            _ => None,
+        }
+    }
+
+    fn open_terminal(&mut self, open: TerminalOpen) {
+        if !self.settings.terminal_enabled() {
+            return;
+        }
+        match open {
+            TerminalOpen::Shell => {
+                if let Some(id) = self.new_terminal_tab(TerminalOpen::Shell) {
+                    self.start_shell(id);
+                }
+            }
+            TerminalOpen::Client { name } => self.open_client(name.as_deref(), None),
+        }
+    }
+
+    fn new_terminal_tab(&mut self, open: TerminalOpen) -> Option<Uuid> {
+        let page = self.open_tab(TabSpec::Terminal { open })?;
+        self.index.id_of(&page)
+    }
+
+    fn start_shell(&self, id: Uuid) {
+        let Some(slot) = self.terminal_slot(id) else {
+            return;
+        };
+        if slot.tab.is_busy() {
+            return;
+        }
+        if tablepro_process::flatpak::is_flatpak() && !tablepro_process::flatpak::host_access() {
+            slot.tab.show_state(TerminalState::NoHostAccess);
+            return;
+        }
+        let shown = slot.tab.clone();
+        slot.tab.start(shell_config(), move |started| {
+            if let Err(error) = started {
+                shown.show_state(failed_state(&error, None));
+            }
+        });
+    }
+
+    // A Reopen pressed again while the last one prepares or starts does nothing.
+    fn reopen_terminal(&mut self, id: Uuid) {
+        let Some(slot) = self.terminal_slot(id) else {
+            return;
+        };
+        if slot.tab.is_busy() {
+            return;
+        }
+        match slot.open {
+            TerminalOpen::Shell => self.start_shell(id),
+            TerminalOpen::Client { name } => self.open_client(name.as_deref(), Some(id)),
+        }
+    }
+
+    // Safe Mode, the route and the target first, so a refusal reads no secret; a Confirm level asks once.
+    fn open_client(&mut self, name: Option<&str>, into: Option<Uuid>) {
+        let Some(session) = self.context.active.get() else {
+            return;
+        };
+        let checked = match precheck(&session, name) {
+            Ok(checked) => checked,
+            Err(refusal) => {
+                let client = name.map_or_else(|| crate::i18n::gettext("the Client"), str::to_owned);
+                let (title, description) = refusal.wording(&client);
+                match into.and_then(|id| self.terminal_slot(id)) {
+                    Some(slot) => slot.tab.show_state(TerminalState::Refused { title, description }),
+                    None => self.show_error_alert(&title, &description),
+                }
+                return;
+            }
+        };
+        match checked.gate {
+            CliGate::Confirm { .. } => self.confirm_client(checked, into),
+            CliGate::Run | CliGate::Refuse => self.launch_client(checked, into),
+        }
+    }
+
+    fn confirm_client(&self, checked: Prechecked, into: Option<Uuid>) {
+        let Some(parent) = self.dialog_parent() else {
+            return;
+        };
+        let dialog = confirm_dialog(checked.client(), &self.label.name());
+        let input = self.input.clone();
+        glib::spawn_future_local(async move {
+            if crate::workspace::respond(&dialog, &parent).await == OPEN {
+                input.deliver(WorkspaceInput::Terminal(TerminalInput::Confirmed { checked, into }));
+            }
+        });
+    }
+
+    fn launch_client(&mut self, checked: Prechecked, into: Option<Uuid>) {
+        let Some(session) = self.context.active.get() else {
+            return;
+        };
+        let client = checked.client();
+        let id = match into {
+            Some(id) => id,
+            None => match self.new_terminal_tab(TerminalOpen::Client {
+                name: checked.requested.clone(),
+            }) {
+                Some(id) => id,
+                None => return,
+            },
+        };
+        let Some(slot) = self.terminal_slot(id) else {
+            return;
+        };
+        // The newest open of a tab wins; one that finishes after it lets its plan go.
+        let Some(launch) = slot.tab.begin_preparing() else {
+            return;
+        };
+        let input = self.input.clone();
+        let closed = Arc::clone(&slot.closed);
+        let task = self
+            .tasks
+            .spawn_task(async move { prepare_client(session, checked, closed, credential_root()).await });
+        glib::spawn_future_local(async move {
+            let prepared = task
+                .await
+                .unwrap_or(Err(OpenRefusal::Session("terminal.task_failed")))
+                .map(Box::new);
+            input.deliver(WorkspaceInput::Terminal(TerminalInput::Prepared {
+                tab: id,
+                launch,
+                client,
+                prepared,
+            }));
+        });
+    }
+
+    fn on_prepared(
+        &self,
+        id: Uuid,
+        launch: u64,
+        client: &'static str,
+        prepared: Result<Box<SessionConfig>, OpenRefusal>,
+    ) {
+        let Some(slot) = self.terminal_slot(id) else {
+            return;
+        };
+        if !slot.tab.finish_preparing(launch) {
+            return;
+        }
+        let config = match prepared {
+            Ok(config) => config,
+            Err(refusal) => {
+                tracing::info!(code = refusal.code(), "the client did not open");
+                let (title, description) = refusal.wording(client);
+                slot.tab.show_state(match refusal {
+                    OpenRefusal::HostUnavailable => TerminalState::NoHostAccess,
+                    _ => TerminalState::Refused { title, description },
+                });
+                return;
+            }
+        };
+        // Until the program sets a title, the tab names the client it found.
+        if let tablepro_terminal::SessionCommand::Program { program, .. } = &config.command
+            && let Some(name) = program.path().file_name().and_then(std::ffi::OsStr::to_str)
+        {
+            if let Some(WorkspaceTab::Terminal(slot)) = self.workspace_tabs.borrow_mut().get_mut(&id)
+                && slot.title.is_empty()
+            {
+                slot.title = name.to_owned();
+            }
+            self.retitle_tab(id);
+        }
+        let shown = slot.tab.clone();
+        let session = self.context.active.get();
+        slot.tab.start(*config, move |started| {
+            if let Err(error) = started {
+                shown.show_state(failed_state(&error, Some(client)));
+                return;
+            }
+            // The connection may have gone between the last check and the attach, with no health change left to
+            // end the client.
+            let gone = |health: &SessionHealth| matches!(health, SessionHealth::Offline | SessionHealth::Failed { .. });
+            if session.is_some_and(|session| gone(&session.health().borrow())) {
+                shown.end_session();
+                shown.show_state(TerminalState::ConnectionLost);
+            }
+        });
+    }
+
+    // Offline or failed, the server is out of reach: a client tab ends and says so. A reconnect in progress leaves
+    // it, since the client holds a connection of its own.
+    pub(super) fn terminals_follow_health(&self, health: &SessionHealth) {
+        if !matches!(health, SessionHealth::Offline | SessionHealth::Failed { .. }) {
+            return;
+        }
+        let clients: Vec<TerminalTab> = self
+            .workspace_tabs
+            .borrow()
+            .values()
+            .filter_map(|tab| match tab {
+                WorkspaceTab::Terminal(slot) if matches!(slot.open, TerminalOpen::Client { .. }) => {
+                    Some(slot.tab.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        for tab in clients.into_iter().filter(TerminalTab::is_running) {
+            tab.end_session();
+            tab.show_state(TerminalState::ConnectionLost);
+        }
+    }
+
+    fn close_terminals(&mut self) {
+        let pages: Vec<adw::TabPage> = self
+            .workspace_tabs
+            .borrow()
+            .values()
+            .filter_map(|tab| match tab {
+                WorkspaceTab::Terminal(slot) => {
+                    slot.closed.store(true, Ordering::Release);
+                    Some(slot.page.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        for page in pages {
+            self.tab_view.close_page(&page);
+        }
+    }
+}
+
+fn confirm_dialog(client: &str, connection: &str) -> adw::AlertDialog {
+    let dialog = adw::AlertDialog::new(
+        Some(&crate::i18n::gettext_f("Open {client}?", &[("client", client)])),
+        Some(&crate::i18n::gettext_f(
+            "Safe Mode asks before changes to {connection}, and {client} can run any statement.",
+            &[("connection", connection), ("client", client)],
+        )),
+    );
+    dialog.set_heading_use_markup(false);
+    dialog.set_body_use_markup(false);
+    dialog.add_response(CANCEL, &crate::i18n::gettext("_Cancel"));
+    dialog.add_response(OPEN, &crate::i18n::gettext("_Open"));
+    dialog.set_response_appearance(OPEN, adw::ResponseAppearance::Suggested);
+    dialog.set_default_response(Some(CANCEL));
+    dialog.set_close_response(CANCEL);
+    dialog
+}
+
+fn failed_state(error: &SessionError, client: Option<&str>) -> TerminalState {
+    if matches!(error.cause_code(), Some("pty.host_unavailable")) {
+        return TerminalState::NoHostAccess;
+    }
+    let title = match client {
+        Some(client) => crate::i18n::gettext_f("Cannot Open {client}", &[("client", client)]),
+        None => crate::i18n::gettext("Cannot Start the Shell"),
+    };
+    let description = match error {
+        SessionError::LaunchRefused => crate::i18n::gettext(
+            "The connection went offline or closed, or its Safe Mode level changed, before the client started.",
+        ),
+        SessionError::NoShell(_) => crate::i18n::gettext("No login shell was found for your account."),
+        other => crate::i18n::gettext_f(
+            "The program did not start ({code}).",
+            &[("code", other.cause_code().unwrap_or(other.code()))],
+        ),
+    };
+    TerminalState::Refused { title, description }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_launch_the_session_refused_says_why() {
+        let TerminalState::Refused { title, description } = failed_state(&SessionError::LaunchRefused, Some("psql"))
+        else {
+            panic!("a refusal");
+        };
+
+        assert_eq!(title, "Cannot Open psql");
+        assert!(description.contains("offline"), "{description}");
+    }
+
+    #[gtk4::test]
+    fn the_safe_mode_question_names_the_client_and_asks_once() {
+        let dialog = confirm_dialog("psql", "prod");
+
+        assert_eq!(dialog.heading().as_deref(), Some("Open psql?"));
+        assert!(dialog.body().contains("prod"));
+        assert_eq!(dialog.close_response(), CANCEL);
+        assert_eq!(dialog.default_response().as_deref(), Some(CANCEL));
+    }
+}
