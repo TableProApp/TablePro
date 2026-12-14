@@ -1,5 +1,8 @@
 # Zig's own copies of the C libraries and headers it builds for every target, as upstream ships them: the C headers a
-# compiler needs, and the empty stubs some of its libc sources are.
+# compiler needs, the empty stubs some of its libc sources are, the same header for several targets, and the FSF
+# address the Linux headers still print.
 addFilter(r"devel-file-in-non-devel-package /usr/lib/zig0\.17/lib/")
 addFilter(r"zero-length /usr/lib/zig0\.17/lib/")
 addFilter(r"files-duplicate /usr/lib/zig0\.17/lib/")
+addFilter(r"files-duplicated-waste ")
+addFilter(r"incorrect-fsf-address /usr/lib/zig0\.17/lib/")

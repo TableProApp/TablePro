@@ -15,7 +15,7 @@
 Name:           zig0.17
 Version:        0.17.1
 Release:        1%{?dist}
-Summary:        Zig 0.17 compiler and toolchain
+Summary:        Zig 0.17 compiler and build system
 # Fedora's zig.spec for 0.17.1, Zig's own code and the C libraries, headers and LLVM runtimes it carries, plus the
 # Darwin headers' APSL-2.0, whose text Zig's tree does not hold.
 License:        MIT AND Apache-2.0 WITH LLVM-exception AND NCSA AND LGPL-2.1-or-later AND LGPL-2.1-or-later WITH GCC-exception-2.0 AND GPL-2.0-or-later AND GPL-2.0-or-later WITH GCC-exception-2.0 AND BSD-3-Clause AND BSD-2-Clause AND CC0-1.0 AND Inner-Net-2.0 AND ISC AND LicenseRef-Fedora-Public-Domain AND GFDL-1.1-or-later AND ZPL-2.1 AND APSL-2.0
@@ -39,8 +39,8 @@ BuildRequires:  help2man
 BuildRequires:  chrpath
 
 %description
-Zig is a general-purpose programming language and toolchain, and a C and C++
-compiler.
+Zig is a general-purpose programming language with its own build system, and a
+C and C++ compiler.
 
 This package installs Zig 0.17 as zig0.17, beside any other Zig. The TablePro
 packages build their terminal's library with it.

@@ -31,9 +31,9 @@ Multi-Arch: foreign
 Depends:
  ${misc:Depends},
  ${shlibs:Depends},
-Description: Zig 0.17 compiler and toolchain
- Zig is a general-purpose programming language and toolchain, and a C
- and C++ compiler.
+Description: Zig 0.17 compiler and build system
+ Zig is a general-purpose programming language with its own build
+ system, and a C and C++ compiler.
  .
  This package installs Zig 0.17 as zig0.17, beside any other Zig. The
  TablePro packages build their terminal's library with it.
