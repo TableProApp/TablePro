@@ -107,7 +107,9 @@ extension MainContentCoordinator {
             }
         case .client(let client, _, let database):
             guard let session = services.databaseManager.session(for: connectionId), session.reportedStatus.isConnected else {
-                presentTerminalFailure(.notConnected, client: client)
+                presentTerminalFailure(.notConnected, client: client, retry: { [weak self] in
+                    self?.reopenTerminal(tabId: tabId)
+                })
                 return
             }
             guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, connectionId: connectionId, tabId: tabId)

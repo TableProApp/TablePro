@@ -75,40 +75,53 @@ enum TerminalKeyRouting {
         }
     }
 
-    // The enabled main-menu item this chord would run. Only the matching item's own menu validates, so no other menu
-    // rebuilds its items for a chord it does not hold.
+    // The enabled main-menu item this chord would run. Only the matching items' own menus validate, so no other menu
+    // rebuilds its items for a chord it does not hold, and a disabled match leaves the search to the next one.
     @MainActor
     static func enabledMenuItem(for event: NSEvent, in menu: NSMenu?) -> NSMenuItem? {
-        guard let menu, let item = matchingItem(for: event, in: menu) else { return nil }
-        item.menu?.update()
-        return item.isEnabled && !item.isHidden ? item : nil
-    }
-
-    @MainActor
-    private static func matchingItem(for event: NSEvent, in menu: NSMenu) -> NSMenuItem? {
-        // The unshifted character of the layout's Command table, as a menu stores its key with Shift in the mask:
-        // Command-Shift-] is `]`, and on a layout that types QWERTY under Command, Command-C is `c`.
-        let command = !event.modifierFlags.intersection([.command, .control]).isEmpty
-        guard let typed = KeyboardLayout.current.character(for: event.keyCode, command: command)
-            ?? event.charactersIgnoringModifiers?.first
-        else { return nil }
-        let key = String(typed).lowercased()
-        let relevant: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
-        let pressed = event.modifierFlags.intersection(relevant)
-        for item in menu.items {
-            if let submenu = item.submenu, let found = matchingItem(for: event, in: submenu) {
-                return found
+        guard let menu else { return nil }
+        var validated: Set<ObjectIdentifier> = []
+        for item in matchingItems(for: event, in: menu) {
+            if let owner = item.menu, validated.insert(ObjectIdentifier(owner)).inserted {
+                owner.update()
             }
-            guard !item.keyEquivalent.isEmpty else { continue }
-            var mask = item.keyEquivalentModifierMask.intersection(relevant)
-            if item.keyEquivalent != item.keyEquivalent.lowercased() {
-                mask.insert(.shift)
-            }
-            let shifted = pressed.contains(.shift) && !mask.contains(.shift)
-            if mask == pressed.subtracting(shifted ? [.shift] : []), item.keyEquivalent.lowercased() == key {
+            if item.isEnabled, !item.isHidden {
                 return item
             }
         }
         return nil
+    }
+
+    // A menu stores a key unshifted with Shift in its mask, so the layout's Command-table character is matched under
+    // the exact modifiers: Command-Shift-] is `]`, and on a layout that types QWERTY under Command, Command-C is `c`.
+    // An item whose key is itself a shifted character (`?`) matches what the key types with Shift.
+    @MainActor
+    private static func matchingItems(for event: NSEvent, in menu: NSMenu) -> [NSMenuItem] {
+        let relevant: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
+        let pressed = event.modifierFlags.intersection(relevant)
+        let command = !pressed.intersection([.command, .control]).isEmpty
+        let unshifted = (KeyboardLayout.current.character(for: event.keyCode, command: command)
+            ?? event.charactersIgnoringModifiers?.first).map { String($0).lowercased() }
+        let shifted = event.charactersIgnoringModifiers?.lowercased()
+        var found: [NSMenuItem] = []
+        for item in menu.items {
+            if let submenu = item.submenu {
+                found += matchingItems(for: event, in: submenu)
+                continue
+            }
+            guard !item.keyEquivalent.isEmpty else { continue }
+            let equivalent = item.keyEquivalent.lowercased()
+            var mask = item.keyEquivalentModifierMask.intersection(relevant)
+            if item.keyEquivalent != equivalent {
+                mask.insert(.shift)
+            }
+            if mask == pressed, equivalent == unshifted {
+                found.append(item)
+            } else if pressed.contains(.shift), !mask.contains(.shift), mask == pressed.subtracting(.shift),
+                      equivalent == shifted, equivalent != unshifted {
+                found.append(item)
+            }
+        }
+        return found
     }
 }

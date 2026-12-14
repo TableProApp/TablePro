@@ -18,6 +18,30 @@ extension TerminalSurfaceView: NSMenuItemValidation {
         } catch CoreError.Failed(let info) where info.code == "terminal.paste_unsafe" {
             confirmUnsafePaste(text)
         } catch {
+            presentPasteRefusal(error)
+        }
+    }
+
+    // Nothing of a refused paste reached the program, so the alert says why and what to do instead.
+    func presentPasteRefusal(_ error: Error) {
+        guard case CoreError.Failed(let info) = error else {
+            NSSound.beep()
+            return
+        }
+        switch info.code {
+        case "terminal.paste_too_large":
+            AlertHelper.showError(
+                title: String(localized: "The Text Is Too Large to Paste"),
+                message: String(localized: "A terminal takes at most 4 MB in one paste. Save the text to a file and have the program read it."),
+                window: window
+            )
+        case "terminal.input_full":
+            AlertHelper.showError(
+                title: String(localized: "The Program Is Not Reading Input"),
+                message: String(localized: "Nothing was pasted. Paste again once the program reads the input it has."),
+                window: window
+            )
+        default:
             NSSound.beep()
         }
     }
@@ -108,7 +132,11 @@ extension TerminalSurfaceView: NSMenuItemValidation {
             let result = await AlertHelper.ask(content, in: self?.window)
             guard result.answer == 0, let self, self.session.isRunning else { return }
             self.returnToPrompt()
-            try? self.session.core.paste(text: text, allowUnsafe: true)
+            do {
+                try self.session.core.paste(text: text, allowUnsafe: true)
+            } catch {
+                self.presentPasteRefusal(error)
+            }
         }
     }
 }

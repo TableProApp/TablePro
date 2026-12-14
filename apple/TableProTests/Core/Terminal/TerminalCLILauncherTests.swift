@@ -210,6 +210,22 @@ struct TerminalCLILauncherTests {
         #expect(!calls.log.contains("open"))
     }
 
+    @Test("A launch withdrawn while the Keychain answers writes no roots and opens nothing")
+    func withdrawnDuringSecretRead() async {
+        let calls = Calls()
+        let error = await launch(
+            dependencies(calls), session(.postgresql, mode: .verifyIdentity),
+            stillWanted: { !calls.log.contains("secret") }
+        )
+
+        guard case .cancelled = error as? TerminalLaunchFailure else {
+            Issue.record("expected a cancel, got \(String(describing: error))")
+            return
+        }
+        #expect(!calls.log.contains("roots"))
+        #expect(!calls.log.contains("open"))
+    }
+
     @Test("An unchanged level asks once")
     func safeModeAsksOnce() async {
         let calls = Calls()

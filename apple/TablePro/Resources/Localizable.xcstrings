@@ -25725,6 +25725,9 @@
     "A teammate's Mac sent the team key to your old keys, so TablePro shared your current keys with the team again. The server may have kept your key change from that teammate." : {
 
     },
+    "A terminal takes at most 4 MB in one paste. Save the text to a file and have the program read it." : {
+
+    },
     "A test here has no connection to take the host, port and database from." : {
       "localizations" : {
         "fr" : {
@@ -172894,6 +172897,9 @@
     "Nothing was imported." : {
 
     },
+    "Nothing was pasted. Paste again once the program reads the input it has." : {
+
+    },
     "Nothing was saved, and every change is still pending. Undo what cannot be written, or make it with a query, then save again." : {
       "localizations" : {
         "fr" : {
@@ -265673,6 +265679,9 @@
         }
       }
     },
+    "The Program Is Not Reading Input" : {
+
+    },
     "The provider configuration and stored API key will be deleted." : {
       "localizations" : {
         "fr" : {
@@ -270745,6 +270754,9 @@
           }
         }
       }
+    },
+    "The Text Is Too Large to Paste" : {
+
     },
     "The text matches the last commit." : {
 

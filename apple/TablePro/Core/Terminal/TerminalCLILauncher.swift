@@ -115,11 +115,14 @@ struct TerminalCLILauncher {
         var approvedLevel = try await authorize(client, on: saved)
         guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
         let secret = await dependencies.readSecret(session)
+        guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
         let anchors = Self.needsSystemRoots(target) ? try await dependencies.trustAnchors() : nil
         do {
+            guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
             // A level changed while the Keychain answered decides again, so a switch to Read-Only stops the client.
             while dependencies.safeModeLevel(saved.id) != approvedLevel {
                 approvedLevel = try await authorize(client, on: saved)
+                guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
             }
             let root = try dependencies.credentialRoot()
             let command = TerminalCommand.cli(

@@ -100,6 +100,30 @@ struct TerminalKeyRoutingTests {
         ))
         #expect(TerminalKeyRouting.enabledMenuItem(for: next, in: menu) === item)
     }
+
+    @Test("A disabled unshifted item neither shadows the shifted one nor stops the search")
+    @MainActor
+    func shiftedChordIsNotShadowed() throws {
+        let menu = NSMenu()
+        let cut = NSMenuItem(title: "Cut", action: #selector(ValidatingTarget.refused(_:)), keyEquivalent: "x")
+        cut.target = ValidatingTarget.shared
+        let clear = NSMenuItem(title: "Clear to Start", action: #selector(NSText.copy(_:)), keyEquivalent: "x")
+        clear.keyEquivalentModifierMask = [.command, .shift]
+        clear.target = ValidatingTarget.shared
+        let help = NSMenuItem(title: "Help", action: #selector(NSText.copy(_:)), keyEquivalent: "?")
+        help.target = ValidatingTarget.shared
+        menu.items = [cut, clear, help]
+        let shiftedX = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.command, .shift], timestamp: 0, windowNumber: 0, context: nil,
+            characters: "X", charactersIgnoringModifiers: "X", isARepeat: false, keyCode: UInt16(kVK_ANSI_X)
+        ))
+        let question = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.command, .shift], timestamp: 0, windowNumber: 0, context: nil,
+            characters: "?", charactersIgnoringModifiers: "?", isARepeat: false, keyCode: UInt16(kVK_ANSI_Slash)
+        ))
+        #expect(TerminalKeyRouting.enabledMenuItem(for: shiftedX, in: menu) === clear)
+        #expect(TerminalKeyRouting.enabledMenuItem(for: question, in: menu) === help)
+    }
 }
 
 @MainActor
@@ -108,7 +132,9 @@ private final class ValidatingTarget: NSObject, NSMenuItemValidation {
 
     @objc func copy(_ sender: Any?) {}
 
+    @objc func refused(_ sender: Any?) {}
+
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        true
+        menuItem.action != #selector(refused(_:))
     }
 }
