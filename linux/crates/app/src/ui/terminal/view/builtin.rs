@@ -64,6 +64,8 @@ struct Pen<'a> {
     snapshot: &'a gtk::Snapshot,
     color: gdk::RGBA,
     scale: f64,
+    // A stroke reaches half its width past its path, so it is clipped to its cell, which the next cell's text owns.
+    cell: graphene::Rect,
 }
 
 impl Pen<'_> {
@@ -84,8 +86,10 @@ impl Pen<'_> {
     }
 
     fn stroke(&self, path: &gsk::PathBuilder, width: f64) {
+        self.snapshot.push_clip(&self.cell);
         self.snapshot
             .append_stroke(&path.to_path(), &gsk::Stroke::new(width as f32), &self.color);
+        self.snapshot.pop();
     }
 
     fn fill_path(&self, path: &gsk::PathBuilder) {
@@ -99,6 +103,7 @@ pub(super) fn draw(snapshot: &gtk::Snapshot, scalar: u32, cell: Cell, color: gdk
         snapshot,
         color,
         scale: metrics.scale,
+        cell: graphene::Rect::new(cell.left as f32, 0.0, cell.width as f32, cell.height as f32),
     };
     match box_glyph(scalar) {
         Some(glyph) => draw_box(&pen, glyph, cell, metrics),
@@ -344,6 +349,7 @@ fn draw_block(pen: &Pen<'_>, scalar: u32, cell: Cell, metrics: CellMetrics) {
                 snapshot: pen.snapshot,
                 color: shade,
                 scale: pen.scale,
+                cell: pen.cell,
             };
             shaded.fill_px(x0, 0.0, x0 + cell_width, cell_height);
         }
@@ -545,7 +551,15 @@ mod tests {
                 CellMetrics::snapped(8.0, 16.0, 12.0, 1.0),
             );
             let node = snapshot.to_node().expect("a corner");
+            let clipped = node.bounds();
+            assert!(
+                clipped.x() >= 8.0 && clipped.x() + clipped.width() <= 16.0,
+                "U+{scalar:04X} paints past its cell: {clipped:?}"
+            );
             let path = node
+                .downcast_ref::<gsk::ClipNode>()
+                .expect("a stroke clipped to its cell")
+                .child()
                 .downcast_ref::<gsk::StrokeNode>()
                 .expect("a stroke")
                 .path()

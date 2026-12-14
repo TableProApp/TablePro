@@ -482,6 +482,15 @@ fn install_motion(view: &TerminalView) {
             send_mouse(&view, MouseAction::Motion, view.imp().held.get(), x, y, state);
         }
     });
+    // A view shown under a still pointer, as after a tab switch from the keyboard, gets an enter and no motion.
+    let weak = view.downgrade();
+    motion.connect_enter(move |controller, x, y| {
+        if let Some(view) = weak.upgrade() {
+            view.imp().pointer.set(Some((x, y)));
+            view.imp().control.set(link_modifiers(controller.current_event_state()));
+            view.imp().track_pointer();
+        }
+    });
     let weak = view.downgrade();
     motion.connect_leave(move |_| {
         if let Some(view) = weak.upgrade() {
