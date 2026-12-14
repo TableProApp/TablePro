@@ -225,8 +225,13 @@ public readonly unsafe ref struct TerminalFrame
 
     public uint LinkAt(int column, int row)
     {
+        if ((uint)column >= (uint)Columns || (uint)row >= (uint)RowCount)
+        {
+            return 0;
+        }
+
         var index = (row * Columns) + column;
-        return (uint)index < (uint)Links.Length && column < Columns ? Links[index] : 0;
+        return index < Links.Length ? Links[index] : 0;
     }
 }
 

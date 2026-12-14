@@ -287,6 +287,7 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
             _session = session;
             _life.Started();
             _terminal.Attach(session);
+            _find.Restart();
             ShowState();
             // Only where the keyboard was the tab's when the open began, so a slow start never takes it from elsewhere.
             if (focused && OwnsFocus())

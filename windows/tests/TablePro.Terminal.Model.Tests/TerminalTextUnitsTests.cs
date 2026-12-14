@@ -16,6 +16,17 @@ public sealed class TerminalTextUnitsTests
     }
 
     [Fact]
+    public void AStepBackStopsAtALineBreakAndCrossesIt()
+    {
+        const string text = "ab\n😀c";
+
+        Assert.Equal(2, TerminalTextUnits.PreviousCharacter(text, 3));
+        Assert.Equal(3, TerminalTextUnits.PreviousCharacter(text, 5));
+        Assert.Equal(5, TerminalTextUnits.PreviousCharacter(text, 6));
+        Assert.Equal(0, TerminalTextUnits.PreviousCharacter(text, 0));
+    }
+
+    [Fact]
     public void AWordStartsAfterWhatIsNotOne()
     {
         const string text = "psql -h db.local";

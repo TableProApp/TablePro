@@ -132,6 +132,15 @@ internal sealed partial class TerminalFindBar : UserControl
         }
     }
 
+    // A new program, once attached, searches for what the open bar still shows.
+    public void Restart()
+    {
+        if (IsOpen && _box.Text.Length > 0)
+        {
+            _ = SearchAsync(_box.Text);
+        }
+    }
+
     // A new program has no search: the count goes, and the next Open searches again.
     public void Reset()
     {

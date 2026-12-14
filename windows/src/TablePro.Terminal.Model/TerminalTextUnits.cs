@@ -17,12 +17,20 @@ public static class TerminalTextUnits
         return position + StringInfo.GetNextTextElementLength(text, Math.Max(0, position));
     }
 
+    // From the line's start, a boundary of every grapheme, so a step costs a line and never the whole screen.
     public static int PreviousCharacter(string text, int position)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var previous = 0;
-        var at = 0;
-        while (at < Math.Min(position, text.Length))
+        var end = Math.Min(position, text.Length);
+        if (end <= 0)
+        {
+            return 0;
+        }
+
+        var previous = text.LastIndexOf('\n', end - 1);
+        previous = previous < 0 ? 0 : previous == end - 1 ? previous : previous + 1;
+        var at = previous;
+        while (at < end)
         {
             previous = at;
             at += StringInfo.GetNextTextElementLength(text, at);

@@ -19,10 +19,13 @@ internal sealed partial class TerminalAutomationPeer(TerminalControl terminal) :
 
     public SupportedTextSelection SupportedTextSelection => SupportedTextSelection.Single;
 
+    // With nothing selected, the caret as an empty range, as the Text pattern's clients look for it.
     public ITextRangeProvider[] GetSelection() =>
         Terminal.View?.Selection is { } selection
             ? [new TerminalTextRange(this, selection.Start, selection.End)]
-            : [];
+            : Terminal.View?.Caret is { } caret
+                ? [new TerminalTextRange(this, caret, caret)]
+                : [];
 
     public ITextRangeProvider[] GetVisibleRanges() => [DocumentRange];
 

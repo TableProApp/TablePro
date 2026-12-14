@@ -21,6 +21,7 @@ public sealed partial class TerminalControl
     private const uint NoStateChange = 0x4;
 
     private readonly HashSet<GhosttyKey> _pressed = [];
+    private ushort? _copyKey;
     private TerminalKey? _waiting;
     private bool _swallowCharacter;
     private char _highSurrogate;
@@ -50,6 +51,13 @@ public sealed partial class TerminalControl
         var held = Held();
         var virtualKey = (ushort)e.Key;
         var scanCode = (ushort)e.KeyStatus.ScanCode;
+        // A held Ctrl+C that copied stays a copy until it is released, so its repeats never interrupt the program.
+        if (_copyKey == scanCode && e.KeyStatus.WasKeyDown)
+        {
+            e.Handled = true;
+            return;
+        }
+
         switch (AppKeys.Route(virtualKey, scanCode, held, HasSelection))
         {
             case KeyRoute.App:
@@ -58,6 +66,7 @@ public sealed partial class TerminalControl
             case KeyRoute.Copy:
                 Copy();
                 _session?.ClearSelection();
+                _copyKey = scanCode;
                 Invalidate();
                 break;
             case KeyRoute.Paste:
@@ -105,6 +114,11 @@ public sealed partial class TerminalControl
     protected override void OnKeyUp(KeyRoutedEventArgs e)
     {
         ArgumentNullException.ThrowIfNull(e);
+        if (_copyKey == (ushort)e.KeyStatus.ScanCode)
+        {
+            _copyKey = null;
+        }
+
         var key = TerminalKeys.KeyOf((ushort)e.KeyStatus.ScanCode, e.KeyStatus.IsExtendedKey, (ushort)e.Key);
         if (!ReferenceEquals(e.OriginalSource, this) || !_pressed.Remove(key) || _session is not { } session)
         {
@@ -122,18 +136,25 @@ public sealed partial class TerminalControl
     private bool SendKeyDown(ushort virtualKey, ushort scanCode, bool extended, bool repeat, KeyModifiers held)
     {
         var key = TerminalKeys.KeyOf(scanCode, extended, virtualKey);
-        if (_session is not { } session || key == GhosttyKey.Unidentified || virtualKey == VirtualPacket)
+        if (key == GhosttyKey.Unidentified || virtualKey == VirtualPacket)
         {
             return false;
         }
 
         var (text, dead) = LayoutText(virtualKey, scanCode, shifted: true);
         var (unshifted, _) = LayoutText(virtualKey, scanCode, shifted: false);
+        var timing = KeyText.When(text, dead, held);
+        // While the program starts, its keys are still its own: none reaches an accelerator, and none is sent.
+        if (_session is not { } session)
+        {
+            return timing == KeyTiming.Now;
+        }
+
         var action = repeat ? TerminalKeyAction.Repeat : TerminalKeyAction.Press;
         var mods = TerminalKeys.Bits(held);
         var win32 = new TerminalWin32Key(virtualKey, scanCode, extended, null);
         _waiting = null;
-        switch (KeyText.When(text, dead, held))
+        switch (timing)
         {
             case KeyTiming.Composing:
                 return false;
@@ -206,7 +227,7 @@ public sealed partial class TerminalControl
         ScrollToBottomOnInput();
     }
 
-    // Typing returns a viewport scrolled back into history to the prompt, as every terminal does.
+    // Typing and pasting return a viewport scrolled back into history to the prompt, as every terminal does.
     private void ScrollToBottomOnInput()
     {
         if (_scrollBar.IsEnabled && _scrollBar.Value < _scrollBar.Maximum)

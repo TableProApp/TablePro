@@ -246,6 +246,7 @@ public sealed partial class TerminalControl : UserControl, IDisposable
             try
             {
                 session.Paste(text, allowUnsafe: false);
+                ScrollToBottomOnInput();
             }
             catch (TableProException exception) when (exception.Code == "terminal.paste_unsafe")
             {
@@ -253,6 +254,7 @@ public sealed partial class TerminalControl : UserControl, IDisposable
                     && ReferenceEquals(session, _session))
                 {
                     session.Paste(text, allowUnsafe: true);
+                    ScrollToBottomOnInput();
                 }
             }
         }
