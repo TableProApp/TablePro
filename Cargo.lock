@@ -336,6 +336,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.3",
  "serde",
+ "serde_repr",
  "tokio",
  "zbus",
 ]
@@ -7711,6 +7712,7 @@ dependencies = [
  "tablepro-session",
  "tablepro-ssh",
  "tablepro-storage",
+ "tablepro-terminal",
  "tablepro-test-fixtures",
  "tablepro-test-support",
  "tempfile",
@@ -8290,6 +8292,8 @@ dependencies = [
 name = "tablepro-process"
 version = "0.0.0"
 dependencies = [
+ "ashpd",
+ "futures-util",
  "getrandom 0.3.4",
  "libc",
  "pty-process",
@@ -8299,6 +8303,7 @@ dependencies = [
  "tokio",
  "tracing",
  "windows-sys 0.61.2",
+ "zbus",
 ]
 
 [[package]]

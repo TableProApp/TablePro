@@ -103,6 +103,7 @@ summary({
   'Application ID': application_id,
   'Version': version,
   'Kerberos': get_option('kerberos'),
+  'Terminal': get_option('terminal'),
   'Flatpak': get_option('flatpak'),
   'Account service': get_option('dev_account_url') == '' ? 'production' : get_option('dev_account_url'),
   'Usage data': get_option('posthog_key') == '' ? 'off' : 'PostHog, on by default',

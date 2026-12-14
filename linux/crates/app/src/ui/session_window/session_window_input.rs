@@ -125,6 +125,11 @@ pub(crate) enum SessionWindowInput {
     NewQueryIn(SessionKey),
     /// Read the catalog of the session under the key again.
     RefreshIn(SessionKey),
+    // A terminal tab in the session in front: its shell, or its own client.
+    NewTerminal,
+    OpenCli,
+    // The terminal module turned on or off in Preferences.
+    TerminalEnabled(bool),
     /// Another session came to the front of the shell.
     FrontChanged,
     /// A tab landed in this window's view where it does not belong: on

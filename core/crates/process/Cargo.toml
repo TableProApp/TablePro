@@ -26,6 +26,13 @@ rustix = { workspace = true, features = ["event", "fs", "process", "termios"] }
 # terminal as its controlling one.
 pty-process = "0.5.4"
 
+# HostCommand on the Flatpak session helper (core ADR 0134), on a connection of its own.
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { workspace = true, features = ["flatpak"] }
+futures-util.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "macros"] }
+zbus.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 # ConPTY, the pipes and the job a terminal's shell runs in.
 windows-sys.workspace = true

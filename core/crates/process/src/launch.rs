@@ -29,8 +29,13 @@ const MINIMAL_PLATFORM: &[&str] = &[
 #[cfg(not(windows))]
 const MINIMAL_PLATFORM: &[&str] = &[];
 
+// A host program's path is the host's, found by `flatpak::locate_on_host` and never checked in the sandbox, where the
+// same path can name another file.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Program(PathBuf);
+pub struct Program {
+    path: PathBuf,
+    host: bool,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ProgramError {
@@ -64,7 +69,18 @@ impl Program {
         if has_nul(&path) || !is_executable_file(&path) {
             return Err(ProgramError::NotExecutable { path });
         }
-        Ok(Self(path))
+        Ok(Self { path, host: false })
+    }
+
+    pub(crate) fn host(path: impl Into<PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            host: true,
+        }
+    }
+
+    pub fn is_host(&self) -> bool {
+        self.host
     }
 
     // Reads the shell's environment once per process; a miss reads it again when the last reading is old enough.
@@ -84,7 +100,7 @@ impl Program {
     }
 
     pub fn path(&self) -> &Path {
-        &self.0
+        &self.path
     }
 }
 
@@ -97,7 +113,14 @@ pub enum Inherit {
 }
 
 pub fn command(program: &Program, inherit: Inherit) -> std::process::Command {
-    let mut command = new_std_command(program.path());
+    // A host program starts only through HostCommand; an empty path is one no exec takes, so the sandbox's file of the
+    // same name never runs in its place.
+    let path = if program.is_host() {
+        Path::new("")
+    } else {
+        program.path()
+    };
+    let mut command = new_std_command(path);
     if let Inherit::Minimal(names) = inherit {
         command.env_clear();
         command.envs(std::env::vars_os().filter(|(name, _)| kept(name.to_str(), names)));

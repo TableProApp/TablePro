@@ -110,6 +110,16 @@ BYPASS_FORMS = [
 ]
 
 
+# A program started on the host through the Flatpak session helper.
+HOST_SPAWN = """use ashpd::flatpak::{Development, HostCommandFlags};
+
+async fn start(cwd: &Path, argv: &[PathBuf]) -> Result<u32, Error> {
+    let development = Development::new().await?;
+    development.host_command(cwd, argv, fds, envs, flags).await
+}
+"""
+
+
 class CheckRustProcessLaunchesTests(unittest.TestCase):
     def scan(self, files):
         with tempfile.TemporaryDirectory() as folder:
@@ -143,6 +153,16 @@ class CheckRustProcessLaunchesTests(unittest.TestCase):
             ],
         )
         self.assertEqual(len(self.scan({check.LAUNCHER: CONPTY_SPAWN})), 2)
+
+    def test_only_the_flatpak_module_may_start_a_host_process(self):
+        self.assertEqual(self.scan({check.HOST_LAUNCHER + "link.rs": HOST_SPAWN}), [])
+        self.assertEqual(
+            self.scan({"linux/crates/app/src/services/terminal/launch.rs": HOST_SPAWN}),
+            [
+                "linux/crates/app/src/services/terminal/launch.rs:4: starts a host process outside tablepro_process::flatpak",
+                "linux/crates/app/src/services/terminal/launch.rs:5: starts a host process outside tablepro_process::flatpak",
+            ],
+        )
 
     def test_the_conpty_file_may_not_make_a_command(self):
         found = self.scan({check.CONPTY_LAUNCHER: RAW_COMMAND})

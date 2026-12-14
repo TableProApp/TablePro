@@ -74,6 +74,7 @@ pub struct SessionWindow {
     pub(super) close_guards: OnceCell<Rc<CloseGuards>>,
     /// Holds logout back while a session has something to lose.
     pub(super) inhibitor: RefCell<Option<WindowInhibitor>>,
+    pub(super) terminal_setting: RefCell<Option<crate::ui::handler_guard::HandlerGuard>>,
     pub(super) dirty: Cell<bool>,
     /// Whether a save of any session is being written.
     #[property(get)]

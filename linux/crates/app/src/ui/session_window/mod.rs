@@ -147,6 +147,7 @@ impl SessionWindow {
         }
         crate::ui::window_geometry::restore(self.upcast_ref(), &services.settings);
         window_actions::install(self.upcast_ref(), &input);
+        self.follow_terminal_setting(&services.settings, &input);
         self.install_notifier(&input);
         self.follow_input();
         imp.prompt_presenter
@@ -543,6 +544,9 @@ impl SessionWindow {
             SessionWindowInput::ShowSession(key) => self.show_session(&key),
             SessionWindowInput::NewQueryIn(key) => self.deliver_to(&key, WorkspaceInput::NewEditorTab),
             SessionWindowInput::RefreshIn(key) => self.deliver_to(&key, WorkspaceInput::RefreshCatalog),
+            SessionWindowInput::NewTerminal => self.open_terminal(false),
+            SessionWindowInput::OpenCli => self.open_terminal(true),
+            SessionWindowInput::TerminalEnabled(on) => self.on_terminal_enabled(on),
             SessionWindowInput::FrontChanged => self.sync_actions(),
             SessionWindowInput::ReturnTab(page) => {
                 if let Some(page) = page.upgrade() {
@@ -784,6 +788,11 @@ impl SessionWindow {
             });
             window_actions::sync(self.upcast_ref(), page, failure);
         }
+        #[cfg(feature = "terminal")]
+        window_actions::sync_terminal(
+            self.upcast_ref(),
+            self.front_session().map(|(_, session)| session).as_deref(),
+        );
         self.show_safe_mode();
     }
 
@@ -888,6 +897,64 @@ impl SessionWindow {
             shell.show_session(&workspace);
         }
     }
+
+    // Off, the module leaves no action, menu item or key behind; on, its folder of client logins is swept first.
+    fn follow_terminal_setting(
+        &self,
+        settings: &Rc<tablepro_linux_platform::AppSettings>,
+        input: &crate::runtime::InputSender<SessionWindowInput>,
+    ) {
+        if !cfg!(feature = "terminal") {
+            return;
+        }
+        window_actions::show_terminal(self.upcast_ref(), input, settings.terminal_enabled());
+        let changed = input.clone();
+        let handler = settings.connect_terminal_enabled_changed(move |on| {
+            changed.deliver(SessionWindowInput::TerminalEnabled(on));
+        });
+        self.imp()
+            .terminal_setting
+            .replace(Some(crate::ui::handler_guard::HandlerGuard::new(
+                settings.gio(),
+                handler,
+            )));
+    }
+
+    #[cfg(feature = "terminal")]
+    fn on_terminal_enabled(&self, on: bool) {
+        if let Some(input) = self.imp().input.get() {
+            window_actions::show_terminal(self.upcast_ref(), input, on);
+        }
+        if on {
+            std::thread::spawn(crate::services::terminal::sweep);
+            self.sync_actions();
+            return;
+        }
+        for workspace in self.workspaces() {
+            if let Some(input) = workspace.sender() {
+                input.deliver(WorkspaceInput::Terminal(crate::ui::workspace::TerminalInput::Disabled));
+            }
+        }
+    }
+
+    #[cfg(not(feature = "terminal"))]
+    fn on_terminal_enabled(&self, _on: bool) {}
+
+    #[cfg(feature = "terminal")]
+    fn open_terminal(&self, client: bool) {
+        use crate::ui::workspace::{TerminalInput, TerminalOpen};
+        let Some((key, _)) = self.front_session() else {
+            return;
+        };
+        let open = match client {
+            true => TerminalOpen::Client { name: None },
+            false => TerminalOpen::Shell,
+        };
+        self.deliver_to(&key, WorkspaceInput::Terminal(TerminalInput::Open(open)));
+    }
+
+    #[cfg(not(feature = "terminal"))]
+    fn open_terminal(&self, _client: bool) {}
 
     fn deliver_to(&self, key: &SessionKey, message: WorkspaceInput) {
         if let Some(input) = self.session_workspace(key).and_then(|workspace| workspace.sender()) {

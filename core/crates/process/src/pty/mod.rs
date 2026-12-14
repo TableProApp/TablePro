@@ -23,7 +23,7 @@ mod windows;
 use windows as platform;
 
 // How long a closed shell gets to end on its own before its group or job is killed.
-const CLOSE_GRACE: Duration = Duration::from_secs(2);
+pub(crate) const CLOSE_GRACE: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PtySize {
@@ -108,6 +108,10 @@ pub enum PtyError {
         io_kind: io::ErrorKind,
         os_code: Option<i32>,
     },
+
+    // A Flatpak without the org.freedesktop.Flatpak talk-name, or a host with no session helper.
+    #[error("the sandbox may not start programs on the host")]
+    HostUnavailable,
 }
 
 impl PtyError {
@@ -117,17 +121,18 @@ impl PtyError {
             Self::Spawn { .. } => "pty.spawn_failed",
             Self::Resize { .. } => "pty.resize_failed",
             Self::Io { .. } => "pty.io_failed",
+            Self::HostUnavailable => "pty.host_unavailable",
         }
     }
 
-    fn open(error: &io::Error) -> Self {
+    pub(crate) fn open(error: &io::Error) -> Self {
         Self::Open {
             io_kind: error.kind(),
             os_code: error.raw_os_error(),
         }
     }
 
-    fn spawn(program: &Path, error: &io::Error) -> Self {
+    pub(crate) fn spawn(program: &Path, error: &io::Error) -> Self {
         Self::Spawn {
             program: program.to_path_buf(),
             io_kind: error.kind(),

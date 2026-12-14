@@ -98,8 +98,9 @@ jobs:
         # install, then the meson toolchain, the -dev packages the
         # workspace links, the runtime pieces the test suites need (xvfb,
         # dbus, gnome-keyring for the Secret Service step, openssh-client
-        # for the SSH transport, glycin-loaders for a value's picture),
-        # and xz for the source tarball.
+        # for the SSH transport, glycin-loaders for a value's picture,
+        # flatpak for the session helper the terminal's host spawn is
+        # tested against), and xz for the source tarball.
         run: |
           apt-get install -y --no-install-recommends \
             build-essential \
@@ -129,6 +130,7 @@ jobs:
             xvfb \
             xauth \
             dbus-daemon \
+            flatpak \
             xz-utils
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
@@ -245,9 +247,6 @@ jobs:
           path: linux/_build/meson-logs/testlog.txt
           if-no-files-found: ignore
           retention-days: 7
-      # The package builds have no Zig yet, so meson test leaves these two out (crates/app/meson.build).
-      - name: Terminal tests
-        run: meson devenv -C _build cargo test --locked -p ghostty-vt-sys -p tablepro-terminal
       - name: Secret Service tests
         run: |
           dbus-run-session -- bash -c "gnome-keyring-daemon --components=secrets --daemonize --unlock <<< ci \
@@ -320,7 +319,7 @@ jobs:
             ca-certificates git curl build-essential pkgconf meson ninja-build gettext \
             desktop-file-utils appstream libglib2.0-bin libxml2-utils \
             libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev \
-            libsqlite3-dev libkrb5-dev liblcms2-dev libseccomp-dev clang libclang-dev
+            libsqlite3-dev libkrb5-dev liblcms2-dev libseccomp-dev clang libclang-dev xz-utils
           git config --global --add safe.directory "$GITHUB_WORKSPACE/source tree"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -329,6 +328,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.98"
+      # build.rs builds libghostty-vt from the spaced checkout too, with the Zig fetch.sh unpacks there.
+      - name: Fetch the terminal's sources and Zig
+        run: |
+          cd "source tree"
+          scripts/ghostty-vt/fetch.sh > /dev/null
       - name: Build and install both executables and the completions
         run: |
           cd "source tree/linux"

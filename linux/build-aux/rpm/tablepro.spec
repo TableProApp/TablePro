@@ -32,6 +32,7 @@ License:        %{shrink:
     Apache-2.0 AND
     (Apache-2.0 OR Apache-2.0 WITH LLVM-exception OR MIT) AND
     (Apache-2.0 OR BSD-2-Clause OR MIT) AND
+    (Apache-2.0 OR BSD-3-Clause) AND
     (Apache-2.0 OR BSL-1.0) AND
     (Apache-2.0 OR BSL-1.0 OR MIT) AND
     (Apache-2.0 OR GPL-2.0-or-later) AND
@@ -182,7 +183,7 @@ export CARGO_BUILD_JOBS=%{_smp_build_ncpus}
 export CARGO_PROFILE_RELEASE_LTO=thin
 # A release's vendor tarball carries the PostHog key; without it the app
 # sends no usage data.
-%meson -Dprofile=default -Dkerberos=true -Dposthog_key="$(cat vendor/posthog-key 2>/dev/null)"
+%meson -Dprofile=default -Dkerberos=true -Dterminal=false -Dposthog_key="$(cat vendor/posthog-key 2>/dev/null)"
 %meson_build
 # cargo2rpm's own call behind %%cargo_license, on the two packages Meson
 # builds for this architecture. The macro covers every workspace member on

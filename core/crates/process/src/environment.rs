@@ -148,6 +148,10 @@ impl ResolvedEnvironment {
             .map(|(_, value)| value.as_os_str())
     }
 
+    pub(crate) fn variables(&self) -> &[(OsString, OsString)] {
+        &self.variables
+    }
+
     pub fn variable_count(&self) -> usize {
         self.variables.len()
     }
@@ -238,6 +242,9 @@ impl EnvironmentError {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) use probe::HostProbe;
+
 // Blocking for up to the deadline plus a second's kill grace; run it off any UI thread.
 #[cfg(all(unix, not(target_os = "ios")))]
 pub fn resolve(options: &ResolveOptions) -> Result<ResolvedEnvironment, EnvironmentError> {
@@ -314,9 +321,9 @@ fn same_name(candidate: &OsStr, name: &OsStr) -> bool {
     candidate == name
 }
 
-// A Flatpak's own record of its permissions. Without this talk-name, flatpak-spawn cannot reach the host.
+// A Flatpak's own record of its permissions. Without this talk-name, HostCommand cannot reach the host.
 #[cfg(any(target_os = "linux", test))]
-fn grants_host_access(info: &str) -> bool {
+pub(crate) fn grants_host_access(info: &str) -> bool {
     let mut in_bus_policy = false;
     for line in info.lines().map(str::trim) {
         if let Some(section) = line.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
@@ -751,6 +758,78 @@ mod probe {
         }
     }
 
+    // The login probe as HostCommand runs it on the host: argv[0] is both the file and its name there, so csh's login
+    // form is lost and it reads only its rc file.
+    #[cfg(target_os = "linux")]
+    pub(crate) struct HostProbe {
+        pub(crate) argv: Vec<OsString>,
+        pub(crate) env: Vec<(OsString, OsString)>,
+        markers: Markers,
+        sets_auto_update: bool,
+        shell: LoginShell,
+        home: Option<PathBuf>,
+    }
+
+    #[cfg(target_os = "linux")]
+    impl HostProbe {
+        pub(crate) fn new(
+            shell: &Path,
+            home: Option<PathBuf>,
+            base: Vec<(OsString, OsString)>,
+        ) -> Result<Self, EnvironmentError> {
+            let login = LoginShell {
+                path: shell.to_path_buf(),
+                kind: ShellKind::of(shell),
+                source: ShellSource::Passwd,
+            };
+            let markers = Markers::new().map_err(|_| EnvironmentError::Spawn {
+                shell: shell.to_path_buf(),
+                io_kind: io::ErrorKind::Other,
+            })?;
+            let (_, args) = arguments(&login, &markers);
+            let mut argv = vec![shell.as_os_str().to_owned()];
+            argv.extend(args.into_iter().map(OsString::from));
+            let (env, sets_auto_update) = probe_variables(base, &login, home.as_deref());
+            Ok(Self {
+                argv,
+                env,
+                markers,
+                sets_auto_update,
+                shell: login,
+                home,
+            })
+        }
+
+        pub(crate) fn read(
+            self,
+            output: &[u8],
+            exit_code: Option<i32>,
+            elapsed: Duration,
+        ) -> Result<ResolvedEnvironment, EnvironmentError> {
+            let (start, end) = (self.markers.start.as_bytes(), self.markers.end.as_bytes());
+            let body = find(output, start, 0)
+                .map(|at| at + start.len())
+                .and_then(|from| find(output, end, from).map(|to| (from, to)))
+                .and_then(|(from, to)| output.get(from..to));
+            let Some(body) = body else {
+                return Err(EnvironmentError::NoOutput {
+                    shell: self.shell.path,
+                    exit_code,
+                    signal: None,
+                });
+            };
+            let variables = finish(parse_variables(body), self.sets_auto_update, &self.shell.path)?;
+            Ok(ResolvedEnvironment {
+                variables,
+                origin: EnvironmentOrigin::LoginShell(self.shell),
+                home: self.home,
+                resolved_at: Instant::now(),
+                elapsed,
+                exit_code,
+            })
+        }
+    }
+
     fn find(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
         haystack
             .get(from..)?
@@ -842,12 +921,11 @@ mod probe {
         Ok(variables)
     }
 
+    // The app's own children run in the sandbox, talk-name or not, so the sandbox's PATH is the one they search;
+    // the terminal reads the host's environment through HostCommand instead (core ADR 0134).
     #[cfg(target_os = "linux")]
     fn sandboxed() -> bool {
-        match std::fs::read_to_string("/.flatpak-info") {
-            Ok(info) => !super::grants_host_access(&info),
-            Err(error) => error.kind() != io::ErrorKind::NotFound,
-        }
+        crate::flatpak::is_flatpak()
     }
 
     #[cfg(not(target_os = "linux"))]

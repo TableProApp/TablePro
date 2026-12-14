@@ -87,6 +87,15 @@ The bundle uses the runtime's tools and configuration. A working host connection
 
 [ADR 0008, Rationale](decisions/0008-flatpak-sandbox-permissions.md#rationale) explains these grants. [ADR 0035](decisions/0035-flatpak-local-database-sockets.md) covers local PostgreSQL and MySQL sockets.
 
+### Flatpak terminal
+
+The terminal runs its shell and clients on the host through the Flatpak session helper ([core ADR 0134](../../core/docs/decisions/0134-a-flatpak-terminal-starts-its-program-on-the-host.md)). Its pseudo-terminal stays in the sandbox, so:
+
+- `tty` prints `not a tty`, and a startup file that runs `export GPG_TTY=$(tty)` breaks curses pinentry. Use the GTK pinentry, or set `GPG_TTY` only where `tty` succeeds.
+- The tab never names the program running in front.
+- A background job that leaves its process group and ignores SIGHUP keeps running after its tab closes.
+- A terminal tab that says **No Access to the Host** was opened in an installation without the talk-name. Grant it with `flatpak override --user --talk-name=org.freedesktop.Flatpak app.tablepro.TablePro` and start TablePro again.
+
 ### First Flatpak app
 
 When TablePro is the first Flatpak app on the computer, choosing it in the app menu can do nothing until you log out and in once. The desktop starts TablePro over D-Bus, and the session bus reads Flatpak's D-Bus services only from folders that existed when you logged in; installing the first app creates them. `flatpak run app.tablepro.TablePro` works meanwhile. Later installs and updates need nothing.

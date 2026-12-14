@@ -16,6 +16,7 @@
         "--socket=wayland",
         "--socket=ssh-auth",
         "--device=dri",
+        "--talk-name=org.freedesktop.Flatpak",
         "--filesystem=home",
         "--filesystem=/media",
         "--filesystem=/run/media",
@@ -63,6 +64,56 @@
     ],
     "modules": [
         {
+            "name": "libghostty-vt",
+            "buildsystem": "simple",
+            "build-options": {
+                "env": {
+                    "ZIG_GLOBAL_CACHE_DIR": "/run/build/libghostty-vt/_zig-cache"
+                }
+            },
+            "build-commands": [
+                "./_zig/zig build --prefix ${FLATPAK_DEST} --system ${PWD}/_zig-deps -Doptimize=ReleaseFast -Dcpu=baseline -Dvt-features=-snapshot,-glyph-protocol,-kitty-graphics"
+            ],
+            "cleanup": [
+                "/include",
+                "/lib/cmake",
+                "/lib/pkgconfig",
+                "/lib/libghostty-vt.a",
+                "/lib/libghostty-vt.so*"
+            ],
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://release.files.ghostty.org/libghostty-vt/1.1.0/libghostty-vt-1.1.0.tar.gz",
+                    "sha256": "e6bc7f1299b57c74c61fbf8d8a05cc102974d0a848731dae568bb7a362eee570"
+                },
+                {
+                    "type": "archive",
+                    "url": "https://release.files.ghostty.org/libghostty-vt/1.1.0/libghostty-vt-1.1.0-deps.tar.gz",
+                    "sha256": "a4165a3ad16193a0740eb77d1b1379d43cfd90f42d42a89bf74ce21794eb5ac8",
+                    "dest": "_zig-deps"
+                },
+                {
+                    "type": "archive",
+                    "only-arches": [
+                        "x86_64"
+                    ],
+                    "url": "https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz",
+                    "sha256": "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a",
+                    "dest": "_zig"
+                },
+                {
+                    "type": "archive",
+                    "only-arches": [
+                        "aarch64"
+                    ],
+                    "url": "https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz",
+                    "sha256": "a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795",
+                    "dest": "_zig"
+                }
+            ]
+        },
+        {
             "name": "tablepro",
             "buildsystem": "meson",
             "subdir": "linux",
@@ -88,7 +139,12 @@
                         "cp vendor/cargo-config.toml .cargo/config.toml"
                     ]
                 }
-            ]
+            ],
+            "build-options": {
+                "env": {
+                    "GHOSTTY_VT_LIB_DIR": "/app"
+                }
+            }
         }
     ]
 }

@@ -308,6 +308,12 @@
     </key>
 
 
+    <key name="terminal-enabled" type="b">
+      <default>false</default>
+      <summary>Terminal</summary>
+      <description>Whether a tab can run your shell, or open a connection in its own command-line client.</description>
+    </key>
+
     <key name="mcp-server-enabled" type="b">
       <default>false</default>
       <summary>Run the MCP server</summary>
