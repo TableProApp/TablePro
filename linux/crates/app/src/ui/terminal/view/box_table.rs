@@ -3,137 +3,139 @@
 
 use super::builtin::{BoxGlyph, Corner, Diagonal, dash, lines};
 
+// U+2500 to U+257F, in order.
+const BOX_GLYPHS: [BoxGlyph; 128] = [
+    lines(0, 1, 0, 1),                     // U+2500
+    lines(0, 2, 0, 2),                     // U+2501
+    lines(1, 0, 1, 0),                     // U+2502
+    lines(2, 0, 2, 0),                     // U+2503
+    dash(false, 3, 1),                     // U+2504
+    dash(false, 3, 2),                     // U+2505
+    dash(true, 3, 1),                      // U+2506
+    dash(true, 3, 2),                      // U+2507
+    dash(false, 4, 1),                     // U+2508
+    dash(false, 4, 2),                     // U+2509
+    dash(true, 4, 1),                      // U+250A
+    dash(true, 4, 2),                      // U+250B
+    lines(0, 1, 1, 0),                     // U+250C
+    lines(0, 2, 1, 0),                     // U+250D
+    lines(0, 1, 2, 0),                     // U+250E
+    lines(0, 2, 2, 0),                     // U+250F
+    lines(0, 0, 1, 1),                     // U+2510
+    lines(0, 0, 1, 2),                     // U+2511
+    lines(0, 0, 2, 1),                     // U+2512
+    lines(0, 0, 2, 2),                     // U+2513
+    lines(1, 1, 0, 0),                     // U+2514
+    lines(1, 2, 0, 0),                     // U+2515
+    lines(2, 1, 0, 0),                     // U+2516
+    lines(2, 2, 0, 0),                     // U+2517
+    lines(1, 0, 0, 1),                     // U+2518
+    lines(1, 0, 0, 2),                     // U+2519
+    lines(2, 0, 0, 1),                     // U+251A
+    lines(2, 0, 0, 2),                     // U+251B
+    lines(1, 1, 1, 0),                     // U+251C
+    lines(1, 2, 1, 0),                     // U+251D
+    lines(2, 1, 1, 0),                     // U+251E
+    lines(1, 1, 2, 0),                     // U+251F
+    lines(2, 1, 2, 0),                     // U+2520
+    lines(2, 2, 1, 0),                     // U+2521
+    lines(1, 2, 2, 0),                     // U+2522
+    lines(2, 2, 2, 0),                     // U+2523
+    lines(1, 0, 1, 1),                     // U+2524
+    lines(1, 0, 1, 2),                     // U+2525
+    lines(2, 0, 1, 1),                     // U+2526
+    lines(1, 0, 2, 1),                     // U+2527
+    lines(2, 0, 2, 1),                     // U+2528
+    lines(2, 0, 1, 2),                     // U+2529
+    lines(1, 0, 2, 2),                     // U+252A
+    lines(2, 0, 2, 2),                     // U+252B
+    lines(0, 1, 1, 1),                     // U+252C
+    lines(0, 1, 1, 2),                     // U+252D
+    lines(0, 2, 1, 1),                     // U+252E
+    lines(0, 2, 1, 2),                     // U+252F
+    lines(0, 1, 2, 1),                     // U+2530
+    lines(0, 1, 2, 2),                     // U+2531
+    lines(0, 2, 2, 1),                     // U+2532
+    lines(0, 2, 2, 2),                     // U+2533
+    lines(1, 1, 0, 1),                     // U+2534
+    lines(1, 1, 0, 2),                     // U+2535
+    lines(1, 2, 0, 1),                     // U+2536
+    lines(1, 2, 0, 2),                     // U+2537
+    lines(2, 1, 0, 1),                     // U+2538
+    lines(2, 1, 0, 2),                     // U+2539
+    lines(2, 2, 0, 1),                     // U+253A
+    lines(2, 2, 0, 2),                     // U+253B
+    lines(1, 1, 1, 1),                     // U+253C
+    lines(1, 1, 1, 2),                     // U+253D
+    lines(1, 2, 1, 1),                     // U+253E
+    lines(1, 2, 1, 2),                     // U+253F
+    lines(2, 1, 1, 1),                     // U+2540
+    lines(1, 1, 2, 1),                     // U+2541
+    lines(2, 1, 2, 1),                     // U+2542
+    lines(2, 1, 1, 2),                     // U+2543
+    lines(2, 2, 1, 1),                     // U+2544
+    lines(1, 1, 2, 2),                     // U+2545
+    lines(1, 2, 2, 1),                     // U+2546
+    lines(2, 2, 1, 2),                     // U+2547
+    lines(1, 2, 2, 2),                     // U+2548
+    lines(2, 1, 2, 2),                     // U+2549
+    lines(2, 2, 2, 1),                     // U+254A
+    lines(2, 2, 2, 2),                     // U+254B
+    dash(false, 2, 1),                     // U+254C
+    dash(false, 2, 2),                     // U+254D
+    dash(true, 2, 1),                      // U+254E
+    dash(true, 2, 2),                      // U+254F
+    lines(0, 3, 0, 3),                     // U+2550
+    lines(3, 0, 3, 0),                     // U+2551
+    lines(0, 3, 1, 0),                     // U+2552
+    lines(0, 1, 3, 0),                     // U+2553
+    lines(0, 3, 3, 0),                     // U+2554
+    lines(0, 0, 1, 3),                     // U+2555
+    lines(0, 0, 3, 1),                     // U+2556
+    lines(0, 0, 3, 3),                     // U+2557
+    lines(1, 3, 0, 0),                     // U+2558
+    lines(3, 1, 0, 0),                     // U+2559
+    lines(3, 3, 0, 0),                     // U+255A
+    lines(1, 0, 0, 3),                     // U+255B
+    lines(3, 0, 0, 1),                     // U+255C
+    lines(3, 0, 0, 3),                     // U+255D
+    lines(1, 3, 1, 0),                     // U+255E
+    lines(3, 1, 3, 0),                     // U+255F
+    lines(3, 3, 3, 0),                     // U+2560
+    lines(1, 0, 1, 3),                     // U+2561
+    lines(3, 0, 3, 1),                     // U+2562
+    lines(3, 0, 3, 3),                     // U+2563
+    lines(0, 3, 1, 3),                     // U+2564
+    lines(0, 1, 3, 1),                     // U+2565
+    lines(0, 3, 3, 3),                     // U+2566
+    lines(1, 3, 0, 3),                     // U+2567
+    lines(3, 1, 0, 1),                     // U+2568
+    lines(3, 3, 0, 3),                     // U+2569
+    lines(1, 3, 1, 3),                     // U+256A
+    lines(3, 1, 3, 1),                     // U+256B
+    lines(3, 3, 3, 3),                     // U+256C
+    BoxGlyph::Arc(Corner::DownRight),      // U+256D
+    BoxGlyph::Arc(Corner::DownLeft),       // U+256E
+    BoxGlyph::Arc(Corner::UpLeft),         // U+256F
+    BoxGlyph::Arc(Corner::UpRight),        // U+2570
+    BoxGlyph::Diagonal(Diagonal::Rising),  // U+2571
+    BoxGlyph::Diagonal(Diagonal::Falling), // U+2572
+    BoxGlyph::Diagonal(Diagonal::Cross),   // U+2573
+    lines(0, 0, 0, 1),                     // U+2574
+    lines(1, 0, 0, 0),                     // U+2575
+    lines(0, 1, 0, 0),                     // U+2576
+    lines(0, 0, 1, 0),                     // U+2577
+    lines(0, 0, 0, 2),                     // U+2578
+    lines(2, 0, 0, 0),                     // U+2579
+    lines(0, 2, 0, 0),                     // U+257A
+    lines(0, 0, 2, 0),                     // U+257B
+    lines(0, 2, 0, 1),                     // U+257C
+    lines(1, 0, 2, 0),                     // U+257D
+    lines(0, 1, 0, 2),                     // U+257E
+    lines(2, 0, 1, 0),                     // U+257F
+];
+
 pub(super) fn box_glyph(scalar: u32) -> Option<BoxGlyph> {
-    let glyph = match scalar {
-        0x2500 => lines(0, 1, 0, 1),
-        0x2501 => lines(0, 2, 0, 2),
-        0x2502 => lines(1, 0, 1, 0),
-        0x2503 => lines(2, 0, 2, 0),
-        0x2504 => dash(false, 3, 1),
-        0x2505 => dash(false, 3, 2),
-        0x2506 => dash(true, 3, 1),
-        0x2507 => dash(true, 3, 2),
-        0x2508 => dash(false, 4, 1),
-        0x2509 => dash(false, 4, 2),
-        0x250A => dash(true, 4, 1),
-        0x250B => dash(true, 4, 2),
-        0x250C => lines(0, 1, 1, 0),
-        0x250D => lines(0, 2, 1, 0),
-        0x250E => lines(0, 1, 2, 0),
-        0x250F => lines(0, 2, 2, 0),
-        0x2510 => lines(0, 0, 1, 1),
-        0x2511 => lines(0, 0, 1, 2),
-        0x2512 => lines(0, 0, 2, 1),
-        0x2513 => lines(0, 0, 2, 2),
-        0x2514 => lines(1, 1, 0, 0),
-        0x2515 => lines(1, 2, 0, 0),
-        0x2516 => lines(2, 1, 0, 0),
-        0x2517 => lines(2, 2, 0, 0),
-        0x2518 => lines(1, 0, 0, 1),
-        0x2519 => lines(1, 0, 0, 2),
-        0x251A => lines(2, 0, 0, 1),
-        0x251B => lines(2, 0, 0, 2),
-        0x251C => lines(1, 1, 1, 0),
-        0x251D => lines(1, 2, 1, 0),
-        0x251E => lines(2, 1, 1, 0),
-        0x251F => lines(1, 1, 2, 0),
-        0x2520 => lines(2, 1, 2, 0),
-        0x2521 => lines(2, 2, 1, 0),
-        0x2522 => lines(1, 2, 2, 0),
-        0x2523 => lines(2, 2, 2, 0),
-        0x2524 => lines(1, 0, 1, 1),
-        0x2525 => lines(1, 0, 1, 2),
-        0x2526 => lines(2, 0, 1, 1),
-        0x2527 => lines(1, 0, 2, 1),
-        0x2528 => lines(2, 0, 2, 1),
-        0x2529 => lines(2, 0, 1, 2),
-        0x252A => lines(1, 0, 2, 2),
-        0x252B => lines(2, 0, 2, 2),
-        0x252C => lines(0, 1, 1, 1),
-        0x252D => lines(0, 1, 1, 2),
-        0x252E => lines(0, 2, 1, 1),
-        0x252F => lines(0, 2, 1, 2),
-        0x2530 => lines(0, 1, 2, 1),
-        0x2531 => lines(0, 1, 2, 2),
-        0x2532 => lines(0, 2, 2, 1),
-        0x2533 => lines(0, 2, 2, 2),
-        0x2534 => lines(1, 1, 0, 1),
-        0x2535 => lines(1, 1, 0, 2),
-        0x2536 => lines(1, 2, 0, 1),
-        0x2537 => lines(1, 2, 0, 2),
-        0x2538 => lines(2, 1, 0, 1),
-        0x2539 => lines(2, 1, 0, 2),
-        0x253A => lines(2, 2, 0, 1),
-        0x253B => lines(2, 2, 0, 2),
-        0x253C => lines(1, 1, 1, 1),
-        0x253D => lines(1, 1, 1, 2),
-        0x253E => lines(1, 2, 1, 1),
-        0x253F => lines(1, 2, 1, 2),
-        0x2540 => lines(2, 1, 1, 1),
-        0x2541 => lines(1, 1, 2, 1),
-        0x2542 => lines(2, 1, 2, 1),
-        0x2543 => lines(2, 1, 1, 2),
-        0x2544 => lines(2, 2, 1, 1),
-        0x2545 => lines(1, 1, 2, 2),
-        0x2546 => lines(1, 2, 2, 1),
-        0x2547 => lines(2, 2, 1, 2),
-        0x2548 => lines(1, 2, 2, 2),
-        0x2549 => lines(2, 1, 2, 2),
-        0x254A => lines(2, 2, 2, 1),
-        0x254B => lines(2, 2, 2, 2),
-        0x254C => dash(false, 2, 1),
-        0x254D => dash(false, 2, 2),
-        0x254E => dash(true, 2, 1),
-        0x254F => dash(true, 2, 2),
-        0x2550 => lines(0, 3, 0, 3),
-        0x2551 => lines(3, 0, 3, 0),
-        0x2552 => lines(0, 3, 1, 0),
-        0x2553 => lines(0, 1, 3, 0),
-        0x2554 => lines(0, 3, 3, 0),
-        0x2555 => lines(0, 0, 1, 3),
-        0x2556 => lines(0, 0, 3, 1),
-        0x2557 => lines(0, 0, 3, 3),
-        0x2558 => lines(1, 3, 0, 0),
-        0x2559 => lines(3, 1, 0, 0),
-        0x255A => lines(3, 3, 0, 0),
-        0x255B => lines(1, 0, 0, 3),
-        0x255C => lines(3, 0, 0, 1),
-        0x255D => lines(3, 0, 0, 3),
-        0x255E => lines(1, 3, 1, 0),
-        0x255F => lines(3, 1, 3, 0),
-        0x2560 => lines(3, 3, 3, 0),
-        0x2561 => lines(1, 0, 1, 3),
-        0x2562 => lines(3, 0, 3, 1),
-        0x2563 => lines(3, 0, 3, 3),
-        0x2564 => lines(0, 3, 1, 3),
-        0x2565 => lines(0, 1, 3, 1),
-        0x2566 => lines(0, 3, 3, 3),
-        0x2567 => lines(1, 3, 0, 3),
-        0x2568 => lines(3, 1, 0, 1),
-        0x2569 => lines(3, 3, 0, 3),
-        0x256A => lines(1, 3, 1, 3),
-        0x256B => lines(3, 1, 3, 1),
-        0x256C => lines(3, 3, 3, 3),
-        0x256D => BoxGlyph::Arc(Corner::DownRight),
-        0x256E => BoxGlyph::Arc(Corner::DownLeft),
-        0x256F => BoxGlyph::Arc(Corner::UpLeft),
-        0x2570 => BoxGlyph::Arc(Corner::UpRight),
-        0x2571 => BoxGlyph::Diagonal(Diagonal::Rising),
-        0x2572 => BoxGlyph::Diagonal(Diagonal::Falling),
-        0x2573 => BoxGlyph::Diagonal(Diagonal::Cross),
-        0x2574 => lines(0, 0, 0, 1),
-        0x2575 => lines(1, 0, 0, 0),
-        0x2576 => lines(0, 1, 0, 0),
-        0x2577 => lines(0, 0, 1, 0),
-        0x2578 => lines(0, 0, 0, 2),
-        0x2579 => lines(2, 0, 0, 0),
-        0x257A => lines(0, 2, 0, 0),
-        0x257B => lines(0, 0, 2, 0),
-        0x257C => lines(0, 2, 0, 1),
-        0x257D => lines(1, 0, 2, 0),
-        0x257E => lines(0, 1, 0, 2),
-        0x257F => lines(2, 0, 1, 0),
-        _ => return None,
-    };
-    Some(glyph)
+    let index = usize::try_from(scalar.checked_sub(0x2500)?).ok()?;
+    BOX_GLYPHS.get(index).copied()
 }

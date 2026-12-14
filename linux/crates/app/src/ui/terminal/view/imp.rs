@@ -760,7 +760,9 @@ impl TerminalView {
             return x;
         };
         let width = self.metrics.get().width;
-        let within = (x - PADDING - f64::from(drawn.x) * width).clamp(0.0, width);
+        // Short of the cell's far edge, which is the next logical cell's near one.
+        let inside = (width - 1.0 / self.scale()).max(0.0);
+        let within = (x - PADDING - f64::from(drawn.x) * width).clamp(0.0, inside);
         PADDING + f64::from(order.logical_of(drawn.x)) * width + within
     }
 

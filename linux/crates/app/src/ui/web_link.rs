@@ -14,7 +14,8 @@ pub(crate) fn openable(uri: &str) -> bool {
     {
         return false;
     }
-    let Ok(parsed) = glib::Uri::parse(uri, glib::UriFlags::NONE) else {
+    // Encoded, so a path or query that is not UTF-8 once decoded, as %E9 is, still parses.
+    let Ok(parsed) = glib::Uri::parse(uri, glib::UriFlags::ENCODED) else {
         return false;
     };
     let web = ["http", "https"]
@@ -57,6 +58,7 @@ mod tests {
             "HTTPS://Example.com/x",
             "http://127.0.0.1:8080/",
             "http://[::1]:8080/",
+            "https://example.com/search?q=caf%E9",
         ] {
             assert!(openable(uri), "{uri}");
         }
