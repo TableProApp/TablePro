@@ -33,6 +33,8 @@ struct TerminalCLILauncher {
         var trustAnchors: () async throws -> SystemTrustAnchorFile?
         var credentialRoot: () throws -> URL
         var open: (TerminalRequest, TerminalWake, CancelToken?) async throws -> TerminalSession
+        // A client started after all and then refused, so a quit waits for it to go.
+        var discard: @MainActor (TerminalSession) -> Void = { TerminalSessions.shared.discard($0) }
         // The environment the client starts in: the login shell's tool variables over the app's.
         var environment: @MainActor () -> [String: String] = {
             let own = ProcessInfo.processInfo.environment
@@ -162,7 +164,7 @@ struct TerminalCLILauncher {
                 guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
                 _ = try await reconfirm(approvedLevel, client: client, on: saved, stillWanted: stillWanted)
             } catch {
-                opened.session.close()
+                dependencies.discard(opened.session)
                 throw error
             }
             return Launch(client: client, session: opened.session, wake: opened.wake, trustAnchors: anchors)

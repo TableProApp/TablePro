@@ -59,7 +59,7 @@ extension MainContentCoordinator {
                     size: size, appearance: appearance, cancel: TerminalSessions.shared.cancelToken(for: ticket)
                 )
                 guard let self, self.acceptsTerminalLaunch(ticket) else {
-                    core.close()
+                    TerminalSessions.shared.discard(core)
                     return
                 }
                 self.addTerminalTab(TerminalTabSession(tabId: UUID(), kind: .shell, core: core, wake: wake))
@@ -119,7 +119,7 @@ extension MainContentCoordinator {
                         size: size, appearance: appearance, cancel: TerminalSessions.shared.cancelToken(for: ticket)
                     )
                     guard self?.acceptsTerminalLaunch(ticket) == true, stillEnded() else {
-                        core.close()
+                        TerminalSessions.shared.discard(core)
                         return
                     }
                     tabSession.replace(core: core, wake: wake, trustAnchors: nil)
@@ -178,7 +178,7 @@ extension MainContentCoordinator {
                     cancel: TerminalSessions.shared.cancelToken(for: ticket), stillWanted: stillWanted
                 )
                 guard stillWanted(), accept(launch) else {
-                    launch.session.close()
+                    TerminalSessions.shared.discard(launch.session)
                     launch.trustAnchors?.remove()
                     return
                 }

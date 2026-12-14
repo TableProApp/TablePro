@@ -118,6 +118,50 @@ struct TerminalSessionsTests {
         sessions.finishLaunch(shell)
     }
 
+    private final class Finished {
+        var at: ContinuousClock.Instant?
+    }
+
+    @Test("A quit waits for a withdrawn open to finish, and for the client it hands to discard to go")
+    func quitWaitsForWithdrawnOpens() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-quit-\(UUID().uuidString)")
+        let root = folder.appendingPathComponent("credentials")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let database = folder.appendingPathComponent("tp.sqlite")
+        #expect(FileManager.default.createFile(atPath: database.path, contents: Data()))
+        let tls = TerminalCliTls(mode: .disable, caFile: nil, clientCert: nil, clientKey: nil, serverName: nil)
+        let target = TerminalCliTarget(engine: .sqlite, host: "", port: 0, database: database.path, user: "", tls: tls, redisDatabase: nil)
+        let request = TerminalLaunch.request(
+            .cli(target: target, route: .direct, secret: nil, toolPath: "/usr/bin/sqlite3", rootsFile: nil, credentialRoot: root.path),
+            size: TerminalSize(cols: 80, rows: 24, cellWidthPx: 16, cellHeightPx: 32),
+            appearance: NSApp.effectiveAppearance
+        )
+        let sessions = TerminalSessions(events: AppEvents())
+        guard let ticket = sessions.beginLaunch() else {
+            Issue.record("a launch was refused")
+            return
+        }
+        let finished = Finished()
+        let quitting = Task { @MainActor in
+            await sessions.endAllAndWait(limit: .seconds(10))
+            finished.at = ContinuousClock.now
+        }
+
+        let late = try await openTerminal(request: request, listener: TerminalWake(), cancel: nil)
+        let pid = pid_t(bitPattern: late.pid())
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(finished.at == nil, "the quit waits while the withdrawn open runs")
+        sessions.discard(late)
+        let handedBack = ContinuousClock.now
+        sessions.finishLaunch(ticket)
+        await quitting.value
+
+        #expect(pid > 0)
+        #expect(kill(pid, 0) != 0, "the discarded client has gone when the quit returns")
+        #expect((finished.at ?? handedBack) >= handedBack)
+    }
+
     @Test("Ending a session breaks what its callbacks hold, so a closed terminal frees its core")
     func endedSessionIsFreed() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-free-\(UUID().uuidString)")

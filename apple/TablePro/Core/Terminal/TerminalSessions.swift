@@ -22,6 +22,9 @@ final class TerminalSessions {
     // Opens still running: a tab close, a disconnect or the module going off withdraws them and cancels their open,
     // and a result that arrives after is closed at once.
     private var launches: [UUID: PendingLaunch] = [:]
+    // Withdrawn opens whose task has not finished: the core can still return a client it started, which goes to
+    // discard, so a quit waits for these too.
+    private var withdrawn: Set<UUID> = []
     private var statusChanges: AnyCancellable?
     private let events: AppEvents
 
@@ -64,15 +67,28 @@ final class TerminalSessions {
 
     func finishLaunch(_ ticket: UUID) {
         launches.removeValue(forKey: ticket)
+        withdrawn.remove(ticket)
         followConnectionsWhileClientsRun()
     }
 
     private func withdraw(where matches: (PendingLaunch) -> Bool) {
         for (ticket, launch) in launches where matches(launch) {
             launches.removeValue(forKey: ticket)
+            withdrawn.insert(ticket)
             launch.cancel.cancel()
         }
         followConnectionsWhileClientsRun()
+    }
+
+    // A program no tab will show, such as one an open returned after its launch was withdrawn. It may be in its grace
+    // after the hangup, so a quit right after waits for it.
+    func discard(_ core: TerminalSession) {
+        let pid = pid_t(bitPattern: core.pid())
+        core.close()
+        closing = closing.filter(Self.isRunning)
+        if pid > 0 {
+            closing.insert(pid)
+        }
     }
 
     var hasPendingLaunches: Bool {
@@ -116,14 +132,16 @@ final class TerminalSessions {
     // The module went off or the app is quitting. With `closingTabs`, every window drops its terminal tabs too.
     // The core hangs up at once and kills after its grace on a thread that ends with the app, so a quit waits for the
     // programs to go, up to past that grace.
+    // Withdrawn opens still running are waited for as well, and whatever they hand to discard.
     func endAllAndWait(limit: Duration = .seconds(3)) async {
-        var running = Array(closing) + entries.values.map { pid_t(bitPattern: $0.core.pid()) }.filter { $0 > 0 }
-        closing.removeAll()
+        var running = Set(entries.values.map { pid_t(bitPattern: $0.core.pid()) }.filter { $0 > 0 })
         endAll()
         let deadline = ContinuousClock.now + limit
-        while !running.isEmpty, ContinuousClock.now < deadline {
+        while ContinuousClock.now < deadline {
+            running = running.union(closing).filter(Self.isRunning)
+            closing.removeAll()
+            guard !running.isEmpty || !withdrawn.isEmpty else { return }
             try? await Task.sleep(for: .milliseconds(50))
-            running = running.filter(Self.isRunning)
         }
     }
 
