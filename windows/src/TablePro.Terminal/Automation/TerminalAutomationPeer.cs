@@ -56,6 +56,14 @@ internal sealed partial class TerminalAutomationPeer(TerminalControl terminal) :
         }
     }
 
+    internal void RaiseSelectionChanged()
+    {
+        if (ListenerExists(AutomationEvents.TextPatternOnTextSelectionChanged))
+        {
+            RaiseAutomationEvent(AutomationEvents.TextPatternOnTextSelectionChanged);
+        }
+    }
+
     // New output, said once and in order, as the macOS and Linux views announce it.
     internal void Announce(string text)
     {

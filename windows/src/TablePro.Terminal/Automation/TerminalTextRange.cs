@@ -77,16 +77,18 @@ internal sealed partial class TerminalTextRange(TerminalAutomationPeer peer, int
 
     public IRawElementProviderSimple GetEnclosingElement() => peer.Provider;
 
+    // A cut at maxLength never splits a surrogate pair.
     public string GetText(int maxLength)
     {
         Clamp();
-        var length = _end - _start;
-        if (maxLength >= 0)
+        var text = Text;
+        var end = maxLength >= 0 ? Math.Min(_end, _start + maxLength) : _end;
+        if (end > _start && end < text.Length && char.IsLowSurrogate(text[end]) && char.IsHighSurrogate(text[end - 1]))
         {
-            length = Math.Min(length, maxLength);
+            end--;
         }
 
-        return Text.Substring(_start, length);
+        return text[_start..end];
     }
 
     public int Move(TextUnit unit, int count)
@@ -166,11 +168,16 @@ internal sealed partial class TerminalTextRange(TerminalAutomationPeer peer, int
         }
     }
 
+    // A range kept across a frame can land inside a surrogate pair of the new text; it moves to the pair's start.
     private void Clamp()
     {
-        _start = Math.Clamp(_start, 0, Text.Length);
-        _end = Math.Clamp(_end, _start, Text.Length);
+        var text = Text;
+        _start = Boundary(text, Math.Clamp(_start, 0, text.Length));
+        _end = Boundary(text, Math.Clamp(_end, _start, text.Length));
     }
+
+    private static int Boundary(string text, int at) =>
+        at > 0 && at < text.Length && char.IsLowSurrogate(text[at]) && char.IsHighSurrogate(text[at - 1]) ? at - 1 : at;
 
     private int Step(TextUnit unit, ref int position, int count)
     {

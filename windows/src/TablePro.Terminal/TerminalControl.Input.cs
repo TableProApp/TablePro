@@ -248,6 +248,23 @@ public sealed partial class TerminalControl
         ScrollToBottomOnInput();
     }
 
+    // Focus that left before a key came up takes its release with it, so a program in win32-input mode never sees a
+    // modifier stuck down.
+    private void ReleaseKeys()
+    {
+        if (_session is { } session)
+        {
+            foreach (var pressed in _pressed.Values)
+            {
+                session.SendKey(pressed with { Modifiers = 0, ConsumedModifiers = 0, Action = TerminalKeyAction.Release, Text = null });
+            }
+        }
+
+        _pressed.Clear();
+        _waiting = null;
+        _copyKey = null;
+    }
+
     private void SendModifier(ushort virtualKey, ushort scanCode, bool extended, bool repeat)
     {
         var key = TerminalKeys.KeyOf(scanCode, extended, virtualKey);

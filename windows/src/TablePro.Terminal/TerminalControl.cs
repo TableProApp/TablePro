@@ -39,6 +39,11 @@ public sealed partial class TerminalControl : UserControl, IDisposable
     private TsfInput? _tsf;
     private TerminalAutomationPeer? _peer;
     private TerminalPalette? _palette;
+    private Microsoft.UI.Input.InputActivationListener? _activation;
+    private bool _windowActive = true;
+    private bool _reportedFocus;
+    private string _lastText = string.Empty;
+    private (int, int)? _lastSelection;
     private uint[] _links = [];
     private int _drainQueued;
     private bool _renderQueued;
@@ -194,10 +199,8 @@ public sealed partial class TerminalControl : UserControl, IDisposable
         _view = session.OpenView();
         Resize();
         TrySetTheme();
-        if (_focused)
-        {
-            session.SendFocus(true);
-        }
+        _reportedFocus = false;
+        ReportFocus();
 
         Drain();
         Invalidate();
@@ -206,6 +209,10 @@ public sealed partial class TerminalControl : UserControl, IDisposable
     // The view goes with the session; the control shows nothing until the next Attach.
     public void DetachSession()
     {
+        _pressed.Clear();
+        _waiting = null;
+        _lastText = string.Empty;
+        _lastSelection = null;
         _view?.Dispose();
         _view = null;
         _session = null;
@@ -369,7 +376,7 @@ public sealed partial class TerminalControl : UserControl, IDisposable
         if (_view is { } view && view.TryFetch(out var frame))
         {
             Remember(frame);
-            var state = new DrawState(Palette(), _focused, _composition, _hoverLink, _links);
+            var state = new DrawState(Palette(), _focused && _windowActive, _composition, _hoverLink, _links);
             _renderer.Draw(context, frame, state);
         }
         else
@@ -391,7 +398,31 @@ public sealed partial class TerminalControl : UserControl, IDisposable
             _peer?.Announce(announcement);
         }
 
-        _peer?.RaiseTextChanged();
+        RaiseAutomationChanges();
+    }
+
+    // Text and selection changes apart, each only when the frame drawn changed it, so a hover or a focus change says
+    // nothing to a screen reader.
+    private void RaiseAutomationChanges()
+    {
+        if (_peer is not { } peer || _view is not { } view)
+        {
+            return;
+        }
+
+        var text = view.Text;
+        if (!string.Equals(text, _lastText, StringComparison.Ordinal))
+        {
+            _lastText = text;
+            peer.RaiseTextChanged();
+        }
+
+        var selection = view.Selection ?? (view.Caret is { } caret ? (caret, caret) : null);
+        if (selection != _lastSelection)
+        {
+            _lastSelection = selection;
+            peer.RaiseSelectionChanged();
+        }
     }
 
     // What the pointer, the input method and UI Automation read between frames, from the frame just drawn.
@@ -466,11 +497,30 @@ public sealed partial class TerminalControl : UserControl, IDisposable
         _device?.Detach();
     }
 
-    private void Hook() => _uiSettings.ColorValuesChanged += OnColorValuesChanged;
+    // Only while loaded, in the window the control is in now, since a tab can be dragged to another one.
+    private void Hook()
+    {
+        _uiSettings.ColorValuesChanged += OnColorValuesChanged;
+        if (XamlRoot?.ContentIslandEnvironment?.AppWindowId is { Value: not 0 } window)
+        {
+            _activation = Microsoft.UI.Input.InputActivationListener.GetForWindowId(window);
+            _activation.InputActivationChanged += OnInputActivationChanged;
+            _windowActive = _activation.State != Microsoft.UI.Input.InputActivationState.Deactivated;
+        }
+
+        // System colors may have changed while another tab was shown.
+        ApplyColors();
+    }
 
     private void Unhook()
     {
         _uiSettings.ColorValuesChanged -= OnColorValuesChanged;
+        if (_activation is not null)
+        {
+            _activation.InputActivationChanged -= OnInputActivationChanged;
+            _activation = null;
+        }
+
         if (_waitingForTick)
         {
             CompositionTarget.Rendering -= OnRenderingTick;
@@ -630,7 +680,6 @@ public sealed partial class TerminalControl : UserControl, IDisposable
     private void OnFocusChanged(bool focused)
     {
         _focused = focused;
-        _session?.SendFocus(focused);
         if (focused)
         {
             _tsf?.Focus();
@@ -638,9 +687,35 @@ public sealed partial class TerminalControl : UserControl, IDisposable
         else
         {
             _tsf?.Unfocus();
+            ReleaseKeys();
         }
 
+        ReportFocus();
         Invalidate();
+    }
+
+    // Alt+Tab leaves the element focused in an inactive window, so the window's activation counts too.
+    private void OnInputActivationChanged(Microsoft.UI.Input.InputActivationListener sender, Microsoft.UI.Input.InputActivationListenerActivationChangedEventArgs args)
+    {
+        _windowActive = sender.State != Microsoft.UI.Input.InputActivationState.Deactivated;
+        if (!_windowActive)
+        {
+            ReleaseKeys();
+        }
+
+        ReportFocus();
+        Invalidate();
+    }
+
+    // A program that asked for focus reports hears of each change of the two together, once.
+    private void ReportFocus()
+    {
+        var focused = _focused && _windowActive;
+        if (focused != _reportedFocus && _session is { } session)
+        {
+            _reportedFocus = focused;
+            session.SendFocus(focused);
+        }
     }
 
     private float DisplayScale() => (float)Math.Max(0.5, _panel.CompositionScaleX > 0 ? _panel.CompositionScaleX : XamlRoot?.RasterizationScale ?? 1);

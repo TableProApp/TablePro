@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml.Controls;
+using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.Interop;
 
@@ -74,6 +75,15 @@ public sealed partial class WorkspaceView
             Release(item);
             _keptShells.Add(item);
         }
+    }
+
+    // Only as many shells as are still kept: one closed while the reconnect waited is left out, as a client is.
+    private IReadOnlyList<SessionTab> WithKeptShells(IReadOnlyList<SessionTab> tabs)
+    {
+        var left = _keptShells.Count;
+        return [.. tabs.Select(tab => tab is { Kind: TabKind.Terminal, KeepsRunning: true } && left-- <= 0
+            ? tab with { KeepsRunning = false }
+            : tab)];
     }
 
     // In the order the strip had them, which the reconnect's snapshot keeps.

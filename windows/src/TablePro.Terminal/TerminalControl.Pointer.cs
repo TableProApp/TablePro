@@ -174,9 +174,9 @@ public sealed partial class TerminalControl
                 SendMouse(TerminalMouseAction.Press, button, point.Position, e.KeyModifiers);
             }
         }
-        else
+        else if (WheelLines() is var lines and > 0)
         {
-            Scroll(new TerminalScroll.Delta(-notches * WheelLines()));
+            Scroll(new TerminalScroll.Delta(-notches * lines));
         }
     }
 
@@ -390,12 +390,16 @@ public sealed partial class TerminalControl
         _lastClickPoint = position;
     }
 
-    // The system's wheel setting, three lines unless the user picked another.
-    private static unsafe int WheelLines()
+    // The system's wheel setting: lines a notch, none when the user turned wheel scrolling off, or a screen at a time.
+    private unsafe int WheelLines()
     {
+        const uint PageAtATime = uint.MaxValue;
         uint lines = 3;
-        return SystemParametersInfoW(TerraFX.Interop.Windows.SPI.SPI_GETWHEELSCROLLLINES, 0, &lines, 0) && lines is > 0 and < 100
-            ? (int)lines
-            : 3;
+        if (!SystemParametersInfoW(TerraFX.Interop.Windows.SPI.SPI_GETWHEELSCROLLLINES, 0, &lines, 0))
+        {
+            return 3;
+        }
+
+        return lines == PageAtATime ? Math.Max(1, Rows - 1) : (int)Math.Min(lines, 100);
     }
 }
