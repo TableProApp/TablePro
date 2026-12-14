@@ -125,6 +125,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Before any intent routes: a launch with `open -g` reaches the gates and may never activate.
         AccountServices.shared.loadStoredState()
 
+        // A client's credential folder outlives an app that stopped before the client exited.
+        if AppModuleSettings.shared.isEnabled(.terminal) {
+            Task { await TerminalCredentialRoot.sweep() }
+        }
+
         LaunchTracer.shared.mark(.didFinishLaunchingEnded)
         AppLaunchCoordinator.shared.didFinishLaunching()
     }

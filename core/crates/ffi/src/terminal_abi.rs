@@ -65,6 +65,16 @@ pub struct TpTermCell {
     pub reserved: u8,
 }
 
+// A rect of the text model in cells: column x and viewport row y, width and height in cells.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TpTermCellRect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
 // The viewport, valid until the view's next fetch or its free. Cells are row major, rows * cols of them. A cursor_color
 // with alpha 0 is the foreground; cursor_style is 0 block, 1 bar, 2 underline, 3 hollow block. screen is 0 for the
 // primary screen and 1 for the alternate one, which keeps no scrollback.
@@ -92,6 +102,12 @@ pub struct TpTermFrame {
     pub row_data: *const TpTermRow,
     pub cells: *const TpTermCell,
     pub text: *const u8,
+    // One OSC 8 link id per cell, row major, 0 for none. Null with link_count 0 when no cell holds a link, else
+    // link_count is cell_count. A wide character's two cells share its id.
+    pub links: *const u32,
+    pub link_count: u32,
+    // Ids run from 1 to link_id_count, one per URI; tablepro_terminal_view_link_uri names each.
+    pub link_id_count: u32,
 }
 
 // The one view of a session, opened by TerminalSession::open_view. One thread reads it at a time.
@@ -165,6 +181,246 @@ pub unsafe extern "C" fn tablepro_terminal_view_free(view: *mut TpTermView) {
     }
 }
 
+// Each call reads the frame the view last fetched, never the live terminal, so it holds only what the view drew. A null
+// view, a panic or a missing out pointer answers null, false or 0.
+fn with_view<T>(view: *mut TpTermView, fallback: T, read: impl FnOnce(&mut TermView) -> T) -> T {
+    // SAFETY: each caller passes null or a live view no other thread uses, as its own contract says.
+    let Some(view) = (unsafe { view.as_mut() }) else {
+        return fallback;
+    };
+    catch_unwind(AssertUnwindSafe(|| read(&mut view.view))).unwrap_or(fallback)
+}
+
+fn bytes(text: Option<&[u8]>) -> (*const u8, u64) {
+    text.map_or((null(), 0), |text| {
+        (text.as_ptr(), u64::try_from(text.len()).unwrap_or(0))
+    })
+}
+
+/// # Safety
+///
+/// `view` is null or a live view used by one thread at a time; `out_len`
+/// and `out_utf16_len` are null or point at writable `u64`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tablepro_terminal_view_text(
+    view: *mut TpTermView,
+    out_len: *mut u64,
+    out_utf16_len: *mut u64,
+) -> *const u8 {
+    // SAFETY: the caller passes null or writable u64s.
+    let (Some(out_len), Some(out_utf16_len)) = (unsafe { out_len.as_mut() }, unsafe { out_utf16_len.as_mut() }) else {
+        return null();
+    };
+    let (text, len, utf16) = with_view(view, (null(), 0, 0), |view| {
+        let (text, utf16) = view.text();
+        let (text, len) = bytes(Some(text));
+        (text, len, utf16)
+    });
+    *out_len = len;
+    *out_utf16_len = utf16;
+    text
+}
+
+/// # Safety
+///
+/// `view` is null or a live view used by one thread at a time.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tablepro_terminal_view_line_count(view: *mut TpTermView) -> u64 {
+    with_view(view, 0, TermView::line_count)
+}
+
+/// # Safety
+///
+/// `view` is null or a live view used by one thread at a time; the out
+/// pointers are null or point at writable `u64`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tablepro_terminal_view_line_range(
+    view: *mut TpTermView,
+    line: u64,
+    out_start: *mut u64,
+    out_end: *mut u64,
+) -> bool {
+    // SAFETY: the caller passes null or writable u64s.
+    let (Some(out_start), Some(out_end)) = (unsafe { out_start.as_mut() }, unsafe { out_end.as_mut() }) else {
+        return false;
+    };
+    let Some((start, end)) = with_view(view, None, |view| view.line_range(line)) else {
+        return false;
+    };
+    (*out_start, *out_end) = (start, end);
+    true
+}
+
+/// # Safety
+///
+/// `view` is null or a live view used by one thread at a time; `out_line`
+/// is null or points at a writable `u64`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tablepro_terminal_view_line_at(
+    view: *mut TpTermView,
+    offset: u64,
+    out_line: *mut u64,
+) -> bool {
+    // SAFETY: the caller passes null or a writable u64.
+    let Some(out_line) = (unsafe { out_line.as_mut() }) else {
+        return false;
+    };
+    let Some(line) = with_view(view, None, |view| view.line_at(offset)) else {
+        return false;
+    };
+    *out_line = line;
+    true
+}
+
+/// # Safety
+///
+/// `view` is null or a live view used by one thread at a time; `out_len`
+/// is null or points at a writable `u64`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tablepro_terminal_view_slice(
+    view: *mut TpTermView,
+    start: u64,
+    end: u64,
+    out_len: *mut u64,
+) -> *const u8 {
+    // SAFETY: the caller passes null or a writable u64.
+    let Some(out_len) = (unsafe { out_len.as_mut() }) else {
+        return null();
+    };
+    let (text, len) = with_view(view, (null(), 0), |view| bytes(view.slice(start, end)));
+    *out_len = len;
+    text
+}
+
+/// # Safety
+///
+/// `view` is null or a live view used by one thread at a time;
+/// `out_offset` is null or points at a writable `u64`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tablepro_terminal_view_cell_offset(
+    view: *mut TpTermView,
+    x: u32,
+    y: u32,
+    out_offset: *mut u64,
+) -> bool {
+    // SAFETY: the caller passes null or a writable u64.
+    let Some(out_offset) = (unsafe { out_offset.as_mut() }) else {
+        return false;
+    };
+    let Some(offset) = with_view(view, None, |view| view.cell_offset(x, y)) else {
+        return false;
+    };
+    *out_offset = offset;
+    true
+}
+
+/// # Safety
+///
+/// `view` is null or a live view used by one thread at a time; `out_rect`
+/// is null or points at a writable `TpTermCellRect`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tablepro_terminal_view_offset_cell(
+    view: *mut TpTermView,
+    offset: u64,
+    out_rect: *mut TpTermCellRect,
+) -> bool {
+    // SAFETY: the caller passes null or a writable rect.
+    let Some(out_rect) = (unsafe { out_rect.as_mut() }) else {
+        return false;
+    };
+    let Some(rect) = with_view(view, None, |view| view.offset_cell(offset)) else {
+        return false;
+    };
+    *out_rect = rect;
+    true
+}
+
+/// # Safety
+///
+/// `view` is null or a live view used by one thread at a time; `out_rects`
+/// is null with `capacity` 0, or holds `capacity` writable rects.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tablepro_terminal_view_range_rects(
+    view: *mut TpTermView,
+    start: u64,
+    end: u64,
+    out_rects: *mut TpTermCellRect,
+    capacity: u64,
+) -> u64 {
+    let capacity = match out_rects.is_null() {
+        true => 0,
+        false => usize::try_from(capacity).unwrap_or(0),
+    };
+    with_view(view, 0, |view| {
+        let rects = view.range_rects(start, end);
+        if capacity > 0 {
+            // SAFETY: the caller passes `capacity` writable rects at a non-null out_rects.
+            let out = unsafe { std::slice::from_raw_parts_mut(out_rects, capacity) };
+            for (slot, rect) in out.iter_mut().zip(&rects) {
+                *slot = *rect;
+            }
+        }
+        u64::try_from(rects.len()).unwrap_or(0)
+    })
+}
+
+/// # Safety
+///
+/// `view` is null or a live view used by one thread at a time;
+/// `out_offset` is null or points at a writable `u64`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tablepro_terminal_view_caret(view: *mut TpTermView, out_offset: *mut u64) -> bool {
+    // SAFETY: the caller passes null or a writable u64.
+    let Some(out_offset) = (unsafe { out_offset.as_mut() }) else {
+        return false;
+    };
+    let Some(caret) = with_view(view, None, TermView::caret) else {
+        return false;
+    };
+    *out_offset = caret;
+    true
+}
+
+/// # Safety
+///
+/// `view` is null or a live view used by one thread at a time; the out
+/// pointers are null or point at writable `u64`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tablepro_terminal_view_selection(
+    view: *mut TpTermView,
+    out_start: *mut u64,
+    out_end: *mut u64,
+) -> bool {
+    // SAFETY: the caller passes null or writable u64s.
+    let (Some(out_start), Some(out_end)) = (unsafe { out_start.as_mut() }, unsafe { out_end.as_mut() }) else {
+        return false;
+    };
+    let Some((start, end)) = with_view(view, None, TermView::selection) else {
+        return false;
+    };
+    (*out_start, *out_end) = (start, end);
+    true
+}
+
+/// # Safety
+///
+/// `view` is null or a live view used by one thread at a time; `out_len`
+/// is null or points at a writable `u64`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tablepro_terminal_view_link_uri(
+    view: *mut TpTermView,
+    id: u32,
+    out_len: *mut u64,
+) -> *const u8 {
+    // SAFETY: the caller passes null or a writable u64.
+    let Some(out_len) = (unsafe { out_len.as_mut() }) else {
+        return null();
+    };
+    let (uri, len) = with_view(view, (null(), 0), |view| bytes(view.link_uri(id)));
+    *out_len = len;
+    uri
+}
+
 #[cfg(all(test, target_pointer_width = "64"))]
 mod tests {
     use std::mem::{align_of, offset_of, size_of};
@@ -180,6 +436,26 @@ mod tests {
             tablepro_terminal_view_announcement;
         let free: unsafe extern "C" fn(*mut TpTermView) = tablepro_terminal_view_free;
         let _ = (fetch, announcement, free);
+        let text: unsafe extern "C" fn(*mut TpTermView, *mut u64, *mut u64) -> *const u8 = tablepro_terminal_view_text;
+        let line_count: unsafe extern "C" fn(*mut TpTermView) -> u64 = tablepro_terminal_view_line_count;
+        let line_range: unsafe extern "C" fn(*mut TpTermView, u64, *mut u64, *mut u64) -> bool =
+            tablepro_terminal_view_line_range;
+        let line_at: unsafe extern "C" fn(*mut TpTermView, u64, *mut u64) -> bool = tablepro_terminal_view_line_at;
+        let slice: unsafe extern "C" fn(*mut TpTermView, u64, u64, *mut u64) -> *const u8 =
+            tablepro_terminal_view_slice;
+        let cell_offset: unsafe extern "C" fn(*mut TpTermView, u32, u32, *mut u64) -> bool =
+            tablepro_terminal_view_cell_offset;
+        let offset_cell: unsafe extern "C" fn(*mut TpTermView, u64, *mut TpTermCellRect) -> bool =
+            tablepro_terminal_view_offset_cell;
+        let range_rects: unsafe extern "C" fn(*mut TpTermView, u64, u64, *mut TpTermCellRect, u64) -> u64 =
+            tablepro_terminal_view_range_rects;
+        let caret: unsafe extern "C" fn(*mut TpTermView, *mut u64) -> bool = tablepro_terminal_view_caret;
+        let selection: unsafe extern "C" fn(*mut TpTermView, *mut u64, *mut u64) -> bool =
+            tablepro_terminal_view_selection;
+        let link_uri: unsafe extern "C" fn(*mut TpTermView, u32, *mut u64) -> *const u8 =
+            tablepro_terminal_view_link_uri;
+        let _ = (text, line_count, line_range, line_at, slice, cell_offset, offset_cell);
+        let _ = (range_rects, caret, selection, link_uri);
     }
 
     // Pins the C layout terminal_abi.h declares by hand. Windows reads the same structs through csbindgen.
@@ -206,7 +482,10 @@ mod tests {
         assert_eq!(offset_of!(TpTermFrame, row_data), 88);
         assert_eq!(offset_of!(TpTermFrame, cells), 96);
         assert_eq!(offset_of!(TpTermFrame, text), 104);
-        assert_eq!(size_of::<TpTermFrame>(), 112);
+        assert_eq!(offset_of!(TpTermFrame, links), 112);
+        assert_eq!(offset_of!(TpTermFrame, link_count), 120);
+        assert_eq!(offset_of!(TpTermFrame, link_id_count), 124);
+        assert_eq!(size_of::<TpTermFrame>(), 128);
         assert_eq!(align_of::<TpTermFrame>(), 8);
     }
 
@@ -229,6 +508,13 @@ mod tests {
         assert_eq!(offset_of!(TpTermCell, reserved), 19);
         assert_eq!(size_of::<TpTermCell>(), 20);
         assert_eq!(align_of::<TpTermCell>(), 4);
+
+        assert_eq!(offset_of!(TpTermCellRect, x), 0);
+        assert_eq!(offset_of!(TpTermCellRect, y), 4);
+        assert_eq!(offset_of!(TpTermCellRect, width), 8);
+        assert_eq!(offset_of!(TpTermCellRect, height), 12);
+        assert_eq!(size_of::<TpTermCellRect>(), 16);
+        assert_eq!(align_of::<TpTermCellRect>(), 4);
     }
 
     #[test]
@@ -242,5 +528,54 @@ mod tests {
             tablepro_terminal_view_free(std::ptr::null_mut());
         }
         assert_eq!(len, 0);
+    }
+
+    #[test]
+    fn every_text_and_link_function_answers_null_false_or_0_for_a_null_view() {
+        let null_view = std::ptr::null_mut();
+        let (mut first, mut second) = (7_u64, 7_u64);
+        let mut rect = TpTermCellRect {
+            x: 7,
+            ..TpTermCellRect::default()
+        };
+        let mut rects = [TpTermCellRect::default(); 2];
+        // SAFETY: null is a view each function accepts, and every out pointer is writable or null.
+        unsafe {
+            assert!(tablepro_terminal_view_text(null_view, &raw mut first, &raw mut second).is_null());
+            assert_eq!((first, second), (0, 0));
+            assert!(tablepro_terminal_view_text(null_view, std::ptr::null_mut(), &raw mut second).is_null());
+            assert_eq!(tablepro_terminal_view_line_count(null_view), 0);
+            assert!(!tablepro_terminal_view_line_range(
+                null_view,
+                0,
+                &raw mut first,
+                &raw mut second
+            ));
+            assert!(!tablepro_terminal_view_line_at(null_view, 0, &raw mut first));
+            first = 7;
+            assert!(tablepro_terminal_view_slice(null_view, 0, 1, &raw mut first).is_null());
+            assert_eq!(first, 0);
+            assert!(!tablepro_terminal_view_cell_offset(null_view, 0, 0, &raw mut first));
+            assert!(!tablepro_terminal_view_offset_cell(null_view, 0, &raw mut rect));
+            assert_eq!(rect.x, 7);
+            assert_eq!(
+                tablepro_terminal_view_range_rects(null_view, 0, 1, rects.as_mut_ptr(), 2),
+                0
+            );
+            assert_eq!(
+                tablepro_terminal_view_range_rects(null_view, 0, 1, std::ptr::null_mut(), 9),
+                0
+            );
+            assert!(!tablepro_terminal_view_caret(null_view, &raw mut first));
+            assert!(!tablepro_terminal_view_selection(
+                null_view,
+                &raw mut first,
+                &raw mut second
+            ));
+            first = 7;
+            assert!(tablepro_terminal_view_link_uri(null_view, 1, &raw mut first).is_null());
+            assert_eq!(first, 0);
+            assert!(tablepro_terminal_view_link_uri(null_view, 1, std::ptr::null_mut()).is_null());
+        }
     }
 }

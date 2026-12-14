@@ -13,17 +13,18 @@ inputs:
 runs:
   using: composite
   steps:
-    # Keyed on what decides the build: the pinned tarballs and Zig, build.rs's flags and the target. Saved on every
-    # ref, like uniffi-bindgen-cs in windows.yml: about 11 to 24 MB, against a build of about 5 minutes per job.
-    # The path is relative to the workspace, which a job container sees at a path of its own.
+    # Keyed on what decides the build: the pinned tarballs and Zig, build.rs's flags, the script that builds it and the
+    # target. Saved on every ref, like uniffi-bindgen-cs in windows.yml: about 11 to 24 MB, against a build of about 5
+    # minutes per job. The path is relative to the workspace, which a job container sees at a path of its own.
     - name: Restore libghostty-vt
       id: restore
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cache/ghostty-vt-lib/${{ inputs.target }}
-        key: ghostty-vt-${{ inputs.target }}-${{ hashFiles('core/crates/ghostty-vt-sys/ghostty-vt.lock', 'core/crates/ghostty-vt-sys/build.rs') }}
+        key: ghostty-vt-${{ inputs.target }}-${{ hashFiles('core/crates/ghostty-vt-sys/ghostty-vt.lock', 'core/crates/ghostty-vt-sys/build.rs', 'scripts/ghostty-vt/build-prefix.sh') }}
 
     # Cargo compiles build.rs again for each feature set, and each copy would rebuild the library without this prefix.
+    # build-prefix.sh keeps a restored prefix whose key matches, the one apple/scripts/build-core.sh asks for again.
     - name: Build libghostty-vt
       if: runner.os != 'Windows'
       shell: bash
@@ -34,29 +35,12 @@ runs:
       run: | # zizmor: ignore[github-env] the path is in the workspace
         set -euo pipefail
         cd "$GITHUB_WORKSPACE"
-        lib="$GITHUB_WORKSPACE/.cache/ghostty-vt-lib/$TARGET"
-        if [ "$CACHE_HIT" != true ]; then
-          # The Ubuntu job containers start without them: fetch.sh downloads with curl and unpacks Zig with xz.
-          if ! command -v curl > /dev/null || ! command -v xz > /dev/null; then
-            apt-get update
-            apt-get install -y --no-install-recommends ca-certificates curl xz-utils
-          fi
-          # Into .cache/ghostty-vt, where build.rs finds the tarballs and Zig with no variable set.
-          scripts/ghostty-vt/fetch.sh > /dev/null
-          messages="$RUNNER_TEMP/ghostty-vt-build.json"
-          # A target folder of its own, so the job's Cargo cache keeps no second copy of the library.
-          env -u GHOSTTY_VT_LIB_DIR CARGO_TARGET_DIR="$RUNNER_TEMP/ghostty-vt-target" \
-            "$CARGO_COMMAND" build --locked -p ghostty-vt-sys --target "$TARGET" --message-format=json > "$messages"
-          out_dir="$(grep '"reason":"build-script-executed"' "$messages" | grep '"package_id":"[^"]*ghostty-vt-sys' \
-            | sed -n 's/.*"out_dir":"\([^"]*\)".*/\1/p')" || true
-          if [ -z "$out_dir" ] || [ ! -f "$out_dir/prefix/lib/libghostty-vt.a" ]; then
-            echo "::error::cargo build -p ghostty-vt-sys left no prefix/lib/libghostty-vt.a in its out_dir '$out_dir'"
-            exit 1
-          fi
-          rm -rf "$lib"
-          mkdir -p "$(dirname "$lib")"
-          cp -R "$out_dir/prefix" "$lib"
+        # The Ubuntu job containers start without them: fetch.sh downloads with curl and unpacks Zig with xz.
+        if [ "$CACHE_HIT" != true ] && { ! command -v curl > /dev/null || ! command -v xz > /dev/null; }; then
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl xz-utils
         fi
+        lib="$(scripts/ghostty-vt/build-prefix.sh "$TARGET" "$CARGO_COMMAND")"
         echo "GHOSTTY_VT_LIB_DIR=$lib" >> "$GITHUB_ENV"
 
     - name: Build libghostty-vt

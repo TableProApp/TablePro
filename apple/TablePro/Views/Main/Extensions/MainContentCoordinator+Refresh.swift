@@ -61,7 +61,7 @@ extension MainContentCoordinator {
         case .usersRoles:
             usersRolesActions?.refresh()
             return
-        case .query, .table, .createTable, .routineDebug, .liveMessages:
+        case .query, .table, .createTable, .routineDebug, .liveMessages, .terminal:
             break
         }
         if tab.display.resultsViewMode == .structure {

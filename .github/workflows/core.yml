@@ -94,8 +94,8 @@ jobs:
             -p tablepro-driver-cassandra -p tablepro-driver-clickhouse -p tablepro-driver-duckdb \
             -p tablepro-driver-mongodb -p tablepro-driver-mssql -p tablepro-driver-mysql \
             -p tablepro-driver-postgres -p tablepro-driver-redis -p tablepro-driver-sqlite
-      # No app turns the terminal on yet, so its bodies build only here: with the Windows app's features and the
-      # Apple build's.
+      # The Windows app does not turn the terminal on yet, so its bodies build here with its features too; the Apple
+      # build's are the ones build-core.sh links into the macOS slices.
       - name: Check the FFI with the terminal
         run: |
           cargo check --locked --target "$TARGET" -p tablepro-ffi ${FFI_NO_DEFAULT_FEATURES:+--no-default-features} \
@@ -146,8 +146,9 @@ jobs:
       # Each importer reads its app's files from this platform's own places.
       - name: Importers from other apps
         run: cargo test --locked --target "$TARGET" -p tablepro-foreign-import
-      # Release with fat LTO, without the engines (core/docs/decisions/0010-macos-on-the-core.md). The iOS slice proves
-      # the core builds for an iPhone at the iOS app's floor on the system SQLite; ios-tests.yml builds the Simulator's.
+      # Release with fat LTO, without the engines (core/docs/decisions/0010-macos-on-the-core.md), the macOS slice with
+      # the terminal on the prefix setup-ghostty-vt left. The iOS slice proves the core builds for an iPhone at the iOS
+      # app's floor on the system SQLite; ios-tests.yml builds the Simulator's.
       - name: Build the static libraries and their Swift bindings
         if: ${{ !cancelled() && matrix.swift }}
         run: apple/scripts/build-core.sh arm64 ios

@@ -11,6 +11,7 @@ enum DatabaseMenuBuilder {
     static let identifier = NSUserInterfaceItemIdentifier("menu.database")
     static let serverIdentifier = NSUserInterfaceItemIdentifier("menu.database.server")
     static let liveMessagesIdentifier = NSUserInterfaceItemIdentifier("menu.database.liveMessages")
+    static let openInClientIdentifier = NSUserInterfaceItemIdentifier("menu.database.openInClient")
     static let compareIdentifier = NSUserInterfaceItemIdentifier("menu.database.compare")
     static let compareSeparatorIdentifier = NSUserInterfaceItemIdentifier("menu.database.compareSeparator")
     static let manualCommitFootnoteIdentifier = NSUserInterfaceItemIdentifier("menu.database.manualCommitFootnote")
@@ -94,7 +95,28 @@ enum DatabaseMenuBuilder {
         if let server = menu.items.first(where: { $0.identifier == serverIdentifier })?.submenu {
             applyLiveMessages(modules.contains(.liveMessages), to: server)
         }
+        applyOpenInClient(modules.contains(.terminal), to: menu)
         applyCompare(modules.contains(.compareSync), to: menu)
+    }
+
+    // Open in <client> follows Build Join Query…, titled at validation from the closed set the registry words, and exists
+    // only while the Terminal module is on.
+    private static func applyOpenInClient(_ enabled: Bool, to menu: NSMenu) {
+        let existing = menu.items.first { $0.identifier == openInClientIdentifier }
+        switch (enabled, existing) {
+        case (true, nil):
+            let anchor = menu.items.firstIndex { $0.action == #selector(MainSplitViewController.buildJoinQuery(_:)) }
+            let item = MenuItemFactory.item(
+                TerminalCLIRegistry.openTitle(for: nil),
+                action: #selector(MainSplitViewController.openTerminalClient(_:))
+            )
+            item.identifier = openInClientIdentifier
+            menu.insertItem(item, at: anchor.map { $0 + 1 } ?? menu.items.count)
+        case (false, let item?):
+            menu.removeItem(item)
+        default:
+            return
+        }
     }
 
     // Live Messages… sits with the other connection-wide tabs, and exists only while its module is on.

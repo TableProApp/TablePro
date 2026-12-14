@@ -428,8 +428,11 @@ extension MainContentCoordinator {
     }
 
     // Retargeting drops the tab's work, filters, sort and pinned results, so both reuse paths ask this first.
-    private func selectedTabResistsRetarget(_ tab: QueryTab) -> Bool {
-        selectedTabHoldsProtectedContent
+    // A transient tab holds a live session (a debugger, a subscription, a terminal's program) that a retarget would
+    // leave running under a table tab.
+    func selectedTabResistsRetarget(_ tab: QueryTab) -> Bool {
+        tab.tabType.isTransient
+            || selectedTabHoldsProtectedContent
             || selectedTabFilterState.isFiltering
             || tab.hasUserActiveSort
             || tab.display.hasPinnedResults

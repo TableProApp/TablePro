@@ -67,6 +67,110 @@ namespace TablePro.Interop.Native
         [DllImport(__DllName, EntryPoint = "tablepro_terminal_view_free", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         internal static extern void tablepro_terminal_view_free(TpTermView* view);
 
+        /// <summary>
+        ///  # Safety
+        ///
+        ///  `view` is null or a live view used by one thread at a time; `out_len`
+        ///  and `out_utf16_len` are null or point at writable `u64`s.
+        /// </summary>
+        [DllImport(__DllName, EntryPoint = "tablepro_terminal_view_text", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern byte* tablepro_terminal_view_text(TpTermView* view, ulong* out_len, ulong* out_utf16_len);
+
+        /// <summary>
+        ///  # Safety
+        ///
+        ///  `view` is null or a live view used by one thread at a time.
+        /// </summary>
+        [DllImport(__DllName, EntryPoint = "tablepro_terminal_view_line_count", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern ulong tablepro_terminal_view_line_count(TpTermView* view);
+
+        /// <summary>
+        ///  # Safety
+        ///
+        ///  `view` is null or a live view used by one thread at a time; the out
+        ///  pointers are null or point at writable `u64`s.
+        /// </summary>
+        [DllImport(__DllName, EntryPoint = "tablepro_terminal_view_line_range", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        [return: MarshalAs(UnmanagedType.U1)]
+        internal static extern bool tablepro_terminal_view_line_range(TpTermView* view, ulong line, ulong* out_start, ulong* out_end);
+
+        /// <summary>
+        ///  # Safety
+        ///
+        ///  `view` is null or a live view used by one thread at a time; `out_line`
+        ///  is null or points at a writable `u64`.
+        /// </summary>
+        [DllImport(__DllName, EntryPoint = "tablepro_terminal_view_line_at", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        [return: MarshalAs(UnmanagedType.U1)]
+        internal static extern bool tablepro_terminal_view_line_at(TpTermView* view, ulong offset, ulong* out_line);
+
+        /// <summary>
+        ///  # Safety
+        ///
+        ///  `view` is null or a live view used by one thread at a time; `out_len`
+        ///  is null or points at a writable `u64`.
+        /// </summary>
+        [DllImport(__DllName, EntryPoint = "tablepro_terminal_view_slice", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern byte* tablepro_terminal_view_slice(TpTermView* view, ulong start, ulong end, ulong* out_len);
+
+        /// <summary>
+        ///  # Safety
+        ///
+        ///  `view` is null or a live view used by one thread at a time;
+        ///  `out_offset` is null or points at a writable `u64`.
+        /// </summary>
+        [DllImport(__DllName, EntryPoint = "tablepro_terminal_view_cell_offset", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        [return: MarshalAs(UnmanagedType.U1)]
+        internal static extern bool tablepro_terminal_view_cell_offset(TpTermView* view, uint x, uint y, ulong* out_offset);
+
+        /// <summary>
+        ///  # Safety
+        ///
+        ///  `view` is null or a live view used by one thread at a time; `out_rect`
+        ///  is null or points at a writable `TpTermCellRect`.
+        /// </summary>
+        [DllImport(__DllName, EntryPoint = "tablepro_terminal_view_offset_cell", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        [return: MarshalAs(UnmanagedType.U1)]
+        internal static extern bool tablepro_terminal_view_offset_cell(TpTermView* view, ulong offset, TpTermCellRect* out_rect);
+
+        /// <summary>
+        ///  # Safety
+        ///
+        ///  `view` is null or a live view used by one thread at a time; `out_rects`
+        ///  is null with `capacity` 0, or holds `capacity` writable rects.
+        /// </summary>
+        [DllImport(__DllName, EntryPoint = "tablepro_terminal_view_range_rects", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern ulong tablepro_terminal_view_range_rects(TpTermView* view, ulong start, ulong end, TpTermCellRect* out_rects, ulong capacity);
+
+        /// <summary>
+        ///  # Safety
+        ///
+        ///  `view` is null or a live view used by one thread at a time;
+        ///  `out_offset` is null or points at a writable `u64`.
+        /// </summary>
+        [DllImport(__DllName, EntryPoint = "tablepro_terminal_view_caret", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        [return: MarshalAs(UnmanagedType.U1)]
+        internal static extern bool tablepro_terminal_view_caret(TpTermView* view, ulong* out_offset);
+
+        /// <summary>
+        ///  # Safety
+        ///
+        ///  `view` is null or a live view used by one thread at a time; the out
+        ///  pointers are null or point at writable `u64`s.
+        /// </summary>
+        [DllImport(__DllName, EntryPoint = "tablepro_terminal_view_selection", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        [return: MarshalAs(UnmanagedType.U1)]
+        internal static extern bool tablepro_terminal_view_selection(TpTermView* view, ulong* out_start, ulong* out_end);
+
+        /// <summary>
+        ///  # Safety
+        ///
+        ///  `view` is null or a live view used by one thread at a time; `out_len`
+        ///  is null or points at a writable `u64`.
+        /// </summary>
+        [DllImport(__DllName, EntryPoint = "tablepro_terminal_view_link_uri", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern byte* tablepro_terminal_view_link_uri(TpTermView* view, uint id, ulong* out_len);
+
 
     }
 
@@ -93,6 +197,15 @@ namespace TablePro.Interop.Native
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    internal unsafe partial struct TpTermCellRect
+    {
+        public uint x;
+        public uint y;
+        public uint width;
+        public uint height;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     internal unsafe partial struct TpTermFrame
     {
         public ulong generation;
@@ -116,6 +229,9 @@ namespace TablePro.Interop.Native
         public TpTermRow* row_data;
         public TpTermCell* cells;
         public byte* text;
+        public uint* links;
+        public uint link_count;
+        public uint link_id_count;
     }
 
     [StructLayout(LayoutKind.Sequential)]

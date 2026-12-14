@@ -2494,6 +2494,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -10106,6 +10108,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     void uniffi_tablepro_ffi_fn_func_terminal_cli_check(RustBuffer @target,RustBuffer @flavour,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_func_terminal_cli_flavour(RustBuffer @toolPath
     );
 
@@ -11537,6 +11550,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_open_terminal(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_terminal_cli_check(
     );
 
     #if NET8_0_OR_GREATER
@@ -18203,6 +18227,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_open_terminal();
             if (checksum != 31717) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_open_terminal` checksum `31717`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_terminal_cli_check();
+            if (checksum != 47377) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_terminal_cli_check` checksum `47377`, library returned `{checksum}`");
             }
         }
         {
@@ -80171,6 +80201,15 @@ internal static class CoreMethods {
         FfiConverterTypeCoreError.INSTANCE
     );
    }
+    /// <exception cref="CoreException"></exception>
+    public static void TerminalCliCheck(TerminalCliTarget @target, TerminalCliFlavour @flavour) {
+        
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_terminal_cli_check(FfiConverterTypeTerminalCliTarget.INSTANCE.Lower(@target), FfiConverterTypeTerminalCliFlavour.INSTANCE.Lower(@flavour), ref _status)
+);
+    }
+
+
     /// <exception cref="CoreException"></exception>
    public static async Task<TerminalCliFlavour> TerminalCliFlavour(string @toolPath) 
    {

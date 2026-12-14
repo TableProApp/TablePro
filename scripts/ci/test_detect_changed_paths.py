@@ -169,6 +169,7 @@ class DetectChangedPathsTests(unittest.TestCase):
             ".github/actions/setup-ghostty-vt/action.yml",
             "scripts/ghostty-vt/fetch.sh",
             "scripts/ghostty-vt/fetch.ps1",
+            "scripts/ghostty-vt/build-prefix.sh",
         ]:
             with self.subTest(path=path):
                 self.assertEqual(self.verdict_after("core", path), "true")
@@ -600,6 +601,24 @@ class DetectChangedPathsTests(unittest.TestCase):
                 self.assertEqual(self.verdict_after(suite, cases), "true")
         self.assertEqual(self.verdict_after("release", cases), "false")
         self.assertEqual(self.verdict_after("macos", "core/crates/foreign-import/tests/fixtures/other.json"), "false")
+
+    def test_the_apple_builds_that_link_the_mac_core_run_on_the_terminal_library_s_build(self):
+        spec = self.repo / "apple/TableProMobile/project.yml"
+        spec.parent.mkdir(parents=True)
+        spec.write_text("sources:\n  - path: ../Packages/TableProCore\n", encoding="utf-8")
+        self.seed = self.commit([])
+        for suite in ["macos", "plugins", "release", "shipped"]:
+            for path in ["scripts/ghostty-vt/build-prefix.sh", "scripts/ghostty-vt/fetch.sh"]:
+                with self.subTest(suite=suite, path=path):
+                    self.assertEqual(self.verdict_after(suite, path), "true")
+        for suite in ["macos", "plugins", "release"]:
+            with self.subTest(suite=suite):
+                self.assertEqual(self.verdict_after(suite, ".github/actions/setup-ghostty-vt/action.yml"), "true")
+        self.assertEqual(self.verdict_after("shipped", ".github/actions/setup-ghostty-vt/action.yml"), "false")
+        for path in ["scripts/ghostty-vt/build-prefix.sh", ".github/actions/setup-ghostty-vt/action.yml"]:
+            with self.subTest(path=path):
+                self.assertEqual(self.verdict_after("ios", path), "false")
+                self.assertEqual(self.verdict_after("linux", path), "true")
 
     def test_macos_runs_on_the_build_setup_action(self):
         self.assertEqual(self.verdict_after("macos", ".github/actions/prepare-build/action.yml"), "true")

@@ -1,0 +1,226 @@
+import AppKit
+import Foundation
+import TableProFFI
+import TableProTLSClientIdentity
+import TableProUIModels
+
+extension MainContentCoordinator {
+    var isTerminalAvailable: Bool {
+        AppModuleSettings.shared.isEnabled(.terminal)
+    }
+
+    var selectedTerminalSession: TerminalTabSession? {
+        guard isTerminalAvailable, let tab = tabManager.selectedTab, tab.tabType == .terminal else { return nil }
+        return TerminalSessions.shared.session(forTab: tab.id)
+    }
+
+    // The client the menu offers, read with no I/O so a validation can ask: the first one whose plan takes the
+    // connection's target, as the core's own offer filters them. Nil when none does or none exists.
+    func terminalClientOffer() -> TerminalCLIRegistry.Client? {
+        guard isTerminalAvailable,
+              let session = services.databaseManager.session(for: connectionId), session.reportedStatus.isConnected,
+              let entry = TerminalCLIRegistry.entry(for: session.connection, serverVersion: session.driver?.serverVersion)
+        else { return nil }
+        let target = TerminalCLIRegistry.target(for: session, engine: entry.engine, database: newTabDatabaseName)
+        return entry.clients.first { client in
+            (try? terminalCliCheck(target: target, flavour: client.flavour)) != nil
+        }
+    }
+
+    func canOpenTerminalClient() -> Bool {
+        terminalClientOffer() != nil
+    }
+
+    func openTerminalShell() {
+        guard isTerminalAvailable else { return }
+        let (size, appearance) = terminalLaunchGeometry()
+        guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId) else { return }
+        Task { [weak self] in
+            defer { TerminalSessions.shared.finishLaunch(ticket) }
+            guard self?.acceptsTerminalLaunch(ticket) == true else { return }
+            do {
+                let (core, wake) = try await TerminalLaunch.openShell(size: size, appearance: appearance)
+                guard let self, self.acceptsTerminalLaunch(ticket) else {
+                    core.close()
+                    return
+                }
+                self.addTerminalTab(TerminalTabSession(tabId: UUID(), kind: .shell, core: core, wake: wake))
+            } catch {
+                guard self?.acceptsTerminalLaunch(ticket) == true else { return }
+                self?.presentTerminalFailure(.failed(error.localizedDescription), client: nil)
+            }
+        }
+    }
+
+    func openTerminalClient() {
+        guard isTerminalAvailable, let session = services.databaseManager.session(for: connectionId) else { return }
+        guard session.reportedStatus.isConnected else {
+            presentTerminalFailure(.notConnected, client: terminalClientOffer())
+            return
+        }
+        let offered = terminalClientOffer()
+        let database = newTabDatabaseName
+        guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, connectionId: connectionId) else { return }
+        launchTerminalClient(session: session, ticket: ticket, client: offered, database: database) { [weak self] launch in
+            guard let self else { return false }
+            self.addTerminalTab(TerminalTabSession(
+                tabId: UUID(),
+                kind: .client(launch.client, connectionId: self.connectionId, database: database),
+                core: launch.session,
+                wake: launch.wake,
+                trustAnchors: launch.trustAnchors
+            ))
+            return true
+        }
+    }
+
+    // The same program again in the same tab, its checks and Safe Mode included.
+    // Only from an ended program, and only the revision it ended at: a result for a tab reopened since is closed.
+    func reopenTerminal(tabId: UUID) {
+        guard isTerminalAvailable, let tabSession = TerminalSessions.shared.session(forTab: tabId), !tabSession.isRunning
+        else { return }
+        let revision = tabSession.revision
+        let stillEnded: @MainActor () -> Bool = {
+            TerminalSessions.shared.session(forTab: tabId) === tabSession && tabSession.revision == revision
+                && !tabSession.isRunning
+        }
+        switch tabSession.kind {
+        case .shell:
+            let (size, appearance) = terminalLaunchGeometry()
+            guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, tabId: tabId) else { return }
+            Task { [weak self] in
+                defer { TerminalSessions.shared.finishLaunch(ticket) }
+                guard self?.acceptsTerminalLaunch(ticket) == true, stillEnded() else { return }
+                do {
+                    let (core, wake) = try await TerminalLaunch.openShell(size: size, appearance: appearance)
+                    guard self?.acceptsTerminalLaunch(ticket) == true, stillEnded() else {
+                        core.close()
+                        return
+                    }
+                    tabSession.replace(core: core, wake: wake, trustAnchors: nil)
+                } catch {
+                    guard self?.acceptsTerminalLaunch(ticket) == true else { return }
+                    self?.presentTerminalFailure(.failed(error.localizedDescription), client: nil, retry: { [weak self] in
+                        self?.reopenTerminal(tabId: tabId)
+                    })
+                }
+            }
+        case .client(let client, _, let database):
+            guard let session = services.databaseManager.session(for: connectionId), session.reportedStatus.isConnected else {
+                presentTerminalFailure(.notConnected, client: client, retry: { [weak self] in
+                    self?.reopenTerminal(tabId: tabId)
+                })
+                return
+            }
+            guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, connectionId: connectionId, tabId: tabId)
+            else { return }
+            launchTerminalClient(session: session, ticket: ticket, client: client, only: client, database: database, retry: { [weak self] in
+                self?.reopenTerminal(tabId: tabId)
+            }) { launch in
+                guard stillEnded() else { return false }
+                tabSession.replace(core: launch.session, wake: launch.wake, trustAnchors: launch.trustAnchors)
+                return true
+            }
+        }
+    }
+
+    // Wanted while the module is on, the ticket stands and the session is the one the launch began on: a reconnect
+    // gives the session a new driver, and its client opens again from the new one.
+    private func launchTerminalClient(
+        session: ConnectionSession,
+        ticket: UUID,
+        client: TerminalCLIRegistry.Client?,
+        only: TerminalCLIRegistry.Client? = nil,
+        database: String,
+        retry: (@MainActor () -> Void)? = nil,
+        accept: @escaping @MainActor (TerminalCLILauncher.Launch) -> Bool
+    ) {
+        let (size, appearance) = terminalLaunchGeometry()
+        let launcher = TerminalCLILauncher(dependencies: .live(gate: executionGate))
+        let connectionId = connectionId
+        let generation = session.driverGeneration
+        let stillWanted: @MainActor () -> Bool = { [weak self] in
+            guard let self, self.acceptsTerminalLaunch(ticket),
+                  let current = self.services.databaseManager.session(for: connectionId)
+            else { return false }
+            return current.driverGeneration == generation && current.reportedStatus.isConnected
+        }
+        Task { [weak self] in
+            defer { TerminalSessions.shared.finishLaunch(ticket) }
+            do {
+                let launch = try await launcher.launch(
+                    session: session, size: size, appearance: appearance, only: only, database: database,
+                    stillWanted: stillWanted
+                )
+                guard stillWanted(), accept(launch) else {
+                    launch.session.close()
+                    launch.trustAnchors?.remove()
+                    return
+                }
+            } catch let failure as TerminalLaunchFailure {
+                guard self?.acceptsTerminalLaunch(ticket) == true else { return }
+                self?.presentTerminalFailure(failure, client: client, retry: retry)
+            } catch {
+                guard self?.acceptsTerminalLaunch(ticket) == true else { return }
+                self?.presentTerminalFailure(.failed(error.localizedDescription), client: client, retry: retry)
+            }
+        }
+    }
+
+    // The module is on, the window has not begun closing and nothing withdrew the launch.
+    private func acceptsTerminalLaunch(_ ticket: UUID) -> Bool {
+        isTerminalAvailable && !isTearingDown && TerminalSessions.shared.isLaunchCurrent(ticket)
+    }
+
+    private func terminalLaunchGeometry() -> (TerminalSize, NSAppearance) {
+        let window = contentWindow
+        let size = TerminalLaunch.size(fitting: window?.contentLayoutRect.size, scale: window?.backingScaleFactor ?? 2)
+        return (size, window?.effectiveAppearance ?? NSApp.effectiveAppearance)
+    }
+
+    func clearSelectedTerminal() {
+        selectedTerminalSession?.core.clear()
+    }
+
+    // Not a user close: nothing goes to Reopen Closed Tab and the saved tab set is left alone.
+    func closeTerminalTabs() {
+        let ids = tabManager.tabs.filter { $0.tabType == .terminal }.map(\.id)
+        for id in ids {
+            tabManager.closeTab(id: id)
+            TerminalSessions.shared.end(tabId: id)
+        }
+    }
+
+    private func addTerminalTab(_ session: TerminalTabSession) {
+        TerminalSessions.shared.register(session)
+        tabManager.addTerminalTab(id: session.tabId, title: session.title)
+        let tabId = session.tabId
+        session.onTitleChange = { [weak self] title in
+            self?.tabManager.setTerminalTitle(title, forTab: tabId)
+        }
+    }
+
+    // Try Again runs what failed: a Reopen retries in its own tab, a new open opens anew.
+    private func presentTerminalFailure(
+        _ failure: TerminalLaunchFailure,
+        client: TerminalCLIRegistry.Client?,
+        retry: (@MainActor () -> Void)? = nil
+    ) {
+        guard let presentation = failure.presentation(for: client) else { return }
+        let connection = connection
+        AlertHelper.showError(presentation, window: contentWindow) { [weak self] action in
+            switch action {
+            case .retry:
+                if let retry {
+                    retry()
+                } else if client == nil {
+                    self?.openTerminalShell()
+                } else {
+                    self?.openTerminalClient()
+                }
+            default:
+                RecoveryActionPerformer.perform(action, connection: connection)
+            }
+        }
+    }
+}

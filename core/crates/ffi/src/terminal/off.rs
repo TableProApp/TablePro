@@ -8,9 +8,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     TerminalCellPoint, TerminalCliFlavour, TerminalCliGate, TerminalCliOffer, TerminalCliOpen, TerminalCliRoute,
-    TerminalEvent, TerminalKeyEvent, TerminalListener, TerminalMouseEvent, TerminalOptionAsAlt, TerminalRequest,
-    TerminalScroll, TerminalSearchMatch, TerminalSearchState, TerminalSize, TerminalSurface, TerminalTextRange,
-    TerminalTheme,
+    TerminalCliTarget, TerminalEvent, TerminalKeyEvent, TerminalListener, TerminalMouseEvent, TerminalOptionAsAlt,
+    TerminalRequest, TerminalScroll, TerminalSearchMatch, TerminalSearchState, TerminalSize, TerminalSurface,
+    TerminalTextRange, TerminalTheme,
 };
 use crate::error::CoreError;
 use crate::library::SafeModeTag;
@@ -32,6 +32,10 @@ pub(crate) fn cli_gate(_level: SafeModeTag) -> Result<TerminalCliGate, CoreError
 }
 
 pub(crate) fn cli_route(_route: TerminalCliRoute) -> Result<(), CoreError> {
+    Err(unavailable())
+}
+
+pub(crate) fn cli_check(_target: TerminalCliTarget, _flavour: TerminalCliFlavour) -> Result<(), CoreError> {
     Err(unavailable())
 }
 
@@ -192,6 +196,50 @@ impl TermView {
     pub(crate) fn announcement(&mut self) -> Option<&[u8]> {
         match *self {}
     }
+
+    pub(crate) fn text(&mut self) -> (&[u8], u64) {
+        match *self {}
+    }
+
+    pub(crate) fn line_count(&mut self) -> u64 {
+        match *self {}
+    }
+
+    pub(crate) fn line_range(&mut self, _line: u64) -> Option<(u64, u64)> {
+        match *self {}
+    }
+
+    pub(crate) fn line_at(&mut self, _offset: u64) -> Option<u64> {
+        match *self {}
+    }
+
+    pub(crate) fn slice(&mut self, _start: u64, _end: u64) -> Option<&[u8]> {
+        match *self {}
+    }
+
+    pub(crate) fn cell_offset(&mut self, _x: u32, _y: u32) -> Option<u64> {
+        match *self {}
+    }
+
+    pub(crate) fn offset_cell(&mut self, _offset: u64) -> Option<crate::terminal_abi::TpTermCellRect> {
+        match *self {}
+    }
+
+    pub(crate) fn range_rects(&mut self, _start: u64, _end: u64) -> Vec<crate::terminal_abi::TpTermCellRect> {
+        match *self {}
+    }
+
+    pub(crate) fn caret(&mut self) -> Option<u64> {
+        match *self {}
+    }
+
+    pub(crate) fn selection(&mut self) -> Option<(u64, u64)> {
+        match *self {}
+    }
+
+    pub(crate) fn link_uri(&mut self, _id: u32) -> Option<&[u8]> {
+        match *self {}
+    }
 }
 
 #[cfg(test)]
@@ -211,22 +259,23 @@ mod tests {
 
     #[tokio::test]
     async fn every_call_answers_that_the_terminal_is_unavailable() {
-        let cli = TerminalCommand::Cli {
-            target: TerminalCliTarget {
-                engine: TerminalCliEngine::Sqlite,
-                host: String::new(),
-                port: 0,
-                database: "/tmp/tp.sqlite".into(),
-                user: String::new(),
-                tls: TerminalCliTls {
-                    mode: TlsModeTag::Disable,
-                    ca_file: None,
-                    client_cert: None,
-                    client_key: None,
-                    server_name: None,
-                },
-                redis_database: None,
+        let target = TerminalCliTarget {
+            engine: TerminalCliEngine::Sqlite,
+            host: String::new(),
+            port: 0,
+            database: "/tmp/tp.sqlite".into(),
+            user: String::new(),
+            tls: TerminalCliTls {
+                mode: TlsModeTag::Disable,
+                ca_file: None,
+                client_cert: None,
+                client_key: None,
+                server_name: None,
             },
+            redis_database: None,
+        };
+        let cli = TerminalCommand::Cli {
+            target: target.clone(),
             route: TerminalCliRoute::Direct,
             secret: None,
             tool_path: "/usr/bin/sqlite3".into(),
@@ -249,6 +298,10 @@ mod tests {
         );
         assert_eq!(
             code(terminal_cli_flavour("/bin/sh".into()).await),
+            "terminal.unavailable"
+        );
+        assert_eq!(
+            code(terminal_cli_check(target, TerminalCliFlavour::Unidentified)),
             "terminal.unavailable"
         );
         assert_eq!(

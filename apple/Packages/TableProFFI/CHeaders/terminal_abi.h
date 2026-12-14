@@ -4,6 +4,7 @@
 // directory and adds it to the module map. A core built without its terminal feature answers null to every call.
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 // Bits of TpTermFrame.cursor_flags. IN_VIEWPORT is clear when the viewport is scrolled away from the cursor.
@@ -57,9 +58,20 @@ typedef struct TpTermCell {
     uint8_t reserved;
 } TpTermCell;
 
+// A rect of the text model in cells: column x and viewport row y, width and height in cells.
+typedef struct TpTermCellRect {
+    uint32_t x;
+    uint32_t y;
+    uint32_t width;
+    uint32_t height;
+} TpTermCellRect;
+
 // The viewport, valid until the view's next fetch or its free. Cells are row major, rows * cols of them. A cursor_color
 // with alpha 0 is the foreground; cursor_style is 0 block, 1 bar, 2 underline, 3 hollow block. screen is 0 for the
 // primary screen and 1 for the alternate one. full_redraw is 1 when every row must be drawn, not only the dirty ones.
+// links holds one OSC 8 link id per cell, row major, 0 for none, or is null with link_count 0 when no cell holds a link;
+// otherwise link_count is cell_count, and a wide character's two cells share its id. Ids run from 1 to link_id_count,
+// one per URI, and tablepro_terminal_view_link_uri names each.
 typedef struct TpTermFrame {
     uint64_t generation;
     uint64_t scrollbar_total;
@@ -82,6 +94,9 @@ typedef struct TpTermFrame {
     const TpTermRow *row_data;
     const TpTermCell *cells;
     const uint8_t *text;
+    const uint32_t *links;
+    uint32_t link_count;
+    uint32_t link_id_count;
 } TpTermFrame;
 
 // The one view of a session, opened by TerminalSession.openView(). One thread reads it at a time.
@@ -94,6 +109,49 @@ const TpTermFrame *tablepro_terminal_view_fetch(TpTermView *view);
 // The text that reached the screen since the last announcement, UTF-8 and out_len bytes long, for a screen reader to
 // speak. Valid until the next announcement call or the free. Null, with out_len 0, when nothing is new.
 const uint8_t *tablepro_terminal_view_announcement(TpTermView *view, uint64_t *out_len);
+
+// The text model a screen reader reads, built from the frame the view last fetched and never from the live terminal, so
+// it holds only what the view drew; before the first fetch it is one empty line. Offsets are UTF-16 units. An offset
+// inside a character, such as between a surrogate pair's halves, counts as its start. Every pointer, text and rect is
+// valid until the view's next fetch or its free. A null view or a null out pointer answers null, false or 0.
+
+// The whole text, out_len UTF-8 bytes and out_utf16_len UTF-16 units, one line per row with "\n" between them. A row's
+// trailing blanks are left out, except before the caret and on a row that soft-wraps into the next.
+const uint8_t *tablepro_terminal_view_text(TpTermView *view, uint64_t *out_len, uint64_t *out_utf16_len);
+
+// At least 1 for a view.
+uint64_t tablepro_terminal_view_line_count(TpTermView *view);
+
+// A line's start, and its end before its "\n". False past the last line.
+bool tablepro_terminal_view_line_range(TpTermView *view, uint64_t line, uint64_t *out_start, uint64_t *out_end);
+
+// The line holding offset; a "\n" belongs to its line and the text's end to the last. False past the end.
+bool tablepro_terminal_view_line_at(TpTermView *view, uint64_t offset, uint64_t *out_line);
+
+// The text from start to end as UTF-8, out_len bytes. Null when start is past end or end is past the text.
+const uint8_t *tablepro_terminal_view_slice(TpTermView *view, uint64_t start, uint64_t end, uint64_t *out_len);
+
+// The offset of the character on cell (x, y); both halves of a wide cell give its start, and a cell past a row's text
+// gives the row's end. False for a cell outside the frame.
+bool tablepro_terminal_view_cell_offset(TpTermView *view, uint32_t x, uint32_t y, uint64_t *out_offset);
+
+// The cells of the character at offset. A line's end, where the caret sits after its text, is the cell after it.
+bool tablepro_terminal_view_offset_cell(TpTermView *view, uint64_t offset, TpTermCellRect *out_rect);
+
+// One rect per line the range from start to end covers, written into out_rects up to capacity; returns how many there
+// are, so a caller can pass a larger buffer. An empty range is the caret's cell.
+uint64_t tablepro_terminal_view_range_rects(
+    TpTermView *view, uint64_t start, uint64_t end, TpTermCellRect *out_rects, uint64_t capacity);
+
+// False when the cursor is hidden by scrolling away from it. With a wrap pending, the caret is past the cell the program
+// filled.
+bool tablepro_terminal_view_caret(TpTermView *view, uint64_t *out_offset);
+
+// The selection from its first cell to past its last character. False with nothing selected.
+bool tablepro_terminal_view_selection(TpTermView *view, uint64_t *out_start, uint64_t *out_end);
+
+// The URI of a link id the last fetched frame's cells carry, out_len UTF-8 bytes. Null for 0 or an id the frame lacks.
+const uint8_t *tablepro_terminal_view_link_uri(TpTermView *view, uint32_t id, uint64_t *out_len);
 
 // Frees a view TerminalSession.openView() returned, once. The session can then open another.
 void tablepro_terminal_view_free(TpTermView *view);

@@ -12861,6 +12861,9 @@
         }
       }
     },
+    "%1$lld of %2$lld" : {
+
+    },
     "%1$lld of %2$lld %3$@" : {
       "localizations" : {
         "fr" : {
@@ -25720,6 +25723,9 @@
 
     },
     "A teammate's Mac sent the team key to your old keys, so TablePro shared your current keys with the team again. The server may have kept your key change from that teammate." : {
+
+    },
+    "A terminal takes at most 4 MB in one paste. Save the text to a file and have the program read it." : {
 
     },
     "A test here has no connection to take the host, port and database from." : {
@@ -51896,6 +51902,9 @@
         }
       }
     },
+    "Change the connection's TLS mode, or connect in the query editor." : {
+
+    },
     "Change the filter to see the other rows." : {
       "localizations" : {
         "fr" : {
@@ -53479,6 +53488,9 @@
 
     },
     "Check" : {
+
+    },
+    "Check %@." : {
 
     },
     "Check a query for correctness, cost, and risk against the live schema before running it" : {
@@ -56691,6 +56703,9 @@
         }
       }
     },
+    "Choose the server's CA file in the connection's TLS settings." : {
+
+    },
     "Choose the settings to open in a new connection." : {
       "localizations" : {
         "fr" : {
@@ -58616,6 +58631,9 @@
           }
         }
       }
+    },
+    "Clear to Start" : {
+
     },
     "Clear Value Filter" : {
       "localizations" : {
@@ -66921,6 +66939,9 @@
           }
         }
       }
+    },
+    "Connect first. The client opens on the connection's own settings." : {
+
     },
     "Connect from the connection's window in TablePro to review them." : {
       "localizations" : {
@@ -78672,6 +78693,24 @@
         }
       }
     },
+    "Couldn't Open mariadb" : {
+
+    },
+    "Couldn't Open mysql" : {
+
+    },
+    "Couldn't Open psql" : {
+
+    },
+    "Couldn't Open redis-cli" : {
+
+    },
+    "Couldn't Open sqlite3" : {
+
+    },
+    "Couldn't Open the Command-Line Client" : {
+
+    },
     "Couldn't Open the File" : {
       "localizations" : {
         "fr" : {
@@ -78911,6 +78950,9 @@
           }
         }
       }
+    },
+    "Couldn't Open the Terminal" : {
+
     },
     "Couldn't Optimize Table" : {
 
@@ -103730,6 +103772,9 @@
     "End-to-end keys are not available in this build yet." : {
 
     },
+    "Ended by signal %lld." : {
+
+    },
     "Endpoint" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -109131,6 +109176,9 @@
           }
         }
       }
+    },
+    "Exit code %lld." : {
+
     },
     "expand" : {
       "extractionState" : "stale",
@@ -129861,6 +129909,9 @@
     "Imports from an export file you choose" : {
 
     },
+    "In a terminal tab, Option sends Escape and the key, as Meta does, instead of the character the layout types." : {
+
+    },
     "In a text column, choose NULL on its own or only values." : {
       "localizations" : {
         "fr" : {
@@ -133652,6 +133703,9 @@
           }
         }
       }
+    },
+    "Install one of these, then try again: %@" : {
+
     },
     "Install one with “brew install postgresql@%@”." : {
       "localizations" : {
@@ -149727,6 +149781,9 @@
         }
       }
     },
+    "mariadb Exited" : {
+
+    },
     "Mark zero-width, control and special space characters in cells and value fields" : {
 
     },
@@ -156776,6 +156833,9 @@
     "MySQL caches the values this check reads for information_schema_stats_expiry seconds, one day by default. ANALYZE TABLE refreshes a table's values." : {
 
     },
+    "mysql Exited" : {
+
+    },
     "MySQL, PostgreSQL, SQLite, ClickHouse, and Redis are built in. Others install when you choose them." : {
       "localizations" : {
         "fr" : {
@@ -159746,6 +159806,9 @@
     "New Team Library connection" : {
 
     },
+    "New Terminal Tab" : {
+
+    },
     "New Theme" : {
       "localizations" : {
         "fr" : {
@@ -160105,6 +160168,9 @@
     "Newspaper" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Next" : {
+
     },
     "Next Auto Increment" : {
 
@@ -168865,6 +168931,9 @@
         }
       }
     },
+    "No trusted root certificate was found to check the server in %@ mode." : {
+
+    },
     "No typed documents. Update the database driver, save changes and reload before exporting MQL." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -172826,6 +172895,9 @@
       }
     },
     "Nothing was imported." : {
+
+    },
+    "Nothing was pasted. Paste again once the program reads the input it has." : {
 
     },
     "Nothing was saved, and every change is still pending. Undo what cannot be written, or make it with a query, then save again." : {
@@ -176982,6 +177054,9 @@
         }
       }
     },
+    "Open a shell, or a connection in its own command-line client, in a tab." : {
+
+    },
     "Open a table from the sidebar or start a query." : {
       "localizations" : {
         "fr" : {
@@ -177807,6 +177882,9 @@
         }
       }
     },
+    "Open in Command-Line Client" : {
+
+    },
     "Open in Editor" : {
       "localizations" : {
         "fr" : {
@@ -177888,6 +177966,12 @@
           }
         }
       }
+    },
+    "Open in mariadb" : {
+
+    },
+    "Open in mysql" : {
+
     },
     "Open in New Query Tab" : {
       "localizations" : {
@@ -178011,6 +178095,9 @@
         }
       }
     },
+    "Open in psql" : {
+
+    },
     "Open in Query Editor" : {
       "localizations" : {
         "fr" : {
@@ -178065,6 +178152,12 @@
 
     },
     "Open in Query Tab" : {
+
+    },
+    "Open in redis-cli" : {
+
+    },
+    "Open in sqlite3" : {
 
     },
     "Open in Window" : {
@@ -184547,6 +184640,9 @@
     "Paste Connection URL" : {
 
     },
+    "Paste Text That Can Run Commands?" : {
+
+    },
     "Paste the JSON below and save" : {
       "localizations" : {
         "fr" : {
@@ -189575,6 +189671,9 @@
         }
       }
     },
+    "Previous" : {
+
+    },
     "Previous match" : {
       "localizations" : {
         "fr" : {
@@ -192629,6 +192728,9 @@
           }
         }
       }
+    },
+    "psql Exited" : {
+
     },
     "Public key authentication failed: %@" : {
       "extractionState" : "stale",
@@ -199842,6 +199944,9 @@
         }
       }
     },
+    "redis-cli Exited" : {
+
+    },
     "Redo" : {
       "localizations" : {
         "fr" : {
@@ -204792,6 +204897,9 @@
           }
         }
       }
+    },
+    "Reopen" : {
+
     },
     "Reopen Closed Tab" : {
       "localizations" : {
@@ -215616,6 +215724,9 @@
           }
         }
       }
+    },
+    "Safe Mode is set to Read-Only for this connection, and a client can write anything." : {
+
     },
     "Safe Mode is set to Read-Only for this connection, and it has a transaction open. Roll it back, then try again." : {
       "extractionState" : "manual",
@@ -227818,6 +227929,9 @@
         }
       }
     },
+    "Shell Exited" : {
+
+    },
     "Shell script to run before connecting. Non-zero exit aborts connection." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -239055,6 +239169,9 @@
         }
       }
     },
+    "sqlite3 Exited" : {
+
+    },
     "SqlPackage has no other way to receive one, so while it runs the password is readable by other processes on this Mac. Windows or Entra authentication avoids it." : {
       "localizations" : {
         "fr" : {
@@ -244468,6 +244585,9 @@
       }
     },
     "Street Address" : {
+
+    },
+    "Strict" : {
 
     },
     "String" : {
@@ -251533,6 +251653,9 @@
         }
       }
     },
+    "TablePro looked in your login shell's PATH and the usual install folders, and found no client." : {
+
+    },
     "TablePro looks for it on its own PATH and in %@. A shared connection cannot name its path, so install it in one of these folders." : {
       "localizations" : {
         "fr" : {
@@ -251711,6 +251834,9 @@
       }
     },
     "TablePro opens database files, SQL files, data files, connection shares and plugins." : {
+
+    },
+    "TablePro opens no command-line client for this kind of database." : {
 
     },
     "TablePro reads .tablepro files saved without a passphrase from these folders. Their connections appear read only in the sidebar." : {
@@ -257898,6 +258024,12 @@
         }
       }
     },
+    "The client cannot connect in this connection's TLS mode, %@." : {
+
+    },
+    "The client cannot take one of this connection's settings as it is." : {
+
+    },
     "The client certificate and key could not be written to a temporary file." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -257925,6 +258057,9 @@
           }
         }
       }
+    },
+    "The client could not be started." : {
+
     },
     "The client key at %@ could not be read." : {
       "extractionState" : "manual",
@@ -265544,6 +265679,9 @@
         }
       }
     },
+    "The Program Is Not Reading Input" : {
+
+    },
     "The provider configuration and stored API key will be deleted." : {
       "localizations" : {
         "fr" : {
@@ -270530,6 +270668,9 @@
     "The text has no CREATE TRIGGER statement. Saving it would drop the trigger without creating it again, so nothing was run." : {
 
     },
+    "The text holds a line break or a control character, so the program may run it as soon as it arrives." : {
+
+    },
     "The text is not valid JSON." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -270613,6 +270754,9 @@
           }
         }
       }
+    },
+    "The Text Is Too Large to Paste" : {
+
     },
     "The text matches the last commit." : {
 
@@ -273317,6 +273461,9 @@
           }
         }
       }
+    },
+    "This connection goes through a tunnel or proxy only TablePro opens, so a client here would not reach the same server." : {
+
     },
     "This connection has %@ in TablePro, which disconnecting would stop or discard. Finish it first, or disconnect in TablePro, which asks the user." : {
 
@@ -291700,6 +291847,9 @@
           }
         }
       }
+    },
+    "Use Option as Meta key" : {
+
     },
     "Use Recovery Key" : {
 

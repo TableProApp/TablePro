@@ -303,6 +303,249 @@ fn the_frame_mirrors_keep_the_terminal_crate_s_layout_and_flags() {
     );
 }
 
+// Fetches through the C ABI after each wake until a line of the frame passes `shown`.
+fn fetched_until(
+    view: *mut TpTermView,
+    session: &TerminalSession,
+    wakes: &Receiver<String>,
+    shown: impl Fn(&[String]) -> bool,
+) {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        session.drain_events();
+        // SAFETY: the view is live and only this thread uses it.
+        let frame = unsafe { tablepro_terminal_view_fetch(view).as_ref() }.expect("a frame");
+        let seen = lines(frame);
+        if shown(&seen) {
+            return;
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        wakes
+            .recv_timeout(left)
+            .unwrap_or_else(|_| panic!("the frame before the deadline, not {seen:?}"));
+    }
+}
+
+fn model_text(view: *mut TpTermView) -> (String, u64) {
+    let (mut len, mut utf16) = (0, 0);
+    // SAFETY: the view is live and only this thread uses it; both out pointers are writable.
+    let text = unsafe { tablepro_terminal_view_text(view, &raw mut len, &raw mut utf16) };
+    assert!(!text.is_null());
+    // SAFETY: the text holds len bytes until the view's next fetch.
+    let text = std::str::from_utf8(unsafe { slice::from_raw_parts(text, len as usize) }).unwrap();
+    (text.to_owned(), utf16)
+}
+
+fn line_range(view: *mut TpTermView, line: u64) -> Option<(u64, u64)> {
+    let (mut start, mut end) = (0, 0);
+    // SAFETY: as above.
+    unsafe { tablepro_terminal_view_line_range(view, line, &raw mut start, &raw mut end) }.then_some((start, end))
+}
+
+fn cell_offset(view: *mut TpTermView, x: u32, y: u32) -> Option<u64> {
+    let mut offset = 0;
+    // SAFETY: as above.
+    unsafe { tablepro_terminal_view_cell_offset(view, x, y, &raw mut offset) }.then_some(offset)
+}
+
+fn offset_cell(view: *mut TpTermView, offset: u64) -> Option<TpTermCellRect> {
+    let mut rect = TpTermCellRect::default();
+    // SAFETY: as above.
+    unsafe { tablepro_terminal_view_offset_cell(view, offset, &raw mut rect) }.then_some(rect)
+}
+
+fn sliced(view: *mut TpTermView, start: u64, end: u64) -> Option<String> {
+    let mut len = 0;
+    // SAFETY: as above.
+    let text = unsafe { tablepro_terminal_view_slice(view, start, end, &raw mut len) };
+    // SAFETY: a non-null slice holds len bytes until the view's next fetch.
+    (!text.is_null()).then(|| {
+        std::str::from_utf8(unsafe { slice::from_raw_parts(text, len as usize) })
+            .unwrap()
+            .to_owned()
+    })
+}
+
+fn rect(x: u32, y: u32, width: u32) -> TpTermCellRect {
+    TpTermCellRect { x, y, width, height: 1 }
+}
+
+#[tokio::test]
+async fn the_text_model_reads_the_fetched_frame_in_utf16_and_later_output_waits_for_the_next_fetch() {
+    let (session, wakes) = sh(
+        r"printf 'tiếng việt 日本 😀\n'; printf 'a%79sb\n' ''; printf '%080d' 0; read line; printf 'tp-later\n'; sleep 5",
+    );
+    let view = view_at(session.open_view());
+    fetched_until(view, &session, &wakes, |seen| {
+        seen.iter().any(|line| line.len() == 80 && line.starts_with('0'))
+    });
+
+    let (text, utf16) = model_text(view);
+    let lines: Vec<&str> = text.split('\n').collect();
+    assert_eq!(lines[0], "tiếng việt 日本 😀");
+    assert_eq!(
+        lines[1],
+        format!("a{}", " ".repeat(79)),
+        "a wrapped row keeps its blanks"
+    );
+    assert_eq!(lines[2], "b");
+    assert_eq!(lines[3], "0".repeat(80));
+    assert_eq!(utf16, u64::try_from(text.encode_utf16().count()).unwrap());
+    // SAFETY: the view is live and only this thread uses it.
+    assert_eq!(unsafe { tablepro_terminal_view_line_count(view) }, 4);
+    assert_eq!(line_range(view, 0), Some((0, 16)));
+    assert_eq!(line_range(view, 1), Some((17, 97)));
+    assert_eq!(line_range(view, 3), Some((100, 180)));
+    assert_eq!(line_range(view, 4), None);
+    let mut line = 9;
+    // SAFETY: as above.
+    assert!(unsafe { tablepro_terminal_view_line_at(view, 20, &raw mut line) });
+    assert_eq!(line, 1);
+
+    assert_eq!(cell_offset(view, 11, 0), Some(11));
+    assert_eq!(cell_offset(view, 12, 0), Some(11), "both halves of a wide cell");
+    assert_eq!(cell_offset(view, 16, 0), Some(14));
+    assert_eq!(cell_offset(view, 80, 0), None);
+    assert_eq!(offset_cell(view, 11), Some(rect(11, 0, 2)));
+    assert_eq!(offset_cell(view, 15), Some(rect(16, 0, 2)), "inside a surrogate pair");
+    assert_eq!(sliced(view, 14, 16).as_deref(), Some("😀"));
+    assert_eq!(sliced(view, 15, 16).as_deref(), Some("😀"));
+    assert_eq!(sliced(view, 16, 14), None);
+
+    let mut rects = [TpTermCellRect::default(); 1];
+    // SAFETY: as above, and rects holds one writable rect.
+    let count = unsafe { tablepro_terminal_view_range_rects(view, 11, 13, rects.as_mut_ptr(), 1) };
+    assert_eq!((count, rects[0]), (1, rect(11, 0, 4)));
+    // SAFETY: as above, with no buffer.
+    assert_eq!(
+        unsafe { tablepro_terminal_view_range_rects(view, 0, 30, std::ptr::null_mut(), 0) },
+        2
+    );
+
+    let mut caret = 0;
+    // SAFETY: as above.
+    assert!(unsafe { tablepro_terminal_view_caret(view, &raw mut caret) });
+    assert_eq!(caret, 180, "a pending wrap puts the caret past the filled cell");
+    let (mut start, mut end) = (0, 0);
+    // SAFETY: as above.
+    assert!(!unsafe { tablepro_terminal_view_selection(view, &raw mut start, &raw mut end) });
+
+    assert!(session.write_text("go".into()));
+    assert!(session.key(enter()));
+    let deadline = Instant::now() + WAIT;
+    while !session
+        .text(TerminalTextRange::Viewport)
+        .await
+        .unwrap()
+        .contains("tp-later")
+    {
+        let left = deadline.saturating_duration_since(Instant::now());
+        wakes.recv_timeout(left).expect("tp-later before the deadline");
+    }
+    assert!(
+        !model_text(view).0.contains("tp-later"),
+        "output after the fetch waits for the next"
+    );
+    fetched_until(view, &session, &wakes, |seen| {
+        seen.iter().any(|line| line == "tp-later")
+    });
+    assert!(model_text(view).0.contains("tp-later"));
+
+    session.close();
+    // SAFETY: the view is freed once.
+    unsafe { tablepro_terminal_view_free(view) };
+}
+
+#[test]
+fn osc_8_links_reach_the_frame_as_one_id_per_uri_with_their_uris() {
+    let (session, wakes) = sh(
+        r"printf 'plain \033]8;;https://tp.test/x\033\\link\033]8;;\033\\ \033]8;;mailto:tp@tp.test\033\\mail\033]8;;\033\\\n'; sleep 5",
+    );
+    let view = view_at(session.open_view());
+    fetched_until(view, &session, &wakes, |seen| {
+        seen.iter().any(|line| line == "plain link mail")
+    });
+
+    // SAFETY: the view is live, only this thread uses it, and nothing fetched since.
+    let frame = unsafe { tablepro_terminal_view_fetch(view).as_ref() }.expect("a frame");
+    assert_eq!(frame.link_count, frame.cell_count);
+    assert_eq!(frame.link_id_count, 2);
+    // SAFETY: a frame with links holds link_count ids until the view's next fetch.
+    let links = unsafe { slice::from_raw_parts(frame.links, frame.link_count as usize) };
+    let row: Vec<u32> = links[..16].to_vec();
+    assert_eq!(&row[..6], &[0; 6]);
+    assert!(row[6..10].iter().all(|id| *id == row[6]) && row[6] != 0, "{row:?}");
+    assert_eq!(row[10], 0);
+    assert!(
+        row[11..15].iter().all(|id| *id == row[11]) && row[11] != row[6],
+        "{row:?}"
+    );
+    let uri = |id: u32| {
+        let mut len = 0;
+        // SAFETY: as above, and len is writable.
+        let uri = unsafe { tablepro_terminal_view_link_uri(view, id, &raw mut len) };
+        // SAFETY: a non-null URI holds len bytes until the view's next fetch.
+        (!uri.is_null())
+            .then(|| String::from_utf8(unsafe { slice::from_raw_parts(uri, len as usize) }.to_vec()).unwrap())
+    };
+    assert_eq!(uri(row[6]).as_deref(), Some("https://tp.test/x"));
+    assert_eq!(uri(row[11]).as_deref(), Some("mailto:tp@tp.test"));
+    assert_eq!(uri(0), None);
+    assert_eq!(uri(3), None);
+
+    session.close();
+    // SAFETY: the view is freed once.
+    unsafe { tablepro_terminal_view_free(view) };
+}
+
+#[test]
+fn a_frame_with_no_link_carries_a_null_link_array() {
+    let (session, wakes) = sh("printf 'tp-plain\\n'; sleep 5");
+    let view = view_at(session.open_view());
+    fetched_until(view, &session, &wakes, |seen| {
+        seen.iter().any(|line| line == "tp-plain")
+    });
+
+    // SAFETY: the view is live and only this thread uses it.
+    let frame = unsafe { tablepro_terminal_view_fetch(view).as_ref() }.expect("a frame");
+    assert!(frame.links.is_null());
+    assert_eq!((frame.link_count, frame.link_id_count), (0, 0));
+
+    session.close();
+    // SAFETY: the view is freed once.
+    unsafe { tablepro_terminal_view_free(view) };
+}
+
+#[test]
+fn the_check_refuses_a_target_no_client_of_that_flavour_takes_and_names_the_mode() {
+    let mut redis = target(TerminalCliEngine::Redis, "db.test", "");
+    redis.tls.mode = TlsModeTag::VerifyFull;
+    let mut mariadb = target(TerminalCliEngine::MariaDb, "db.test", "shop");
+    mariadb.tls.mode = TlsModeTag::Prefer;
+
+    let (code, _, detail) = failure_of(terminal_cli_check(redis, TerminalCliFlavour::Unidentified));
+    assert_eq!(code, "cli.tls_mode_unsupported");
+    assert_eq!(detail.and_then(|detail| detail.tls_mode), Some(TlsModeTag::VerifyFull));
+    let (code, _, detail) = failure_of(terminal_cli_check(mariadb.clone(), TerminalCliFlavour::MariaDb));
+    assert_eq!(code, "cli.tls_mode_unsupported");
+    assert_eq!(
+        detail,
+        Some(TerminalFailureInfo {
+            client: Some(TerminalCliClient::MariaDb),
+            tls_mode: Some(TlsModeTag::Prefer),
+            ..TerminalFailureInfo::default()
+        })
+    );
+    assert_eq!(terminal_cli_check(mariadb, TerminalCliFlavour::MySql), Ok(()));
+    assert_eq!(
+        terminal_cli_check(
+            target(TerminalCliEngine::Postgres, "db.test", "shop"),
+            TerminalCliFlavour::Unidentified
+        ),
+        Ok(())
+    );
+}
+
 fn cli(target: TerminalCliTarget, route: TerminalCliRoute, tool_path: &str, root: &str) -> TerminalCommand {
     TerminalCommand::Cli {
         target,

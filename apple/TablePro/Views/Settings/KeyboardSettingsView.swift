@@ -10,6 +10,7 @@ struct KeyboardSettingsView: View {
     @State private var selection: ShortcutAction?
     @State private var confirmsRestore = false
     @State private var scope = ShortcutListScope.all
+    @State private var optionAsMeta = TerminalPreferences.usesOptionAsMeta()
 
     init(keyboard: SettingsSlice<KeyboardSettings>, filter: SettingsPaneFilter) {
         _keyboard = ObservedObject(wrappedValue: keyboard)
@@ -59,18 +60,32 @@ struct KeyboardSettingsView: View {
             }
         } bar: {
             SettingsListBar {
-                // The scope says what the old count line said: Customized lists every changed shortcut.
-                Picker(String(localized: "Show"), selection: $scope) {
-                    ForEach(ShortcutListScope.allCases) { scope in
-                        Text(scope.title).tag(scope)
+                HStack(spacing: 12) {
+                    // The scope says what the old count line said: Customized lists every changed shortcut.
+                    Picker(String(localized: "Show"), selection: $scope) {
+                        ForEach(ShortcutListScope.allCases) { scope in
+                            Text(scope.title).tag(scope)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .help(Self.summary(customized: settings.customizedCount, preset: appliedPresetName(settings)))
+                    .accessibilityValue(Self.summary(customized: settings.customizedCount, preset: appliedPresetName(settings)))
+                    .accessibilityIdentifier("shortcut-scope")
+                    if modules.isEnabled(.terminal) {
+                        Toggle(String(localized: "Use Option as Meta key"), isOn: Binding(
+                            get: { optionAsMeta },
+                            set: { enabled in
+                                optionAsMeta = enabled
+                                TerminalPreferences.setUsesOptionAsMeta(enabled)
+                            }
+                        ))
+                        .toggleStyle(.checkbox)
+                        .help(String(localized: "In a terminal tab, Option sends Escape and the key, as Meta does, instead of the character the layout types."))
+                        .accessibilityIdentifier("terminal-option-as-meta")
                     }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .help(Self.summary(customized: settings.customizedCount, preset: appliedPresetName(settings)))
-                .accessibilityValue(Self.summary(customized: settings.customizedCount, preset: appliedPresetName(settings)))
-                .accessibilityIdentifier("shortcut-scope")
             } trailing: {
                 HStack(spacing: 8) {
                     KeyboardPresetPullDown(presets: Self.catalog?.listing(first: nil) ?? []) { choice in

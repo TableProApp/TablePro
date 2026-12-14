@@ -23,12 +23,14 @@ enum TabType: Equatable, Codable, Hashable {
     case tableListing
     case routineDebug
     case liveMessages
+    // A shell or a connection's own client; its program cannot outlive the app, so the tab is never saved.
+    case terminal
 }
 
 extension TabType {
     // A live session cannot be restored, and both tools are modules, so their tabs never reach disk or an outside client.
     var isTransient: Bool {
-        self == .routineDebug || self == .liveMessages
+        self == .routineDebug || self == .liveMessages || self == .terminal
     }
 
     // Read on every restore, since the saved title keeps the language it was created in.
@@ -40,7 +42,7 @@ extension TabType {
         case .tableHealth: String(localized: "Table Health")
         case .erDiagram: String(localized: "ER Diagram")
         case .createTable: String(localized: "Create Table")
-        case .query, .table, .objectSource, .versionHistory, .tableListing, .routineDebug, .liveMessages: nil
+        case .query, .table, .objectSource, .versionHistory, .tableListing, .routineDebug, .liveMessages, .terminal: nil
         }
     }
 }

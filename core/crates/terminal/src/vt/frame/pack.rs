@@ -161,7 +161,9 @@ impl RenderView {
         let mut cursor = cursor_of(&cursor, &colors);
         cursor.pending_wrap = cursor.in_viewport && self.pending_wrap;
         let spans_changed = self.spans != self.previous_spans;
+        let links_changed = self.scan.ids != self.frame.links || self.scan.uris != self.frame.link_uris;
         let changed = full
+            || links_changed
             || dirty != GHOSTTY_RENDER_STATE_DIRTY_FALSE
             || spans_changed
             || cursor != self.frame.cursor
@@ -182,6 +184,9 @@ impl RenderView {
         self.frame.screen = self.screen;
         self.frame.foreground = palette.fg;
         self.frame.background = palette.bg;
+        // The scan's buffers take the old frame's links, which the next update overwrites.
+        std::mem::swap(&mut self.frame.links, &mut self.scan.ids);
+        std::mem::swap(&mut self.frame.link_uris, &mut self.scan.uris);
         self.packed = true;
         if changed {
             self.frame.generation += 1;

@@ -365,6 +365,14 @@ pub fn terminal_cli_route(route: TerminalCliRoute) -> Result<(), CoreError> {
     engine::cli_route(route)
 }
 
+// What the client's plan refuses from the target alone, before a secret, a tool or a file: the check an offer makes
+// for each client name, with the flavour that name is taken for until its `--version` says otherwise. It reads no file,
+// so a menu can ask it.
+#[uniffi::export]
+pub fn terminal_cli_check(target: TerminalCliTarget, flavour: TerminalCliFlavour) -> Result<(), CoreError> {
+    engine::cli_check(target, flavour)
+}
+
 // Runs the tool's `--version`, up to 3 s.
 #[uniffi::export]
 pub async fn terminal_cli_flavour(tool_path: String) -> Result<TerminalCliFlavour, CoreError> {

@@ -45,6 +45,9 @@ The macOS, Linux and Windows terminal views each asked the core for the same cal
   - Concealed text (SGR 8) reads as blanks, since the screen hides it. A row that soft-wraps into the next keeps its trailing blanks, which the program wrote; the frame marks it `FrameRow::WRAPPED`, and the C ABI `TP_TERM_ROW_WRAPPED`.
   - `diff(old, new)` as one edit in both units. A row's trailing blanks are left out, except those before the caret, so a typed key is one insert.
   - Linux reads scalars for AT-SPI. macOS and Windows read UTF-16 for AppKit and UI Automation.
+  - A view keeps the frame it last fetched (`SessionView::last_frame`), and the FFI's view builds its model from that frame once per generation, never from the live terminal, so it holds no output the view has not drawn. The C ABI reads it in UTF-16: the text with its byte and unit lengths, the line count, a line's range, the line at an offset, a slice, the offset of a cell, the cell rect of an offset, the rects of a range into the caller's buffer, the caret and the selection. Each answer is valid until the view's next fetch; a null view answers null, false or 0. The app posts the whole value, so the C ABI exports no diff.
+- **Links.** The frame carries each viewport cell's OSC 8 link as an id, 0 for none, and the URI of each id. The ids are read under the terminal's lock with the render state, through `ghostty_grid_ref_hyperlink_uri`, only on rows the library flags as holding a link, and each URI is interned once per frame. A wide character's right half takes its left half's id. A URI over 8 KiB, or one that is not UTF-8, gets no id, and its cells keep `TP_TERM_CELL_HYPERLINK`. `TpTermFrame` appends `links`, null with `link_count` 0 when no cell holds a link, and `link_id_count`, so `TpTermCell` stays 20 bytes; `tablepro_terminal_view_link_uri` names an id of the last fetched frame.
+- **A client's check before its plan.** `terminal_cli_check(target, flavour)` runs `check_cli` on a target the app built, for a menu to ask with the flavour each client name is taken for (`mysql` as MySQL's, `mariadb` as MariaDB's, every other client unidentified), as `terminal_client` filters its names. It reads no file, so the UI thread can ask, and refuses with the plan's own codes and `TerminalFailureInfo`, the TLS mode included.
 - **Finding a client on Windows.** `locate` searches the installers' folders after PATH, each only for its own family and newest version first: `PostgreSQL\<n>\bin`, then `MySQL\MySQL Server <n>\bin` before `MariaDB <n>\bin`, under `ProgramFiles` and `ProgramW6432`. This adds a tier to 0131's.
 
 ## Rationale
@@ -63,7 +66,7 @@ The macOS, Linux and Windows terminal views each asked the core for the same cal
 
 ## Consequences
 
-- The Windows bindings gain `DatabaseSession.terminal_client`, `open_cli_terminal` and `TerminalSession.clear`.
+- The Windows bindings gain `DatabaseSession.terminal_client`, `open_cli_terminal`, `terminal_cli_check` and `TerminalSession.clear`, and `TerminalMethods` the text-model and link functions, `TpTermCellRect` and the frame's three link fields: `TpTermFrame` is 128 bytes.
 - A request carries no SOCKS, Cloud SQL or Cloudflare relay, so such a connection reads as Direct to `terminal_client`. The app that holds the saved connection refuses it through `terminal_cli_route`. A tunnel command never opens a session ([0126](0126-a-team-connection-carries-its-kubectl-or-aws-ssm-tunnel-preset-each-member-approved.md)), and nor does a file on an SSH host.
 - A secret typed at connect and kept by the session counts as the one in use, so its client gets it.
 - A clear under a scrolling region, origin mode, left and right margins or a pending wrap leaves the screen as it was.
@@ -75,7 +78,9 @@ The macOS, Linux and Windows terminal views each asked the core for the same cal
 - **The app passes the secret through `open_terminal`.** The Windows app holds none, and reading Credential Manager in C# would repeat the core's lookup and put the secret on the managed heap.
 - **An attended refresh.** The core would prompt when the user only opened a terminal.
 - **`target_from_request(&ConnectRequest)`.** `tablepro-terminal` would depend on `tablepro-session`, pulling sqlx, rustls and the SSH crates into the terminal and changing the crate graph.
-- **Links and the text model read from the session.** A lookup on the live terminal can read content the view does not show yet, so both are read from the frame the view shows, and the view PRs wire them.
+- **Links and the text model read from the session.** A lookup on the live terminal can read content the view does not show yet, so both are read from the frame the view shows.
+- **A diff export for the text model.** AppKit and UI Automation post the whole value after a change, and AT-SPI's diff is built on Linux from `TextModel::diff`, which needs no C ABI.
+- **Link URIs read on demand from the live terminal.** By the time the pointer rests on a cell, the program may have written another link there.
 - **Refusing a verifying mode for psql and `redis-cli` on macOS and Windows.** It would close the gap above, but most hosted PostgreSQL servers ask for Verify Full, so the terminal would open for few of them.
 - **The Mozilla roots for the MySQL family from `webpki-root-certs`.** It is in `Cargo.lock` only as the platform verifier's wasm32 dependency, at 1.0.9 where sqlx's `webpki-roots` is 1.0.10. No app links it, so each would ship a new crate.
 - **The store exported without `SSL_CERT_FILE` and `SSL_CERT_DIR`.** `rustls-native-certs` keeps its platform loader private. Reading the keychain and the Windows store through security-framework and schannel would repeat its trust-settings logic in the core, and would still leave the system's own checks out.
