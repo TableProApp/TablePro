@@ -11,6 +11,8 @@ zig := $(CURDIR)/$(builddir)/stage3/bin/zig
 # for it cost time and gigabytes for nothing.
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all optimize=-lto
 export DEB_CFLAGS_MAINT_STRIP = -g
+# build-deb.sh puts ccache first on the PATH, and Zig's generated C does not behave well under it.
+export CCACHE_DISABLE = 1
 # Zig keeps its global cache under the home directory, which a builder need not have.
 export ZIG_GLOBAL_CACHE_DIR = $(CURDIR)/debian/.zig-cache
 
