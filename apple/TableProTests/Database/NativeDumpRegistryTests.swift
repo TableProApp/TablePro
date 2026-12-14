@@ -104,15 +104,15 @@ struct NativeDumpRegistryTests {
         }
     }
 
-    @Test("PostgreSQL matches its tools to the server; Redshift and MySQL take their family lookup's first hit")
+    @Test("PostgreSQL and Redshift pick among their installed tools; MySQL takes its family lookup's first hit")
     func postgresToolsFollowTheServer() throws {
         let postgres = try #require(NativeDumpRegistry.descriptor(for: .postgresql)?.commandLineTool)
         let redshift = try #require(NativeDumpRegistry.descriptor(for: .redshift)?.commandLineTool)
         let mysql = try #require(NativeDumpRegistry.descriptor(for: .mysql)?.commandLineTool)
         let mariadb = try #require(NativeDumpRegistry.descriptor(for: .mariadb)?.commandLineTool)
-        #expect(postgres.toolForServer != nil)
-        #expect(redshift.toolForServer == nil)
-        #expect(mysql.toolForServer == nil)
+        #expect(postgres.selectTool != nil)
+        #expect(redshift.selectTool != nil)
+        #expect(mysql.selectTool == nil)
         #expect(postgres.toolFamily == .postgres)
         #expect(redshift.toolFamily == .postgres)
         #expect(mysql.toolFamily == .mySQL)
@@ -133,7 +133,7 @@ struct NativeDumpRegistryTests {
         let postgres = try #require(NativeDumpRegistry.descriptor(for: .postgresql)?.commandLineTool)
         #expect(postgres.binaries(for: .backup) == ["pg_dump"])
         #expect(postgres.binaries(for: .restore) == ["pg_restore"])
-        #expect(postgres.toolForServer != nil)
+        #expect(postgres.selectTool != nil)
     }
 
     @Test("Each engine offers its own archive extension")
@@ -563,6 +563,29 @@ struct NativeDumpRegistryTests {
         let quoted = try command(.postgresql, kind: kind, database: "a'b\\c'\u{301}")
         let escaped = try #require(quoted.arguments.firstIndex(of: "-d").map { quoted.arguments[$0 + 1] })
         #expect(escaped == "dbname='a\\'b\\\\c\\'\u{301}'")
+    }
+
+    @Test("A PostgreSQL restore leaves out tablespaces, and publications and subscriptions unless pg_restore predates them", arguments: [
+        ("pg_restore (PostgreSQL) 18.6", true),
+        ("pg_restore (PostgreSQL) 10.23", true),
+        ("pg_restore (PostgreSQL) 9.6.24", false),
+        ("pg_restore wrapper", true),
+        (nil, true),
+    ] as [(String?, Bool)])
+    func postgresRestoreLeavesOutReplication(versionText: String?, leavesOut: Bool) throws {
+        let restore = try command(.postgresql, kind: .restore, toolVersionText: versionText)
+        let database = try #require(restore.arguments.firstIndex(of: "-d"))
+        let options = restore.arguments[..<database]
+        #expect(options.contains("--no-publications") == leavesOut)
+        #expect(options.contains("--no-subscriptions") == leavesOut)
+        #expect(options.contains("--no-owner"))
+        #expect(options.contains("--no-acl"))
+        #expect(options.contains("--no-tablespaces"))
+
+        let backup = try command(.postgresql, kind: .backup, toolVersionText: versionText)
+        #expect(!backup.arguments.contains("--no-publications"))
+        #expect(!backup.arguments.contains("--no-subscriptions"))
+        #expect(!backup.arguments.contains("--no-tablespaces"))
     }
 
     // `\!` and `system` in piped input run a shell command, with MYSQL_PWD in its environment.

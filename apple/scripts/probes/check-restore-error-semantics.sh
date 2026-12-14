@@ -10,7 +10,8 @@
 # - mysql or mariadb without --force: a dump from the matching dump tool drops and recreates each
 #   table it names; the client stops at the first error and keeps what ran before it.
 # - pg_restore without --exit-on-error: existing tables are kept and get the dump's rows unless a
-#   key collides, and the run carries on past errors and exits 1.
+#   key collides, and the run carries on past errors and exits 1. From 10, the dump's publications
+#   and their comments are left out, so one the database already has keeps its own tables.
 #
 # Usage:
 #   apple/scripts/probes/check-restore-error-semantics.sh
@@ -128,12 +129,41 @@ if [ -n "$PSQL" ] && command -v pg_dump > /dev/null && command -v pg_restore > /
         CREATE TABLE fresh(v int); INSERT INTO fresh VALUES (1);"
     pq "$DB" -c "CREATE TABLE keyed(id int PRIMARY KEY, extra int); INSERT INTO keyed VALUES (1, 9);
         CREATE TABLE keyless(v int); INSERT INTO keyless VALUES (7);"
+    # Publications and the switches that leave them out both arrived in 10, as the app passes them.
+    replication=()
+    if [ "$(pg_restore --version | awk '{print $3}' | cut -d. -f1)" -ge 10 ]; then
+        replication=(--no-publications --no-subscriptions)
+    fi
+    publications=""
+    server="$(pq postgres -c 'SHOW server_version_num')"
+    if [ "${#replication[@]}" -gt 0 ] && [ "$server" -ge 100000 ]; then
+        publications=yes
+        # 15 publishes whole schemas; a pg_restore before 15 does not leave that entry out.
+        members="TABLE fresh"
+        [ "$server" -ge 150000 ] && members="TABLES IN SCHEMA public"
+        pq "${DB}_src" -c "CREATE PUBLICATION ${DB}_pub FOR $members" -c "COMMENT ON PUBLICATION ${DB}_pub IS 'source'"
+        pq "$DB" -c "CREATE PUBLICATION ${DB}_pub FOR TABLE keyless"
+        # A schema publication needs a superuser; without both, the checks below would test nothing.
+        if [ "$(pq "${DB}_src" -c "SELECT obj_description(oid, 'pg_publication') FROM pg_publication WHERE pubname = '${DB}_pub'")" != "source" ] \
+            || [ "$(pq "$DB" -c "SELECT count(*) FROM pg_publication WHERE pubname = '${DB}_pub'")" != "1" ]; then
+            echo "  cannot create the publications here; skipping their checks"
+            publications=""
+        fi
+    fi
     pg_dump -Fc -d "${DB}_src" -f "$WORK/pg.dump"
-    pg_restore --no-owner --no-acl -d "$DB" "$WORK/pg.dump" > /dev/null 2>&1
+    pg_restore --no-owner --no-acl --no-tablespaces ${replication[@]+"${replication[@]}"} \
+        -d "$DB" "$WORK/pg.dump" > /dev/null 2>&1
     expect "pg_restore carries on past errors and exits 1" "$?" "1"
     expect "and keeps an existing table as it was" "$(pq "$DB" -c "SELECT string_agg(row(t.*)::text, ' ') FROM keyed t")" "(1,9)"
     expect "and adds the dump's rows to a table without a key" "$(pq "$DB" -c "SELECT string_agg(v::text, ',' ORDER BY v) FROM keyless")" "1,7"
     expect "and restores the rest" "$(pq "$DB" -c "SELECT count(*) FROM fresh")" "1"
+    if [ -n "$publications" ]; then
+        expect "and leaves the dump's publication out" \
+            "$(pq "$DB" -c "SELECT string_agg(tablename, ',') FROM pg_publication_tables WHERE pubname = '${DB}_pub'")" "keyless"
+        # Releases before the 2025-11 minors (17.7, 16.11, 15.15, 14.20, 13.23) replay the comment.
+        expect "and its comment" \
+            "$(pq "$DB" -c "SELECT coalesce(obj_description(oid, 'pg_publication'), 'none') FROM pg_publication WHERE pubname = '${DB}_pub'")" "none"
+    fi
     "$PSQL" -qX -d postgres -c "DROP DATABASE $DB" -c "DROP DATABASE ${DB}_src" > /dev/null 2>&1
 else
     echo "no psql, pg_dump and pg_restore that can create a scratch database; skipping"
