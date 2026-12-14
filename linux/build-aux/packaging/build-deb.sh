@@ -44,7 +44,7 @@ download() {
         mkdir -p /build/zig-repo
         cp /zig/zig0.17_*.deb /build/zig-repo/
         apt-get install -y --no-install-recommends apt-utils
-        (cd /build/zig-repo && apt-ftparchive packages . > Packages)
+        (cd /build/zig-repo && apt-ftparchive packages . > Packages && apt-ftparchive release . > Release)
         echo 'deb [trusted=yes] copy:/build/zig-repo ./' > /etc/apt/sources.list.d/zig.list
         apt-get update
     fi

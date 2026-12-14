@@ -23,6 +23,7 @@ mkdir "$top/SOURCES"
 spec="$top/zig0.17.spec"
 cp "$here/zig0.17.spec" "$spec"
 spectool --get-files --sources --directory "$top/SOURCES" "$spec"
+cp "$here/APSL-2.0.txt" "$top/SOURCES/"
 rpmbuild --define "_topdir $top" -bs "$spec"
 srpm="$(find "$top/SRPMS" -name '*.src.rpm')"
 
@@ -34,7 +35,7 @@ mock "$@" --installdeps "$srpm"
 
 # COPR builds in systemd-nspawn's private network, where Mock turns the network off for rpmbuild. Without nspawn
 # Mock leaves it on, so the build runs in a network namespace of its own with only the loopback.
-if ! unshare --net sh -euc 'ip link set lo up; exec "$@"' offline \
+if ! unshare --net sh -euc 'ip link set lo up; ip route add default via 127.0.0.1; exec "$@"' offline \
     mock "$@" --no-clean --offline --resultdir "$top/result" --rebuild "$srpm"; then
     cp "$top/result/build.log" "$out/" || true
     exit 1
@@ -42,4 +43,5 @@ fi
 
 cp "$top"/result/*.rpm "$top/result/build.log" "$out/"
 ls -l "$out"
-rpmlint --strict --rpmlintrc "$here/zig0.17.rpmlintrc" "$spec" "$top"/result/*.rpm
+# Errors only, unlike TablePro's own spec: the warnings are about Zig's tree as upstream ships it.
+rpmlint --rpmlintrc "$here/zig0.17.rpmlintrc" "$spec" "$top"/result/*.rpm

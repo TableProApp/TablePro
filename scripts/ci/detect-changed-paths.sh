@@ -149,10 +149,11 @@ case "$SUITE" in
             '\.github/actions/linux-package-disk/' 'core/crates/ghostty-vt-sys/ghostty-vt\.lock$')
         SKIP="linux/.*\\.md\$|$FUZZ" ;;
     zig-packages)
-        # The zig0.17 packages, what builds and tests them, and the Zig and libghostty-vt the .deb and .rpm then build
-        # the terminal with.
-        PATTERNS=('linux/build-aux/zig/' 'linux/build-aux/packaging/(build-deb|build-rpm|smoke-test)\.sh$'
-            'linux/build-aux/packaging/release-matrix\.json$' 'scripts/ci/detect-changed-paths\.sh$'
+        # The zig0.17 packages, what builds and tests them, and what the .deb and .rpm build the terminal from and with:
+        # the vendor tarball, the Debian build profile, the spec's bcond, the Zig and libghostty-vt.
+        PATTERNS=('linux/build-aux/zig/' 'linux/build-aux/packaging/(build-deb|build-rpm|smoke-test|make-sources)\.sh$'
+            'linux/build-aux/packaging/release-matrix\.json$' 'linux/build-aux/debian/(control|rules)$'
+            'linux/build-aux/rpm/tablepro\.spec$' 'scripts/ci/detect-changed-paths\.sh$'
             '\.github/workflows/(ci|linux-zig-packages|linux-packages)\.yml$'
             'core/crates/ghostty-vt-sys/(ghostty-vt\.lock|build\.rs)$')
         SKIP='linux/.*\.md$' ;;

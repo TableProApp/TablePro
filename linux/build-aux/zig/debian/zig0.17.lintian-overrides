@@ -1,0 +1,3 @@
+# Zig's own copies of the C libraries and headers it builds for every target, as upstream ships them.
+zig0.17: national-encoding [usr/lib/zig0.17/lib/*]
+zig0.17: repeated-path-segment [usr/lib/zig0.17/lib/*]

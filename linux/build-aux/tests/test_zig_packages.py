@@ -65,6 +65,17 @@ class ZigPackagesTest(unittest.TestCase):
         compat = re.search(r"%global llvm_compat (\d+)", (ZIG / "zig0.17.spec").read_text(encoding="utf-8"))
         self.assertEqual(majors, {compat.group(1)})
 
+    # Zig's tree carries Apple's Darwin headers but not the APSL's text, so both packages ship it.
+    def test_both_packages_carry_the_apsl_text(self):
+        text = (ZIG / "APSL-2.0.txt").read_text(encoding="utf-8")
+        copyright_text = (ZIG / "debian" / "copyright").read_text(encoding="utf-8")
+        paragraph = copyright_text.split("\nLicense: APSL-2.0\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(paragraph.replace(" .\n", "\n").split(), text.split())
+        spec = (ZIG / "zig0.17.spec").read_text(encoding="utf-8")
+        self.assertRegex(spec, r"(?m)^License:.* AND APSL-2\.0( |$)")
+        self.assertRegex(spec, r"(?m)^Source2:\s+APSL-2\.0\.txt$")
+        self.assertRegex(spec, r"(?m)^%license .*%\{SOURCE2\}")
+
     # Launchpad sets no build profile and the spec's default is off, so the PPA and COPR keep building without the
     # terminal until they carry zig0.17 (Linux ADR 0056).
     def test_the_terminal_needs_the_profile_or_the_bcond_and_is_off_by_default(self):

@@ -135,6 +135,10 @@ class DetectChangedPathsTests(unittest.TestCase):
             "linux/build-aux/packaging/build-rpm.sh",
             "linux/build-aux/packaging/smoke-test.sh",
             "linux/build-aux/packaging/release-matrix.json",
+            "linux/build-aux/packaging/make-sources.sh",
+            "linux/build-aux/debian/control",
+            "linux/build-aux/debian/rules",
+            "linux/build-aux/rpm/tablepro.spec",
             ".github/workflows/linux-zig-packages.yml",
             ".github/workflows/linux-packages.yml",
             "core/crates/ghostty-vt-sys/ghostty-vt.lock",
@@ -143,8 +147,8 @@ class DetectChangedPathsTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.verdict_after("zig-packages", path), "true")
         for path in [
-            "linux/build-aux/debian/rules",
-            "linux/build-aux/rpm/tablepro.spec",
+            "linux/build-aux/debian/copyright",
+            "linux/build-aux/flatpak/app.tablepro.TablePro.json",
             "linux/build-aux/zig/README.md",
             "core/crates/terminal/src/lib.rs",
             ".github/workflows/build-linux.yml",
