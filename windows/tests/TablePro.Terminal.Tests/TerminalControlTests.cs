@@ -37,7 +37,12 @@ public sealed class TerminalControlTests
                 read = peer.DocumentRange.GetText(-1);
             }
 
-            Assert.True(Printed(read), read);
+            // What the core holds apart from what the control drew, so a failure says which side lost the output.
+            var held = await session.GetTextAsync(TerminalTextRange.Viewport);
+            Assert.True(
+                Printed(read),
+                $"read '{read}'; core '{held}'; frames {terminal.FramesPresented}; loaded {terminal.IsLoaded} "
+                + $"{terminal.ActualWidth}x{terminal.ActualHeight}; closed {session.IsClosed}; unhandled {WinUiApp.Unhandled}");
             Assert.True(terminal.FramesPresented > 0, "the control drew no frame");
             Assert.Equal(read, terminal.View?.Text);
             session.Close();
