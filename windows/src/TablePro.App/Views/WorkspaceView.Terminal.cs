@@ -7,6 +7,8 @@ namespace TablePro.App.Views;
 // Terminal tabs, while Settings has them on (docs/decisions/0048-terminal-tabs.md).
 public sealed partial class WorkspaceView
 {
+    private readonly List<TabViewItem> _keptShells = [];
+
     // Segoe Fluent Icons' CommandPrompt.
     private const string TerminalGlyph = "";
 
@@ -57,9 +59,45 @@ public sealed partial class WorkspaceView
         }
     }
 
+    // A reconnect keeps each shell running and puts its tab back once connected: a shell never used the connection
+    // (docs/decisions/0048-terminal-tabs.md). The strip lets go of them first, so closing the rest leaves them alone.
+    private void KeepShells()
+    {
+        foreach (var item in Tabs.TabItems.OfType<TabViewItem>().Where(item => item.Content is TerminalTabView { IsClient: false }).ToList())
+        {
+            Release(item);
+            _keptShells.Add(item);
+        }
+    }
+
+    private void ReturnShells()
+    {
+        foreach (var item in _keptShells)
+        {
+            Take(item);
+        }
+
+        _keptShells.Clear();
+    }
+
+    // A disconnect, or a reconnect that never came back before the window closed, ends the shells kept for it.
+    private async Task CloseKeptShellsAsync()
+    {
+        var kept = _keptShells.ToList();
+        _keptShells.Clear();
+        foreach (var item in kept)
+        {
+            if (item.Content is TerminalTabView shell)
+            {
+                await shell.CloseAsync().ConfigureAwait(true);
+            }
+        }
+    }
+
     // Turning the terminal off in Settings closes every terminal tab.
     internal async Task CloseTerminalTabsAsync()
     {
+        await CloseKeptShellsAsync().ConfigureAwait(true);
         foreach (var item in Tabs.TabItems.OfType<TabViewItem>().Where(item => item.Content is TerminalTabView).ToList())
         {
             await CloseTabAsync(item).ConfigureAwait(true);

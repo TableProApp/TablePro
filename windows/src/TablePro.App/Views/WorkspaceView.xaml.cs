@@ -306,7 +306,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
 
         ShowDatabase();
 
-        // A terminal's program ended with the session it ran beside, so its tab does not come back.
+        // A client ended with the session it ran on, so its tab does not come back; a shell kept running and does.
         var (restored, selected) = SessionTabs.Reconnected(restore?.Tabs ?? [], restore?.SelectedTab ?? 0);
 
         // Tabs merged from two windows can show one table twice; each comes back.
@@ -314,6 +314,8 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         {
             Restore(tab, null);
         }
+
+        ReturnShells();
 
         // A definition this build cannot read again is left out, which can leave no tab at all.
         if (Tabs.TabItems.Count > 0)
@@ -425,6 +427,15 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         // A pending individual close must not create a replacement while disconnect is awaiting it.
         _share = null;
         _session = null;
+        if (keepClosed)
+        {
+            KeepShells();
+        }
+        else
+        {
+            await CloseKeptShellsAsync().ConfigureAwait(true);
+        }
+
         _pending.Clear();
         EndAssistant();
         _exporting?.Cancel();
