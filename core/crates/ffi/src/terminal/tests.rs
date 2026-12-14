@@ -1348,12 +1348,9 @@ async fn an_open_whose_cancel_token_the_app_cancelled_during_the_probe_starts_no
     let folder = tempfile::tempdir().unwrap();
     let client = SlowClient::new(folder.path());
     let cancel = CancelToken::new();
+    let credentials = folder.path().join("credentials");
 
-    let opening = open_terminal(
-        mysql_through(&client, &folder.path().join("credentials")),
-        listener().0,
-        Some(cancel.clone()),
-    );
+    let opening = open_terminal(mysql_through(&client, &credentials), listener().0, Some(cancel.clone()));
     let cancelling = async {
         SlowClient::wait_for(&client.probing, "the open asked for --version").await;
         cancel.cancel();
@@ -1363,6 +1360,8 @@ async fn an_open_whose_cancel_token_the_app_cancelled_during_the_probe_starts_no
 
     assert!(matches!(opened, Err(CoreError::Cancelled)), "{:?}", opened.err());
     assert!(!client.spawned.exists());
+    let left = std::fs::read_dir(&credentials).map_or(0, Iterator::count);
+    assert_eq!(left, 0, "the plan's credential folder goes with the cancelled call");
 }
 
 #[tokio::test]
