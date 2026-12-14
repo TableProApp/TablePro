@@ -235,7 +235,7 @@ public sealed partial class TerminalControl
             }
         });
         menu.Items.Add(new MenuFlyoutSeparator { Tag = "TerminalLinkSeparator" });
-        Add("TerminalMenuCopy", "TerminalCopy", Copy).KeyboardAcceleratorTextOverride = HostStrings.Get("TerminalKeyCopy");
+        Add("TerminalMenuCopy", "TerminalCopy", () => Copy()).KeyboardAcceleratorTextOverride = HostStrings.Get("TerminalKeyCopy");
         Add("TerminalMenuPaste", "TerminalPaste", () => _ = PasteAsync()).KeyboardAcceleratorTextOverride =
             HostStrings.Get("TerminalKeyPaste");
         Add("TerminalMenuSelectAll", "TerminalSelectAll", SelectAll).KeyboardAcceleratorTextOverride =

@@ -20,7 +20,8 @@ public sealed partial class TerminalControl
     private const ushort VirtualPacket = 0xE7;
     private const uint NoStateChange = 0x4;
 
-    private readonly HashSet<GhosttyKey> _pressed = [];
+    // Each key the program heard pressed, as it was sent, so its release carries the same layout facts.
+    private readonly Dictionary<GhosttyKey, TerminalKey> _pressed = [];
     private ushort? _copyKey;
     private TerminalKey? _waiting;
     private bool _swallowCharacter;
@@ -42,8 +43,16 @@ public sealed partial class TerminalControl
         _tsf?.FlushPendingComposition();
         _swallowCharacter = false;
         // While the input method composes, its keys are its own.
-        if (IsComposing || (int)e.Key == VirtualProcessKey || IsModifier(e.Key))
+        if (IsComposing || (int)e.Key == VirtualProcessKey)
         {
+            base.OnKeyDown(e);
+            return;
+        }
+
+        // A modifier alone reaches the program, which a console program in win32-input mode reads, and stays unhandled.
+        if (IsModifier(e.Key))
+        {
+            SendModifier((ushort)e.Key, (ushort)e.KeyStatus.ScanCode, e.KeyStatus.IsExtendedKey, e.KeyStatus.WasKeyDown);
             base.OnKeyDown(e);
             return;
         }
@@ -64,10 +73,14 @@ public sealed partial class TerminalControl
                 base.OnKeyDown(e);
                 return;
             case KeyRoute.Copy:
-                Copy();
-                _session?.ClearSelection();
+                // A copy the clipboard refused keeps the selection, so the next Ctrl+C copies again.
+                if (Copy())
+                {
+                    _session?.ClearSelection();
+                    Invalidate();
+                }
+
                 _copyKey = scanCode;
-                Invalidate();
                 break;
             case KeyRoute.Paste:
                 _ = PasteAsync();
@@ -120,15 +133,21 @@ public sealed partial class TerminalControl
         }
 
         var key = TerminalKeys.KeyOf((ushort)e.KeyStatus.ScanCode, e.KeyStatus.IsExtendedKey, (ushort)e.Key);
-        if (!ReferenceEquals(e.OriginalSource, this) || !_pressed.Remove(key) || _session is not { } session)
+        if (!ReferenceEquals(e.OriginalSource, this) || !_pressed.Remove(key, out var pressed) || _session is not { } session)
         {
             base.OnKeyUp(e);
             return;
         }
 
-        var win32 = new TerminalWin32Key((ushort)e.Key, (ushort)e.KeyStatus.ScanCode, e.KeyStatus.IsExtendedKey, null);
-        session.SendKey(new TerminalKey((uint)key, TerminalKeys.Bits(Held()), 0, TerminalKeyAction.Release, null, null, win32));
-        e.Handled = true;
+        session.SendKey(pressed with
+        {
+            Modifiers = TerminalKeys.Bits(Held()),
+            ConsumedModifiers = 0,
+            Action = TerminalKeyAction.Release,
+            Text = null,
+        });
+        // A modifier's release stays unhandled, as its press did.
+        e.Handled = !IsModifier(e.Key);
     }
 
     // False leaves the key unhandled: one with no place on the keyboard the library knows, as a packet of text, and one
@@ -164,10 +183,11 @@ public sealed partial class TerminalControl
             default:
                 var sent = KeyText.IsControl(text ?? string.Empty) ? null : text;
                 _swallowCharacter = sent is not null;
-                _pressed.Add(key);
-                session.SendKey(new TerminalKey(
+                var now = new TerminalKey(
                     (uint)key, mods, KeyText.Consumed(held, sent, unshifted), action, sent, KeyText.Scalar(unshifted),
-                    win32 with { Character = text is { Length: 1 } ? text[0] : null }));
+                    win32 with { Character = text is { Length: 1 } ? text[0] : null });
+                _pressed[key] = now;
+                session.SendKey(now);
                 ScrollToBottomOnInput();
                 return true;
         }
@@ -208,15 +228,16 @@ public sealed partial class TerminalControl
         {
             _waiting = null;
             var key = (GhosttyKey)waiting.Key;
-            _pressed.Add(key);
             var held = Held();
             var unshifted = waiting.Unshifted is { } scalar ? char.ConvertFromUtf32(scalar) : null;
-            session.SendKey(waiting with
+            var typed = waiting with
             {
                 Text = text,
                 ConsumedModifiers = KeyText.Consumed(held, text, unshifted),
                 Win32 = waiting.Win32 is { } win32 ? win32 with { Character = text.Length == 1 ? text[0] : null } : null,
-            });
+            };
+            _pressed[key] = typed;
+            session.SendKey(typed);
         }
         else
         {
@@ -225,6 +246,26 @@ public sealed partial class TerminalControl
         }
 
         ScrollToBottomOnInput();
+    }
+
+    private void SendModifier(ushort virtualKey, ushort scanCode, bool extended, bool repeat)
+    {
+        var key = TerminalKeys.KeyOf(scanCode, extended, virtualKey);
+        if (_session is not { } session || key == GhosttyKey.Unidentified)
+        {
+            return;
+        }
+
+        var press = new TerminalKey(
+            (uint)key,
+            TerminalKeys.Bits(Held()),
+            0,
+            repeat ? TerminalKeyAction.Repeat : TerminalKeyAction.Press,
+            null,
+            null,
+            new TerminalWin32Key(virtualKey, scanCode, extended, null));
+        _pressed[key] = press;
+        session.SendKey(press);
     }
 
     // Typing and pasting return a viewport scrolled back into history to the prompt, as every terminal does.

@@ -224,13 +224,8 @@ public sealed partial class TerminalControl : UserControl, IDisposable
 
     public void FocusTerminal() => Focus(FocusState.Programmatic);
 
-    public void Copy()
-    {
-        if (_session?.SelectionText() is { Length: > 0 } text)
-        {
-            ClipboardText.TrySet(text);
-        }
-    }
+    // False when nothing was selected or the clipboard stayed busy.
+    public bool Copy() => _session?.SelectionText() is { Length: > 0 } text && ClipboardText.TrySet(text);
 
     // A paste the core refuses, as one too long or one for a program that ended, is said through PasteRefused.
     public async Task PasteAsync()

@@ -127,7 +127,7 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
 
     public void FocusContent() => _terminal.FocusTerminal();
 
-    public void Copy() => _terminal.Copy();
+    public bool Copy() => _terminal.Copy();
 
     public Task PasteAsync() => _terminal.PasteAsync();
 
@@ -414,7 +414,6 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
 
     private async Task<bool> ConfirmPasteAsync(string text)
     {
-        var preview = text.Length > 400 ? text[..400] + "\u2026" : text;
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
@@ -426,12 +425,17 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent
                 Children =
                 {
                     new TextBlock { Text = Strings.Get("TerminalPasteMessage"), TextWrapping = TextWrapping.Wrap },
-                    new TextBlock
+                    // All of it, since all of it is sent.
+                    new ScrollViewer
                     {
-                        Text = preview,
-                        TextWrapping = TextWrapping.Wrap,
-                        IsTextSelectionEnabled = true,
-                        FontFamily = new Microsoft.UI.Xaml.Media.FontFamily(_terminal.TerminalFontFamily ?? "Cascadia Mono, Consolas"),
+                        MaxHeight = 320,
+                        Content = new TextBlock
+                        {
+                            Text = text,
+                            TextWrapping = TextWrapping.Wrap,
+                            IsTextSelectionEnabled = true,
+                            FontFamily = new Microsoft.UI.Xaml.Media.FontFamily(_terminal.TerminalFontFamily ?? "Cascadia Mono, Consolas"),
+                        },
                     },
                 },
             },

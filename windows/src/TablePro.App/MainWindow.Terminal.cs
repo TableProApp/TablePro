@@ -22,7 +22,10 @@ public sealed partial class MainWindow
         MenuOpenClient.Visibility = offer is null ? Visibility.Collapsed : Visibility.Visible;
         if (offer is not null)
         {
-            MenuOpenClient.Text = Strings.Format("MenuOpenClient", TerminalLaunch.ClientName(offer));
+            // The client opens in the connection's own database, which the item names when there is one.
+            MenuOpenClient.Text = workspace?.TerminalClientDatabase is { Length: > 0 } database
+                ? Strings.Format("MenuOpenClientIn", TerminalLaunch.ClientName(offer), database)
+                : Strings.Format("MenuOpenClient", TerminalLaunch.ClientName(offer));
         }
     }
 
