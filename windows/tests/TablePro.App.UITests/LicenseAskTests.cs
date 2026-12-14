@@ -84,6 +84,31 @@ public sealed partial class ShellTests
             throwOnTimeout: false).Success);
     }
 
+    // Signed out, the restored account has not paid, so the Connections page and the object tree each show the link.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void SomeoneWhoHasNotPaidSeesSupportTableProOnTheConnectionsPageAndUnderTheObjects(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+
+        var home = app.Find("HomeSupportLink");
+        Assert.Equal("Support TablePro", home.Name);
+        app.Screenshot("66-support-link-home");
+        app.Click(home, () => app.TryFind("SecondaryButton") is not null);
+        Assert.Equal("Buy a license", app.Find("PrimaryButton").Name);
+        Assert.Equal("Sponsor on GitHub", app.Find("SecondaryButton").Name);
+        app.CloseDialog();
+        Assert.True(Retry.WhileFalse(
+            () => app.TryFind("SecondaryButton") is null,
+            AppSession.Wait,
+            throwOnTimeout: false).Success);
+
+        app.OpenSampleFromHelp();
+        app.FindByName("Track", app.Find("ObjectTree"));
+        Assert.Equal("Support TablePro", app.Find("SidebarSupportLink").Name);
+        app.Screenshot("67-support-link-sidebar");
+    }
+
     private static void RunQuery(AppSession app)
     {
         app.TypeInto("Query 1", "SELECT GenreId, Name FROM Genre");

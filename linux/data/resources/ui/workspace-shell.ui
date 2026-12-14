@@ -166,6 +166,21 @@
                                 </child>
                               </object>
                             </child>
+                            <child type="bottom">
+                              <object class="GtkButton" id="support_link">
+                                <property name="visible">false</property>
+                                <property name="halign">center</property>
+                                <property name="margin-top">6</property>
+                                <property name="margin-bottom">6</property>
+                                <property name="label" translatable="yes">Support TablePro</property>
+                                <property name="action-name">app.support</property>
+                                <property name="action-target">'app-sidebar'</property>
+                                <style>
+                                  <class name="link"/>
+                                  <class name="caption"/>
+                                </style>
+                              </object>
+                            </child>
                             <property name="content">
                               <!-- The connection tree. -->
                               <object class="AdwBin" id="sidebar_slot">

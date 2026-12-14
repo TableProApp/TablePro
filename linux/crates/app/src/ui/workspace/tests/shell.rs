@@ -9,12 +9,14 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
+use tablepro_account::AccountStatus;
+use tablepro_account::support::Referrer;
 use tablepro_core::column::{ColumnType, ResultColumn};
 use tablepro_core::{EditorSession, ResultBatch, ResultEvent, Truncation, Value};
 use tablepro_test_support::{FakeEditorSession, FakeReply, FakeRun, Replies};
 
 use super::{served_table, shell_of};
-use crate::test_support::{descendants, wait_until};
+use crate::test_support::{descendants, drain_main_context, licensed_sign_in, wait_until};
 use crate::ui::SessionWindowInput;
 use crate::ui::session_window::tests::{Script, TestWindow, WAIT, editors};
 use crate::ui::workspace::{WorkspaceShell, WorkspaceTab};
@@ -476,6 +478,27 @@ fn primary_menu_has_no_quit() {
     );
 }
 
+// app.support takes the referrer code, so the item without one would open nothing.
+#[gtk4::test]
+fn the_main_menu_opens_support_tablepro_with_its_own_referrer() {
+    let test = TestWindow::picker("PrimaryMenuSupport");
+    let menu = test.app.menu_by_id("primary_menu").expect("the primary menu");
+
+    let target = (0..menu.n_items())
+        .filter_map(|section| menu.item_link(section, "section"))
+        .find_map(|items| {
+            (0..items.n_items()).find_map(|item| {
+                let action = items.item_attribute_value(item, "action", None)?.get::<String>()?;
+                if action != "app.support" {
+                    return None;
+                }
+                items.item_attribute_value(item, "target", None)?.get::<String>()
+            })
+        });
+
+    assert_eq!(target, Some(Referrer::Support.code()));
+}
+
 #[gtk4::test]
 fn application_and_session_commands_have_separate_native_menus() {
     let test = TestWindow::connected("NativeMenus");
@@ -888,6 +911,38 @@ fn the_sidebar_add_menu_makes_objects_in_the_session_in_front() {
 
     WidgetExt::activate_action(&button, "win.new-table-in", Some(&target)).expect("the window's action");
     wait_until(WAIT, || shell.tab_view().n_pages() == 1).expect("a new table's tab");
+}
+
+#[gtk4::test]
+fn the_sidebar_asks_for_support_only_from_someone_who_has_not_paid() {
+    let test = TestWindow::connected("SidebarSupportLink");
+    let shell = shell_of(&test.workspace());
+    let link = shell.imp().support_link.get();
+    let account = test.drive_account();
+
+    // A license the restore brings shows no link at all.
+    account.status.send_replace(licensed_sign_in());
+    drain_main_context();
+    let before_restore = link.is_visible();
+    account.restoring.send_replace(true);
+    drain_main_context();
+    let paid = link.is_visible();
+    account.status.send_replace(AccountStatus::SignedOut);
+    wait_until(WAIT, || link.is_visible()).expect("the link for someone who has not paid");
+    account.status.send_replace(licensed_sign_in());
+    wait_until(WAIT, || !link.is_visible()).expect("the link gone once they paid");
+
+    assert!(!before_restore, "the link showed before the account restored");
+    assert!(!paid, "the link showed to someone who paid");
+    assert_eq!(link.action_name().as_deref(), Some("app.support"));
+    assert_eq!(
+        link.action_target_value().and_then(|target| target.get::<String>()),
+        Some(Referrer::Sidebar.code())
+    );
+    assert!(
+        !link.is_ancestor(&shell.imp().sidebar_bar.get()),
+        "the link is in the tree's bar, which only the Tables scope shows"
+    );
 }
 
 #[gtk4::test]

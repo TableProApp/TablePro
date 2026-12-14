@@ -73,6 +73,8 @@ pub struct WorkspaceShell {
     #[template_child]
     pub sidebar_slot: TemplateChild<adw::Bin>,
     #[template_child]
+    pub support_link: TemplateChild<gtk::Button>,
+    #[template_child]
     pub scope_toggle: TemplateChild<adw::ToggleGroup>,
     #[template_child]
     pub assistant_split: TemplateChild<adw::OverlaySplitView>,
@@ -143,6 +145,7 @@ pub struct WorkspaceShell {
     pub(super) favorites_connection: Cell<Option<uuid::Uuid>>,
     pub(super) favorites_watch: RefCell<Option<tablepro_session::runtime::WatchForwarder>>,
     pub(super) favorites_availability: RefCell<Option<tablepro_session::runtime::WatchForwarder>>,
+    pub(super) support_prompt: RefCell<Option<tablepro_session::runtime::WatchForwarder>>,
     /// The window the shell added its actions to.
     pub(super) window: glib::WeakRef<adw::ApplicationWindow>,
     pub(super) sender: OnceCell<InputSender<SessionWindowInput>>,

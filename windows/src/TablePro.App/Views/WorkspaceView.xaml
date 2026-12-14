@@ -68,6 +68,7 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <!-- The database the pane browses; its menu is read from the server each time it opens. -->
@@ -193,6 +194,15 @@
                     Margin="16"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+
+                <HyperlinkButton
+                    x:Name="SupportLink"
+                    x:Uid="SupportTableProLink"
+                    Grid.Row="4"
+                    Margin="8,4,8,8"
+                    AutomationProperties.AutomationId="SidebarSupportLink"
+                    Click="OnSupportLink"
                     Visibility="Collapsed" />
             </Grid>
 

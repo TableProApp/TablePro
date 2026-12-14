@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import TableProFFI
 import TableProPluginKit
 
 // The navigator bar on top and the filter bar at the bottom are window chrome: they stand through a connection switch
@@ -40,6 +41,12 @@ internal final class SidebarContainerViewController: NSViewController {
     private lazy var filterRow = NSStackView(views: [addButton, searchField, recentButton, optionsButton])
     // Stacked under the list: as this split item's accessory AppKit backs it with the hard edge, a band over the glass.
     private let filterBar = NSView()
+    // Last in the column; it takes no height for someone with a license.
+    private let supportRow: NSHostingView<SidebarSupportRow> = {
+        let host = NSHostingView(rootView: SidebarSupportRow())
+        host.sizingOptions = [.intrinsicContentSize]
+        return host
+    }()
     private let listHost = WorkspacePaneHost()
     private var sidebarState: SharedSidebarState?
     // The navigator the field's focus was last written for; a rebind to another connection does not move it.
@@ -164,14 +171,19 @@ internal final class SidebarContainerViewController: NSViewController {
 
         filterBar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(filterBar)
+        supportRow.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(supportRow)
         let listAboveFilterBar = hostingView.bottomAnchor.constraint(equalTo: filterBar.topAnchor)
         self.listAboveFilterBar = listAboveFilterBar
-        listAtBottom = hostingView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        listAtBottom = hostingView.bottomAnchor.constraint(equalTo: supportRow.topAnchor)
         NSLayoutConstraint.activate([
             filterBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             filterBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            filterBar.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            filterBar.bottomAnchor.constraint(equalTo: supportRow.topAnchor),
             listAboveFilterBar,
+            supportRow.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            supportRow.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            supportRow.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         applyFilterBarVisibility()
     }
@@ -448,5 +460,19 @@ private final class ObservationContinuationBox: @unchecked Sendable {
         resumed = true
         continuation?.resume()
         continuation = nil
+    }
+}
+
+private struct SidebarSupportRow: View {
+    @ObservedObject private var featureAccess = FeatureAccess.shared
+
+    var body: some View {
+        if featureAccess.showsSupportPrompt {
+            SupportPromptLink(referrer: .sidebar)
+                .font(.caption)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }

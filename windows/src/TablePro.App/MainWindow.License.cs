@@ -199,9 +199,13 @@ public sealed partial class MainWindow
         await PerformLicenseActionAsync(LicenseAction.SignIn, SupportReferrer.Ask);
     }
 
-    // Help > Support TablePro answers the click with the macOS Support window's words; someone who has paid is thanked.
-    private async void OnSupportTablePro(object sender, RoutedEventArgs e)
+    private async void OnSupportTablePro(object sender, RoutedEventArgs e) =>
+        await ShowSupportAsync(SupportReferrer.Support);
+
+    // The macOS Support window's words; someone who has paid is thanked.
+    public async Task ShowSupportAsync(SupportReferrer referrer)
     {
+        ArgumentNullException.ThrowIfNull(referrer);
         // Only the primary knows every window, one of which may show the ask.
         _primary.CloseLicenseAsk();
         var paid = _workbench.HasPaid is true;
@@ -230,8 +234,8 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(dialog, "SupportDialog");
         Uri? page = await WindowDialogs.ShowAsync(dialog, Root) switch
         {
-            ContentDialogResult.Primary => _workbench.Purchase(SupportReferrer.Support).Url,
-            ContentDialogResult.Secondary => Support.Page(SupportPage.Sponsors, SupportReferrer.Support),
+            ContentDialogResult.Primary => _workbench.Purchase(referrer).Url,
+            ContentDialogResult.Secondary => Support.Page(SupportPage.Sponsors, referrer),
             _ => null,
         };
         if (page is not null)

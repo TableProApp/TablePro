@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::TableProApplication;
 use super::about_dialog::build_about_dialog;
-use super::support_dialog::present_support;
+use super::support_dialog::{present_support, referrer_of};
 use crate::runtime::DeliverInput;
 use crate::ui::{PreferencesDialog, SessionWindowInput};
 
@@ -31,9 +31,11 @@ pub fn install_app_actions(app: &TableProApplication) {
     let buy_license = gio::ActionEntry::builder("buy-license")
         .activate(|app: &TableProApplication, _, _| open_purchase(app))
         .build();
-    // The primary menu's Support TablePro, the ask a person can find whenever they look for it.
+    // Support TablePro: the primary menu's item, the ask a person can find whenever they look for it, and the links at
+    // the foot of the picker and of the sidebar.
     let support = gio::ActionEntry::builder("support")
-        .activate(|app: &TableProApplication, _, _| present_support(app))
+        .parameter_type(Some(&String::static_variant_type()))
+        .activate(|app: &TableProApplication, _, target| present_support(app, referrer_of(target)))
         .build();
     let shared_links = gio::ActionEntry::builder("manage-shared-links")
         .activate(|app: &TableProApplication, _, _| open_shared_links(app))

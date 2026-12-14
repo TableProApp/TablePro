@@ -146,6 +146,7 @@ impl WorkspaceShell {
             move |_| shell.on_scope_changed()
         ));
         shell.connect_sidebar_bar();
+        shell.follow_support_prompt(services.shows_support_prompt());
         tree.follow_search(&imp.table_search);
         let _ = imp.tree.set(tree);
         crate::ui::picker::install_picker_actions(&shell, services.saved_connections.clone(), sender.clone());
@@ -782,6 +783,12 @@ impl WorkspaceShell {
         ));
     }
 
+    fn follow_support_prompt(&self, shows: tokio::sync::watch::Receiver<bool>) {
+        let imp = self.imp();
+        imp.support_prompt
+            .replace(Some(crate::ui::shell::follow_support_prompt(&imp.support_link, shows)));
+    }
+
     // Its controls act on the tree, which the Favorites scope does not list.
     fn show_sidebar_bar(&self) {
         let imp = self.imp();
@@ -1167,6 +1174,7 @@ impl WorkspaceShell {
             .set(imp.favorites_generation.get().wrapping_add(1));
         imp.favorites_watch.take();
         imp.favorites_availability.take();
+        imp.support_prompt.take();
         for watch in imp.watches.take() {
             watch.unwatch();
         }
